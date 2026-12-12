@@ -1,0 +1,18 @@
+23:20:42.099 listening
+23:20:44.082 accept ('127.0.0.1', 52767)
+23:20:44.082 C>S 105: {"type": "hello", "version": 4, "name": "TestBot", "invite": null, "reconnect": "x", "build": 2026121204}
+23:20:44.083 S>C 266: {"type":"welcome","version":4,"player":{"id":"b1fa4218b9051db29b355a396563d9bd","name":"TestBot","realm":{"kind":"hall"}},"reconnect":"76883e8a2370f5704ad536e01f9ecbf90ca0cb69bb79e98df1bb7baec83fd669","home_seed":10090746429497901987,"home_terrain":8,"mirror":false}
+23:20:44.083 S>C 31: {"type":"friends","players":[]}
+23:20:44.083 S>C 155: {"type":"roster","players":[{"id":"b1fa4218b9051db29b355a396563d9bd","name":"TestBot","realm":{"kind":"home","owner":"b1fa4218b9051db29b355a396563d9bd"}}]}
+23:20:44.084 S>C 29: {"type":"poses","players":[]}
+23:20:44.085 S>C 35: {"type":"name_styles","players":[]}
+23:20:44.085 S>C 31: {"type":"wearing","players":[]}
+23:20:44.085 S>C 31: {"type":"outfits","players":[]}
+23:20:44.088 S>C 29: {"type":"operator","op":true}
+23:20:44.381 C>S 88: {"type": "join", "realm": {"kind": "home", "owner": "b1fa4218b9051db29b355a396563d9bd"}}
+23:20:44.382 S>C 153: {"type":"joined","realm":{"kind":"home","owner":"b1fa4218b9051db29b355a396563d9bd"},"seed":10090746429497901987,"terrain":8,"revision":1,"editable":true}
+23:20:44.681 C>S 46: {"type": "chat", "text": "/gamemode creative"}
+23:20:44.682 S>C 29: {"type":"game_mode","mode":1}
+23:20:44.982 C>S 40: {"type": "chat", "text": "/tp 10 20 30"}
+23:20:44.983 S>C 47: {"type":"teleported","target":[10.0,20.0,30.0]}
+23:20:47.490 close

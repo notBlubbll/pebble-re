@@ -1,0 +1,43 @@
+﻿INFO  Using log config file: jar:file:/C:/Users/User/scoop/apps/ghidra/12.2-20261016/Ghidra/Framework/Generic/lib/Generic.jar!/generic.log4j.xml (LoggingInitialization)  
+INFO  Using log file: C:\Users\User\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\application.log (LoggingInitialization)  
+INFO  Loading user preferences: C:\Users\User\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\preferences (Preferences)  
+INFO  Loading previous preferences: C:\Users\User\AppData\Roaming\ghidra\ghidra_11.4.3_PUBLIC\preferences (Preferences)  
+INFO  Searching for classes... (ClassSearcher)  
+INFO  Class search complete (3242 ms) (ClassSearcher)  
+INFO  Initializing SSL Context (DefaultSSLContextInitializer)  
+INFO  Initializing Random Number Generator... (SecureRandomFactory)  
+INFO  Random Number Generator initialization complete: SHA1PRNG (SecureRandomFactory)  
+INFO  Loaded 76 trusted CA certificates from the OS trust store. (DefaultTrustManagerFactory)  
+INFO  Loaded 118 trusted CA certificates from the Java default trust store. (DefaultTrustManagerFactory)  
+INFO  Headless startup complete (7855 ms) (AnalyzeHeadless)  
+INFO  Class searcher loaded 60 extension points (19 false positives) (ClassSearcher)  
+INFO  HEADLESS Script Paths:
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\Base\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\FunctionID\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Processors\PIC\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\GnuDemangler\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\WildcardAssembler\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Processors\Atmel\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Debug\Debugger-rmi-trace\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\PyGhidra\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Processors\8051\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\MicrosoftCodeAnalyzer\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\VersionTracking\ghidra_scripts
+    C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\Pebble\_re\scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Processors\DATA\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\Swift\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\PDB\ghidra_scripts
+    C:\Users\User\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Debug\Debugger\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\Decompiler\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\SystemEmulation\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\BSim\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\FileFormats\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Processors\JVM\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\BytePatterns\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\DecompilerDependent\ghidra_scripts (HeadlessAnalyzer)  
+INFO  HEADLESS: execution starts (HeadlessAnalyzer)  
+INFO  Opening existing project: C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\Pebble\_re\ghidra_proj\Pebble (HeadlessAnalyzer)  
+INFO  Opening project: C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\Pebble\_re\ghidra_proj\Pebble (HeadlessProject)  
+INFO  REPORT: Processing project file: /Pebble.exe (HeadlessAnalyzer)  
+INFO  REPORT: Execute script: DumpLook2.java  (HeadlessAnalyzer)  

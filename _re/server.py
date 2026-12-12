@@ -12,6 +12,27 @@ STAMP = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
 LOG = os.path.join(CAP, f"server-{STAMP}.log")
 lock = threading.RLock()
 CLIENTS = {}
+STATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "state")
+os.makedirs(STATE, exist_ok=True)
+FIXED = "b1fa4218b9051db29b355a396563d9bd"
+
+def progress_path():
+    return os.path.join(STATE, f"progress-{FIXED}.json")
+
+def load_progress():
+    try:
+        return json.load(open(progress_path(), encoding="utf-8"))
+    except Exception:
+        return None
+
+def save_progress(pages, total):
+    ordered = [pages[i] for i in range(total) if i in pages]
+    tmp = progress_path() + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(ordered, f)
+    os.replace(tmp, progress_path())
+    log(f"profile saved ({total} pages)")
+
 
 def log(m):
     with lock, open(LOG, "a", encoding="utf-8") as f:
@@ -52,7 +73,7 @@ def broadcast(obj, skip=None):
 
 def handle(c, addr):
     log(f"accept {addr}")
-    state = {"id": secrets.token_hex(16), "name": "Player", "joined": False}
+    state = {"id": FIXED, "name": "Player", "joined": False, "pages": {}}
     seed = 10090746429497901987
     try:
         for msg in recv_frames(c):
@@ -85,7 +106,8 @@ def handle(c, addr):
                 send(c, {"type": "block_snapshot_cells", "realm": realm,
                          "revision": 1, "cells": CELLS, "complete": True})
             elif t == "get_progress":
-                for page in PAGES:
+                saved = load_progress()
+                for page in (saved if saved else PAGES):
                     send(c, page)
             elif t == "get_signs":
                 send(c, {"type": "signs", "realm": realm, "revision": 0, "entries": [], "next": None})
@@ -126,11 +148,35 @@ def handle(c, addr):
                 send(c, {"type": "shop_state", "view": {"pebbles": 0, "products": []}})
             elif t == "chat":
                 text = msg.get("text") or ""
+                if text.startswith("/"):
+                    parts = text[1:].split()
+                    cmd = (parts[0].lower() if parts else "")
+                    if cmd == "gamemode" and len(parts) > 1:
+                        mode = {"0": 0, "survival": 0, "1": 1, "creative": 1,
+                                "2": 2, "spectator": 2}.get(parts[1].lower())
+                        if mode is not None:
+                            send(c, {"type": "game_mode", "mode": mode})
+                    elif cmd == "tp" and len(parts) >= 4:
+                        try:
+                            pos = [float(parts[1]), float(parts[2]), float(parts[3])]
+                        except ValueError:
+                            pos = None
+                        if pos:
+                            send(c, {"type": "teleported", "target": pos})
+                    elif cmd == "op":
+                        send(c, {"type": "operator", "op": True})
+                    continue
                 if text.strip():
                     broadcast({"type": "styled_chat",
                                "from": {"id": state["id"], "name": state["name"], "realm": realm},
                                "text": text, "global": True})
             elif t == "save_progress":
+                idx = msg.get("index")
+                total = msg.get("total")
+                if isinstance(idx, int) and isinstance(total, int):
+                    state["pages"][idx] = msg
+                    if len(state["pages"]) >= total:
+                        save_progress(state["pages"], total)
                 send(c, {"type": "progress_saved"})
             elif t in ("wearing", "publish_head_look", "get_player_head_look", "client_info",
                        "edit_blocks", "lookup_dimensions", "get_shared_books"):
