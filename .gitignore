@@ -6,6 +6,9 @@
 # ghidra project database
 /_re/ghidra_proj/
 
+# external Binary Ninja crack repo, cloned locally
+/BinaryNinjaCrack/
+
 # capture and TLS scratch
 /_re/capture.bin
 /_re/*.log
