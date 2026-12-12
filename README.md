@@ -26,6 +26,15 @@ the game's embedded content, which is plain text.
 - `_re/scripts/` — Ghidra headless scripts used
 - `PROTOCOL.md` — wire format, message catalog, server overrides
 
+## Docs
+
+- [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) — packaging, self-updater, `gpu.txt`
+  build gate, website/Ko-fi funnel, telemetry and the server advertisement file
+- [`docs/RENDERER.md`](docs/RENDERER.md) — recovered WGSL modules, terrain
+  vertex/fragment variants, bind groups, texture-array conventions, naga and backend split
+- [`docs/ENGINE.md`](docs/ENGINE.md) — engine stack, crate and module map,
+  client/server responsibility split, open questions
+
 ## Engine summary
 
 Not Bevy/Unity/Godot/Unreal. A custom in-house Rust engine over **wgpu 30.0.2**
