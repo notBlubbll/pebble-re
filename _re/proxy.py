@@ -1,14 +1,34 @@
-import socket, ssl, struct, threading, time, datetime
+"""MITM recorder for Pebble: plain TCP in, TLS to the real server, every frame logged.
 
-LOG = r"C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\Pebble\_re\proxy.log"
+Usage:  python _re/proxy.py
+Then:   $env:PEBBLE_SERVER = "127.0.0.1:28443"; Pebble.exe
+Frames land in _re/captures/session-<timestamp>.log, one line per frame, full body.
+"""
+import socket, ssl, struct, threading, datetime, os, base64, json
+
+CAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "captures")
+os.makedirs(CAP, exist_ok=True)
+STAMP = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+LOG = os.path.join(CAP, f"session-{STAMP}.log")
+RAW = os.path.join(CAP, f"session-{STAMP}.jsonl")
+
 LISTEN = ("127.0.0.1", 28443)
 UPSTREAM = ("pebbleworlds.com", 28443)
+lock = threading.Lock()
 
-def log(m):
-    with open(LOG, "a", encoding="utf-8") as f:
-        f.write(f"{datetime.datetime.now():%H:%M:%S.%f}"[:-3] + f" {m}\n")
+def log(msg):
+    with lock, open(LOG, "a", encoding="utf-8") as f:
+        f.write(f"{datetime.datetime.now():%H:%M:%S.%f}"[:-3] + f" {msg}\n")
 
-def pump(src, dst, tag, label):
+def record(direction, body):
+    with lock, open(RAW, "a", encoding="utf-8") as f:
+        f.write(json.dumps({
+            "t": datetime.datetime.now().isoformat(timespec="milliseconds"),
+            "dir": direction, "n": len(body),
+            "b64": base64.b64encode(body).decode(),
+        }) + "\n")
+
+def pump(src, dst, tag):
     buf = b""
     try:
         while True:
@@ -23,34 +43,46 @@ def pump(src, dst, tag, label):
                     break
                 body = buf[4:4 + n]
                 buf = buf[4 + n:]
-                log(f"{tag} {label} frame {n}: {body[:600]!r}")
+                record(tag, body)
+                try:
+                    log(f"{tag} {n}: {body.decode()}")
+                except UnicodeDecodeError:
+                    log(f"{tag} {n} (binary): {body[:400]!r}")
     except Exception as e:
-        log(f"{tag} pump end {e!r}")
+        log(f"{tag} end {e!r}")
     finally:
         try: dst.shutdown(socket.SHUT_WR)
         except Exception: pass
 
-def handle(c):
-    log(f"accept {c.getpeername()}")
-    ctx = ssl.create_default_context()
-    up = socket.create_connection(UPSTREAM, timeout=10)
-    up = ctx.wrap_socket(up, server_hostname=UPSTREAM[0])
-    log(f"upstream tls {up.version()} {up.cipher()[0]}")
-    t1 = threading.Thread(target=pump, args=(c, up, "C>S", "json"), daemon=True)
-    t2 = threading.Thread(target=pump, args=(up, c, "S>C", "json"), daemon=True)
-    t1.start(); t2.start(); t1.join(); t2.join()
-    c.close(); up.close()
+def handle(c, a):
+    log(f"accept {a}")
+    up = None
+    try:
+        ctx = ssl.create_default_context()
+        up = socket.create_connection(UPSTREAM, timeout=10)
+        up = ctx.wrap_socket(up, server_hostname=UPSTREAM[0])
+        log(f"upstream {up.version()} {up.cipher()[0]}")
+        t1 = threading.Thread(target=pump, args=(c, up, "C>S"), daemon=True)
+        t2 = threading.Thread(target=pump, args=(up, c, "S>C"), daemon=True)
+        t1.start(); t2.start(); t1.join(); t2.join()
+    except Exception as e:
+        log(f"handle error {e!r}")
+    finally:
+        for s in (c, up):
+            try:
+                if s: s.close()
+            except Exception:
+                pass
 
 open(LOG, "w").close()
+open(RAW, "w").close()
+log(f"listening {LISTEN[0]}:{LISTEN[1]} -> {UPSTREAM[0]}:{UPSTREAM[1]}")
 srv = socket.socket()
 srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-srv.bind(LISTEN); srv.listen(8); srv.settimeout(1.0)
-log("listening")
-end = time.time() + 70
-while time.time() < end:
+srv.bind(LISTEN); srv.listen(16)
+while True:
     try:
         c, a = srv.accept()
-    except socket.timeout:
-        continue
-    threading.Thread(target=handle, args=(c,), daemon=True).start()
-log("done")
+    except KeyboardInterrupt:
+        break
+    threading.Thread(target=handle, args=(c, a), daemon=True).start()
