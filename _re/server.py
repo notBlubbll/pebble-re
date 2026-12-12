@@ -1,0 +1,138 @@
+"""Minimal local Pebble server: enough of the protocol to get the client in-world.
+
+Run:  python _re/server.py
+Then: $env:PEBBLE_SERVER = "127.0.0.1:28443"; Pebble.exe
+Every frame is logged to _re/captures/server-<ts>.log.
+"""
+import socket, json, struct, threading, datetime, os, secrets, random
+
+CAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "captures")
+os.makedirs(CAP, exist_ok=True)
+STAMP = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+LOG = os.path.join(CAP, f"server-{STAMP}.log")
+lock = threading.Lock()
+
+def log(m):
+    with lock, open(LOG, "a", encoding="utf-8") as f:
+        f.write(f"{datetime.datetime.now():%H:%M:%S.%f}"[:-3] + f" {m}\n")
+
+def send(sock, obj):
+    body = json.dumps(obj, separators=(",", ":")).encode()
+    sock.sendall(struct.pack(">I", len(body)) + body)
+    log(f"S>C {len(body)}: {body.decode()[:300]}")
+
+def recv_frames(sock):
+    buf = b""
+    while True:
+        d = sock.recv(65536)
+        if not d:
+            return
+        buf += d
+        while len(buf) >= 4:
+            n = struct.unpack(">I", buf[:4])[0]
+            if len(buf) < 4 + n:
+                break
+            body = buf[4:4 + n]
+            buf = buf[4 + n:]
+            yield json.loads(body)
+
+def handle(c, addr):
+    log(f"accept {addr}")
+    state = {"id": secrets.token_hex(16), "name": "Player", "joined": False}
+    seed = 10090746429497901987
+    try:
+        for msg in recv_frames(c):
+            t = msg.get("type")
+            log(f"C>S {len(json.dumps(msg))}: {json.dumps(msg)[:300]}")
+            realm = {"kind": "home", "owner": state["id"]}
+
+            if t == "hello":
+                state["name"] = msg.get("name") or "Player"
+                send(c, {"type": "welcome", "version": 4,
+                         "player": {"id": state["id"], "name": state["name"], "realm": {"kind": "hall"}},
+                         "reconnect": secrets.token_hex(32), "home_seed": seed,
+                         "home_terrain": 8, "mirror": False})
+                send(c, {"type": "friends", "players": []})
+                send(c, {"type": "roster", "players": [
+                    {"id": state["id"], "name": state["name"], "realm": realm}]})
+                send(c, {"type": "poses", "players": []})
+                send(c, {"type": "name_styles", "players": []})
+                send(c, {"type": "wearing", "players": []})
+                send(c, {"type": "outfits", "players": []})
+                send(c, {"type": "operator", "op": True})
+            elif t == "join":
+                state["joined"] = True
+                send(c, {"type": "joined", "realm": realm, "seed": seed,
+                         "terrain": 8, "revision": 1, "editable": True})
+            elif t == "ping":
+                send(c, {"type": "pong", "nonce": msg.get("nonce")})
+            elif t in ("get_block_snapshot", "get_blocks"):
+                send(c, {"type": "block_snapshot_cells", "realm": realm,
+                         "revision": 1, "cells": CELLS, "complete": True})
+            elif t == "get_progress":
+                for page in PAGES:
+                    send(c, page)
+            elif t == "get_signs":
+                send(c, {"type": "signs", "realm": realm, "revision": 0, "entries": [], "next": None})
+            elif t == "get_chests":
+                send(c, {"type": "chests", "realm": realm, "entries": [], "next": None})
+            elif t == "get_furnaces":
+                send(c, {"type": "furnaces", "realm": realm, "furnaces": []})
+            elif t == "get_vehicles":
+                send(c, {"type": "vehicles", "realm": realm, "vehicles": [], "next": None})
+            elif t == "get_ground_items":
+                send(c, {"type": "ground_items", "realm": realm, "items": [], "next": None})
+            elif t == "get_hung_pictures":
+                send(c, {"type": "hung_pictures", "realm": realm, "revision": 0, "entries": [], "next": None})
+            elif t == "get_player_heads":
+                send(c, {"type": "player_heads", "realm": realm, "heads": [], "next": None})
+            elif t == "get_bed_claims":
+                send(c, {"type": "bed_claims", "realm": realm, "beds": [], "own": None})
+            elif t == "get_realm_props":
+                send(c, {"type": "realm_props", "realm": realm, "entries": []})
+            elif t == "get_auction":
+                send(c, {"type": "auction_board", "now": 0, "lots": [], "receipts": []})
+            elif t == "get_paintings":
+                send(c, {"type": "recent_paintings", "ids": []})
+            elif t == "list_realms":
+                send(c, {"type": "realms", "dimensions": []})
+                send(c, {"type": "dimension_directory", "dimensions": []})
+            elif t == "friends_page":
+                send(c, {"type": "friends_page", "players": [], "first": True})
+            elif t == "mob_roles":
+                send(c, {"type": "mob_roles", "realm": realm, "authority": state["id"],
+                         "peers": [state["id"]]})
+            elif t == "clock":
+                send(c, {"type": "clock", "realm": realm, "lead": True, "clock": None, "snap": True})
+            elif t == "dungeon":
+                send(c, {"type": "dungeon", "realm": realm, "by": "",
+                         "msg": {"d": "shared", "on": True}})
+            elif t == "shop_ask":
+                send(c, {"type": "shop_state", "view": {"pebbles": 0, "products": []}})
+            elif t == "save_progress":
+                send(c, {"type": "progress_saved"})
+            elif t in ("wearing", "publish_head_look", "get_player_head_look", "client_info",
+                       "edit_blocks", "lookup_dimensions", "get_shared_books"):
+                pass
+            else:
+                log(f"  (unhandled {t})")
+    except Exception as e:
+        log(f"err {e!r}")
+    finally:
+        log("close")
+        c.close()
+
+PAGES = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "progress_pages.json")))
+CELLS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "snapshot_cells.txt")).read().strip()
+
+open(LOG, "w").close()
+srv = socket.socket()
+srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+srv.bind(("127.0.0.1", 28443)); srv.listen(8)
+log("listening")
+while True:
+    try:
+        c, a = srv.accept()
+    except KeyboardInterrupt:
+        break
+    threading.Thread(target=handle, args=(c, a), daemon=True).start()

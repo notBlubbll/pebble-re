@@ -1,0 +1,403 @@
+23:10:41.394 listening
+23:12:06.054 accept ('127.0.0.1', 52199)
+23:12:06.054 close
+23:12:06.688 accept ('127.0.0.1', 52201)
+23:12:06.689 C>S 168: {"type": "hello", "version": 4, "name": "Blubbll", "invite": null, "reconnect": "eecced821d0417d8e974f0a1db4b4408e756e9604d9a617754628f476e2db005", "build": 2026121204}
+23:12:06.690 S>C 266: {"type":"welcome","version":4,"player":{"id":"f533155aa6e08b6858e78862b5fd45b4","name":"Blubbll","realm":{"kind":"hall"}},"reconnect":"bdf95810ce0bee83d0b8566484e115e6ed40cc4a46d6960a709103d2e9279f00","home_seed":10090746429497901987,"home_terrain":8,"mirror":false}
+23:12:06.691 S>C 31: {"type":"friends","players":[]}
+23:12:06.692 S>C 155: {"type":"roster","players":[{"id":"f533155aa6e08b6858e78862b5fd45b4","name":"Blubbll","realm":{"kind":"home","owner":"f533155aa6e08b6858e78862b5fd45b4"}}]}
+23:12:06.692 S>C 29: {"type":"poses","players":[]}
+23:12:06.693 S>C 35: {"type":"name_styles","players":[]}
+23:12:06.693 S>C 31: {"type":"wearing","players":[]}
+23:12:06.694 S>C 31: {"type":"outfits","players":[]}
+23:12:06.695 S>C 29: {"type":"operator","op":true}
+23:12:06.737 C>S 23: {"type": "list_realms"}
+23:12:06.738 S>C 33: {"type":"realms","dimensions":[]}
+23:12:06.738 S>C 46: {"type":"dimension_directory","dimensions":[]}
+23:12:06.739 C>S 46: {"type": "ping", "nonce": 5783276493070139395}
+23:12:06.739 S>C 43: {"type":"pong","nonce":5783276493070139395}
+23:12:06.741 C>S 46: {"type": "ping", "nonce": 5783280839576846339}
+23:12:06.742 S>C 43: {"type":"pong","nonce":5783280839576846339}
+23:12:06.742 C>S 46: {"type": "ping", "nonce": 5783276493120274433}
+23:12:06.743 S>C 43: {"type":"pong","nonce":5783276493120274433}
+23:12:06.744 C>S 46: {"type": "ping", "nonce": 5783259965969203203}
+23:12:06.744 S>C 43: {"type":"pong","nonce":5783259965969203203}
+23:12:06.745 C>S 24: {"type": "get_progress"}
+23:12:06.745 S>C 10050: {"type":"progress","index":0,"total":11,"data":"H4sIAAAAAAAE/+z9a5Pj1rH+C36VGihizhuIse6XejNhS1uWz8iWxq3tfXZ0/KMCJMEquEmCDZBdLjP6u8+Ta4EgwDurq7pbtra3JBQAgrjkyl8+mYnFdTItR9myKOfJ7Tqp8mw6o4V3xXyc3CYP5SxP0qR8nOcV/hzySaYEd0PPNB8PhR9KrTPpjTZy7Ifj5GOaTPJ8mdy+5coPbGrEQBmubCoNGwjB/P9Jk6fsMbnVA8Yc50KlyaJYjh6S
+23:12:06.746 S>C 10050: {"type":"progress","index":1,"total":11,"data":"FsYyjivpZ+eulEuc+bOM+g1Okx5oiXtzElNhp7OcavYKpjvtzmTUbPgKGgmk9FJbS5HIQVoxR3hqacW5pWG5aSTgcEQNrTxzLkV+g/NDtJqHNqH328a7TS0I9zDfmSY92ExIP8IRnlVGTDDp8jzT9DbRPIJrmFV7wogJI7lwxnmh4Nsvg1YIRCOuuJAs/BnetQWQtOLcBlppw6xTEpm1gWHSC97lljXCAZi00UobJBSR6CJwwQVy6CTEl8fB
+23:12:06.746 S>C 10050: {"type":"progress","index":2,"total":11,"data":"6xDQDJOI0rvJMoE9mwoYY4KGfkyWWQfvob1lh4EWMfH+eAns2TxjzpvcZWPFYYnzKGiyern/K15MeC4tM8JI49PNr3jtihmkMNK9t6I4Ir0etJi2pGOYkZbTgiCZEgYX8mRcSOtYWM9x99hAYjwuygs0jO1UeuAk93gFih7hFTAVeYWPta4Ky6/JKwO38eK8ip7hGixxPWDWGA3A97CEsytHzdtN2Lbo58OklkxzMuBXxZLB+BKUFziDpc+h
+23:12:06.747 S>C 10050: {"type":"progress","index":3,"total":11,"data":"A60xyxzXfJI7kGkeoTUv78vhFG4km07LR4xKUDwY8IZZXDODQcE5t7iES5mlGVdM+Q25uJB9dHkNYDnjlUK9lQ2U6vXTe4ut3lhjBaMdiWCgURw85/QOSxkkDzXeHxc8cLh9wYMVO/RC/P6Yv2wf/THBA0onV+Prh2w1RZasM3/sYzGGU7+lHFCdZzPUZfDAYgUiuVXkfShqvRhliLtOoIz7gXKCU/DeYxmn7xw1LMMhFv1cmOHMeSQBWpTh
+23:12:06.748 S>C 10050: {"type":"progress","index":4,"total":11,"data":"l22B92O5vKnh48g4e5TjXGnGjePMebjQhnL7r0EapZ2wuPLAueALIuEMY+GvOJ4QPguphVeAm9sucW125pzxinMbOrVcZ9EZYRUJtIuQx1HNSt21FRm46ViRgex6CPoL1906MSy/ZgKuB73X6/DldJFFOQuvoP81W652fgKFD6xwQiPISHrIAqbaDBxotMiruthOPmMsRofo6a/zzPopu7oCr5yCH8f3fyK0WtNchLgOZorB1T7pI7jqKSSL
+23:12:06.748 S>C 10050: {"type":"progress","index":5,"total":11,"data":"oakoZzE4zparCvaQJlXTmCrUQEpGmfBrHLySwmhm4PlbDw8b7Yb86+TNgR9mETiZ5odZJHm3EcYviLvuvpU4LmBjy7xCMYcGRDadJrchvqWdL5lDErGAoRdzz2DhXGofaiGa4iL4Z9QM4NDbJ35EKPQy+871dcB39EbDE0ZRE9RL2VcCf8sKCpuarVzvdiD1Do4qSX97/9PKorAME+/LCC6RmMNl9Ftd2zcthNapEDrlRlDW+DC9FBRgFekl
+23:12:06.749 S>C 10050: {"type":"progress","index":6,"total":11,"data":"F7zbLOot9nDGO29Q7mQDK63AMIzjJ3raNCkPTpOoUs6x63kSATFxpGFhh0SIFlsnhK2T6eu9YceuJ1HXz5bTyxtBiRonUMP1QAmH/6V92Usfa2EDb78DG63x6AQZewub8y0m19b1uDfckVmdQc25nC0XsrHHCJzWYOHN2yd+EXYY5GknLbsLDin7WOpjh6v+K3c77SvaYzNsuE8dZ7jCafah09G5OhW4Q9wIcisTCuvWeyVGHjtFOzXG78qq
+23:12:06.749 S>C 10050: {"type":"progress","index":7,"total":11,"data":"4csxEmiqfrm4PeSpBF5gEvYix6ZOQYStRNqfoG5Dhp63kk8QXkK0Ic9JhLGQkUEdBGFoIHppGgkZRC8dWuOPxRyTaZ8z/wIjgGctT3vs8vt/vtvymwXxucvn2/u3NsWTmOknL3mhnrycX9x5/tX5CXck5+RfZgTUhFzx+ypozz4M7b24Qxf14o76SEz35Z3UpSbN06d8G2Z6fjfvo4+9uJM884s7WWaGNLVGhpZRMuoStUPmVHsgDF0oxH1A
+23:12:06.750 S>C 10050: {"type":"progress","index":8,"total":11,"data":"I8+idWwPoPpgNGLpA0nW1EjpAcUmteI7WlMdSje3iDDKdNOM0AFKlvAMAxcFkE0RbSKSMBS1RRzbdnczEa2uB0lqV/JijIfdILZZRDasqZOkYk1Rt4gb0ISCUsSxpjiCaIaKbhEfQUPdKkWBetDJo4DAESIaOGf4n41pOGqHBfbwF7IGSwKxgAUNHbiJQdEjsYtgHgkmLRAaQyKWlOCgbYKG2CI/Ateq6SouqJO6+WauMNSpcHRigeGQqHAc
+23:12:06.751 S>C 10050: {"type":"progress","index":9,"total":11,"data":"W8gI4JZlj0Te1qJu29b0Jf229aPfSoVDLQrbA4CiR9YD2Ck7C7V4kNOlL+23bQ/SAolF7HRN6bn8BkbghJ1Z92r8y9397nZ7uMEuK+7F/nj7+D1uvEE0fVFe6Xc0uxflzj8gRv1ROzE5JB2vT1u5rpkq4iXowlscrKTdrYN2fhl8ChxZ5i1FG+y7+YhurHY8cQK2TO6i04sxe92bcX1XWqP3xcRupWsZWqf2oEb2PkIAmFu24EsHyGKAHELI
+23:12:06.751 S>C 627: {"type":"progress","index":10,"total":11,"data":"3HNc7h7vr1/vN4fH/b13er/e+g+leb936/33m2tg/QTct/v1DxvYEPBms7493Kxepdas7tb369UrJLy63N0/PrwOOqhEIAZoPuweb19f7T88HNa3AILk3W4P/vVuv327ZXxiQ4uURAOr7777cYXnnchidbPzTzx37+83+9Wr1WXyZp2lSXVZ2zy5vkzrS5fna1cXeeGu68vr1U8Gvlt4IpJH9XAud4ZffHTl/8XQrP+5hTQxq6vd7Q6oML3
+23:12:06.752 C>S 46: {"type": "ping", "nonce": 5783277528224628739}
+23:12:06.752 S>C 43: {"type":"pong","nonce":5783277528224628739}
+23:12:06.753 C>S 46: {"type": "ping", "nonce": 5783268792092544519}
+23:12:06.753 S>C 43: {"type":"pong","nonce":5783268792092544519}
+23:12:06.754 C>S 46: {"type": "ping", "nonce": 5783268792092544521}
+23:12:06.754 S>C 43: {"type":"pong","nonce":5783268792092544521}
+23:12:06.755 C>S 46: {"type": "ping", "nonce": 5783268792092544517}
+23:12:06.755 S>C 43: {"type":"pong","nonce":5783268792092544517}
+23:12:06.756 C>S 46: {"type": "ping", "nonce": 5783268792092544515}
+23:12:06.756 S>C 43: {"type":"pong","nonce":5783268792092544515}
+23:12:06.757 C>S 46: {"type": "ping", "nonce": 5783258849176911875}
+23:12:06.758 S>C 43: {"type":"pong","nonce":5783258849176911875}
+23:12:06.759 C>S 46: {"type": "ping", "nonce": 5783258849226850307}
+23:12:06.760 S>C 43: {"type":"pong","nonce":5783258849226850307}
+23:12:06.761 C>S 46: {"type": "ping", "nonce": 5783258849125400579}
+23:12:06.761 S>C 43: {"type":"pong","nonce":5783258849125400579}
+23:12:06.762 C>S 46: {"type": "ping", "nonce": 5783258849294548995}
+23:12:06.762 S>C 43: {"type":"pong","nonce":5783258849294548995}
+23:12:06.763 C>S 46: {"type": "ping", "nonce": 5783258849294548997}
+23:12:06.763 S>C 43: {"type":"pong","nonce":5783258849294548997}
+23:12:06.764 C>S 46: {"type": "ping", "nonce": 5783257736763604995}
+23:12:06.764 S>C 43: {"type":"pong","nonce":5783257736763604995}
+23:12:06.765 C>S 46: {"type": "ping", "nonce": 5783268787966181379}
+23:12:06.765 S>C 43: {"type":"pong","nonce":5783268787966181379}
+23:12:06.766 C>S 46: {"type": "ping", "nonce": 5783264333782056963}
+23:12:06.766 S>C 43: {"type":"pong","nonce":5783264333782056963}
+23:12:06.767 C>S 46: {"type": "ping", "nonce": 5783264329622290435}
+23:12:06.768 S>C 43: {"type":"pong","nonce":5783264329622290435}
+23:12:06.768 C>S 46: {"type": "ping", "nonce": 5783262190845231107}
+23:12:06.769 S>C 43: {"type":"pong","nonce":5783262190845231107}
+23:12:06.770 C>S 46: {"type": "ping", "nonce": 5783273129942646787}
+23:12:06.770 S>C 43: {"type":"pong","nonce":5783273129942646787}
+23:12:06.771 C>S 46: {"type": "ping", "nonce": 5783269814479618051}
+23:12:06.771 S>C 43: {"type":"pong","nonce":5783269814479618051}
+23:12:06.772 C>S 46: {"type": "ping", "nonce": 5783263290106183683}
+23:12:06.772 S>C 43: {"type":"pong","nonce":5783263290106183683}
+23:12:06.773 C>S 46: {"type": "ping", "nonce": 5783263290106183685}
+23:12:06.776 S>C 43: {"type":"pong","nonce":5783263290106183685}
+23:12:06.776 C>S 46: {"type": "ping", "nonce": 5783257797060722691}
+23:12:06.777 S>C 43: {"type":"pong","nonce":5783257797060722691}
+23:12:06.778 C>S 46: {"type": "ping", "nonce": 5783259970397470723}
+23:12:06.778 S>C 43: {"type":"pong","nonce":5783259970397470723}
+23:12:06.779 C>S 46: {"type": "ping", "nonce": 5783258849411858435}
+23:12:06.779 S>C 43: {"type":"pong","nonce":5783258849411858435}
+23:12:06.780 C>S 46: {"type": "ping", "nonce": 5783266571645747203}
+23:12:06.781 S>C 43: {"type":"pong","nonce":5783266571645747203}
+23:12:06.781 C>S 46: {"type": "ping", "nonce": 5783266571645747205}
+23:12:06.782 S>C 43: {"type":"pong","nonce":5783266571645747205}
+23:12:06.782 C>S 46: {"type": "ping", "nonce": 5783257779981254659}
+23:12:06.783 S>C 43: {"type":"pong","nonce":5783257779981254659}
+23:12:06.783 C>S 46: {"type": "ping", "nonce": 5783256705954742277}
+23:12:06.784 S>C 43: {"type":"pong","nonce":5783256705954742277}
+23:12:06.784 C>S 46: {"type": "ping", "nonce": 5783267675350827011}
+23:12:06.785 S>C 43: {"type":"pong","nonce":5783267675350827011}
+23:12:06.785 C>S 46: {"type": "ping", "nonce": 5783277545169485827}
+23:12:06.786 S>C 43: {"type":"pong","nonce":5783277545169485827}
+23:12:06.786 C>S 46: {"type": "ping", "nonce": 5783276441530531843}
+23:12:06.787 S>C 43: {"type":"pong","nonce":5783276441530531843}
+23:12:06.787 C>S 46: {"type": "ping", "nonce": 5783268719228878851}
+23:12:06.788 S>C 43: {"type":"pong","nonce":5783268719228878851}
+23:12:06.788 C>S 46: {"type": "ping", "nonce": 5783262190913323011}
+23:12:06.789 S>C 43: {"type":"pong","nonce":5783262190913323011}
+23:12:06.793 C>S 46: {"type": "ping", "nonce": 5783269848704679939}
+23:12:06.795 S>C 43: {"type":"pong","nonce":5783269848704679939}
+23:12:06.796 C>S 46: {"type": "ping", "nonce": 5783277558188736515}
+23:12:06.796 S>C 43: {"type":"pong","nonce":5783277558188736515}
+23:12:06.797 C>S 46: {"type": "ping", "nonce": 5783257767080099843}
+23:12:06.798 S>C 43: {"type":"pong","nonce":5783257767080099843}
+23:12:06.798 C>S 46: {"type": "ping", "nonce": 5783259991771643907}
+23:12:06.799 S>C 43: {"type":"pong","nonce":5783259991771643907}
+23:12:06.799 C>S 46: {"type": "ping", "nonce": 5783273121470152705}
+23:12:06.799 S>C 43: {"type":"pong","nonce":5783273121470152705}
+23:12:06.800 C>S 46: {"type": "ping", "nonce": 5783257771307958275}
+23:12:06.800 S>C 43: {"type":"pong","nonce":5783257771307958275}
+23:12:06.801 C>S 46: {"type": "ping", "nonce": 5783257775418245123}
+23:12:06.801 S>C 43: {"type":"pong","nonce":5783257775418245123}
+23:12:06.802 C>S 46: {"type": "ping", "nonce": 5783273190123307011}
+23:12:06.803 S>C 43: {"type":"pong","nonce":5783273190123307011}
+23:12:06.804 C>S 46: {"type": "ping", "nonce": 5783272077676118019}
+23:12:06.811 S>C 43: {"type":"pong","nonce":5783272077676118019}
+23:12:06.811 C>S 46: {"type": "ping", "nonce": 5783269874340265987}
+23:12:06.813 S>C 43: {"type":"pong","nonce":5783269874340265987}
+23:12:06.813 C>S 46: {"type": "ping", "nonce": 5783269874609291267}
+23:12:06.814 S>C 43: {"type":"pong","nonce":5783269874609291267}
+23:12:06.815 C>S 46: {"type": "ping", "nonce": 5783273194601840643}
+23:12:06.815 S>C 43: {"type":"pong","nonce":5783273194601840643}
+23:12:06.816 C>S 46: {"type": "ping", "nonce": 5783273194636115969}
+23:12:06.817 S>C 43: {"type":"pong","nonce":5783273194636115969}
+23:12:06.818 C>S 46: {"type": "ping", "nonce": 5783256624551755777}
+23:12:06.819 S>C 43: {"type":"pong","nonce":5783256624551755777}
+23:12:06.820 C>S 46: {"type": "ping", "nonce": 5783269874307629059}
+23:12:06.820 S>C 43: {"type":"pong","nonce":5783269874307629059}
+23:12:06.821 C>S 46: {"type": "ping", "nonce": 5783269874307629061}
+23:12:06.822 S>C 43: {"type":"pong","nonce":5783269874307629061}
+23:12:06.822 C>S 46: {"type": "ping", "nonce": 5783269874307629063}
+23:12:06.827 S>C 43: {"type":"pong","nonce":5783269874307629063}
+23:12:06.828 C>S 46: {"type": "ping", "nonce": 5783269874307629065}
+23:12:06.828 S>C 43: {"type":"pong","nonce":5783269874307629065}
+23:12:06.829 C>S 46: {"type": "ping", "nonce": 5783269874307629067}
+23:12:06.830 S>C 43: {"type":"pong","nonce":5783269874307629067}
+23:12:06.831 C>S 46: {"type": "ping", "nonce": 5783260004673323009}
+23:12:06.832 S>C 43: {"type":"pong","nonce":5783260004673323009}
+23:12:06.832 C>S 46: {"type": "ping", "nonce": 5783260004673323011}
+23:12:06.833 S>C 43: {"type":"pong","nonce":5783260004673323011}
+23:12:06.833 C>S 46: {"type": "ping", "nonce": 5783260004673323013}
+23:12:06.834 S>C 43: {"type":"pong","nonce":5783260004673323013}
+23:12:06.834 C>S 46: {"type": "ping", "nonce": 5783258866524028931}
+23:12:06.835 S>C 43: {"type":"pong","nonce":5783258866524028931}
+23:12:06.835 C>S 46: {"type": "ping", "nonce": 5783272099401826307}
+23:12:06.836 S>C 43: {"type":"pong","nonce":5783272099401826307}
+23:12:06.837 C>S 46: {"type": "ping", "nonce": 5783272099401826309}
+23:12:06.838 S>C 43: {"type":"pong","nonce":5783272099401826309}
+23:12:06.838 C>S 46: {"type": "ping", "nonce": 5783268775013580803}
+23:12:06.839 S>C 43: {"type":"pong","nonce":5783268775013580803}
+23:12:06.841 C>S 46: {"type": "ping", "nonce": 5783273207185539073}
+23:12:06.842 S>C 43: {"type":"pong","nonce":5783273207185539073}
+23:12:06.843 C>S 46: {"type": "ping", "nonce": 5783273203141443587}
+23:12:06.843 S>C 43: {"type":"pong","nonce":5783273203141443587}
+23:12:06.844 C>S 46: {"type": "ping", "nonce": 5783263290391461889}
+23:12:06.845 S>C 43: {"type":"pong","nonce":5783263290391461889}
+23:12:06.845 C>S 46: {"type": "ping", "nonce": 5783263290323107843}
+23:12:06.846 S>C 43: {"type":"pong","nonce":5783263290323107843}
+23:12:06.847 C>S 46: {"type": "ping", "nonce": 5783263290474364931}
+23:12:06.847 S>C 43: {"type":"pong","nonce":5783263290474364931}
+23:12:06.848 C>S 46: {"type": "ping", "nonce": 5783264402719834115}
+23:12:06.849 S>C 43: {"type":"pong","nonce":5783264402719834115}
+23:12:06.850 C>S 46: {"type": "ping", "nonce": 5783264402519097345}
+23:12:06.850 S>C 43: {"type":"pong","nonce":5783264402519097345}
+23:12:06.851 C>S 25: {"type": "get_paintings"}
+23:12:06.852 S>C 36: {"type":"recent_paintings","ids":[]}
+23:12:06.852 C>S 46: {"type": "ping", "nonce": 5783269900361728001}
+23:12:06.854 S>C 43: {"type":"pong","nonce":5783269900361728001}
+23:12:06.855 C>S 88: {"type": "join", "realm": {"kind": "home", "owner": "b1fa4218b9051db29b355a396563d9bd"}}
+23:12:06.856 S>C 153: {"type":"joined","realm":{"kind":"home","owner":"f533155aa6e08b6858e78862b5fd45b4"},"seed":10090746429497901987,"terrain":8,"revision":1,"editable":true}
+23:12:06.870 C>S 109: {"type": "get_blocks", "realm": {"kind": "home", "owner": "f533155aa6e08b6858e78862b5fd45b4"}, "after": null}
+23:12:06.871 S>C 858: {"type":"block_snapshot_cells","realm":{"kind":"home","owner":"f533155aa6e08b6858e78862b5fd45b4"},"revision":1,"cells":"PABAAUGFDDwAQAFClQxDAF0BQYcMQwBdAUKXDEgAQQFBgQxIAEEBQpEMTQA4AUGCDE0AOAFCkgxdADwBQYUMXQA8AUKVDF8AMAFChgxfADABQ5YMZgA8AUGEDGYAPAFClAxpAE8BQccJaQBRAUHHCWkAUgFBxwlqAE4BQcYJagBRAUHHCWoA
+23:12:16.696 C>S 46: {"type": "ping", "nonce": 5783264333782974465}
+23:12:16.696 S>C 43: {"type":"pong","nonce":5783264333782974465}
+23:12:26.697 C>S 46: {"type": "ping", "nonce": 5783264333782974465}
+23:12:26.697 S>C 43: {"type":"pong","nonce":5783264333782974465}
+23:12:26.980 C>S 46: {"type": "ping", "nonce": 5783269900361728001}
+23:12:26.981 S>C 43: {"type":"pong","nonce":5783269900361728001}
+23:12:31.980 C>S 25: {"type": "get_paintings"}
+23:12:31.981 S>C 36: {"type":"recent_paintings","ids":[]}
+23:12:36.701 C>S 46: {"type": "ping", "nonce": 5783264333782974465}
+23:12:36.702 S>C 43: {"type":"pong","nonce":5783264333782974465}
+23:12:46.712 C>S 46: {"type": "ping", "nonce": 5783264333782974465}
+23:12:46.713 S>C 43: {"type":"pong","nonce":5783264333782974465}
+23:12:47.265 C>S 46: {"type": "ping", "nonce": 5783269900361728001}
+23:12:47.266 S>C 43: {"type":"pong","nonce":5783269900361728001}
+23:12:52.163 C>S 67: {"type": "pose", "position": [172.5, 65.0, 57.5], "yaw": 5.0081124}
+23:12:52.164   (unhandled pose)
+23:12:52.197 C>S 28: {"type": "get_shared_books"}
+23:12:52.221 C>S 67: {"type": "pose", "position": [172.5, 65.0, 57.5], "yaw": 5.0081124}
+23:12:52.222   (unhandled pose)
+23:12:52.327 C>S 67: {"type": "pose", "position": [172.5, 65.0, 57.5], "yaw": 5.0081124}
+23:12:52.328   (unhandled pose)
+23:12:52.425 C>S 67: {"type": "pose", "position": [172.5, 65.0, 57.5], "yaw": 5.0081124}
+23:12:52.425   (unhandled pose)
+23:12:52.523 C>S 67: {"type": "pose", "position": [172.5, 65.0, 57.5], "yaw": 5.0081124}
+23:12:52.524   (unhandled pose)
+23:12:52.621 C>S 10062: {"type": "save_progress", "index": 0, "total": 11, "data": "H4sIAAAAAAAE/+z9a5PjyJH+C36VWrTZnjdoWtwv+WZNqp6e1tmWWqvq0Zyxsr+lgSSYCRVJsEBmpVJp9d338YggCPDOvFRXa2o0UjEJEMTFw3/+uHsEH7NpPSpWVT3Prh6zpiymM3rxoZqPs6vstp6VWZ7V9/OywZ8TLSXXuihMydzQOO1K65wRQz0ZKz1U2ec8m5TlKrt6z60Y6NzoAcu1Hej/k2cPxX12pQeMOc6FyrNF
+23:12:52.622 S>C 25: {"type":"progress_saved"}
+23:12:52.623 C>S 10062: {"type": "save_progress", "index": 1, "total": 11, "data": "rJnlxmiuoGKfiaHWPBdliaqpHiTzJQdWFjSFnWK/xT4K1T3MSH60gKMFkmedCkx/kQeYO+vzp4c4L4Gfzod/rJqyDzClzZ52a2Es47iSfnbuQrnEmT/JqN/hMukBN7g3RzEVdoJnO86ptFcw3Wl3JaO0IbQaPyVB90uIT1+g8COk9FJbS5HIXloxR3hqacW5pWG5biTgcESJVp45lyO/wfk+Ws1Dm9DHTePduhaEe1huLZMe
+23:12:52.623 S>C 25: {"type":"progress_saved"}
+23:12:52.624 C>S 10062: {"type": "save_progress", "index": 2, "total": 11, "data": "vG6m4+tm/7r46UvGv1Ge7JdmXM2L5iE4/eR7ryfTanGNoU1PNt7f5bS+vz4KNKk9s955ZyE7C+Smqq1mEyYRpXeTZQJ7pgoYY4KGfkyWWQfvob1l+4EWMfHxrGTZZTxjzpvSFWPFYYnzKGiK5Wr3V7yY8FxaZoSRxufrX/HaFjMhLTI+pWKYtqRjmJGW0wtBMiUMrvdswIW0joX3oV+gYiTGYxwjJzSM7VR64CR3eAWKHuAV
+23:12:52.625 S>C 25: {"type":"progress_saved"}
+23:12:52.626 C>S 10062: {"type": "save_progress", "index": 3, "total": 11, "data": "OK75pHQg0zxCa17f1MMp3Egxndb3GJWIbeLgFN4Qs7hmBoOCc25xCecySzOumILPiuTiQvbR5QlcztBN4ECXUr1+em/xnjfWWMFoRyIYaBQHz4nkFmc5g+ShxvunpLfgim9D0xpGcuuZ8OZkWnwKrYJ4vSxXSDjixW2Bgj7u2VpTPxFfoHR2Mb5+LO6mq3LcWT/2vhrDqV9RDmiJUiBOEQ8sViCyK0VGQlHr2ShD3HUEZdwP
+23:12:52.627 S>C 25: {"type":"progress_saved"}
+23:12:52.628 C>S 10062: {"type": "save_progress", "index": 4, "total": 11, "data": "YkppmFZ5/cdsWDZnA2800U5MhmNXbID3U716s6zp+HlqH+TCGxCOc6UZN44z5+FCE+V2p0EapZ2wuPLAueALIuEMY+GvOJ4QPguphVeAm9u84tpsrTnjFec2dGq5zktnhFUk0M5CHkc1K3eXVmTgpmNFBl7x9kvP6OhB7/U6fDldZIXMHiL2TnGoWa89wwdWOKERZPQL8MBUm4EDjRb9Ao6xGB1IlObZBcz6ubi4Aq+cgh/H
+23:12:52.629 S>C 25: {"type":"progress_saved"}
+23:12:52.629 C>S 10062: {"type": "save_progress", "index": 5, "total": 11, "data": "UnYmz+IakiG+pZ1P/mgLH0jEAoYm5p7AwqnUPtQCC6a4CP4ZNQM49BbpB4RCL7PvXF8HvKUZDVRMS0G9lH0l8Lei+5stXG93IPUOjipJf3v/08qisAwT78sILpGYw2X0W13bmRZC61wInXMjKGschtlOeVlBATaRXhJOKgZ5EtcqhfeIt7RRQlgXnm8nw/W2bppv6/8fh1pCXzD06Vc5G0NYozjD0EDYtZdqjHnYR0s15mkC
+23:12:52.630 S>C 25: {"type":"progress_saved"}
+23:12:52.631 C>S 10062: {"type": "save_progress", "index": 6, "total": 11, "data": "APoxmxSzaopkQnQaH8+KMS5M4wo1YlppXwgY2TzwM1sE9hDx82wZxiAX3kjOmOJCClyz8B6S5jz8+IFk0jGBi40QwjH6FNKKY3QQg7Rh1ikJcgwMk17wbrOot8CQM955g3InC3PtMAzj+ImeNj/wW1sq5xy7nk+iK7Bmi0SIFlsnhK2TafGpvgP48XpZrvDY8eK2QOGqE843CHaesDgJu5xEXT9bT6uXQg3XAyUc/pMj+ukk
+23:12:52.631 S>C 25: {"type":"progress_saved"}
+23:12:52.632 C>S 10062: {"type": "save_progress", "index": 7, "total": 11, "data": "LtYQiwlPsGh73uTOFE1+dFHI+kJE7nHUBRIH7KDPOwAxFzZ4JCghgwtpWTTPVEx/EJBIE3KhKRwCCPIoST1P3kidOpBmIQ1LQSCUT66mrQNAQkVqhKQ5w5G4R3CGpqnGmZPmMQKFAAKSGjSHcoYktsfhD43Fnn7SlmpGBdEgXUKUoZ8npO0R/KFhLZhSbunYIEQI4aBYQBSgPEqCMMrt8rHpjApyxhJEgGYJjVYhStaybGzE
+23:12:52.632 S>C 25: {"type":"progress_saved"}
+23:12:52.633 C>S 10062: {"type": "save_progress", "index": 8, "total": 11, "data": "xylthAsNg0Sv+dCHGufMDNGjuwhiV6dbYgfXymEGfuKhNkPe89Qgy+UIMsRfoonhyzPSU8KWJJj3ERwiLlnEex7xJKsAHk8tfuAnoS9xBiZovgI4gJagPc0H4HMFwAx6GvTyKKSYKgIm0HKoj/FEorEyoAZ9DPBJscg1UcVJMB/pPFoFlKCPRD4pHOmGgwHlPAgel4GmfGACTVlH9cj4iysDfQSNdmdUCWfQqKmnPGk0gAnq
+23:12:52.634 S>C 25: {"type":"progress_saved"}
+23:12:52.635 C>S 10062: {"type": "save_progress", "index": 9, "total": 11, "data": "oAIwyBuaOACDVDSxQ9mNj7IGIA8BYFBQARjkDU0cgEEqmthhrBsfZfVYPh6S0Cx2N5TYoe6pOQhQDnnIIbJvNdWgXJAClmkiHNEEVtYAAAiEgZSN3r7ZQvtm1DcFx5qVlbjRb14YRSe0H+e28ICuSmWWsMwniVYAF/zqWZ7xDWlUQxBcnwWiX0O7nIAo5FOAgWJ0qHIBMl1jnAhAagmFq7OXOCzkI9CIJLQHlbFmcyJBt3qi
+23:12:52.635 S>C 25: {"type":"progress_saved"}
+23:12:52.636 C>S 531: {"type": "save_progress", "index": 10, "total": 11, "data": "9Xp/v9mjeZm8XmdpUl3WNk+uL9P60uX52tVFXrjr+vJ69U+D2C0ikcmjejiXO1PmeJZa/ieGZv2PLbSJWV3tbndAhev1huN2j1HHaeZxs3ol4v0a2Rv5crd7G/RXt7sHP2L23xD8cPOIQYf4T6Aj/Xjpr3PnEhS7Lja2uiyqvNqUVVWkl/nr6yy/zH7y0jEy73f72+vvd5f/tbk6YIi++5jO/Lh6OOz2Ye+53V29JSKSvNv
+23:12:52.636 S>C 25: {"type":"progress_saved"}
+23:12:52.637 C>S 67: {"type": "pose", "position": [172.5, 65.0, 57.5], "yaw": 5.0081124}
+23:12:52.637   (unhandled pose)
+23:12:52.724 C>S 75: {"type": "pose", "position": [172.51233, 65.0, 57.496235], "yaw": 5.010747}
+23:12:52.725   (unhandled pose)
+23:12:52.814 C>S 74: {"type": "pose", "position": [172.69191, 65.0, 57.43996], "yaw": 5.025797}
+23:12:52.814   (unhandled pose)
+23:12:52.926 C>S 74: {"type": "pose", "position": [173.0183, 65.0, 57.33553], "yaw": 5.0111723}
+23:12:52.926   (unhandled pose)
+23:12:53.019 C>S 75: {"type": "pose", "position": [173.37596, 65.0, 57.228607], "yaw": 4.686081}
+23:12:53.019   (unhandled pose)
+23:12:53.121 C>S 76: {"type": "pose", "position": [173.56206, 65.0, 57.177097], "yaw": 4.3898983}
+23:12:53.121   (unhandled pose)
+23:12:53.225 C>S 73: {"type": "pose", "position": [173.62442, 65.0, 57.1602], "yaw": 4.209598}
+23:12:53.225   (unhandled pose)
+23:12:53.334 C>S 75: {"type": "pose", "position": [173.64252, 65.0, 57.155334], "yaw": 4.203258}
+23:12:53.335   (unhandled pose)
+23:12:53.416 C>S 75: {"type": "pose", "position": [173.64745, 65.0, 57.15402], "yaw": 4.2041106}
+23:12:53.417   (unhandled pose)
+23:12:53.517 C>S 75: {"type": "pose", "position": [173.64873, 65.0, 57.153675], "yaw": 4.204128}
+23:12:53.517   (unhandled pose)
+23:12:53.620 C>S 75: {"type": "pose", "position": [173.64906, 65.0, 57.153587], "yaw": 4.204128}
+23:12:53.620   (unhandled pose)
+23:12:53.725 C>S 74: {"type": "pose", "position": [173.64914, 65.0, 57.15356], "yaw": 3.790561}
+23:12:53.726   (unhandled pose)
+23:12:53.828 C>S 75: {"type": "pose", "position": [173.64914, 65.0, 57.15356], "yaw": 2.6310768}
+23:12:53.829   (unhandled pose)
+23:12:53.939 C>S 74: {"type": "pose", "position": [173.64914, 65.0, 57.15356], "yaw": 2.352021}
+23:12:53.940   (unhandled pose)
+23:12:54.028 C>S 74: {"type": "pose", "position": [173.64914, 65.0, 57.15356], "yaw": 2.321409}
+23:12:54.029   (unhandled pose)
+23:12:54.118 C>S 75: {"type": "pose", "position": [173.64914, 65.0, 57.15356], "yaw": 2.3205264}
+23:12:54.119   (unhandled pose)
+23:12:54.228 C>S 75: {"type": "pose", "position": [173.64914, 65.0, 57.15356], "yaw": 2.3205068}
+23:12:54.228   (unhandled pose)
+23:12:54.335 C>S 75: {"type": "pose", "position": [173.64914, 65.0, 57.15356], "yaw": 2.0867493}
+23:12:54.335   (unhandled pose)
+23:12:54.429 C>S 75: {"type": "pose", "position": [173.64914, 65.0, 57.15356], "yaw": 0.8760667}
+23:12:54.429   (unhandled pose)
+23:12:54.554 C>S 76: {"type": "pose", "position": [173.64914, 65.0, 57.15356], "yaw": 0.45067906}
+23:12:54.554   (unhandled pose)
+23:12:54.702 C>S 76: {"type": "pose", "position": [173.64914, 65.0, 57.15356], "yaw": 0.43265772}
+23:12:54.703   (unhandled pose)
+23:12:54.772 C>S 76: {"type": "pose", "position": [173.64914, 65.0, 57.15356], "yaw": 0.35950154}
+23:12:54.773   (unhandled pose)
+23:12:54.856 C>S 77: {"type": "pose", "position": [173.64914, 65.0, 57.15356], "yaw": -0.66927177}
+23:12:54.856   (unhandled pose)
+23:12:54.955 C>S 76: {"type": "pose", "position": [173.64914, 65.0, 57.15356], "yaw": -1.3518176}
+23:12:54.955   (unhandled pose)
+23:12:55.071 C>S 75: {"type": "pose", "position": [173.64914, 65.0, 57.15356], "yaw": -1.410999}
+23:12:55.071   (unhandled pose)
+23:12:55.152 C>S 76: {"type": "pose", "position": [173.64914, 65.0, 57.15356], "yaw": -1.4100218}
+23:12:55.153   (unhandled pose)
+23:12:55.299 C>S 76: {"type": "pose", "position": [173.64914, 65.0, 57.15356], "yaw": -1.4099829}
+23:12:55.300   (unhandled pose)
+23:12:55.373 C>S 76: {"type": "pose", "position": [173.76283, 65.0, 57.13512], "yaw": -1.4099816}
+23:12:55.374   (unhandled pose)
+23:12:55.474 C>S 74: {"type": "pose", "position": [174.2439, 65.0, 57.1601], "yaw": -1.9919924}
+23:12:55.475   (unhandled pose)
+23:12:55.564 C>S 76: {"type": "pose", "position": [174.56175, 65.0, 57.25682], "yaw": -2.0385017}
+23:12:55.564   (unhandled pose)
+23:12:55.662 C>S 76: {"type": "pose", "position": [174.98477, 65.0, 57.43712], "yaw": -2.0393794}
+23:12:55.663   (unhandled pose)
+23:12:55.763 C>S 76: {"type": "pose", "position": [175.14589, 65.0, 57.51177], "yaw": -2.0393867}
+23:12:55.764   (unhandled pose)
+23:12:55.872 C>S 77: {"type": "pose", "position": [175.22415, 65.0, 57.548637], "yaw": -2.0393867}
+23:12:55.873   (unhandled pose)
+23:12:55.956 C>S 76: {"type": "pose", "position": [175.23984, 65.0, 57.55608], "yaw": -2.0393867}
+23:12:55.957   (unhandled pose)
+23:12:56.066 C>S 76: {"type": "pose", "position": [175.24608, 65.0, 57.559048], "yaw": -2.506574}
+23:12:56.067   (unhandled pose)
+23:12:56.157 C>S 75: {"type": "pose", "position": [175.2472, 65.0, 57.55958], "yaw": -2.8066454}
+23:12:56.157   (unhandled pose)
+23:12:56.285 C>S 76: {"type": "pose", "position": [175.24762, 65.0, 57.55978], "yaw": -2.8978214}
+23:12:56.286   (unhandled pose)
+23:12:56.366 C>S 76: {"type": "pose", "position": [175.2477, 65.0, 57.559814], "yaw": -2.8984852}
+23:12:56.367   (unhandled pose)
+23:12:56.469 C>S 76: {"type": "pose", "position": [175.2477, 65.0, 57.559826], "yaw": -2.8985019}
+23:12:56.469   (unhandled pose)
+23:12:56.573 C>S 76: {"type": "pose", "position": [175.2477, 65.0, 57.559826], "yaw": -2.8985019}
+23:12:56.574   (unhandled pose)
+23:12:56.669 C>S 76: {"type": "pose", "position": [175.2477, 65.0, 57.559826], "yaw": -2.8985019}
+23:12:56.670   (unhandled pose)
+23:12:56.713 C>S 46: {"type": "ping", "nonce": 5783264333782974465}
+23:12:56.713 S>C 43: {"type":"pong","nonce":5783264333782974465}
+23:12:56.776 C>S 76: {"type": "pose", "position": [175.2477, 65.0, 57.559826], "yaw": -2.8985019}
+23:12:56.776   (unhandled pose)
+23:12:56.860 C>S 76: {"type": "pose", "position": [175.2477, 65.0, 57.559826], "yaw": -2.8985019}
+23:12:56.860   (unhandled pose)
+23:12:56.969 C>S 74: {"type": "pose", "position": [175.2477, 65.0, 57.559826], "yaw": -2.93504}
+23:12:56.970   (unhandled pose)
+23:12:57.067 C>S 75: {"type": "pose", "position": [175.2383, 65.0, 57.63899], "yaw": -3.5076694}
+23:12:57.068   (unhandled pose)
+23:12:57.169 C>S 75: {"type": "pose", "position": [175.153, 65.0, 57.901802], "yaw": -3.6815834}
+23:12:57.170   (unhandled pose)
+23:12:57.253 C>S 25: {"type": "get_paintings"}
+23:12:57.253 S>C 36: {"type":"recent_paintings","ids":[]}
+23:12:57.268 C>S 77: {"type": "pose", "position": [174.98595, 65.0, 58.240498], "yaw": -3.6886227}
+23:12:57.269   (unhandled pose)
+23:12:57.371 C>S 76: {"type": "pose", "position": [174.78046, 65.0, 58.600925], "yaw": -3.688703}
+23:12:57.372   (unhandled pose)
+23:12:57.469 C>S 76: {"type": "pose", "position": [174.56166, 65.0, 58.967342], "yaw": -3.688704}
+23:12:57.470   (unhandled pose)
+23:12:57.571 C>S 76: {"type": "pose", "position": [174.33873, 65.0, 59.335407], "yaw": -3.688704}
+23:12:57.572   (unhandled pose)
+23:12:57.669 C>S 76: {"type": "pose", "position": [174.14273, 65.0, 59.657772], "yaw": -3.688704}
+23:12:57.670   (unhandled pose)
+23:12:57.769 C>S 75: {"type": "pose", "position": [174.05446, 65.0, 59.80283], "yaw": -3.688704}
+23:12:57.769   (unhandled pose)
+23:12:57.870 C>S 75: {"type": "pose", "position": [174.0261, 65.0, 59.849438], "yaw": -3.665546}
+23:12:57.871   (unhandled pose)
+23:12:57.971 C>S 77: {"type": "pose", "position": [174.01802, 65.0, 59.862724], "yaw": -3.5510814}
+23:12:57.971   (unhandled pose)
+23:12:58.071 C>S 76: {"type": "pose", "position": [174.01582, 65.0, 59.866295], "yaw": -3.437259}
+23:12:58.071   (unhandled pose)
+23:12:58.174 C>S 77: {"type": "pose", "position": [173.98438, 65.0, 59.978218], "yaw": -3.3804066}
+23:12:58.175   (unhandled pose)
+23:12:58.267 C>S 75: {"type": "pose", "position": [173.90985, 65.0, 60.27337], "yaw": -3.356292}
+23:12:58.268   (unhandled pose)
+23:12:58.373 C>S 81: {"type": "pose", "position": [173.82307, 65.38731, 60.651546], "yaw": -3.3300354}
+23:12:58.373   (unhandled pose)
+23:12:58.468 C>S 81: {"type": "pose", "position": [173.73793, 65.90802, 61.047363], "yaw": -3.3099792}
+23:12:58.468   (unhandled pose)
+23:12:58.570 C>S 77: {"type": "pose", "position": [173.6564, 66.1014, 61.451347], "yaw": -3.30307}
+23:12:58.570   (unhandled pose)
+23:12:58.671 C>S 80: {"type": "pose", "position": [173.57817, 65.98044, 61.86138], "yaw": -3.3027937}
+23:12:58.671   (unhandled pose)
+23:12:58.770 C>S 81: {"type": "pose", "position": [173.5024, 65.557556, 62.275814], "yaw": -3.3027909}
+23:12:58.770   (unhandled pose)
+23:12:58.871 C>S 80: {"type": "pose", "position": [173.4284, 64.84472, 62.693443], "yaw": -3.3027909}
+23:12:58.871   (unhandled pose)
+23:12:58.973 C>S 72: {"type": "pose", "position": [173.35587, 64.0, 62.7], "yaw": -3.2774813}
+23:12:58.973   (unhandled pose)
+23:12:59.071 C>S 68: {"type": "pose", "position": [173.3, 64.0, 62.7], "yaw": -3.1623623}
+23:12:59.071   (unhandled pose)
+23:12:59.171 C>S 72: {"type": "pose", "position": [173.30983, 64.0, 62.7], "yaw": -2.7611456}
+23:12:59.171   (unhandled pose)
+23:12:59.259 C>S 70: {"type": "pose", "position": [173.37352, 64.0, 62.7], "yaw": -2.37161}
+23:12:59.259   (unhandled pose)
+23:12:59.373 C>S 72: {"type": "pose", "position": [173.44687, 64.0, 62.7], "yaw": -2.1051443}
+23:12:59.374   (unhandled pose)
+23:12:59.475 C>S 72: {"type": "pose", "position": [173.46803, 64.0, 62.7], "yaw": -2.0494616}
+23:12:59.475   (unhandled pose)
+23:12:59.573 C>S 72: {"type": "pose", "position": [173.47437, 64.0, 62.7], "yaw": -1.9707745}
+23:12:59.574   (unhandled pose)
+23:12:59.672 C>S 72: {"type": "pose", "position": [173.47612, 64.0, 62.7], "yaw": -1.8061502}
+23:12:59.672   (unhandled pose)
+23:12:59.775 C>S 72: {"type": "pose", "position": [173.47658, 64.0, 62.7], "yaw": -1.7960207}
+23:12:59.775   (unhandled pose)
+23:12:59.872 C>S 71: {"type": "pose", "position": [173.4767, 64.0, 62.7], "yaw": -1.8337545}
+23:12:59.872   (unhandled pose)
+23:12:59.967 C>S 72: {"type": "pose", "position": [173.47672, 64.0, 62.7], "yaw": -1.3168583}
+23:12:59.968   (unhandled pose)
+23:13:00.075 C>S 72: {"type": "pose", "position": [173.47672, 64.0, 62.7], "yaw": -1.0557667}
+23:13:00.085   (unhandled pose)
+23:13:00.160 C>S 72: {"type": "pose", "position": [173.47672, 64.0, 62.7], "yaw": -1.0605904}
+23:13:00.161   (unhandled pose)
+23:13:00.207 C>S 194: {"type": "edit_blocks", "realm": {"kind": "home", "owner": "f533155aa6e08b6858e78862b5fd45b4"}, "edits": [{"position": [77, 65, 312], "state": 3206}, {"position": [77, 66, 312], "state": 3222}]}
+23:13:00.207 C>S 28: {"type": "get_shared_books"}
+23:13:00.266 C>S 72: {"type": "pose", "position": [173.47672, 64.0, 62.7], "yaw": -1.0608217}
+23:13:00.267   (unhandled pose)
+23:13:00.372 C>S 71: {"type": "pose", "position": [173.47672, 64.0, 62.7], "yaw": -1.060823}
+23:13:00.373   (unhandled pose)
+23:13:00.485 C>S 71: {"type": "pose", "position": [173.47672, 64.0, 62.7], "yaw": -1.060823}
+23:13:00.485   (unhandled pose)
+23:13:00.584 C>S 78: {"type": "pose", "position": [173.50133, 64.0, 62.685383], "yaw": -0.97979516}
+23:13:00.585   (unhandled pose)
+23:13:00.663 C>S 78: {"type": "pose", "position": [173.67719, 64.0, 62.489002], "yaw": -0.20548722}
+23:13:00.664   (unhandled pose)
+23:13:00.780 C>S 82: {"type": "pose", "position": [173.81046, 64.26775, 62.160954], "yaw": -0.16987391}
+23:13:00.780   (unhandled pose)
+23:13:00.861 C>S 81: {"type": "pose", "position": [173.9208, 64.84432, 61.791004], "yaw": -0.16955435}
+23:13:00.862   (unhandled pose)
+23:13:00.956 C>S 80: {"type": "pose", "position": [174.00479, 65.0725, 61.470898], "yaw": -0.1695487}
+23:13:00.957   (unhandled pose)
+23:13:01.074 C>S 79: {"type": "pose", "position": [174.1135, 65.0219, 61.00962], "yaw": -0.16712384}
+23:13:01.074   (unhandled pose)
+23:13:01.157 C>S 77: {"type": "pose", "position": [174.17752, 65.0, 60.668053], "yaw": 0.10716443}
+23:13:01.157   (unhandled pose)
+23:13:01.257 C>S 76: {"type": "pose", "position": [174.20389, 65.0, 60.329548], "yaw": 1.1495367}
+23:13:01.258   (unhandled pose)
+23:13:01.360 C>S 76: {"type": "pose", "position": [174.20892, 65.0, 60.189888], "yaw": 1.5381895}
+23:13:01.361   (unhandled pose)
+23:13:01.462 C>S 76: {"type": "pose", "position": [174.20993, 65.0, 60.146152], "yaw": 1.5485575}
+23:13:01.462   (unhandled pose)
