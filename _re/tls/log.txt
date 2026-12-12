@@ -1,2 +1,15 @@
-22:26:07 listening 127.0.0.1:28443
-22:27:07 done
+22:28:42 listening 127.0.0.1:28443
+22:29:11 tcp accept ('127.0.0.1', 65401)
+22:29:11 tls error SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1081)')
+22:29:15 done
+22:29:19 tcp accept ('127.0.0.1', 65408)
+22:29:19 tls error SSLError(1, '[SSL: WRONG_VERSION_NUMBER] wrong version number (_ssl.c:1081)')
+22:29:19 tcp accept ('127.0.0.1', 65409)
+22:29:19 tls error SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1081)')
+22:29:27 tcp accept ('127.0.0.1', 65417)
+22:29:27 tls error SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1081)')
+22:29:35 tcp accept ('127.0.0.1', 65428)
+22:29:35 tls error SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1081)')
+22:29:43 tcp accept ('127.0.0.1', 65434)
+22:29:43 tls error SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1081)')
+22:30:13 done

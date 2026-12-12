@@ -21,7 +21,7 @@ def log(msg):
 open(LOG, "w").close()
 log("listening 127.0.0.1:28443")
 
-deadline = time.time() + 60
+deadline = time.time() + 90
 while time.time() < deadline:
     try:
         raw, addr = srv.accept()

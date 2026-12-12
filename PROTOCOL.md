@@ -29,15 +29,56 @@ the default scheme it should send its handshake first.
 - errors `invalid protocol message`, `cannot encode protocol message`
 - JSON is a serde **internally tagged enum**, tag field `type`
 
-## Handshake
+## Handshake — confirmed by capture
 
-Client sends `hello` (carrying `version`, `build`, `invite`, `reconnect`), server
-answers `welcome` or `error` / `update_required`. `update_required` makes the client
-fetch a newer build from the web API.
+Captured end-to-end through `_re/proxy.py` (see `_re/captures/handshake.log`).
+The client speaks **plain TCP** whenever the configured address has no `tls://`
+scheme — no certificate is needed to impersonate a server locally.
 
-Web API used around login: `/api/device/start`, `/api/device/poll`,
-`/api/game-login`, `https://pebbleworlds.com/activate?code=…`. Whether a private
-server can accept without a web-API token is untested.
+Client, first frame:
+```json
+{"type":"hello","version":4,"name":"Blubbll","invite":"pb_<64 hex>","reconnect":null,"build":2026121204}
+```
+`invite` is the website-issued credential; `reconnect` is a 64-hex session token
+returned by `welcome` and reused on resume.
+
+Server, reply:
+```json
+{"type":"welcome","version":4,
+ "player":{"id":"<32 hex>","name":"Blubbll","realm":{"kind":"hall"}},
+ "reconnect":"<64 hex>","home_seed":10090746429497901987,
+ "home_terrain":8,"mirror":false}
+```
+then `friends`, `roster`, `poses`; the client answers with `list_realms`,
+`get_progress`, `get_paintings`, `client_info`, `join`:
+```json
+{"type":"join","realm":{"kind":"home","owner":"<player id>"}}
+```
+and the server sends `joined`:
+```json
+{"type":"joined","realm":{"kind":"home","owner":"<id>"},"seed":<u64>,"terrain":8,"revision":57,"editable":true}
+```
+after which blocks stream as gzip pages: `get_block_snapshot` →
+`block_snapshot_cells` (`cells` is base64 gzip), and `progress` pages use the
+same `index`/`total`/`data` shape.
+
+A server that accepts any `hello` and answers the frames above is enough to reach
+the world; no web-API token is validated on the socket.
+
+## MITM proxy
+
+`_re/proxy.py` listens on `127.0.0.1:28443`, opens TLS to
+`pebbleworlds.com:28443`, and logs every length-prefixed JSON frame both ways.
+
+```
+python _re/proxy.py
+$env:PEBBLE_SERVER = "127.0.0.1:28443"
+Pebble.exe
+```
+
+`_re/fake.py` is the same framing without an upstream, for replaying canned
+replies. `_re/plain.py` just dumps the first bytes of a connection.
+
 
 ## Message catalog
 
@@ -101,7 +142,8 @@ pebble_showered dimension_entries dimension_added grave_owned grave_returns
 
 ## Open questions
 
-- exact `hello` / `welcome` field order and whether a token from `/api/game-login`
-  is mandatory
+- whether `invite` can be self-issued (a random `pb_` value) or must come from
+  `/api/game-login`
+- `update_required` handling and the build gate
+- voice payloads (`voice`, `voice_listen`) and their codec
 - TLS hostname verification behaviour against a user-installed root
-- whether `invite` / `reconnect` short-circuit auth
