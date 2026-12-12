@@ -101,7 +101,7 @@ def handle(c, addr):
                 send(c, {"type": "joined", "realm": realm, "seed": seed,
                          "terrain": 8, "revision": 1, "editable": True})
                 send(c, {"type": "operator", "op": True})
-                send(c, {"type": "game_mode", "mode": 1})
+                send(c, {"type": "game_mode", "mode": "creative"})
             elif t == "ping":
                 send(c, {"type": "pong", "nonce": msg.get("nonce")})
             elif t in ("get_block_snapshot", "get_blocks"):
@@ -110,7 +110,7 @@ def handle(c, addr):
             elif t == "get_progress":
                 saved = load_progress()
                 for page in (saved if saved else PAGES):
-                    send(c, page)
+                    send(c, dict(page, type="progress"))
             elif t == "get_signs":
                 send(c, {"type": "signs", "realm": realm, "revision": 0, "entries": [], "next": None})
             elif t == "get_chests":
@@ -157,7 +157,8 @@ def handle(c, addr):
                         mode = {"0": 0, "survival": 0, "1": 1, "creative": 1,
                                 "2": 2, "spectator": 2}.get(parts[1].lower())
                         if mode is not None:
-                            send(c, {"type": "game_mode", "mode": mode})
+                            send(c, {"type": "game_mode", "mode":
+                                      {0: "survival", 1: "creative", 2: "spectator"}[mode]})
                     elif cmd == "tp" and len(parts) >= 4:
                         try:
                             pos = [float(parts[1]), float(parts[2]), float(parts[3])]
@@ -172,11 +173,20 @@ def handle(c, addr):
                     broadcast({"type": "styled_chat",
                                "from": {"id": state["id"], "name": state["name"], "realm": realm},
                                "text": text, "global": True})
+            elif t == "set_game_mode":
+                m = msg.get("mode")
+                if not isinstance(m, str):
+                    m = {0: "survival", 1: "creative", 2: "spectator"}.get(m, "survival")
+                send(c, {"type": "game_mode", "mode": m})
+            elif t in ("teleport_accept", "teleport_request"):
+                pos = msg.get("pos") or msg.get("target")
+                if isinstance(pos, list) and len(pos) == 3:
+                    send(c, {"type": "teleported", "target": pos})
             elif t == "save_progress":
                 idx = msg.get("index")
                 total = msg.get("total")
                 if isinstance(idx, int) and isinstance(total, int):
-                    state["pages"][idx] = msg
+                    state["pages"][idx] = dict(msg, type="progress")
                     if len(state["pages"]) >= total:
                         save_progress(state["pages"], total)
                 send(c, {"type": "progress_saved"})
