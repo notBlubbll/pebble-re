@@ -1,0 +1,32 @@
+[
+ {
+  "file": "shader_00_0x21864d4.wgsl",
+  "offset": "0x21864d4",
+  "entrypoints": 1
+ },
+ {
+  "file": "shader_01_0x219416f.wgsl",
+  "offset": "0x219416f",
+  "entrypoints": 12
+ },
+ {
+  "file": "shader_02_0x21a2bfd.wgsl",
+  "offset": "0x21a2bfd",
+  "entrypoints": 21
+ },
+ {
+  "file": "shader_03_0x2231ff5.wgsl",
+  "offset": "0x2231ff5",
+  "entrypoints": 4
+ },
+ {
+  "file": "shader_04_0x2240f55.wgsl",
+  "offset": "0x2240f55",
+  "entrypoints": 1
+ },
+ {
+  "file": "shader_05_0x225be2c.wgsl",
+  "offset": "0x225be2c",
+  "entrypoints": 2
+ }
+]

@@ -1,0 +1,19 @@
+# game payload, not committed
+/assets/
+/Pebble.exe
+/README.txt
+
+# ghidra project database
+/_re/ghidra_proj/
+
+# capture and TLS scratch
+/_re/capture.bin
+/_re/*.log
+/_re/tls/*.key
+/_re/tls/*.csr
+/_re/tls/srv.crt
+/_re/tls/san.cnf
+
+__pycache__/
+*.pyc
+/mind-automation-state.json

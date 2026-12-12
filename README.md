@@ -1,0 +1,58 @@
+# pebble-re
+
+Reverse engineering of **Pebble** (pebbleworlds.com), a closed-source Windows voxel
+sandbox written in Rust. Research notes, extracted content, decompiled code and
+protocol work. **No game assets and no game binary are committed here.**
+
+- Target: `Pebble.exe`, PE32+ x86_64, 40,777,216 bytes, unsigned, no manifest
+- SHA256 `5FAEE8DB2F796EFD1D1ECC3B363C9B47F87EB5B04D5AAF6512C6C076558270F3`
+- Version resource: Pebble 0.1.0, build stamp `2026121203`; the client self-updates to
+  `%APPDATA%\Pebble\updates\<build>\Pebble\Pebble.exe`
+- Toolchain: Rust, `x86_64-pc-windows-gnu`, rustc commit `20ddd017…` (2026-11-25),
+  cross-compiled from `/tmp/pebble-public-2026121203` on a `/Users/gam0295` host
+- Stripped: no `_ZN`/`_R` symbols, no `.debug_*`, no PDB, no DWARF
+
+## What this repo is
+
+Findings only. Full source recovery is not possible from a stripped release Rust
+binary; the useful result is a structural decompile of the parts that matter, plus
+the game's embedded content, which is plain text.
+
+- `_re/FINDINGS.md` — main report: engine, build, what is recoverable, method
+- `_re/decompiled/` — Ghidra C for backend selection (env override, gpu.txt reader,
+  directive parser, word→enum matcher, adapter init)
+- `_re/extracted/` — 6 recovered WGSL shader modules, 4,500 JSON gameplay rows,
+  source-module map, panic anchors
+- `_re/scripts/` — Ghidra headless scripts used
+- `PROTOCOL.md` — wire format, message catalog, server overrides
+
+## Engine summary
+
+Not Bevy/Unity/Godot/Unreal. A custom in-house Rust engine over **wgpu 30.0.2**
+(`wgpu-core`, `wgpu-hal`, `naga`) with **winit 0.30.13**, `glow`/`glutin_wgl_sys` for
+GL, `glam`, `image`, `fontdue`, `rodio`/`cpal`/`symphonia`, `ureq`/`native-tls`
+(SChannel). Backends `dx12|vulkan|metal|gl|software` are selected from
+`PEBBLE_GPU`, `WGPU_BACKEND` or `%APPDATA%\Pebble\gpu.txt`
+(`use`/`trying`/`bad`/`build`), resolved by the matcher at `0x140ab7de0` to the enum
+table at `0x213b2d0`.
+
+## Reproduce
+
+```
+git clone <this repo>
+# obtain Pebble.exe (pebbleworlds.com), verify the SHA256 above
+ghidraRun                       # or headless:
+$env:MAXMEM="8G"
+& "$GHIDRA\support\analyzeHeadless.bat" proj Pebble -import Pebble.exe `
+  -processor "x86:LE:64:default" -scriptPath _re/scripts -postScript DumpRefs.java `
+  -analysisTimeoutPerFile 1200
+```
+
+`_re/extract.py`, `_re/anchors.py`, `_re/json_fix.py` re-derive the extracted content
+from the binary.
+
+## Legal
+
+Game code and content are the Pebble author's. This repo holds only derived research
+artifacts (notes, extracted strings, decompiled C). Keep the game's assets and
+executable out of it.
