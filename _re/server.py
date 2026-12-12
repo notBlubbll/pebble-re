@@ -15,6 +15,24 @@ CLIENTS = {}
 STATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "state")
 os.makedirs(STATE, exist_ok=True)
 FIXED = "b1fa4218b9051db29b355a396563d9bd"
+MODES = ("survival", "creative", "spectator")
+
+def player_path():
+    return os.path.join(STATE, "player.json")
+
+def load_player():
+    try:
+        d = json.load(open(player_path(), encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+def save_player(p):
+    tmp = player_path() + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(p, f)
+    os.replace(tmp, player_path())
+
 
 def progress_path():
     return os.path.join(STATE, f"progress-{FIXED}.json")
@@ -101,7 +119,7 @@ def handle(c, addr):
                 send(c, {"type": "joined", "realm": realm, "seed": seed,
                          "terrain": 8, "revision": 1, "editable": True})
                 send(c, {"type": "operator", "op": True})
-                send(c, {"type": "game_mode", "mode": "creative"})
+                send(c, {"type": "game_mode", "mode": load_player().get("mode", "creative")})
             elif t == "ping":
                 send(c, {"type": "pong", "nonce": msg.get("nonce")})
             elif t in ("get_block_snapshot", "get_blocks"):
@@ -154,11 +172,14 @@ def handle(c, addr):
                     parts = text[1:].split()
                     cmd = (parts[0].lower() if parts else "")
                     if cmd == "gamemode" and len(parts) > 1:
-                        mode = {"0": 0, "survival": 0, "1": 1, "creative": 1,
-                                "2": 2, "spectator": 2}.get(parts[1].lower())
-                        if mode is not None:
-                            send(c, {"type": "game_mode", "mode":
-                                      {0: "survival", 1: "creative", 2: "spectator"}[mode]})
+                        mode = {"0": "survival", "survival": "survival", "1": "creative",
+                                "creative": "creative", "2": "spectator",
+                                "spectator": "spectator"}.get(parts[1].lower())
+                        if mode:
+                            p = load_player()
+                            p["mode"] = mode
+                            save_player(p)
+                            send(c, {"type": "game_mode", "mode": mode})
                     elif cmd == "tp" and len(parts) >= 4:
                         try:
                             pos = [float(parts[1]), float(parts[2]), float(parts[3])]
@@ -177,6 +198,10 @@ def handle(c, addr):
                 m = msg.get("mode")
                 if not isinstance(m, str):
                     m = {0: "survival", 1: "creative", 2: "spectator"}.get(m, "survival")
+                if m in MODES:
+                    p = load_player()
+                    p["mode"] = m
+                    save_player(p)
                 send(c, {"type": "game_mode", "mode": m})
             elif t in ("teleport_accept", "teleport_request"):
                 pos = msg.get("pos") or msg.get("target")
