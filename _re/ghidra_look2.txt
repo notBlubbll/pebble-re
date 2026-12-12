@@ -41,3 +41,6 @@ INFO  Opening existing project: C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\Pebble\
 INFO  Opening project: C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\Pebble\_re\ghidra_proj\Pebble (HeadlessProject)  
 INFO  REPORT: Processing project file: /Pebble.exe (HeadlessAnalyzer)  
 INFO  REPORT: Execute script: DumpLook2.java  (HeadlessAnalyzer)  
+INFO  SCRIPT: C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\Pebble\_re\scripts\DumpLook2.java (HeadlessAnalyzer)  
+INFO  DumpLook2.java> imageBase=140000000 (GhidraScript)  
+INFO  DumpLook2.java> === scan appearance_field_table @141f38e34 (GhidraScript)  

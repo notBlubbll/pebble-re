@@ -100,6 +100,8 @@ def handle(c, addr):
                 state["joined"] = True
                 send(c, {"type": "joined", "realm": realm, "seed": seed,
                          "terrain": 8, "revision": 1, "editable": True})
+                send(c, {"type": "operator", "op": True})
+                send(c, {"type": "game_mode", "mode": 1})
             elif t == "ping":
                 send(c, {"type": "pong", "nonce": msg.get("nonce")})
             elif t in ("get_block_snapshot", "get_blocks"):
