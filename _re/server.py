@@ -10,7 +10,8 @@ CAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "captures")
 os.makedirs(CAP, exist_ok=True)
 STAMP = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
 LOG = os.path.join(CAP, f"server-{STAMP}.log")
-lock = threading.Lock()
+lock = threading.RLock()
+CLIENTS = {}
 
 def log(m):
     with lock, open(LOG, "a", encoding="utf-8") as f:
@@ -36,6 +37,19 @@ def recv_frames(sock):
             buf = buf[4 + n:]
             yield json.loads(body)
 
+def broadcast(obj, skip=None):
+    dead = []
+    with lock:
+        for cid, s in list(CLIENTS.items()):
+            if s is skip:
+                continue
+            try:
+                send(s, obj)
+            except Exception:
+                dead.append(cid)
+        for cid in dead:
+            CLIENTS.pop(cid, None)
+
 def handle(c, addr):
     log(f"accept {addr}")
     state = {"id": secrets.token_hex(16), "name": "Player", "joined": False}
@@ -48,6 +62,7 @@ def handle(c, addr):
 
             if t == "hello":
                 state["name"] = msg.get("name") or "Player"
+                CLIENTS[state["id"]] = c
                 send(c, {"type": "welcome", "version": 4,
                          "player": {"id": state["id"], "name": state["name"], "realm": {"kind": "hall"}},
                          "reconnect": secrets.token_hex(32), "home_seed": seed,
@@ -109,6 +124,12 @@ def handle(c, addr):
                          "msg": {"d": "shared", "on": True}})
             elif t == "shop_ask":
                 send(c, {"type": "shop_state", "view": {"pebbles": 0, "products": []}})
+            elif t == "chat":
+                text = msg.get("text") or ""
+                if text.strip():
+                    broadcast({"type": "styled_chat",
+                               "from": {"id": state["id"], "name": state["name"], "realm": realm},
+                               "text": text, "global": True})
             elif t == "save_progress":
                 send(c, {"type": "progress_saved"})
             elif t in ("wearing", "publish_head_look", "get_player_head_look", "client_info",
@@ -119,6 +140,7 @@ def handle(c, addr):
     except Exception as e:
         log(f"err {e!r}")
     finally:
+        CLIENTS.pop(state["id"], None)
         log("close")
         c.close()
 

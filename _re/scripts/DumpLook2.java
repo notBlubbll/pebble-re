@@ -1,23 +1,19 @@
 import ghidra.app.script.GhidraScript;
-import ghidra.program.model.address.Address;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.InstructionIterator;
 import ghidra.program.model.scalar.Scalar;
+import ghidra.program.model.address.Address;
 import ghidra.app.decompiler.*;
 
 public class DumpLook2 extends GhidraScript {
     DecompInterface di;
 
     boolean matches(Instruction ins, long target) {
-        int n = ins.getNumOperands();
-        for (int i = 0; i < n; i++) {
-            Object[] objs = ins.getOpObjects(i);
-            for (Object o : objs) {
-                if (o instanceof Scalar) {
-                    long v = ((Scalar) o).getUnsignedValue();
-                    if (v == target) return true;
-                }
+        for (int i = 0; i < ins.getNumOperands(); i++) {
+            for (Object o : ins.getOpObjects(i)) {
+                if (o instanceof Scalar && ((Scalar) o).getUnsignedValue() == target) return true;
+                if (o instanceof Address && ((Address) o).getOffset() == target) return true;
             }
         }
         return false;
@@ -26,7 +22,8 @@ public class DumpLook2 extends GhidraScript {
     public void run() throws Exception {
         di = new DecompInterface();
         di.openProgram(currentProgram);
-        long[] targets = { 0x1f38e34L, 0x1f3ff3dL, 0x212c199L, 0x21466f5L, 0x21565a6L };
+        println("imageBase=" + currentProgram.getImageBase());
+        long[] targets = { 0x141f38e34L, 0x141f3ff3dL, 0x14212c199L, 0x1421466f5L, 0x1421565a6L };
         String[] labels = { "appearance_field_table", "character.rs", "publish_head_look",
                 "lookleft", "character.rs2" };
         java.util.HashSet<Long> funcs = new java.util.HashSet<Long>();

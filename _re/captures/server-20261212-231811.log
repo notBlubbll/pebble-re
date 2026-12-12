@@ -1,0 +1,187 @@
+23:18:11.510 listening
+23:18:13.308 accept ('127.0.0.1', 52600)
+23:18:13.308 C>S 105: {"type": "hello", "version": 4, "name": "TestBot", "invite": null, "reconnect": "x", "build": 2026121204}
+23:18:13.309 S>C 266: {"type":"welcome","version":4,"player":{"id":"85e45055ac2a8c7d3be8a311562782d4","name":"TestBot","realm":{"kind":"hall"}},"reconnect":"4c8080fdfd1e12419593d88f42f54a2b95a15255a1804102d522b52741bc79a2","home_seed":10090746429497901987,"home_terrain":8,"mirror":false}
+23:18:13.310 S>C 31: {"type":"friends","players":[]}
+23:18:13.310 S>C 155: {"type":"roster","players":[{"id":"85e45055ac2a8c7d3be8a311562782d4","name":"TestBot","realm":{"kind":"home","owner":"85e45055ac2a8c7d3be8a311562782d4"}}]}
+23:18:13.311 S>C 29: {"type":"poses","players":[]}
+23:18:13.311 S>C 35: {"type":"name_styles","players":[]}
+23:18:13.312 S>C 31: {"type":"wearing","players":[]}
+23:18:13.312 S>C 31: {"type":"outfits","players":[]}
+23:18:13.313 S>C 29: {"type":"operator","op":true}
+23:18:13.604 C>S 88: {"type": "join", "realm": {"kind": "home", "owner": "00000000000000000000000000000000"}}
+23:18:13.606 S>C 153: {"type":"joined","realm":{"kind":"home","owner":"85e45055ac2a8c7d3be8a311562782d4"},"seed":10090746429497901987,"terrain":8,"revision":1,"editable":true}
+23:18:13.905 C>S 46: {"type": "chat", "text": "hello from testbot"}
+23:18:13.907 S>C 197: {"type":"styled_chat","from":{"id":"85e45055ac2a8c7d3be8a311562782d4","name":"TestBot","realm":{"kind":"home","owner":"85e45055ac2a8c7d3be8a311562782d4"}},"text":"hello from testbot","global":true}
+23:18:16.972 close
+23:18:42.529 accept ('127.0.0.1', 52627)
+23:18:42.529 close
+23:18:43.494 accept ('127.0.0.1', 52628)
+23:18:43.495 C>S 168: {"type": "hello", "version": 4, "name": "Blubbll", "invite": null, "reconnect": "bdf95810ce0bee83d0b8566484e115e6ed40cc4a46d6960a709103d2e9279f00", "build": 2026121204}
+23:18:43.496 S>C 266: {"type":"welcome","version":4,"player":{"id":"c6741493aba40d0d5ba9a021191f3a51","name":"Blubbll","realm":{"kind":"hall"}},"reconnect":"cf50667dcc91b0ce476c9587ffe195d1ab30cbaa0d723c6e994bafb3e79f214a","home_seed":10090746429497901987,"home_terrain":8,"mirror":false}
+23:18:43.496 S>C 31: {"type":"friends","players":[]}
+23:18:43.497 S>C 155: {"type":"roster","players":[{"id":"c6741493aba40d0d5ba9a021191f3a51","name":"Blubbll","realm":{"kind":"home","owner":"c6741493aba40d0d5ba9a021191f3a51"}}]}
+23:18:43.497 S>C 29: {"type":"poses","players":[]}
+23:18:43.498 S>C 35: {"type":"name_styles","players":[]}
+23:18:43.498 S>C 31: {"type":"wearing","players":[]}
+23:18:43.499 S>C 31: {"type":"outfits","players":[]}
+23:18:43.500 S>C 29: {"type":"operator","op":true}
+23:18:43.540 C>S 23: {"type": "list_realms"}
+23:18:43.541 S>C 33: {"type":"realms","dimensions":[]}
+23:18:43.541 S>C 46: {"type":"dimension_directory","dimensions":[]}
+23:18:43.542 C>S 46: {"type": "ping", "nonce": 5783276493070139395}
+23:18:43.543 S>C 43: {"type":"pong","nonce":5783276493070139395}
+23:18:43.543 C>S 46: {"type": "ping", "nonce": 5783280839576846339}
+23:18:43.544 S>C 43: {"type":"pong","nonce":5783280839576846339}
+23:18:43.545 C>S 46: {"type": "ping", "nonce": 5783276493120274433}
+23:18:43.546 S>C 43: {"type":"pong","nonce":5783276493120274433}
+23:18:43.547 C>S 46: {"type": "ping", "nonce": 5783259965969203203}
+23:18:43.547 S>C 43: {"type":"pong","nonce":5783259965969203203}
+23:18:43.548 C>S 24: {"type": "get_progress"}
+23:18:43.548 S>C 10050: {"type":"progress","index":0,"total":11,"data":"H4sIAAAAAAAE/+z9a5Pj1rH+C36VGihizhuIse6XejNhS1uWz8iWxq3tfXZ0/KMCJMEquEmCDZBdLjP6u8+Ta4EgwDurq7pbtra3JBQAgrjkyl8+mYnFdTItR9myKOfJ7Tqp8mw6o4V3xXyc3CYP5SxP0qR8nOcV/hzySaYEd0PPNB8PhR9KrTPpjTZy7Ifj5GOaTPJ8mdy+5coPbGrEQBmubCoNGwjB/P9Jk6fsMbnVA8Yc50KlyaJYjh6S
+23:18:43.549 S>C 10050: {"type":"progress","index":1,"total":11,"data":"FsYyjivpZ+eulEuc+bOM+g1Okx5oiXtzElNhp7OcavYKpjvtzmTUbPgKGgmk9FJbS5HIQVoxR3hqacW5pWG5aSTgcEQNrTxzLkV+g/NDtJqHNqH328a7TS0I9zDfmSY92ExIP8IRnlVGTDDp8jzT9DbRPIJrmFV7wogJI7lwxnmh4Nsvg1YIRCOuuJAs/BnetQWQtOLcBlppw6xTEpm1gWHSC97lljXCAZi00UobJBSR6CJwwQVy6CTEl8fB
+23:18:43.549 S>C 10050: {"type":"progress","index":2,"total":11,"data":"6xDQDJOI0rvJMoE9mwoYY4KGfkyWWQfvob1lh4EWMfH+eAns2TxjzpvcZWPFYYnzKGiyern/K15MeC4tM8JI49PNr3jtihmkMNK9t6I4Ir0etJi2pGOYkZbTgiCZEgYX8mRcSOtYWM9x99hAYjwuygs0jO1UeuAk93gFih7hFTAVeYWPta4Ky6/JKwO38eK8ip7hGixxPWDWGA3A97CEsytHzdtN2Lbo58OklkxzMuBXxZLB+BKUFziDpc+h
+23:18:43.550 S>C 10050: {"type":"progress","index":3,"total":11,"data":"A60xyxzXfJI7kGkeoTUv78vhFG4km07LR4xKUDwY8IZZXDODQcE5t7iES5mlGVdM+Q25uJB9dHkNYDnjlUK9lQ2U6vXTe4ut3lhjBaMdiWCgURw85/QOSxkkDzXeHxc8cLh9wYMVO/RC/P6Yv2wf/THBA0onV+Prh2w1RZasM3/sYzGGU7+lHFCdZzPUZfDAYgUiuVXkfShqvRhliLtOoIz7gXKCU/DeYxmn7xw1LMMhFv1cmOHMeSQBWpTh
+23:18:43.551 S>C 10050: {"type":"progress","index":4,"total":11,"data":"l22B92O5vKnh48g4e5TjXGnGjePMebjQhnL7r0EapZ2wuPLAueALIuEMY+GvOJ4QPguphVeAm9sucW125pzxinMbOrVcZ9EZYRUJtIuQx1HNSt21FRm46ViRgex6CPoL1906MSy/ZgKuB73X6/DldJFFOQuvoP81W652fgKFD6xwQiPISHrIAqbaDBxotMiruthOPmMsRofo6a/zzPopu7oCr5yCH8f3fyK0WtNchLgOZorB1T7pI7jqKSSL
+23:18:43.551 S>C 10050: {"type":"progress","index":5,"total":11,"data":"oakoZzE4zparCvaQJlXTmCrUQEpGmfBrHLySwmhm4PlbDw8b7Yb86+TNgR9mETiZ5odZJHm3EcYviLvuvpU4LmBjy7xCMYcGRDadJrchvqWdL5lDErGAoRdzz2DhXGofaiGa4iL4Z9QM4NDbJ35EKPQy+871dcB39EbDE0ZRE9RL2VcCf8sKCpuarVzvdiD1Do4qSX97/9PKorAME+/LCC6RmMNl9Ftd2zcthNapEDrlRlDW+DC9FBRgFekl
+23:18:43.552 S>C 10050: {"type":"progress","index":6,"total":11,"data":"F7zbLOot9nDGO29Q7mQDK63AMIzjJ3raNCkPTpOoUs6x63kSATFxpGFhh0SIFlsnhK2T6eu9YceuJ1HXz5bTyxtBiRonUMP1QAmH/6V92Usfa2EDb78DG63x6AQZewub8y0m19b1uDfckVmdQc25nC0XsrHHCJzWYOHN2yd+EXYY5GknLbsLDin7WOpjh6v+K3c77SvaYzNsuE8dZ7jCafah09G5OhW4Q9wIcisTCuvWeyVGHjtFOzXG78qq
+23:18:43.553 S>C 10050: {"type":"progress","index":7,"total":11,"data":"4csxEmiqfrm4PeSpBF5gEvYix6ZOQYStRNqfoG5Dhp63kk8QXkK0Ic9JhLGQkUEdBGFoIHppGgkZRC8dWuOPxRyTaZ8z/wIjgGctT3vs8vt/vtvymwXxucvn2/u3NsWTmOknL3mhnrycX9x5/tX5CXck5+RfZgTUhFzx+ypozz4M7b24Qxf14o76SEz35Z3UpSbN06d8G2Z6fjfvo4+9uJM884s7WWaGNLVGhpZRMuoStUPmVHsgDF0oxH1A
+23:18:43.553 S>C 10050: {"type":"progress","index":8,"total":11,"data":"I8+idWwPoPpgNGLpA0nW1EjpAcUmteI7WlMdSje3iDDKdNOM0AFKlvAMAxcFkE0RbSKSMBS1RRzbdnczEa2uB0lqV/JijIfdILZZRDasqZOkYk1Rt4gb0ISCUsSxpjiCaIaKbhEfQUPdKkWBetDJo4DAESIaOGf4n41pOGqHBfbwF7IGSwKxgAUNHbiJQdEjsYtgHgkmLRAaQyKWlOCgbYKG2CI/Ateq6SouqJO6+WauMNSpcHRigeGQqHAc
+23:18:43.554 S>C 10050: {"type":"progress","index":9,"total":11,"data":"W8gI4JZlj0Te1qJu29b0Jf229aPfSoVDLQrbA4CiR9YD2Ck7C7V4kNOlL+23bQ/SAolF7HRN6bn8BkbghJ1Z92r8y9397nZ7uMEuK+7F/nj7+D1uvEE0fVFe6Xc0uxflzj8gRv1ROzE5JB2vT1u5rpkq4iXowlscrKTdrYN2fhl8ChxZ5i1FG+y7+YhurHY8cQK2TO6i04sxe92bcX1XWqP3xcRupWsZWqf2oEb2PkIAmFu24EsHyGKAHELI
+23:18:43.554 S>C 627: {"type":"progress","index":10,"total":11,"data":"3HNc7h7vr1/vN4fH/b13er/e+g+leb936/33m2tg/QTct/v1DxvYEPBms7493Kxepdas7tb369UrJLy63N0/PrwOOqhEIAZoPuweb19f7T88HNa3AILk3W4P/vVuv327ZXxiQ4uURAOr7777cYXnnchidbPzTzx37+83+9Wr1WXyZp2lSXVZ2zy5vkzrS5fna1cXeeGu68vr1U8Gvlt4IpJH9XAud4ZffHTl/8XQrP+5hTQxq6vd7Q6oML3
+23:18:43.555 C>S 46: {"type": "ping", "nonce": 5783277528224628739}
+23:18:43.556 S>C 43: {"type":"pong","nonce":5783277528224628739}
+23:18:43.556 C>S 46: {"type": "ping", "nonce": 5783268792092544519}
+23:18:43.556 S>C 43: {"type":"pong","nonce":5783268792092544519}
+23:18:43.557 C>S 46: {"type": "ping", "nonce": 5783268792092544521}
+23:18:43.557 S>C 43: {"type":"pong","nonce":5783268792092544521}
+23:18:43.558 C>S 46: {"type": "ping", "nonce": 5783268792092544517}
+23:18:43.558 S>C 43: {"type":"pong","nonce":5783268792092544517}
+23:18:43.559 C>S 46: {"type": "ping", "nonce": 5783268792092544515}
+23:18:43.559 S>C 43: {"type":"pong","nonce":5783268792092544515}
+23:18:43.560 C>S 46: {"type": "ping", "nonce": 5783258849176911875}
+23:18:43.565 S>C 43: {"type":"pong","nonce":5783258849176911875}
+23:18:43.566 C>S 46: {"type": "ping", "nonce": 5783258849226850307}
+23:18:43.566 S>C 43: {"type":"pong","nonce":5783258849226850307}
+23:18:43.567 C>S 46: {"type": "ping", "nonce": 5783258849125400579}
+23:18:43.568 S>C 43: {"type":"pong","nonce":5783258849125400579}
+23:18:43.568 C>S 46: {"type": "ping", "nonce": 5783258849294548995}
+23:18:43.569 S>C 43: {"type":"pong","nonce":5783258849294548995}
+23:18:43.569 C>S 46: {"type": "ping", "nonce": 5783258849294548997}
+23:18:43.570 S>C 43: {"type":"pong","nonce":5783258849294548997}
+23:18:43.570 C>S 46: {"type": "ping", "nonce": 5783257736763604995}
+23:18:43.571 S>C 43: {"type":"pong","nonce":5783257736763604995}
+23:18:43.572 C>S 46: {"type": "ping", "nonce": 5783268787966181379}
+23:18:43.572 S>C 43: {"type":"pong","nonce":5783268787966181379}
+23:18:43.573 C>S 46: {"type": "ping", "nonce": 5783264333782056963}
+23:18:43.573 S>C 43: {"type":"pong","nonce":5783264333782056963}
+23:18:43.573 C>S 46: {"type": "ping", "nonce": 5783264329622290435}
+23:18:43.574 S>C 43: {"type":"pong","nonce":5783264329622290435}
+23:18:43.575 C>S 46: {"type": "ping", "nonce": 5783262190845231107}
+23:18:43.575 S>C 43: {"type":"pong","nonce":5783262190845231107}
+23:18:43.575 C>S 46: {"type": "ping", "nonce": 5783273129942646787}
+23:18:43.576 S>C 43: {"type":"pong","nonce":5783273129942646787}
+23:18:43.576 C>S 46: {"type": "ping", "nonce": 5783269814479618051}
+23:18:43.579 S>C 43: {"type":"pong","nonce":5783269814479618051}
+23:18:43.579 C>S 46: {"type": "ping", "nonce": 5783263290106183683}
+23:18:43.580 S>C 43: {"type":"pong","nonce":5783263290106183683}
+23:18:43.580 C>S 46: {"type": "ping", "nonce": 5783263290106183685}
+23:18:43.581 S>C 43: {"type":"pong","nonce":5783263290106183685}
+23:18:43.584 C>S 46: {"type": "ping", "nonce": 5783257797060722691}
+23:18:43.584 S>C 43: {"type":"pong","nonce":5783257797060722691}
+23:18:43.585 C>S 46: {"type": "ping", "nonce": 5783259970397470723}
+23:18:43.585 S>C 43: {"type":"pong","nonce":5783259970397470723}
+23:18:43.586 C>S 46: {"type": "ping", "nonce": 5783258849411858435}
+23:18:43.586 S>C 43: {"type":"pong","nonce":5783258849411858435}
+23:18:43.587 C>S 46: {"type": "ping", "nonce": 5783266571645747203}
+23:18:43.587 S>C 43: {"type":"pong","nonce":5783266571645747203}
+23:18:43.588 C>S 46: {"type": "ping", "nonce": 5783266571645747205}
+23:18:43.588 S>C 43: {"type":"pong","nonce":5783266571645747205}
+23:18:43.589 C>S 46: {"type": "ping", "nonce": 5783257779981254659}
+23:18:43.589 S>C 43: {"type":"pong","nonce":5783257779981254659}
+23:18:43.590 C>S 46: {"type": "ping", "nonce": 5783256705954742277}
+23:18:43.590 S>C 43: {"type":"pong","nonce":5783256705954742277}
+23:18:43.591 C>S 46: {"type": "ping", "nonce": 5783267675350827011}
+23:18:43.591 S>C 43: {"type":"pong","nonce":5783267675350827011}
+23:18:43.592 C>S 46: {"type": "ping", "nonce": 5783277545169485827}
+23:18:43.592 S>C 43: {"type":"pong","nonce":5783277545169485827}
+23:18:43.593 C>S 46: {"type": "ping", "nonce": 5783276441530531843}
+23:18:43.593 S>C 43: {"type":"pong","nonce":5783276441530531843}
+23:18:43.595 C>S 46: {"type": "ping", "nonce": 5783268719228878851}
+23:18:43.596 S>C 43: {"type":"pong","nonce":5783268719228878851}
+23:18:43.596 C>S 46: {"type": "ping", "nonce": 5783262190913323011}
+23:18:43.597 S>C 43: {"type":"pong","nonce":5783262190913323011}
+23:18:43.597 C>S 46: {"type": "ping", "nonce": 5783269848704679939}
+23:18:43.598 S>C 43: {"type":"pong","nonce":5783269848704679939}
+23:18:43.599 C>S 46: {"type": "ping", "nonce": 5783277558188736515}
+23:18:43.599 S>C 43: {"type":"pong","nonce":5783277558188736515}
+23:18:43.600 C>S 46: {"type": "ping", "nonce": 5783257767080099843}
+23:18:43.600 S>C 43: {"type":"pong","nonce":5783257767080099843}
+23:18:43.601 C>S 46: {"type": "ping", "nonce": 5783259991771643907}
+23:18:43.601 S>C 43: {"type":"pong","nonce":5783259991771643907}
+23:18:43.602 C>S 46: {"type": "ping", "nonce": 5783273121470152705}
+23:18:43.602 S>C 43: {"type":"pong","nonce":5783273121470152705}
+23:18:43.603 C>S 46: {"type": "ping", "nonce": 5783257771307958275}
+23:18:43.604 S>C 43: {"type":"pong","nonce":5783257771307958275}
+23:18:43.604 C>S 46: {"type": "ping", "nonce": 5783257775418245123}
+23:18:43.605 S>C 43: {"type":"pong","nonce":5783257775418245123}
+23:18:43.605 C>S 46: {"type": "ping", "nonce": 5783273190123307011}
+23:18:43.606 S>C 43: {"type":"pong","nonce":5783273190123307011}
+23:18:43.607 C>S 46: {"type": "ping", "nonce": 5783272077676118019}
+23:18:43.607 S>C 43: {"type":"pong","nonce":5783272077676118019}
+23:18:43.608 C>S 46: {"type": "ping", "nonce": 5783269874340265987}
+23:18:43.609 S>C 43: {"type":"pong","nonce":5783269874340265987}
+23:18:43.609 C>S 46: {"type": "ping", "nonce": 5783269874609291267}
+23:18:43.610 S>C 43: {"type":"pong","nonce":5783269874609291267}
+23:18:43.611 C>S 46: {"type": "ping", "nonce": 5783273194601840643}
+23:18:43.611 S>C 43: {"type":"pong","nonce":5783273194601840643}
+23:18:43.612 C>S 46: {"type": "ping", "nonce": 5783273194636115969}
+23:18:43.612 S>C 43: {"type":"pong","nonce":5783273194636115969}
+23:18:43.613 C>S 46: {"type": "ping", "nonce": 5783256624551755777}
+23:18:43.613 S>C 43: {"type":"pong","nonce":5783256624551755777}
+23:18:43.614 C>S 46: {"type": "ping", "nonce": 5783269874307629059}
+23:18:43.614 S>C 43: {"type":"pong","nonce":5783269874307629059}
+23:18:43.615 C>S 46: {"type": "ping", "nonce": 5783269874307629061}
+23:18:43.616 S>C 43: {"type":"pong","nonce":5783269874307629061}
+23:18:43.616 C>S 46: {"type": "ping", "nonce": 5783269874307629063}
+23:18:43.617 S>C 43: {"type":"pong","nonce":5783269874307629063}
+23:18:43.618 C>S 46: {"type": "ping", "nonce": 5783269874307629065}
+23:18:43.618 S>C 43: {"type":"pong","nonce":5783269874307629065}
+23:18:43.619 C>S 46: {"type": "ping", "nonce": 5783269874307629067}
+23:18:43.619 S>C 43: {"type":"pong","nonce":5783269874307629067}
+23:18:43.620 C>S 46: {"type": "ping", "nonce": 5783260004673323009}
+23:18:43.621 S>C 43: {"type":"pong","nonce":5783260004673323009}
+23:18:43.621 C>S 46: {"type": "ping", "nonce": 5783260004673323011}
+23:18:43.622 S>C 43: {"type":"pong","nonce":5783260004673323011}
+23:18:43.622 C>S 46: {"type": "ping", "nonce": 5783260004673323013}
+23:18:43.623 S>C 43: {"type":"pong","nonce":5783260004673323013}
+23:18:43.623 C>S 46: {"type": "ping", "nonce": 5783258866524028931}
+23:18:43.624 S>C 43: {"type":"pong","nonce":5783258866524028931}
+23:18:43.624 C>S 46: {"type": "ping", "nonce": 5783272099401826307}
+23:18:43.625 S>C 43: {"type":"pong","nonce":5783272099401826307}
+23:18:43.626 C>S 46: {"type": "ping", "nonce": 5783272099401826309}
+23:18:43.626 S>C 43: {"type":"pong","nonce":5783272099401826309}
+23:18:43.627 C>S 46: {"type": "ping", "nonce": 5783268775013580803}
+23:18:43.628 S>C 43: {"type":"pong","nonce":5783268775013580803}
+23:18:43.629 C>S 46: {"type": "ping", "nonce": 5783273207185539073}
+23:18:43.630 S>C 43: {"type":"pong","nonce":5783273207185539073}
+23:18:43.630 C>S 46: {"type": "ping", "nonce": 5783273203141443587}
+23:18:43.631 S>C 43: {"type":"pong","nonce":5783273203141443587}
+23:18:43.631 C>S 46: {"type": "ping", "nonce": 5783263290391461889}
+23:18:43.632 S>C 43: {"type":"pong","nonce":5783263290391461889}
+23:18:43.632 C>S 46: {"type": "ping", "nonce": 5783263290323107843}
+23:18:43.633 S>C 43: {"type":"pong","nonce":5783263290323107843}
+23:18:43.633 C>S 46: {"type": "ping", "nonce": 5783263290474364931}
+23:18:43.634 S>C 43: {"type":"pong","nonce":5783263290474364931}
+23:18:43.635 C>S 46: {"type": "ping", "nonce": 5783264402719834115}
+23:18:43.635 S>C 43: {"type":"pong","nonce":5783264402719834115}
+23:18:43.636 C>S 46: {"type": "ping", "nonce": 5783264402519097345}
+23:18:43.636 S>C 43: {"type":"pong","nonce":5783264402519097345}
+23:18:43.636 C>S 25: {"type": "get_paintings"}
+23:18:43.637 S>C 36: {"type":"recent_paintings","ids":[]}
+23:18:43.638 C>S 46: {"type": "ping", "nonce": 5783269900361728001}
+23:18:43.638 S>C 43: {"type":"pong","nonce":5783269900361728001}
+23:18:43.639 C>S 88: {"type": "join", "realm": {"kind": "home", "owner": "b1fa4218b9051db29b355a396563d9bd"}}
+23:18:43.639 S>C 153: {"type":"joined","realm":{"kind":"home","owner":"c6741493aba40d0d5ba9a021191f3a51"},"seed":10090746429497901987,"terrain":8,"revision":1,"editable":true}
+23:18:43.655 C>S 109: {"type": "get_blocks", "realm": {"kind": "home", "owner": "c6741493aba40d0d5ba9a021191f3a51"}, "after": null}
+23:18:43.656 S>C 858: {"type":"block_snapshot_cells","realm":{"kind":"home","owner":"c6741493aba40d0d5ba9a021191f3a51"},"revision":1,"cells":"PABAAUGFDDwAQAFClQxDAF0BQYcMQwBdAUKXDEgAQQFBgQxIAEEBQpEMTQA4AUGCDE0AOAFCkgxdADwBQYUMXQA8AUKVDF8AMAFChgxfADABQ5YMZgA8AUGEDGYAPAFClAxpAE8BQccJaQBRAUHHCWkAUgFBxwlqAE4BQcYJagBRAUHHCWoA
