@@ -165,14 +165,15 @@ def handle(c, addr):
             elif t in ("get_block_snapshot", "get_blocks"):
                 r = state.get("realm") or realm
                 ent = REALMS.setdefault(realm_key(r), new_realm(r))
-    send(c, {"type": "block_snapshot_cells", "realm": r,
-             "revision": ent["revision"], "cells": ent["cells"], "complete": True})
-    stored = load_edits(realm_key(r))
-    if stored:
-        edits = [{"position": [int(p) for p in k.split(",")], "state": v}
-                 for k, v in stored.items()]
-        send(c, {"type": "blocks_changed", "realm": r, "revision": ent["revision"],
-                 "by": state["id"], "edits": edits})
+                send(c, {"type": "block_snapshot_cells", "realm": r,
+                         "revision": ent["revision"], "cells": ent["cells"], "complete": True})
+                stored = load_edits(realm_key(r))
+                if stored:
+                    edits = [{"position": [int(p) for p in k.split(",")], "state": v}
+                             for k, v in stored.items()]
+                    send(c, {"type": "blocks_changed", "realm": r,
+                             "revision": ent["revision"], "by": state["id"],
+                             "edits": edits})
             elif t == "get_progress":
                 saved = load_progress()
                 for page in (saved if saved else PAGES):
@@ -337,6 +338,12 @@ def join_realm(c, state, r):
     send(c, {"type": "game_mode", "mode": load_player().get("mode", "creative")})
     send(c, {"type": "block_snapshot_cells", "realm": r,
              "revision": ent["revision"], "cells": ent["cells"], "complete": True})
+    stored = load_edits(realm_key(r))
+    if stored:
+        edits = [{"position": [int(p) for p in k.split(",")], "state": v}
+                 for k, v in stored.items()]
+        send(c, {"type": "blocks_changed", "realm": r, "revision": ent["revision"],
+                 "by": state["id"], "edits": edits})
     if r.get("kind") != "hall":
         # Put a hall portal near the player once we know where they are (the
         # client streams `pose`/`pose_motion` continuously).  Three blocks
