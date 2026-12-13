@@ -35,12 +35,12 @@ def pump(src, dst, tag):
             d = src.recv(65536)
             if not d:
                 break
-            dst.sendall(d)
             buf += d
             while len(buf) >= 4:
                 n = struct.unpack(">I", buf[:4])[0]
                 if len(buf) < 4 + n:
                     break
+                frame = buf[:4 + n]
                 body = buf[4:4 + n]
                 buf = buf[4 + n:]
                 record(tag, body)
@@ -48,19 +48,28 @@ def pump(src, dst, tag):
                     log(f"{tag} {n}: {body.decode()}")
                 except UnicodeDecodeError:
                     log(f"{tag} {n} (binary): {body[:400]!r}")
+                handled = False
                 if tag == "C>S":
                     try:
                         m = json.loads(body)
                     except Exception:
                         m = {}
-                    txt = (m.get("text") or "").strip().lower()
-                    if txt in ("/creative", "/survival", "/spectator"):
-                        mode = txt[1:]
+                    mode = None
+                    if m.get("type") == "set_game_mode":
+                        mode = m.get("mode")
+                    else:
+                        txt = (m.get("text") or "").strip().lower()
+                        if txt in ("/creative", "/survival", "/spectator"):
+                            mode = txt[1:]
+                    if isinstance(mode, str) and mode in ("creative", "survival", "spectator"):
                         resp = json.dumps({"type": "game_mode", "mode": mode},
                                           separators=(",", ":")).encode()
                         dst.sendall(struct.pack(">I", len(resp)) + resp)
                         record("S>C", resp)
                         log(f"inject game_mode {mode}")
+                        handled = True
+                if not handled:
+                    dst.sendall(frame)
     except Exception as e:
         log(f"{tag} end {e!r}")
     finally:
