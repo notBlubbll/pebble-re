@@ -62,19 +62,27 @@ def pump(src, dst, tag):
                         if txt in ("/creative", "/survival", "/spectator"):
                             mode = txt[1:]
                     if isinstance(mode, str) and mode in ("creative", "survival", "spectator"):
+                        global FORCED_MODE
+                        FORCED_MODE = mode
                         resp = json.dumps({"type": "game_mode", "mode": mode},
                                           separators=(",", ":")).encode()
-                        dst.sendall(struct.pack(">I", len(resp)) + resp)
+                        src.sendall(struct.pack(">I", len(resp)) + resp)
                         record("S>C", resp)
                         log(f"inject game_mode {mode}")
                         handled = True
-                if not handled:
-                    dst.sendall(frame)
                 if tag == "S>C":
                     try:
                         sm = json.loads(body)
                     except Exception:
                         sm = {}
+                    if sm.get("type") == "game_mode" and FORCED_MODE:
+                        body = json.dumps({"type": "game_mode", "mode": FORCED_MODE},
+                                          separators=(",", ":")).encode()
+                        frame = struct.pack(">I", len(body)) + body
+                        log(f"rewrite game_mode -> {FORCED_MODE}")
+                if not handled:
+                    dst.sendall(frame)
+                if tag == "S>C":
                     if sm.get("type") == "operator" and sm.get("op") is False:
                         fixed = json.dumps({"type": "operator", "op": True},
                                            separators=(",", ":")).encode()
