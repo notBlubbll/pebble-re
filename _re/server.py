@@ -4,7 +4,7 @@ Run:  python _re/server.py
 Then: $env:PEBBLE_SERVER = "127.0.0.1:28443"; Pebble.exe
 Every frame is logged to _re/captures/server-<ts>.log.
 """
-import socket, json, struct, threading, datetime, os, secrets, random
+import socket, json, struct, threading, datetime, os, secrets, random, base64, gzip
 
 CAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "captures")
 os.makedirs(CAP, exist_ok=True)
@@ -91,13 +91,13 @@ def broadcast(obj, skip=None):
 
 def handle(c, addr):
     log(f"accept {addr}")
-    state = {"id": FIXED, "name": "Player", "joined": False, "pages": {}}
+    state = {"id": FIXED, "name": "Player", "joined": False, "pages": {}, "realm": None}
     seed = 10090746429497901987
     try:
         for msg in recv_frames(c):
             t = msg.get("type")
             log(f"C>S {len(json.dumps(msg))}: {json.dumps(msg)[:300]}")
-            realm = {"kind": "home", "owner": state["id"]}
+            realm = state.get("realm") or {"kind": "home", "owner": state["id"]}
 
             if t == "hello":
                 state["name"] = msg.get("name") or "Player"
@@ -116,15 +116,36 @@ def handle(c, addr):
                 send(c, {"type": "operator", "op": True})
             elif t == "join":
                 state["joined"] = True
-                send(c, {"type": "joined", "realm": realm, "seed": seed,
-                         "terrain": 8, "revision": 1, "editable": True})
+                state["realm"] = msg.get("realm") or realm
+                r = state["realm"]
+                key = realm_key(r)
+                ent = REALMS.setdefault(key, new_realm(r))
+                ent["revision"] += 1
+                if r.get("kind") == "hall":
+                    send(c, {"type": "joined", "realm": r, "seed": None,
+                             "revision": ent["revision"], "editable": False})
+                else:
+                    send(c, {"type": "joined", "realm": r, "seed": ent["seed"],
+                             "terrain": ent["terrain"], "revision": ent["revision"],
+                             "editable": True})
                 send(c, {"type": "operator", "op": True})
                 send(c, {"type": "game_mode", "mode": load_player().get("mode", "creative")})
+            elif t == "peek_realm":
+                r = msg.get("realm") or realm
+                ent = REALMS.setdefault(realm_key(r), new_realm(r))
+                page = {"seed": ent["seed"], "revision": ent["revision"],
+                        "unchanged": False, "edits": []}
+                if ent["terrain"] is not None:
+                    page["terrain"] = ent["terrain"]
+                send(c, {"type": "realm_peek", "request": msg.get("request"),
+                         "realm": r, "page": page})
             elif t == "ping":
                 send(c, {"type": "pong", "nonce": msg.get("nonce")})
             elif t in ("get_block_snapshot", "get_blocks"):
-                send(c, {"type": "block_snapshot_cells", "realm": realm,
-                         "revision": 1, "cells": CELLS, "complete": True})
+                r = state.get("realm") or realm
+                ent = REALMS.setdefault(realm_key(r), new_realm(r))
+                send(c, {"type": "block_snapshot_cells", "realm": r,
+                         "revision": ent["revision"], "cells": ent["cells"], "complete": True})
             elif t == "get_progress":
                 saved = load_progress()
                 for page in (saved if saved else PAGES):
@@ -229,6 +250,18 @@ def handle(c, addr):
 
 PAGES = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "progress_pages.json")))
 CELLS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "snapshot_cells.txt")).read().strip()
+EMPTY_CELLS = base64.b64encode(gzip.compress(b"")).decode()
+REALMS = {}
+
+def realm_key(r):
+    k = r.get("kind") or "home"
+    return k if k == "hall" else f"{k}:{r.get('owner') or r.get('key')}"
+
+def new_realm(r):
+    return {"revision": 0,
+            "seed": 10090746429497901987 if r.get("kind") != "hall" else None,
+            "terrain": 8 if r.get("kind") != "hall" else None,
+            "cells": CELLS if r.get("kind") != "hall" else EMPTY_CELLS}
 
 open(LOG, "w").close()
 srv = socket.socket()
