@@ -48,6 +48,19 @@ def pump(src, dst, tag):
                     log(f"{tag} {n}: {body.decode()}")
                 except UnicodeDecodeError:
                     log(f"{tag} {n} (binary): {body[:400]!r}")
+                if tag == "C>S":
+                    try:
+                        m = json.loads(body)
+                    except Exception:
+                        m = {}
+                    txt = (m.get("text") or "").strip().lower()
+                    if txt in ("/creative", "/survival", "/spectator"):
+                        mode = txt[1:]
+                        resp = json.dumps({"type": "game_mode", "mode": mode},
+                                          separators=(",", ":")).encode()
+                        dst.sendall(struct.pack(">I", len(resp)) + resp)
+                        record("S>C", resp)
+                        log(f"inject game_mode {mode}")
     except Exception as e:
         log(f"{tag} end {e!r}")
     finally:
