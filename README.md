@@ -28,6 +28,8 @@ the game's embedded content, which is plain text.
 
 ## Docs
 
+- [`docs/BOOK_GENERATION.md`](docs/BOOK_GENERATION.md) — book titles, dimension
+  names and a private captured-title inventory
 - [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) — packaging, self-updater, `gpu.txt`
   build gate, website/Ko-fi funnel, telemetry and the server advertisement file
 - [`docs/RENDERER.md`](docs/RENDERER.md) — recovered WGSL modules, terrain
