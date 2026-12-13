@@ -28,3 +28,5 @@ __pycache__/
 /_re/captures/
 /_re/state/
 /_re/progress_pages.json
+/_re/snapshot_cells.txt
+/_re/hall_cells.txt
