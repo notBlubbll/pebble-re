@@ -18,7 +18,9 @@ outfit. There is no per-world or per-account appearance storage.
 
 The settings file is `<config>/settings.json`; the path literal is
 `0x142156fa0` (`'settings.json'`). The `character` object sits beside
-`character_customized` in the same JSON document.
+`character_customized` in the same JSON document. The settings key pool at
+`0x141f38d40` lists `…player_name character character_customized …
+eye_shape ear_size … beard…` (file offset `0x1f37340`).
 
 The serde field table for the appearance struct is the plain string at
 `0x1421552f2` (13 names, in this order):
@@ -113,6 +115,12 @@ Masks below are verbatim from the look decoder's HLIL (BN HLIL of
 | 24-25 | `>> 0x18 & 3` | 2 | `brows` |
 | 26-28 | `>> 0x1a & 7` | 3 | `mouth` |
 | 29-31 | `>> 0x1d` (byte) | 3 | `beard` |
+
+In the `Appearance` struct itself the fields sit at `+0` `left_handed`
+(bool, never packed), `+1` `eye_shape`, `+2` `ear_size`, `+3` `nose_size`,
+`+4` `eye_color`, `+5` `hair_color`, `+6` `skin_color`, `+7` `hair_type`,
+`+8` `shirt_color`, `+9` `boot_color`, `+0xa` `brows`, `+0xb` `mouth`,
+`+0xc` `beard` (serde `Serialize` impl at `0x140cfc730`).
 
 The decoder HLIL, verbatim:
 
@@ -281,6 +289,14 @@ Directions: S→C server to client, C→S client to server. Message names are fr
 | C→S | `get_player_heads` | `{realm}` (request) | list placed player heads |
 | S→C | `player_heads` | `{realm, heads, next}` | paginated placed-head list |
 
+Serde element counts in the binary: `Outfits with 1 element`
+(`0x142148d96`), `Wearing with 1 element` (`0x142148f6e`), `PlayerHeadLook
+with 2 elements` (`0x14214a736`), `PlayerHeads with 3 elements`
+(`0x14214a78b`), `PlayerHead with 4 elements` (`0x142147a60`), `RealmHead
+with 5 elements` (`0x142146ca5`). `player_head_look.look` is an
+`Option<u32>` (`ServerMessage::PlayerHeadLookNone` / `Some` variants at
+`0x142138c26`).
+
 ### 3.1 `outfit` / `outfits`
 
 `Outfit` fields, all observed in traffic:
@@ -305,8 +321,7 @@ session-20261212-224756.log:1216 22:49:04.142 C>S 61: {"type":"outfit","outfit":
 
 ### 3.2 `wearing` and capes
 
-The cape name is an enum. The three server-side values are the adjacent
-literals `'plaingoldpebble'` at `0x141f95469` (`plain`, `gold`, `pebble`). The
+The cape name is an enum. The three server-side values are the adjacent literals `'plaingoldpebble'` at `0x14212c8c1` (`plain`, `gold`, `pebble`). The
 client sends `none` for no cape (`handshake.log:55`:
 
 ```
@@ -390,7 +405,7 @@ appearance is local-only and is overwritten on the next publish.
 
 | asset/module | evidence |
 |---|---|
-| `assets/models/player.bbmodel` (22 244 B) + `assets/models/player.png` | shipped in `assets/models/`; the binary references `models/player.png` at `0x1420fab0a` (`'bbmodel missing\nmodels/player.pngitems/player_headitems/jelly'`) and the updater path list contains `models/player.bbmodel` (`docs/DISTRIBUTION.md:33`) |
+| `assets/models/player.bbmodel` (22 244 B) + `assets/models/player.png` | shipped in `assets/models/`; the binary references `models/player.png` at `0x1420fab0a` (`'bbmodel missing\nmodels/player.pngitems/player_headitems/jelly'`) and the updater path list contains `models/player.bbmodel` (`docs/DISTRIBUTION.md:33`). 14 cube elements (64×64 texture): `body, head, pupil_r, pupil_l, eyelid_r, eyelid_l, right_sleeve, right_hand, left_sleeve, left_hand, right_leg, right_foot, left_leg, left_foot`; the model builder at `0x1409df1a0` (`_re` probe) references element names such as `right_sleeve` (`0x142120e8e`) |
 | `player_local` texture | `0x14215e2e0` `'player_local…'`, `0x14215e9be` `'player_local/0round_eyelids'` |
 | `assets/models/cape.bbmodel` + cape textures | `docs/ITEMS.md:306` (`cape.bbmodel`, `snowfall_cape.png`) |
 | cosmetics | `assets/models/cosmetic_*.bbmodel` (`cosmetic_antlers`, `cosmetic_elf_boots`, `cosmetic_jumper`, `cosmetic_santa_hat`, `cosmetic_snow_*`, `cosmetic_snowman_*`, `cosmetic_wizard_hat`; `docs/ITEMS.md:316-319`) |
