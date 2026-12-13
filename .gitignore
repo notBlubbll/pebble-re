@@ -5,6 +5,10 @@
 
 # ghidra project database
 /_re/ghidra_proj/
+/_re/binaries/
+/_re/local-profile/
+/_re/decompiled/current/
+*.bndb
 
 # external Binary Ninja crack repo, cloned locally
 /BinaryNinjaCrack/
@@ -20,4 +24,6 @@
 __pycache__/
 *.pyc
 /mind-automation-state.json
-/_re/captures/session-*
+# Existing tracked files remain tracked; this prevents adding new captures.
+/_re/captures/
+/_re/state/
