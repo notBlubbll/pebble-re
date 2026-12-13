@@ -63,11 +63,20 @@ def load_progress():
 
 def save_progress(pages, total):
     ordered = [pages[i] for i in range(total) if i in pages]
+    blob = b"".join(base64.b64decode(p.get("data", "")) for p in ordered)
+    try:
+        data = zlib.decompressobj(31).decompress(blob)
+    except Exception:
+        data = blob
+    chunks = [data[i:i + 9000] for i in range(0, len(data), 9000)] or [b""]
+    out = [{"type": "progress", "index": i, "total": len(chunks),
+            "data": base64.b64encode(gzip.compress(c)).decode()}
+           for i, c in enumerate(chunks)]
     tmp = progress_path() + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(ordered, f)
+        json.dump(out, f)
     os.replace(tmp, progress_path())
-    log(f"profile saved ({total} pages)")
+    log(f"profile saved ({len(out)} pages, {len(data)} bytes)")
 
 
 def log(m):
