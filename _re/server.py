@@ -36,6 +36,21 @@ def save_player(p):
         json.dump(p, f)
     os.replace(tmp, player_path())
 
+def edits_path(key):
+    return os.path.join(STATE, "edits-" + key.replace(":", "_").replace("/", "_") + ".json")
+
+def load_edits(key):
+    try:
+        return json.load(open(edits_path(key), encoding="utf-8"))
+    except Exception:
+        return {}
+
+def save_edits(key, ed):
+    tmp = edits_path(key) + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(ed, f)
+    os.replace(tmp, edits_path(key))
+
 
 def progress_path():
     return os.path.join(STATE, f"progress-{FIXED}.json")
@@ -150,8 +165,14 @@ def handle(c, addr):
             elif t in ("get_block_snapshot", "get_blocks"):
                 r = state.get("realm") or realm
                 ent = REALMS.setdefault(realm_key(r), new_realm(r))
-                send(c, {"type": "block_snapshot_cells", "realm": r,
-                         "revision": ent["revision"], "cells": ent["cells"], "complete": True})
+    send(c, {"type": "block_snapshot_cells", "realm": r,
+             "revision": ent["revision"], "cells": ent["cells"], "complete": True})
+    stored = load_edits(realm_key(r))
+    if stored:
+        edits = [{"position": [int(p) for p in k.split(",")], "state": v}
+                 for k, v in stored.items()]
+        send(c, {"type": "blocks_changed", "realm": r, "revision": ent["revision"],
+                 "by": state["id"], "edits": edits})
             elif t == "get_progress":
                 saved = load_progress()
                 for page in (saved if saved else PAGES):
@@ -257,8 +278,22 @@ def handle(c, addr):
                     if len(state["pages"]) >= total:
                         save_progress(state["pages"], total)
                 send(c, {"type": "progress_saved"})
+            elif t == "edit_blocks":
+                r = msg.get("realm") or state.get("realm") or realm
+                key = realm_key(r)
+                ent = REALMS.setdefault(key, new_realm(r))
+                ed = load_edits(key)
+                for e in msg.get("edits") or []:
+                    pos = e.get("position")
+                    if isinstance(pos, list) and len(pos) == 3:
+                        ed[f"{int(pos[0])},{int(pos[1])},{int(pos[2])}"] = e.get("state", 0)
+                save_edits(key, ed)
+                ent["revision"] += 1
+                out = {"type": "blocks_changed", "realm": r, "revision": ent["revision"],
+                       "by": state["id"], "edits": msg.get("edits") or []}
+                broadcast(out)
             elif t in ("wearing", "publish_head_look", "get_player_head_look", "client_info",
-                       "edit_blocks", "lookup_dimensions", "get_shared_books"):
+                       "lookup_dimensions", "get_shared_books"):
                 pass
             else:
                 log(f"  (unhandled {t})")
@@ -341,11 +376,12 @@ def send_portal(c, state, pos, at_player=False):
         stands = [[bx + 3, by, bz]]
     pid = state.get("portal_id", 0) + 1
     state["portal_id"] = pid
-    send(c, {"type": "portal_opened", "player": "00000000000000000000000000000000",
+    who = secrets.token_hex(16)
+    send(c, {"type": "portal_opened", "player": who,
              "portal": {"id": pid, "tint": [196, 150, 255],
                         "shape": {"kind": "stand", "stands": stands, "axis": 1}},
-             "fresh": False})
-    send(c, {"type": "portal_lead", "player": "00000000000000000000000000000000", "id": pid,
+             "fresh": True})
+    send(c, {"type": "portal_lead", "player": who, "id": pid,
              "lead": {"realm": {"kind": "hall"},
                       "open_both": True, "exit_open_both": False}})
     log(f"  opened hall portal {pid} at {stands} (at_player={at_player})")
