@@ -341,11 +341,11 @@ def send_portal(c, state, pos, at_player=False):
         stands = [[bx + 3, by, bz]]
     pid = state.get("portal_id", 0) + 1
     state["portal_id"] = pid
-    send(c, {"type": "portal_opened", "player": state["id"],
+    send(c, {"type": "portal_opened", "player": "00000000000000000000000000000000",
              "portal": {"id": pid, "tint": [196, 150, 255],
                         "shape": {"kind": "stand", "stands": stands, "axis": 1}},
              "fresh": False})
-    send(c, {"type": "portal_lead", "player": state["id"], "id": pid,
+    send(c, {"type": "portal_lead", "player": "00000000000000000000000000000000", "id": pid,
              "lead": {"realm": {"kind": "hall"},
                       "open_both": True, "exit_open_both": False}})
     log(f"  opened hall portal {pid} at {stands} (at_player={at_player})")
