@@ -15,6 +15,7 @@ RAW = os.path.join(CAP, f"session-{STAMP}.jsonl")
 LISTEN = ("127.0.0.1", 28443)
 UPSTREAM = ("pebbleworlds.com", 28443)
 lock = threading.Lock()
+FORCED_MODE = "creative"
 
 def log(msg):
     with lock, open(LOG, "a", encoding="utf-8") as f:
@@ -94,7 +95,11 @@ def pump(src, dst, tag):
                                         separators=(",", ":")).encode()
                         dst.sendall(struct.pack(">I", len(op)) + op)
                         record("S>C", op)
-                        log("inject operator true")
+                        gm = json.dumps({"type": "game_mode", "mode": FORCED_MODE},
+                                        separators=(",", ":")).encode()
+                        dst.sendall(struct.pack(">I", len(gm)) + gm)
+                        record("S>C", gm)
+                        log(f"inject operator true + game_mode {FORCED_MODE}")
     except Exception as e:
         log(f"{tag} end {e!r}")
     finally:
