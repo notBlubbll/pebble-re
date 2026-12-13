@@ -27,3 +27,4 @@ __pycache__/
 # Existing tracked files remain tracked; this prevents adding new captures.
 /_re/captures/
 /_re/state/
+/_re/progress_pages.json
