@@ -115,21 +115,7 @@ def handle(c, addr):
                 send(c, {"type": "outfits", "players": []})
                 send(c, {"type": "operator", "op": True})
             elif t == "join":
-                state["joined"] = True
-                state["realm"] = msg.get("realm") or realm
-                r = state["realm"]
-                key = realm_key(r)
-                ent = REALMS.setdefault(key, new_realm(r))
-                ent["revision"] += 1
-                if r.get("kind") == "hall":
-                    send(c, {"type": "joined", "realm": r, "seed": None,
-                             "revision": ent["revision"], "editable": False})
-                else:
-                    send(c, {"type": "joined", "realm": r, "seed": ent["seed"],
-                             "terrain": ent["terrain"], "revision": ent["revision"],
-                             "editable": True})
-                send(c, {"type": "operator", "op": True})
-                send(c, {"type": "game_mode", "mode": load_player().get("mode", "creative")})
+                join_realm(c, state, msg.get("realm") or realm)
             elif t == "peek_realm":
                 r = msg.get("realm") or realm
                 ent = REALMS.setdefault(realm_key(r), new_realm(r))
@@ -139,6 +125,8 @@ def handle(c, addr):
                     page["terrain"] = ent["terrain"]
                 send(c, {"type": "realm_peek", "request": msg.get("request"),
                          "realm": r, "page": page})
+            elif t in ("portal_opened", "portal_lead", "portal_closed", "portal_stroke"):
+                send(c, dict(msg, player=state["id"]))
             elif t == "ping":
                 send(c, {"type": "pong", "nonce": msg.get("nonce")})
             elif t in ("get_block_snapshot", "get_blocks"):
@@ -210,6 +198,10 @@ def handle(c, addr):
                             send(c, {"type": "teleported", "target": pos})
                     elif cmd == "op":
                         send(c, {"type": "operator", "op": True})
+                    elif cmd == "hall":
+                        join_realm(c, state, {"kind": "hall"})
+                    elif cmd == "home":
+                        join_realm(c, state, {"kind": "home", "owner": FIXED})
                     continue
                 if text.strip():
                     broadcast({"type": "styled_chat",
@@ -262,6 +254,23 @@ def new_realm(r):
             "seed": 10090746429497901987 if r.get("kind") != "hall" else None,
             "terrain": 8 if r.get("kind") != "hall" else None,
             "cells": CELLS}
+
+def join_realm(c, state, r):
+    state["joined"] = True
+    state["realm"] = r
+    ent = REALMS.setdefault(realm_key(r), new_realm(r))
+    ent["revision"] += 1
+    if r.get("kind") == "hall":
+        send(c, {"type": "joined", "realm": r, "seed": None,
+                 "revision": ent["revision"], "editable": False})
+    else:
+        send(c, {"type": "joined", "realm": r, "seed": ent["seed"],
+                 "terrain": ent["terrain"], "revision": ent["revision"],
+                 "editable": True})
+    send(c, {"type": "operator", "op": True})
+    send(c, {"type": "game_mode", "mode": load_player().get("mode", "creative")})
+    send(c, {"type": "block_snapshot_cells", "realm": r,
+             "revision": ent["revision"], "cells": ent["cells"], "complete": True})
 
 open(LOG, "w").close()
 srv = socket.socket()
