@@ -125,6 +125,13 @@ def handle(c, addr):
                     page["terrain"] = ent["terrain"]
                 send(c, {"type": "realm_peek", "request": msg.get("request"),
                          "realm": r, "page": page})
+            elif t == "pose_motion":
+                pos = msg.get("position")
+                if isinstance(pos, list) and len(pos) == 3:
+                    state["pos"] = pos
+                    if state.get("want_portal"):
+                        state["want_portal"] = False
+                        send_portal(c, state, pos)
             elif t in ("portal_opened", "portal_lead", "portal_closed", "portal_stroke"):
                 send(c, dict(msg, player=state["id"]))
             elif t == "ping":
@@ -271,6 +278,18 @@ def join_realm(c, state, r):
     send(c, {"type": "game_mode", "mode": load_player().get("mode", "creative")})
     send(c, {"type": "block_snapshot_cells", "realm": r,
              "revision": ent["revision"], "cells": ent["cells"], "complete": True})
+    if r.get("kind") != "hall":
+        state["want_portal"] = True
+
+def send_portal(c, state, pos):
+    ctr = [pos[0] + 4.0, pos[1] + 1.0, pos[2]]
+    send(c, {"type": "portal_opened", "player": state["id"],
+             "portal": {"id": 1, "tint": [196, 150, 255],
+                        "shape": {"kind": "drawn", "center": ctr, "normal": [1, 0, 0],
+                                  "up": [0, 1, 0], "width": 9, "rows": [511] * 16}},
+             "fresh": False})
+    send(c, {"type": "portal_lead", "player": state["id"], "id": 1,
+             "lead": {"realm": {"kind": "hall"}, "open_both": True, "exit_open_both": False}})
 
 open(LOG, "w").close()
 srv = socket.socket()
