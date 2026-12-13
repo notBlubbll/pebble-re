@@ -110,8 +110,8 @@ def handle(c, addr):
                 send(c, {"type": "roster", "players": [
                     {"id": state["id"], "name": state["name"], "realm": realm}]})
                 send(c, {"type": "poses", "players": []})
-                send(c, {"type": "name_styles", "players": []})
-                send(c, {"type": "wearing", "players": []})
+                send(c, {"type": "name_styles", "players": [{"id": state["id"], "style": "gold"}]})
+                send(c, {"type": "wearing", "players": [{"id": state["id"], "cape": "gold"}]})
                 send(c, {"type": "outfits", "players": []})
                 send(c, {"type": "operator", "op": True})
             elif t == "join":
@@ -261,7 +261,7 @@ def new_realm(r):
     return {"revision": 0,
             "seed": 10090746429497901987 if r.get("kind") != "hall" else None,
             "terrain": 8 if r.get("kind") != "hall" else None,
-            "cells": CELLS if r.get("kind") != "hall" else EMPTY_CELLS}
+            "cells": CELLS}
 
 open(LOG, "w").close()
 srv = socket.socket()
