@@ -136,7 +136,7 @@ def handle(c, addr):
                     want = state.get("want_portal")
                     if want:
                         state["want_portal"] = None
-                        send_portal(c, state, pos, at_player=(want == "command"))
+                        send_portal(c, state, pos, at_player=True)
             elif t == "portal_lead":
                 # The client tells us it stepped into a portal (it sends the
                 # exit shape).  It will follow up with `join` for the realm.
@@ -347,7 +347,6 @@ def send_portal(c, state, pos, at_player=False):
              "fresh": False})
     send(c, {"type": "portal_lead", "player": state["id"], "id": pid,
              "lead": {"realm": {"kind": "hall"},
-                      "exit": {"kind": "stand", "stands": [HALL_EXIT], "axis": 1},
                       "open_both": True, "exit_open_both": False}})
     log(f"  opened hall portal {pid} at {stands} (at_player={at_player})")
 
