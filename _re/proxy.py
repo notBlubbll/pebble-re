@@ -70,6 +70,23 @@ def pump(src, dst, tag):
                         handled = True
                 if not handled:
                     dst.sendall(frame)
+                if tag == "S>C":
+                    try:
+                        sm = json.loads(body)
+                    except Exception:
+                        sm = {}
+                    if sm.get("type") == "operator" and sm.get("op") is False:
+                        fixed = json.dumps({"type": "operator", "op": True},
+                                           separators=(",", ":")).encode()
+                        dst.sendall(struct.pack(">I", len(fixed)) + fixed)
+                        record("S>C", fixed)
+                        log("rewrite operator -> true")
+                    elif sm.get("type") in ("welcome", "joined"):
+                        op = json.dumps({"type": "operator", "op": True},
+                                        separators=(",", ":")).encode()
+                        dst.sendall(struct.pack(">I", len(op)) + op)
+                        record("S>C", op)
+                        log("inject operator true")
     except Exception as e:
         log(f"{tag} end {e!r}")
     finally:
