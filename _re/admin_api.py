@@ -1,0 +1,85 @@
+"""Optional loopback-only control API for the experimental local game server."""
+import hmac
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+class AdminHandler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        # Requests may contain an admin token or private chat text.
+        pass
+
+    def reply(self, status, payload):
+        data = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def authorized(self):
+        host = self.headers.get("Host", "").split(":", 1)[0].lower()
+        if self.headers.get("Origin") or host not in ("127.0.0.1", "localhost"):
+            self.reply(403, {"error": "local non-browser client only"})
+            return False
+        supplied = self.headers.get("Authorization", "")
+        if not supplied.isascii() or not hmac.compare_digest(supplied, "Bearer " + self.server.admin_token):
+            self.reply(401, {"error": "unauthorized"})
+            return False
+        return True
+
+    def do_GET(self):
+        if not self.authorized():
+            return
+        if self.path != "/v1/status":
+            return self.reply(404, {"error": "not found"})
+        self.reply(200, self.server.game_status())
+
+    def do_POST(self):
+        if not self.authorized():
+            return
+        if self.path != "/v1/chat":
+            return self.reply(404, {"error": "not found"})
+        try:
+            if self.headers.get("Transfer-Encoding"):
+                raise ValueError("unsupported encoding")
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= 4096:
+                raise ValueError("invalid size")
+            request = json.loads(self.rfile.read(size))
+            if not isinstance(request, dict):
+                raise ValueError("invalid request")
+            text = request.get("text")
+            kind = request.get("kind", "notice")
+            target = request.get("player")
+            style = request.get("style", "plain")
+            if (not isinstance(text, str) or not text.strip() or len(text) > 500
+                    or kind not in ("notice", "chat", "senderless")
+                    or style not in ("plain", "gold", "pebble")
+                    or (kind != "chat" and "style" in request)
+                    or (target is not None and (not isinstance(target, str) or not target.strip()))
+                    or (kind == "senderless" and target is None)):
+                raise ValueError("invalid request")
+            text.encode("utf-8")
+        except (ValueError, TypeError, UnicodeError):
+            return self.reply(400, {"error": "invalid request"})
+        delivered = self.server.game_message(kind, text, target, style)
+        self.reply(200, {"sent": delivered, "kind": kind,
+                         "rendering_verified": False})
+
+
+def start(port, token, game_status, game_message):
+    """Start the authenticated API; binding failures are fatal to startup."""
+    if (not 1 <= port <= 65535 or not isinstance(token, str) or len(token) < 32
+            or not token.isascii() or not all(33 <= ord(c) <= 126 for c in token)):
+        raise ValueError("invalid local admin API configuration")
+    server = ThreadingHTTPServer(("127.0.0.1", port), AdminHandler)
+    server.daemon_threads = True
+    server.admin_token = token
+    server.game_status = game_status
+    server.game_message = game_message
+    threading.Thread(target=server.serve_forever, name="pebble-admin-api", daemon=True).start()
+    return server

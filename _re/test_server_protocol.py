@@ -1,0 +1,1440 @@
+"""Isolated wire-level regressions for the local server; never touches live saves."""
+import base64
+import gzip
+import hashlib
+import http.client
+import json
+import math
+import os
+from pathlib import Path
+import socket
+import sqlite3
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+
+from _re.local_auth import GuestLogin, ThreadingHTTPServer
+from _re.friends import FriendStore
+
+ROOT = Path(__file__).resolve().parent
+PLAYER = "00000000000000000000000000000002"
+HOME = {"kind": "home", "owner": PLAYER}
+HALL = {"kind": "hall"}
+DIM = {"kind": "dimension", "key": "book-0123456789abcdef"}
+
+
+def synthetic_server_environment(directory):
+    """Create disposable identity and geometry fixtures, never read real saves."""
+    root = Path(directory)
+    legacy = root / "legacy.json"
+    home = root / "home-cells.txt"
+    hall = root / "hall-cells.txt"
+    legacy.write_text(json.dumps({"player_id": PLAYER, "home_seed": 42}), encoding="utf-8")
+    home.write_text(base64.b64encode(struct.pack("<HHBH", 1, 2, 3, 4)).decode(), encoding="utf-8")
+    hall.write_text(base64.b64encode(b"\x01\x02").decode(), encoding="utf-8")
+    return {"PEBBLE_LEGACY_CONFIG": str(legacy), "PEBBLE_HOME_CELLS": str(home),
+            "PEBBLE_HALL_CELLS": str(hall)}
+
+
+class Wire:
+    def __init__(self, port):
+        self.sock = socket.create_connection(("127.0.0.1", port), timeout=3)
+        self.sock.settimeout(3)
+
+    def send(self, obj):
+        data = json.dumps(obj, separators=(",", ":")).encode()
+        self.sock.sendall(struct.pack(">I", len(data)) + data)
+
+    def exact(self, n):
+        data = b""
+        while len(data) < n:
+            chunk = self.sock.recv(n - len(data))
+            if not chunk:
+                raise EOFError("server disconnected")
+            data += chunk
+        return data
+
+    def recv(self):
+        n = struct.unpack(">I", self.exact(4))[0]
+        assert n <= 16384, n
+        return json.loads(self.exact(n))
+
+    def until(self, name):
+        while True:
+            msg = self.recv()
+            if msg["type"] == name:
+                return msg
+
+    def close(self):
+        self.sock.close()
+
+
+class ServerProtocol(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.fixture_env = synthetic_server_environment(self.tmp.name)
+        self.home_cells = Path(self.tmp.name) / "home-cells.txt"
+        self.hall_cells = Path(self.tmp.name) / "hall-cells.txt"
+        self.reference = Path(self.tmp.name) / "reference.jsonl"
+        self.world = {"key": DIM["key"], "title": "Test realm", "seed": 42, "terrain": 9,
+                      "custom": {"kind": "void", "id": "test"}}
+        self.book = {"seal": [1] * 16, "destination": self.world, "author": "Test", "pages": ["Test realm"]}
+        self.product = {"id": "wizard_hat", "name": "Wizard Hat", "cost": 150,
+                        "item": "cosmetic:wizard_hat", "n": 1, "bundle": False,
+                        "items": ["cosmetic:wizard_hat"], "names": ["Wizard Hat"],
+                        "group": "Hats", "new": False}
+        records = [{"type": "dimension_directory", "dimensions": [self.world]},
+                   {"type": "shared_book", "book": self.book},
+                   {"type": "shop_state", "view": {"products": [self.product]}}]
+        with self.reference.open("w", encoding="utf-8") as f:
+            for msg in records:
+                f.write(json.dumps({"dir": "S>C", "b64": base64.b64encode(json.dumps(msg).encode()).decode()}) + "\n")
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            self.port = s.getsockname()[1]
+        self.start_server()
+
+    def start_server(self):
+        env = dict(os.environ, PEBBLE_PORT=str(self.port), PEBBLE_STATE_DIR=self.tmp.name,
+                   PEBBLE_CAPTURE_DIR=self.tmp.name, PEBBLE_REFERENCE_CAPTURE=str(self.reference),
+                     PEBBLE_LEGACY_PLAYER="Test", PEBBLE_GUEST_MIRROR="0", PEBBLE_SERVER_MIRROR="1", PEBBLE_ACCOUNT_DB="",
+                    PEBBLE_ADMIN_USERS="Test,OfflineTest2", PEBBLE_UNTAGGED_CHAT="",
+                    PEBBLE_PEBBLE_STYLE_USERS="", PEBBLE_ADMIN_API_PORT="",
+                    PEBBLE_ADMIN_API_TOKEN_FILE="", PEBBLE_SYNC_SIM="0",
+                    PEBBLE_NOTICE_GRACE_SECONDS="0.1")
+        env.update(self.fixture_env)
+        env.update(getattr(self, "extra_env", {}))
+        self.proc = subprocess.Popen([sys.executable, str(ROOT / "server.py")], env=env,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        import time
+        for _ in range(100):
+            try:
+                self.wire = Wire(self.port)
+                break
+            except OSError:
+                if self.proc.poll() is not None:
+                    self.fail(self.proc.stderr.read().decode())
+                time.sleep(.05)
+        else:
+            self.fail("server did not start")
+        self.wire.send({"type": "hello", "version": 4, "name": "Test"})
+        self.wire.until("welcome")
+
+    def stop_server(self):
+        self.wire.close()
+        self.proc.terminate()
+        self.proc.wait(timeout=5)
+        self.proc.stderr.close()
+
+    def tearDown(self):
+        self.stop_server()
+        self.tmp.cleanup()
+
+    def join(self, realm):
+        self.wire.send({"type": "join", "realm": realm})
+        return self.wire.until("joined")
+
+    def snapshot(self, realm):
+        self.wire.send({"type": "get_block_snapshot", "realm": realm})
+        data = b""
+        while True:
+            msg = self.wire.until("block_snapshot_cells")
+            self.assertEqual(msg["realm"], realm)
+            data += base64.b64decode(msg["cells"])
+            if msg["complete"]:
+                return msg["revision"], data
+
+    def progress(self):
+        self.wire.send({"type": "get_progress"})
+        pages = []
+        while True:
+            msg = self.wire.until("progress")
+            pages.append(msg)
+            if len(pages) == msg["total"]:
+                return gzip.decompress(b"".join(base64.b64decode(p["data"]) for p in pages))
+
+    def test_login_credentials_are_not_logged(self):
+        self.wire.send({"type": "hello", "version": 4, "name": "Test",
+                        "invite": "synthetic-invite-secret", "reconnect": "synthetic-reconnect-secret"})
+        welcome = self.wire.until("welcome")
+        self.wire.send({"type": "ping", "nonce": 99})
+        self.wire.until("pong")
+        logs = "".join(path.read_text(encoding="utf-8") for path in Path(self.tmp.name).glob("server-*.log"))
+        self.assertNotIn("synthetic-invite-secret", logs)
+        self.assertNotIn("synthetic-reconnect-secret", logs)
+        self.assertNotIn(welcome["reconnect"], logs)
+        self.assertIn("<redacted>", logs)
+
+    def test_guest_http_ticket_connects_to_local_game_server(self):
+        auth = ThreadingHTTPServer(("127.0.0.1", 0), GuestLogin)
+        worker = threading.Thread(target=auth.serve_forever, daemon=True)
+        worker.start()
+        other = None
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", auth.server_port, timeout=3)
+            try:
+                conn.request("POST", "/api/game-login", json.dumps({
+                    "username": "FreshGuest", "password": "synthetic-only"}))
+                response = conn.getresponse()
+                self.assertEqual(response.status, 200)
+                ticket = json.loads(response.read())
+            finally:
+                conn.close()
+            other = Wire(self.port)
+            other.send({"type": "hello", "version": 4, "name": ticket["username"],
+                        "invite": ticket["ticket"]})
+            welcome = other.until("welcome")
+            self.assertEqual(welcome["player"]["name"], "FreshGuest")
+            self.assertNotEqual(welcome["player"]["id"], PLAYER)
+            other.send({"type": "join", "realm": HALL})
+            self.assertTrue(other.until("joined")["editable"])
+        finally:
+            if other:
+                other.close()
+            auth.shutdown()
+            worker.join()
+            auth.server_close()
+
+    def test_empty_ground_snapshot_includes_terminal_cursor(self):
+        self.join(HOME)
+        self.wire.send({"type": "get_ground_items", "realm": HOME, "after": None})
+        self.assertEqual(self.wire.until("ground_items"),
+                         {"type": "ground_items", "realm": HOME, "items": [], "next": None})
+
+    def test_creative_stack_fails_explicitly_until_grant_is_known(self):
+        self.wire.send({"type": "creative_stack", "item": 3, "count": 64})
+        response = self.wire.until("error")
+        self.assertIn("not implemented", response["message"])
+        self.wire.send({"type": "ping", "nonce": 17})
+        self.assertEqual(self.wire.until("pong")["nonce"], 17)
+
+    def test_forwarded_home_command_returns_to_own_home(self):
+        self.join(HALL)
+        self.wire.send({"type": "chat", "text": "/home"})
+        joined = self.wire.until("joined")
+        self.assertEqual(joined["realm"], HOME)
+        self.assertTrue(joined["editable"])
+
+    def test_server_mirror_capability_is_enabled_and_configurable(self):
+        self.wire.send({"type": "hello", "version": 4, "name": "Test"})
+        self.assertTrue(self.wire.until("welcome")["mirror"])
+        self.stop_server()
+        self.extra_env = {"PEBBLE_SERVER_MIRROR": "0"}
+        self.start_server()
+        self.wire.send({"type": "hello", "version": 4, "name": "Test"})
+        self.assertFalse(self.wire.until("welcome")["mirror"])
+
+    def test_login_registers_private_friend_directory_and_survives_restart(self):
+        path = str(Path(self.tmp.name) / "friends.sqlite3")
+        self.assertEqual(FriendStore(path).find_name("test"), (PLAYER, "Test"))
+        self.stop_server()
+        self.start_server()
+        self.assertEqual(FriendStore(path).find_name("test"), (PLAYER, "Test"))
+
+    def test_abrupt_disconnect_cleans_roster_and_allows_reconnect(self):
+        other = Wire(self.port)
+        other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+        friend_id = other.until("welcome")["player"]["id"]
+        other.sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("HH", 1, 0))
+        other.close()
+        while all(p["id"] != friend_id for p in self.wire.until("roster")["players"]):
+            pass
+        while any(p["id"] == friend_id for p in self.wire.until("roster")["players"]):
+            pass
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+            self.assertEqual(other.until("welcome")["player"]["id"], friend_id)
+        finally:
+            other.close()
+
+    def test_friend_invite_accept_list_and_remove_on_wire(self):
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+            friend_id = other.until("welcome")["player"]["id"]
+            self.assertEqual(other.until("friends_page")["players"], [])
+            self.assertEqual(self.wire.until("friends_page")["players"], [])
+            other.send({"type": "friend_accept", "player": PLAYER})
+            self.assertIn("unavailable", other.until("error")["message"])
+            self.wire.send({"type": "friend_invite", "player": friend_id})
+            self.assertEqual(other.until("friend_invite")["from"]["id"], PLAYER)
+            self.wire.send({"type": "friend_accept", "player": friend_id})
+            self.assertIn("unavailable", self.wire.until("error")["message"])
+            other.send({"type": "friend_accept", "player": PLAYER})
+            self.assertEqual(other.until("friend_added")["player"]["id"], PLAYER)
+            self.assertEqual(self.wire.until("friend_added")["player"]["id"], friend_id)
+            for wire, expected in ((self.wire, friend_id), (other, PLAYER)):
+                wire.send({"type": "friends_page"})
+                page = wire.until("friends_page")
+                self.assertTrue(page["first"])
+                self.assertEqual([p["id"] for p in page["players"]], [expected])
+            self.wire.send({"type": "friend_remove", "player": friend_id})
+            self.assertEqual(self.wire.until("friend_removed")["player"], friend_id)
+            self.assertEqual(other.until("friend_removed")["player"], PLAYER)
+            self.wire.send({"type": "friends_page"})
+            self.assertEqual(self.wire.until("friends_page")["players"], [])
+        finally:
+            other.close()
+
+    def test_offline_invitation_persists_until_recipient_accepts(self):
+        other = Wire(self.port)
+        other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+        friend_id = other.until("welcome")["player"]["id"]
+        other.send({"type": "ping", "nonce": 220})
+        other.until("pong")
+        while all(p["id"] != friend_id for p in self.wire.until("roster")["players"]):
+            pass
+        other.close()
+        # Wait for removal from the live roster before sending the invitation.
+        while True:
+            roster = self.wire.until("roster")
+            if all(p["id"] != friend_id for p in roster["players"]):
+                break
+        self.wire.send({"type": "friend_invite", "player": friend_id})
+        self.wire.send({"type": "ping", "nonce": 221})
+        self.wire.until("pong")
+        self.stop_server()
+        self.start_server()
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+            self.assertEqual(other.until("welcome")["player"]["id"], friend_id)
+            self.assertEqual(other.until("friend_invite")["from"]["id"], PLAYER)
+            other.send({"type": "friend_accept", "player": PLAYER})
+            self.assertEqual(other.until("friend_added")["player"]["id"], PLAYER)
+            self.assertEqual(self.wire.until("friend_added")["player"]["id"], friend_id)
+            self.stop_server()
+            self.start_server()
+            self.wire.until("friends_page")
+            other.close()
+            other = Wire(self.port)
+            other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+            other.until("welcome")
+            self.assertEqual([p["id"] for p in other.until("friends_page")["players"]], [PLAYER])
+            other.send({"type": "ping", "nonce": 222})
+            other.until("pong")
+            while all(p["id"] != friend_id for p in self.wire.until("roster")["players"]):
+                pass
+            other.close()
+            while any(p["id"] == friend_id for p in self.wire.until("roster")["players"]):
+                pass
+            self.wire.send({"type": "friends_page"})
+            offline = self.wire.until("friends_page")["players"]
+            self.assertEqual([p["id"] for p in offline], [friend_id])
+            self.assertEqual(offline[0]["realm"], HALL)
+        finally:
+            other.close()
+
+    def test_join_leave_notifications_only_for_other_clients(self):
+        self.join(HALL)
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+            other.until("welcome")
+            notice = self.wire.until("styled_chat")
+            self.assertEqual((notice["from"]["name"], notice["text"], notice["style"], notice["global"]),
+                             ("", "RegularGuest has joined the server", "plain", True))
+            other.send({"type": "ping", "nonce": 91})
+            while True:
+                msg = other.recv()
+                self.assertNotEqual(msg.get("type"), "styled_chat")
+                if msg.get("type") == "pong" and msg.get("nonce") == 91:
+                    break
+            duplicate = Wire(self.port)
+            try:
+                duplicate.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+                self.assertIn("already in use", duplicate.until("error")["message"])
+            finally:
+                duplicate.close()
+            # Repeated hello on the same guest connection must not reannounce.
+            other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+            other.until("welcome")
+            other.send({"type": "ping", "nonce": 92})
+            other.until("pong")
+            self.wire.send({"type": "ping", "nonce": 93})
+            while True:
+                msg = self.wire.recv()
+                self.assertNotEqual(msg.get("type"), "styled_chat")
+                if msg.get("type") == "pong" and msg.get("nonce") == 93:
+                    break
+        finally:
+            other.close()
+        notice = self.wire.until("styled_chat")
+        self.assertEqual((notice["from"]["name"], notice["text"], notice["style"], notice["global"]),
+                         ("", "RegularGuest has left the server", "plain", True))
+
+    def test_reconnect_within_grace_suppresses_server_leave_and_rejoin(self):
+        self.stop_server()
+        self.extra_env = {"PEBBLE_NOTICE_GRACE_SECONDS": "0.7"}
+        self.start_server()
+        self.join(HALL)
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+            other.until("welcome")
+            self.assertEqual(self.wire.until("styled_chat")["text"], "RegularGuest has joined the server")
+            other.close()
+            while len(self.wire.until("roster")["players"]) != 1:
+                pass
+            other = Wire(self.port)
+            other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+            other.until("welcome")
+            self.wire.send({"type": "ping", "nonce": 94})
+            while True:
+                msg = self.wire.recv()
+                self.assertNotEqual(msg.get("type"), "styled_chat")
+                if msg.get("type") == "pong" and msg.get("nonce") == 94:
+                    break
+        finally:
+            other.close()
+        self.assertEqual(self.wire.until("styled_chat")["text"], "RegularGuest has left the server")
+
+    def test_world_entry_notices_only_same_realm_and_not_on_rejoin(self):
+        self.join(HALL)
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+            other.until("welcome")
+            self.wire.until("styled_chat")
+            other.send({"type": "join", "realm": HOME})
+            other.until("joined")
+            self.wire.send({"type": "ping", "nonce": 95})
+            while True:
+                msg = self.wire.recv()
+                self.assertNotEqual(msg.get("type"), "styled_chat")
+                if msg.get("type") == "pong" and msg.get("nonce") == 95:
+                    break
+            other.send({"type": "join", "realm": HALL})
+            other.until("joined")
+            notice = self.wire.until("styled_chat")
+            self.assertEqual((notice["text"], notice["global"], notice["style"]),
+                             ("RegularGuest entered the world", False, "plain"))
+            other.send({"type": "join", "realm": HALL})
+            other.until("joined")
+            other.send({"type": "ping", "nonce": 96})
+            other.until("pong")
+            self.wire.send({"type": "ping", "nonce": 97})
+            while True:
+                msg = self.wire.recv()
+                self.assertNotEqual(msg.get("type"), "styled_chat")
+                if msg.get("type") == "pong" and msg.get("nonce") == 97:
+                    break
+        finally:
+            other.close()
+
+    def test_configured_admin_style_and_operator_are_separate(self):
+        style = self.wire.until("name_styles")
+        self.assertIn({"id": PLAYER, "style": "pebble"}, style["players"])
+        self.assertTrue(self.wire.until("operator")["op"])
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+            ident = other.until("welcome")["player"]["id"]
+            styles = other.until("name_styles")
+            self.assertIn({"id": ident, "style": "gold"}, styles["players"])
+            self.assertFalse(other.until("operator")["op"])
+            other.send({"type": "set_game_mode", "mode": "creative"})
+            self.assertEqual(other.until("game_mode")["mode"], "creative")
+            other.send({"type": "chat", "text": "/gamemode survival"})
+            self.assertEqual(other.until("game_mode")["mode"], "survival")
+            other.send({"type": "chat", "text": "/creative"})
+            self.assertEqual(other.until("game_mode")["mode"], "creative")
+            for invalid in (None, True, 5, "invalid", []):
+                other.send({"type": "set_game_mode", "mode": invalid})
+                self.assertIn("survival", other.until("error")["message"])
+            other.send({"type": "chat", "text": "/op"})
+            self.assertFalse(other.until("operator")["op"])
+        finally:
+            other.close()
+
+    def test_pebble_style_does_not_grant_operator(self):
+        self.stop_server()
+        self.extra_env = {"PEBBLE_PEBBLE_STYLE_USERS": "regularguest"}
+        self.start_server()
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+            ident = other.until("welcome")["player"]["id"]
+            styles = other.until("name_styles")
+            self.assertIn({"id": ident, "style": "pebble"}, styles["players"])
+            self.assertFalse(other.until("operator")["op"])
+            other.send({"type": "set_game_mode", "mode": "creative"})
+            self.assertEqual(other.until("game_mode")["mode"], "creative")
+            other.send({"type": "join", "realm": HALL})
+            other.until("joined")
+            other.send({"type": "channel_chat", "text": "style test", "global": True})
+            self.assertEqual(other.until("styled_chat")["style"], "pebble")
+        finally:
+            other.close()
+
+    def test_overhead_styles_are_relative_to_viewer(self):
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "OfflineTest2"})
+            other_id = other.until("welcome")["player"]["id"]
+            while True:
+                styles = self.wire.until("name_styles")["players"]
+                if len(styles) == 2:
+                    break
+            self.assertEqual({p["id"]: p["style"] for p in styles},
+                             {PLAYER: "pebble", other_id: "gold"})
+            styles = other.until("name_styles")["players"]
+            self.assertEqual({p["id"]: p["style"] for p in styles},
+                             {PLAYER: "gold", other_id: "pebble"})
+        finally:
+            other.close()
+
+    def test_admin_game_mode_command_aliases_persist(self):
+        self.join(HALL)
+        self.wire.until("game_mode")
+        for command, expected in (("/survival", "survival"), ("/creative", "creative"),
+                                  ("/gm 2", "spectator"), ("/gamemode creative", "creative")):
+            self.wire.send({"type": "chat", "text": command})
+            self.assertEqual(self.wire.until("game_mode")["mode"], expected)
+        self.stop_server()
+        self.start_server()
+        self.join(HALL)
+        self.assertEqual(self.wire.until("game_mode")["mode"], "creative")
+
+    def test_non_admin_mode_change_persists_only_for_self(self):
+        self.join(HALL)
+        original = self.wire.until("game_mode")["mode"]
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+            other.until("welcome")
+            self.assertFalse(other.until("operator")["op"])
+            other.send({"type": "set_game_mode", "mode": "spectator", "player": PLAYER})
+            self.assertEqual(other.until("game_mode")["mode"], "spectator")
+        finally:
+            other.close()
+        self.stop_server()
+        self.start_server()
+        self.join(HALL)
+        self.assertEqual(self.wire.until("game_mode")["mode"], original)
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+            other.until("welcome")
+            other.send({"type": "join", "realm": HALL})
+            other.until("joined")
+            self.assertEqual(other.until("game_mode")["mode"], "spectator")
+        finally:
+            other.close()
+
+    def test_global_chat_reaches_peers_and_world_chat_stays_in_realm(self):
+        other = Wire(self.port)
+        try:
+            self.join(HALL)
+            other.send({"type": "hello", "version": 4, "name": "OfflineTest2"})
+            other.until("welcome")
+            self.assertEqual(self.wire.until("styled_chat")["text"], "OfflineTest2 has joined the server")
+            other.send({"type": "join", "realm": HOME})
+            other.until("joined")
+            self.wire.send({"type": "channel_chat", "text": "hello global", "global": True, "look": 123})
+            own_chat = self.wire.until("styled_chat")
+            self.assertEqual((own_chat["text"], own_chat["style"]), ("hello global", "pebble"))
+            global_chat = other.until("styled_chat")
+            self.assertEqual((global_chat["text"], global_chat["global"], global_chat["look"], global_chat["style"]),
+                             ("hello global", True, 123, "gold"))
+            self.wire.send({"type": "chat", "text": "/global explicit global"})
+            self.assertEqual(self.wire.until("styled_chat")["text"], "explicit global")
+            self.assertEqual(other.until("styled_chat")["text"], "explicit global")
+            self.wire.send({"type": "chat", "text": "/world explicit world"})
+            self.assertEqual(self.wire.until("styled_chat")["text"], "explicit world")
+            self.wire.send({"type": "chat", "text": "untagged private intent"})
+            self.assertIn("message not sent", self.wire.until("error")["message"])
+            self.wire.send({"type": "channel_chat", "text": "hall only", "global": False, "look": 123})
+            self.assertFalse(self.wire.until("styled_chat")["global"])
+            other.send({"type": "ping", "nonce": 81})
+            while True:
+                msg = other.recv()
+                self.assertNotEqual(msg.get("type"), "styled_chat")
+                if msg.get("type") == "pong" and msg.get("nonce") == 81:
+                    break
+            other.send({"type": "join", "realm": HALL})
+            other.until("joined")
+            self.wire.send({"type": "channel_chat", "text": "same realm", "global": False, "look": 123})
+            self.assertEqual(other.until("styled_chat")["text"], "same realm")
+            self.wire.send({"type": "ping", "nonce": 80})
+            self.wire.until("pong")
+            self.wire.send({"type": "channel_chat", "text": "private", "global": False,
+                            "friends": True, "look": 123})
+            self.assertEqual(self.wire.until("styled_chat")["text"], "private")
+            self.wire.send({"type": "ping", "nonce": 83})
+            self.wire.until("pong")
+            other.send({"type": "ping", "nonce": 82})
+            while True:
+                msg = other.recv()
+                self.assertNotEqual(msg.get("type"), "styled_chat")
+                if msg.get("type") == "pong" and msg.get("nonce") == 82:
+                    break
+        finally:
+            other.close()
+
+    def test_untagged_chat_global_requires_explicit_opt_in(self):
+        self.stop_server()
+        self.extra_env = {"PEBBLE_UNTAGGED_CHAT": "global"}
+        self.start_server()
+        self.join(HALL)
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "OfflineTest2"})
+            other.until("welcome")
+            self.assertEqual(self.wire.until("styled_chat")["text"], "OfflineTest2 has joined the server")
+            other.send({"type": "join", "realm": HOME})
+            other.until("joined")
+            self.wire.send({"type": "chat", "text": "fallback global"})
+            self.assertTrue(self.wire.until("styled_chat")["global"])
+            msg = other.until("styled_chat")
+            self.assertEqual((msg["text"], msg["global"]), ("fallback global", True))
+            self.wire.send({"type": "channel_chat", "text": "private", "global": False,
+                            "friends": True})
+            self.assertEqual(self.wire.until("styled_chat")["text"], "private")
+            self.wire.send({"type": "ping", "nonce": 85})
+            self.wire.until("pong")
+            other.send({"type": "ping", "nonce": 84})
+            while True:
+                msg = other.recv()
+                self.assertNotEqual(msg.get("type"), "styled_chat")
+                if msg.get("type") == "pong" and msg.get("nonce") == 84:
+                    break
+        finally:
+            other.close()
+
+    def test_tagged_friend_chat_reaches_only_accepted_friends_across_realms(self):
+        self.join(HALL)
+        clients = []
+        try:
+            for name, realm in (("OfflineTest2", HOME), ("RegularGuest", HALL)):
+                wire = Wire(self.port)
+                clients.append(wire)
+                wire.send({"type": "hello", "version": 4, "name": name})
+                ident = wire.until("welcome")["player"]["id"]
+                wire.send({"type": "join", "realm": realm})
+                wire.until("joined")
+                wire.send({"type": "ping", "nonce": 201})
+                wire.until("pong")
+                if name == "OfflineTest2":
+                    friend_id = ident
+            self.wire.send({"type": "ping", "nonce": 202})
+            self.wire.until("pong")
+            for wire in clients:
+                wire.send({"type": "ping", "nonce": 207})
+                wire.until("pong")
+            self.wire.send({"type": "friend_invite", "player": friend_id})
+            self.assertEqual(clients[0].until("friend_invite")["from"]["id"], PLAYER)
+            clients[0].send({"type": "friend_accept", "player": PLAYER})
+            self.assertEqual(clients[0].until("friend_added")["player"]["id"], PLAYER)
+            self.assertEqual(self.wire.until("friend_added")["player"]["id"], friend_id)
+            self.wire.send({"type": "channel_chat", "text": "friends secret", "global": False,
+                            "friends": True})
+            self.assertEqual(self.wire.until("styled_chat")["text"], "friends secret")
+            self.wire.send({"type": "ping", "nonce": 203})
+            self.wire.until("pong")
+            self.assertEqual(clients[0].until("styled_chat")["text"], "friends secret")
+            clients[1].send({"type": "ping", "nonce": 204})
+            while True:
+                message = clients[1].recv()
+                self.assertNotEqual(message.get("type"), "styled_chat")
+                if message.get("type") == "pong" and message.get("nonce") == 204:
+                    break
+            self.wire.send({"type": "chat", "text": "/friends explicit private"})
+            own = self.wire.until("styled_chat")
+            self.assertEqual((own["text"], own["global"], own["friends"]),
+                             ("explicit private", False, True))
+            friend = clients[0].until("styled_chat")
+            self.assertEqual((friend["text"], friend["global"], friend["friends"]),
+                             ("explicit private", False, True))
+            clients[1].send({"type": "ping", "nonce": 208})
+            while True:
+                message = clients[1].recv()
+                self.assertNotEqual(message.get("type"), "styled_chat")
+                if message.get("type") == "pong" and message.get("nonce") == 208:
+                    break
+            self.wire.send({"type": "friend_remove", "player": friend_id})
+            self.assertEqual(self.wire.until("friend_removed")["player"], friend_id)
+            self.assertEqual(clients[0].until("friend_removed")["player"], PLAYER)
+            self.wire.send({"type": "channel_chat", "text": "after removal", "global": True,
+                            "friends": True})
+            self.assertEqual(self.wire.until("styled_chat")["text"], "after removal")
+            self.wire.send({"type": "ping", "nonce": 205})
+            self.wire.until("pong")
+            for client in clients:
+                client.send({"type": "ping", "nonce": 206})
+                while True:
+                    message = client.recv()
+                    self.assertNotEqual(message.get("type"), "styled_chat")
+                    if message.get("type") == "pong" and message.get("nonce") == 206:
+                        break
+        finally:
+            for client in clients:
+                client.close()
+
+    def test_friend_chat_fails_closed_when_friend_database_is_unavailable(self):
+        self.join(HALL)
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+            other.until("welcome")
+            other.send({"type": "join", "realm": HALL})
+            other.until("joined")
+            for wire in (self.wire, other):
+                wire.send({"type": "ping", "nonce": 208})
+                wire.until("pong")
+            db = sqlite3.connect(str(Path(self.tmp.name) / "friends.sqlite3"))
+            try:
+                with db:
+                    db.execute("DROP TABLE friendships")
+            finally:
+                db.close()
+            self.wire.send({"type": "channel_chat", "text": "must stay private", "global": True,
+                            "friends": True})
+            self.assertIn("unavailable", self.wire.until("error")["message"])
+            self.wire.send({"type": "chat", "text": "/friends must stay private too"})
+            self.assertIn("unavailable", self.wire.until("error")["message"])
+            other.send({"type": "ping", "nonce": 209})
+            while True:
+                message = other.recv()
+                self.assertNotEqual(message.get("type"), "styled_chat")
+                if message.get("type") == "pong" and message.get("nonce") == 209:
+                    break
+        finally:
+            other.close()
+
+    def test_friend_chat_relationship_survives_server_restart(self):
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "OfflineTest2"})
+            friend_id = other.until("welcome")["player"]["id"]
+            store = FriendStore(str(Path(self.tmp.name) / "friends.sqlite3"))
+            store.invite(PLAYER, friend_id)
+            store.accept(PLAYER, friend_id)
+        finally:
+            other.close()
+        self.stop_server()
+        self.start_server()
+        self.join(HALL)
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "OfflineTest2"})
+            self.assertEqual(other.until("welcome")["player"]["id"], friend_id)
+            other.send({"type": "join", "realm": HOME})
+            other.until("joined")
+            self.wire.send({"type": "ping", "nonce": 210})
+            self.wire.until("pong")
+            other.send({"type": "ping", "nonce": 211})
+            other.until("pong")
+            self.wire.send({"type": "channel_chat", "text": "after restart", "global": False,
+                            "friends": True})
+            self.assertEqual(other.until("styled_chat")["text"], "after restart")
+        finally:
+            other.close()
+
+    def test_fallback_chat_uses_known_client_appearance(self):
+        self.stop_server()
+        self.extra_env = {"PEBBLE_UNTAGGED_CHAT": "global"}
+        self.start_server()
+        self.join(HALL)
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "OfflineTest2"})
+            other.until("welcome")
+            self.wire.until("styled_chat")
+            other.send({"type": "join", "realm": HOME})
+            other.until("joined")
+            self.wire.send({"type": "outfit", "outfit": {"look": 123456}})
+            self.wire.send({"type": "chat", "text": "with avatar"})
+            self.assertEqual(self.wire.until("styled_chat")["look"], 123456)
+            self.assertEqual(other.until("styled_chat")["look"], 123456)
+            self.wire.send({"type": "publish_head_look", "look": 42})
+            self.wire.send({"type": "publish_head_look", "look": True})
+            self.wire.send({"type": "chat", "text": "updated avatar"})
+            self.assertEqual(self.wire.until("styled_chat")["look"], 42)
+            self.assertEqual(other.until("styled_chat")["look"], 42)
+        finally:
+            other.close()
+
+    def test_chat_appearance_persists_per_player_without_guessing(self):
+        self.stop_server()
+        self.extra_env = {"PEBBLE_UNTAGGED_CHAT": "global"}
+        self.start_server()
+        self.join(HALL)
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+            friend_id = other.until("welcome")["player"]["id"]
+            other.send({"type": "join", "realm": HALL})
+            other.until("joined")
+            for wire in (self.wire, other):
+                wire.send({"type": "ping", "nonce": 309})
+                wire.until("pong")
+            other.send({"type": "chat", "text": "unknown look"})
+            self.assertNotIn("look", other.until("styled_chat"))
+            self.assertNotIn("look", self.wire.until("styled_chat"))
+            self.wire.send({"type": "channel_chat", "text": "own look", "global": True, "look": 0})
+            self.assertEqual(self.wire.until("styled_chat")["look"], 0)
+            self.assertEqual(other.until("styled_chat")["look"], 0)
+            other.send({"type": "publish_head_look", "look": 4321})
+            other.send({"type": "ping", "nonce": 310})
+            other.until("pong")
+        finally:
+            other.close()
+        self.stop_server()
+        self.start_server()
+        self.join(HALL)
+        self.wire.send({"type": "chat", "text": "stored look"})
+        self.assertEqual(self.wire.until("styled_chat")["look"], 0)
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+            self.assertEqual(other.until("welcome")["player"]["id"], friend_id)
+            other.send({"type": "join", "realm": HALL})
+            other.until("joined")
+            self.wire.send({"type": "ping", "nonce": 311})
+            self.wire.until("pong")
+            other.send({"type": "chat", "text": "other look"})
+            self.assertEqual(other.until("styled_chat")["look"], 4321)
+            self.assertEqual(self.wire.until("styled_chat")["look"], 4321)
+        finally:
+            other.close()
+
+    def test_player_head_look_uses_only_published_values_and_persists(self):
+        self.join(HALL)
+        unknown = "f" * 32
+        def lookup(owner):
+            self.wire.send({"type": "get_player_head_look", "owner": owner})
+            return self.wire.until("player_head_look")
+        self.assertEqual(lookup(unknown), {"type": "player_head_look", "owner": unknown, "look": None})
+        self.wire.send({"type": "channel_chat", "text": "reported but not published", "global": True, "look": 123})
+        self.wire.until("styled_chat")
+        self.assertIsNone(lookup(PLAYER)["look"])
+        self.wire.send({"type": "publish_head_look", "look": 0})
+        self.assertEqual(lookup(PLAYER)["look"], 0)
+        self.wire.send({"type": "outfit", "outfit": {"look": 456}})
+        self.assertEqual(lookup(PLAYER)["look"], 0)
+        self.wire.send({"type": "publish_head_look", "look": True})
+        self.assertEqual(lookup(PLAYER)["look"], 0)
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+            other_id = other.until("welcome")["player"]["id"]
+            other.send({"type": "publish_head_look", "owner": PLAYER, "look": 987})
+            other.send({"type": "ping", "nonce": 315})
+            other.until("pong")
+            self.assertEqual(lookup(other_id)["look"], 987)
+            self.assertEqual(lookup(PLAYER)["look"], 0)
+        finally:
+            other.close()
+        self.wire.send({"type": "get_player_head_look", "owner": "../not-an-id"})
+        self.assertIn("Invalid", self.wire.until("error")["message"])
+        self.stop_server()
+        self.start_server()
+        self.assertEqual(lookup(PLAYER)["look"], 0)
+        self.assertEqual(lookup(other_id)["look"], 987)
+        self.assertIsNone(lookup(unknown)["look"])
+
+    def test_captured_outfit_is_relayed_and_sent_to_late_joiners(self):
+        self.join(HALL)
+        self.wire.send({"type": "ping", "nonce": 312})
+        self.wire.until("pong")
+        other = Wire(self.port)
+        late = None
+        try:
+            other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+            other.until("welcome")
+            other.until("outfits")
+            other.send({"type": "join", "realm": HOME})
+            other.until("joined")
+            other.until("outfits")
+            outfit = {"look": 9876, "held": {"id": 3, "data": 17},
+                      "armor": [{}, {"id": 4, "mat": 5}, {}, {}], "left": True}
+            self.wire.send({"type": "outfit", "id": "f" * 32, "outfit": outfit})
+            update = other.until("outfits")
+            self.assertEqual(update["players"], [{"id": PLAYER, "outfit": outfit}])
+            self.wire.send({"type": "channel_chat", "text": "outfit look", "global": True})
+            self.assertEqual(other.until("styled_chat")["look"], outfit["look"])
+            self.wire.send({"type": "outfit", "outfit": {"look": True}})
+            self.wire.send({"type": "outfit", "outfit": {"look": 2, "held": {"id": 2**16}}})
+            self.wire.send({"type": "ping", "nonce": 313})
+            self.wire.until("pong")
+            other.send({"type": "ping", "nonce": 314})
+            while True:
+                msg = other.recv()
+                self.assertNotEqual(msg["type"], "outfits")
+                if msg["type"] == "pong" and msg["nonce"] == 314:
+                    break
+            late = Wire(self.port)
+            late.send({"type": "hello", "version": 4, "name": "LateGuest"})
+            late.until("welcome")
+            self.assertEqual(late.until("outfits")["players"], [{"id": PLAYER, "outfit": outfit}])
+        finally:
+            other.close()
+            if late:
+                late.close()
+
+    def test_loopback_admin_api_auth_and_message_variants(self):
+        self.stop_server()
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            api_port = sock.getsockname()[1]
+        token = "synthetic-test-token-" + "a" * 32
+        token_file = Path(self.tmp.name) / "admin-token.txt"
+        token_file.write_text(token, encoding="utf-8")
+        self.extra_env = {"PEBBLE_ADMIN_API_PORT": str(api_port),
+                          "PEBBLE_ADMIN_API_TOKEN_FILE": str(token_file)}
+        self.start_server()
+        self.join(HALL)
+
+        def request(method, path, body=None, headers=None):
+            conn = http.client.HTTPConnection("127.0.0.1", api_port, timeout=3)
+            try:
+                conn.request(method, path, body, headers or {})
+                response = conn.getresponse()
+                return response.status, json.loads(response.read())
+            finally:
+                conn.close()
+
+        auth = {"Authorization": "Bearer " + token}
+        self.assertEqual(request("GET", "/v1/status")[0], 401)
+        self.assertEqual(request("GET", "/v1/status", headers={**auth, "Origin": "https://example.invalid"})[0], 403)
+        status, payload = request("GET", "/v1/status", headers=auth)
+        self.assertEqual((status, payload["players"]), (200, ["Test"]))
+        status, payload = request("POST", "/v1/chat", json.dumps({"text": "server notice"}), auth)
+        self.assertEqual((status, payload["sent"], payload["rendering_verified"]), (200, 1, False))
+        self.assertEqual(self.wire.until("error")["message"], "server notice")
+        status, payload = request("POST", "/v1/chat", json.dumps({"text": "visible chat", "kind": "chat"}), auth)
+        msg = self.wire.until("styled_chat")
+        self.assertEqual((status, payload["sent"], msg["from"]["name"], msg["style"]), (200, 1, "", "plain"))
+        for style in ("gold", "pebble"):
+            status, payload = request("POST", "/v1/chat", json.dumps({"text": "style test", "kind": "chat", "style": style}), auth)
+            msg = self.wire.until("styled_chat")
+            self.assertEqual((status, payload["sent"], msg["from"]["name"], msg["style"]), (200, 1, "", style))
+        self.assertEqual(request("POST", "/v1/chat", json.dumps({"text": "test", "kind": "chat", "style": "red"}), auth)[0], 400)
+        self.assertEqual(request("POST", "/v1/chat", json.dumps({"text": "test", "kind": "senderless"}), auth)[0], 400)
+        status, payload = request("POST", "/v1/chat", json.dumps({"text": "test", "kind": "senderless", "player": "Test"}), auth)
+        msg = self.wire.until("styled_chat")
+        self.assertEqual((status, payload["sent"], "from" in msg), (200, 1, False))
+
+    def test_realm_clock_mob_frames_and_authority_handoff(self):
+        self.stop_server()
+        self.extra_env = {"PEBBLE_SYNC_SIM": "1"}
+        self.start_server()
+        self.join(HALL)
+        self.assertEqual(self.wire.until("mob_roles")["authority"], PLAYER)
+        self.assertTrue(self.wire.until("clock")["lead"])
+        clock = {"time": 100.5, "sky": 0, "left": 4.0, "spell": False, "spell_left": 0.0}
+        self.wire.send({"type": "clock", "clock": clock})
+        self.wire.send({"type": "ping", "nonce": 119})
+        self.assertEqual(self.wire.until("pong")["nonce"], 119)
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "OfflineTest2"})
+            other_id = other.until("welcome")["player"]["id"]
+            self.wire.until("styled_chat")
+            other.send({"type": "join", "realm": HALL})
+            other.until("joined")
+            roles = other.until("mob_roles")
+            self.assertEqual((roles["authority"], set(roles["peers"])), (PLAYER, {PLAYER, other_id}))
+            follower_clock = other.until("clock")
+            self.assertEqual((follower_clock["lead"], follower_clock["clock"], follower_clock["snap"]),
+                             (False, clock, True))
+            self.wire.until("mob_roles")
+            other.send({"type": "clock", "clock": dict(clock, time=999.0)})
+            other.send({"type": "mob_frame", "frame": {"t": 99, "town": True}})
+            self.wire.send({"type": "ping", "nonce": 120})
+            while True:
+                msg = self.wire.recv()
+                self.assertNotIn(msg.get("type"), ("clock", "mob_frame"))
+                if msg.get("type") == "pong" and msg.get("nonce") == 120:
+                    break
+            clock = dict(clock, time=101.0)
+            self.wire.send({"type": "clock", "clock": clock})
+            self.assertEqual(other.until("clock")["clock"], clock)
+            frame = {"t": 1, "town": True, "mobs": "synthetic", "notes": [["unverified"]]}
+            self.wire.send({"type": "mob_frame", "frame": frame})
+            msg = other.until("mob_frame")
+            self.assertEqual((msg["realm"], msg["frame"], msg["notes"]),
+                             (HALL, {"t": 1, "town": True, "mobs": "synthetic"}, []))
+            hit = {"i": 1, "damage": 2, "from": [1.0, 2.0, 3.0]}
+            other.send({"type": "mob_hit", "hit": hit})
+            hit_msg = self.wire.until("mob_hit")
+            self.assertEqual((hit_msg["realm"], hit_msg["by"], hit_msg["hit"]), (HALL, other_id, hit))
+            self.join(HOME)
+            self.assertEqual(other.until("mob_roles")["authority"], other_id)
+            promoted = other.until("clock")
+            self.assertEqual((promoted["lead"], promoted["clock"]), (True, clock))
+            self.wire.send({"type": "mob_frame", "frame": {"t": 2, "town": True}})
+            other.send({"type": "ping", "nonce": 121})
+            while True:
+                msg = other.recv()
+                self.assertNotEqual(msg.get("type"), "mob_frame")
+                if msg.get("type") == "pong" and msg.get("nonce") == 121:
+                    break
+        finally:
+            other.close()
+
+    def test_death_notice_is_not_duplicated_until_respawn(self):
+        self.join(HALL)
+        self.wire.send({"type": "died", "cause": "skeleton"})
+        notice = self.wire.until("styled_chat")
+        self.assertEqual((notice["from"]["name"], notice["text"], notice["style"]),
+                         ("", "Test was slain by skeleton", "plain"))
+        self.wire.send({"type": "died", "cause": "skeleton"})
+        self.wire.send({"type": "ping", "nonce": 112})
+        while True:
+            msg = self.wire.recv()
+            self.assertNotEqual(msg.get("type"), "styled_chat")
+            if msg.get("type") == "pong" and msg.get("nonce") == 112:
+                break
+        self.wire.send({"type": "respawned"})
+        self.wire.send({"type": "died", "cause": "skeleton"})
+        self.assertEqual(self.wire.until("styled_chat")["text"], "Test was slain by skeleton")
+
+    def test_two_guests_have_isolated_progress_and_rosters(self):
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "OfflineTest2"})
+            second_id = other.until("welcome")["player"]["id"]
+            self.assertEqual(second_id, "00000000000000000000000000000001")
+            self.assertNotEqual(second_id, PLAYER)
+            roster = other.until("roster")
+            self.assertEqual({p["id"] for p in roster["players"]}, {PLAYER, second_id})
+            roster = self.wire.until("roster")
+            while len(roster["players"]) != 2:
+                roster = self.wire.until("roster")
+            for wire, value in ((self.wire, "first"), (other, "second")):
+                data = gzip.compress(json.dumps({"test": value}).encode())
+                wire.send({"type": "save_progress", "index": 0, "total": 1,
+                           "data": base64.b64encode(data).decode()})
+                wire.until("progress_saved")
+            self.assertEqual(json.loads(self.progress()), {"test": "first"})
+            other.send({"type": "get_progress"})
+            page = other.until("progress")
+            self.assertEqual(json.loads(gzip.decompress(base64.b64decode(page["data"]))), {"test": "second"})
+            self.join(DIM)
+            other.send({"type": "join", "realm": DIM})
+            other.until("joined")
+            self.wire.send({"type": "pose", "position": [1.0, 2.0, 3.0], "yaw": 0.5})
+            pose = other.until("poses")
+            while not pose["players"]:
+                pose = other.until("poses")
+            self.assertEqual(pose["players"][0]["id"], PLAYER)
+            self.assertEqual(pose["players"][0]["position"], [1.0, 2.0, 3.0])
+        finally:
+            other.close()
+        self.stop_server()
+        self.start_server()
+        self.assertEqual(json.loads(self.progress()), {"test": "first"})
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "OfflineTest2"})
+            self.assertEqual(other.until("welcome")["player"]["id"], second_id)
+            other.send({"type": "get_progress"})
+            page = other.until("progress")
+            self.assertEqual(json.loads(gzip.decompress(base64.b64decode(page["data"]))), {"test": "second"})
+            duplicate = Wire(self.port)
+            try:
+                duplicate.send({"type": "hello", "version": 4, "name": "OfflineTest2"})
+                self.assertEqual(duplicate.until("error")["message"], "Guest name already in use.")
+            finally:
+                duplicate.close()
+        finally:
+            other.close()
+
+    def test_new_players_receive_empty_progress_and_distinct_persistent_homes(self):
+        clients = []
+        info = []
+        try:
+            for name in ("FreshOne", "FreshTwo"):
+                wire = Wire(self.port)
+                clients.append(wire)
+                wire.send({"type": "hello", "version": 4, "name": name})
+                welcome = wire.until("welcome")
+                ident = welcome["player"]["id"]
+                wire.send({"type": "get_progress"})
+                self.assertEqual(wire.until("progress"),
+                                 {"type": "progress", "index": 0, "total": 0, "data": ""})
+                wire.send({"type": "join", "realm": {"kind": "home", "owner": ident}})
+                joined = wire.until("joined")
+                self.assertEqual((joined["seed"], joined["terrain"]),
+                                 (welcome["home_seed"], welcome["home_terrain"]))
+                info.append((name, ident, welcome["home_seed"]))
+            self.assertNotEqual(info[0][1], info[1][1])
+            self.assertNotEqual(info[0][2], info[1][2])
+            clients[0].send({"type": "join", "realm": {"kind": "home", "owner": info[1][1]}})
+            self.assertEqual(clients[0].until("joined")["seed"], info[1][2])
+            clients[1].send({"type": "join", "realm": {"kind": "home", "owner": info[0][1]}})
+            self.assertEqual(clients[1].until("joined")["seed"], info[0][2])
+        finally:
+            for wire in clients:
+                wire.close()
+        self.stop_server()
+        self.start_server()
+        again = Wire(self.port)
+        try:
+            again.send({"type": "hello", "version": 4, "name": info[0][0]})
+            self.assertEqual(again.until("welcome")["home_seed"], info[0][2])
+        finally:
+            again.close()
+
+    def test_existing_profiles_keep_legacy_seed_without_resetting_data(self):
+        legacy_seed = self.join(HOME)["seed"]
+        cases = [("OldProgress", "progress"), ("OldPlayer", "player"), ("OldEdits", "edits")]
+        for name, kind in cases:
+            ident = hashlib.sha256(("pebble-local-guest:" + name.casefold()).encode()).hexdigest()[:32]
+            if kind == "progress":
+                payload = gzip.compress(b'{"previous":"inventory"}')
+                path = Path(self.tmp.name) / f"progress-{ident}.json"
+                original = [{"type": "progress", "index": 0, "total": 1,
+                             "data": base64.b64encode(payload).decode()}]
+            elif kind == "player":
+                path = Path(self.tmp.name) / f"player-{ident}.json"
+                original = {"mode": "survival"}
+            else:
+                path = Path(self.tmp.name) / f"edits-home_{ident}.json"
+                original = {"revision": 1, "edits": {"1,2,3": 4}}
+            path.write_text(json.dumps(original), encoding="utf-8")
+            wire = Wire(self.port)
+            try:
+                wire.send({"type": "hello", "version": 4, "name": name})
+                self.assertEqual(wire.until("welcome")["home_seed"], legacy_seed)
+                wire.send({"type": "join", "realm": {"kind": "home", "owner": ident}})
+                self.assertEqual(wire.until("joined")["seed"], legacy_seed)
+                if kind == "player":
+                    self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["mode"], "survival")
+                else:
+                    self.assertEqual(json.loads(path.read_text(encoding="utf-8")), original)
+            finally:
+                wire.close()
+
+    def test_unknown_legacy_seed_does_not_rewrite_existing_progress(self):
+        self.stop_server()
+        self.extra_env = {"PEBBLE_LEGACY_CONFIG": str(Path(self.tmp.name) / "missing-config.json")}
+        self.start_server()
+        name = "ExistingWithoutSeed"
+        ident = hashlib.sha256(("pebble-local-guest:" + name.casefold()).encode()).hexdigest()[:32]
+        progress = Path(self.tmp.name) / f"progress-{ident}.json"
+        original = [{"type": "progress", "index": 0, "total": 1,
+                     "data": base64.b64encode(gzip.compress(b'{"inventory":[]}')).decode()}]
+        progress.write_text(json.dumps(original), encoding="utf-8")
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": name})
+            with self.assertRaises(EOFError):
+                other.recv()
+            self.assertEqual(json.loads(progress.read_text(encoding="utf-8")), original)
+            self.assertFalse((Path(self.tmp.name) / f"player-{ident}.json").exists())
+        finally:
+            other.close()
+
+    def test_motion_and_legacy_pose_relay_only_to_same_realm(self):
+        self.join(HOME)
+        same, elsewhere = Wire(self.port), Wire(self.port)
+        try:
+            for wire, name, realm in ((same, "SameRealm", HOME), (elsewhere, "Elsewhere", DIM)):
+                wire.send({"type": "hello", "version": 4, "name": name})
+                wire.until("welcome")
+                wire.send({"type": "join", "realm": realm})
+                wire.until("joined")
+
+            def processed(nonce):
+                self.wire.send({"type": "ping", "nonce": nonce})
+                self.wire.until("pong")
+
+            def no_movement_before_pong(wire, nonce):
+                wire.send({"type": "ping", "nonce": nonce})
+                while True:
+                    msg = wire.recv()
+                    self.assertNotIn(msg["type"], ("poses", "poses_moving"))
+                    if msg["type"] == "pong" and msg["nonce"] == nonce:
+                        break
+
+            # Drain connection-time snapshots before checking the movement relays.
+            for wire in (self.wire, same, elsewhere):
+                wire.send({"type": "ping", "nonce": 700})
+                wire.until("pong")
+
+            for nonce, motion in ((701, 0), (702, 2**64 - 1)):
+                self.wire.send({"type": "pose_motion", "position": [1.0, 2.0, 3.0],
+                                "yaw": -0.5, "motion": motion})
+                own = self.wire.until("poses_moving")
+                processed(nonce)
+                msg = same.until("poses_moving")
+                self.assertEqual(own, msg)
+                self.assertEqual(msg["players"], [{"id": PLAYER, "position": [1.0, 2.0, 3.0],
+                                                   "yaw": (-0.5) % math.tau}])
+                self.assertEqual(msg["motions"], [motion])
+                no_movement_before_pong(elsewhere, nonce)
+
+            self.wire.send({"type": "pose", "position": [4.0, 5.0, 6.0], "yaw": 1.0})
+            no_movement_before_pong(self.wire, 703)
+            self.assertEqual(same.until("poses")["players"],
+                             [{"id": PLAYER, "position": [4.0, 5.0, 6.0], "yaw": 1.0}])
+            no_movement_before_pong(elsewhere, 703)
+
+            for motion in (None, True, -1, 2**64, "1"):
+                self.wire.send({"type": "pose_motion", "position": [1, 2, 3], "motion": motion})
+            for yaw in (None, True, "1", float("nan"), float("inf"), 10**400):
+                self.wire.send({"type": "pose_motion", "position": [1, 2, 3], "motion": 1, "yaw": yaw})
+            no_movement_before_pong(self.wire, 704)
+            no_movement_before_pong(same, 704)
+            no_movement_before_pong(elsewhere, 704)
+        finally:
+            same.close()
+            elsewhere.close()
+
+    def test_teleport_request_and_accept_across_realms(self):
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "OfflineTest2"})
+            target_id = other.until("welcome")["player"]["id"]
+            self.join(DIM)
+            other.send({"type": "join", "realm": HOME})
+            other.until("joined")
+            other.send({"type": "pose", "position": [10.0, 20.0, 30.0], "yaw": 1.0})
+            other.send({"type": "ping", "nonce": 31})
+            other.until("pong")
+            self.wire.send({"type": "teleport_request", "player": target_id})
+            request = other.until("teleport_request")
+            self.assertEqual(request["from"]["id"], PLAYER)
+            self.wire.send({"type": "teleport_request", "player": target_id})
+            self.assertIn("already", self.wire.until("error")["message"])
+            other.send({"type": "teleport_accept", "player": PLAYER})
+            self.assertEqual(self.wire.until("joined")["realm"], HOME)
+            self.assertEqual(self.wire.until("teleported")["target"]["id"], target_id)
+            other.send({"type": "teleport_accept", "player": PLAYER})
+            self.assertIn("no longer", other.until("error")["message"])
+        finally:
+            other.close()
+
+    def test_progress_switch_and_edits_survive_restart(self):
+        payload = json.dumps({"inventory": {"main": ["stone"]},
+                              "location": {"realm": HOME},
+                              "noise": base64.b64encode(os.urandom(25000)).decode()}).encode()
+        zipped = gzip.compress(payload)
+        chunks = [zipped[i:i + 7500] for i in range(0, len(zipped), 7500)]
+        self.assertGreater(len(chunks), 1)
+        for i, chunk in enumerate(chunks):
+            self.wire.send({"type": "save_progress", "index": i, "total": len(chunks),
+                            "data": base64.b64encode(chunk).decode()})
+        self.wire.until("progress_saved")
+        self.assertEqual(self.progress(), payload)
+
+        home = self.join(HOME)
+        self.assertEqual(home["realm"], HOME)
+        edit = {"position": [123, 65, 456], "state": 2501}
+        self.wire.send({"type": "edit_blocks", "realm": HOME, "edits": [edit]})
+        changed = self.wire.until("blocks_changed")
+        self.assertEqual(changed["revision"], home["revision"] + 1)
+        self.assertIn(struct.pack("<HHBH", 123, 456, 65, 2501), self.snapshot(HOME)[1])
+
+        self.assertIsNone(self.join(HALL)["seed"])
+        self.assertTrue(self.join(HALL)["editable"])
+        joined = self.join(DIM)
+        self.assertEqual((joined["seed"], joined["terrain"]), (42, 9))
+        self.assertEqual(self.snapshot(DIM)[1], b"")
+        self.assertEqual(self.join(HOME)["revision"], changed["revision"])
+        self.stop_server()
+        self.start_server()
+        self.assertEqual(self.progress(), payload)
+        self.assertEqual(self.join(HOME)["revision"], changed["revision"])
+        self.assertIn(struct.pack("<HHBH", 123, 456, 65, 2501), self.snapshot(HOME)[1])
+
+    def test_invalid_progress_does_not_replace_previous(self):
+        good = gzip.compress(b'{"inventory":{"main":[1]}}')
+        self.wire.send({"type": "save_progress", "index": 0, "total": 1,
+                        "data": base64.b64encode(good).decode()})
+        self.wire.until("progress_saved")
+        self.wire.send({"type": "save_progress", "index": 0, "total": 1,
+                        "data": base64.b64encode(b"broken").decode()})
+        self.wire.until("error")
+        self.assertEqual(self.progress(), gzip.decompress(good))
+
+    def test_opt_in_guest_mirror_never_overwrites_saved_progress(self):
+        progress = {"inventory": {"main": [{"id": 3, "n": 4, "data": 0},
+                                           {"id": 0, "n": 0, "data": 0}]}}
+        raw = json.dumps(progress).encode()
+        self.wire.send({"type": "save_progress", "index": 0, "total": 1,
+                        "data": base64.b64encode(gzip.compress(raw)).decode()})
+        self.wire.until("progress_saved")
+        self.stop_server()
+        self.extra_env = {"PEBBLE_GUEST_MIRROR": "1"}
+        self.start_server()
+        received = json.loads(self.progress())
+        self.assertEqual(received["inventory"]["main"][0], {"id": 3, "n": 4, "data": 0})
+        self.assertEqual(received["inventory"]["main"][1], {"id": 500, "n": 1, "data": 0})
+        for main in ([{"id": 3, "n": 4, "data": 0}],
+                     [{"id": 500, "n": 1, "data": 0}, {"id": 0, "n": 0, "data": 0}]):
+            payload = {"inventory": {"main": main}}
+            self.wire.send({"type": "save_progress", "index": 0, "total": 1,
+                            "data": base64.b64encode(gzip.compress(json.dumps(payload).encode())).decode()})
+            self.wire.until("progress_saved")
+            self.assertEqual(json.loads(self.progress()), payload)
+        # Restore the original file before checking that login injection alone
+        # never wrote the mirror into server-side persistence.
+        self.wire.send({"type": "save_progress", "index": 0, "total": 1,
+                        "data": base64.b64encode(gzip.compress(raw)).decode()})
+        self.wire.until("progress_saved")
+        self.stop_server()
+        self.extra_env = {"PEBBLE_GUEST_MIRROR": "0"}
+        self.start_server()
+        self.assertEqual(json.loads(self.progress()), progress)
+
+    def test_interrupted_progress_is_replaced_by_new_upload(self):
+        old = gzip.compress(b'{"inventory":["old"]}')
+        new = gzip.compress(b'{"inventory":["new"]}')
+        def page(i, total, data):
+            self.wire.send({"type": "save_progress", "index": i, "total": total,
+                            "data": base64.b64encode(data).decode()})
+        page(0, 2, old[:10])
+        page(0, 2, new[:10])
+        page(1, 2, new[10:])
+        self.wire.until("progress_saved")
+        self.assertEqual(self.progress(), gzip.decompress(new))
+
+    def test_dimension_edits_are_isolated_and_survive_restart(self):
+        self.join(DIM)
+        self.wire.send({"type": "edit_blocks", "realm": DIM,
+                        "edits": [{"position": [123, 65, 456], "state": 2501}]})
+        changed = self.wire.until("blocks_changed")
+        self.assertIn(struct.pack("<HHBH", 123, 456, 65, 2501), self.snapshot(DIM)[1])
+        self.join(HOME)
+        self.assertNotIn(struct.pack("<HHBH", 123, 456, 65, 2501), self.snapshot(HOME)[1])
+        self.stop_server()
+        self.start_server()
+        self.assertEqual(self.join(DIM)["revision"], changed["revision"])
+        self.assertIn(struct.pack("<HHBH", 123, 456, 65, 2501), self.snapshot(DIM)[1])
+
+    def test_real_capture_progress_round_trip(self):
+        capture = ROOT / "captures" / "session-20261213-041729.jsonl"
+        if not capture.exists():
+            self.skipTest("private capture not present")
+        pages = []
+        with capture.open(encoding="utf-8") as f:
+            for line in f:
+                record = json.loads(line)
+                if record["dir"] != "C>S":
+                    continue
+                msg = json.loads(base64.b64decode(record["b64"]))
+                if msg.get("type") != "save_progress":
+                    continue
+                if msg["index"] == 0:
+                    pages = []
+                pages.append(msg)
+                if len(pages) == msg["total"]:
+                    break
+        self.assertGreater(len(pages), 1)
+        original = gzip.decompress(b"".join(base64.b64decode(p["data"]) for p in pages))
+        for page in pages:
+            self.wire.send(page)
+        self.wire.until("progress_saved")
+        self.assertEqual(self.progress(), original)
+
+    def test_progress_ack_only_on_complete_save(self):
+        blob = gzip.compress(b'{"inventory":[]}')
+        self.wire.send({"type": "save_progress", "index": 0, "total": 2,
+                        "data": base64.b64encode(blob[:8]).decode()})
+        self.wire.send({"type": "ping", "nonce": 42})
+        while True:
+            msg = self.wire.recv()
+            self.assertNotEqual(msg["type"], "progress_saved")
+            if msg["type"] == "pong":
+                break
+        self.wire.send({"type": "save_progress", "index": 1, "total": 2,
+                        "data": base64.b64encode(blob[8:]).decode()})
+        self.wire.until("progress_saved")
+        self.assertEqual(self.progress(), b'{"inventory":[]}')
+
+    def test_legacy_get_blocks_receives_snapshot(self):
+        self.join(HOME)
+        self.wire.send({"type": "get_blocks", "realm": HOME, "after": None})
+        msg = self.wire.until("block_snapshot_cells")
+        self.assertEqual(msg["realm"], HOME)
+        self.assertTrue(msg["complete"])
+        self.assertTrue(base64.b64decode(msg["cells"]))
+
+    def test_hall_snapshot_and_unsupported_preview_keep_connection_alive(self):
+        hall = self.join(HALL)
+        self.assertIsNone(hall["seed"])
+        self.assertTrue(hall["editable"])
+        revision, cells = self.snapshot(HALL)
+        self.assertEqual(revision, hall["revision"])
+        self.assertEqual(cells, base64.b64decode(self.hall_cells.read_text().strip()))
+        self.assertTrue(cells)
+        # The hall snapshot contains extended cells, which cannot yet be decoded
+        # into the individual edits required for a realm preview.
+        self.wire.send({"type": "peek_realm", "realm": HALL, "request": 10, "after": None})
+        self.assertIn("not available", self.wire.until("error")["message"])
+        self.wire.send({"type": "ping", "nonce": 17})
+        self.assertEqual(self.wire.until("pong")["nonce"], 17)
+        self.assertEqual(self.join(HOME)["realm"], HOME)
+
+    def test_hall_edits_persist_in_additional_snapshot_pages(self):
+        hall = self.join(HALL)
+        original = base64.b64decode(self.hall_cells.read_text().strip())
+        edit = {"position": [123, 65, 456], "state": 2501}
+        self.wire.send({"type": "edit_blocks", "realm": HALL, "edits": [edit]})
+        changed = self.wire.until("blocks_changed")
+        self.assertEqual(changed["revision"], hall["revision"] + 1)
+        self.assertEqual(self.snapshot(HALL)[1], original + struct.pack("<HHBH", 123, 456, 65, 2501))
+        self.stop_server()
+        self.start_server()
+        self.assertEqual(self.join(HALL)["revision"], changed["revision"])
+        self.assertEqual(self.snapshot(HALL)[1], original + struct.pack("<HHBH", 123, 456, 65, 2501))
+
+    def test_reference_worlds_shop_and_leaderboard(self):
+        self.wire.send({"type": "list_realms"})
+        self.assertEqual(self.wire.until("realms")["dimensions"], [DIM["key"]])
+
+        self.assertEqual(self.wire.until("dimension_directory")["dimensions"], [self.world])
+        self.wire.send({"type": "lookup_dimensions", "request": 7, "names": [DIM["key"]]})
+        entries = self.wire.until("dimension_entries")
+        self.assertEqual(entries["request"], 7)
+        self.assertEqual(entries["dimensions"], [self.world])
+        self.wire.send({"type": "get_shared_books"})
+        self.assertEqual(self.wire.until("shared_book")["book"], self.book)
+        self.wire.send({"type": "peek_realm", "realm": DIM, "request": 9, "after": None})
+        self.assertEqual(self.wire.until("realm_peek")["page"]["terrain"], 9)
+        self.wire.send({"type": "shop_ask", "act": "Look"})
+        view = self.wire.until("shop_state")["view"]
+        self.assertEqual(view["products"], [self.product])
+        self.assertFalse(view["daily"]["ready"])
+        self.wire.send({"type": "leaderboard", "standing": {"worth": 25, "worlds": 1}})
+        self.assertEqual(self.wire.until("leaderboard")["rows"][0]["standing"]["worth"], 25)
+        self.wire.send({"type": "leaderboard", "standing": {"worth": -1, "worlds": 1}})
+        self.assertEqual(self.wire.until("leaderboard")["rows"][0]["standing"]["worth"], 25)
+        self.wire.send({"type": "get_auction"})
+        self.assertGreater(self.wire.until("auction_board")["now"], 0)
+        self.stop_server()
+        self.start_server()
+        self.wire.send({"type": "leaderboard"})
+        row = self.wire.until("leaderboard")["rows"][0]
+        self.assertEqual(row["standing"], {"worth": 25, "worlds": 1})
+        self.assertTrue(row["online"])
+        self.wire.send({"type": "list_realms"})
+        self.assertEqual(self.wire.until("realms")["dimensions"], [DIM["key"]])
+
+    def test_real_capture_world_and_shop_frames(self):
+        capture = ROOT / "captures" / "session-20261213-041729.jsonl"
+        if not capture.exists():
+            self.skipTest("private capture not present")
+        self.stop_server()
+        self.reference = capture
+        self.start_server()
+        self.wire.send({"type": "list_realms"})
+        self.assertEqual(len(self.wire.until("realms")["dimensions"]), 64)
+        self.assertEqual(len(self.wire.until("dimension_directory")["dimensions"]), 64)
+        self.wire.send({"type": "get_shared_books"})
+        self.assertIn("destination", self.wire.until("shared_book")["book"])
+        self.wire.send({"type": "shop_ask", "act": "Look"})
+        view = self.wire.until("shop_state")["view"]
+        self.assertEqual(len(view["products"]), 18)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,7 +1,78 @@
 # Login and authentication
 
-Target: `Pebble.exe`, SHA256 `5FAEE8DB2F796EFD1D1ECC3B363C9B47F87EB5B04D5AAF6512C6C076558270F3`.
-Addresses are image-base VAs (`ImageBase = 0x140000000`).
+## Local login: current implementation
+
+The client uses separate settings for the game socket and the website:
+
+| Setting | Local test value | Purpose |
+|---|---|---|
+| `PEBBLE_SERVER` | `127.0.0.1:28444` | Game protocol socket |
+| `PEBBLE_WEB_URL` | `http://127.0.0.1:28081` | Website login API |
+| `PEBBLE_SAVES` | `_re/local-profile` (absolute path) | Separate client save/account root |
+| `PEBBLE_BROWSER_LOGIN` | `0` | Use password UI, not browser/device flow |
+| `PEBBLE_GPU` | `dx12` | Choose the DX12 graphics backend |
+
+Setting `PEBBLE_SERVER` alone does **not** redirect website authentication. The
+real-server proxy intentionally uses the official website; the local server must
+set both addresses to loopback. `_re/start_local.ps1` configures these separately.
+It keeps a precautionary backup of the real account files and requires an explicit
+`-AllowSharedProfile` before launching the client. To run only the services, use
+`_re/start_local.ps1 -NoGame`; use different ports from the real-server proxy.
+`PEBBLE_STATE_DIR` can separately redirect emulator-side progress and edits.
+
+The password UI sends `POST /api/game-login` with `username`, `password`, and
+optionally the `install` ID. The endpoint in `_re/local_auth.py` listens only on
+`127.0.0.1`, does not log passwords, and returns:
+
+```json
+{"username":"OfflineTest","ticket":"pb_<64 lowercase hexadecimal digits>"}
+```
+
+By default `_re/start_local.ps1` starts both services with the same private
+`PEBBLE_ACCOUNT_DB` SQLite database. The first login with a new username creates a
+local account; later logins require its password. Passwords are salted and hashed
+with scrypt; short-lived login tickets are single-use, and reconnect tokens rotate.
+The database contains password hashes and token digests and must remain private.
+Account creation is automatic, so reserve the intended admin names first; there is
+no recovery or password-change UI yet. This account service is for loopback use,
+not public deployment. Never use an official password. Device-code endpoints are
+not implemented. Build `2026121207` has signed in to this mode using a fresh
+local profile; password rejection and token rotation also have automated tests.
+
+To retain the older **unauthenticated** test mode, start with `-GuestMode`, or run
+both services directly without `PEBBLE_ACCOUNT_DB`; any valid name is then accepted
+without checking the password. `-GameOnly` connects to the services already running
+and does not change their authentication mode. Both services must use the same
+database for password-protected mode. The client uses its login ticket as
+`hello.invite`; the game server validates it and returns a reconnect token in
+`welcome` when secure mode is active.
+The client stores its account and install ID in `<PEBBLE_SAVES>/multiplayer`.
+The **“Continue as” username is remembered client-side**, in an
+`account-<digest>.json` file containing `name` and a reconnect `token`. The
+token is a credential and must stay private; the account file does not contain
+the password. With no `PEBBLE_SAVES` override, the default Windows location is
+`%APPDATA%\Pebble\multiplayer`. Each separately configured save root has its own
+remembered accounts. The game server still receives the username on connection
+and the local emulator uses it to select guest progress; client-side storage
+does not mean the username is hidden from the server.
+
+Local test profiles under `_re/local-profile/` are Git-ignored. Keep account
+files, captures, progress and tokens private.
+
+**Observed:** build `2026121206` successfully signed in with a synthetic account,
+connected to an isolated local server, and wrote the account and settings under the
+test save root. The server acknowledged progress saves and block edits. No complete
+network trace was made to prove the absence of every possible external request.
+Build `2026121207` also connected to the local server with separate test save
+roots; each root has its own account file with `name` and `token` fields. This
+does not prove isolation of every possible client write or network request.
+
+## Earlier binary research
+
+The older detailed address tables below target `Pebble.exe` SHA256
+`5FAEE8DB2F796EFD1D1ECC3B363C9B47F87EB5B04D5AAF6512C6C076558270F3`.
+Addresses are image-base VAs (`ImageBase = 0x140000000`) and do not apply unchanged
+to the newer builds.
 
 ## Method (and a caveat)
 
@@ -39,6 +110,19 @@ The website issues credentials; the game socket only speaks `hello`/`welcome`.
 
 ## 1. Credentials on disk
 
+For executable SHA256 `7749e10c25cd3f271e0388af6e32d9b91c95db97cbbcf4f077e4b72f370a7dca`,
+static analysis identifies `PEBBLE_SAVES` as the account/save root override;
+otherwise the client uses `%APPDATA%\Pebble`. Its local password-login request
+has `username`, `password`, and optionally `install`; a successful response has
+`username` and a `ticket` of `pb_` plus 64 hex digits. HTTP is accepted for literal
+loopback hosts. See the current-build evidence in
+the save-root resolver at `0x1411302a0`, login function at `0x140b84320`, and
+URL validator at `0x140b83b80`.
+In a real build-2026121206 client, synthetic guest login succeeded and its account,
+install ID, and settings were written under the `PEBBLE_SAVES` test root. Build
+2026121207 has also connected with accounts stored in separate test roots; other
+possible client writes remain unverified.
+
 ### 1.1 Account files
 
 Observed on this machine (2026-12-12/13):
@@ -48,10 +132,10 @@ Observed on this machine (2026-12-12/13):
 %APPDATA%\Pebble\multiplayer\install-id                 (32 bytes)
 ```
 
-Two account files existed side by side, both named `Blubbll`:
+Two account files existed side by side for the same player; example shape:
 
 ```json
-{"name":"Blubbll","token":"<64 hex>"}
+{"name":"Player","token":"<64 hex>"}
 ```
 
 (`token` is a 64-character lowercase hex string; the value is omitted here on purpose.
@@ -157,11 +241,9 @@ Function `0x140152150` references the `pebbleworlds.com` (`0x1401521c9`) and
    `{website}/activate?code=<code>` in the browser (`https`/`http` selection at
    `0x140a4f004`/`0x140a4f030`).
 4. `GET/POST {website}/api/device/poll` (`0x140a4f615`) until the browser approves.
-5. On approval the client obtains the account credential and can call
-   `POST {website}/api/game-login` (`0x140b13339`). The request field-name blob is
-   `usernameticket` at `0x14212bcea` (referenced at `0x140b130fa`); the exact JSON
-   shape is **unverified**.
-6. The returned `{name, token}` is stored as `account-<digest>.json` (§1.1).
+5. On approval the client obtains an account credential. The relationship between
+   the device flow and `/api/game-login` remains unverified for this older build.
+6. The saved credential has `{name, token}` form in `account-<digest>.json` (§1.1).
 
 `/api/game-login` is also used for classic username/password sign-in: the account UI
 asks `Enter your Pebble username.` / `Enter your password.`
@@ -208,10 +290,10 @@ and `PEBBLE_SERVER_NAME` through the resolver at `0x140ad9b70` (`PROTOCOL.md:15-
 
 ### 3.1 `hello` schema
 
-Wire shape (`PROTOCOL.md:40-43`, verbatim capture `_re/captures/handshake.log:6`):
+Wire shape (`PROTOCOL.md:40-43`, sanitized from `_re/captures/handshake.log:6`):
 
 ```json
-{"type":"hello","version":4,"name":"Blubbll","invite":"pb_<64 hex>","reconnect":null,"build":2026121204}
+{"type":"hello","version":4,"name":"Player","invite":"pb_<64 hex>","reconnect":null,"build":2026121204}
 ```
 
 The serde tag table for the client message enum starts at `0x14212c09c`:

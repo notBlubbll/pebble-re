@@ -7,6 +7,7 @@
 /_re/ghidra_proj/
 /_re/binaries/
 /_re/local-profile/
+/_re/private-legacy.json
 /_re/decompiled/current/
 *.bndb
 

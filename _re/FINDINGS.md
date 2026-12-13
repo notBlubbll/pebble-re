@@ -1,7 +1,11 @@
 # Pebble.exe — decompilation assessment
 
-Target: `C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\Pebble\Pebble.exe`
-SHA256: `5FAEE8DB2F796EFD1D1ECC3B363C9B47F87EB5B04D5AAF6512C6C076558270F3`
+The findings and addresses below refer to the **previous** executable, SHA256
+`5FAEE8DB2F796EFD1D1ECC3B363C9B47F87EB5B04D5AAF6512C6C076558270F3`.
+The previous binary is preserved locally under `_re/binaries/` by hash. The
+current `Pebble.exe`, copied from installed build `2026121206`, has SHA256
+`7749E10C25CD3F271E0388AF6E32D9B91C95DB97CBBCF4F077E4B72F370A7DCA`.
+Do not apply old addresses to the current binary without revalidation.
 Engine: custom Rust engine on wgpu 30.0.2 / winit 0.30.13 (see previous analysis).
 
 ## Verdict

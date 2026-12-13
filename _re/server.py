@@ -4,89 +4,390 @@ Run:  python _re/server.py
 Then: $env:PEBBLE_SERVER = "127.0.0.1:28443"; Pebble.exe
 Every frame is logged to _re/captures/server-<ts>.log.
 """
-import socket, json, struct, zlib, threading, datetime, os, secrets, random, base64, gzip, math
+import socket, json, struct, zlib, threading, datetime, os, secrets, base64, gzip, time, hashlib, re, sqlite3, math
 
-CAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "captures")
+try:
+    from . import accounts, admin_api, discord_webhook, friends
+except ImportError:
+    import accounts
+    import admin_api
+    import discord_webhook
+    import friends
+
+CAP = os.environ.get("PEBBLE_CAPTURE_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "captures")
 os.makedirs(CAP, exist_ok=True)
-STAMP = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+STAMP = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
 LOG = os.path.join(CAP, f"server-{STAMP}.log")
 lock = threading.RLock()
 CLIENTS = {}
-STATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "state")
+SESSIONS = {}
+TELEPORT_REQUESTS = {}
+SIM_REALMS = {}
+PENDING_LEAVES = {}
+STATE = os.environ.get("PEBBLE_STATE_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "state")
 os.makedirs(STATE, exist_ok=True)
-FIXED = "b1fa4218b9051db29b355a396563d9bd"
+FRIEND_STORE = friends.FriendStore(os.path.join(STATE, "friends.sqlite3"))
+# Legacy identity and seed belong to local state, not the public source tree.
+# Missing configuration permits fresh worlds but must not silently regenerate
+# an existing legacy world whose seed is unknown.
+LEGACY_CONFIG = os.environ.get("PEBBLE_LEGACY_CONFIG", os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "private-legacy.json"))
+try:
+    with open(LEGACY_CONFIG, encoding="utf-8") as f:
+        legacy_config = json.load(f)
+except FileNotFoundError:
+    legacy_config = {}
+if not isinstance(legacy_config, dict):
+    raise ValueError("invalid private legacy configuration")
+FIXED = legacy_config.get("player_id", "00000000000000000000000000000002")
+LEGACY_HOME_SEED = legacy_config.get("home_seed")
+if (not isinstance(FIXED, str) or not re.fullmatch(r"[0-9a-f]{32}", FIXED)
+        or (LEGACY_HOME_SEED is not None and
+            (type(LEGACY_HOME_SEED) is not int or not 0 <= LEGACY_HOME_SEED < 2**64))):
+    raise ValueError("invalid private legacy identity or seed")
+SECOND_TEST_ID = "00000000000000000000000000000001"
 MODES = ("survival", "creative", "spectator")
 PORT = int(os.environ.get("PEBBLE_PORT", "28443"))
-# A known-walkable spot in the captured hall geometry (feet position).
-HALL_EXIT = [27, 65, 65]
+GUEST_MIRROR = os.environ.get("PEBBLE_GUEST_MIRROR") == "1"
+# Advertise the server's mirror capability for teleport requests. This is
+# separate from the actual inventory item checked by the client's /home.
+SERVER_MIRROR = os.environ.get("PEBBLE_SERVER_MIRROR", "1") == "1"
+UNTAGGED_CHAT_GLOBAL = os.environ.get("PEBBLE_UNTAGGED_CHAT") == "global"
+SYNC_SIM = os.environ.get("PEBBLE_SYNC_SIM") == "1"
+PVP_ENABLED = os.environ.get("PEBBLE_PVP") == "1"
+NOTICE_GRACE = float(os.environ.get("PEBBLE_NOTICE_GRACE_SECONDS", "30"))
+if not math.isfinite(NOTICE_GRACE) or not 0 <= NOTICE_GRACE <= 600:
+    raise ValueError("invalid server leave notice delay")
+ACCOUNT_DB = os.environ.get("PEBBLE_ACCOUNT_DB")
+ADMIN_NAMES = {name.strip().casefold() for name in os.environ.get("PEBBLE_ADMIN_USERS", "").split(",") if name.strip()}
+PEBBLE_STYLE_NAMES = {name.strip().casefold() for name in os.environ.get("PEBBLE_PEBBLE_STYLE_USERS", "").split(",") if name.strip()}
 
-def player_path():
-    return os.path.join(STATE, "player.json")
+def load_reference_capture():
+    """Use only public world/shop records from an optional private recording.
 
-def load_player():
+    Never replay account credentials, profiles, player lists, or purchases.
+    """
+    path = os.environ.get("PEBBLE_REFERENCE_CAPTURE", os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "captures", "session-20261213-041729.jsonl"))
+    dimensions, featured, books, products, observed = {}, [], {}, [], {}
+    if not path or not os.path.isfile(path):
+        return dimensions, featured, books, products
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            try:
+                record = json.loads(line)
+                if record.get("dir") != "S>C":
+                    continue
+                msg = json.loads(base64.b64decode(record["b64"]))
+                t = msg.get("type")
+                if t in ("dimension_directory", "dimension_entries"):
+                    for info in msg.get("dimensions", []):
+                        if isinstance(info, dict) and isinstance(info.get("key"), str):
+                            dimensions[info["key"]] = info
+                            if t == "dimension_directory" and info["key"] not in featured:
+                                featured.append(info["key"])
+                elif t == "shared_book":
+                    book = msg.get("book", {})
+                    dest = book.get("destination", {})
+                    if isinstance(dest, dict) and isinstance(dest.get("key"), str):
+                        dimensions.setdefault(dest["key"], dest)
+                        books[dest["key"]] = book
+                elif t == "shop_state" and not products:
+                    products = msg.get("view", {}).get("products", [])
+                elif t == "joined" and msg.get("realm", {}).get("kind") == "dimension":
+                    key = msg["realm"].get("key")
+                    if isinstance(key, str):
+                        info = observed.setdefault(key, {})
+                        for field in ("seed", "terrain"):
+                            if field in msg:
+                                info[field] = msg[field]
+            except (ValueError, TypeError, KeyError):
+                continue
+    for key, fields in observed.items():
+        dimensions.setdefault(key, {"key": key, "title": key}).update(fields)
+    return dimensions, featured, books, products
+
+REFERENCE_DIMENSIONS, FEATURED_DIMENSIONS, SHARED_BOOKS, SHOP_PRODUCTS = load_reference_capture()
+if not SHOP_PRODUCTS:
+    # Public product metadata; transaction and grant semantics are not yet known.
+    SHOP_PRODUCTS = [
+        {"id": ident, "name": name, "cost": cost, "item": item, "n": count,
+         "bundle": False, "items": [item], "names": [name], "group": group, "new": seasonal}
+        for ident, name, cost, item, count, group, seasonal in (
+            ("santa_hat", "Santa Hat", 200, "cosmetic:santa_hat", 1, "Christmas", True),
+            ("reindeer_antlers", "Reindeer Antlers", 200, "cosmetic:reindeer_antlers", 1, "Christmas", True),
+            ("wizard_hat", "Wizard Hat", 150, "cosmetic:wizard_hat", 1, "Hats", False),
+            ("snowman_hat", "Snowman Hat", 150, "cosmetic:snowman_hat", 1, "Snowman", False),
+            ("christmas_bed", "Christmas Bed", 200, "item:christmas_bed", 1, "Christmas Blocks", True),
+            ("christmas_tree", "Christmas Tree", 250, "item:christmas_tree", 1, "Christmas Blocks", True),
+        )
+    ]
+def player_id(name):
+    # Guest names are not authenticated; this is only for local test isolation.
+    if name.casefold() == os.environ.get("PEBBLE_LEGACY_PLAYER", "OfflineTest").casefold():
+        return FIXED
+    if name.casefold() == "offlinetest2":
+        return SECOND_TEST_ID
+    return hashlib.sha256(("pebble-local-guest:" + name.casefold()).encode()).hexdigest()[:32]
+
+def player_path(ident):
+    return os.path.join(STATE, "player.json" if ident == FIXED else f"player-{ident}.json")
+
+def load_player(ident):
     try:
-        d = json.load(open(player_path(), encoding="utf-8"))
+        d = json.load(open(player_path(ident), encoding="utf-8"))
         return d if isinstance(d, dict) else {}
     except Exception:
         return {}
 
-def save_player(p):
-    tmp = player_path() + ".tmp"
+def save_player(ident, p):
+    tmp = player_path(ident) + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(p, f)
-    os.replace(tmp, player_path())
+    os.replace(tmp, player_path(ident))
+
+def valid_look(value):
+    return type(value) is int and 0 <= value < 2**32
+
+def look_path(ident):
+    return os.path.join(STATE, f"look-{ident}.json")
+
+def load_look(ident):
+    try:
+        with open(look_path(ident), encoding="utf-8") as f:
+            value = json.load(f).get("look")
+        return value if valid_look(value) else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+def remember_look(state, value):
+    """Cache only the connection's own reported appearance."""
+    if not valid_look(value):
+        return
+    with lock:
+        if state.get("look") == value:
+            return
+        state["look"] = value
+        try:
+            path = look_path(state["id"])
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
+                json.dump({"look": value}, f)
+            os.replace(path + ".tmp", path)
+        except OSError as exc:
+            log(f"appearance save unavailable: {exc!r}")
+
+def load_published_head_look(ident):
+    try:
+        with open(os.path.join(STATE, f"head-look-{ident}.json"), encoding="utf-8") as f:
+            value = json.load(f).get("look")
+        return value if valid_look(value) else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+def publish_head_look(state, value):
+    if not valid_look(value):
+        return
+    with lock:
+        remember_look(state, value)
+        state["published_head_look"] = value
+        path = os.path.join(STATE, f"head-look-{state['id']}.json")
+        try:
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
+                json.dump({"look": value}, f)
+            os.replace(path + ".tmp", path)
+        except OSError as exc:
+            log(f"published head look save unavailable: {exc!r}")
+
+def valid_outfit(outfit):
+    """Accept the captured outfit fields before relaying to other clients."""
+    if not isinstance(outfit, dict) or not valid_look(outfit.get("look")):
+        return False
+    if set(outfit) - {"look", "held", "armor", "shield", "shield_out", "back", "left"}:
+        return False
+    for field in ("left", "shield_out"):
+        if field in outfit and type(outfit[field]) is not bool:
+            return False
+    def valid_item(item):
+        return (isinstance(item, dict) and not set(item) - {"id", "mat", "trim", "data"}
+                and all(type(v) is int and 0 <= v < (2**16 if k == "id" else 2**32)
+                        for k, v in item.items()))
+    for field in ("held", "shield", "back"):
+        if field in outfit and not valid_item(outfit[field]):
+            return False
+    if "armor" in outfit:
+        armor = outfit["armor"]
+        if not isinstance(armor, list) or len(armor) != 4 or not all(valid_item(x) for x in armor):
+            return False
+    return True
+
+def home_seed(ident):
+    """Persist a per-owner seed without changing existing legacy worlds."""
+    if not isinstance(ident, str) or not re.fullmatch(r"[0-9a-f]{32}", ident):
+        raise ValueError("invalid home owner")
+    with lock:
+        player = load_player(ident)
+        seed = player.get("home_seed")
+        if type(seed) is not int or not 0 <= seed < 2**64:
+            # Existing profiles were created with the old global seed. Preserve
+            # that terrain, rather than silently regenerating their worlds.
+            legacy = ((ident == FIXED and LEGACY_HOME_SEED is not None)
+                      or os.path.isfile(progress_path(ident))
+                      or os.path.isfile(player_path(ident))
+                      or os.path.isfile(edits_path("home:" + ident)))
+            if legacy and LEGACY_HOME_SEED is None:
+                raise ValueError("legacy home seed unavailable; configure PEBBLE_LEGACY_CONFIG")
+            seed = LEGACY_HOME_SEED if legacy else secrets.randbits(64)
+            player["home_seed"] = seed
+            save_player(ident, player)
+        return seed
+
+def leaderboard_path():
+    return os.path.join(STATE, "leaderboard.json")
+
+def leaderboard_rows(state, standing):
+    """Persist only client-reported standings, without validating scores."""
+    with lock:
+        try:
+            with open(leaderboard_path(), encoding="utf-8") as f:
+                saved = json.load(f)
+            if not isinstance(saved, dict):
+                raise ValueError("invalid leaderboard")
+        except FileNotFoundError:
+            saved = {}
+        if (isinstance(standing, dict)
+                and all(type(standing.get(k)) is int and 0 <= standing[k] < 2**64
+                        for k in ("worth", "worlds"))):
+            saved[state["id"]] = {"name": state["name"],
+                                  "standing": {k: standing[k] for k in ("worth", "worlds")}}
+            tmp = leaderboard_path() + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(saved, f)
+            os.replace(tmp, leaderboard_path())
+        rows = []
+        for ident, record in saved.items():
+            if not isinstance(record, dict) or not isinstance(record.get("standing"), dict):
+                continue
+            score = record["standing"]
+            if not all(type(score.get(k)) is int and 0 <= score[k] < 2**64
+                       for k in ("worth", "worlds")):
+                continue
+            rows.append({"id": ident, "name": record.get("name", "Player"),
+                         "online": ident in CLIENTS, "standing": score, "look": 0})
+        return sorted(rows, key=lambda row: (-row["standing"]["worth"], row["name"]))
 
 def edits_path(key):
     return os.path.join(STATE, "edits-" + key.replace(":", "_").replace("/", "_") + ".json")
 
 def load_edits(key):
     try:
-        return json.load(open(edits_path(key), encoding="utf-8"))
-    except Exception:
+        with open(edits_path(key), encoding="utf-8") as f:
+            data = json.load(f)
+        return data.get("edits", {}) if "edits" in data and "revision" in data else data
+    except FileNotFoundError:
         return {}
 
-def save_edits(key, ed):
+def load_revision(key):
+    try:
+        with open(edits_path(key), encoding="utf-8") as f:
+            data = json.load(f)
+        return data.get("revision", 0) if "edits" in data else 0
+    except FileNotFoundError:
+        return 0
+
+def save_edits(key, ed, revision):
     tmp = edits_path(key) + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(ed, f)
+        json.dump({"revision": revision, "edits": ed}, f)
     os.replace(tmp, edits_path(key))
 
 
-def progress_path():
-    return os.path.join(STATE, f"progress-{FIXED}.json")
+def progress_path(ident):
+    return os.path.join(STATE, f"progress-{ident}.json")
 
-def load_progress():
+def load_progress(ident):
     try:
-        return json.load(open(progress_path(), encoding="utf-8"))
-    except Exception:
+        with open(progress_path(ident), encoding="utf-8") as f:
+            pages = json.load(f)
+        if not isinstance(pages, list) or not pages:
+            raise ValueError("invalid saved progress")
+        return pages
+    except FileNotFoundError:
         return None
 
-def save_progress(pages, total):
-    ordered = [pages[i] for i in range(total) if i in pages]
-    blob = b"".join(base64.b64decode(p.get("data", "")) for p in ordered)
-    try:
-        data = zlib.decompressobj(31).decompress(blob)
-    except Exception:
-        data = blob
-    chunks = [data[i:i + 9000] for i in range(0, len(data), 9000)] or [b""]
+def save_progress(ident, pages, total):
+    # Both directions split a *single* gzip stream into 7500-byte chunks.
+    blob = b"".join(base64.b64decode(pages[i]["data"], validate=True) for i in range(total))
+    decoder = zlib.decompressobj(31)
+    data = decoder.decompress(blob, 64 * 1024 * 1024 + 1)
+    if len(data) > 64 * 1024 * 1024 or not decoder.eof or decoder.unused_data:
+        raise ValueError("invalid or oversized progress stream")
+    if not isinstance(json.loads(data), dict):
+        raise ValueError("progress must be a JSON object")
+    chunks = [blob[i:i + 7500] for i in range(0, len(blob), 7500)]
     out = [{"type": "progress", "index": i, "total": len(chunks),
-            "data": base64.b64encode(gzip.compress(c)).decode()}
-           for i, c in enumerate(chunks)]
-    tmp = progress_path() + ".tmp"
+            "data": base64.b64encode(chunk).decode("ascii")}
+           for i, chunk in enumerate(chunks)]
+    tmp = progress_path(ident) + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(out, f)
-    os.replace(tmp, progress_path())
+    os.replace(tmp, progress_path(ident))
     log(f"profile saved ({len(out)} pages, {len(data)} bytes)")
 
+def progress_with_guest_mirror(pages):
+    """Optionally offer a mirror on login, without modifying the saved file."""
+    try:
+        blob = b"".join(base64.b64decode(page["data"], validate=True) for page in pages)
+        decoder = zlib.decompressobj(31)
+        raw = decoder.decompress(blob, 64 * 1024 * 1024 + 1)
+        if len(raw) > 64 * 1024 * 1024 or not decoder.eof or decoder.unused_data:
+            raise ValueError("invalid progress stream")
+        progress = json.loads(raw)
+        inv = progress["inventory"]
+        slots = inv["main"]
+        if not isinstance(slots, list):
+            raise ValueError("invalid main inventory")
+        def has_mirror(obj):
+            if isinstance(obj, dict):
+                return (obj.get("id") == 500 and type(obj.get("n")) is int and obj["n"] > 0
+                        or any(has_mirror(value) for value in obj.values()))
+            return isinstance(obj, list) and any(has_mirror(value) for value in obj)
+        if has_mirror(inv):
+            return pages
+        for i, slot in enumerate(slots):
+            if isinstance(slot, dict) and slot.get("id") == 0 and slot.get("n") == 0:
+                slots[i] = {"id": 500, "n": 1, "data": 0}
+                break
+        else:
+            log("guest mirror skipped: no empty main inventory slot")
+            return pages
+        blob = gzip.compress(json.dumps(progress, separators=(",", ":")).encode("utf-8"))
+        chunks = [blob[i:i + 7500] for i in range(0, len(blob), 7500)]
+        return [{"type": "progress", "index": i, "total": len(chunks),
+                 "data": base64.b64encode(chunk).decode("ascii")}
+                for i, chunk in enumerate(chunks)]
+    except (ValueError, TypeError, KeyError, AttributeError, zlib.error) as exc:
+        log(f"guest mirror skipped: {exc!r}")
+        return pages
 
 def log(m):
     with lock, open(LOG, "a", encoding="utf-8") as f:
         f.write(f"{datetime.datetime.now():%H:%M:%S.%f}"[:-3] + f" {m}\n")
 
+def log_frame(direction, obj, size):
+    # Capture enough protocol detail for debugging without recording login or
+    # reconnect credentials. The real proxy has its own private capture policy.
+    if obj.get("type") in ("hello", "welcome"):
+        obj = dict(obj)
+        for key in ("invite", "reconnect", "token", "ticket", "password"):
+            if obj.get(key) is not None:
+                obj[key] = "<redacted>"
+    log(f"{direction} {size}: {json.dumps(obj, separators=(',', ':'))[:300]}")
+
 def send(sock, obj):
     body = json.dumps(obj, separators=(",", ":")).encode()
-    sock.sendall(struct.pack(">I", len(body)) + body)
-    log(f"S>C {len(body)}: {body.decode()[:300]}")
+    with lock:
+        sock.sendall(struct.pack(">I", len(body)) + body)
+        log_frame("S>C", obj, len(body))
 
 def recv_frames(sock):
     buf = b""
@@ -104,67 +405,531 @@ def recv_frames(sock):
             yield json.loads(body)
 
 def broadcast(obj, skip=None):
-    dead = []
     with lock:
-        for cid, s in list(CLIENTS.items()):
+        for s in list(CLIENTS.values()):
             if s is skip:
                 continue
             try:
                 send(s, obj)
-            except Exception:
-                dead.append(cid)
-        for cid in dead:
-            CLIENTS.pop(cid, None)
+            except OSError:
+                # The connection's handler owns cleanup of both CLIENTS and
+                # SESSIONS; removing just CLIENTS here can leave ghost players.
+                try:
+                    s.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+def broadcast_roster():
+    with lock:
+        players = [{"id": s["id"], "name": s["name"],
+                    "realm": s.get("realm") or {"kind": "hall"}}
+                   for s in SESSIONS.values()]
+        broadcast({"type": "roster", "players": players})
+        for ident in list(SESSIONS):
+            styles = [{"id": p["id"],
+                       "style": name_style(SESSIONS[p["id"]]) if p["id"] == ident else "gold"}
+                      for p in players]
+            try:
+                send(CLIENTS[ident], {"type": "name_styles", "players": styles})
+            except (OSError, KeyError):
+                pass
+        broadcast({"type": "wearing", "players": [{"id": p["id"], "cape": "gold"} for p in players]})
+
+def send_outfit_snapshot(c, state):
+    with lock:
+        players = [{"id": ident, "outfit": peer["outfit"]}
+                   for ident, peer in SESSIONS.items()
+                   if ident != state["id"] and "outfit" in peer]
+        # Multiple outfits packets are observed on the official connection;
+        # keep each comfortably below the client's 16 KiB frame limit.
+        batch, size = [], 32
+        for player in players:
+            entry_size = len(json.dumps(player, separators=(",", ":")).encode()) + 1
+            if batch and size + entry_size > 12000:
+                send(c, {"type": "outfits", "players": batch})
+                batch, size = [], 32
+            batch.append(player)
+            size += entry_size
+        send(c, {"type": "outfits", "players": batch})
+
+def relay_outfit(state):
+    with lock:
+        if not state.get("joined") or "outfit" not in state:
+            return
+        packet = {"type": "outfits", "players": [{"id": state["id"], "outfit": state["outfit"]}]}
+        for ident, peer in list(SESSIONS.items()):
+            if ident != state["id"] and peer.get("joined"):
+                try:
+                    send(CLIENTS[ident], packet)
+                except (OSError, KeyError):
+                    pass
+
+def is_admin(state):
+    return state.get("name", "").casefold() in ADMIN_NAMES
+
+def name_style(state):
+    return "pebble" if is_admin(state) or state.get("name", "").casefold() in PEBBLE_STYLE_NAMES else "gold"
+
+def broadcast_pose(state, motion=None):
+    with lock:
+        if not state.get("joined") or state.get("pos") is None:
+            return
+        player = {"id": state["id"], "position": state["pos"], "yaw": state.get("yaw", 0.0)}
+        if motion is None:
+            packet = {"type": "poses", "players": [player]}
+        else:
+            # The official 1207 stream wraps yaw and includes the sender.
+            player["yaw"] %= math.tau
+            packet = {"type": "poses_moving", "players": [player], "motions": [motion]}
+        for ident, peer in list(SESSIONS.items()):
+            if (peer.get("joined") and peer.get("realm") == state["realm"]
+                    and (motion is not None or ident != state["id"])):
+                try:
+                    send(CLIENTS[ident], packet)
+                except (OSError, KeyError):
+                    pass
+
+def announce_connection(state, joined):
+    """Use normal global chat for visible, plainly styled server notices."""
+    notice = {"type": "styled_chat",
+              "from": {"id": "ffffffffffffffffffffffffffffffff", "name": "",
+                       "realm": {"kind": "hall"}},
+              "text": f"{state['name']} has {'joined' if joined else 'left'} the server",
+              "global": True, "style": "plain"}
+    with lock:
+        for ident, peer in list(SESSIONS.items()):
+            if ident != state["id"] and peer.get("joined"):
+                try:
+                    send(CLIENTS[ident], notice)
+                except (OSError, KeyError):
+                    pass
+
+def schedule_leave(state):
+    ident = state["id"]
+    marker = object()
+    def finish():
+        with lock:
+            pending = PENDING_LEAVES.get(ident)
+            if pending is None or pending[0] is not marker:
+                return
+            PENDING_LEAVES.pop(ident, None)
+            if ident not in CLIENTS:
+                announce_connection(state, False)
+    timer = threading.Timer(NOTICE_GRACE, finish)
+    timer.daemon = True
+    PENDING_LEAVES[ident] = (marker, timer)
+    timer.start()
+
+def announce_world_entry(state):
+    notice = {"type": "styled_chat",
+              "from": {"id": "ffffffffffffffffffffffffffffffff", "name": "",
+                       "realm": {"kind": "hall"}},
+              "text": f"{state['name']} entered the world", "global": False, "style": "plain"}
+    with lock:
+        for ident, peer in list(SESSIONS.items()):
+            if ident != state["id"] and peer.get("joined") and peer.get("realm") == state.get("realm"):
+                try:
+                    send(CLIENTS[ident], notice)
+                except (OSError, KeyError):
+                    pass
+
+def announce_death(state, cause):
+    if not isinstance(cause, str) or not re.fullmatch(r"[A-Za-z0-9_ -]{1,48}", cause):
+        cause = "unknown causes"
+    if cause in ("skeleton", "peeper", "skull"):
+        text = f"{state['name']} was slain by {cause}"
+    else:
+        text = f"{state['name']} died ({cause})"
+    admin_message("chat", text, None)
+
+def refresh_sim(realm):
+    """Assign one local simulation authority per realm; never cross realms."""
+    if not SYNC_SIM or not realm:
+        return
+    with lock:
+        key = realm_key(realm)
+        sim = SIM_REALMS.setdefault(key, {"leader": None, "clock": None})
+        peers = [ident for ident, peer in SESSIONS.items()
+                 if peer.get("joined") and peer.get("realm") == realm and ident in CLIENTS]
+        previous = sim["leader"]
+        if previous not in peers:
+            sim["leader"] = peers[0] if peers else None
+        leader = sim["leader"]
+        for ident in peers:
+            try:
+                send(CLIENTS[ident], {"type": "mob_roles", "realm": realm,
+                                     "authority": leader, "peers": peers})
+                if (ident == leader and previous != leader) or (ident != leader and sim["clock"] is not None):
+                    send(CLIENTS[ident], {"type": "clock", "realm": realm,
+                                         "lead": ident == leader, "clock": sim["clock"], "snap": True})
+            except (OSError, KeyError):
+                pass
+
+def finite_number(value):
+    if type(value) not in (int, float):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+def relay_sim(state, msg):
+    realm = state.get("realm")
+    if not SYNC_SIM or not state.get("joined") or not realm:
+        return
+    with lock:
+        sim = SIM_REALMS.get(realm_key(realm))
+        if not sim or sim.get("leader") != state["id"]:
+            return
+        if msg["type"] == "clock":
+            clock = msg.get("clock")
+            if (not isinstance(clock, dict) or len(json.dumps(clock)) > 2048
+                    or not all(finite_number(clock.get(k))
+                               for k in ("time", "left", "spell_left"))
+                    or type(clock.get("sky")) is not int or not 0 <= clock["sky"] < 2**32
+                    or type(clock.get("spell")) is not bool
+                    or ("ticks" in clock and (type(clock["ticks"]) is not int or not 0 <= clock["ticks"] < 2**64))):
+                return
+            sim["clock"] = clock
+            packet = {"type": "clock", "realm": realm, "lead": False, "clock": clock, "snap": False}
+        else:
+            frame = msg.get("frame")
+            if not isinstance(frame, dict) or len(json.dumps(frame)) > 262144:
+                return
+            # Frame notes need server-side decoding not yet established.
+            frame = {k: v for k, v in frame.items() if k != "notes"}
+            packet = {"type": "mob_frame", "realm": realm, "frame": frame, "notes": []}
+        for ident, peer in list(SESSIONS.items()):
+            if ident != state["id"] and peer.get("joined") and peer.get("realm") == realm:
+                try:
+                    send(CLIENTS[ident], packet)
+                except (OSError, KeyError):
+                    pass
+
+def relay_mob_hit(state, hit):
+    realm = state.get("realm")
+    if not SYNC_SIM or not state.get("joined") or not realm or not isinstance(hit, dict):
+        return
+    if (type(hit.get("i")) is not int or type(hit.get("damage")) is not int
+            or not isinstance(hit.get("from"), list) or len(hit["from"]) != 3
+            or not all(finite_number(v) for v in hit["from"])
+            or len(json.dumps(hit)) > 2048):
+        return
+    with lock:
+        leader = SIM_REALMS.get(realm_key(realm), {}).get("leader")
+        if leader and leader != state["id"]:
+            try:
+                send(CLIENTS[leader], {"type": "mob_hit", "realm": realm, "by": state["id"], "hit": hit})
+            except (OSError, KeyError):
+                pass
+
+def relay_player_hit(state, target_id, hit):
+    """Experimental same-realm relay; not authoritative combat validation."""
+    if not PVP_ENABLED or not state.get("joined") or state.get("dead"):
+        return
+    pos = state.get("pos")
+    if (not isinstance(target_id, str) or not isinstance(hit, dict)
+            or type(hit.get("damage")) is not int or not 1 <= hit["damage"] <= 100
+            or not isinstance(pos, list) or len(pos) != 3 or not all(finite_number(v) for v in pos)):
+        return
+    ranged = hit.get("ranged")
+    if ranged is not None and type(ranged) is not bool:
+        return
+    with lock:
+        target = SESSIONS.get(target_id)
+        now = time.monotonic()
+        if (not target or target_id == state["id"] or not target.get("joined") or target.get("dead")
+                or target.get("realm") != state.get("realm") or now - state.get("last_pvp", 0) < 0.5):
+            return
+        clean_hit = {"damage": hit["damage"], "from": pos}
+        if ranged is not None:
+            clean_hit["ranged"] = ranged
+        try:
+            send(CLIENTS[target_id], {"type": "player_hurt", "realm": target["realm"],
+                                      "by": state["id"], "hit": clean_hit})
+            state["last_pvp"] = now
+        except (OSError, KeyError):
+            pass
+
+def channel_chat(c, state, msg, discord_explicit=False):
+    """Relay observed channel_chat frames; realm/friend routing is experimental."""
+    text, globally, look = msg.get("text"), msg.get("global"), msg.get("look")
+    friends = msg.get("friends", False)
+    if (not state.get("joined") or not isinstance(text, str) or not text.strip()
+            or len(text) > 2000 or type(globally) is not bool
+            or type(friends) is not bool
+            or (look is not None and not valid_look(look))):
+        send(c, {"type": "error", "message": "Invalid chat message."})
+        return
+    if look is not None:
+        remember_look(state, look)
+    else:
+        look = state.get("look")
+    reply = {"type": "styled_chat", "from": player_info(state), "text": text,
+             "global": globally}
+    if friends:
+        reply["friends"] = True
+    if look is not None:
+        reply["look"] = look
+    with lock:
+        if friends:
+            try:
+                recipients = {ident for ident, _ in FRIEND_STORE.friends(state["id"])}
+            except (ValueError, sqlite3.Error, OSError):
+                send(c, {"type": "error", "message": "Friends-only chat is unavailable."})
+                return
+            recipients.add(state["id"])
+        for ident, peer in list(SESSIONS.items()):
+            allowed = ident in recipients if friends else (globally or peer.get("realm") == state.get("realm"))
+            if peer.get("joined") and allowed:
+                try:
+                    send(CLIENTS[ident], dict(reply, style="pebble" if ident == state["id"] else "gold"))
+                except (OSError, KeyError):
+                    pass
+    # Never forward ambiguous fallback chat, world chat, or friends chat.
+    if discord_explicit and globally and not friends and DISCORD_WEBHOOK:
+        DISCORD_WEBHOOK.submit(state["name"], text)
+
+def player_info(state):
+    return {"id": state["id"], "name": state["name"],
+            "realm": state.get("realm") or {"kind": "hall"}}
+
+def friend_list(state):
+    """Include offline friends; their last realm is not yet persisted."""
+    return [player_info(SESSIONS.get(ident) or {"id": ident, "name": name})
+            for ident, name in FRIEND_STORE.friends(state["id"])][:64]
+
+def send_friend_lists(state, page=False):
+    try:
+        players = friend_list(state)
+        send(CLIENTS[state["id"]], {"type": "friends", "players": players})
+        if page:
+            send(CLIENTS[state["id"]], {"type": "friends_page", "players": players, "first": True})
+    except (ValueError, sqlite3.Error, OSError, KeyError) as exc:
+        log(f"friend list unavailable: {exc!r}")
+
+def refresh_friend_presence(ident):
+    """Push the current online friend list to affected connected friends."""
+    try:
+        for friend_id, _ in FRIEND_STORE.friends(ident):
+            if friend_id in SESSIONS:
+                send_friend_lists(SESSIONS[friend_id])
+    except (ValueError, sqlite3.Error, OSError) as exc:
+        log(f"friend presence unavailable: {exc!r}")
+
+def handle_friend_action(c, state, msg):
+    action, target = msg.get("type"), msg.get("player")
+    with lock:
+        try:
+            other = FRIEND_STORE.find_id(target)
+            if not other or target == state["id"]:
+                raise ValueError("unknown player")
+            other_state = SESSIONS.get(target)
+            if action == "friend_invite":
+                FRIEND_STORE.invite(state["id"], target)
+                if other_state:
+                    send(CLIENTS[target], {"type": "friend_invite", "from": player_info(state)})
+            elif action == "friend_accept":
+                FRIEND_STORE.accept(target, state["id"])
+                # The requester's last realm is unknown if offline. The client
+                # receives the standard hall fallback rather than private data.
+                info = player_info(other_state or {"id": target, "name": other[1]})
+                send(c, {"type": "friend_added", "player": info})
+                if other_state:
+                    send(CLIENTS[target], {"type": "friend_added", "player": player_info(state)})
+            elif action == "friend_remove":
+                if not FRIEND_STORE.remove(state["id"], target):
+                    raise ValueError("friendship or request not found")
+                send(c, {"type": "friend_removed", "player": target})
+                if other_state:
+                    send(CLIENTS[target], {"type": "friend_removed", "player": state["id"]})
+        except (ValueError, sqlite3.Error, OSError, KeyError) as exc:
+            log(f"friend action unavailable: {exc!r}")
+            send(c, {"type": "error", "message": "Friend action unavailable."})
+
+def admin_status():
+    with lock:
+        return {"players": [s["name"] for s in SESSIONS.values() if s.get("joined")]}
+
+def admin_message(kind, text, target, style="plain"):
+    if kind == "notice":
+        # Captured server error packet: senderless, but visually an error.
+        packet = {"type": "error", "message": text}
+    elif kind == "chat":
+        packet = {"type": "styled_chat",
+                  "from": {"id": "ffffffffffffffffffffffffffffffff", "name": "",
+                           "realm": {"kind": "hall"}},
+                  "text": text, "global": True, "style": style}
+    else:
+        # Explicit experiment: missing `from` is not verified and may be
+        # rejected or disconnect the targeted client. Never broadcast it.
+        packet = {"type": "styled_chat", "text": text, "global": True, "style": "plain"}
+    sent = 0
+    with lock:
+        for ident, peer in list(SESSIONS.items()):
+            if not peer.get("joined") or (target is not None and peer["name"].casefold() != target.casefold()):
+                continue
+            try:
+                send(CLIENTS[ident], packet)
+                sent += 1
+            except (OSError, KeyError):
+                pass
+    return sent
+
+def request_teleport(c, state, target_id):
+    with lock:
+        now = time.monotonic()
+        for key, expiry in list(TELEPORT_REQUESTS.items()):
+            if expiry <= now:
+                TELEPORT_REQUESTS.pop(key, None)
+        target = SESSIONS.get(target_id) if isinstance(target_id, str) else None
+        if not target or target_id == state["id"] or not target.get("joined") or not state.get("joined"):
+            send(c, {"type": "error", "message": "Teleport target is unavailable."})
+            return
+        key = (state["id"], target_id)
+        if key in TELEPORT_REQUESTS:
+            send(c, {"type": "error", "message": "there is already a pending teleport request"})
+            return
+        TELEPORT_REQUESTS[key] = now + 60
+        try:
+            send(CLIENTS[target_id], {"type": "teleport_request", "from": player_info(state)})
+        except (OSError, KeyError):
+            TELEPORT_REQUESTS.pop(key, None)
+            send(c, {"type": "error", "message": "Teleport target is unavailable."})
+
+def accept_teleport(c, state, requester_id):
+    with lock:
+        key = (requester_id, state["id"])
+        expiry = TELEPORT_REQUESTS.pop(key, None) if isinstance(requester_id, str) else None
+        requester = SESSIONS.get(requester_id) if isinstance(requester_id, str) else None
+        if not expiry or expiry <= time.monotonic() or not requester or not state.get("joined"):
+            send(c, {"type": "error", "message": "Teleport request is no longer available."})
+            return
+        if state.get("pos") is None:
+            send(c, {"type": "error", "message": "Your position is not available yet."})
+            return
+        try:
+            requester_socket = CLIENTS[requester_id]
+            if requester.get("realm") != state["realm"]:
+                join_realm(requester_socket, requester, state["realm"])
+            send(requester_socket, {"type": "poses", "players": [
+                {"id": state["id"], "position": state["pos"], "yaw": state.get("yaw", 0.0)}]})
+            send(requester_socket, {"type": "teleported", "target": player_info(state)})
+        except (OSError, KeyError):
+            send(c, {"type": "error", "message": "Requesting player is unavailable."})
 
 def handle(c, addr):
     log(f"accept {addr}")
-    state = {"id": FIXED, "name": "Player", "joined": False, "pages": {}, "realm": None,
-             "pos": None, "portal_id": 0, "want_portal": None}
-    seed = 10090746429497901987
+    state = {"id": None, "name": "Player", "joined": False, "pages": {}, "realm": None,
+             "pos": None, "book_offset": 0}
     try:
         for msg in recv_frames(c):
             t = msg.get("type")
-            log(f"C>S {len(json.dumps(msg))}: {json.dumps(msg)[:300]}")
+            log_frame("C>S", msg, len(json.dumps(msg)))
+            if t != "hello" and state["id"] is None:
+                send(c, {"type": "error", "message": "Log in first."})
+                continue
             realm = state.get("realm") or {"kind": "home", "owner": state["id"]}
 
             if t == "hello":
-                state["name"] = msg.get("name") or "Player"
-                CLIENTS[state["id"]] = c
-                send(c, {"type": "welcome", "version": 4,
-                         "player": {"id": state["id"], "name": state["name"], "realm": {"kind": "hall"}},
-                         "reconnect": secrets.token_hex(32), "home_seed": seed,
-                         "home_terrain": 8, "mirror": False})
-                send(c, {"type": "friends", "players": []})
-                send(c, {"type": "roster", "players": [
-                    {"id": state["id"], "name": state["name"], "realm": realm}]})
-                send(c, {"type": "poses", "players": []})
-                send(c, {"type": "name_styles", "players": [{"id": state["id"], "style": "gold"}]})
-                send(c, {"type": "wearing", "players": [{"id": state["id"], "cape": "gold"}]})
-                send(c, {"type": "outfits", "players": []})
-                send(c, {"type": "operator", "op": True})
+                name = msg.get("name") or "Player"
+                if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_]{3,24}", name):
+                    send(c, {"type": "error", "message": "Invalid guest name."})
+                    break
+                ident = player_id(name)
+                with lock:
+                    if (state["id"] is not None and state["id"] != ident) or (ident in CLIENTS and CLIENTS[ident] is not c):
+                        send(c, {"type": "error", "message": "Guest name already in use."})
+                        break
+                    if ACCOUNT_DB:
+                        try:
+                            name, reconnect = accounts.exchange(ACCOUNT_DB, name, msg.get("invite"), msg.get("reconnect"))
+                        except ValueError:
+                            send(c, {"type": "error", "message": "Local account authentication failed."})
+                            break
+                        except (OSError, sqlite3.Error):
+                            send(c, {"type": "error", "message": "Local account service unavailable."})
+                            break
+                    else:
+                        reconnect = secrets.token_hex(32)
+                    try:
+                        FRIEND_STORE.register(ident, name)
+                    except (ValueError, sqlite3.Error, OSError) as exc:
+                        log(f"friend directory unavailable: {exc!r}")
+                        # The directory must never prevent a valid account from
+                        # logging in, particularly after rotating its ticket.
+                    first_hello = state["id"] is None
+                    pending = PENDING_LEAVES.pop(ident, None) if first_hello else None
+                    if pending:
+                        pending[1].cancel()
+                    state["id"], state["name"] = ident, name
+                    if first_hello:
+                        state["look"] = load_look(ident)
+                    CLIENTS[ident], SESSIONS[ident] = c, state
+                    # Complete registration and the announcement atomically so
+                    # a later connection cannot receive an earlier join notice
+                    # (or any broadcast before its own welcome).
+                    send(c, {"type": "welcome", "version": 4,
+                             "player": {"id": state["id"], "name": state["name"], "realm": {"kind": "hall"}},
+                             "reconnect": reconnect, "home_seed": home_seed(state["id"]),
+                             "home_terrain": 8, "mirror": SERVER_MIRROR})
+                    send_friend_lists(state, page=True)
+                    try:
+                        for requester_id, requester_name in FRIEND_STORE.incoming(ident)[:64]:
+                            requester = SESSIONS.get(requester_id) or {"id": requester_id, "name": requester_name}
+                            send(c, {"type": "friend_invite", "from": player_info(requester)})
+                    except (ValueError, sqlite3.Error, OSError) as exc:
+                        log(f"pending friend requests unavailable: {exc!r}")
+                    refresh_friend_presence(ident)
+                    broadcast_roster()
+                    send(c, {"type": "poses", "players": []})
+                    send(c, {"type": "name_styles", "players": [{"id": state["id"], "style": name_style(state)}]})
+                    send(c, {"type": "wearing", "players": [{"id": state["id"], "cape": "gold"}]})
+                    send_outfit_snapshot(c, state)
+                    send(c, {"type": "operator", "op": is_admin(state)})
+                    if first_hello and not pending:
+                        announce_connection(state, True)
             elif t == "join":
                 join_realm(c, state, msg.get("realm") or realm)
             elif t == "peek_realm":
                 r = msg.get("realm") or realm
-                ent = REALMS.setdefault(realm_key(r), new_realm(r))
-                page = {"seed": ent["seed"], "revision": ent["revision"],
-                        "unchanged": False, "edits": []}
-                if ent["terrain"] is not None:
-                    page["terrain"] = ent["terrain"]
-                send(c, {"type": "realm_peek", "request": msg.get("request"),
-                         "realm": r, "page": page})
+                try:
+                    with lock:
+                        ent = REALMS.setdefault(realm_key(r), new_realm(r))
+                        edits = snapshot_edits(r)
+                        after = msg.get("after")
+                        if isinstance(after, list):
+                            edits = [edit for edit in edits if edit["position"] > after]
+                        batch = edits[:64]
+                        page = {"seed": ent["seed"], "revision": ent["revision"],
+                                "unchanged": False, "edits": batch,
+                                "next": batch[-1]["position"] if len(edits) > len(batch) else None}
+                        if ent["terrain"] is not None:
+                            page["terrain"] = ent["terrain"]
+                    send(c, {"type": "realm_peek", "request": msg.get("request"),
+                             "realm": r, "page": page})
+                except ValueError as exc:
+                    log(f"realm peek unavailable: {exc!r}")
+                    send(c, {"type": "error", "message": "Realm preview is not available locally."})
             elif t in ("pose", "pose_motion"):
                 pos = msg.get("position")
+                motion = msg.get("motion") if t == "pose_motion" else None
+                if t == "pose_motion":
+                    yaw = msg.get("yaw", 0.0)
+                    try:
+                        valid_yaw = type(yaw) in (int, float) and math.isfinite(yaw)
+                    except OverflowError:
+                        valid_yaw = False
+                    if (type(motion) is not int or not 0 <= motion < 2**64
+                            or not valid_yaw):
+                        continue
                 if isinstance(pos, list) and len(pos) == 3:
                     state["pos"] = pos
-                    want = state.get("want_portal")
-                    if want:
-                        state["want_portal"] = None
-                        send_portal(c, state, pos, at_player=True)
+                    state["yaw"] = msg.get("yaw", 0.0)
+                    broadcast_pose(state, motion)
             elif t == "portal_lead":
-                # The client tells us it stepped into a portal (it sends the
-                # exit shape).  It will follow up with `join` for the realm.
-                log(f"  client entered portal {msg.get('id')}: {json.dumps(msg.get('lead'))[:160]}")
+                # This describes a portal's destination, not a crossing event.
+                log(f"  client portal lead {msg.get('id')}: {json.dumps(msg.get('lead'))[:160]}")
             elif t in ("portal_opened", "portal_closed", "portal_stroke"):
                 # Client-side portal bookkeeping; the real server does not echo
                 # these back (an echo makes the client see a duplicate portal).
@@ -172,20 +937,16 @@ def handle(c, addr):
             elif t == "ping":
                 send(c, {"type": "pong", "nonce": msg.get("nonce")})
             elif t in ("get_block_snapshot", "get_blocks"):
-                r = state.get("realm") or realm
-                ent = REALMS.setdefault(realm_key(r), new_realm(r))
-                send(c, {"type": "block_snapshot_cells", "realm": r,
-                         "revision": ent["revision"], "cells": ent["cells"], "complete": True})
-                stored = load_edits(realm_key(r))
-                if stored:
-                    edits = [{"position": [int(p) for p in k.split(",")], "state": v}
-                             for k, v in stored.items()]
-                    send(c, {"type": "blocks_changed", "realm": r,
-                             "revision": ent["revision"], "by": state["id"],
-                             "edits": edits})
+                r = msg.get("realm") or realm
+                send_snapshot(c, r)
             elif t == "get_progress":
-                saved = load_progress()
-                for page in (saved if saved else PAGES):
+                saved = load_progress(state["id"])
+                # The official server uses this sentinel for a first login;
+                # let the client generate its own initial progress/inventory.
+                pages = saved if saved else [{"type": "progress", "index": 0, "total": 0, "data": ""}]
+                if GUEST_MIRROR and saved:
+                    pages = progress_with_guest_mirror(pages)
+                for page in pages:
                     send(c, dict(page, type="progress"))
             elif t == "get_signs":
                 send(c, {"type": "signs", "realm": realm, "revision": 0, "entries": [], "next": None})
@@ -206,38 +967,101 @@ def handle(c, addr):
             elif t == "get_realm_props":
                 send(c, {"type": "realm_props", "realm": realm, "entries": []})
             elif t == "get_auction":
-                send(c, {"type": "auction_board", "now": 0, "lots": [], "receipts": []})
+                send(c, {"type": "auction_board", "now": int(time.time()), "lots": [], "receipts": []})
             elif t == "get_paintings":
                 send(c, {"type": "recent_paintings", "ids": []})
             elif t == "list_realms":
-                send(c, {"type": "realms", "dimensions": []})
-                send(c, {"type": "dimension_directory", "dimensions": []})
+                keys = list(dict.fromkeys(FEATURED_DIMENSIONS +
+                            [key[10:] for key in REALMS if key.startswith("dimension:")]))[:64]
+                dimensions = [dimension_info({"kind": "dimension", "key": key}) for key in keys]
+                send(c, {"type": "realms", "dimensions": [d["key"] for d in dimensions]})
+                send(c, {"type": "dimension_directory", "dimensions": dimensions})
+            elif t == "lookup_dimensions":
+                dimensions = [dimension_info({"kind": "dimension", "key": key})
+                              for key in msg.get("names", []) if isinstance(key, str)]
+                send(c, {"type": "dimension_entries", "request": msg.get("request"),
+                         "dimensions": dimensions})
             elif t == "friends_page":
-                send(c, {"type": "friends_page", "players": [], "first": True})
+                with lock:
+                    send_friend_lists(state, page=True)
+            elif t in ("friend_invite", "friend_accept", "friend_remove"):
+                handle_friend_action(c, state, msg)
             elif t == "mob_roles":
-                send(c, {"type": "mob_roles", "realm": realm, "authority": state["id"],
-                         "peers": [state["id"]]})
+                if SYNC_SIM:
+                    refresh_sim(realm)
+                else:
+                    send(c, {"type": "mob_roles", "realm": realm, "authority": state["id"],
+                             "peers": [state["id"]]})
             elif t == "clock":
-                send(c, {"type": "clock", "realm": realm, "lead": True, "clock": None, "snap": True})
+                if SYNC_SIM:
+                    relay_sim(state, msg)
+                else:
+                    send(c, {"type": "clock", "realm": realm, "lead": True, "clock": None, "snap": True})
+            elif t == "mob_frame":
+                relay_sim(state, msg)
+            elif t == "mob_hit":
+                relay_mob_hit(state, msg.get("hit"))
+            elif t == "player_hit":
+                relay_player_hit(state, msg.get("target"), msg.get("hit"))
+            elif t == "died":
+                if state.get("joined") and not state.get("dead"):
+                    state["dead"] = True
+                    announce_death(state, msg.get("cause"))
+            elif t == "respawned":
+                state["dead"] = False
             elif t == "dungeon":
                 send(c, {"type": "dungeon", "realm": realm, "by": "",
                          "msg": {"d": "shared", "on": True}})
             elif t == "shop_ask":
-                send(c, {"type": "shop_state", "view": {"pebbles": 0, "products": []}})
+                if msg.get("act") != "Look":
+                    log(f"  unsupported shop action: {msg.get('act')!r}")
+                    send(c, {"type": "error", "message": "Shop transactions are not implemented locally yet."})
+                send(c, {"type": "shop_state", "view": {
+                    "pebbles": 0, "daily": {"streak": 0, "next": 1, "day": 1,
+                                             "ready": False, "reward": 10},
+                    "products": SHOP_PRODUCTS, "said": None, "claimed": None}})
+            elif t == "leaderboard":
+                try:
+                    send(c, {"type": "leaderboard", "rows": leaderboard_rows(state, msg.get("standing"))})
+                except (OSError, ValueError) as exc:
+                    log(f"leaderboard unavailable: {exc!r}")
+                    send(c, {"type": "error", "message": "Leaderboard is unavailable locally."})
+            elif t == "get_shared_books":
+                books = list(SHARED_BOOKS.values())
+                for i in range(min(6, len(books))):
+                    send(c, {"type": "shared_book", "book": books[(state["book_offset"] + i) % len(books)]})
+                state["book_offset"] += min(6, len(books))
+            elif t == "about_dimension":
+                info = dimension_info({"kind": "dimension", "key": msg.get("key", "")})
+                send(c, {"type": "dimension_about", "key": info["key"],
+                         "about": "Local dimension: " + info["title"], "by": "Local server"})
+            elif t == "channel_chat":
+                channel_chat(c, state, msg, discord_explicit=True)
             elif t == "chat":
                 text = msg.get("text") or ""
                 if text.startswith("/"):
                     parts = text[1:].split()
                     cmd = (parts[0].lower() if parts else "")
-                    if cmd == "gamemode" and len(parts) > 1:
+                    if cmd in ("global", "world", "friends") and len(parts) > 1:
+                        # Explicit commands are unambiguous even for clients
+                        # that send untagged chat. Do not infer a channel from
+                        # ordinary text, since it may have been friends-only.
+                        channel_chat(c, state, {"text": text[1:].split(None, 1)[1],
+                                                "global": cmd == "global",
+                                                "friends": cmd == "friends"},
+                                     discord_explicit=cmd == "global")
+                    elif cmd in ("gamemode", "gm", "creative", "survival", "spectator"):
+                        choice = cmd if cmd in MODES else (parts[1].lower() if len(parts) > 1 else "")
                         mode = {"0": "survival", "survival": "survival", "1": "creative",
                                 "creative": "creative", "2": "spectator",
-                                "spectator": "spectator"}.get(parts[1].lower())
+                                "spectator": "spectator"}.get(choice)
                         if mode:
-                            p = load_player()
+                            p = load_player(state["id"])
                             p["mode"] = mode
-                            save_player(p)
+                            save_player(state["id"], p)
                             send(c, {"type": "game_mode", "mode": mode})
+                        else:
+                            send(c, {"type": "error", "message": "Use /gamemode survival, creative, or spectator."})
                     elif cmd == "tp" and len(parts) >= 4:
                         try:
                             pos = [float(parts[1]), float(parts[2]), float(parts[3])]
@@ -246,77 +1070,136 @@ def handle(c, addr):
                         if pos:
                             send(c, {"type": "teleported", "target": pos})
                     elif cmd == "op":
-                        send(c, {"type": "operator", "op": True})
+                        send(c, {"type": "operator", "op": is_admin(state)})
                     elif cmd == "hall":
-                        # An unsolicited `joined` is ignored by the client: it
-                        # only acts on `joined` while it has a join pending.
-                        # So drive the client's own path - open a hall portal
-                        # on the player and step them onto it; the client then
-                        # sends `join` and we answer that normally.
-                        if (state.get("realm") or {}).get("kind") != "hall":
-                            pos = state.get("pos") or stored_pos()
-                            if pos:
-                                state["want_portal"] = None
-                                send_portal(c, state, pos, at_player=True)
-                            else:
-                                state["want_portal"] = "command"
+                        send(c, {"type": "error", "message": "Use the world's Hallway menu or /dim hall to switch."})
                     elif cmd == "home":
-                        join_realm(c, state, {"kind": "home", "owner": FIXED})
+                        join_realm(c, state, {"kind": "home", "owner": state["id"]})
                     continue
                 if text.strip():
-                    broadcast({"type": "styled_chat",
-                               "from": {"id": state["id"], "name": state["name"], "realm": realm},
-                               "text": text, "global": True})
+                    if UNTAGGED_CHAT_GLOBAL:
+                        # Explicit local opt-in only: the selector is not present
+                        # on the wire, so even private intent may be broadcast.
+                        channel_chat(c, state, {"text": text, "global": True})
+                    else:
+                        send(c, {"type": "error", "message": "Chat channel unavailable; message not sent."})
             elif t == "set_game_mode":
                 m = msg.get("mode")
-                if not isinstance(m, str):
-                    m = {0: "survival", 1: "creative", 2: "spectator"}.get(m, "survival")
-                if m in MODES:
-                    p = load_player()
-                    p["mode"] = m
-                    save_player(p)
+                if type(m) is int:
+                    m = {0: "survival", 1: "creative", 2: "spectator"}.get(m)
+                if m not in MODES:
+                    send(c, {"type": "error", "message": "Use survival, creative, or spectator."})
+                    continue
+                p = load_player(state["id"])
+                p["mode"] = m
+                save_player(state["id"], p)
                 send(c, {"type": "game_mode", "mode": m})
-            elif t in ("teleport_accept", "teleport_request"):
-                pos = msg.get("pos") or msg.get("target")
-                if isinstance(pos, list) and len(pos) == 3:
-                    send(c, {"type": "teleported", "target": pos})
+            elif t == "creative_stack":
+                # A grant response has not yet been verified. Never acknowledge
+                # success or pretend the item was added to the client inventory.
+                send(c, {"type": "error", "message": "Creative item grants are not implemented on this local server yet."})
+            elif t == "teleport_request":
+                request_teleport(c, state, msg.get("player"))
+            elif t == "teleport_accept":
+                accept_teleport(c, state, msg.get("player"))
             elif t == "save_progress":
                 idx = msg.get("index")
                 total = msg.get("total")
-                if isinstance(idx, int) and isinstance(total, int):
-                    state["pages"][idx] = dict(msg, type="progress")
-                    if len(state["pages"]) >= total:
-                        save_progress(state["pages"], total)
-                send(c, {"type": "progress_saved"})
+                if (type(idx) is not int or type(total) is not int or not 0 < total <= 1000
+                        or not 0 <= idx < total or not isinstance(msg.get("data"), str)):
+                    state["pages"] = {}
+                    state["page_total"] = None
+                    send(c, {"type": "error", "message": "Invalid progress page"})
+                    continue
+                if idx == 0:
+                    state["pages"] = {}
+                    state["page_total"] = total
+                if state.get("page_total") != total:
+                    state["pages"] = {}
+                    state["page_total"] = None
+                    send(c, {"type": "error", "message": "Incomplete progress save"})
+                    continue
+                state["pages"][idx] = msg
+                if len(state["pages"]) == total:
+                    try:
+                        with lock:
+                            save_progress(state["id"], state["pages"], total)
+                    except (ValueError, OSError, KeyError, zlib.error) as exc:
+                        log(f"progress save rejected: {exc!r}")
+                        send(c, {"type": "error", "message": "Could not save progress"})
+                    else:
+                        send(c, {"type": "progress_saved"})
+                    finally:
+                        state["pages"] = {}
+                        state["page_total"] = None
             elif t == "edit_blocks":
                 r = msg.get("realm") or state.get("realm") or realm
                 key = realm_key(r)
-                ent = REALMS.setdefault(key, new_realm(r))
-                ed = load_edits(key)
-                for e in msg.get("edits") or []:
-                    pos = e.get("position")
-                    if isinstance(pos, list) and len(pos) == 3:
-                        ed[f"{int(pos[0])},{int(pos[1])},{int(pos[2])}"] = e.get("state", 0)
-                save_edits(key, ed)
-                ent["revision"] += 1
-                out = {"type": "blocks_changed", "realm": r, "revision": ent["revision"],
-                       "by": state["id"], "edits": msg.get("edits") or []}
-                broadcast(out)
-            elif t in ("wearing", "publish_head_look", "get_player_head_look", "client_info",
-                       "lookup_dimensions", "get_shared_books"):
+                edits = msg.get("edits")
+                try:
+                    if r != state.get("realm") or not isinstance(edits, list) or not edits:
+                        raise ValueError("realm not editable or empty edit batch")
+                    for edit in edits:
+                        encode_cell(edit)
+                    with lock:
+                        ent = REALMS.setdefault(key, new_realm(r))
+                        ed = load_edits(key)
+                        for edit in edits:
+                            ed[",".join(str(v) for v in edit["position"])] = edit["state"]
+                        revision = ent["revision"] + 1
+                        save_edits(key, ed, revision)
+                        ent["revision"] = revision
+                        broadcast({"type": "blocks_changed", "realm": r, "revision": revision,
+                                   "by": state["id"], "edits": edits})
+                except (ValueError, KeyError, TypeError, struct.error, OSError) as exc:
+                    log(f"block edit rejected: {exc!r}")
+                    send(c, {"type": "error", "message": "Could not save block edits"})
+            elif t == "publish_head_look":
+                publish_head_look(state, msg.get("look"))
+            elif t == "get_player_head_look":
+                owner = msg.get("owner")
+                if not isinstance(owner, str) or not re.fullmatch(r"[0-9a-f]{32}", owner):
+                    send(c, {"type": "error", "message": "Invalid player head owner."})
+                    continue
+                with lock:
+                    peer = SESSIONS.get(owner)
+                    if peer is not None and "published_head_look" in peer:
+                        look = peer["published_head_look"]
+                    else:
+                        look = load_published_head_look(owner)
+                    send(c, {"type": "player_head_look", "owner": owner, "look": look})
+            elif t == "outfit":
+                outfit = msg.get("outfit")
+                if valid_outfit(outfit):
+                    with lock:
+                        state["outfit"] = outfit
+                        remember_look(state, outfit["look"])
+                        relay_outfit(state)
+            elif t in ("wearing", "client_info"):
                 pass
             else:
                 log(f"  (unhandled {t})")
     except Exception as e:
         log(f"err {e!r}")
     finally:
-        CLIENTS.pop(state["id"], None)
+        with lock:
+            if CLIENTS.get(state["id"]) is c:
+                CLIENTS.pop(state["id"], None)
+                SESSIONS.pop(state["id"], None)
+                refresh_friend_presence(state["id"])
+                for key in list(TELEPORT_REQUESTS):
+                    if state["id"] in key:
+                        TELEPORT_REQUESTS.pop(key, None)
+                broadcast_roster()
+                schedule_leave(state)
+                refresh_sim(state.get("realm"))
         log("close")
         c.close()
 
-PAGES = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "progress_pages.json")))
-CELLS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "snapshot_cells.txt")).read().strip()
-HALL_CELLS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "hall_cells.txt")).read().strip()
+CELLS = open(os.environ.get("PEBBLE_HOME_CELLS", os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "snapshot_cells.txt"))).read().strip()
+HALL_CELLS = open(os.environ.get("PEBBLE_HALL_CELLS", os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "hall_cells.txt"))).read().strip()
 EMPTY_CELLS = base64.b64encode(gzip.compress(b"")).decode()
 REALMS = {}
 
@@ -326,86 +1209,112 @@ def realm_key(r):
 
 def new_realm(r):
     hall = r.get("kind") == "hall"
-    return {"revision": 1340 if hall else 0,
-            "seed": None if hall else 10090746429497901987,
-            "terrain": None if hall else 8,
-            "cells": HALL_CELLS if hall else CELLS}
+    seed = LEGACY_HOME_SEED if LEGACY_HOME_SEED is not None else 0
+    if r.get("kind") == "home":
+        seed = home_seed(r.get("owner"))
+    if r.get("kind") == "dimension":
+        try:
+            key = r.get("key", "")
+            if key.startswith("book-") and len(key) == 21:
+                seed = int(key[5:], 16)
+        except ValueError:
+            pass
+    info = REFERENCE_DIMENSIONS.get(r.get("key"), {}) if r.get("kind") == "dimension" else {}
+    seed = info.get("seed", seed)
+    return {"revision": max(1342, load_revision(realm_key(r))) if hall else load_revision(realm_key(r)),
+            "seed": None if hall else seed,
+            "terrain": None if hall else info.get("terrain", 8),
+            "cells": HALL_CELLS if hall else (CELLS if r == {"kind": "home", "owner": FIXED} else "")}
+
+def dimension_info(r):
+    ent = REALMS.setdefault(realm_key(r), new_realm(r))
+    info = dict(REFERENCE_DIMENSIONS.get(r["key"], {}))
+    info.update({"key": r["key"], "title": info.get("title", r["key"]),
+                 "seed": ent["seed"], "terrain": ent["terrain"]})
+    return info
+
+def encode_cell(edit):
+    pos = edit["position"]
+    state = edit["state"]
+    if (not isinstance(pos, list) or len(pos) != 3 or any(type(v) is not int for v in pos)
+            or type(state) is not int or "material" in edit):
+        raise ValueError("unsupported block edit")
+    x, y, z = pos
+    if not (0 <= x <= 65535 and 0 <= z <= 65535 and 0 <= y <= 255 and 0 <= state <= 65535):
+        raise ValueError("block edit out of range")
+    # Captured ordinary cells: x:u16, z:u16, y:u8, state:u16 (little endian).
+    return struct.pack("<HHBH", x, z, y, state)
+
+def snapshot_edits(r):
+    ent = REALMS.setdefault(realm_key(r), new_realm(r))
+    raw = base64.b64decode(ent["cells"])
+    if len(raw) % 7:
+        raise ValueError("snapshot contains unsupported extended cells")
+    cells = {}
+    for x, z, y, value in struct.iter_unpack("<HHBH", raw):
+        cells[(x, y, z)] = value
+    for key, value in load_edits(realm_key(r)).items():
+        pos = tuple(int(v) for v in key.split(","))
+        edit = {"position": list(pos), "state": value}
+        encode_cell(edit)
+        cells[pos] = value
+    return [{"position": list(pos), "state": value} for pos, value in sorted(cells.items())]
+
+def send_snapshot(c, r):
+    with lock:
+        ent = REALMS.setdefault(realm_key(r), new_realm(r))
+        revision = ent["revision"]
+        if r.get("kind") == "hall":
+            # Preserve the captured extended-cell encoding byte-for-byte. Append
+            # ordinary edits as later snapshot pages without decoding that base.
+            # Duplicate-cell precedence still requires real-client verification.
+            edits = []
+            for key, value in sorted(load_edits(realm_key(r)).items()):
+                edits.append({"position": [int(v) for v in key.split(",")], "state": value})
+            chunks = [base64.b64decode(ent["cells"])] + [
+                b"".join(encode_cell(e) for e in edits[i:i + 1500])
+                for i in range(0, len(edits), 1500)]
+        else:
+            edits = snapshot_edits(r)
+            chunks = [b"".join(encode_cell(e) for e in edits[i:i + 1500])
+                      for i in range(0, len(edits), 1500)] or [b""]
+    for i, chunk in enumerate(chunks):
+        send(c, {"type": "block_snapshot_cells", "realm": r, "revision": revision,
+                 "cells": base64.b64encode(chunk).decode("ascii"), "complete": i == len(chunks) - 1})
 
 def join_realm(c, state, r):
-    state["joined"] = True
-    state["realm"] = r
-    ent = REALMS.setdefault(realm_key(r), new_realm(r))
-    ent["revision"] += 1
-    if r.get("kind") == "hall":
-        send(c, {"type": "joined", "realm": r, "seed": None,
-                 "revision": ent["revision"], "editable": False})
-    else:
-        send(c, {"type": "joined", "realm": r, "seed": ent["seed"],
-                 "terrain": ent["terrain"], "revision": ent["revision"],
-                 "editable": True})
-    send(c, {"type": "operator", "op": True})
-    send(c, {"type": "game_mode", "mode": load_player().get("mode", "creative")})
-    send(c, {"type": "block_snapshot_cells", "realm": r,
-             "revision": ent["revision"], "cells": ent["cells"], "complete": True})
-    stored = load_edits(realm_key(r))
-    if stored:
-        edits = [{"position": [int(p) for p in k.split(",")], "state": v}
-                 for k, v in stored.items()]
-        send(c, {"type": "blocks_changed", "realm": r, "revision": ent["revision"],
-                 "by": state["id"], "edits": edits})
-    if r.get("kind") != "hall":
-        # Put a hall portal near the player once we know where they are (the
-        # client streams `pose`/`pose_motion` continuously).  Three blocks
-        # away so it is visible but not stepped into by accident.
-        state["want_portal"] = "auto"
-    else:
-        state["want_portal"] = None
-
-def stored_pos():
-    pages = PAGES + (load_progress() or [])
-    for page in pages:
-        try:
-            raw = zlib.decompressobj(31).decompress(base64.b64decode(page.get("data", "")))
-            loc = json.loads(raw).get("location") or {}
-            loc = loc.get("feet") or loc.get("position")
-            if isinstance(loc, list) and len(loc) == 3:
-                return loc
-        except Exception:
-            continue
-    return None
-
-def send_portal(c, state, pos, at_player=False):
-    """Open a hall portal near `pos`.
-
-    Uses the `stand` shape (the shape the real server/client use for the hall
-    portal) instead of a fabricated `drawn` mask - no portal mesh to upload.
-    When `at_player` is set the stand is placed on the player's own feet block,
-    so the client is already inside the portal and enters it on the next tick,
-    sending `join` for the hall.
-    """
-    bx, by, bz = int(math.floor(pos[0])), int(math.floor(pos[1])), int(math.floor(pos[2]))
-    if at_player:
-        # a ring of two-high stands around the feet block, so any direction walks in
-        bases = [[bx + 2, by, bz], [bx - 2, by, bz], [bx, by, bz + 2], [bx, by, bz - 2]]
-        stands = list(bases)
-    else:
-        stands = [[bx + 3, by, bz]]
-    pid = state.get("portal_id", 0) + 1
-    state["portal_id"] = pid
-    who = secrets.token_hex(16)
-    send(c, {"type": "portal_opened", "player": who,
-             "portal": {"id": pid, "tint": [196, 150, 255],
-                        "shape": {"kind": "stand", "stands": stands, "axis": 1}},
-             "fresh": True})
-    send(c, {"type": "portal_lead", "player": who, "id": pid,
-             "lead": {"realm": {"kind": "hall"},
-                      "open_both": True, "exit_open_both": False}})
-    log(f"  opened hall portal {pid} at {stands} (at_player={at_player})")
+    with lock:
+        previous = state.get("realm") if state.get("joined") else None
+        state["joined"] = True
+        state["realm"] = r
+        broadcast_roster()
+        ent = REALMS.setdefault(realm_key(r), new_realm(r))
+        if r.get("kind") == "hall":
+            send(c, {"type": "joined", "realm": r, "seed": None,
+                     "revision": ent["revision"], "editable": True})
+        else:
+            send(c, {"type": "joined", "realm": r, "seed": ent["seed"],
+                     "terrain": ent["terrain"], "revision": ent["revision"],
+                     "editable": True})
+        send(c, {"type": "operator", "op": is_admin(state)})
+        send(c, {"type": "game_mode", "mode": load_player(state["id"]).get("mode", "creative")})
+        send_outfit_snapshot(c, state)
+        relay_outfit(state)
+        refresh_friend_presence(state["id"])
+        if previous != r:
+            announce_world_entry(state)
+            refresh_sim(previous)
+        refresh_sim(r)
 
 open(LOG, "w").close()
+DISCORD_WEBHOOK = discord_webhook.load(os.path.join(STATE, "discord-webhook.json"), log)
 srv = socket.socket()
 srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 srv.bind(("127.0.0.1", PORT)); srv.listen(8)
+if os.environ.get("PEBBLE_ADMIN_API_PORT"):
+    with open(os.environ["PEBBLE_ADMIN_API_TOKEN_FILE"], encoding="utf-8") as f:
+        token = f.read().strip()
+    admin_api.start(int(os.environ["PEBBLE_ADMIN_API_PORT"]), token, admin_status, admin_message)
 log("listening")
 while True:
     try:

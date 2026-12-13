@@ -14,9 +14,10 @@ protocol work. **No game assets and no game binary are committed here.**
 
 ## What this repo is
 
-Findings only. Full source recovery is not possible from a stripped release Rust
-binary; the useful result is a structural decompile of the parts that matter, plus
-the game's embedded content, which is plain text.
+Research notes and an experimental independent local server. Full source recovery
+is not possible from a stripped release Rust binary; the useful result is a
+structural decompile of the parts that matter, plus the game's embedded content,
+which is plain text. The emulator is incomplete and not production-ready.
 
 - `_re/FINDINGS.md` — main report: engine, build, what is recoverable, method
 - `_re/decompiled/` — Ghidra C for backend selection (env override, gpu.txt reader,
@@ -25,11 +26,16 @@ the game's embedded content, which is plain text.
   source-module map, panic anchors
 - `_re/scripts/` — Ghidra headless scripts used
 - `PROTOCOL.md` — wire format, message catalog, server overrides
+- `_re/server.py` and related modules — experimental local emulator and tests
 
 ## Docs
 
 - [`docs/BOOK_GENERATION.md`](docs/BOOK_GENERATION.md) — book titles, dimension
-  names and a private captured-title inventory
+  names and the observed title-only inventory
+- [`docs/LOCAL_SERVER.md`](docs/LOCAL_SERVER.md) — experimental emulator, private
+  state, limitations and isolated tests
+- [`docs/CHAT_RESEARCH.md`](docs/CHAT_RESEARCH.md) — channel, capability and
+  portrait observations for build 2026121207
 - [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) — packaging, self-updater, `gpu.txt`
   build gate, website/Ko-fi funnel, telemetry and the server advertisement file
 - [`docs/RENDERER.md`](docs/RENDERER.md) — recovered WGSL modules, terrain

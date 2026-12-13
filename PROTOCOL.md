@@ -1,7 +1,7 @@
 # Pebble wire protocol — notes
 
-Derived statically from `Pebble.exe`. Status: **transport and framing confirmed;
-handshake field layout not yet captured** (needs a trusted TLS listener).
+Derived from `Pebble.exe` and private, transparent captures. Transport, framing,
+and the handshake layout are confirmed; many gameplay semantics remain incomplete.
 
 ## Transport
 
@@ -12,9 +12,12 @@ handshake field layout not yet captured** (needs a trusted TLS listener).
 - Built-in fallback when config is missing/unparsable: `127.0.0.1:28080`.
 - `assets/shared-server.json` ships the same record:
   `{"name","address","website","build"}`.
-- Resolver at `0x140ad9b70` reads `shared-server.json` from the config dir, then
-  applies env overrides: `PEBBLE_SERVER` (address), `PEBBLE_SERVER_NAME`,
-  `PEBBLE_WEB_URL`. So a private server needs no binary patch.
+- The earlier binary's resolver at `0x140ad9b70` reads `shared-server.json`, then
+  applies `PEBBLE_SERVER` (game socket), `PEBBLE_SERVER_NAME`, and
+  `PEBBLE_WEB_URL` (website). These settings are separate: pointing only the
+  game socket locally leaves website sign-in pointed at the official website.
+  A custom server needs a local website implementation as well as both overrides
+  for independent sign-in; setting `PEBBLE_SERVER` alone is not sufficient.
 
 The client dials the configured server at startup. Pointed at a plain-TCP listener it
 connected and closed without sending (TLS expected); pointed at a TLS listener with
@@ -37,7 +40,7 @@ scheme — no certificate is needed to impersonate a server locally.
 
 Client, first frame:
 ```json
-{"type":"hello","version":4,"name":"Blubbll","invite":"pb_<64 hex>","reconnect":null,"build":2026121204}
+{"type":"hello","version":4,"name":"Player","invite":"pb_<64 hex>","reconnect":null,"build":2026121204}
 ```
 `invite` is the website-issued credential; `reconnect` is a 64-hex session token
 returned by `welcome` and reused on resume.
@@ -45,8 +48,8 @@ returned by `welcome` and reused on resume.
 Server, reply:
 ```json
 {"type":"welcome","version":4,
- "player":{"id":"<32 hex>","name":"Blubbll","realm":{"kind":"hall"}},
- "reconnect":"<64 hex>","home_seed":10090746429497901987,
+ "player":{"id":"<32 hex>","name":"Player","realm":{"kind":"hall"}},
+ "reconnect":"<64 hex>","home_seed":"<u64>",
  "home_terrain":8,"mirror":false}
 ```
 then `friends`, `roster`, `poses`; the client answers with `list_realms`,
@@ -58,12 +61,343 @@ and the server sends `joined`:
 ```json
 {"type":"joined","realm":{"kind":"home","owner":"<id>"},"seed":<u64>,"terrain":8,"revision":57,"editable":true}
 ```
-after which blocks stream as gzip pages: `get_block_snapshot` →
-`block_snapshot_cells` (`cells` is base64 gzip), and `progress` pages use the
-same `index`/`total`/`data` shape.
+after which the client requests `get_block_snapshot` → `block_snapshot_cells`.
+The `cells` field is base64-encoded packed binary, **not gzip**. `progress`
+pages use the `index`/`total`/`data` shape described below.
 
-A server that accepts any `hello` and answers the frames above is enough to reach
-the world; no web-API token is validated on the socket.
+## Recorded progress and realm switching (build 2026121206)
+
+The transparent capture `_re/captures/session-20261213-041729.jsonl` recorded
+multiple hall/dimension/home switches, edits and complete progress saves. It may
+contain account credentials and personal game data; do not publish it.
+
+- Both `save_progress` and `progress` contain base64-encoded pieces of **one**
+  gzip stream. Concatenate the decoded pages in index order, then decompress
+  once. In the capture, full pages contain 7,500 compressed bytes. The server
+  sent one `progress_saved` after the last page, not one per page.
+- Progress JSON includes `location`, `inventory`, `book`, portal data and other
+  player state. World blocks are persisted separately with `edit_blocks`.
+- The client sent `join` when switching through its normal UI; the server
+  replied with `joined`, and the client then requested a block snapshot. Hall
+  has `seed:null`, `editable:false`, and no terrain field. Ordinary edits are
+  acknowledged as `blocks_changed` with a realm revision.
+- Captured ordinary snapshot cells match the seven-byte little-endian layout
+  `<HHBH`: x, z, y, state. Some snapshots have extended cells whose encoding
+  is not yet established; the emulator does not support material-bearing edits.
+- `portal_lead` describes a portal destination; it is not itself evidence that
+  a player entered the portal. Some server-to-client leads contain `exit`.
+- In a transparent 1207 sample, `pose_motion` carried `position`, `yaw` and a
+  nonnegative `motion` value fitting in 64 bits, and `poses_moving` carried parallel
+  `players` and `motions` arrays. The official stream included the sender and
+  normalized yaw modulo 2π. The local server relays that shape to the sender
+  and peers in the same realm; older `pose` messages still use `poses`.
+  Official periodic batching is not reproduced. The local relay has isolated
+  wire tests but has not yet been tested between real clients.
+
+### Ground items: observed drop and pickup packets
+
+The following shapes were observed in private official-server captures. Values
+below are illustrative; realm and item IDs are not real player data. `p` and `v`
+are position and velocity vectors. Item stacks can contain additional fields, and
+some carried objects include opaque `carried` data; preserve those fields rather
+than assuming every stack is only an ID and count.
+
+```json
+// Client requests a page; server replies, possibly with a continuation cursor.
+{"type":"get_ground_items","realm":{"kind":"hall"},"after":null}
+{"type":"ground_items","realm":{"kind":"hall"},"items":[],"next":null}
+
+// Client reports throwing an item; server acknowledges and announces world state.
+{"type":"throw_ground_item","realm":{"kind":"hall"},"item":{"id":123,"stack":{"id":3,"n":1},"p":[1,2,3],"v":[0,1,0],"delay":1.6,"held":true,"max":64}}
+{"type":"ground_dropped","realm":{"kind":"hall"},"id":123,"seq":1}
+{"type":"ground_news","realm":{"kind":"hall"},"items":[{"id":123,"stack":{"id":3,"n":1},"p":[1,2,3],"v":[0,1,0],"delay":1.6,"held":true,"max":64}],"gone":[]}
+
+// Client requests a pickup; the response returns the awarded stack.
+{"type":"take_ground_item","realm":{"kind":"hall"},"request":1,"id":123,"n":1,"lost":false}
+{"type":"ground_taken","realm":{"kind":"hall"},"request":1,"id":123,"stack":{"id":3,"n":1},"seq":3}
+```
+
+Also observed: `drop_ground_item` carries `realm` and `item` (including an opaque
+`carried` record in one example); `mine_ground_item` carries `realm`, `item`,
+`cell`, and `state`; `settle_ground_item` carries `realm`, `id`, and `p`;
+`release_ground_items` carries `realm` and `ids`. Exact authority, rejection,
+ordering, sequence-number and partial-pickup rules remain unverified. The local
+server currently returns an empty list and does **not** implement item drop/pickup;
+do not assume the examples constitute a working transaction.
+
+### Local service limitations
+
+The local emulator can use selected dimension metadata, shared books, and shop
+product descriptions from the private recording. Set `PEBBLE_REFERENCE_CAPTURE`
+to a capture path (or an empty string to disable it); by default it looks for
+`_re/captures/session-20261213-041729.jsonl`. It does not replay credentials,
+player profiles, or purchases. World snapshots and edits are local, not replicas
+of other players' worlds. Shop transactions and auction transactions are not yet
+implemented; the local leaderboard stores each client's reported `worth` and
+`worlds`, without inventing players or independently verifying their score. Rows
+survive server restarts, but the client UI is not yet working in-game. The
+reference data is optional and must not be committed. Hall snapshots contain
+extended cells whose preview encoding is not yet understood: a Hall realm peek
+returns an error instead of a partial preview, but does not disconnect the client.
+The current emulator requires `_re/snapshot_cells.txt` and `_re/hall_cells.txt`
+as captured geometry. These files can contain private player or capture data and
+are intentionally not distributed. Never publish private geometry.
+
+Guest identity is name-based, not authenticated: `OfflineTest` keeps the legacy
+player ID and saved progress, and `OfflineTest2` uses
+`00000000000000000000000000000001`. Other names get deterministic IDs. Each ID
+has separate progress and mode files; duplicate concurrent names are rejected.
+New accounts receive the official empty-progress sentinel (`index:0`, `total:0`,
+`data:""`) rather than a captured player's inventory and location. Fresh home
+seeds are generated and persisted per owner; visits use the owner's seed. Existing
+profiles without an assigned seed keep the previous shared seed to avoid
+regenerating their worlds when configured with their private legacy seed. If that
+seed is unavailable, they are refused rather than silently regenerated. Existing
+progress is not reset. See `docs/LOCAL_SERVER.md` for private legacy configuration.
+Terrain remains 8 for
+local homes. A fresh 2026121207 client received the empty sentinel, joined its
+own home and saved progress. Further in-game checks and persistence after restart
+remain outstanding. Inventory is persisted inside the client's progress uploads;
+the server does not yet validate inventory changes or maintain a server-authoritative
+item ledger.
+Do not use this experimental server with untrusted clients. Roster and basic pose
+forwarding are experimental; the user reports seeing both guests in `/list`.
+The local `/tpa` wire flow now forwards requests and accepts, expires pending
+requests after 60 seconds (a local policy, not a verified official timeout), and
+sends a cross-realm join and target player on acceptance. In-game `/tpa` worked
+when a Magic Mirror was available; denial behavior is not verified. The server
+advertises `welcome.mirror:true` by default (`PEBBLE_SERVER_MIRROR=0` disables
+it), but static analysis found no evidence that it bypasses the client's `/tpa`
+item check. A separate internal event changes the checked client flag, but its
+wire mapping and behavior remain unverified. There is currently no verified
+server-side mirror bypass. `/home` also checks for the item in the client. The
+local server represents supporter
+appearance with gold name-style/cape metadata, not verified reward grants.
+
+`channel_chat` sends `text`, a `global` boolean and a packed `look`; friends-only
+also sets `friends:true` (verified with a 2026121207 official client). The local
+server relays global messages to connected players and, experimentally, routes
+non-global messages only to players in the sender's realm. Explicitly tagged
+friends-only messages are delivered only to accepted online friends and the
+sender; this routing has wire tests but no real-client rendering verification.
+Untagged `chat` is rejected by default to prevent privacy leaks. In build 1207,
+whether the client sends `chat` or `channel_chat` depends on a session flag;
+an untagged packet never includes the selected channel. What sets that flag is
+not yet established. In one modified proxy capture, a 1207 client sent
+`channel_chat` before the first incoming `styled_chat` recorded in that proxy
+session. This does not rule out an earlier trigger during the same client
+process, and the capture does not establish the trigger. Explicit
+`/global <message>`, `/world <message>`, and `/friends <message>` text commands
+are routed to the respective channels if a client forwards them as `chat`;
+these have wire tests. In a local 1207 test `/world` was intercepted by the
+client as unavailable and did not reach the server, so this is not a verified
+in-game workaround. Friends-only command messages follow the same accepted-friend
+restrictions as tagged chat.
+
+For local testing only, `PEBBLE_UNTAGGED_CHAT=global` opts into broadcasting
+all untagged ordinary messages globally. **The sender's selector is not on
+those packets:** messages intended for world or friends may be broadcast to
+everyone. Do not use the fallback when privacy matters. Explicitly tagged
+friends-only messages are restricted to accepted friends; the default for
+untagged messages remains fail-closed. This setting does not repair the client
+channel selector.
+
+The optional one-way Discord webhook forwards explicitly global chat only;
+untagged fallback, world and friends-only messages are never forwarded. Private
+configuration and operational details are documented in `docs/DISCORD.md`.
+
+The local server maintains a private `friends.sqlite3` player directory,
+invitations and accepted friendships. The recorded `friend_invite`,
+`friend_accept`, and `friend_remove` requests and corresponding notifications
+are implemented, with isolated wire tests for persistence, rejected accepts,
+and friend-only chat after acceptance and removal. Pending invitations are
+redelivered after login. Friend lists include offline players, but currently
+use a hall realm placeholder for them and are capped at 64; paging and offline
+realm/presence semantics are not verified. Friend requests, lists, and chat still
+need testing with real clients on the local server. Direct messages and decline
+behavior are not implemented from verified wire evidence.
+
+The captured native `join_leave` notice was not visible in the local client.
+Build 1207 analysis found a join/leave-style notice formatter that suppresses its
+output when the local chat selector is Global; whether this explains the local
+observation requires a real-client test. Instead, the server sends connected
+in-world peers a global `styled_chat` notice with an empty synthetic sender name
+in the plain style, e.g. `Alice has left the server`. A targeted test of an
+empty-name `styled_chat` notice was reported visible in a real 1207 client;
+join/leave delivery and exact presentation still need real-client verification.
+Repeated hello packets do not repeat the join notice. Chat messages
+use `pebble` style for the sender and `gold` (supporter) style for other
+recipients. These presentation changes need real-client verification.
+The per-viewer `name_styles` roster similarly marks other players `gold`, while
+the viewer's own overhead style follows the configured name style.
+Server leave notices wait 30 seconds by default; reconnecting during that window
+cancels the leave and suppresses a duplicate server-join notice. A realm change
+sends an `entered the world` message only to players in the destination realm.
+Server and world notices are local-server policies, not verified official logic.
+
+In a transparent 1207 capture, the client connected with `hello` and received
+`welcome` (protocol version 4), then requested the Hall with `join` and received
+`joined`; later it requested its home and received a separate `joined`. The
+isolated local client also used version 4, but initially requested its home
+directly. In the sampled responses, the official Hall was not editable and the
+local Hall was; both home responses were editable, with different terrain
+values. The sampled official `welcome` advertised `mirror:false` and the local
+one `mirror:true`. These are observed differences, not established causes of
+the chat-channel issue; terrain and realm changes can affect saved worlds and
+must not be made solely to match this capture.
+
+The official server also sent native `join_leave` packets with `name` and
+`joined`, sometimes adding `realm`, `first`, or `style`. Their exact recipient
+and presentation semantics have not been established from this single-client
+capture. The local synthetic server-connect announcement is generated after a
+successful first `hello`, whereas its world-entry announcement is generated
+after a change of realm and reaches only existing peers in the destination.
+Neither local notice is sent back to the player causing it. The local policies
+are covered by wire tests but still need a multi-client rendering test.
+The official recording's `styled_chat` messages include a packed `look` for the
+speaker. The local server saves a player's own reported `look` from
+`channel_chat`, `outfit` or `publish_head_look` in its private state directory,
+then includes it in their chat, including after reconnects and restarts. It also
+relays valid live `outfit` updates and sends known outfits to newly connected
+players. `get_player_head_look` returns a separately persisted explicitly
+published head look, or `null` when none is known; whether this affects chat
+portraits is unverified. It never copies an appearance from the official capture
+or another account. If the client has never sent a look, the server cannot determine the
+correct portrait: the local client has sometimes sent only untagged `chat` and
+no appearance update. Client analysis found an internal capability latch that
+selects `channel_chat` rather than untagged `chat`, but what sets the latch in a
+live session is unverified. Static analysis traced the relevant record to a
+codec/dispatch pipeline but has not identified a wire message or field that
+sets the latch; the appearance and notice differences are hypotheses only.
+Real-client rendering and what triggers the client
+to send its appearance remain unverified. The control API and its explicitly
+unverified senderless-chat experiment are described in `docs/LOCAL_API.md`.
+
+Build 1207 client analysis identified head, channel-icon and cached/badge render
+paths, but did not establish which provides a normal chat portrait. In one
+transparent session, 22,805 outfit entries were received after the self ID was
+known; none referred to that self ID, including 22,229 entries after the client
+had sent its own outfit. This does not prove behavior for other sessions, and
+does not establish that including a self outfit would repair portraits. No
+appearance values were invented to test this hypothesis.
+
+`PEBBLE_ADMIN_USERS` is a comma-separated local username allowlist. The launcher
+defaults it to the two test users; change it for a different installation. Their
+operator flag and `pebble` name style are independent of the gold supporter cape.
+`PEBBLE_PEBBLE_STYLE_USERS` optionally gives other comma-separated local usernames
+the `pebble` overhead style without granting operator permissions.
+Every player can change their own game mode through `set_game_mode` or the
+forwarded `/gamemode` aliases; this does not grant operator status or let them
+change another player's mode. Client-side restrictions and in-game behavior
+still need verification. Other admin permissions have not been comprehensively
+implemented. Guest mode has no identity proof, so
+do not treat its allowlist as secure. Password-protected local account mode is
+documented in `docs/LOGIN.md`; fresh sign-in succeeded in a 2026121207 client.
+
+`PEBBLE_SYNC_SIM=1` enables experimental, in-memory, per-realm clock and mob
+frame relaying. The first joined client is the authority; the server hands
+authority to another same-realm player when necessary, relays captured clock
+and mob-frame shapes to peers and sends peer mob hits to the authority. Mob
+frame notes are not decoded and are omitted. This does not sync independent
+server processes, persist clocks/mobs across restarts, or implement all mob
+events. Death reports produce a server chat notice; exact official death-notice
+semantics remain unverified. These mechanisms have wire tests but require
+real-client verification and are not authoritative against untrusted clients.
+
+Hallway block editing is enabled in the server code. On reload, the original
+extended-cell snapshot is followed by additional pages containing saved ordinary
+edits. Wire tests cover persistence, but real-client replay and duplicate-cell
+precedence are not yet verified. Material-bearing edits are unsupported.
+
+`PEBBLE_GUEST_MIRROR=1` optionally adds a Magic Mirror (item ID 500) to an empty
+main-inventory slot in existing progress sent at login; it does not apply to a
+first login with empty progress. It does not edit the stored
+file directly, but the client can later save that changed inventory. It skips
+players with a mirror or no empty slot. This satisfies the client requirement;
+it does not remove the requirement. The option is off by default and has not yet
+been tested with a real client. If a client forwards `/home` as a chat command,
+the server sends a join to that player's own home; that fallback has wire tests
+but has not been verified in-game. The client can instead intercept `/home`
+itself before sending anything, including when its mirror check fails.
+
+Build 2026121207 limits which items can be requested from live creative inventory
+inside the client, before it sends a packet; this is separate from the `/test`
+owner check. Requests that do reach the server use `creative_stack` with numeric
+`item` and `count` fields. The local server explicitly rejects them until a
+verified item-grant mechanism is implemented; it does not claim to grant items.
+The `/test` owner flag is a separate client state: no username- or GUID-based
+check, or server message to grant that flag, has been verified. Other features
+may have their own independent permissions.
+
+### Real-server proxy
+
+Run `python _re/proxy.py`, then launch the game with
+`PEBBLE_SERVER=127.0.0.1:28443`. By default the proxy injects operator and game
+mode messages, intercepts `/creative` and other game-mode commands, and rewrites
+`joined.editable` to true. The forced mode is shared by all connections using
+that proxy process.
+This changes client-side behavior; it does not grant upstream write permission.
+Set `PEBBLE_PROXY_TRANSPARENT=1` to disable all rewriting for faithful recording.
+Set `PEBBLE_PROXY_OPERATOR=0` to disable only operator injection while retaining
+the creative-mode and editable-realm rewrites. Proxy flags require a restart.
+`PEBBLE_PROXY_SUPPORTER=1` injects gold name/cape presentation for the current
+client only; it does not grant supporter entitlements. `PEBBLE_PROXY_PORT` selects
+the listener port, allowing a separate transparent recorder. Client-side creative
+and operator injection can conflict with official progress validation; server
+acknowledgments should be checked and private progress backed up when rejected.
+The proxy and local emulator both use port 28443 by default and cannot run on
+that port simultaneously. Proxy capture logs can contain credentials and must
+remain private.
+
+`_re/start_proxy_client.ps1` launches the newest installed build with the proxy
+address, official website, and `PEBBLE_GPU=dx12`. If an update replaces the game
+process, check its socket: the new process may bypass the proxy.
+
+For an isolated legacy-client experiment, `_re/legacy_web_bridge.py` listens on
+loopback port 28087. It blocks `/api/latest` instead of fabricating an update
+manifest, and forwards selected account and telemetry API requests to the official
+website over HTTPS without recording their contents. Set `PEBBLE_WEB_URL` to
+`http://127.0.0.1:28087`, point `PEBBLE_SERVER` at the game proxy, and use a
+separate `PEBBLE_SAVES` directory. Full client isolation, official login through
+the bridge, and old-build server compatibility remain unverified. Passwords
+entered in that client pass through the loopback bridge; do not expose it to a
+network or use it as a general-purpose website proxy.
+
+An optional `_re/legacy_version_proxy.py` loopback shim can sit in front of the
+existing game proxy. For example:
+
+```powershell
+python _re/legacy_version_proxy.py --port 28447 --upstream-port 28443 --from-build 2026121205 --to-build 2026121207
+```
+
+It rewrites only the matching first `hello` build field; all later bytes pass
+through unchanged. The downstream proxy's private capture therefore records the
+rewritten hello. In one test the official server returned `welcome` and exchanged
+gameplay traffic with build 1205 through this shim. This is not protocol
+translation: full gameplay and persistent progress remain unverified, and playing
+an older build may risk progress or encounter incompatible data. The existing
+proxy's creative and editable rewrites still apply unless separately disabled.
+
+The local emulator accepts any `hello` without validating a web-API token on the
+socket. `_re/local_auth.py` is an experimental loopback-only guest endpoint;
+it accepts any valid username and does not verify passwords. Static analysis of
+the current client identifies the login response as `username` and `ticket`
+(`pb_` plus 64 hex digits). A real build-2026121206 client signed in with a
+synthetic account and joined the local server using this response. The endpoint
+does not authenticate users; never use an official password for guest login.
+
+`_re/start_local.ps1 -NoGame` starts the emulator on port 28444 and guest endpoint
+on 28081 without disturbing the real proxy. The launcher sets both `PEBBLE_SERVER`
+and `PEBBLE_WEB_URL` when starting the client. It also sets `PEBBLE_SAVES` to a
+separate directory: current-binary static analysis identifies this as the override
+for the account/save root. A build-2026121206 client wrote its settings, install ID,
+and account file under that test directory. Other possible writes and newer builds
+remain unverified; starting the client still requires `-AllowSharedProfile` as a
+precaution. The launcher backs up real account files first. Separate server
+instances use the same default state directory unless `PEBBLE_STATE_DIR` is set;
+within an instance, guest names have separate progress files.
+The local server redacts login and reconnect tokens in new logs; logs may still
+contain private game data and older logs may contain credentials.
 
 ## MITM proxy
 
@@ -129,7 +463,7 @@ chests_changed chest_opened chest_refused chest_prepared chest_committed
 chest_slots furnaces furnace_changed furnace_edited chest_edited bed_claims
 progress progress_saved progress_rejected test_realm_changing
 test_realm_rejected profile_reset profile_reset_rejected friends_page
-dimension_about supporter chat_styled chat_name_styles join_leave supporter
+dimension_about supporter_chat styled_chat name_styles join_leave
 supporter_direct_chat supporter_reward shop_grants shop_state tier_cape
 death_notice friend_added friend_removed teleported poses poses_moving outfits
 watched_poses blast_wave pong error update_required operator operator_changed
@@ -142,8 +476,8 @@ pebble_showered dimension_entries dimension_added grave_owned grave_returns
 
 ## Open questions
 
-- whether `invite` can be self-issued (a random `pb_` value) or must come from
-  `/api/game-login`
+- whether the official server accepts self-issued `invite` values (the local
+  emulator does; its loopback guest endpoint returns a synthetic ticket)
 - `update_required` handling and the build gate
 - voice payloads (`voice`, `voice_listen`) and their codec
 - TLS hostname verification behaviour against a user-installed root
