@@ -333,8 +333,12 @@ def send_portal(c, state, pos, at_player=False):
     sending `join` for the hall.
     """
     bx, by, bz = int(math.floor(pos[0])), int(math.floor(pos[1])), int(math.floor(pos[2]))
-    stand = [bx, by, bz] if at_player else [bx + 3, by, bz]
-    stands = [stand, [stand[0], stand[1] + 1, stand[2]]] if at_player else [stand]
+    if at_player:
+        # a ring of two-high stands around the feet block, so any direction walks in
+        bases = [[bx + 2, by, bz], [bx - 2, by, bz], [bx, by, bz + 2], [bx, by, bz - 2]]
+        stands = list(bases)
+    else:
+        stands = [[bx + 3, by, bz]]
     pid = state.get("portal_id", 0) + 1
     state["portal_id"] = pid
     send(c, {"type": "portal_opened", "player": state["id"],
