@@ -4,7 +4,7 @@ Run:  python _re/server.py
 Then: $env:PEBBLE_SERVER = "127.0.0.1:28443"; Pebble.exe
 Every frame is logged to _re/captures/server-<ts>.log.
 """
-import socket, json, struct, threading, datetime, os, secrets, random, base64, gzip
+import socket, json, struct, zlib, threading, datetime, os, secrets, random, base64, gzip
 
 CAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "captures")
 os.makedirs(CAP, exist_ok=True)
@@ -249,6 +249,7 @@ def handle(c, addr):
 
 PAGES = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "progress_pages.json")))
 CELLS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "snapshot_cells.txt")).read().strip()
+HALL_CELLS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "hall_cells.txt")).read().strip()
 EMPTY_CELLS = base64.b64encode(gzip.compress(b"")).decode()
 REALMS = {}
 
@@ -257,10 +258,11 @@ def realm_key(r):
     return k if k == "hall" else f"{k}:{r.get('owner') or r.get('key')}"
 
 def new_realm(r):
-    return {"revision": 0,
-            "seed": 10090746429497901987 if r.get("kind") != "hall" else None,
-            "terrain": 8 if r.get("kind") != "hall" else None,
-            "cells": CELLS}
+    hall = r.get("kind") == "hall"
+    return {"revision": 1340 if hall else 0,
+            "seed": None if hall else 10090746429497901987,
+            "terrain": None if hall else 8,
+            "cells": HALL_CELLS if hall else CELLS}
 
 def join_realm(c, state, r):
     state["joined"] = True
@@ -279,7 +281,24 @@ def join_realm(c, state, r):
     send(c, {"type": "block_snapshot_cells", "realm": r,
              "revision": ent["revision"], "cells": ent["cells"], "complete": True})
     if r.get("kind") != "hall":
-        state["want_portal"] = True
+        pos = stored_pos()
+        if pos:
+            send_portal(c, state, pos)
+        else:
+            state["want_portal"] = True
+
+def stored_pos():
+    pages = PAGES + (load_progress() or [])
+    for page in pages:
+        try:
+            raw = zlib.decompressobj(31).decompress(base64.b64decode(page.get("data", "")))
+            loc = json.loads(raw).get("location") or {}
+            loc = loc.get("feet") or loc.get("position")
+            if isinstance(loc, list) and len(loc) == 3:
+                return loc
+        except Exception:
+            continue
+    return None
 
 def send_portal(c, state, pos):
     ctr = [pos[0] + 4.0, pos[1] + 1.0, pos[2]]
