@@ -4,7 +4,7 @@ Run:  python _re/server.py
 Then: $env:PEBBLE_SERVER = "127.0.0.1:28443"; Pebble.exe
 Every frame is logged to _re/captures/server-<ts>.log.
 """
-import socket, json, struct, zlib, threading, datetime, os, secrets, random, base64, gzip
+import socket, json, struct, zlib, threading, datetime, os, secrets, random, base64, gzip, math
 
 CAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "captures")
 os.makedirs(CAP, exist_ok=True)
@@ -16,6 +16,9 @@ STATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "state")
 os.makedirs(STATE, exist_ok=True)
 FIXED = "b1fa4218b9051db29b355a396563d9bd"
 MODES = ("survival", "creative", "spectator")
+PORT = int(os.environ.get("PEBBLE_PORT", "28443"))
+# A known-walkable spot in the captured hall geometry (feet position).
+HALL_EXIT = [27, 65, 65]
 
 def player_path():
     return os.path.join(STATE, "player.json")
@@ -91,7 +94,8 @@ def broadcast(obj, skip=None):
 
 def handle(c, addr):
     log(f"accept {addr}")
-    state = {"id": FIXED, "name": "Player", "joined": False, "pages": {}, "realm": None}
+    state = {"id": FIXED, "name": "Player", "joined": False, "pages": {}, "realm": None,
+             "pos": None, "portal_id": 0, "want_portal": None}
     seed = 10090746429497901987
     try:
         for msg in recv_frames(c):
@@ -125,15 +129,22 @@ def handle(c, addr):
                     page["terrain"] = ent["terrain"]
                 send(c, {"type": "realm_peek", "request": msg.get("request"),
                          "realm": r, "page": page})
-            elif t == "pose_motion":
+            elif t in ("pose", "pose_motion"):
                 pos = msg.get("position")
                 if isinstance(pos, list) and len(pos) == 3:
                     state["pos"] = pos
-                    if state.get("want_portal"):
-                        state["want_portal"] = False
-                        send_portal(c, state, pos)
-            elif t in ("portal_opened", "portal_lead", "portal_closed", "portal_stroke"):
-                send(c, dict(msg, player=state["id"]))
+                    want = state.get("want_portal")
+                    if want:
+                        state["want_portal"] = None
+                        send_portal(c, state, pos, at_player=(want == "command"))
+            elif t == "portal_lead":
+                # The client tells us it stepped into a portal (it sends the
+                # exit shape).  It will follow up with `join` for the realm.
+                log(f"  client entered portal {msg.get('id')}: {json.dumps(msg.get('lead'))[:160]}")
+            elif t in ("portal_opened", "portal_closed", "portal_stroke"):
+                # Client-side portal bookkeeping; the real server does not echo
+                # these back (an echo makes the client see a duplicate portal).
+                log(f"  portal event {t} id={msg.get('id') or (msg.get('portal') or {}).get('id')}")
             elif t == "ping":
                 send(c, {"type": "pong", "nonce": msg.get("nonce")})
             elif t in ("get_block_snapshot", "get_blocks"):
@@ -206,7 +217,18 @@ def handle(c, addr):
                     elif cmd == "op":
                         send(c, {"type": "operator", "op": True})
                     elif cmd == "hall":
-                        join_realm(c, state, {"kind": "hall"})
+                        # An unsolicited `joined` is ignored by the client: it
+                        # only acts on `joined` while it has a join pending.
+                        # So drive the client's own path - open a hall portal
+                        # on the player and step them onto it; the client then
+                        # sends `join` and we answer that normally.
+                        if (state.get("realm") or {}).get("kind") != "hall":
+                            pos = state.get("pos") or stored_pos()
+                            if pos:
+                                state["want_portal"] = None
+                                send_portal(c, state, pos, at_player=True)
+                            else:
+                                state["want_portal"] = "command"
                     elif cmd == "home":
                         join_realm(c, state, {"kind": "home", "owner": FIXED})
                     continue
@@ -281,11 +303,12 @@ def join_realm(c, state, r):
     send(c, {"type": "block_snapshot_cells", "realm": r,
              "revision": ent["revision"], "cells": ent["cells"], "complete": True})
     if r.get("kind") != "hall":
-        pos = stored_pos()
-        if pos:
-            send_portal(c, state, pos)
-        else:
-            state["want_portal"] = True
+        # Put a hall portal near the player once we know where they are (the
+        # client streams `pose`/`pose_motion` continuously).  Three blocks
+        # away so it is visible but not stepped into by accident.
+        state["want_portal"] = "auto"
+    else:
+        state["want_portal"] = None
 
 def stored_pos():
     pages = PAGES + (load_progress() or [])
@@ -300,20 +323,34 @@ def stored_pos():
             continue
     return None
 
-def send_portal(c, state, pos):
-    ctr = [pos[0] + 4.0, pos[1] + 1.0, pos[2]]
+def send_portal(c, state, pos, at_player=False):
+    """Open a hall portal near `pos`.
+
+    Uses the `stand` shape (the shape the real server/client use for the hall
+    portal) instead of a fabricated `drawn` mask - no portal mesh to upload.
+    When `at_player` is set the stand is placed on the player's own feet block,
+    so the client is already inside the portal and enters it on the next tick,
+    sending `join` for the hall.
+    """
+    bx, by, bz = int(math.floor(pos[0])), int(math.floor(pos[1])), int(math.floor(pos[2]))
+    stand = [bx, by, bz] if at_player else [bx + 3, by, bz]
+    stands = [stand, [stand[0], stand[1] + 1, stand[2]]] if at_player else [stand]
+    pid = state.get("portal_id", 0) + 1
+    state["portal_id"] = pid
     send(c, {"type": "portal_opened", "player": state["id"],
-             "portal": {"id": 1, "tint": [196, 150, 255],
-                        "shape": {"kind": "drawn", "center": ctr, "normal": [1, 0, 0],
-                                  "up": [0, 1, 0], "width": 9, "rows": [511] * 16}},
+             "portal": {"id": pid, "tint": [196, 150, 255],
+                        "shape": {"kind": "stand", "stands": stands, "axis": 1}},
              "fresh": False})
-    send(c, {"type": "portal_lead", "player": state["id"], "id": 1,
-             "lead": {"realm": {"kind": "hall"}, "open_both": True, "exit_open_both": False}})
+    send(c, {"type": "portal_lead", "player": state["id"], "id": pid,
+             "lead": {"realm": {"kind": "hall"},
+                      "exit": {"kind": "stand", "stands": [HALL_EXIT], "axis": 1},
+                      "open_both": True, "exit_open_both": False}})
+    log(f"  opened hall portal {pid} at {stands} (at_player={at_player})")
 
 open(LOG, "w").close()
 srv = socket.socket()
 srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-srv.bind(("127.0.0.1", 28443)); srv.listen(8)
+srv.bind(("127.0.0.1", PORT)); srv.listen(8)
 log("listening")
 while True:
     try:
