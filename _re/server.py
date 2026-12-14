@@ -519,11 +519,11 @@ def set_player_mode(c, state, mode, view=None):
                 broadcast_pose(state)
 
 def announce_connection(state, joined):
-    """Overlay notice: shows as the client's '>>' line, not a chat entry."""
+    """Native presence notice: the client renders it as the '>>' line, neither a
+    chat entry nor an error toast (an error is treated as fatal by the client)."""
     if vanish_mod.hidden(state, PRIVATE_VANISH):
         return
-    notice = {"type": "error",
-              "message": f"{state['name']} {'joined' if joined else 'left'} the world"}
+    notice = {"type": "join_leave", "name": state["name"], "joined": joined}
     with lock:
         for ident, peer in list(SESSIONS.items()):
             if ident != state["id"] and peer.get("joined"):

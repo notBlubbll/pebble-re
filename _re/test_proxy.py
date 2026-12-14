@@ -12,7 +12,7 @@ import unittest
 
 
 def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
-              drop_reply="all", drop_upstream=True, drop_plain=False, join_style=False):
+              drop_reply="all", drop_upstream=True, drop_plain=False):
     path = Path(__file__).with_name("proxy.py")
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     wanted = {"pump", "parse_cheat_command", "parse_dupe_command",
@@ -22,7 +22,6 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
     module = ast.fix_missing_locations(ast.Module(body=body, type_ignores=[]))
     context = {"json": json, "struct": struct, "socket": socket, "time": time,
                "math": __import__("math"),
-               "JOIN_STYLE": join_style,
                "TRANSPARENT": transparent, "INJECT_OPERATOR": inject_operator,
                "INJECT_SUPPORTER": inject_supporter,
                "FORCED_MODE": "creative", "record": lambda *_: None, "log": lambda *_: None,
@@ -166,27 +165,6 @@ class ProxyRewrites(unittest.TestCase):
                 finally:
                     for sock in (sender, src, dst, receiver):
                         sock.close()
-
-    def test_join_leave_restyle_is_opt_in(self):
-        message = {"type": "join_leave", "name": "Someone", "joined": False}
-        out, _ = self.exchange("S>C", message)
-        self.assertEqual(out, message)
-        ctx = load_pump(join_style=True)
-        sender, src = socket.socketpair()
-        dst, receiver = socket.socketpair()
-        for sock in (sender, src, dst, receiver):
-            sock.settimeout(3)
-        worker = threading.Thread(target=ctx["pump"], args=(src, dst, "S>C"))
-        worker.start()
-        try:
-            sender.sendall(encode(message))
-            sender.shutdown(socket.SHUT_WR)
-            worker.join(timeout=3)
-            self.assertEqual(read_frame(receiver), {
-                "type": "error", "message": "Someone left the world"})
-        finally:
-            for sock in (sender, src, dst, receiver):
-                sock.close()
 
     def test_gamemode_commands_are_intercepted(self):
         for command, mode in (("/gamemode survival", "survival"), ("/gm 1", "creative"),
@@ -343,9 +321,16 @@ class CheatCommands(unittest.TestCase):
         self.assertEqual(upstream[-1], {"type": "creative_stack", "item": 8, "count": 1})
         self.assertEqual(replies[0]["text"], "Gave 1 item 8")
 
+    def test_notice_mode_is_a_death_notice(self):
+        _, _, replies = self.run_pump([{"type": "chat", "text": ".d 1"}],
+                                      drop_reply="notice")
+        self.assertEqual(replies[0]["type"], "death_notice")
+        self.assertEqual(replies[0]["victim"]["name"], "CHEATS")
+        self.assertEqual(replies[0]["cause"], "Dropped 1 Stone")
+
     def test_reply_modes(self):
-        for mode, expected in (("cheats", "styled_chat"), ("styled", "styled_chat"),
-                               ("error", "error")):
+        for mode, expected in (("notice", "death_notice"), ("cheats", "styled_chat"),
+                               ("styled", "styled_chat"), ("error", "error")):
             with self.subTest(mode=mode):
                 _, _, replies = self.run_pump([{"type": "chat", "text": ".d 1"}],
                                               drop_reply=mode)

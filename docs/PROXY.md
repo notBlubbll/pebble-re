@@ -30,9 +30,11 @@ server would refuse. If no complete save has been seen yet it falls back to
 replaying the last real `drop_ground_item`, because the serialized `carried`
 record can only come from the client.
 
-Replies are named `CHEATS` and carry the `pebble` style on the message itself -
-the same shape the official server uses (`from`, `global`, `style`, `text`, no
-`look`), with the system sender id so the client draws no head.
+Replies use the client's transient notice line, `death_notice` with the `CHEATS`
+victim and the text in `cause` - neither a chat entry nor an `error` (the client
+treats `error` as fatal and disconnects). `PEBBLE_PROXY_DROP_REPLY` selects the
+shape: `notice` (default), `cheats` (pebble chat line), `styled`, `error`,
+`self`.
 
 Item names come from the reverse-engineered catalogue in
 [`docs/ITEMS.md`](../docs/ITEMS.md); the generated table is `_re/item_names.py`.
@@ -64,20 +66,13 @@ Run the synthetic tests with:
 python -m unittest _re.test_proxy _re.test_spectator_toggle
 ```
 
-## Join/leave notices: `PEBBLE_PROXY_JOIN_STYLE`
+## Join/leave notices
 
-The official server announces presence with `join_leave {name, joined}`. The
-proxy sees every one of those frames on the S>C leg and, with
-`PEBBLE_PROXY_JOIN_STYLE=1`, replaces it with the client's notice overlay:
-
-```json
-{"type":"error","message":"Name joined the world"}
-```
-
-That renders as the ">>" line above the chat rather than a chat entry, so it
-does not linger in the log. `joined: false` becomes "Name left the world". It is
-display-only for your client; the server still announced its own notice to
-everyone else.
+The official server announces presence with `join_leave {name, joined}` and the
+client already renders it as its own ">>" notice, so the proxy forwards it
+untouched. The emulator sends the same frame for its presence notices; there is
+no need for a chat line or an error. An `error` message is treated as fatal by
+the client (it disconnects), so it is never used for notices.
 
 ## `.c` - local creative toggle
 

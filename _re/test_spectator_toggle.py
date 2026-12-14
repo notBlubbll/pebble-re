@@ -69,8 +69,9 @@ class SpectatorToggleTests(unittest.TestCase):
                                              {'type': 'set_game_mode', 'mode': 'survival'}])
         local = decode(source.sent)
         self.assertEqual([local[0], local[2]], [{'type': 'game_mode', 'mode': 'creative'}] * 2)
-        self.assertEqual([local[1]['type'], local[3]['type']], ['error', 'error'])
-        self.assertTrue(all('unverified' in local[i]['message'] for i in (1, 3)))
+        self.assertEqual([local[1]['type'], local[3]['type']],
+                         ['styled_chat', 'styled_chat'])
+        self.assertTrue(all('unverified' in local[i]['text'] for i in (1, 3)))
         self.assertFalse(toggle.requested)
         self.assertIsNone(toggle.last_server_mode)
         self.assertTrue(any('visibility not verified' in call.args[0] for call in log.call_args_list))

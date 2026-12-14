@@ -40,8 +40,6 @@ TRANSPARENT = os.environ.get("PEBBLE_PROXY_TRANSPARENT") == "1"
 INJECT_OPERATOR = os.environ.get("PEBBLE_PROXY_OPERATOR", "1") != "0"
 INJECT_SUPPORTER = os.environ.get("PEBBLE_PROXY_SUPPORTER") == "1"
 SPLIT_SPECTATOR = os.environ.get("PEBBLE_PROXY_SPLIT_SPECTATOR") == "1"
-# Replace the official join_leave notice with our own plain white chat line.
-JOIN_STYLE = os.environ.get("PEBBLE_PROXY_JOIN_STYLE") == "1"
 VANISH_RETURN_MODE = os.environ.get("PEBBLE_PROXY_VANISH_RETURN_MODE", "")
 PRIVATE_UPSTREAM = os.environ.get("PEBBLE_PROXY_PRIVATE_UPSTREAM", "")
 DROP_UPSTREAM = os.environ.get("PEBBLE_PROXY_DROP_UPSTREAM", "1") != "0"
@@ -60,6 +58,7 @@ DROP_AHEAD = 3.0
 # The cheat replies carry the "pebble" style on the message itself; the sender
 # uses the system id, so the client draws no head.
 CHEATS_STYLE = "pebble"
+CHEATS_ID = "c" * 32
 # The server refuses stack grants outside the live creative inventory table
 # (docs/COMMANDS.md: the 26 ids the 1207 client allows at 0x141f2f214).
 LIVE_CREATIVE_IDS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 10, 35, 36, 41, 42, 45,
@@ -153,8 +152,8 @@ def next_drop_id():
 # error:  the client's red notice line
 # self:   a chat line attributed to the requesting player
 # cheats: a playerless chat line whose name is CHEATS (default)
-DROP_REPLY = os.environ.get("PEBBLE_PROXY_DROP_REPLY", "cheats").strip().lower()
-DROP_REPLY_MODES = ("cheats", "styled", "error", "self")
+DROP_REPLY = os.environ.get("PEBBLE_PROXY_DROP_REPLY", "notice").strip().lower()
+DROP_REPLY_MODES = ("notice", "cheats", "styled", "error", "self")
 
 
 def drop_replies(text, player, realm, look=None):
@@ -162,7 +161,13 @@ def drop_replies(text, player, realm, look=None):
     modes = DROP_REPLY_MODES if DROP_REPLY == "all" else (DROP_REPLY,)
     replies = []
     for mode in modes:
-        if mode == "cheats":
+        if mode == "notice":
+            # The client's transient notice line, neither chat nor an error
+            # (an error is treated as fatal by the client).
+            replies.append({"type": "death_notice",
+                            "victim": {"id": CHEATS_ID, "name": "CHEATS", "realm": realm},
+                            "cause": text})
+        elif mode == "cheats":
             # System sender id: the client draws no head for it, and the
             # per-message style paints the name with the pebble style.
             replies.append({"type": "styled_chat",
@@ -419,7 +424,11 @@ def pump(src, dst, tag, spectator=None, session=None):
                             message = f"Requested server {requested}; visibility and server acceptance are unverified."
                         else:
                             message = "Cannot request spectator: previous server mode is unknown."
-                        notice = json.dumps({"type": "error", "message": message},
+                        notice = json.dumps({"type": "styled_chat",
+                                             "from": {"id": "f" * 32, "name": "CHEATS",
+                                                      "realm": {"kind": "hall"}},
+                                             "text": message, "global": False,
+                                             "style": CHEATS_STYLE},
                                             separators=(",", ":")).encode()
                         send_client(src, struct.pack(">I", len(notice)) + notice)
                         record("S>C", notice)
@@ -455,17 +464,6 @@ def pump(src, dst, tag, spectator=None, session=None):
                         sm = json.loads(body)
                     except Exception:
                         sm = {}
-                    if JOIN_STYLE and sm.get("type") == "join_leave":
-                        name = sm.get("name")
-                        if isinstance(name, str) and name:
-                            verb = "joined" if sm.get("joined") else "left"
-                            # The client's notice line (the '>>' overlay), not a
-                            # chat entry: it does not stay in the chat log.
-                            sm = {"type": "error",
-                                  "message": f"{name} {verb} the world"}
-                            body = json.dumps(sm, separators=(",", ":")).encode()
-                            frame = struct.pack(">I", len(body)) + body
-                            log(f"rewrite join_leave -> styled_chat: {name} {verb}")
                     if sm.get("type") == "welcome" and isinstance(sm.get("player"), dict):
                         own_id = sm["player"].get("id")
                         session["player"] = {"id": sm["player"].get("id"),
