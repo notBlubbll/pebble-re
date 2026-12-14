@@ -607,6 +607,9 @@ def dot_command(c, state, text):
     elif head in (".heads", ".head") and len(parts) == 1:
         cheat_notice(c, state, "sending head1..head5")
         send_head_tests(c, state)
+    elif head in (".veh", ".vehicle"):
+        cheat_notice(c, state, "sending a minecart vehicle")
+        send_vehicle_probe(c, state, parts[1] if len(parts) > 1 else "")
     elif head in (".tests", ".test") and len(parts) == 1:
         cheat_notice(c, state, "sending test1..test15")
         send_notice_tests(c, state, reset=True)
@@ -661,6 +664,44 @@ def send_notice_tests(c, state, reset=False):
             except OSError:
                 return
     threading.Thread(target=run, daemon=True).start()
+
+
+def send_vehicle_probe(c, state, variant=""):
+    """Send one minecart vehicle to the requesting client only.
+
+    Shapes recovered from the 1207 deserializer:
+      Vehicle {id, state, rider, held}
+      VehicleState {kind, stack, p, yaw, tilt, cell, along, off_rail, knocks, v}
+    The value types are still being pinned, so variants only change `kind` and
+    the envelope: "" / "num" / "cap" / "placed" / "ride".
+    """
+    realm = state.get("realm") or {"kind": "hall"}
+    pos = state.get("pos") or [0.0, 0.0, 0.0]
+    kind = {"num": 315, "cap": "Cart"}.get(variant, "cart")
+    vehicle = {
+        "id": 7000000000000000001,
+        "state": {"kind": kind,
+                  "stack": {"id": 315, "n": 1, "data": 0},
+                  "p": [float(pos[0]), float(pos[1]), float(pos[2])],
+                  "yaw": float(state.get("yaw", 0.0)),
+                  "tilt": 0.0, "cell": [0, 0, 0], "along": 0.0,
+                  "off_rail": 0.0, "knocks": 0, "v": [0.0, 0.0, 0.0]},
+        "rider": state["id"],
+        "held": False,
+    }
+    if variant == "placed":
+        packets = [{"type": "vehicle_placed", "realm": realm, "vehicle": vehicle}]
+    elif variant == "ride":
+        packets = [{"type": "vehicle_placed", "realm": realm, "vehicle": vehicle},
+                   {"type": "vehicle_ride", "id": vehicle["id"], "rider": state["id"]}]
+    else:
+        packets = [{"type": "vehicles", "realm": realm,
+                    "vehicles": [vehicle], "next": None}]
+    for packet in packets:
+        try:
+            send(c, packet)
+        except OSError:
+            return
 
 
 def send_head_tests(c, state):
