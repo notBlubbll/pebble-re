@@ -135,6 +135,44 @@ def choose(matches, hwnd=None, first=False, title=None, pid=None):
     return candidates[0]
 
 
+def connected(pid, port):
+    """True when `pid` holds an established TCP connection to 127.0.0.1:port."""
+    try:
+        import psutil
+        process = psutil.Process(pid)
+        for conn in process.net_connections(kind="tcp"):
+            if (conn.status == "ESTABLISHED" and conn.raddr
+                    and conn.raddr.port == port and conn.raddr.ip in ("127.0.0.1", "::1")):
+                return True
+    except Exception:
+        return None
+    return False
+
+
+def press_until_joined(handle, pid, presses, interval, port, timeout):
+    """Press Enter, checking after each press whether the game joined.
+
+    The menu takes two or three confirmations (Play, account, Join) and an exact
+    count is brittle, so the loop stops as soon as the socket exists.
+    """
+    deadline = time.monotonic() + timeout
+    sent = 0
+    while sent < presses and time.monotonic() < deadline:
+        press(handle)
+        sent += 1
+        print(f"pressed Enter ({sent}/{presses})")
+        time.sleep(interval)
+        state = connected(pid, port)
+        if state:
+            print(f"joined: pid {pid} is connected to port {port} after {sent} press(es)")
+            return sent
+        if state is None:
+            print("psutil is unavailable; cannot confirm the join, stopping the loop")
+            return sent
+    print(f"gave up after {sent} press(es); not connected to port {port}")
+    return sent
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -143,11 +181,15 @@ def main(argv=None):
     parser.add_argument("--hwnd", type=lambda v: int(v, 0), default=None,
                         help="exact window handle, e.g. 0x1a2b3c")
     parser.add_argument("--first", action="store_true", help="take the first match")
-    parser.add_argument("--presses", type=int, default=2, help="how many times to press Enter")
+    parser.add_argument("--presses", type=int, default=4, help="maximum Enter presses")
     parser.add_argument("--interval", type=float, default=2.0, help="seconds between presses")
     parser.add_argument("--delay", type=float, default=0.0, help="seconds to wait before the first press")
     parser.add_argument("--launch", default=None, help="start this executable first")
     parser.add_argument("--wait", type=float, default=30.0, help="seconds to wait for the window")
+    parser.add_argument("--until-join", type=int, default=None, metavar="PORT",
+                        help="stop pressing once the game is connected to this local port")
+    parser.add_argument("--join-timeout", type=float, default=60.0,
+                        help="seconds to keep trying for --until-join (default 60)")
     parser.add_argument("--dry-run", action="store_true", help="report the target, press nothing")
     args = parser.parse_args(argv)
 
@@ -179,6 +221,10 @@ def main(argv=None):
 
     if args.delay:
         time.sleep(args.delay)
+    if args.until_join:
+        press_until_joined(handle, args.pid, args.presses, args.interval,
+                           args.until_join, args.join_timeout)
+        return 0
     for index in range(args.presses):
         press(handle)
         print(f"pressed Enter ({index + 1}/{args.presses})")

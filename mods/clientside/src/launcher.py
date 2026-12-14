@@ -74,8 +74,8 @@ def main(argv=None):
     parser.add_argument("--launch", action="store_true", help="start the patched copy")
     parser.add_argument("--autologin", action="store_true",
                         help="press Play on the main menu after starting the game")
-    parser.add_argument("--autologin-presses", type=int, default=2,
-                        help="how many times to press Enter (default 2)")
+    parser.add_argument("--autologin-presses", type=int, default=4,
+                        help="maximum Enter presses (default 4)")
     parser.add_argument("--autologin-title", default="Pebble",
                         help="window title substring for the automation (default Pebble)")
     parser.add_argument("--dry-run", action="store_true", help="verify everything, write nothing")
@@ -125,6 +125,7 @@ def main(argv=None):
             "--title", args.autologin_title,
             "--pid", str(game.pid),
             "--presses", str(args.autologin_presses),
+            "--until-join", env.get("PEBBLE_SERVER", "").rsplit(":", 1)[-1] or "28443",
         ]}).start()
     return game.wait()
 
