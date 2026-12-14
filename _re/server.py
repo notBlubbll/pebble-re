@@ -568,7 +568,7 @@ def spawn_ground_item(c, state, item_id, count):
     position = list(state.get("pos") or [0.0, 64.0, 0.0])
     ground_id = int.from_bytes(os.urandom(8), "little")
     item = {"id": ground_id, "stack": {"id": item_id, "n": count},
-            "p": position, "v": [0.0, 0.0, 0.0], "delay": 0.3333333, "held": True}
+            "p": position, "v": [0.0, 0.0, 0.0], "delay": 0.0, "held": False}
     with lock:
         GROUND_ITEMS.setdefault(key, {})[ground_id] = item
     broadcast_realm(realm, {"type": "ground_news", "realm": realm,
@@ -1197,6 +1197,24 @@ def handle(c, addr):
                 relay_mob_hit(state, msg.get("hit"))
             elif t == "player_hit":
                 relay_player_hit(state, msg.get("target"), msg.get("hit"))
+            elif t == "settle_ground_item":
+                gid = msg.get("id")
+                pos = msg.get("p")
+                key = realm_key(realm)
+                settled = None
+                with lock:
+                    ground = GROUND_ITEMS.get(key, {}).get(gid)
+                    if (ground is not None and isinstance(pos, list) and len(pos) == 3
+                            and all(finite_number(v) for v in pos)):
+                        ground["p"] = pos
+                        ground["v"] = [0.0, 0.0, 0.0]
+                        ground["held"] = False
+                        settled = {"type": "ground_news", "realm": realm,
+                                   "items": [ground], "gone": []}
+                if settled is not None:
+                    broadcast_realm(realm, settled)
+            elif t == "release_ground_items":
+                pass
             elif t == "take_ground_item":
                 gid = msg.get("id")
                 key = realm_key(realm)
