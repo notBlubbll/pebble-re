@@ -594,6 +594,9 @@ def dot_command(c, state, text):
             cheat_notice(c, state, "use .d <item> [count]")
             return
         spawn_ground_item(c, state, item_id, count)
+    elif head in (".tests", ".test") and len(parts) == 1:
+        cheat_notice(c, state, "sending test1..test17")
+        send_notice_tests(c, state)
     elif head in (".g", ".dupe"):
         cheat_notice(c, state, "inventory grants need the proxy; the local server can .d")
     else:
@@ -601,48 +604,48 @@ def dot_command(c, state, text):
 
 
 def notice_test_frames(realm):
-    """Candidate notice shapes, each labelled testN; error is deliberately absent."""
+    """Candidate notice shapes, each labelled testN; error is absent, and the
+    known-fatal supporter_chat variants are last so they cannot block the rest."""
     sid = "f" * 32
+    fake = {"id": "c" * 32, "name": "CHEATS", "realm": realm}
     return [
         ("test1 styled local", {"type": "styled_chat", "from": {"id": sid, "name": "", "realm": realm},
                                 "text": "test1 styled senderless local", "global": False, "style": "plain"}),
         ("test2 styled global", {"type": "styled_chat", "from": {"id": sid, "name": "", "realm": realm},
                                  "text": "test2 styled senderless global", "global": True, "style": "plain"}),
-        ("test3 styled cheats", {"type": "styled_chat", "from": {"id": sid, "name": "CHEATS", "realm": realm},
-                                 "text": "test3 styled CHEATS pebble", "global": True, "style": "pebble"}),
-        ("test4 join_leave joined", {"type": "join_leave", "name": "test4 join_leave", "joined": True}),
-        ("test5 join_leave left", {"type": "join_leave", "name": "test5 join_leave", "joined": False}),
-        ("test6 death_notice", {"type": "death_notice", "victim": {"id": "c" * 32, "name": "test6 death_notice",
-                                                                    "realm": realm}, "cause": "test6 death_notice"}),
-        ("test7 supporter_chat senderless", {"type": "supporter_chat", "from": {"id": sid, "name": "", "realm": realm},
-                                              "text": "test7 supporter_chat senderless", "global": True}),
-        ("test8 supporter_chat named", {"type": "supporter_chat", "from": {"id": "c" * 32, "name": "CHEATS",
-                                                                           "realm": realm},
-                                         "text": "test8 supporter_chat named", "global": True, "style": "pebble"}),
-        ("test9 moderated", {"type": "moderated", "text": "test9 moderated"}),
-        ("test10 friend_added", {"type": "friend_added", "player": {"id": "c" * 32, "name": "test10 friend_added",
-                                                                     "realm": realm}}),
-        ("test11 friend_removed", {"type": "friend_removed", "player": {"id": "c" * 32, "name": "test11 friend_removed",
-                                                                        "realm": realm}}),
-        ("test12 milestone", {"type": "milestone", "id": "test12", "name": "test12 milestone",
-                              "description": "test12"}),
-        ("test13 update_required", {"type": "update_required", "message": "test13 update_required"}),
-        ("test14 dimension_about", {"type": "dimension_about", "key": "test14",
-                                    "about": "test14 dimension_about", "by": "test14"}),
-        ("test15 pebble_showered", {"type": "pebble_showered", "text": "test15 pebble_showered"}),
-        ("test16 tier_cape", {"type": "tier_cape", "text": "test16 tier_cape"}),
+        ("test3 styled cheats pebble", {"type": "styled_chat", "from": {"id": sid, "name": "CHEATS", "realm": realm},
+                                         "text": "test3 styled CHEATS pebble", "global": True, "style": "pebble"}),
+        ("test4 styled gold", {"type": "styled_chat", "from": {"id": sid, "name": "GOLD", "realm": realm},
+                               "text": "test4 styled GOLD", "global": True, "style": "gold"}),
+        ("test5 join_leave joined", {"type": "join_leave", "name": "test5 join_leave", "joined": True}),
+        ("test6 join_leave left", {"type": "join_leave", "name": "test6 join_leave", "joined": False}),
+        ("test7 death_notice", {"type": "death_notice", "victim": fake, "cause": "test7 death_notice"}),
+        ("test8 moderated", {"type": "moderated", "text": "test8 moderated"}),
+        ("test9 friend_added", {"type": "friend_added", "player": fake}),
+        ("test10 friend_removed", {"type": "friend_removed", "player": fake}),
+        ("test11 milestone", {"type": "milestone", "id": "test11", "name": "test11 milestone",
+                              "description": "test11"}),
+        ("test12 update_required", {"type": "update_required", "message": "test12 update_required"}),
+        ("test13 dimension_about", {"type": "dimension_about", "key": "test13",
+                                    "about": "test13 dimension_about", "by": "test13"}),
+        ("test14 pebble_showered", {"type": "pebble_showered", "text": "test14 pebble_showered"}),
+        ("test15 tier_cape", {"type": "tier_cape", "text": "test15 tier_cape"}),
+        ("test16 supporter_chat senderless (fatal)", {"type": "supporter_chat",
+                                                       "from": {"id": sid, "name": "", "realm": realm},
+                                                       "text": "test16 supporter_chat senderless", "global": True}),
+        ("test17 supporter_chat named (fatal)", {"type": "supporter_chat",
+                                                  "from": {"id": "c" * 32, "name": "CHEATS", "realm": realm},
+                                                  "text": "test17 supporter_chat named", "global": True}),
     ]
 
 
 def send_notice_tests(c, state):
-    if not NOTICE_TEST:
-        return
     realm = state.get("realm") or {"kind": "hall"}
     frames = notice_test_frames(realm)
 
     def run():
         for label, packet in frames:
-            time.sleep(1.5)
+            time.sleep(1.2)
             try:
                 send(c, packet)
                 log(f"notice test sent: {label}")
