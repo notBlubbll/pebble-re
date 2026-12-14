@@ -70,26 +70,29 @@ counts. Grouped by area (count in parentheses, path line reference):
 
 ## Client and server split
 
-The client is authoritative for nothing but presentation; the socket carries the
-world. Confirmed from the captured handshake (`PROTOCOL.md:32-66`):
+In the captured multiplayer session the server supplies realm metadata and
+accepts or rejects edits, while the client also has world-generation and local
+save code. The capture alone does not establish the full authority split:
 
 - the server picks the world: `welcome` returns `home_seed`, `home_terrain` and a
   `reconnect` token, and `joined` returns `seed`, `terrain`, `revision` and
   `editable`
-- terrain arrives as gzip pages — `get_block_snapshot` → `block_snapshot_cells`
-  (`cells` is base64 gzip) — and progress as `progress` pages with the same
-  `index`/`total`/`data` shape
+- the server sends an edit overlay via `get_block_snapshot` →
+  `block_snapshot_cells`; captured `cells` payloads are base64-encoded binary,
+  not gzip. Progress uses separate `index`/`total`/`data` pages whose decoded
+  pieces form one gzip stream
 - the client sends edits (`edit_blocks`, `edits`, `block_flush_page`,
   `complete`) and the server answers `blocks_changed` / `blocks_rejected` /
   `blocks_flushed`
 - identity, friends, realms, auctions, chests, furnaces, signs, mobs, ground items
-  and vehicles are all server-owned message families (`PROTOCOL.md:88-141`)
+  and vehicles have multiplayer message families; their precise authority and
+  persistence rules are not all established
 
-So worldgen and persistence live on the server; the client keeps a local cache and
-save (`PEBBLE_SAVES`, `.saves`) for offline start-up and for the single-player
-path, renders from streamed pages, and predicts block edits until the flush
-verdict arrives. Transport is TCP with a 4-byte big-endian length prefix, TLS only
-when the address carries `tls://` (`PROTOCOL.md:6-12`, `23-30`).
+The client can generate terrain locally from world parameters and keeps local
+saves (`PEBBLE_SAVES`, `.saves`). The official server's internal worldgen and
+persistence implementation is unknown. See [WORLD.md](WORLD.md) for the overlay
+and snapshot limitations. Transport is TCP with a 4-byte big-endian length prefix,
+TLS when the address carries `tls://`.
 
 ## What is still unknown
 

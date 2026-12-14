@@ -82,8 +82,9 @@ contain account credentials and personal game data; do not publish it.
   has `seed:null`, `editable:false`, and no terrain field. Ordinary edits are
   acknowledged as `blocks_changed` with a realm revision.
 - Captured ordinary snapshot cells match the seven-byte little-endian layout
-  `<HHBH`: x, z, y, state. Some snapshots have extended cells whose encoding
-  is not yet established; the emulator does not support material-bearing edits.
+  `<HHBH`: x, z, y, state. Seven individually complete Hall/dimension
+  payloads in a separate 1206 capture are not divisible by seven; their structure
+  is unknown. The emulator does not support material-bearing edits.
 - `portal_lead` describes a portal destination; it is not itself evidence that
   a player entered the portal. Some server-to-client leads contain `exit`.
 - In a transparent 1207 sample, `pose_motion` carried `position`, `yaw` and a
@@ -136,8 +137,8 @@ of other players' worlds. Shop transactions and auction transactions are not yet
 implemented; the local leaderboard stores each client's reported `worth` and
 `worlds`, without inventing players or independently verifying their score. Rows
 survive server restarts, but the client UI is not yet working in-game. The
-reference data is optional and must not be committed. Hall snapshots contain
-extended cells whose preview encoding is not yet understood: a Hall realm peek
+reference data is optional and must not be committed. Hall snapshot payloads can
+use an unknown structure: a Hall realm peek
 returns an error instead of a partial preview, but does not disconnect the client.
 The current emulator requires `_re/snapshot_cells.txt` and `_re/hall_cells.txt`
 as captured geometry. These files can contain private player or capture data and
@@ -305,7 +306,7 @@ semantics remain unverified. These mechanisms have wire tests but require
 real-client verification and are not authoritative against untrusted clients.
 
 Hallway block editing is enabled in the server code. On reload, the original
-extended-cell snapshot is followed by additional pages containing saved ordinary
+unparsed snapshot is followed by additional pages containing saved ordinary
 edits. Wire tests cover persistence, but real-client replay and duplicate-cell
 precedence are not yet verified. Material-bearing edits are unsupported.
 
@@ -417,7 +418,12 @@ replies. `_re/plain.py` just dumps the first bytes of a connection.
 ## Message catalog
 
 Recovered verbatim from the serde tag table at `0x14212c098` (client) and the
-following block (server). `type` + first variants:
+following block (server). These are **flattened name runs**, not lists of message
+types or proof of direction: fields and variants are mixed together. In captured
+traffic, for example, `friends` and `roster` occur server → client, and
+`living_mobs` uses the field `lives`, not `live`. See the
+[external protocol audit](docs/EXTERNAL_PROTOCOL_AUDIT.md) for evidence and limits.
+`type` + first variants:
 
 Client:
 ```

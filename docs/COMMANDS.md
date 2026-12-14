@@ -128,6 +128,117 @@ multiplayer commands.
 /clearchat
 ```
 
+## Known command restrictions
+
+This is a **static, partial audit of build 2026121207**, not an in-game test.
+The column names checks found on particular client paths; it is **not** a list
+of everything that can block a command. “Not established” means unknown, not
+unrestricted. A handler without an identified check may still be unreachable
+through the dispatcher, or a server may reject its effects. Syntax, arguments,
+targets, world state and ordinary session/send conditions may also matter.
+Server-side authorization is not determined by inspecting the client.
+
+Help indices refer to the verbatim table above. Checks described as a field or
+predicate retain their raw offset/address when its meaning is uncertain. In
+particular, `client+0x39c8 == -1` selects an alternate parser route; it should
+not be assumed to mean “offline” without further evidence.
+
+<!-- BEGIN COMMAND-RESTRICTIONS -->
+| Command (help indices) | Restricted by |
+|---|---|
+| `/help` (00) | Some extra help entries depend on the test-realm predicate; full routing not established. |
+| `/new world`, `/new dimension`, `/new boss` (01–03, 06) | The test-realm deny-list rejects `/new` on the examined route; applicability of that route is not fully established. |
+| `/new dungeon`, `/new village` (04–05) | The inspected handler checks session/test-realm and action-state fields and whether the player is dead; complete routing unknown. |
+| `/new loot`, `/loot` (07–08) | Argument and placement checks; no privilege check identified in the inspected handler. Other routing unknown. |
+| `/create` (09) | No specific privilege gate identified in the inspected call tree; outer routing and real-session behavior unknown. |
+| `/dim random`, `/dim seed` (10–11) | Dimension arguments and routing; the test-realm deny-list rejects `/dim` on the examined route. |
+| `/dim home`, `/dim hall` (12–13) | Realm-directory/join state and the same examined `/dim` deny-list route. `/dim home` resolves an internal `@back` realm name; this is not evidence that it calls the `/back` death command. |
+| `/worldrules` (14) | No specific privilege check identified in the inspected arm; other routing unknown. |
+| `/mats` (15) | No specific privilege check identified in the inspected handler; other routing unknown. |
+| `/seed` (16) | Realm state selects the displayed seed; other routing unknown. |
+| `/reload` (17) | Already-running rebuild state blocks the handler. The examined connected route has session/test-realm checks; an alternate route exists, so overall reachability is unknown. |
+| `/gamemode` (18) | The operator-intercept route checks `client+0x5ec8 != 0`; another route can forward text. Private-test routing and server authorization are separate; whether a mode change succeeds is unknown. |
+| `/time` (19–20) | Realm-wide route checks `client+0x5ec8 != 0`, `client+0x3878 == 1` and realm/state conditions; the local form has a different path. Server authorization and connected reachability of the local form are unknown. |
+| `/give` (21–22) | No specific gate identified in the inspected handler; helpers, dispatcher and server effects are not fully established. |
+| `/wear` (23) | Argument checks; outer routing unknown. |
+| `/trim` (24) | Argument/equipment checks; outer routing unknown. |
+| `/tp` (25) | The player/home operator route checks `client+0x5ec8 != 0`; teleport handler also checks realm, action and player state. Coordinate/local forms and server authorization may differ. |
+| `/kill` (26) | Dead/player-damage state; other routing unknown. |
+| `/back` (27) | The inspected route requires a recorded death location in the current realm and checks `client+0x39c8 != -1`. |
+| `/clear` (28) | No specific privilege check identified in the inspected arm/callee; other routing unknown. |
+| `/summon` (29–30, 51) | Argument and entity/item checks; the inspected `swallow` option has an additional `client+0xee11` check. Outer routing unknown. |
+| `/pig` (31) | Target/proximity checks; other routing unknown. |
+| `/goto` (32) | Coordinate and nearby-entity checks; other routing unknown. |
+| `/heal` (33) | Session routing applies; callee and complete availability not established. |
+| `/crystal` (34) | Argument and placement checks; other routing unknown. |
+| `/bonus` (35) | The inspected route branches on `client+0x39c8 == -1`; other reachability unknown. |
+| `/mana` (36) | No specific privilege check identified in the inspected handler; other routing unknown. |
+| `/pickup` (37) | Argument count and kind; other routing unknown. |
+| `/damage` (38) | Argument, dead-state and damage-cooldown checks; other routing unknown. |
+| `/effect` (39) | General input/session routing; command-specific restrictions not established. |
+| `/particle` (40) | Particle-enable state and general routing; spectator behavior unknown. |
+| `/anims` (41) | General routing; command-specific restrictions not established. |
+| `/setblock` (42) | Coordinate bounds in the inspected handler; callee, routing and server acceptance unknown. |
+| `/fill` (43) | General routing and arguments; further restrictions and server acceptance unknown. |
+| `/structure` (44) | General routing and arguments; server acceptance unknown. |
+| `/newdungeon` (45) | Shares the inspected `/new dungeon` handler and its state checks; full routing unknown. |
+| `/dungeon` (46) | Realm/state and test-realm routing; complete conditions unknown. |
+| `/fossil` (47) | General routing; command-specific restrictions not established. |
+| `/sea` (48) | Arguments and applicable world/entity state; outer routing unknown. |
+| `/grow` (49) | General session routing; further restrictions unknown. |
+| `/chests` (50) | Shape and argument checks; other routing unknown. |
+| `/frog` (52) | No specific privilege check identified in inspected handler; other routing unknown. |
+| `/snowman` (53) | Entity-state checks; other routing unknown. |
+| `/trader` (54) | No specific privilege check identified in inspected handlers; other routing unknown. |
+| `/fireflies` (55) | The inspected route branches on `client+0x39c8 == -1`; other reachability unknown. |
+| `/bugs` (56) | Arguments and weather/daylight update state; other routing unknown. |
+| `/glassfx` (57) | The inspected route branches on `client+0x39c8 == -1`; other reachability unknown. |
+| `/chime` (58) | The inspected route branches on `client+0x39c8 == -1`; arguments and other routing also apply. |
+| `/music` (59) | Playing requires an available track; other routing unknown. |
+| `/birds` (60) | No specific privilege check identified in inspected handler; other routing unknown. |
+| `/spawnpoint` (61) | The inspected route branches on `client+0x39c8 == -1`; other reachability unknown. |
+| `/newworld`, `/regen` (62–63) | Argument/routing checks; the test-realm deny-list rejects both on the examined route. |
+| `/fly` (64) | Handler requires `client+0xee11 != 0`. The inspected mode-apply path sets this flag for mode values 1 and 2 and clears it for 0; outer routing and actual flight remain unverified. |
+| `/weather` (65) | Realm-wide route has checks similar to `/time`; local handler has a different path. Full routing and server authorization unknown. |
+| `/book`, `/tossbook` (66–67) | Book/argument state and partially audited helpers; other routing unknown. |
+| `/portals` (68) | General input/session routing; further restrictions unknown. |
+| `/lostbooks` (69) | No specific privilege check identified in inspected prologue; dispatcher and complete handler unknown. |
+| `/locate` (70) | Landmark kind and arguments; multiplayer/outer routing unknown. |
+| `/findblock` (71) | Arguments and world state; callees and outer routing unknown. |
+| `/say` (72) | No specific privilege check identified in inspected arm; other routing unknown. |
+| `/clearchat` (73) | No privilege check identified in the inspected arm; other input routing unknown. |
+| `/leaderboard` (74) | The menu has additional server-state conditions; complete gate unknown. |
+| `/auction` (75) | Connection/realm/account state in the UI; exact conditions and server authorization unknown. |
+| `/shop` (76) | Server-shop availability and pending state; world-shop hours on another path. Exact conditions and server authorization unknown. |
+| `/friend`, `/friends` (77) | The panel checks session/dev state; some teleport and message buttons have separate mirror/item and DM-capability checks. Server authorization unknown. |
+
+Additional multiplayer names from the table above and selected admin commands:
+
+| Command | Restricted by |
+|---|---|
+| `/home` | The inspected arm allows realm discriminant `1` (likely Hall) **or** inventory item `0x1f4` (Magic Mirror). The realm interpretation is inferred, and join/server checks may still apply. |
+| `/list` | No privilege check identified in the inspected roster arm; other routing unknown. |
+| `/realm` | Realm lookup/join state and argument length; outer routing and server authorization unknown. |
+| `/msg` / `/message` | The inspected client arm requires the direct-message capability latch `client+0x6211`. Server authorization unknown. |
+| `/r` / `/reply` | The same DM latch, a remembered peer and nonempty message; server authorization unknown. |
+| `/tpa` | The inspected handler requires mirror capability `client+0x3bc0` **or** inventory item `0x1f4`, plus target checks. A test-realm deny-list may apply; server authorization unknown. |
+| `/tpaccept` | A pending request and send/session state in the examined handler; server authorization unknown. |
+| `/mute`, `/unmute` | The inspected connected path prevents muting oneself; other routing unknown. |
+| `/visit` | The inspected arm requires capability `client+0x3bc0` and a friend-list target; action/join state also applies. Server authorization unknown. |
+| `/op`, `/deop` | The inspected operator route checks `client+0x5ec8 != 0`; session and server authorization are separate. |
+| `/kick`, `/ban`, `/unban` | The inspected route checks `client+0x5ec8 == 1` and `client+0x5eca != 0`. Test-realm routing differs by command; server authorization unknown. |
+| `/test` | The inspected handler requires `client+0x3790 != 0`; its error text calls this a server-owner restriction. Other enter/leave state checks apply; wire grant and server authorization are unverified. |
+| `/painting` | The inspected branch calls test-realm predicate `0x1411b0390` before the handler. Full reachability/effects unknown. |
+<!-- END COMMAND-RESTRICTIONS -->
+
+Key 1207 evidence: the alternate parser route is at `0x14006880a`–
+`0x140068811`; the operator-route checks begin at `0x140068b9a`; the
+test-realm deny-list is at `0x1411e3780`; `/home`'s realm/item check is at
+`0x140069d61`–`0x140069d81`; the `/tpa` capability/item checks are at
+`0x1400df829`–`0x1400df844`; the `/fly` handler check is at
+`0x14006e3b3`. The UI's spectator warning applies to ordinary non-slash
+chat; it does not establish a blanket restriction on slash commands.
+
 ## Selected instruction-level observations
 
 These are narrow static observations, not an audit of all command routing:

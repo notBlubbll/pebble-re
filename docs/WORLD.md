@@ -86,7 +86,7 @@ version (`revision`) and the edits themselves:
   `Pebble could not confirm all realm edits before disconnecting. wait briefly between
   realm block batches` (`_re/extracted/panic_anchors.txt:263`, `src/multiplayer/realms.rs`).
 
-The save layer on the server keeps both block data and an edit file. From
+The client binary contains a save layer referencing block data and edit files. From
 `_re/extracted/panic_anchors.txt:257` (`src/save.rs`):
 
 ```
@@ -103,8 +103,10 @@ with `edits.json`, `props.json`, `carts.json`, `boats.json` alongside. Blocks ar
 compressed as `world.bin.gz` (`_re/extracted/panic_anchors.txt:92`,
 `_re/extracted/panic_anchors.txt:557`: `gz.tmp (in the background) gzip + write the blocks`).
 
-So: base world = regenerated locally from `(seed, terrain)`; persisted world = the edit
-overlay plus its `revision`, plus the auxiliary per-realm files.
+These client save paths do not establish the official server's internal files or
+persistence implementation. In the sampled multiplayer session the base world
+is built from `(seed, terrain)` and server messages supply an edit overlay and
+its `revision`; other per-realm state has separate message families.
 
 ## 3. Terrain presets
 
@@ -250,7 +252,9 @@ from `hall` and `home` (`offset 0x1f1bbf3`).
 
 (`_re/captures/session-20261212-224756.log:1395`; the same shape is used in `edit_blocks`,
 `blocks_changed` and `block_snapshot_*`). `state` is a single packed block-state id (values
-seen: 2499–2503, 3205–3222); its internal bit layout is **unverified**. `BlockEdit` has 3
+seen: 2499–2503, 3205–3222). Build 1207's modeled lookup splits it into
+`block_id = state >> 6` and `data = state & 63`; see [BLOCKS.md](BLOCKS.md) for
+the reconstruction's limits. `BlockEdit` has 3
 fields including `material` (`offset 0x21455e8`), though captured edits only send
 `position` and `state`.
 
@@ -278,9 +282,11 @@ Snapshot frame shape (`_re/captures/handshake.log:78`; payload redacted):
 ```
 
 **`revision`** is the world edit-set version: it is sent on join (57 in
-`_re/captures/handshake.log:60`), returned with the snapshot (57, same frame), and bumped
-for every accepted change (`blocks_changed` 61 → 62 → 63 in
-`_re/captures/session-20261212-224756.log:1395`, `:1449`, `:1582`). `complete` is a
+`_re/captures/handshake.log:60`), returned with the snapshot (57, same frame), and
+increases across observed `blocks_changed` messages. In a sampled home-realm
+segment, frames containing two edits often increased it by one: a separate
+increment per cell is not supported. General batching and monotonicity rules
+remain unverified. `complete` is a
 boolean on snapshot frames (`true` in `_re/captures/handshake.log:78`), and `by` carries the
 editing player's id (the realm owner in the capture).
 `RealmPeekPage` exposes `home_size`, `revision`, `unchanged`, `edits` among its 7 fields
@@ -290,8 +296,10 @@ editing player's id (the realm owner in the capture).
 Ordinary cells in the later real-server capture match seven-byte little-endian records
 `<HHBH` (x, z, y, state); for example, the synthetic bytes `01 00 02 00 03 04 00`
 encode `position:[1,3,2], state:4`. Earlier varint interpretation was incorrect.
-Some snapshots contain extended records, including material-bearing edits; their encoding
-remains unverified and is not implemented by the emulator.
+Seven individually complete Hall/dimension payloads in a private 1206 capture
+have decoded lengths not divisible by seven, so the ordinary-record layout is
+not a universal decoder. Their structure, including any extension or header,
+is unknown. The emulator does not support material-bearing edits.
 
 Gzip does appear elsewhere in the pipeline: `progress` page `data` is base64 gzip
 (`_re/get_progress_pages.py:24`), and saved blocks are written as `world.bin.gz`

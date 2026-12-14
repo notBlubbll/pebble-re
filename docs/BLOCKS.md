@@ -379,6 +379,35 @@ For ID 6, the data 1–3 remapping is visible at `0x140347276`–`0x140347294`;
 ID 70 and 85 special cases begin at `0x1403471c3`. Avoid assuming any
 untested data value has the same name as data 0.
 
+## Water and other families
+
+In the bounded 1207 lookup model, **all** data values 0–63 for block ID 53
+select definition 53, `water`. Likewise ID 54 selects `lava` and ID 175
+selects `icy_lava` for all 64 values. This checks **definition selection
+only**: the game could still use the data bits or neighboring blocks to change
+shape, rendering or behavior. It does not identify water heights, flow,
+sources, waterfalls, valid states or any missing in-game variation. There are
+31 numbered `water_0.png`–`water_30.png` and 43 numbered
+`lava_0.png`–`lava_42.png` texture files in the installed 1207 assets;
+the filenames alone do not establish their use or mean 31 or 43 block types.
+
+The same modeled lookup does select **different named definitions** for some
+other families. Examples below are representative data values, not all valid
+states; the selected definitions and live gameplay remain unverified:
+
+| Block ID | Examples of data and selected definitions |
+|---:|---|
+| 6 | 0 Oak Planks; 1 Maple, 2 Redwood, 3 Mangrove Planks |
+| 7 | 0 Oak Log; 1 Maple, 2 Redwood, 3 Mangrove Log |
+| 10 | 0 Torch; 8 Red, 16 Green, 24 Blue, 32 Purple, 40 Pink, 48 Orange, 56 Cyan Torch |
+| 18 | 0 White Pouch; multiples of 4 through 60 select 15 other pouch colors |
+| 46 | 0 Minecart; 4 Spikes, 8 Iron Bars, 12 Chain, 20 Rope, 24 Skull on a Stake, 28 Explosive Barrel |
+| 48, 58 | data 7 selects Moss Block and Ash Block respectively |
+| 76 | 0 Magma Crystal; 24 Heart Crystal, 28 Mana Crystal |
+| 80 | 0 Oak Sapling; 2 Pine, 4 Redwood, 6 Mangrove Sapling |
+| 85, 98 | data 32 selects Ash Pile; data 6 selects Burnt Log respectively |
+| 212 | 0 Red Flower; data 32–44 select Poppy, Emberspire and other flowers through Sunflower |
+
 ## Reproduce
 
 Install Python packages `capstone` and `unicorn`, then on Windows:

@@ -94,6 +94,15 @@ class BlockConstructorTests(unittest.TestCase):
                           ('index', 300), ('index', 260), ('special', 0x141E82EF0),
                           ('special', 0x141E82FB0), ('index', 118)])
 
+    def test_all_fluid_data_values_select_the_same_named_definition(self):
+        # This tests registry selection, not fluid rendering or behavior.
+        for block_id, token in ((53, 'water'), (54, 'lava'), (175, 'icy_lava')):
+            with self.subTest(block_id=block_id):
+                states = [(block_id << 6) | data for data in range(64)]
+                self.assertEqual(self.probe.lookup(self.data, states, len(self.rows), self.late_base),
+                                 [('index', block_id)] * 64)
+                self.assertEqual(self.rows[block_id][1], token)
+
     def test_later_variants_require_constructor_global(self):
         states = [(46 << 6) | d for d in (0, 4, 8, 12, 20, 24, 28)]
         self.assertEqual(self.probe.lookup(self.data, states, len(self.rows), self.late_base),
