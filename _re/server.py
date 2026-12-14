@@ -56,6 +56,7 @@ GUEST_MIRROR = os.environ.get("PEBBLE_GUEST_MIRROR") == "1"
 # separate from the actual inventory item checked by the client's /home.
 SERVER_MIRROR = os.environ.get("PEBBLE_SERVER_MIRROR", "1") == "1"
 UNTAGGED_CHAT_GLOBAL = os.environ.get("PEBBLE_UNTAGGED_CHAT") == "global"
+NOTICE_TEST = os.environ.get("PEBBLE_NOTICE_TEST") == "1"
 SYNC_SIM = os.environ.get("PEBBLE_SYNC_SIM") == "1"
 PVP_ENABLED = os.environ.get("PEBBLE_PVP") == "1"
 PRIVATE_VANISH = os.environ.get("PEBBLE_MOD_PRIVATE_VANISH") == "1"
@@ -597,6 +598,57 @@ def dot_command(c, state, text):
         cheat_notice(c, state, "inventory grants need the proxy; the local server can .d")
     else:
         cheat_notice(c, state, f"unknown cheat command: {head}")
+
+
+def notice_test_frames(realm):
+    """Candidate notice shapes, each labelled testN; error is deliberately absent."""
+    sid = "f" * 32
+    return [
+        ("test1 styled local", {"type": "styled_chat", "from": {"id": sid, "name": "", "realm": realm},
+                                "text": "test1 styled senderless local", "global": False, "style": "plain"}),
+        ("test2 styled global", {"type": "styled_chat", "from": {"id": sid, "name": "", "realm": realm},
+                                 "text": "test2 styled senderless global", "global": True, "style": "plain"}),
+        ("test3 styled cheats", {"type": "styled_chat", "from": {"id": sid, "name": "CHEATS", "realm": realm},
+                                 "text": "test3 styled CHEATS pebble", "global": True, "style": "pebble"}),
+        ("test4 join_leave joined", {"type": "join_leave", "name": "test4 join_leave", "joined": True}),
+        ("test5 join_leave left", {"type": "join_leave", "name": "test5 join_leave", "joined": False}),
+        ("test6 death_notice", {"type": "death_notice", "victim": {"id": "c" * 32, "name": "test6 death_notice",
+                                                                    "realm": realm}, "cause": "test6 death_notice"}),
+        ("test7 supporter_chat senderless", {"type": "supporter_chat", "from": {"id": sid, "name": "", "realm": realm},
+                                              "text": "test7 supporter_chat senderless", "global": True}),
+        ("test8 supporter_chat named", {"type": "supporter_chat", "from": {"id": "c" * 32, "name": "CHEATS",
+                                                                           "realm": realm},
+                                         "text": "test8 supporter_chat named", "global": True, "style": "pebble"}),
+        ("test9 moderated", {"type": "moderated", "text": "test9 moderated"}),
+        ("test10 friend_added", {"type": "friend_added", "player": {"id": "c" * 32, "name": "test10 friend_added",
+                                                                     "realm": realm}}),
+        ("test11 friend_removed", {"type": "friend_removed", "player": {"id": "c" * 32, "name": "test11 friend_removed",
+                                                                        "realm": realm}}),
+        ("test12 milestone", {"type": "milestone", "id": "test12", "name": "test12 milestone",
+                              "description": "test12"}),
+        ("test13 update_required", {"type": "update_required", "message": "test13 update_required"}),
+        ("test14 dimension_about", {"type": "dimension_about", "key": "test14",
+                                    "about": "test14 dimension_about", "by": "test14"}),
+        ("test15 pebble_showered", {"type": "pebble_showered", "text": "test15 pebble_showered"}),
+        ("test16 tier_cape", {"type": "tier_cape", "text": "test16 tier_cape"}),
+    ]
+
+
+def send_notice_tests(c, state):
+    if not NOTICE_TEST:
+        return
+    realm = state.get("realm") or {"kind": "hall"}
+    frames = notice_test_frames(realm)
+
+    def run():
+        for label, packet in frames:
+            time.sleep(1.5)
+            try:
+                send(c, packet)
+                log(f"notice test sent: {label}")
+            except OSError:
+                return
+    threading.Thread(target=run, daemon=True).start()
 
 
 def schedule_leave(state):
@@ -1486,6 +1538,7 @@ def join_realm(c, state, r):
         send_outfit_snapshot(c, state)
         relay_outfit(state)
         refresh_friend_presence(state["id"])
+        send_notice_tests(c, state)
         if previous != r:
             announce_world_entry(state)
             refresh_sim(previous)
