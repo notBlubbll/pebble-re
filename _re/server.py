@@ -1541,7 +1541,6 @@ def join_realm(c, state, r):
         send_outfit_snapshot(c, state)
         relay_outfit(state)
         refresh_friend_presence(state["id"])
-        send_notice_tests(c, state)
         if previous != r:
             announce_world_entry(state)
             refresh_sim(previous)
