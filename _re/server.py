@@ -546,7 +546,7 @@ def cheat_notice(c, state, text):
     try:
         send(c, {"type": "styled_chat",
                  "from": {"id": "f" * 32, "name": "", "realm": realm},
-                 "text": f"CHEATS: {text}", "global": False, "style": "plain"})
+                 "text": f"{state['name']} cheats: {text}", "global": False, "style": "plain"})
     except OSError:
         pass
 
