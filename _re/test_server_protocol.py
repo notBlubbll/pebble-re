@@ -427,6 +427,37 @@ class ServerProtocol(unittest.TestCase):
             other.close()
         self.assertEqual(self.wire.until("error")["message"], "RegularGuest left the world")
 
+    def test_vehicle_frames_relay_to_peers_and_serve_the_snapshot(self):
+        self.join(HALL)
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+            other.until("welcome")
+            other.send({"type": "join", "realm": HALL})
+            other.until("joined")
+            vehicle = {"id": 424242,
+                       "state": {"kind": "cart", "p": [1.0, 2.0, 3.0], "yaw": 0.5},
+                       "rider": None, "held": False}
+            other.send({"type": "place_vehicle", "realm": HALL, "vehicle": vehicle})
+            self.assertEqual(self.wire.until("vehicle_placed")["vehicle"], vehicle)
+            other.send({"type": "get_vehicles", "realm": HALL, "after": None})
+            self.assertEqual(other.until("vehicles")["vehicles"], [vehicle])
+            other.send({"type": "ride_vehicle", "realm": HALL, "id": 424242,
+                        "rider": "guest"})
+            self.assertEqual(self.wire.until("vehicle_ride")["id"], 424242)
+            other.send({"type": "move_vehicle", "realm": HALL, "id": 424242,
+                        "p": [4.0, 2.0, 5.0], "yaw": 1.5})
+            self.assertEqual(self.wire.until("vehicle_moved")["p"], [4.0, 2.0, 5.0])
+            other.send({"type": "get_vehicles", "realm": HALL, "after": None})
+            stored = other.until("vehicles")["vehicles"][0]
+            self.assertEqual(stored["state"]["p"], [4.0, 2.0, 5.0])
+            other.send({"type": "take_vehicle", "realm": HALL, "id": 424242})
+            self.assertEqual(self.wire.until("vehicle_taken")["id"], 424242)
+            other.send({"type": "get_vehicles", "realm": HALL, "after": None})
+            self.assertEqual(other.until("vehicles")["vehicles"], [])
+        finally:
+            other.close()
+
     def test_reconnect_within_grace_suppresses_server_leave_and_rejoin(self):
         self.stop_server()
         self.extra_env = {"PEBBLE_NOTICE_GRACE_SECONDS": "0.7", "PEBBLE_JOIN_NOTICE": "styled"}

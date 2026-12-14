@@ -548,6 +548,7 @@ def announce_connection(state, joined):
 
 GROUND_ITEMS = {}
 GROUND_SEQ = [0]
+VEHICLES = {}
 
 
 def cheat_notice(c, state, text):
@@ -561,10 +562,12 @@ def cheat_notice(c, state, text):
         pass
 
 
-def broadcast_realm(realm, packet):
+def broadcast_realm(realm, packet, exclude=None):
     with lock:
         for ident, peer in list(SESSIONS.items()):
             if not peer.get("joined") or peer.get("realm") != realm:
+                continue
+            if ident == exclude:
                 continue
             try:
                 send(CLIENTS[ident], packet)
@@ -607,9 +610,6 @@ def dot_command(c, state, text):
     elif head in (".heads", ".head") and len(parts) == 1:
         cheat_notice(c, state, "sending head1..head5")
         send_head_tests(c, state)
-    elif head in (".veh", ".vehicle"):
-        cheat_notice(c, state, "sending a minecart vehicle")
-        send_vehicle_probe(c, state, parts[1] if len(parts) > 1 else "")
     elif head in (".tests", ".test") and len(parts) == 1:
         cheat_notice(c, state, "sending test1..test15")
         send_notice_tests(c, state, reset=True)
@@ -664,44 +664,6 @@ def send_notice_tests(c, state, reset=False):
             except OSError:
                 return
     threading.Thread(target=run, daemon=True).start()
-
-
-def send_vehicle_probe(c, state, variant=""):
-    """Send one minecart vehicle to the requesting client only.
-
-    Shapes recovered from the 1207 deserializer:
-      Vehicle {id, state, rider, held}
-      VehicleState {kind, stack, p, yaw, tilt, cell, along, off_rail, knocks, v}
-    The value types are still being pinned, so variants only change `kind` and
-    the envelope: "" / "num" / "cap" / "placed" / "ride".
-    """
-    realm = state.get("realm") or {"kind": "hall"}
-    pos = state.get("pos") or [0.0, 0.0, 0.0]
-    kind = {"num": 315, "cap": "Cart"}.get(variant, "cart")
-    vehicle = {
-        "id": 7000000000000000001,
-        "state": {"kind": kind,
-                  "stack": {"id": 315, "n": 1, "data": 0},
-                  "p": [float(pos[0]), float(pos[1]), float(pos[2])],
-                  "yaw": float(state.get("yaw", 0.0)),
-                  "tilt": 0.0, "cell": [0, 0, 0], "along": 0.0,
-                  "off_rail": 0.0, "knocks": 0, "v": [0.0, 0.0, 0.0]},
-        "rider": state["id"],
-        "held": False,
-    }
-    if variant == "placed":
-        packets = [{"type": "vehicle_placed", "realm": realm, "vehicle": vehicle}]
-    elif variant == "ride":
-        packets = [{"type": "vehicle_placed", "realm": realm, "vehicle": vehicle},
-                   {"type": "vehicle_ride", "id": vehicle["id"], "rider": state["id"]}]
-    else:
-        packets = [{"type": "vehicles", "realm": realm,
-                    "vehicles": [vehicle], "next": None}]
-    for packet in packets:
-        try:
-            send(c, packet)
-        except OSError:
-            return
 
 
 def send_head_tests(c, state):
@@ -1226,7 +1188,47 @@ def handle(c, addr):
             elif t == "get_furnaces":
                 send(c, {"type": "furnaces", "realm": realm, "furnaces": []})
             elif t == "get_vehicles":
-                send(c, {"type": "vehicles", "realm": realm, "vehicles": [], "next": None})
+                vehicles = list(VEHICLES.get(realm_key(realm), {}).values())
+                send(c, {"type": "vehicles", "realm": realm,
+                         "vehicles": vehicles, "next": None})
+            elif t in ("place_vehicle", "move_vehicle", "take_vehicle", "ride_vehicle"):
+                # Carts are simulated by the client that owns them. The server
+                # keeps the placed vehicle for the join snapshot and relays every
+                # frame to the other clients in the realm, never back to the
+                # sender (it already applied the change locally).
+                packet_realm = msg.get("realm") if isinstance(msg.get("realm"), dict) else realm
+                key = realm_key(packet_realm)
+                with lock:
+                    store = VEHICLES.setdefault(key, {})
+                    vehicle = msg.get("vehicle") if isinstance(msg.get("vehicle"), dict) else None
+                    if t == "place_vehicle" and vehicle and vehicle.get("id") is not None:
+                        store[str(vehicle["id"])] = vehicle
+                    elif t == "take_vehicle":
+                        vid = msg.get("id")
+                        if vid is None and vehicle is not None:
+                            vid = vehicle.get("id")
+                        store.pop(str(vid), None)
+                    elif t == "move_vehicle":
+                        if vehicle and vehicle.get("id") is not None:
+                            store[str(vehicle["id"])] = vehicle
+                        elif msg.get("id") is not None and str(msg["id"]) in store:
+                            target = store[str(msg["id"])].setdefault("state", {})
+                            for field in ("p", "yaw", "tilt", "along", "off_rail", "v"):
+                                if field in msg:
+                                    target[field] = msg[field]
+                    elif t == "ride_vehicle" and msg.get("id") is not None:
+                        target = store.get(str(msg["id"]))
+                        if isinstance(target, dict):
+                            if "rider" in msg:
+                                target["rider"] = msg["rider"]
+                            elif "on" in msg:
+                                target["rider"] = state["id"] if msg["on"] else None
+                relayed = dict(msg)
+                relayed["type"] = {"place_vehicle": "vehicle_placed",
+                                   "move_vehicle": "vehicle_moved",
+                                   "take_vehicle": "vehicle_taken",
+                                   "ride_vehicle": "vehicle_ride"}[t]
+                broadcast_realm(packet_realm, relayed, exclude=state["id"])
             elif t == "get_ground_items":
                 items = list(GROUND_ITEMS.get(realm_key(realm), {}).values())
                 send(c, {"type": "ground_items", "realm": realm, "items": items, "next": None})

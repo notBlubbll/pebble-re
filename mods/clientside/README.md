@@ -262,3 +262,23 @@ stock build allowed, and therefore which ids were previously unreachable.
   toggles the private visibility mode and is never answered with a pong.
   Until the hook moves to the length-2 arm, use `/gamemode 2` and
   `/gamemode creative` on the emulator, which produce the same server state.
+
+## `tpa-unlocker.pbmod` - teleport requests on a private server
+
+`/tpa` and `/tpaccept` refuse before sending anything unless the server
+advertises the Magic Mirror capability, tracked in `client+0x3bc0`. A private
+server that implements `teleport_request`/`teleport_accept` never sets that
+byte, so the client answers with
+`Teleport requests need a Magic Mirror on this server.`
+
+The package skips the capability gate at both handler entries:
+
+| patch | address | original | effect |
+|---|---|---|---|
+| `/tpa` gate | `0x1400df830` | `75 18` -> `eb 18` | always take the "supported" path in `sub_1400df810` |
+| `/tpaccept` gate | `0x1400dff12` | `75 18` -> `eb 18` | same in `sub_1400dfee0` |
+
+It grants nothing by itself: the request still goes to the server as
+`teleport_request`, and the target still has to accept with `/tpaccept`. The
+emulator answers both, including the realm switch when the two players are in
+different realms.
