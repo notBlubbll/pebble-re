@@ -249,6 +249,119 @@ def additional_markdown(table):
     return '\n'.join(result)
 
 
+def all_data_groups(data):
+    """Group every u16 input by selected definition in the bounded model."""
+    rows, _counts, _writes, late_base = constructor(data)
+    if len(rows) != 329 or late_base != 323:
+        raise ValueError('unexpected partial registry count')
+    resolved = lookup(data, range(65536), len(rows), late_base)
+    result = []
+    for block_id in range(1024):
+        groups = {}
+        for metadata, (kind, value) in enumerate(resolved[block_id * 64:(block_id + 1) * 64]):
+            groups.setdefault((kind, value), []).append(metadata)
+        entries = []
+        for (kind, value), metadata in groups.items():
+            if kind == 'index':
+                _index, token, name = rows[value]
+            else:
+                token, name = '', ''
+            entries.append((tuple(metadata), kind, value, token, name))
+        result.append(entries)
+    return result
+
+
+def metadata_ranges(values):
+    """Format a sorted set of values as exact, inclusive ranges."""
+    if not values:
+        return ''
+    spans = []
+    start = last = values[0]
+    for value in values[1:]:
+        if value == last + 1:
+            last = value
+        else:
+            spans.append(str(start) if start == last else '%d-%d' % (start, last))
+            start = last = value
+    spans.append(str(start) if start == last else '%d-%d' % (start, last))
+    return ', '.join(spans)
+
+
+def all_data_markdown(groups):
+    """Format the full lookup, grouping consecutive empty/fallback ID rows."""
+    result = ['| Block ID | Data values | Definition index / result | Token | Display name |',
+              '|---:|---|---|---|---|']
+
+    def empty_signature(block_id):
+        entries = groups[block_id]
+        if all(kind == 'index' and not token and not name
+               for _meta, kind, _value, token, name in entries):
+            return tuple((meta, kind, value - block_id) for meta, kind, value, _t, _n in entries)
+        if all(kind == 'fallback' for _meta, kind, _value, _t, _n in entries):
+            return tuple((meta, kind) for meta, kind, _value, _t, _n in entries)
+        return None
+
+    block_id = 0
+    while block_id < len(groups):
+        end = block_id
+        signature = empty_signature(block_id)
+        if signature is not None:
+            while end + 1 < len(groups) and empty_signature(end + 1) == signature:
+                end += 1
+        ids = str(block_id) if block_id == end else '%d-%d' % (block_id, end)
+        for meta, kind, value, token, name in groups[block_id]:
+            if kind == 'index':
+                definition = str(value) if block_id == end else '%d-%d' % (value, value + end - block_id)
+                token = '`%s`' % token if token else '*empty*'
+                name = name.replace('|', '&#124;') if name else '*empty*'
+            elif kind == 'special':
+                definition, token, name = 'special `0x%x`' % value, '*unresolved*', '*unresolved*'
+            else:
+                definition, token, name = '*fallback*', '*unresolved*', '*unresolved*'
+            result.append('| %s | %s | %s | %s | %s |' %
+                          (ids, metadata_ranges(meta), definition, token, name))
+        block_id = end + 1
+    return '\n'.join(result)
+
+
+def fluid_query(data, states):
+    """Run the 1207 liquid query for water/lava, stubbing only world lookup.
+
+    The input state is returned by the emulated world-lookup call. This is a
+    query result, not a simulation of rendering, flow, placement or a server.
+    """
+    if not item_catalog.check_build(data):
+        raise ValueError('wrong executable SHA256; expected build 2026121207')
+    base, sections = item_catalog.pe_sections(data)
+    uc = Uc(UC_ARCH_X86, UC_MODE_64)
+    uc.mem_map(base, 0x4000000)
+    for _name, va, _vs, raw, size in sections:
+        if size:
+            uc.mem_write(base + va, data[raw:raw + size])
+    uc.mem_map(STACK, 0x20000)
+    uc.mem_map(OBJECT, 0x10000)
+    current = 0
+
+    def world_lookup_hook(uc, _address, _size, _user):
+        uc.reg_write(UC_X86_REG_RAX, current)
+        uc.reg_write(UC_X86_REG_RIP, 0x1407FBCB5)
+
+    uc.hook_add(UC_HOOK_CODE, world_lookup_hook, begin=0x1407FBCB0, end=0x1407FBCB0)
+    results = []
+    for state in states:
+        if not 0 <= state <= 0xffff or state >> 6 not in (53, 54):
+            raise ValueError('query only models packed water and lava states')
+        current = state
+        uc.reg_write(UC_X86_REG_RSP, STACK + 0x10000)
+        uc.mem_write(STACK + 0x10000, struct.pack('<Q', OBJECT))
+        uc.emu_start(0x1407FBCA0, OBJECT, count=1000)
+        if uc.reg_read(UC_X86_REG_RIP) != OBJECT:
+            raise ValueError('liquid query did not return')
+        raw = uc.reg_read(UC_X86_REG_RAX)
+        results.append((raw & 0xffff, (raw >> 16) & 0xffff, (raw >> 32) & 0xff))
+    return results
+
+
 def table_markdown(table):
     result = ['| Block ID | Definition index | Token | Display name |',
               '|---:|---:|---|---|']
@@ -278,11 +391,17 @@ def main():
     parser.add_argument('--exe', required=True)
     parser.add_argument('--zero-data', choices=('json', 'markdown'))
     parser.add_argument('--additional', choices=('json', 'markdown'))
+    parser.add_argument('--all-data', choices=('json', 'markdown'))
     args = parser.parse_args()
     with open(args.exe, 'rb') as fh:
         data = fh.read()
-    if args.zero_data and args.additional:
-        parser.error('choose either --zero-data or --additional')
+    if sum(bool(x) for x in (args.zero_data, args.additional, args.all_data)) > 1:
+        parser.error('choose only one output mode')
+    if args.all_data:
+        groups = all_data_groups(data)
+        print(json.dumps(groups, ensure_ascii=False) if args.all_data == 'json'
+              else all_data_markdown(groups))
+        return
     if args.additional:
         table = additional_names(data)
         print(json.dumps(table, ensure_ascii=False) if args.additional == 'json'

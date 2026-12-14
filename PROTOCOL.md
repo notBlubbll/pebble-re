@@ -346,6 +346,14 @@ client only; it does not grant supporter entitlements. `PEBBLE_PROXY_PORT` selec
 the listener port, allowing a separate transparent recorder. Client-side creative
 and operator injection can conflict with official progress validation; server
 acknowledgments should be checked and private progress backed up when rejected.
+In one separate build-1205 experiment, a copied executable with its client-side
+`/test` owner gate bypassed sent chunked `switch_test_realm` requests through
+the version shim and this proxy. The official server returned
+`test_realm_rejected` with its owner-only reason. Injecting `operator` therefore
+did not confer server ownership in that test. Both accepted and rejected
+progress saves, and rejected block edits, were observed in that same session;
+a separate local profile does **not** isolate an upstream account or world.
+Do not use valuable inventory or builds to test these rewrites.
 The proxy and local emulator both use port 28443 by default and cannot run on
 that port simultaneously. Proxy capture logs can contain credentials and must
 remain private.

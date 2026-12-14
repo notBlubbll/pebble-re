@@ -13,6 +13,12 @@ commands can alter worlds, inventory, or player state. No command here was run
 as part of this extraction. Server forwarding and additional session/realm gates
 require separate investigation. This is not a list of all hidden commands.
 
+A separate later test used a modified **1205** executable through the proxy:
+`/test` passed its patched client gate and emitted `switch_test_realm`, but the
+official server returned `test_realm_rejected` with the owner-only reason.
+This is evidence of an independent server restriction in that session, not a
+universal mapping of permissions or proof of successful test-realm entry.
+
 ## Built-in help table
 
 The table at `0x141f394b0` has 78 pairs of pointer/length records. The

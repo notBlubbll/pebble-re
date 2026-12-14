@@ -30,9 +30,29 @@ class BlockProbePinTests(unittest.TestCase):
     def test_refuses_wrong_build(self):
         from _re import block_constructor_probe as probe
         for fn, args in ((probe.constructor, (b'wrong',)),
-                         (probe.lookup, (b'wrong', [0], 329, 323))):
+                         (probe.lookup, (b'wrong', [0], 329, 323)),
+                         (probe.fluid_query, (b'wrong', [53 << 6],))):
             with self.assertRaises(ValueError):
                 fn(*args)
+
+    def test_full_table_groups_only_compatible_consecutive_empty_or_fallback_rows(self):
+        from _re import block_constructor_probe as probe
+        all_data = tuple(range(64))
+        groups = [[(all_data, 'index', 2, '', '')],
+                  [(all_data, 'index', 3, '', '')],
+                  [(all_data, 'index', 8, '', '')],
+                  [(all_data, 'special', 0x123, '', '')],
+                  [(all_data, 'fallback', probe.VECTOR, '', '')],
+                  [(all_data, 'fallback', probe.VECTOR, '', '')],
+                  [((0, 2, 3, 7), 'index', 12, 'test', 'Test | name'),
+                   ((1,), 'index', 13, '', 'Label')]]
+        self.assertEqual(probe.all_data_markdown(groups).splitlines()[2:], [
+            '| 0-1 | 0-63 | 2-3 | *empty* | *empty* |',
+            '| 2 | 0-63 | 8 | *empty* | *empty* |',
+            '| 3 | 0-63 | special `0x123` | *unresolved* | *unresolved* |',
+            '| 4-5 | 0-63 | *fallback* | *unresolved* | *unresolved* |',
+            '| 6 | 0, 2-3, 7 | 12 | `test` | Test &#124; name |',
+            '| 6 | 1 | 13 | *empty* | Label |'])
 
 
 @unittest.skipUnless(HAS_DEPS and EXE.is_file(), 'requires capstone, unicorn and installed 1207 executable')
@@ -102,6 +122,46 @@ class BlockConstructorTests(unittest.TestCase):
                 self.assertEqual(self.probe.lookup(self.data, states, len(self.rows), self.late_base),
                                  [('index', block_id)] * 64)
                 self.assertEqual(self.rows[block_id][1], token)
+
+    def test_liquid_query_clamps_water_and_lava_data(self):
+        for block_id in (53, 54):
+            with self.subTest(block_id=block_id):
+                states = [(block_id << 6) | data for data in range(64)]
+                self.assertEqual(self.probe.fluid_query(self.data, states),
+                                 [(1, block_id, min(data, 8)) for data in range(64)])
+        for bad in (-1, 65536, 175 << 6, 0):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.probe.fluid_query(self.data, [bad])
+
+    def test_all_data_groups_reproduce_every_synthetic_lookup(self):
+        groups = self.probe.all_data_groups(self.data)
+        self.assertEqual(len(groups), 1024)
+        results = self.probe.lookup(self.data, range(65536), len(self.rows), self.late_base)
+        counts = {'index': 0, 'special': 0, 'fallback': 0}
+        for block_id, entries in enumerate(groups):
+            seen = set()
+            for metadata, kind, value, token, name in entries:
+                self.assertTrue(metadata)
+                for data in metadata:
+                    self.assertNotIn(data, seen)
+                    seen.add(data)
+                    self.assertEqual(results[(block_id << 6) | data], (kind, value))
+                    counts[kind] += 1
+                if kind == 'index':
+                    self.assertEqual((token, name), self.rows[value][1:])
+                else:
+                    self.assertEqual((token, name), ('', ''))
+            self.assertEqual(seen, set(range(64)))
+        self.assertEqual(counts, {'index': 21013, 'special': 43, 'fallback': 44480})
+        self.assertEqual({value for entries in groups for _, kind, value, _, _ in entries
+                          if kind == 'special'},
+                         {0x141E82F70, 0x141E82EF0, 0x141E82F30, 0x141E82FB0})
+
+    def test_document_full_table_matches_probe(self):
+        text = (ROOT / 'docs' / 'BLOCKS.md').read_text(encoding='utf8')
+        generated = self.probe.all_data_markdown(self.probe.all_data_groups(self.data))
+        self.assertIn('<!-- BEGIN ALL-DATA TABLE -->\n' + generated +
+                      '\n<!-- END ALL-DATA TABLE -->', text)
 
     def test_cauldron_water_texture_generator_static_evidence(self):
         # The selector bytes are texture inputs, not water-block state IDs.

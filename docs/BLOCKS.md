@@ -2,11 +2,12 @@
 
 > **Partial reconstruction, not a complete list of existing or placeable blocks.**
 > The tables below give the client definition selected for data value **0**
-> for IDs 0–255 and examples of additional nonzero-data names. They were
+> for IDs 0–255, examples of additional names, and modeled results for all
+> 65,536 packed states. They were
 > recovered by executing bounded 1207 code in an isolated emulator with modeled
 > helpers, and have **not** been checked against a live
-> client, server validation, or saved worlds. Values beyond this range and
-> many nonzero-data variants remain unresolved.
+> client, server validation, or saved worlds. Some names, states and the
+> behavior of later initialization remain unresolved.
 
 Target: installed **build 2026121207**, SHA256
 `8ADE0046DB32508823D699E5FDAF936AD945E6850A4A7BE91F7B71146D535610`,
@@ -377,7 +378,7 @@ names; they do not demonstrate that every state can occur in gameplay.
 
 For ID 6, the data 1–3 remapping is visible at `0x140347276`–`0x140347294`;
 ID 70 and 85 special cases begin at `0x1403471c3`. Avoid assuming any
-untested data value has the same name as data 0.
+data value has the same name as data 0 without checking the model below.
 
 ## Water and other families
 
@@ -390,6 +391,14 @@ sources, waterfalls, valid states or any missing in-game variation. There are
 31 numbered `water_0.png`–`water_30.png` and 43 numbered
 `lava_0.png`–`lava_42.png` texture files in the installed 1207 assets;
 the filenames alone do not establish their use or mean 31 or 43 block types.
+
+A separate emulated liquid query at `0x1407fbca0`, with its world-lookup call
+stubbed to return the requested state, returns ID 53 or 54 and the data value
+for 0–7; data 8–63 returns 8. This describes that one query, not complete
+fluid behavior, actual flow levels or rendering. Icy lava is not covered by
+this limited query probe. No literal `Swamp Water` block was established in
+the available builds; color variations and named block variants are different
+claims.
 
 There is also a **separate cauldron-water texture path**, not another
 established water block ID. In 1207, the routine at `0x14095cdc0` looks up
@@ -420,6 +429,370 @@ states; the selected definitions and live gameplay remain unverified:
 | 85, 98 | data 32 selects Ash Pile; data 6 selects Burnt Log respectively |
 | 212 | 0 Red Flower; data 32–44 select Poppy, Emberspire and other flowers through Sunflower |
 
+## Full modeled lookup by data value
+
+This table enumerates every u16 input, grouping data values that select the
+same result. An entry for ID `n` and data `d` is the synthetic lookup of
+`(n << 6) | d`; it does **not** establish that the state is placeable or valid.
+The lookup uses the partial constructor's 329-entry count and late-base value,
+not a measurement of the fully initialized game. The model gives 21,013
+index-selected states, 43 special-definition states and 44,480 fallback states.
+In particular, IDs 256–328 select indices within that synthetic bound and IDs
+329–1023 fall back; this is not proof that those IDs exist or are usable.
+
+For grouped empty rows, the ID and definition-index ranges correspond
+positionally. A special address is outside the normal index array and its name
+has not been resolved. *Fallback* means the lookup took the out-of-bound path
+in this model, not necessarily that the state is empty or invalid in-game.
+All names and mappings carry the reconstruction limitations above.
+
+<!-- BEGIN ALL-DATA TABLE -->
+| Block ID | Data values | Definition index / result | Token | Display name |
+|---:|---|---|---|---|
+| 0 | 0-63 | 0 | `air` | Air |
+| 1 | 0-63 | 1 | `stone` | Stone |
+| 2 | 0-63 | 2 | `cobble` | Cobblestone |
+| 3 | 0-63 | 3 | `dirt` | Dirt |
+| 4 | 0-63 | 4 | `grass` | Grass Block |
+| 5 | 0-63 | 5 | `sand` | Sand |
+| 6 | 0, 4-63 | 6 | `planks` | Oak Planks |
+| 6 | 1 | 317 | `maple_planks` | Maple Planks |
+| 6 | 2 | 318 | `redwood_planks` | Redwood Planks |
+| 6 | 3 | 319 | `mangrove_planks` | Mangrove Planks |
+| 7 | 0, 4-63 | 7 | `log` | Oak Log |
+| 7 | 1 | 300 | `purple_maple_log` | Maple Log |
+| 7 | 2 | 89 | `redwood_log` | Redwood Log |
+| 7 | 3 | 91 | `mangrove_log` | Mangrove Log |
+| 8 | 0-63 | 8 | `glass` | Glass |
+| 9 | 0-63 | 9 | `bedrock` | Bedrock |
+| 10 | 0-7 | 10 | `torch` | Torch |
+| 10 | 8-15 | 256 | `red_torch` | Red Torch |
+| 10 | 16-23 | 257 | `green_torch` | Green Torch |
+| 10 | 24-31 | 258 | `blue_torch` | Blue Torch |
+| 10 | 32-39 | 259 | `purple_torch` | Purple Torch |
+| 10 | 40-47 | 294 | `pink_torch` | Pink Torch |
+| 10 | 48-55 | 295 | `orange_torch` | Orange Torch |
+| 10 | 56-63 | 296 | `cyan_torch` | Cyan Torch |
+| 11 | 0-63 | 256 | `red_torch` | Red Torch |
+| 12 | 0-63 | 257 | `green_torch` | Green Torch |
+| 13 | 0-63 | 258 | `blue_torch` | Blue Torch |
+| 14 | 0-63 | 259 | `purple_torch` | Purple Torch |
+| 15 | 0-63 | 15 | `box` | Storage Pouch |
+| 16 | 0-63 | 16 | `clay_pot` | Clay Pot |
+| 17 | 0-63 | 17 | `crate` | Crate |
+| 18 | 0-3 | 18 | `white_pouch` | White Pouch |
+| 18 | 4-7 | 260 | `light_gray_pouch` | Light Gray Pouch |
+| 18 | 8-11 | 261 | `gray_pouch` | Gray Pouch |
+| 18 | 12-15 | 262 | `black_pouch` | Black Pouch |
+| 18 | 16-19 | 263 | `brown_pouch` | Brown Pouch |
+| 18 | 20-23 | 264 | `red_pouch` | Red Pouch |
+| 18 | 24-27 | 265 | `orange_pouch` | Orange Pouch |
+| 18 | 28-31 | 266 | `yellow_pouch` | Yellow Pouch |
+| 18 | 32-35 | 267 | `lime_pouch` | Lime Pouch |
+| 18 | 36-39 | 268 | `green_pouch` | Green Pouch |
+| 18 | 40-43 | 269 | `cyan_pouch` | Cyan Pouch |
+| 18 | 44-47 | 270 | `light_blue_pouch` | Light Blue Pouch |
+| 18 | 48-51 | 271 | `blue_pouch` | Blue Pouch |
+| 18 | 52-55 | 272 | `purple_pouch` | Purple Pouch |
+| 18 | 56-59 | 273 | `magenta_pouch` | Magenta Pouch |
+| 18 | 60-63 | 274 | `pink_pouch` | Pink Pouch |
+| 19 | 0-63 | 260 | `light_gray_pouch` | Light Gray Pouch |
+| 20 | 0-63 | 261 | `gray_pouch` | Gray Pouch |
+| 21 | 0-63 | 262 | `black_pouch` | Black Pouch |
+| 22 | 0-63 | 263 | `brown_pouch` | Brown Pouch |
+| 23 | 0-63 | 264 | `red_pouch` | Red Pouch |
+| 24 | 0-63 | 265 | `orange_pouch` | Orange Pouch |
+| 25 | 0-63 | 266 | `yellow_pouch` | Yellow Pouch |
+| 26 | 0-63 | 267 | `lime_pouch` | Lime Pouch |
+| 27 | 0-63 | 268 | `green_pouch` | Green Pouch |
+| 28 | 0-63 | 269 | `cyan_pouch` | Cyan Pouch |
+| 29 | 0-63 | 270 | `light_blue_pouch` | Light Blue Pouch |
+| 30 | 0-63 | 271 | `blue_pouch` | Blue Pouch |
+| 31 | 0-63 | 272 | `purple_pouch` | Purple Pouch |
+| 32 | 0-63 | 273 | `magenta_pouch` | Magenta Pouch |
+| 33 | 0-63 | 274 | `pink_pouch` | Pink Pouch |
+| 34 | 0-63 | 34 | `placed_backpack` | Backpack |
+| 35 | 0-63 | 35 | `chest` | Chest |
+| 36 | 0-63 | 36 | `campfire` | Campfire |
+| 37 | 0-63 | 37 | `genie_chest` | Genie's Chest |
+| 38 | 0-63 | 38 | `farmland` | Farmland |
+| 39 | 0-63 | 39 | `wheat_crop` | Wheat Crop |
+| 40 | 0-63 | 40 | `mushroom` | Mushroom |
+| 41 | 0-63 | 41 | `workbench` | Workbench |
+| 42 | 0-31, 48-49, 53, 63 | 42 | `anvil` | Anvil |
+| 42 | 32-47, 50-52, 54-62 | special `0x141e82f70` | *unresolved* | *unresolved* |
+| 43 | 0-63 | 43 | `placed_lantern` | Lantern |
+| 44 | 0-63 | 44 | `mob_ice` | Block of Ice |
+| 45 | 0-63 | 45 | `rail` | Rail |
+| 46 | 0-3, 32-39 | 46 | `minecart_model` | Minecart |
+| 46 | 4-7 | 323 | `spikes` | Spikes |
+| 46 | 8-11, 40-63 | 324 | `iron_bars` | Iron Bars |
+| 46 | 12-19 | 325 | `chain` | Chain |
+| 46 | 20-23 | 326 | `ladder` | Rope |
+| 46 | 24-27 | 327 | `skull_post` | Skull on a Stake |
+| 46 | 28-31 | 328 | `tnt_barrel` | Explosive Barrel |
+| 47 | 0-63 | 47 | `bone_cage` | Bone Cage |
+| 48 | 0-6, 8-63 | 48 | `mossy_cobble` | Mossy Cobblestone |
+| 48 | 7 | 301 | `moss_block` | Moss Block |
+| 49 | 0-63 | 49 | `canvas` | Canvas |
+| 50 | 0-63 | 50 | `door` | Wooden Door |
+| 51 | 0-63 | 51 | `portal_stand` | Portal Stand |
+| 52 | 0-63 | 52 | `portal_stand_lit` | Portal Stand |
+| 53 | 0-63 | 53 | `water` | Water |
+| 54 | 0-63 | 54 | `lava` | Lava |
+| 55 | 0-63 | 55 | `hardened_clay` | Hardened Clay |
+| 56 | 0-63 | 56 | `clay` | Clay |
+| 57 | 0-63 | 57 | `sandstone` | Sandstone |
+| 58 | 0-6, 8-63 | 58 | `gravel` | Gravel |
+| 58 | 7 | 298 | `ash_block` | Ash Block |
+| 59 | 0-63 | 59 | `magma_stone` | Magma Stone |
+| 60 | 0-63 | 60 | `blue_mushroom` | Blue Mushroom |
+| 61 | 0-63 | 61 | `mud` | Mud |
+| 62 | 0-63 | 62 | `giant_mushroom` | Giant Mushroom |
+| 63 | 0-31 | 63 | `iron_ore` | Iron Ore |
+| 63 | 32-63 | 275 | *empty* | *empty* |
+| 64 | 0-31 | 64 | `gold_ore` | Gold Ore |
+| 64 | 32-63 | 276 | *empty* | *empty* |
+| 65 | 0-31 | 65 | `copper_ore` | Copper Ore |
+| 65 | 32-63 | 277 | *empty* | *empty* |
+| 66 | 0-63 | 66 | `mycelium` | Mycelium |
+| 67 | 0-63 | 67 | `cave_foliage` | Cave Foliage |
+| 68 | 0-63 | 68 | `vine` | Cave Vine |
+| 69 | 0-63 | 69 | `mycelium_vine` | Mycelium Vine |
+| 70 | 0-23 | 70 | `coal_ore` | Coal Ore |
+| 70 | 24-27 | special `0x141e82ef0` | *unresolved* | *unresolved* |
+| 70 | 28-31 | special `0x141e82f30` | *unresolved* | *unresolved* |
+| 70 | 32-63 | 278 | *empty* | *empty* |
+| 71 | 0-63 | 71 | `purple_lichen` | Purple Lichen |
+| 72 | 0-63 | 72 | `purple_mushroom` | Purple Mushroom |
+| 73 | 0-63 | 73 | `giant_purple_mushroom` | Giant Purple Mushroom |
+| 74 | 0-63 | 74 | `purple_vine` | Purple Vine |
+| 75 | 0-63 | 75 | `purple_foliage` | Purple Foliage |
+| 76 | 0-23, 32-55 | 76 | `magma_crystal` | Magma Crystal |
+| 76 | 24-27, 56-59 | 302 | `heart_crystal` | Heart Crystal |
+| 76 | 28-31, 60-63 | 303 | `mana_crystal` | Mana Crystal |
+| 77 | 0-63 | 77 | `lichen_grass` | Lichen Grass |
+| 78 | 0-6, 8-38, 40-46, 48-63 | 78 | `tree_log` | Log |
+| 78 | 7, 39, 47 | 300 | `purple_maple_log` | Maple Log |
+| 79 | 0-63 | 79 | `leaves` | Oak Leaves |
+| 80 | 0-1, 8-9, 16-17, 24-25, 32-33, 40-41, 48-49, 56-57 | 80 | `sapling` | Oak Sapling |
+| 80 | 2-3, 10-11, 18-19, 26-27, 34-35, 42-43, 50-51, 58-59 | 320 | `pine_sapling` | Pine Sapling |
+| 80 | 4-5, 12-13, 20-21, 28-29, 36-37, 44-45, 52-53, 60-61 | 321 | `redwood_sapling` | Redwood Sapling |
+| 80 | 6-7, 14-15, 22-23, 30-31, 38-39, 46-47, 54-55, 62-63 | 322 | `mangrove_sapling` | Mangrove Sapling |
+| 81 | 0-63 | 81 | `short_grass` | Short Grass |
+| 82 | 0-63 | 82 | `maple_leaves` | Purple Maple Leaves |
+| 83 | 0-63 | 83 | `maple_sapling` | Maple Sapling |
+| 84 | 0-63 | 84 | `magma_crystal_block` | Magma Crystal Block |
+| 85 | 0-15, 23-31 | 85 | `snow_layer` | Snow |
+| 85 | 16-22 | special `0x141e82fb0` | *unresolved* | *unresolved* |
+| 85 | 32-63 | 299 | `ash_pile` | Ash Pile |
+| 86 | 0-63 | 86 | `snowy_grass` | Snowy Grass Block |
+| 87 | 0-63 | 87 | `pine_leaves` | Pine Needles |
+| 88 | 0-63 | 88 | `frost_grass` | Frosty Grass |
+| 89 | 0-63 | 89 | `redwood_log` | Redwood Log |
+| 90 | 0-63 | 90 | `redwood_leaves` | Redwood Leaves |
+| 91 | 0-63 | 91 | `mangrove_log` | Mangrove Log |
+| 92 | 0-63 | 92 | `hanging_vine` | Hanging Vine |
+| 93 | 0-63 | 93 | `lily_pad` | Lily Pad |
+| 94 | 0-63 | 94 | `lily_flower` | Flowering Lily Pad |
+| 95 | 0-63 | 95 | `giant_lily_pad` | Giant Lily Pad |
+| 96 | 0-63 | 96 | `wool` | Wool |
+| 97 | 0-63 | 97 | `cactus` | Cactus |
+| 98 | 0-5, 7-63 | 98 | `fallen_log` | Fallen Log |
+| 98 | 6 | 297 | `burnt_log` | Burnt Log |
+| 99 | 0-63 | 99 | `roots` | Roots |
+| 100 | 0-63 | 100 | `ice` | Ice |
+| 101 | 0-63 | 101 | `mushroom_cap` | Mushroom Cap |
+| 102 | 0-63 | 102 | `snow_block` | Snow Block |
+| 103 | 0-63 | 103 | *empty* | Oak Planks |
+| 104 | 0-63 | 104 | `mushroom_stem` | Mushroom Stem |
+| 105 | 0-63 | 105 | `stone_bricks` | Stone Bricks |
+| 106 | 0-63 | 106 | `sandstone_bricks` | Sandstone Bricks |
+| 107 | 0-63 | 107 | `polished_stone` | Polished Stone |
+| 108 | 0-63 | 108 | `clay_bricks` | Clay Bricks |
+| 109 | 0-63 | 109 | `campfire_out` | Campfire |
+| 110 | 0-63 | 110 | `chest_back` | Chest |
+| 111 | 0-63 | 111 | `wool_red` | Red Wool |
+| 112 | 0-63 | 112 | `wool_blue` | Blue Wool |
+| 113 | 0-63 | 113 | `wool_yellow` | Yellow Wool |
+| 114 | 0-63 | 114 | `wool_green` | Green Wool |
+| 115 | 0-63 | 115 | `wool_light_blue` | Light Blue Wool |
+| 116 | 0-63 | 116 | `wool_purple` | Purple Wool |
+| 117 | 0-63 | 117 | `wool_orange` | Orange Wool |
+| 118 | 0-63 | 118 | `bed` | Bed |
+| 119 | 0-63 | 119 | `chalkstone` | Chalkstone |
+| 120 | 0-63 | 120 | `cinderstone` | Cinderstone |
+| 121-124 | 0-63 | 121-124 | *empty* | *empty* |
+| 125 | 0-63 | 125 | `cloudbloom` | Cloudbloom |
+| 126 | 0-63 | 126 | `honeyreed` | Honeyreed |
+| 127 | 0-63 | 127 | `glowsprout` | Glowsprout |
+| 128 | 0-63 | 128 | `cinderfern` | Cinderfern |
+| 129-143 | 0-31 | 129-143 | *empty* | *empty* |
+| 129-143 | 32-63 | 279-293 | *empty* | *empty* |
+| 144 | 0-63 | 144 | *empty* | *empty* |
+| 145-163 | 0-63 | 275-293 | *empty* | *empty* |
+| 164 | 0-63 | 164 | *empty* | *empty* |
+| 165 | 0-63 | 165 | `glow_vine` | Glow Vine |
+| 166 | 0-63 | 166 | `green_mushroom` | Green Mushroom |
+| 167 | 0-63 | 167 | `giant_green_mushroom` | Giant Green Mushroom |
+| 168 | 0-63 | 168 | `mycelium_leaves` | Mycelium Leaves |
+| 169 | 0-63 | 169 | `cold_stone` | Cold Stone |
+| 170 | 0-63 | 170 | `ice_stone` | Ice Stone |
+| 171-172 | 0-63 | 171-172 | *empty* | *empty* |
+| 173 | 0-63 | 173 | `pale_log` | Pale Log |
+| 174 | 0-63 | 174 | `black_ice` | Black Ice |
+| 175 | 0-63 | 175 | `icy_lava` | Icy Lava |
+| 176 | 0-63 | 176 | `black_snow` | Black Snow |
+| 177 | 0-63 | 177 | `crimson_stem` | Crimson Stem |
+| 178 | 0-63 | 178 | `crimson_cap` | Crimson Leaves |
+| 179 | 0-63 | 179 | `crimson_moss` | Crimson Moss |
+| 180 | 0-63 | 180 | `sulfur` | Sulfur Block |
+| 181 | 0-63 | 181 | `basalt` | Basalt |
+| 182 | 0-63 | 182 | `keep_bricks` | Keep Bricks |
+| 183 | 0-63 | 183 | `ember_bricks` | Ember Bricks |
+| 184 | 0-63 | 184 | `rime_crystal_block` | Crystal Block |
+| 185 | 0-63 | 185 | `bone_block` | Bone Block |
+| 186 | 0-63 | 186 | `soot` | Soot |
+| 187 | 0-63 | 187 | `red_cactus` | Red Cactus |
+| 188 | 0-63 | 188 | `coral` | Coral |
+| 189 | 0-63 | 189 | `coral_green` | Green Coral |
+| 190 | 0-63 | 190 | `coral_blue` | Blue Coral |
+| 191 | 0-63 | 191 | `coral_red` | Red Coral |
+| 192 | 0-63 | 192 | `coral_yellow` | Yellow Coral |
+| 193 | 0-63 | 193 | `coral_orange` | Orange Coral |
+| 194 | 0-63 | 194 | `kelp` | Kelp |
+| 195 | 0-63 | 195 | `seagrass` | Seagrass |
+| 196 | 0-63 | 196 | `urchin` | Urchin |
+| 197 | 0-63 | 197 | `coral_fan` | Coral Fan |
+| 198 | 0-63 | 198 | `anemone` | Anemone |
+| 199 | 0-63 | 199 | `blue_stone` | Blue Stone Bricks |
+| 200 | 0-63 | 200 | `white_stone` | White Stone Bricks |
+| 201 | 0-63 | 201 | `glass_red` | Red Stained Glass |
+| 202 | 0-63 | 202 | `glass_blue` | Blue Stained Glass |
+| 203 | 0-63 | 203 | `glass_yellow` | Yellow Stained Glass |
+| 204 | 0-63 | 204 | `glass_green` | Green Stained Glass |
+| 205 | 0-63 | 205 | `glass_purple` | Purple Stained Glass |
+| 206 | 0-63 | 206 | `obsidian` | Obsidian |
+| 207 | 0-63 | 207 | `wild_bloom` | Bloom |
+| 208 | 0-63 | 208 | `wild_reed` | Reed |
+| 209 | 0-63 | 209 | `wild_bell` | Bells |
+| 210 | 0-63 | 210 | `wild_puff` | Puff |
+| 211 | 0-63 | 211 | `flower_pink` | Pink Flower |
+| 212 | 0-31, 45-47, 61-63 | 212 | `flower_red` | Red Flower |
+| 212 | 32, 48 | 304 | `poppy` | Poppy |
+| 212 | 33, 49 | 305 | `emberspire` | Emberspire |
+| 212 | 34, 50 | 306 | `mintfrost` | Mintfrost |
+| 212 | 35, 51 | 307 | `velvet_spur` | Velvet Spur |
+| 212 | 36, 52 | 308 | `flower` | Flower |
+| 212 | 37, 53 | 309 | `oasis_crown` | Oasis Crown |
+| 212 | 38, 54 | 310 | `meadow_freckles` | Meadow Freckles |
+| 212 | 39, 55 | 311 | `duskcap` | Duskcap |
+| 212 | 40, 56 | 312 | `ambercap` | Ambercap |
+| 212 | 41, 57 | 313 | `peachplume` | Peachplume |
+| 212 | 42, 58 | 314 | `butter_ruffle` | Butter Ruffle |
+| 212 | 43, 59 | 315 | `nightbriar` | Nightbriar |
+| 212 | 44, 60 | 316 | `sunflower` | Sunflower |
+| 213 | 0-63 | 213 | `candy_red` | Red Hard Candy |
+| 214 | 0-63 | 214 | `candy_blue` | Blue Hard Candy |
+| 215 | 0-63 | 215 | `candy_cane` | Candy Cane Block |
+| 216 | 0-63 | 216 | `chocolate_block` | Chocolate Block |
+| 217 | 0-63 | 217 | `gumdrop` | Gumdrop |
+| 218 | 0-63 | 218 | `gumdrop_bush` | Gumdrop Bush |
+| 219 | 0-63 | 219 | `candy_stick` | Candy Stick |
+| 220 | 0-63 | 220 | `lollipop` | Lollipop Swirl |
+| 221 | 0-63 | 221 | `sugar_block` | Sugar Block |
+| 222 | 0-63 | 222 | `sponge_vanilla` | Vanilla Sponge |
+| 223 | 0-63 | 223 | `sponge_chocolate` | Chocolate Sponge |
+| 224 | 0-63 | 224 | `frosting_white` | Cream Frosting |
+| 225 | 0-63 | 225 | `frosting_pink` | Strawberry Frosting |
+| 226 | 0-63 | 226 | `frosting_chocolate` | Chocolate Frosting |
+| 227 | 0-63 | 227 | `frosting_lemon` | Lemon Frosting |
+| 228 | 0-63 | 228 | `frosting_mint` | Mint Frosting |
+| 229 | 0-63 | 229 | `present` | Present |
+| 230 | 0-63 | 230 | *empty* | *empty* |
+| 231 | 0-63 | 231 | `string_lights` | String Lights |
+| 232 | 0-63 | 232 | `gingerbread` | Gingerbread |
+| 233 | 0-63 | 233 | `wreath` | Wreath |
+| 234 | 0-63 | 234 | `pumpkin` | Pumpkin |
+| 235 | 0-63 | 235 | `jack_o_lantern` | Jack o'Lantern |
+| 236 | 0-63 | 236 | `cobweb` | Cobweb |
+| 237 | 0-63 | 237 | `gravestone` | Gravestone |
+| 238 | 0-63 | 238 | `dead_log` | Dead Log |
+| 239 | 0-63 | 239 | `spooky_glow` | Spooky Glow |
+| 240 | 0-63 | 240 | *empty* | *empty* |
+| 241 | 0-63 | 241 | `felt_red` | Red Felt |
+| 242 | 0-63 | 242 | `felt_green` | Green Felt |
+| 243 | 0-63 | 243 | `gold_trim` | Gold Trim |
+| 244 | 0-63 | 244 | `chip_stack` | Chip Stack |
+| 245 | 0-63 | 245 | `slot_machine` | Slot Machine |
+| 246 | 0-63 | 246 | `neon` | Yellow Neon Light |
+| 247 | 0-63 | 247 | `checker_floor` | Checker Floor |
+| 248 | 0-63 | 248 | `jelly_red` | Red Jelly |
+| 249 | 0-63 | 249 | `jelly_green` | Bouncy Jelly |
+| 250 | 0-63 | 250 | `jelly_blue` | Blue Jelly |
+| 251 | 0-63 | 251 | `cloud` | Cloud |
+| 252 | 0-63 | 252 | `rain_cloud` | Rain Cloud |
+| 253 | 0-63 | 253 | `silver_lining` | Silver Lining |
+| 254 | 0-63 | 254 | `fire_block` | Fire |
+| 255 | 0-63 | 255 | `silver_chest` | Silver Chest |
+| 256 | 0-63 | 256 | `red_torch` | Red Torch |
+| 257 | 0-63 | 257 | `green_torch` | Green Torch |
+| 258 | 0-63 | 258 | `blue_torch` | Blue Torch |
+| 259 | 0-63 | 259 | `purple_torch` | Purple Torch |
+| 260 | 0-63 | 260 | `light_gray_pouch` | Light Gray Pouch |
+| 261 | 0-63 | 261 | `gray_pouch` | Gray Pouch |
+| 262 | 0-63 | 262 | `black_pouch` | Black Pouch |
+| 263 | 0-63 | 263 | `brown_pouch` | Brown Pouch |
+| 264 | 0-63 | 264 | `red_pouch` | Red Pouch |
+| 265 | 0-63 | 265 | `orange_pouch` | Orange Pouch |
+| 266 | 0-63 | 266 | `yellow_pouch` | Yellow Pouch |
+| 267 | 0-63 | 267 | `lime_pouch` | Lime Pouch |
+| 268 | 0-63 | 268 | `green_pouch` | Green Pouch |
+| 269 | 0-63 | 269 | `cyan_pouch` | Cyan Pouch |
+| 270 | 0-63 | 270 | `light_blue_pouch` | Light Blue Pouch |
+| 271 | 0-63 | 271 | `blue_pouch` | Blue Pouch |
+| 272 | 0-63 | 272 | `purple_pouch` | Purple Pouch |
+| 273 | 0-63 | 273 | `magenta_pouch` | Magenta Pouch |
+| 274 | 0-63 | 274 | `pink_pouch` | Pink Pouch |
+| 275-293 | 0-63 | 275-293 | *empty* | *empty* |
+| 294 | 0-63 | 294 | `pink_torch` | Pink Torch |
+| 295 | 0-63 | 295 | `orange_torch` | Orange Torch |
+| 296 | 0-63 | 296 | `cyan_torch` | Cyan Torch |
+| 297 | 0-63 | 297 | `burnt_log` | Burnt Log |
+| 298 | 0-63 | 298 | `ash_block` | Ash Block |
+| 299 | 0-63 | 299 | `ash_pile` | Ash Pile |
+| 300 | 0-63 | 300 | `purple_maple_log` | Maple Log |
+| 301 | 0-63 | 301 | `moss_block` | Moss Block |
+| 302 | 0-63 | 302 | `heart_crystal` | Heart Crystal |
+| 303 | 0-63 | 303 | `mana_crystal` | Mana Crystal |
+| 304 | 0-63 | 304 | `poppy` | Poppy |
+| 305 | 0-63 | 305 | `emberspire` | Emberspire |
+| 306 | 0-63 | 306 | `mintfrost` | Mintfrost |
+| 307 | 0-63 | 307 | `velvet_spur` | Velvet Spur |
+| 308 | 0-63 | 308 | `flower` | Flower |
+| 309 | 0-63 | 309 | `oasis_crown` | Oasis Crown |
+| 310 | 0-63 | 310 | `meadow_freckles` | Meadow Freckles |
+| 311 | 0-63 | 311 | `duskcap` | Duskcap |
+| 312 | 0-63 | 312 | `ambercap` | Ambercap |
+| 313 | 0-63 | 313 | `peachplume` | Peachplume |
+| 314 | 0-63 | 314 | `butter_ruffle` | Butter Ruffle |
+| 315 | 0-63 | 315 | `nightbriar` | Nightbriar |
+| 316 | 0-63 | 316 | `sunflower` | Sunflower |
+| 317 | 0-63 | 317 | `maple_planks` | Maple Planks |
+| 318 | 0-63 | 318 | `redwood_planks` | Redwood Planks |
+| 319 | 0-63 | 319 | `mangrove_planks` | Mangrove Planks |
+| 320 | 0-63 | 320 | `pine_sapling` | Pine Sapling |
+| 321 | 0-63 | 321 | `redwood_sapling` | Redwood Sapling |
+| 322 | 0-63 | 322 | `mangrove_sapling` | Mangrove Sapling |
+| 323 | 0-63 | 323 | `spikes` | Spikes |
+| 324 | 0-63 | 324 | `iron_bars` | Iron Bars |
+| 325 | 0-63 | 325 | `chain` | Chain |
+| 326 | 0-63 | 326 | `ladder` | Rope |
+| 327 | 0-63 | 327 | `skull_post` | Skull on a Stake |
+| 328 | 0-63 | 328 | `tnt_barrel` | Explosive Barrel |
+| 329-1023 | 0-63 | *fallback* | *unresolved* | *unresolved* |
+<!-- END ALL-DATA TABLE -->
+
 ## Reproduce
 
 Install Python packages `capstone` and `unicorn`, then on Windows:
@@ -427,6 +800,7 @@ Install Python packages `capstone` and `unicorn`, then on Windows:
 ```powershell
 python -m _re.block_constructor_probe --exe "$env:APPDATA\Pebble\updates\2026121207\Pebble\Pebble.exe" --zero-data markdown
 python -m _re.block_constructor_probe --exe "$env:APPDATA\Pebble\updates\2026121207\Pebble\Pebble.exe" --additional markdown
+python -m _re.block_constructor_probe --exe "$env:APPDATA\Pebble\updates\2026121207\Pebble\Pebble.exe" --all-data markdown
 python -m unittest _re.test_block_constructor_probe -v
 ```
 
@@ -435,4 +809,5 @@ copy of the same binary for the tests. The tests include hash rejection,
 constructor and remapping checks, selected direct instruction/string checks,
 volatile-register sensitivity for modeled calls (excluding RAX), and a
 comparison with the tables above. They do not validate an actual game
-session, all helper stubs, block placement, or the complete ID space.
+session, all helper stubs, block placement, or live initialization across the
+ID space.
