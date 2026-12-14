@@ -158,7 +158,7 @@ def next_drop_id():
 # error:  the client's red notice line
 # self:   a chat line attributed to the requesting player
 # cheats: a playerless chat line whose name is CHEATS (default)
-DROP_REPLY = os.environ.get("PEBBLE_PROXY_DROP_REPLY", "styled").strip().lower()
+DROP_REPLY = os.environ.get("PEBBLE_PROXY_DROP_REPLY", "cheats").strip().lower()
 DROP_REPLY_MODES = ("notice", "cheats", "styled", "error", "self")
 
 
@@ -166,7 +166,7 @@ def drop_replies(text, player, realm, look=None):
     """Return the acknowledgement shapes selected by PEBBLE_PROXY_DROP_REPLY."""
     name = player.get("name") if isinstance(player, dict) else None
     prefix = REPLY_PREFIX or (f"{name} cheats: " if name else "CHEATS: ")
-    text = f"{prefix}{text}"
+    labelled = f"{prefix}{text}"
     modes = DROP_REPLY_MODES if DROP_REPLY == "all" else (DROP_REPLY,)
     replies = []
     for mode in modes:
@@ -175,22 +175,22 @@ def drop_replies(text, player, realm, look=None):
             # (an error is treated as fatal by the client).
             replies.append({"type": "death_notice",
                             "victim": {"id": CHEATS_ID, "name": "CHEATS", "realm": realm},
-                            "cause": text})
+                            "cause": labelled})
         elif mode == "cheats":
-            # System sender id: the client draws no head for it, and the
-            # per-message style paints the name with the pebble style.
+            # The sender display name is CHEATS with the pebble style; the text
+            # is left raw so it is not doubled up with a prefix.
             replies.append({"type": "styled_chat",
                             "from": {"id": "f" * 32, "name": "CHEATS", "realm": realm},
                             "text": text, "global": False, "style": CHEATS_STYLE})
         elif mode == "styled":
             replies.append({"type": "styled_chat",
                             "from": {"id": "f" * 32, "name": "", "realm": realm},
-                            "text": text, "global": False, "style": "plain"})
+                            "text": labelled, "global": False, "style": "plain"})
         elif mode == "error":
-            replies.append({"type": "error", "message": text})
+            replies.append({"type": "error", "message": labelled})
         elif mode == "self" and isinstance(player, dict) and player.get("id"):
             source = {"id": player["id"], "name": player.get("name", ""), "realm": realm}
-            reply = {"type": "styled_chat", "from": source, "text": text, "global": False}
+            reply = {"type": "styled_chat", "from": source, "text": labelled, "global": False}
             if look is not None:
                 reply["look"] = look
             replies.append(reply)
