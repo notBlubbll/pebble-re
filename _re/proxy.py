@@ -42,7 +42,7 @@ INJECT_SUPPORTER = os.environ.get("PEBBLE_PROXY_SUPPORTER") == "1"
 SPLIT_SPECTATOR = os.environ.get("PEBBLE_PROXY_SPLIT_SPECTATOR") == "1"
 # Join/leave notice shape: "styled" (the '>>' line), "supporter" (experiment) or
 # "off" (forward the server's join_leave untouched).
-JOIN_NOTICE = os.environ.get("PEBBLE_PROXY_JOIN_NOTICE", "styled").strip().lower()
+JOIN_NOTICE = os.environ.get("PEBBLE_PROXY_JOIN_NOTICE", "error").strip().lower()
 VANISH_RETURN_MODE = os.environ.get("PEBBLE_PROXY_VANISH_RETURN_MODE", "")
 PRIVATE_UPSTREAM = os.environ.get("PEBBLE_PROXY_PRIVATE_UPSTREAM", "")
 DROP_UPSTREAM = os.environ.get("PEBBLE_PROXY_DROP_UPSTREAM", "1") != "0"

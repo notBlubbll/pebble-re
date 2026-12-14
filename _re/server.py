@@ -61,7 +61,7 @@ SYNC_SIM = os.environ.get("PEBBLE_SYNC_SIM") == "1"
 PVP_ENABLED = os.environ.get("PEBBLE_PVP") == "1"
 PRIVATE_VANISH = os.environ.get("PEBBLE_MOD_PRIVATE_VANISH") == "1"
 TEST_REALM = os.environ.get("PEBBLE_MOD_TEST_REALM") == "1"
-JOIN_NOTICE = os.environ.get("PEBBLE_JOIN_NOTICE", "styled").strip().lower()
+JOIN_NOTICE = os.environ.get("PEBBLE_JOIN_NOTICE", "error").strip().lower()
 NOTICE_GRACE = float(os.environ.get("PEBBLE_NOTICE_GRACE_SECONDS", "30"))
 if not math.isfinite(NOTICE_GRACE) or not 0 <= NOTICE_GRACE <= 600:
     raise ValueError("invalid server leave notice delay")

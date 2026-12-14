@@ -69,10 +69,22 @@ python -m unittest _re.test_proxy _re.test_spectator_toggle
 ## Join/leave notices
 
 The official server announces presence with `join_leave {name, joined}` and the
-client already renders it as its own ">>" notice, so the proxy forwards it
-untouched. The emulator sends the same frame for its presence notices; there is
-no need for a chat line or an error. An `error` message is treated as fatal by
-the client (it disconnects), so it is never used for notices.
+proxy rewrites each one into the client's headless notice line:
+
+```json
+{"type": "error", "message": "Name joined the world"}
+```
+
+The client prints `error.message` as plain chat: no head, no sender name and no
+`>>` prefix, which is the clean line we want. This is safe here because a join
+notice is only ever sent to clients already in the world; the fatal `error` path
+is an error that arrives during login/join, before the client is in-game. Keep
+it that way: never answer the handshake with an `error`.
+
+`PEBBLE_PROXY_JOIN_NOTICE` selects the shape: `error` (default), `styled` for the
+senderless `>>` line, `supporter` for the unverified `supporter_chat` shape, and
+`off` to forward the server's `join_leave` untouched. The emulator mirrors this
+with `PEBBLE_JOIN_NOTICE` (`error` default, `styled` fallback).
 
 ## `.c` - local creative toggle
 

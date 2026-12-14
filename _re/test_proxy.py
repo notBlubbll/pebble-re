@@ -13,7 +13,7 @@ import unittest
 
 def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               drop_reply="all", drop_upstream=True, drop_plain=False,
-              join_notice="styled"):
+              join_notice="error"):
     path = Path(__file__).with_name("proxy.py")
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     wanted = {"pump", "parse_cheat_command", "parse_dupe_command",
@@ -110,7 +110,7 @@ class ProxyRewrites(unittest.TestCase):
                         sock.close()
 
     def exchange(self, tag, message, transparent=False, response_to_source=False,
-                 join_notice="styled"):
+                 join_notice="error"):
         ctx = load_pump(transparent, join_notice=join_notice)
         sender, src = socket.socketpair()
         dst, receiver = socket.socketpair()
@@ -169,9 +169,11 @@ class ProxyRewrites(unittest.TestCase):
                     for sock in (sender, src, dst, receiver):
                         sock.close()
 
-    def test_join_leave_becomes_the_notice_line(self):
+    def test_join_leave_becomes_the_plain_notice_line(self):
         message = {"type": "join_leave", "name": "Someone", "joined": True}
         out, _ = self.exchange("S>C", message)
+        self.assertEqual(out, {"type": "error", "message": "Someone joined the world"})
+        out, _ = self.exchange("S>C", message, join_notice="styled")
         self.assertEqual(out, {"type": "styled_chat",
                                "from": {"id": "f" * 32, "name": "",
                                         "realm": {"kind": "hall"}},

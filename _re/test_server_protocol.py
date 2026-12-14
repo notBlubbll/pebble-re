@@ -368,6 +368,9 @@ class ServerProtocol(unittest.TestCase):
             other.close()
 
     def test_join_leave_notifications_only_for_other_clients(self):
+        self.stop_server()
+        self.extra_env = {"PEBBLE_JOIN_NOTICE": "styled"}
+        self.start_server()
         self.join(HALL)
         other = Wire(self.port)
         try:
@@ -405,11 +408,8 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual((notice["from"]["name"], notice["text"], notice["style"], notice["global"]),
                          ("", "RegularGuest left the world", "plain", True))
 
-    def test_join_notice_can_use_the_plain_error_shape(self):
+    def test_join_notice_defaults_to_the_plain_error_shape(self):
         # error.message is the client's only headless, senderless chat line.
-        self.stop_server()
-        self.extra_env = {"PEBBLE_JOIN_NOTICE": "error"}
-        self.start_server()
         self.join(HALL)
         other = Wire(self.port)
         try:
@@ -429,7 +429,7 @@ class ServerProtocol(unittest.TestCase):
 
     def test_reconnect_within_grace_suppresses_server_leave_and_rejoin(self):
         self.stop_server()
-        self.extra_env = {"PEBBLE_NOTICE_GRACE_SECONDS": "0.7"}
+        self.extra_env = {"PEBBLE_NOTICE_GRACE_SECONDS": "0.7", "PEBBLE_JOIN_NOTICE": "styled"}
         self.start_server()
         self.join(HALL)
         other = Wire(self.port)
@@ -454,6 +454,9 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(self.wire.until("styled_chat")["text"], "RegularGuest left the world")
 
     def test_world_entry_notices_only_same_realm_and_not_on_rejoin(self):
+        self.stop_server()
+        self.extra_env = {"PEBBLE_JOIN_NOTICE": "styled"}
+        self.start_server()
         self.join(HALL)
         other = Wire(self.port)
         try:
@@ -587,6 +590,9 @@ class ServerProtocol(unittest.TestCase):
             other.close()
 
     def test_global_chat_reaches_peers_and_world_chat_stays_in_realm(self):
+        self.stop_server()
+        self.extra_env = {"PEBBLE_JOIN_NOTICE": "styled"}
+        self.start_server()
         other = Wire(self.port)
         try:
             self.join(HALL)
@@ -638,7 +644,7 @@ class ServerProtocol(unittest.TestCase):
 
     def test_untagged_chat_global_requires_explicit_opt_in(self):
         self.stop_server()
-        self.extra_env = {"PEBBLE_UNTAGGED_CHAT": "global"}
+        self.extra_env = {"PEBBLE_UNTAGGED_CHAT": "global", "PEBBLE_JOIN_NOTICE": "styled"}
         self.start_server()
         self.join(HALL)
         other = Wire(self.port)
@@ -797,7 +803,7 @@ class ServerProtocol(unittest.TestCase):
 
     def test_fallback_chat_uses_known_client_appearance(self):
         self.stop_server()
-        self.extra_env = {"PEBBLE_UNTAGGED_CHAT": "global"}
+        self.extra_env = {"PEBBLE_UNTAGGED_CHAT": "global", "PEBBLE_JOIN_NOTICE": "styled"}
         self.start_server()
         self.join(HALL)
         other = Wire(self.port)
@@ -821,7 +827,7 @@ class ServerProtocol(unittest.TestCase):
 
     def test_chat_appearance_persists_per_player_without_guessing(self):
         self.stop_server()
-        self.extra_env = {"PEBBLE_UNTAGGED_CHAT": "global"}
+        self.extra_env = {"PEBBLE_UNTAGGED_CHAT": "global", "PEBBLE_JOIN_NOTICE": "styled"}
         self.start_server()
         self.join(HALL)
         other = Wire(self.port)
@@ -982,7 +988,7 @@ class ServerProtocol(unittest.TestCase):
 
     def test_realm_clock_mob_frames_and_authority_handoff(self):
         self.stop_server()
-        self.extra_env = {"PEBBLE_SYNC_SIM": "1"}
+        self.extra_env = {"PEBBLE_SYNC_SIM": "1", "PEBBLE_JOIN_NOTICE": "styled"}
         self.start_server()
         self.join(HALL)
         self.assertEqual(self.wire.until("mob_roles")["authority"], PLAYER)
