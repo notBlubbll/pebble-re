@@ -126,11 +126,18 @@ Because a package carries data and no code, loading one cannot execute
 anything. The launcher enforces the rest:
 
 ```powershell
+mods\pbmod.cmd                                        # every patch, verbatim bytes
+mods\pbmod.cmd --dry-run                              # verify, write nothing
+mods\pbmod.cmd --launch --saves D:\tmp\saves `
+    --server 127.0.0.1:28444 --server-name "Pebble Official" --web-url http://127.0.0.1:28081
+```
+
+The `.cmd` only wraps the module, so the long forms work too:
+
+```powershell
 python -m mods.clientside.build_pbmod                 # rebuild the package
 python -m mods.clientside.launcher --list             # show every patch
 python -m mods.clientside.launcher --dry-run          # verify, write nothing
-python -m mods.clientside.launcher --launch --saves D:\tmp\saves `
-    --server 127.0.0.1:28444 --server-name "Pebble Official" --web-url http://127.0.0.1:28081
 ```
 
 Guarantees, each covered by `_re/test_pbmod.py`:

@@ -1,17 +1,37 @@
 # Mods
 
-- [`private_server/commands`](private_server/commands/) contains local emulator
-  command policies. These do not grant privileges on the official server.
-- [`mitm/commands`](mitm/commands/) contains opt-in client/proxy bridges. `/v`
-  is restricted to an explicitly configured local emulator endpoint.
-- [`clientside`](clientside/) contains patches applied to a **copy** of the game
-  executable. `unlock_1207.py` removes specific client-side command gates in build
-  2026121207; it never touches a running process or grants server permissions.
-  See its README for the address-level evidence.
-- [`commands`](commands/) is reserved for commands that are not specific to one
-  of those environments. It is currently empty of executable mods.
+Everything here runs on **our** side of the wire. None of it modifies a server
+we do not own.
 
-There is no automatic mod discovery or arbitrary code injection. Each supported
-mod is wired explicitly and documented. See [`docs/PROXY.md`](../docs/PROXY.md)
-and [`docs/LOCAL_SERVER.md`](../docs/LOCAL_SERVER.md); do not test against
-valuable accounts, worlds, or inventories.
+| folder | what it is | runs where |
+|---|---|---|
+| [`clientside`](clientside/) | `.pbmod` packages plus the patcher that built them. Patches a **copy** of `Pebble.exe`. | your machine, on the game file |
+| [`mitm`](mitm/commands/) | opt-in behaviour in `_re/proxy.py`, the TLS proxy on `127.0.0.1:28443`. | your machine, between client and server |
+| [`private_server`](private_server/commands/) | policies inside our emulator `_re/server.py`. | the emulator you host |
+
+There is no automatic mod discovery, no code execution from a package, and no
+memory injection into a running game. Each mod is wired explicitly and
+documented; see [`docs/PROXY.md`](../docs/PROXY.md) and
+[`docs/LOCAL_SERVER.md`](../docs/LOCAL_SERVER.md).
+
+## Launcher
+
+```powershell
+mods\pbmod.cmd                 # list the shipped package and its patches
+mods\pbmod.cmd --dry-run       # verify against the installed build, write nothing
+mods\pbmod.cmd --launch --saves D:\tmp\saves --server 127.0.0.1:28444
+```
+
+A `.pbmod` is a ZIP carrying only `mod.json`: a target build hash and
+same-length byte patches. Loading it cannot execute anything.
+
+## Scope
+
+- Client-side gates and local commands: possible, documented per address.
+- Our own emulator's rules: possible, and the only place server-side behaviour
+  can actually change.
+- The official server's decisions: **not** moddable. Its permissions, item
+  authorisation and game mode stay authoritative; we can only change what our
+  own client sends and displays, and must not pretend otherwise.
+
+Do not test against valuable accounts, worlds or inventories.
