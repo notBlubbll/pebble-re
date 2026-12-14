@@ -142,7 +142,7 @@ anything. The launcher enforces the rest:
 mods\pbmod.cmd                                        # every patch, verbatim bytes
 mods\pbmod.cmd --dry-run                              # verify, write nothing
 mods\pbmod.cmd --launch --saves D:\tmp\saves `
-    --server 127.0.0.1:28444 --server-name "Pebble Official" --web-url http://127.0.0.1:28081
+    --server 127.0.0.1:28444 --server-name "Pebble custom" --web-url http://127.0.0.1:28081
 ```
 
 The `.cmd` only wraps the module, so the long forms work too:
@@ -250,8 +250,9 @@ stock build allowed, and therefore which ids were previously unreachable.
 ### Two things that look like detection but are not
 
 - The title screen shows `PEBBLE_SERVER_NAME` verbatim (resolver `0x1411a97ee`),
-  defaulting to `assets/shared-server.json` -> `"Pebble Official"`. A title like
-  `Pebble Local` is a label you supplied, not a singleplayer mode switch.
+  defaulting to `assets/shared-server.json` -> `"Pebble Official"`. Local
+  emulator launches use `"Pebble custom"`; the title is a label you supplied,
+  not a singleplayer mode switch.
 - `/v` is not a client command. A stock client consumes it in the length-2 arm
   (`0x14006945d`) and prints the unknown-command fallback, so it never reaches
   the server. `mods/mitm/commands/v_bridge_1207.py` rewrites that token into a

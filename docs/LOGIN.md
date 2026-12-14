@@ -11,6 +11,7 @@ The client uses separate settings for the game socket and the website:
 | `PEBBLE_SAVES` | `_re/local-profile` (absolute path) | Separate client save/account root |
 | `PEBBLE_BROWSER_LOGIN` | `0` | Use password UI, not browser/device flow |
 | `PEBBLE_GPU` | `dx12` | Choose the DX12 graphics backend |
+| `PEBBLE_SERVER_NAME` | `Pebble custom` | Title-screen label for the local server |
 
 Setting `PEBBLE_SERVER` alone does **not** redirect website authentication. The
 real-server proxy intentionally uses the official website; the local server must

@@ -53,7 +53,7 @@ foreach ($name in $names) { $previous[$name] = [Environment]::GetEnvironmentVari
 try {
     $env:PEBBLE_PORT = "$GamePort"
     $env:PEBBLE_SERVER = "127.0.0.1:$GamePort"
-    $env:PEBBLE_SERVER_NAME = 'Pebble Local'
+    $env:PEBBLE_SERVER_NAME = 'Pebble custom'
     $env:PEBBLE_WEB_URL = "http://127.0.0.1:$WebPort"
     $env:PEBBLE_BROWSER_LOGIN = '0'
     $env:PEBBLE_SAVES = $profile
