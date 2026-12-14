@@ -84,7 +84,7 @@ def v_trigger(source):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, default=Path(__file__).with_name("packages"))
+    parser.add_argument("--out", type=Path, default=Path(__file__).resolve().parent.parent / "packages")
     parser.add_argument("--game", type=Path, default=None,
                         help="pristine 2026121207 Pebble.exe, needed for the /v trigger package")
     args = parser.parse_args(argv)
