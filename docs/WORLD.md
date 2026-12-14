@@ -15,16 +15,17 @@ Every message that hands a player a world carries the same two values:
 | `joined` | `seed`, `terrain` (plus `revision`, `editable`) | `_re/captures/handshake.log:60` |
 | `dimension_directory` / `dimension_added` entry | `seed`, `terrain` (plus `key`, `title`, `custom`) | `_re/captures/handshake.log:19`, `_re/captures/session-20261212-224756.log:1389` |
 
-Verbatim from `_re/captures/handshake.log:7`:
+Sanitized shapes based on `_re/captures/handshake.log:7` and `:60`; the seed
+below is synthetic, not the captured world seed:
 
 ```json
-"home_seed":10090746429497901987,"home_terrain":8,"mirror":false
+"home_seed":42,"home_terrain":8,"mirror":false
 ```
 
-and `_re/captures/handshake.log:60`:
+and:
 
 ```json
-"seed":10090746429497901987,"terrain":8,"revision":57,"editable":true
+"seed":42,"terrain":8,"revision":57,"editable":true
 ```
 
 The serde field runs in the binary match: `version player reconnect home_seed home_terrain
@@ -61,21 +62,22 @@ version (`revision`) and the edits themselves:
 - The block snapshot for the whole home world is
   `block_snapshot_cells` with `"revision":57 … "complete":true`
   (`_re/captures/handshake.log:78`). Its `cells` payload decodes to **273 bytes** of a
-  packed varint stream (see §5) — 39 compact records, not a voxel dump.
-- Later changes arrive as `blocks_changed` with only the changed cells:
+  packed cell stream (see §5), not a voxel dump.
+- Later changes arrive as `blocks_changed` with only the changed cells
+  (synthetic ID and coordinates):
 
 ```json
 {"type":"blocks_changed","realm":{"kind":"home","owner":"…"},"revision":61,
- "by":"b1fa4218b9051db29b355a396563d9bd","edits":[{"position":[107,65,337],"state":2503}]}
+ "by":"<player-id>","edits":[{"position":[1,2,3],"state":2503}]}
 ```
 
 (`_re/captures/session-20261212-224756.log:1395`)
 
-- The client uploads edits with `edit_blocks`:
+- The client uploads edits with `edit_blocks` (synthetic coordinates):
 
 ```json
 {"type": "edit_blocks", "realm": {"kind": "home", "owner": "…"},
- "edits": [{"position": [77, 65, 312], "state": 3206}, {"position": [77, 66, 312], "state": 3222}]}
+ "edits": [{"position": [1, 2, 3], "state": 3206}, {"position": [1, 3, 3], "state": 3222}]}
 ```
 
 (`_re/captures/server-20261212-231041.log:376`)
@@ -155,10 +157,10 @@ integer)` records over a concatenated `world-…` name blob at `offset 0x20f7138
 integers are `0x100…0x700` for the first five entries and then `0x1…0x28` (with `0x1f`
 missing). What consumes this table is **unverified**.
 
-The wire `terrain` value is a plain integer; every captured frame has `8`
-(`_re/captures/handshake.log:7`, `:60`, and every dimension entry). Which preset a given
-integer selects is **unverified** — the 300-row table is the only recovered ordering, and
-nothing captured proves that index 8 is its ninth row.
+The wire `terrain` value is a plain integer. The older handshake sample contains
+`8`; a later transparent 1207 home join used `9`, and the isolated local home
+uses `8`. Which preset a given integer selects is **unverified** — nothing
+captured proves that terrain value 8 is the ninth row of the 300-row table.
 
 Source modules behind this (from `_re/extracted/source_modules.txt`): `src/terrain.rs`
 (line 691), `src/terrain/beach_spawn.rs` (692), `src/terrain/spawn_camp.rs` (693),
@@ -180,10 +182,10 @@ Realm kind home hall dimension
 
 - `{"kind":"hall"}` — the lobby/Hallway (`_re/captures/handshake.log:7`)
 - `{"kind":"home","owner":"<player id>"}` (`_re/captures/handshake.log:60`)
-- `{"kind":"dimension","key":"book-b3e62fc583de6059"}` (`_re/captures/handshake.log:9`)
+- `{"kind":"dimension","key":"book-0123456789abcdef"}` (synthetic key;
+  shape observed in `_re/captures/handshake.log:9`)
 
-Dimension keys observed are `book-` followed by 16 hex digits, e.g.
-`book-b3e62fe2ab994b32`. The book/dimension UI says
+Dimension keys observed are `book-` followed by 16 hex digits. The book/dimension UI says
 `No dimensions yet Throw a signed book into a portal`
 (`_re/extracted/panic_anchors.txt:269`, `src/dimtab.rs`).
 
@@ -239,10 +241,11 @@ from `hall` and `home` (`offset 0x1f1bbf3`).
 
 ## 5. Block states and the block wire format
 
-**Cell model.** A block cell is a `position` triple plus one integer `state`:
+**Cell model.** A block cell is a `position` triple plus one integer `state`
+(synthetic coordinates):
 
 ```json
-{"position":[107,65,337],"state":2503}
+{"position":[1,2,3],"state":2503}
 ```
 
 (`_re/captures/session-20261212-224756.log:1395`; the same shape is used in `edit_blocks`,
@@ -267,11 +270,11 @@ fields including `material` (`offset 0x21455e8`), though captured edits only sen
   `block_flush_rejected`
   (serde metadata at `offset 0x214666d`; catalog `PROTOCOL.md:125-129`).
 
-Example snapshot frame (`_re/captures/handshake.log:78`):
+Snapshot frame shape (`_re/captures/handshake.log:78`; payload redacted):
 
 ```json
 {"type":"block_snapshot_cells","realm":{"kind":"home","owner":"…"},
- "revision":57,"cells":"QwBdAUGDDEMAXQFCkwxI…","complete":true}
+ "revision":57,"cells":"<base64>","complete":true}
 ```
 
 **`revision`** is the world edit-set version: it is sent on join (57 in
@@ -283,12 +286,12 @@ editing player's id (the realm owner in the capture).
 `RealmPeekPage` exposes `home_size`, `revision`, `unchanged`, `edits` among its 7 fields
 (`offset 0x214562f`).
 
-**`cells` payload.** `cells` is standard base64. Decoded, it is **not gzip and not zlib**
-(checked against the captured samples: first bytes `43 00 5d …` / `3c 00 40 …`; gzip magic
-is absent and `zlib.decompress` fails at every window size). It is a packed LEB128-style
-varint stream: the 273-byte home snapshot decodes to 234 varints, exactly 39 records of 6
-varints, e.g. `(67, 0, 93, 1, 65, 1539)`, `(67, 0, 93, 1, 66, 1555)`. The exact field
-layout of those six values is **unverified**.
+**`cells` payload.** `cells` is standard base64. Decoded, it is **not gzip and not zlib**.
+Ordinary cells in the later real-server capture match seven-byte little-endian records
+`<HHBH` (x, z, y, state); for example, the synthetic bytes `01 00 02 00 03 04 00`
+encode `position:[1,3,2], state:4`. Earlier varint interpretation was incorrect.
+Some snapshots contain extended records, including material-bearing edits; their encoding
+remains unverified and is not implemented by the emulator.
 
 Gzip does appear elsewhere in the pipeline: `progress` page `data` is base64 gzip
 (`_re/get_progress_pages.py:24`), and saved blocks are written as `world.bin.gz`
@@ -317,11 +320,11 @@ settlement|goblin_settlement|cave_settlement|goblin_cave_settlement|stones[0-5][
 [seed]` places a named structure (`offset 0x1f1ba20`). A `village chart` item exists
 (`_re/extracted/panic_anchors.txt:164`).
 
-**Portals.** A captured `portal_opened` frame:
+**Portals.** A sanitized `portal_opened` frame shape (synthetic ID and coordinates):
 
 ```json
-{"type":"portal_opened","portal":{"id":9223372036854775808,"tint":[150,150,162],
- "shape":{"kind":"stand","stands":[[353,75,137]],"axis":1}},"fresh":false}
+{"type":"portal_opened","portal":{"id":123,"tint":[150,150,162],
+ "shape":{"kind":"stand","stands":[[1,2,3]],"axis":1}},"fresh":false}
 ```
 
 (`_re/captures/session-20261212-224756.log:1214`). `PortalShape` variants include
@@ -352,6 +355,59 @@ are created by throwing a signed book into a portal (`_re/extracted/panic_anchor
 | portal geometry and tint (`portal_opened`) | client-reported | `_re/captures/session-20261212-224756.log:1214` (C>S) |
 | signs, chests, furnaces, bed claims, vehicles, hung pictures, realm props | server | message catalog `PROTOCOL.md:96-100`, `:127-140` |
 
-The client is authoritative for nothing persistent: it regenerates the base world locally,
-but every durable change travels as an `{position, state}` edit that the server versions
-with `revision` and stores alongside the realm's other save files.
+The client regenerates the base world locally. In the observed multiplayer flow,
+block edits travel as `{position, state}` changes with server revisions, while
+player progress is uploaded separately. The official server's complete authority
+and validation rules are not established by those observations.
+
+## 8. World extent and horizontal wrapping (build 2026121207)
+
+The following observations are from a **different build** than the main
+document: installed `2026121207`, SHA256
+`8ADE0046DB32508823D699E5FDAF936AD945E6850A4A7BE91F7B71146D535610`.
+They are static findings and isolated emulation, not live movement or
+multiplayer tests.
+
+- In the `PBW1` world-data loader, `0x1412c1af6` reads a 32-bit size `S`,
+  `0x1412c1af9`–`0x1412c1b01` rejects values outside `1..256`, and
+  `0x1412c1b16` passes `S` to the world constructor, which stores it at
+  `World+0xc74` (`0x1407d2e5d`). The writer stores that field at
+  `0x1412c2c1b`–`0x1412c2c33`.
+  This is a limit of that loader, **not** a proven global limit on every
+  generated or server-backed world.
+- A particular `PEBBLE_LAYOUT=streamed` layout branch passes `S=156` to the
+  world constructor and enables the byte at `World+0xc8f`
+  (`0x141288ec7`–`0x141288f09`, `0x14128501b`–`0x14128502a`). The layout
+  selector compares the environment value `streamed` and selects mode 3 at
+  `0x14128de44`–`0x14128de75`; mode 3 leads to that branch. One caller copies
+  the resulting world to `Client+0x88f0` (`0x14020af21`–`0x14020af70`), so
+  its size and flag align with `Client+0x9564` and `Client+0x957f`. This
+  **does not establish** that the network field `home_size: "streamed"`
+  selects that layout.
+- A separate routine called at `0x14023c30a` adjusts the client player X/Z
+  position when `Client+0x957f == 1` (`0x1401cddc0`–`0x1401ce155`). With
+  `L = Client+0x9564 * 16`, it adds `L` when an axis is negative and subtracts
+  `L` when it is at least `L`. For `S=156`, that is a 2496-block period.
+  It also shifts companion coordinate fields and positions in an array; their
+  full gameplay meaning is not established. It applies at most **one** period
+  per call, not arbitrary mathematical modulo. The routine does not alter Y.
+  Hash-pinned, synthetic execution checks are in `_re/test_world_wrap.py`
+  (`python -m unittest _re.test_world_wrap`; optional `unicorn` package).
+  This is evidence of conditional client coordinate wrapping, not a live
+  walk-around test or proof that all worlds use it.
+- In a rendering-related path, the enabled byte at `Client+0x957f` selects a
+  horizontal position adjustment (`0x140004abd`–`0x140004b48`). It shifts a
+  position `O` to `O + roundf((P - O) / L) * L`, with `P` taken from the
+  player-position fields and `L = Client+0x9564 * 16`. For the layout above,
+  `L` is 2496 blocks. This chooses a nearby **periodic rendered image**; it
+  is distinct from the player-coordinate adjustment above. Continuity of
+  terrain, entities, edits and collisions across the seam remains unverified.
+- The local coordinate-teleport handler at `0x140077e75`–`0x140077f0b` clamps
+  X and Z using `[0.5, S*16 - 0.5]` and Y using `[1, 250]`. It then applies
+  `floorf(value) + 0.5` to X and Z before storing the position. These are
+  teleport bounds, not proof of the build-height limit or of vertical wrapping.
+
+The observed ordinary snapshot format in section 5, `<HHBH`, uses a **one-byte
+Y field**; that observation does not establish the range of other packet or
+world formats. Vertical build height, a complete in-game walk around the seam,
+and the numeric meaning of the `home_size` network values remain open questions.
