@@ -1,14 +1,31 @@
-"""xref_visit.py — find rel32 branch/call xrefs to target VAs in .text.
+r"""xref_visit.py — find rel32 branch/call xrefs to target VAs in .text.
 
 Usage: python xref_visit.py 0x1402acc61 0x14006c145 ...
 Scans whole .text for E8 (call), E9 (jmp), 0F 84/85/8c/8d/8e/8f (jcc) whose
 rel32 resolves to a target. Prints site VA + surrounding bytes.
+
+The exe is taken from PEBBLE_EXE, else the newest %APPDATA%\Pebble\updates build.
 """
-import sys, struct
+import os
+import sys
+import struct
 import pefile
 
-EXE = r"C:\Users\502ch\AppData\Roaming\Pebble\updates\2026121207\Pebble\Pebble.exe"
 IMAGE_BASE = 0x140000000
+
+
+def find_exe():
+    env = os.environ.get("PEBBLE_EXE")
+    if env:
+        return env
+    root = os.path.join(os.environ.get("APPDATA", ""), "Pebble", "updates")
+    builds = sorted((d for d in os.listdir(root) if d.isdigit()), key=int) if os.path.isdir(root) else []
+    if not builds:
+        sys.exit("no Pebble build found; set PEBBLE_EXE")
+    return os.path.join(root, builds[-1], "Pebble", "Pebble.exe")
+
+
+EXE = find_exe()
 pe = pefile.PE(EXE, fast_load=True)
 data = open(EXE, "rb").read()
 
