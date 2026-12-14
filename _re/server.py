@@ -59,6 +59,7 @@ UNTAGGED_CHAT_GLOBAL = os.environ.get("PEBBLE_UNTAGGED_CHAT") == "global"
 SYNC_SIM = os.environ.get("PEBBLE_SYNC_SIM") == "1"
 PVP_ENABLED = os.environ.get("PEBBLE_PVP") == "1"
 PRIVATE_VANISH = os.environ.get("PEBBLE_MOD_PRIVATE_VANISH") == "1"
+TEST_REALM = os.environ.get("PEBBLE_MOD_TEST_REALM") == "1"
 NOTICE_GRACE = float(os.environ.get("PEBBLE_NOTICE_GRACE_SECONDS", "30"))
 if not math.isfinite(NOTICE_GRACE) or not 0 <= NOTICE_GRACE <= 600:
     raise ValueError("invalid server leave notice delay")
@@ -1131,13 +1132,13 @@ def handle(c, addr):
                 # success or pretend the item was added to the client inventory.
                 send(c, {"type": "error", "message": "Creative item grants are not implemented on this local server yet."})
             elif t == "switch_test_realm":
-                # Do not interpret, retain, or save the supplied snapshot.
-                # One rejection per observed sequential page batch prevents a
-                # 155-page request from producing 155 rejection messages. A new
-                # index 0 also permits retry after an interrupted batch.
-                rejection = test_realm_mod.reject_page(state, msg)
-                if rejection is not None:
-                    send(c, rejection)
+                # Pages are never interpreted, retained or saved. Without
+                # PEBBLE_MOD_TEST_REALM the switch is refused; with it, the last
+                # page of a batch earns one test_realm_changing so the client
+                # runs its own local scenario.
+                reply = test_realm_mod.handle_pages(state, msg, TEST_REALM)
+                if reply is not None:
+                    send(c, reply)
             elif t == "teleport_request":
                 request_teleport(c, state, msg.get("player"))
             elif t == "teleport_accept":
