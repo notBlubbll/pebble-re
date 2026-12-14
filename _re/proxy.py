@@ -485,6 +485,11 @@ def pump(src, dst, tag, spectator=None, session=None):
                                   "from": {"id": "f" * 32, "name": "",
                                            "realm": {"kind": "hall"}},
                                   "text": text, "global": True}
+                        elif JOIN_NOTICE == "error":
+                            # The client prints error.message as a plain chat line:
+                            # no head, no sender, no '>>'. Safe in-game, which is
+                            # the only state a join notice is ever received in.
+                            sm = {"type": "error", "message": text}
                         else:
                             sm = {"type": "styled_chat",
                                   "from": {"id": "f" * 32, "name": "",

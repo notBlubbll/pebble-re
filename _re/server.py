@@ -61,6 +61,7 @@ SYNC_SIM = os.environ.get("PEBBLE_SYNC_SIM") == "1"
 PVP_ENABLED = os.environ.get("PEBBLE_PVP") == "1"
 PRIVATE_VANISH = os.environ.get("PEBBLE_MOD_PRIVATE_VANISH") == "1"
 TEST_REALM = os.environ.get("PEBBLE_MOD_TEST_REALM") == "1"
+JOIN_NOTICE = os.environ.get("PEBBLE_JOIN_NOTICE", "styled").strip().lower()
 NOTICE_GRACE = float(os.environ.get("PEBBLE_NOTICE_GRACE_SECONDS", "30"))
 if not math.isfinite(NOTICE_GRACE) or not 0 <= NOTICE_GRACE <= 600:
     raise ValueError("invalid server leave notice delay")
@@ -520,14 +521,23 @@ def set_player_mode(c, state, mode, view=None):
                 broadcast_pose(state)
 
 def announce_connection(state, joined):
-    """Native presence notice: the client renders it as the '>>' line, neither a
-    chat entry nor an error toast (an error is treated as fatal by the client)."""
+    """Presence notice for the clients already in the world.
+
+    styled: the '>>' senderless line (default).
+    error:  the client prints error.message as plain chat - no head, no '>>',
+            no sender column at all. Proven in-game in session-20261214-215135:
+            the client rendered it and kept the session. Only ever sent to
+            already-joined clients, never to the player who is joining."""
     if vanish_mod.hidden(state, PRIVATE_VANISH):
         return
-    notice = {"type": "styled_chat",
-              "from": {"id": "f" * 32, "name": "", "realm": {"kind": "hall"}},
-              "text": f"{state['name']} {'joined' if joined else 'left'} the world",
-              "global": True, "style": "plain"}
+    text = f"{state['name']} {'joined' if joined else 'left'} the world"
+    if JOIN_NOTICE == "error":
+        notice = {"type": "error", "message": text}
+    else:
+        notice = {"type": "styled_chat",
+                  "from": {"id": "f" * 32, "name": "", "realm": {"kind": "hall"}},
+                  "text": text, "global": True, "style": "plain"}
+
     with lock:
         for ident, peer in list(SESSIONS.items()):
             if ident != state["id"] and peer.get("joined"):

@@ -405,6 +405,28 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual((notice["from"]["name"], notice["text"], notice["style"], notice["global"]),
                          ("", "RegularGuest left the world", "plain", True))
 
+    def test_join_notice_can_use_the_plain_error_shape(self):
+        # error.message is the client's only headless, senderless chat line.
+        self.stop_server()
+        self.extra_env = {"PEBBLE_JOIN_NOTICE": "error"}
+        self.start_server()
+        self.join(HALL)
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+            other.until("welcome")
+            notice = self.wire.until("error")
+            self.assertEqual(notice["message"], "RegularGuest joined the world")
+            self.wire.send({"type": "ping", "nonce": 94})
+            while True:
+                msg = self.wire.recv()
+                self.assertNotEqual(msg.get("type"), "styled_chat")
+                if msg.get("type") == "pong" and msg.get("nonce") == 94:
+                    break
+        finally:
+            other.close()
+        self.assertEqual(self.wire.until("error")["message"], "RegularGuest left the world")
+
     def test_reconnect_within_grace_suppresses_server_leave_and_rejoin(self):
         self.stop_server()
         self.extra_env = {"PEBBLE_NOTICE_GRACE_SECONDS": "0.7"}
