@@ -406,8 +406,27 @@ multiplayer tests.
   X and Z using `[0.5, S*16 - 0.5]` and Y using `[1, 250]`. It then applies
   `floorf(value) + 0.5` to X and Z before storing the position. These are
   teleport bounds, not proof of the build-height limit or of vertical wrapping.
+- The local block getter `0x1402df2b0` and the setter `0x1407d5c70`, called by
+  the normal `/setblock` path, each reject block coordinates with Y outside
+  `0..127` in their initial bounds checks. This is more restrictive than the
+  teleport clamp, but it establishes bounds only for these inspected paths,
+  not the behavior of every world format, server or other block operation.
+- When `World+0xc8f` is **nonzero**, the setter normalizes X and Z modulo
+  `S*16` after its initial checks (`0x1407d5d32`–`0x1407d5d97`). The getter
+  calculates chunk indices using X and Z modulo S in chunks, retaining the
+  low four bits within each chunk (`0x1402df2c0`–`0x1402df31a`,
+  `0x1402df3aa`–`0x1402df3c8`). For equivalent coordinates, the getter
+  computes the same local array indices and the setter supplies the same
+  normalized coordinates to later stages. Note the setter/getter use a
+  **nonzero** flag test; the separate player-coordinate routine above requires
+  the flag to equal **1**.
+  `_re/test_world_block_bounds.py` checks the bounds and index/normalization
+  with the exact build and synthetic state, stopping before an array access or
+  actual write. This does not establish that seam edits synchronize online or
+  that all collision and gameplay paths use these accessors.
 
 The observed ordinary snapshot format in section 5, `<HHBH`, uses a **one-byte
 Y field**; that observation does not establish the range of other packet or
-world formats. Vertical build height, a complete in-game walk around the seam,
-and the numeric meaning of the `home_size` network values remain open questions.
+world formats. Overall vertical build height, a complete in-game walk around
+the seam, and the numeric meaning of the `home_size` network values remain
+open questions.
