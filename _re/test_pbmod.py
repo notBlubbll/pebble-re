@@ -110,7 +110,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
             pbmod.write(path, mod)
             paths.append(path)
         combined, report = pbmod.apply_mods(self.source, [pbmod.load(p) for p in paths])
-        self.assertEqual(len(report), 22 + 1 + 3)
+        self.assertEqual(len(report), sum(len(m["patches"]) for m in mods))
         unlock_only, _ = unlock_1207.patch_image(self.source)
         # every unlock byte survives alongside the bridge edits
         for _, va, _original, replacement in unlock_1207.SCALAR_PATCHES:
