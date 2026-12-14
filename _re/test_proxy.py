@@ -12,7 +12,7 @@ import unittest
 
 
 def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
-              drop_reply="all", drop_upstream=True, drop_plain=False):
+              drop_reply="all", drop_upstream=True, drop_plain=False, join_style=False):
     path = Path(__file__).with_name("proxy.py")
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     wanted = {"pump", "parse_cheat_command", "parse_dupe_command",
@@ -22,6 +22,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
     module = ast.fix_missing_locations(ast.Module(body=body, type_ignores=[]))
     context = {"json": json, "struct": struct, "socket": socket, "time": time,
                "math": __import__("math"),
+               "JOIN_STYLE": join_style,
                "TRANSPARENT": transparent, "INJECT_OPERATOR": inject_operator,
                "INJECT_SUPPORTER": inject_supporter,
                "FORCED_MODE": "creative", "record": lambda *_: None, "log": lambda *_: None,
@@ -166,6 +167,29 @@ class ProxyRewrites(unittest.TestCase):
                     for sock in (sender, src, dst, receiver):
                         sock.close()
 
+    def test_join_leave_restyle_is_opt_in(self):
+        message = {"type": "join_leave", "name": "Someone", "joined": False}
+        out, _ = self.exchange("S>C", message)
+        self.assertEqual(out, message)
+        ctx = load_pump(join_style=True)
+        sender, src = socket.socketpair()
+        dst, receiver = socket.socketpair()
+        for sock in (sender, src, dst, receiver):
+            sock.settimeout(3)
+        worker = threading.Thread(target=ctx["pump"], args=(src, dst, "S>C"))
+        worker.start()
+        try:
+            sender.sendall(encode(message))
+            sender.shutdown(socket.SHUT_WR)
+            worker.join(timeout=3)
+            self.assertEqual(read_frame(receiver), {
+                "type": "styled_chat",
+                "from": {"id": "f" * 32, "name": "", "realm": {"kind": "hall"}},
+                "text": "Someone left the server", "global": True, "style": "plain"})
+        finally:
+            for sock in (sender, src, dst, receiver):
+                sock.close()
+
     def test_gamemode_commands_are_intercepted(self):
         for command, mode in (("/gamemode survival", "survival"), ("/gm 1", "creative"),
                               ("/creative", "creative"), ("/spectator", "spectator")):
@@ -281,13 +305,22 @@ class CheatCommands(unittest.TestCase):
                                        drop_reply="cheats")
         self.assertEqual([m["type"] for m in upstream], ["drop_ground_item"])
 
-    def test_invalid_forms_are_forwarded_as_chat(self):
+    def test_unknown_dot_commands_never_reach_the_server(self):
+        for text in (".d dirt 10", ".nope", "."):
+            with self.subTest(text=text):
+                _, upstream, replies = self.run_pump([{"type": "chat", "text": text}],
+                                                     drop_reply="cheats")
+                self.assertEqual(upstream, [])
+                self.assertEqual(replies[0]["from"]["name"], "CHEATS")
+                self.assertIn("Unknown cheat command", replies[0]["text"])
+
+    def test_invalid_dot_forms_are_swallowed(self):
         for text in (".g", ".g abc", ".g 0", ".d 1 999", ".dupe 0"):
             with self.subTest(text=text):
-                _, upstream, replies = self.run_pump([{"type": "chat", "text": text}])
-                self.assertEqual([m["type"] for m in upstream], ["chat"])
-                self.assertEqual(upstream[0]["text"], text)
-                self.assertEqual(replies, [])
+                _, upstream, replies = self.run_pump([{"type": "chat", "text": text}],
+                                                     drop_reply="cheats")
+                self.assertEqual(upstream, [])
+                self.assertIn("Unknown cheat command", replies[0]["text"])
 
     def test_cheats_reply_is_styled_and_has_no_head(self):
         session = {"player": {"id": "a" * 32, "name": "Me"}, "look": 4242}

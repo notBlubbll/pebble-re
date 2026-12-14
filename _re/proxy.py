@@ -40,6 +40,8 @@ TRANSPARENT = os.environ.get("PEBBLE_PROXY_TRANSPARENT") == "1"
 INJECT_OPERATOR = os.environ.get("PEBBLE_PROXY_OPERATOR", "1") != "0"
 INJECT_SUPPORTER = os.environ.get("PEBBLE_PROXY_SUPPORTER") == "1"
 SPLIT_SPECTATOR = os.environ.get("PEBBLE_PROXY_SPLIT_SPECTATOR") == "1"
+# Replace the official join_leave notice with our own plain white chat line.
+JOIN_STYLE = os.environ.get("PEBBLE_PROXY_JOIN_STYLE") == "1"
 VANISH_RETURN_MODE = os.environ.get("PEBBLE_PROXY_VANISH_RETURN_MODE", "")
 PRIVATE_UPSTREAM = os.environ.get("PEBBLE_PROXY_PRIVATE_UPSTREAM", "")
 DROP_UPSTREAM = os.environ.get("PEBBLE_PROXY_DROP_UPSTREAM", "1") != "0"
@@ -416,11 +418,38 @@ def pump(src, dst, tag, spectator=None, session=None):
                         record("S>C", resp)
                         log(f"inject game_mode {mode}")
                         handled = True
+                    # Fail closed: a dot-prefixed chat line is our namespace, so
+                    # it must never reach the server even when it does not parse.
+                    if (not handled and m.get("type") in ("chat", "channel_chat")
+                            and isinstance(m.get("text"), str)
+                            and m["text"].strip().startswith(".")):
+                        realm = session.get("realm") or last_realm
+                        hint = ("Unknown cheat command: .g/.d <item> [count], "
+                                ".dupe [count], .c")
+                        for reply in drop_replies(hint, session.get("player"), realm,
+                                                  session.get("look")):
+                            data = json.dumps(reply, separators=(",", ":")).encode()
+                            send_client(src, struct.pack(">I", len(data)) + data)
+                            record("S>C", data)
+                        log(f"swallowed dot command: {m['text'].strip()[:40]}")
+                        handled = True
                 if not TRANSPARENT and tag == "S>C":
                     try:
                         sm = json.loads(body)
                     except Exception:
                         sm = {}
+                    if JOIN_STYLE and sm.get("type") == "join_leave":
+                        name = sm.get("name")
+                        if isinstance(name, str) and name:
+                            verb = "joined" if sm.get("joined") else "left"
+                            sm = {"type": "styled_chat",
+                                  "from": {"id": "f" * 32, "name": "",
+                                           "realm": {"kind": "hall"}},
+                                  "text": f"{name} {verb} the server",
+                                  "global": True, "style": "plain"}
+                            body = json.dumps(sm, separators=(",", ":")).encode()
+                            frame = struct.pack(">I", len(body)) + body
+                            log(f"rewrite join_leave -> styled_chat: {name} {verb}")
                     if sm.get("type") == "welcome" and isinstance(sm.get("player"), dict):
                         own_id = sm["player"].get("id")
                         session["player"] = {"id": sm["player"].get("id"),

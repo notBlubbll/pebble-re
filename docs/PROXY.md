@@ -46,6 +46,11 @@ a rejected request: it sends a `drop_ground_item` at your feet and replies
 `Dropped 1 item 209 at your feet (give refused)`. `.d` uses the same drop path
 directly, three blocks ahead.
 
+Anything starting with `.` is **fail-closed**: even a line that does not parse
+(`.d dirt 10`, `.nope`) is swallowed at the proxy and answered with
+"Unknown cheat command" instead of being forwarded to chat. Only the dot forms
+are guaranteed; the bare `g`/`d`/`drop` words need `PEBBLE_PROXY_DROP_PLAIN=1`.
+
 Honest limits: all three are requests, not grants. The server decides whether a
 `creative_stack` or `drop_ground_item` is accepted, and the reply means "sent",
 not "accepted". `.dupe` duplicates whatever the save reports in the selected
@@ -56,6 +61,20 @@ Run the synthetic tests with:
 ```powershell
 python -m unittest _re.test_proxy _re.test_spectator_toggle
 ```
+
+## Join/leave notices: `PEBBLE_PROXY_JOIN_STYLE`
+
+The official server announces presence with `join_leave {name, joined}`. The
+proxy sees every one of those frames on the S>C leg and, with
+`PEBBLE_PROXY_JOIN_STYLE=1`, replaces it with our own plain white chat line:
+
+```
+{"type":"styled_chat","from":{"id":"fff...","name":"","realm":{"kind":"hall"}},
+ "text":"Name joined the server","global":true,"style":"plain"}
+```
+
+That is display-only for your client: the server still sent its own notice to
+everyone else. The text becomes "left the server" for `joined: false`.
 
 ## `.c` - local creative toggle
 
