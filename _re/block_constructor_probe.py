@@ -249,11 +249,86 @@ def additional_markdown(table):
     return '\n'.join(result)
 
 
+def special_definition_names(data, rows):
+    """Model name construction and the once-cell callback's aggregate copy.
+
+    Entry 102 comes from the separately modeled registry prefix. The two
+    straight-line constructor fragments and the successful copy callback are
+    executed, with only the callback's two memcpy calls modeled. The full
+    initialization path and live runtime values are not emulated.
+    """
+    if not item_catalog.check_build(data):
+        raise ValueError('wrong executable SHA256; expected build 2026121207')
+    if len(rows) <= 102 or rows[102][0] != 102:
+        raise ValueError('missing modeled registry entry 102')
+    base, sections = item_catalog.pe_sections(data)
+    uc = Uc(UC_ARCH_X86, UC_MODE_64)
+    uc.mem_map(base, 0x4000000)
+    for _name, va, _vs, raw, size in sections:
+        if size:
+            uc.mem_write(base + va, data[raw:raw + size])
+    for address, size in ((STACK, 0x20000), (VECTOR, 0x20000),
+                          (HEAP, 0x10000), (OBJECT, 0x10000)):
+        uc.mem_map(address, size)
+    rsp = STACK + 0x10000
+    uc.reg_write(UC_X86_REG_RSP, rsp)
+    uc.mem_write(rsp + 0x48, struct.pack('<Q', VECTOR))
+    token, label = (s.encode('utf-8') for s in rows[102][1:])
+    if len(token) > 512 or len(label) > 512:
+        raise ValueError('unexpected modeled registry name length')
+    uc.mem_write(HEAP, token or b'\0')
+    uc.mem_write(HEAP + 0x400, label or b'\0')
+    uc.mem_write(VECTOR + 102 * 64,
+                 struct.pack('<QQQQ', HEAP, len(token), HEAP + 0x400, len(label)))
+    uc.emu_start(0x1410D4EF1, 0x1410D4F32, count=100)
+    if uc.reg_read(UC_X86_REG_RIP) != 0x1410D4F32:
+        raise ValueError('special record source copy did not reach its stop')
+    uc.emu_start(0x1410D69A0, 0x1410D6C32, count=300)
+    if uc.reg_read(UC_X86_REG_RIP) != 0x1410D6C32:
+        raise ValueError('special record assembly did not reach its stop')
+
+    # The callback receives a pointer to a closure holding [source, target].
+    # It copies the first qword then performs two consecutive 0x288-byte copies.
+    uc.mem_write(HEAP + 0x2000, struct.pack('<Q', HEAP + 0x2010))
+    uc.mem_write(HEAP + 0x2010, struct.pack('<QQ', rsp + 0xC0, 0x141E82EA8))
+    uc.reg_write(UC_X86_REG_RCX, HEAP + 0x2000)
+    uc.reg_write(UC_X86_REG_RSP, STACK + 0x17000)
+    uc.mem_write(STACK + 0x17000, struct.pack('<Q', OBJECT))
+    copies = []
+
+    def copy_hook(uc, address, _size, _user):
+        dst = uc.reg_read(UC_X86_REG_RCX)
+        src = uc.reg_read(UC_X86_REG_RDX)
+        size = uc.reg_read(UC_X86_REG_R8)
+        if size != 0x288:
+            raise ValueError('unexpected special aggregate copy size')
+        uc.mem_write(dst, bytes(uc.mem_read(src, size)))
+        copies.append((address, size))
+        uc.reg_write(UC_X86_REG_RIP, address + 5)
+
+    uc.hook_add(UC_HOOK_CODE, copy_hook, begin=0x140E88F92, end=0x140E88F92)
+    uc.hook_add(UC_HOOK_CODE, copy_hook, begin=0x140E88FAA, end=0x140E88FAA)
+    uc.emu_start(0x140E88F50, OBJECT, count=200)
+    if uc.reg_read(UC_X86_REG_RIP) != OBJECT or copies != [(0x140E88F92, 0x288), (0x140E88FAA, 0x288)]:
+        raise ValueError('special aggregate callback did not complete')
+    result = {}
+    for va in (0x141E82EF0, 0x141E82F30, 0x141E82F70, 0x141E82FB0):
+        fields = struct.unpack('<QQQQ', uc.mem_read(va, 32))
+        names = []
+        for ptr, size in ((fields[0], fields[1]), (fields[2], fields[3])):
+            if size > 512:
+                raise ValueError('unexpected special record name length')
+            names.append(bytes(uc.mem_read(ptr, size)).decode('utf-8') if size else '')
+        result[va] = tuple(names)
+    return result
+
+
 def all_data_groups(data):
     """Group every u16 input by selected definition in the bounded model."""
     rows, _counts, _writes, late_base = constructor(data)
     if len(rows) != 329 or late_base != 323:
         raise ValueError('unexpected partial registry count')
+    special_names = special_definition_names(data, rows)
     resolved = lookup(data, range(65536), len(rows), late_base)
     result = []
     for block_id in range(1024):
@@ -264,6 +339,8 @@ def all_data_groups(data):
         for (kind, value), metadata in groups.items():
             if kind == 'index':
                 _index, token, name = rows[value]
+            elif kind == 'special':
+                token, name = special_names.get(value, ('', ''))
             else:
                 token, name = '', ''
             entries.append((tuple(metadata), kind, value, token, name))
@@ -315,7 +392,9 @@ def all_data_markdown(groups):
                 token = '`%s`' % token if token else '*empty*'
                 name = name.replace('|', '&#124;') if name else '*empty*'
             elif kind == 'special':
-                definition, token, name = 'special `0x%x`' % value, '*unresolved*', '*unresolved*'
+                definition = 'special `0x%x`' % value
+                token = '`%s`' % token if token else '*unresolved*'
+                name = name.replace('|', '&#124;') if name else '*unresolved*'
             else:
                 definition, token, name = '*fallback*', '*unresolved*', '*unresolved*'
             result.append('| %s | %s | %s | %s | %s |' %

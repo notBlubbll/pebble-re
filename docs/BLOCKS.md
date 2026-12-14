@@ -72,6 +72,18 @@ record builder copies those four name fields from its arguments
 (stores at 0x14106bd16–0x14106bd21) and that the separately modeled texture
 helper writes outside those name fields (0x14106ba70–0x14106ba84).
 
+The probe separately executes the straight-line construction of four special
+records at `0x1410d69a0`–`0x1410d6c32`, the name copy from modeled registry
+entry 102 at `0x1410d4ef1`–`0x1410d4f32`, and the successful once-cell copy
+callback at `0x140e88f50`, with its two memcpy calls modeled. The constructor
+passes the aggregate at stack offset `0xc0` and global `0x141e82ea8` to the
+once-cell helper at `0x1410d7136`–`0x1410d7145`; its callback copies the first
+qword and remaining `0x288` bytes (`0x140e88f70`–`0x140e88faa`). The four
+name pairs at aggregate offsets `0x48`, `0x88`, `0xc8` and `0x108` therefore
+land at the special addresses returned by the modeled lookup. The once-cell
+dispatch, later writes, full initialization and live state are not emulated;
+these names remain reconstructed candidates, not verified live mappings.
+
 The table shows the definition selected for **data 0 only**. An *empty* field
 is what this bounded reconstruction found; it does not prove an ID is unused.
 Both an ID and an index are shown so their distinction remains visible. Adjacent
@@ -372,8 +384,10 @@ names; they do not demonstrate that every state can occur in gameplay.
 | 6 | 1, 2, 3 | indices 317, 318, 319: Maple, Redwood, Mangrove Planks |
 | 7 | 1, 2, 3 | indices 300, 89, 91: Maple, Redwood, Mangrove Log |
 | 18 | 4 | index 260: Light Gray Pouch |
-| 70 | 24–27 | special definition at `0x141e82ef0`, name not established here |
-| 85 | 16–22 | special definition at `0x141e82fb0`, name not established here |
+| 42 | 32–47, 50–52, 54–62 | special `0x141e82f70`: `cauldron` / Cauldron |
+| 70 | 24–27 | special `0x141e82ef0`: `flint_nodule` / Loose Flint |
+| 70 | 28–31 | special `0x141e82f30`: `ground_stick` / Fallen Sticks |
+| 85 | 16–22 | special `0x141e82fb0`: `snow_block` / Snow Block |
 | 118 | 0, 4 | index 118: `bed` / Bed |
 
 For ID 6, the data 1–3 remapping is visible at `0x140347276`–`0x140347294`;
@@ -398,7 +412,9 @@ for 0–7; data 8–63 returns 8. This describes that one query, not complete
 fluid behavior, actual flow levels or rendering. Icy lava is not covered by
 this limited query probe. No literal `Swamp Water` block was established in
 the available builds; color variations and named block variants are different
-claims.
+claims. The embedded shader also contains a marsh-water tint path; that is
+evidence of a color treatment, not a separate block token or ID. Its runtime
+selection and visible effect have not been independently verified.
 
 There is also a **separate cauldron-water texture path**, not another
 established water block ID. In 1207, the routine at `0x14095cdc0` looks up
@@ -441,8 +457,9 @@ In particular, IDs 256–328 select indices within that synthetic bound and IDs
 329–1023 fall back; this is not proof that those IDs exist or are usable.
 
 For grouped empty rows, the ID and definition-index ranges correspond
-positionally. A special address is outside the normal index array and its name
-has not been resolved. *Fallback* means the lookup took the out-of-bound path
+positionally. A special address is outside the normal index array; its shown
+name comes from the separate modeled constructor/copy described above.
+*Fallback* means the lookup took the out-of-bound path
 in this model, not necessarily that the state is empty or invalid in-game.
 All names and mappings carry the reconstruction limitations above.
 
@@ -520,7 +537,7 @@ All names and mappings carry the reconstruction limitations above.
 | 40 | 0-63 | 40 | `mushroom` | Mushroom |
 | 41 | 0-63 | 41 | `workbench` | Workbench |
 | 42 | 0-31, 48-49, 53, 63 | 42 | `anvil` | Anvil |
-| 42 | 32-47, 50-52, 54-62 | special `0x141e82f70` | *unresolved* | *unresolved* |
+| 42 | 32-47, 50-52, 54-62 | special `0x141e82f70` | `cauldron` | Cauldron |
 | 43 | 0-63 | 43 | `placed_lantern` | Lantern |
 | 44 | 0-63 | 44 | `mob_ice` | Block of Ice |
 | 45 | 0-63 | 45 | `rail` | Rail |
@@ -560,8 +577,8 @@ All names and mappings carry the reconstruction limitations above.
 | 68 | 0-63 | 68 | `vine` | Cave Vine |
 | 69 | 0-63 | 69 | `mycelium_vine` | Mycelium Vine |
 | 70 | 0-23 | 70 | `coal_ore` | Coal Ore |
-| 70 | 24-27 | special `0x141e82ef0` | *unresolved* | *unresolved* |
-| 70 | 28-31 | special `0x141e82f30` | *unresolved* | *unresolved* |
+| 70 | 24-27 | special `0x141e82ef0` | `flint_nodule` | Loose Flint |
+| 70 | 28-31 | special `0x141e82f30` | `ground_stick` | Fallen Sticks |
 | 70 | 32-63 | 278 | *empty* | *empty* |
 | 71 | 0-63 | 71 | `purple_lichen` | Purple Lichen |
 | 72 | 0-63 | 72 | `purple_mushroom` | Purple Mushroom |
@@ -584,7 +601,7 @@ All names and mappings carry the reconstruction limitations above.
 | 83 | 0-63 | 83 | `maple_sapling` | Maple Sapling |
 | 84 | 0-63 | 84 | `magma_crystal_block` | Magma Crystal Block |
 | 85 | 0-15, 23-31 | 85 | `snow_layer` | Snow |
-| 85 | 16-22 | special `0x141e82fb0` | *unresolved* | *unresolved* |
+| 85 | 16-22 | special `0x141e82fb0` | `snow_block` | Snow Block |
 | 85 | 32-63 | 299 | `ash_pile` | Ash Pile |
 | 86 | 0-63 | 86 | `snowy_grass` | Snowy Grass Block |
 | 87 | 0-63 | 87 | `pine_leaves` | Pine Needles |

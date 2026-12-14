@@ -31,6 +31,7 @@ class BlockProbePinTests(unittest.TestCase):
         from _re import block_constructor_probe as probe
         for fn, args in ((probe.constructor, (b'wrong',)),
                          (probe.lookup, (b'wrong', [0], 329, 323)),
+                         (probe.special_definition_names, (b'wrong', [])),
                          (probe.fluid_query, (b'wrong', [53 << 6],))):
             with self.assertRaises(ValueError):
                 fn(*args)
@@ -114,6 +115,21 @@ class BlockConstructorTests(unittest.TestCase):
                           ('index', 300), ('index', 260), ('special', 0x141E82EF0),
                           ('special', 0x141E82FB0), ('index', 118)])
 
+    def test_special_names_assembled_and_copied_to_lookup_addresses(self):
+        names = self.probe.special_definition_names(self.data, self.rows)
+        self.assertEqual(names, {
+            0x141E82EF0: ('flint_nodule', 'Loose Flint'),
+            0x141E82F30: ('ground_stick', 'Fallen Sticks'),
+            0x141E82F70: ('cauldron', 'Cauldron'),
+            0x141E82FB0: ('snow_block', 'Snow Block'),
+        })
+        synthetic_rows = self.rows.copy()
+        synthetic_rows[102] = (102, 'synthetic', 'Synthetic Name')
+        altered = self.probe.special_definition_names(self.data, synthetic_rows)
+        self.assertEqual(altered[0x141E82FB0], ('synthetic', 'Synthetic Name'))
+        for address in (0x141E82EF0, 0x141E82F30, 0x141E82F70):
+            self.assertEqual(altered[address], names[address])
+
     def test_all_fluid_data_values_select_the_same_named_definition(self):
         # This tests registry selection, not fluid rendering or behavior.
         for block_id, token in ((53, 'water'), (54, 'lava'), (175, 'icy_lava')):
@@ -137,6 +153,7 @@ class BlockConstructorTests(unittest.TestCase):
         groups = self.probe.all_data_groups(self.data)
         self.assertEqual(len(groups), 1024)
         results = self.probe.lookup(self.data, range(65536), len(self.rows), self.late_base)
+        special_names = self.probe.special_definition_names(self.data, self.rows)
         counts = {'index': 0, 'special': 0, 'fallback': 0}
         for block_id, entries in enumerate(groups):
             seen = set()
@@ -149,6 +166,8 @@ class BlockConstructorTests(unittest.TestCase):
                     counts[kind] += 1
                 if kind == 'index':
                     self.assertEqual((token, name), self.rows[value][1:])
+                elif kind == 'special':
+                    self.assertEqual((token, name), special_names[value])
                 else:
                     self.assertEqual((token, name), ('', ''))
             self.assertEqual(seen, set(range(64)))
