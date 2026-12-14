@@ -7,11 +7,17 @@ Set PEBBLE_PROXY_TRANSPARENT=1 to record without modifying traffic.
 Set PEBBLE_PROXY_OPERATOR=0 to disable operator injection only.
 Set PEBBLE_PROXY_SUPPORTER=1 to give the local client a gold name/cape view.
 Set PEBBLE_PROXY_PORT to choose a different loopback listener port.
+Set PEBBLE_PROXY_GROUND_VIEW_FILTER=1 for the experimental visual drop filter;
+it is disabled in transparent mode and does not change server ground state.
 """
 import socket, ssl, struct, threading, datetime, os, base64, json
 
+try:
+    from .ground_display_filter import GroundDisplayFilter
+except ImportError:
+    from ground_display_filter import GroundDisplayFilter
+
 CAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "captures")
-os.makedirs(CAP, exist_ok=True)
 STAMP = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
 LOG = os.path.join(CAP, f"session-{STAMP}.log")
 RAW = os.path.join(CAP, f"session-{STAMP}.jsonl")
@@ -23,6 +29,7 @@ FORCED_MODE = "creative"
 TRANSPARENT = os.environ.get("PEBBLE_PROXY_TRANSPARENT") == "1"
 INJECT_OPERATOR = os.environ.get("PEBBLE_PROXY_OPERATOR", "1") != "0"
 INJECT_SUPPORTER = os.environ.get("PEBBLE_PROXY_SUPPORTER") == "1"
+GROUND_VIEW_FILTER = os.environ.get("PEBBLE_PROXY_GROUND_VIEW_FILTER") == "1"
 
 def log(msg):
     with lock, open(LOG, "a", encoding="utf-8") as f:
@@ -36,7 +43,7 @@ def record(direction, body):
             "b64": base64.b64encode(body).decode(),
         }) + "\n")
 
-def pump(src, dst, tag):
+def pump(src, dst, tag, ground_filter=None):
     buf = b""
     own_id = None
     try:
@@ -88,6 +95,13 @@ def pump(src, dst, tag):
                         sm = json.loads(body)
                     except Exception:
                         sm = {}
+                    if ground_filter is not None:
+                        filtered = ground_filter.filter(sm)
+                        if filtered is None:
+                            handled = True
+                        elif filtered is not sm:
+                            body = json.dumps(filtered, separators=(",", ":")).encode()
+                            frame = struct.pack(">I", len(body)) + body
                     if sm.get("type") == "welcome" and isinstance(sm.get("player"), dict):
                         own_id = sm["player"].get("id")
                     if INJECT_SUPPORTER and own_id and sm.get("type") in ("name_styles", "wearing"):
@@ -139,6 +153,8 @@ def pump(src, dst, tag):
     except Exception as e:
         log(f"{tag} end {e!r}")
     finally:
+        if ground_filter is not None:
+            log(f"ground view filter: suppressed={ground_filter.suppressed} tracking_limit_reached={ground_filter.disabled}")
         try: dst.shutdown(socket.SHUT_WR)
         except Exception: pass
 
@@ -152,7 +168,8 @@ def handle(c, a):
         up.settimeout(None)
         log(f"upstream {up.version()} {up.cipher()[0]}")
         t1 = threading.Thread(target=pump, args=(c, up, "C>S"), daemon=True)
-        t2 = threading.Thread(target=pump, args=(up, c, "S>C"), daemon=True)
+        ground_filter = GroundDisplayFilter() if GROUND_VIEW_FILTER and not TRANSPARENT else None
+        t2 = threading.Thread(target=pump, args=(up, c, "S>C", ground_filter), daemon=True)
         t1.start(); t2.start(); t1.join(); t2.join()
     except Exception as e:
         log(f"handle error {e!r}")
@@ -163,15 +180,21 @@ def handle(c, a):
             except Exception:
                 pass
 
-open(LOG, "w").close()
-open(RAW, "w").close()
-log(f"listening {LISTEN[0]}:{LISTEN[1]} -> {UPSTREAM[0]}:{UPSTREAM[1]} transparent={TRANSPARENT} inject_operator={INJECT_OPERATOR} inject_supporter={INJECT_SUPPORTER}")
-srv = socket.socket()
-srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-srv.bind(LISTEN); srv.listen(16)
-while True:
-    try:
-        c, a = srv.accept()
-    except KeyboardInterrupt:
-        break
-    threading.Thread(target=handle, args=(c, a), daemon=True).start()
+def main():
+    os.makedirs(CAP, exist_ok=True)
+    open(LOG, "w").close()
+    open(RAW, "w").close()
+    log(f"listening {LISTEN[0]}:{LISTEN[1]} -> {UPSTREAM[0]}:{UPSTREAM[1]} transparent={TRANSPARENT} inject_operator={INJECT_OPERATOR} inject_supporter={INJECT_SUPPORTER} ground_view_filter={GROUND_VIEW_FILTER and not TRANSPARENT}")
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(LISTEN); srv.listen(16)
+    while True:
+        try:
+            c, a = srv.accept()
+        except KeyboardInterrupt:
+            break
+        threading.Thread(target=handle, args=(c, a), daemon=True).start()
+
+
+if __name__ == "__main__":
+    main()

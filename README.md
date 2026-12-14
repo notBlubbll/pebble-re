@@ -38,6 +38,7 @@ which is plain text. The emulator is incomplete and not production-ready.
   names and the observed title-only inventory
 - [`docs/LOCAL_SERVER.md`](docs/LOCAL_SERVER.md) — experimental emulator, private
   state, limitations and isolated tests
+- [`docs/PROXY.md`](docs/PROXY.md) — opt-in, client-view-only ground-item filter
 - [`docs/MINECRAFT_LOOK.md`](docs/MINECRAFT_LOOK.md) — generate a private,
   reversible Minecraft-style Pebble asset override (assets are not included)
 - [`docs/CHAT_RESEARCH.md`](docs/CHAT_RESEARCH.md) — channel, capability and
