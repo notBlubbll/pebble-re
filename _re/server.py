@@ -992,7 +992,9 @@ def handle(c, addr):
                 log(f"  portal event {t} id={msg.get('id') or (msg.get('portal') or {}).get('id')}")
             elif t == "ping":
                 if PRIVATE_VANISH and vanish_mod.is_toggle_ping(msg):
-                    set_player_mode(c, state, vanish_mod.toggle_mode(state))
+                    # /v is a server-side spectator request: keep the client in
+                    # creative, or it drops its own camera into spectator.
+                    set_player_mode(c, state, vanish_mod.toggle_mode(state), view="creative")
                 else:
                     send(c, {"type": "pong", "nonce": msg.get("nonce")})
             elif t in ("get_block_snapshot", "get_blocks"):
