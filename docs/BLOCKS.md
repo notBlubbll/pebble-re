@@ -391,6 +391,18 @@ sources, waterfalls, valid states or any missing in-game variation. There are
 `lava_0.png`–`lava_42.png` texture files in the installed 1207 assets;
 the filenames alone do not establish their use or mean 31 or 43 block types.
 
+There is also a **separate cauldron-water texture path**, not another
+established water block ID. In 1207, the routine at `0x14095cdc0` looks up
+`blocks/water_0` and, if available, generates tinted image variants for
+indices 2–15 using a color table and registers names of the form
+`blocks/cauldron_water_<index>` (`0x14095d1d3`–`0x14095d826`). A
+separate name formatter maps selector 1 to `blocks/water_0` and other
+selectors to the cauldron-water naming pattern (`0x1408cb210`). These are
+static texture-generation observations; the mapping of cauldron contents to
+selectors and their in-game appearance are unverified. They do not prove
+additional placeable water IDs or state meanings. The item catalog separately
+lists a Cauldron item, ID 617; that is an **item ID**, not a block ID.
+
 The same modeled lookup does select **different named definitions** for some
 other families. Examples below are representative data values, not all valid
 states; the selected definitions and live gameplay remain unverified:

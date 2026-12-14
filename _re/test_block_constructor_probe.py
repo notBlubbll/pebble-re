@@ -103,6 +103,30 @@ class BlockConstructorTests(unittest.TestCase):
                                  [('index', block_id)] * 64)
                 self.assertEqual(self.rows[block_id][1], token)
 
+    def test_cauldron_water_texture_generator_static_evidence(self):
+        # The selector bytes are texture inputs, not water-block state IDs.
+        import capstone
+        base, sections = item_catalog.pe_sections(self.data)
+
+        def at(va, size):
+            offset = item_catalog.va_to_off(base, sections, va)
+            return self.data[offset:offset + size]
+
+        self.assertEqual(at(0x141F8BAF0, 16), bytes(range(16)))
+        self.assertEqual(at(0x141F8BB00, 14), b'blocks/water_0')
+        self.assertEqual(at(0x141F8BB0E, 23), b'\x16blocks/cauldron_water_')
+        md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+        loop = list(md.disasm(at(0x14095D3D0, 28), 0x14095D3D0))
+        self.assertEqual([(i.mnemonic, i.op_str) for i in loop[:6]], [
+            ('cmp', 'rbx, 0x10'), ('je', '0x14095d84f'),
+            ('movzx', 'r14d, byte ptr [rsp + rbx + 0xe0]'),
+            ('inc', 'rbx'), ('cmp', 'r14b, 2'), ('jb', '0x14095d3d0')])
+        ins = next(md.disasm(at(0x14095D7A5, 5), 0x14095D7A5))
+        self.assertEqual((ins.mnemonic, ins.op_str),
+                         ('mov', 'byte ptr [rax + rdx + 3], 0xe1'))
+        selector = next(md.disasm(at(0x1408CB218, 3), 0x1408CB218))
+        self.assertEqual((selector.mnemonic, selector.op_str), ('cmp', 'dl, 1'))
+
     def test_later_variants_require_constructor_global(self):
         states = [(46 << 6) | d for d in (0, 4, 8, 12, 20, 24, 28)]
         self.assertEqual(self.probe.lookup(self.data, states, len(self.rows), self.late_base),
