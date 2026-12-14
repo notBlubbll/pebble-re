@@ -523,7 +523,10 @@ def announce_connection(state, joined):
     chat entry nor an error toast (an error is treated as fatal by the client)."""
     if vanish_mod.hidden(state, PRIVATE_VANISH):
         return
-    notice = {"type": "join_leave", "name": state["name"], "joined": joined}
+    notice = {"type": "styled_chat",
+              "from": {"id": "f" * 32, "name": "", "realm": {"kind": "hall"}},
+              "text": f"{state['name']} {'joined' if joined else 'left'} the world",
+              "global": True, "style": "plain"}
     with lock:
         for ident, peer in list(SESSIONS.items()):
             if ident != state["id"] and peer.get("joined"):
@@ -531,6 +534,70 @@ def announce_connection(state, joined):
                     send(CLIENTS[ident], notice)
                 except (OSError, KeyError):
                     pass
+
+GROUND_ITEMS = {}
+GROUND_SEQ = [0]
+
+
+def cheat_notice(c, state, text):
+    """Senderless system chat line, prefixed like the proxy's replies."""
+    realm = state.get("realm") or {"kind": "hall"}
+    try:
+        send(c, {"type": "styled_chat",
+                 "from": {"id": "f" * 32, "name": "", "realm": realm},
+                 "text": f"CHEATS: {text}", "global": False, "style": "plain"})
+    except OSError:
+        pass
+
+
+def broadcast_realm(realm, packet):
+    with lock:
+        for ident, peer in list(SESSIONS.items()):
+            if not peer.get("joined") or peer.get("realm") != realm:
+                continue
+            try:
+                send(CLIENTS[ident], packet)
+            except (OSError, KeyError):
+                pass
+
+
+def spawn_ground_item(c, state, item_id, count):
+    realm = state.get("realm")
+    key = realm_key(realm)
+    position = list(state.get("pos") or [0.0, 64.0, 0.0])
+    ground_id = int.from_bytes(os.urandom(8), "little")
+    item = {"id": ground_id, "stack": {"id": item_id, "n": count},
+            "p": position, "v": [0.0, 0.0, 0.0], "delay": 0.3333333, "held": True}
+    with lock:
+        GROUND_ITEMS.setdefault(key, {})[ground_id] = item
+    broadcast_realm(realm, {"type": "ground_news", "realm": realm,
+                            "items": [item], "gone": []})
+    cheat_notice(c, state, f"dropped {count} item {item_id} at your feet")
+
+
+def dot_command(c, state, text):
+    """Local cheat commands. A dot-prefixed line never reaches world chat."""
+    parts = text.split()
+    head = parts[0].lower() if parts else ""
+    if head == ".c" and len(parts) == 1:
+        current = state.get("mode", "creative")
+        set_player_mode(c, state, "survival" if current == "creative" else "creative")
+    elif head in (".d", ".drop") and len(parts) in (2, 3):
+        try:
+            item_id = int(parts[1])
+            count = int(parts[2]) if len(parts) == 3 else 1
+        except ValueError:
+            cheat_notice(c, state, "use .d <item> [count]")
+            return
+        if not (1 <= item_id <= 65535 and 1 <= count <= 64):
+            cheat_notice(c, state, "use .d <item> [count]")
+            return
+        spawn_ground_item(c, state, item_id, count)
+    elif head in (".g", ".dupe"):
+        cheat_notice(c, state, "inventory grants need the proxy; the local server can .d")
+    else:
+        cheat_notice(c, state, f"unknown cheat command: {head}")
+
 
 def schedule_leave(state):
     ident = state["id"]
@@ -1027,7 +1094,8 @@ def handle(c, addr):
             elif t == "get_vehicles":
                 send(c, {"type": "vehicles", "realm": realm, "vehicles": [], "next": None})
             elif t == "get_ground_items":
-                send(c, {"type": "ground_items", "realm": realm, "items": [], "next": None})
+                items = list(GROUND_ITEMS.get(realm_key(realm), {}).values())
+                send(c, {"type": "ground_items", "realm": realm, "items": items, "next": None})
             elif t == "get_hung_pictures":
                 send(c, {"type": "hung_pictures", "realm": realm, "revision": 0, "entries": [], "next": None})
             elif t == "get_player_heads":
@@ -1073,6 +1141,19 @@ def handle(c, addr):
                 relay_mob_hit(state, msg.get("hit"))
             elif t == "player_hit":
                 relay_player_hit(state, msg.get("target"), msg.get("hit"))
+            elif t == "take_ground_item":
+                gid = msg.get("id")
+                key = realm_key(realm)
+                with lock:
+                    ground = GROUND_ITEMS.get(key, {}).pop(gid, None)
+                    GROUND_SEQ[0] += 1
+                    seq = GROUND_SEQ[0]
+                if ground is not None:
+                    broadcast_realm(realm, {"type": "ground_news", "realm": realm,
+                                            "items": [], "gone": [gid]})
+                    send(c, {"type": "ground_taken", "realm": realm,
+                             "request": msg.get("request"), "id": gid,
+                             "stack": ground["stack"], "seq": seq})
             elif t == "died":
                 if state.get("joined") and not state.get("dead"):
                     state["dead"] = True
@@ -1108,9 +1189,16 @@ def handle(c, addr):
                 send(c, {"type": "dimension_about", "key": info["key"],
                          "about": "Local dimension: " + info["title"], "by": "Local server"})
             elif t == "channel_chat":
-                channel_chat(c, state, msg, discord_explicit=True)
+                chat_text = msg.get("text")
+                if isinstance(chat_text, str) and chat_text.strip().startswith("."):
+                    dot_command(c, state, chat_text.strip())
+                else:
+                    channel_chat(c, state, msg, discord_explicit=True)
             elif t == "chat":
                 text = msg.get("text") or ""
+                if text.strip().startswith("."):
+                    dot_command(c, state, text.strip())
+                    continue
                 if text.startswith("/"):
                     parts = text[1:].split()
                     cmd = (parts[0].lower() if parts else "")
