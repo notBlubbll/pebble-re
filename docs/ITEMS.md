@@ -1,8 +1,9 @@
 # Pebble item system and catalogue
 
-> **Incomplete research catalogue:** 178 named item records have been decoded
-> statically for this build. The full item and block ID maps and most
-> item-to-slot bindings are not yet known; slot guesses are not authoritative.
+> **Incomplete research catalogue:** 214 item records with token and display
+> name have been decoded statically for this build. The full item and block ID
+> maps and most item-to-slot bindings are not yet known; slot guesses are not
+> authoritative.
 
 Jump to the [numeric item table](#item-ids), [item token table](#item-table),
 or [inventory and equipment fields](#equipment-slots).
@@ -426,20 +427,21 @@ by itself prove which other strings the game accepts as aliases.
 <a id="candidate-ids"></a>
 #### 2.5.4 Named numeric item records (generated)
 
-The **178 rows** below come from `_re/item_catalog.py`, using the five exact
-record fields: token pointer and length, display-name pointer and length, and
-the low word of the packed ID. The extractor handles the first 30-record
-allocation and vector appends indexed by `rcx` or `r8`. The field stores must
+The **214 rows** below come from `_re/item_catalog.py`: 178 use five exact
+record fields (token pointer and length, display-name pointer and length, and
+the low word of the packed ID); three more follow the material loops described
+in §2.5.5, and 33 follow the late loops described in §2.5.6. The direct
+extractor handles the first 30-record allocation and vector appends indexed by
+`rcx` or `r8`. The field stores must
 share a basic block; a pointer in a Windows x64 nonvolatile register may be
 traced back across calls only when there is no intervening write or direct jump
 into the window. The record-store VA is included for review. No display name is
 inferred by cutting the concatenated literal at a guessed boundary.
 
 These are **static record decodes**, not live-client tests. The conservative
-analysis does not fully model indirect branches or runtime-computed records.
-Missing IDs are **unknown**, not necessarily unused. Material-family loops can
-construct records from another data table as well as empty-name records: do
-not assume `357..487` is a reserved or unused range. The first named number
+analysis does not fully model indirect branches or all runtime-computed records.
+Missing IDs are **unknown**, not necessarily unused. Material-family loops
+construct both named and empty-name records; see §2.5.5. The first named number
 here is 256; that does not establish how IDs below it work.
 
 The slot column is **inferred from the token name only**, not from an
@@ -544,6 +546,9 @@ and its older `~N?` candidates, see §10.
 | 354 (0x162) | `iron_shovel` | Iron Shovel | not established | `0x1410b3135` |
 | 355 (0x163) | `iron_sword` | Iron Sword | not established | `0x1410b321c` |
 | 356 (0x164) | `iron_hoe` | Iron Hoe | not established | `0x1410b3303` |
+| 387 (0x183) | `sulfur` | Sulfur | not established | `0x1410b3658` |
+| 441 (0x1b9) | `gold_ingot` | Gold Ingot | not established | `0x1410b389a` |
+| 442 (0x1ba) | `copper_ingot` | Copper Ingot | not established | `0x1410b389a` |
 | 488 (0x1e8) | `jelly` | Jelly | not established | `0x1410b3cb1` |
 | 489 (0x1e9) | `fire_jelly` | Fire Jelly | not established | `0x1410b3d98` |
 | 490 (0x1ea) | `magic_key` | Magic Key | not established | `0x1410b3e78` |
@@ -587,6 +592,19 @@ and its older `~N?` candidates, see §10.
 | 571 (0x23b) | `trophy_gold` | Gold Trophy | not established | `0x1410b6139` |
 | 572 (0x23c) | `trophy_silver` | Silver Trophy | not established | `0x1410b621b` |
 | 573 (0x23d) | `trophy_copper` | Copper Trophy | not established | `0x1410b62fd` |
+| 574 (0x23e) | `poppy` | Poppy | not established | `0x1410b6387` |
+| 575 (0x23f) | `emberspire` | Emberspire | not established | `0x1410b6387` |
+| 576 (0x240) | `mintfrost` | Mintfrost | not established | `0x1410b6387` |
+| 577 (0x241) | `velvet_spur` | Velvet Spur | not established | `0x1410b6387` |
+| 578 (0x242) | `flower` | Flower | not established | `0x1410b6387` |
+| 579 (0x243) | `oasis_crown` | Oasis Crown | not established | `0x1410b6387` |
+| 580 (0x244) | `meadow_freckles` | Meadow Freckles | not established | `0x1410b6387` |
+| 581 (0x245) | `duskcap` | Duskcap | not established | `0x1410b6387` |
+| 582 (0x246) | `ambercap` | Ambercap | not established | `0x1410b6387` |
+| 583 (0x247) | `peachplume` | Peachplume | not established | `0x1410b6387` |
+| 584 (0x248) | `butter_ruffle` | Butter Ruffle | not established | `0x1410b6387` |
+| 585 (0x249) | `nightbriar` | Nightbriar | not established | `0x1410b6387` |
+| 586 (0x24a) | `sunflower` | Sunflower | not established | `0x1410b6387` |
 | 587 (0x24b) | `spikes` | Spikes | not established | `0x1410b65b6` |
 | 588 (0x24c) | `iron_bars` | Iron Bars | not established | `0x1410b661e` |
 | 589 (0x24d) | `chain` | Chain | not established | `0x1410b6686` |
@@ -599,6 +617,15 @@ and its older `~N?` candidates, see §10.
 | 597 (0x255) | `ring` | Ring | ring slot family | `0x1410b6b3e` |
 | 598 (0x256) | `world_trim` | World Trim | not established | `0x1410b6c28` |
 | 599 (0x257) | `flint` | Flint | not established | `0x1410b6d03` |
+| 600 (0x258) | `crude_pickaxe` | Crude Pickaxe | not established | `0x1410b704c` |
+| 601 (0x259) | `crude_axe` | Crude Axe | not established | `0x1410b704c` |
+| 602 (0x25a) | `bone_pickaxe` | Bone Pickaxe | not established | `0x1410b704c` |
+| 603 (0x25b) | `bone_axe` | Bone Axe | not established | `0x1410b704c` |
+| 604 (0x25c) | `copper_pickaxe` | Copper Pickaxe | not established | `0x1410b704c` |
+| 605 (0x25d) | `copper_axe` | Copper Axe | not established | `0x1410b704c` |
+| 606 (0x25e) | `copper_shovel` | Copper Shovel | not established | `0x1410b704c` |
+| 607 (0x25f) | `copper_sword` | Copper Sword | not established | `0x1410b704c` |
+| 608 (0x260) | `copper_hoe` | Copper Hoe | not established | `0x1410b704c` |
 | 609 (0x261) | `wooden_sign` | Wooden Sign | not established | `0x1410b722e` |
 | 610 (0x262) | `water_jelly` | Water Jelly | not established | `0x1410b7315` |
 | 611 (0x263) | `player_head` | Player Head | not established | `0x1410b73f5` |
@@ -622,6 +649,17 @@ and its older `~N?` candidates, see §10.
 | 629 (0x275) | `pine_sapling` | Pine Sapling | not established | `0x1410b81ef` |
 | 630 (0x276) | `redwood_sapling` | Redwood Sapling | not established | `0x1410b82d0` |
 | 631 (0x277) | `mangrove_sapling` | Mangrove Sapling | not established | `0x1410b83b1` |
+| 632 (0x278) | `santa_hat` | Santa Hat | not established | `0x1410b8594` |
+| 633 (0x279) | `reindeer_antlers` | Reindeer Antlers | not established | `0x1410b8594` |
+| 634 (0x27a) | `christmas_jumper` | Christmas Jumper | not established | `0x1410b8594` |
+| 635 (0x27b) | `elf_boots` | Elf Boots | armor slot (feet by name) | `0x1410b8594` |
+| 636 (0x27c) | `candy_cane_pickaxe` | Candy Cane | not established | `0x1410b8594` |
+| 638 (0x27e) | `wizard_hat` | Wizard Hat | not established | `0x1410b8594` |
+| 639 (0x27f) | `snowman_hat` | Snowman Hat | not established | `0x1410b8594` |
+| 640 (0x280) | `snowman_scarf` | Snowman Scarf | not established | `0x1410b8594` |
+| 641 (0x281) | `snow_head` | Snowman Head | not established | `0x1410b8594` |
+| 642 (0x282) | `snow_body` | Snowman Body | not established | `0x1410b8594` |
+| 643 (0x283) | `snow_boots` | Snowman Base | armor slot (feet by name) | `0x1410b8594` |
 | 644 (0x284) | `christmas_bed` | Christmas Bed | not established | `0x1410b881c` |
 | 645 (0x285) | `christmas_tree` | Christmas Tree | not established | `0x1410b8903` |
 | 646 (0x286) | `village_chart` | Village Chart | not established | `0x1410b89e3` |
@@ -630,9 +668,145 @@ and its older `~N?` candidates, see §10.
 | 649 (0x289) | `eyeball` | Eyeball | not established | `0x1410b8c84` |
 <!-- NUMERIC-IDS:END -->
 
-Further static analysis of the material loops, or an independently approved
-runtime or creative-menu verification, could close some gaps. The full mapping
-is **not yet recovered**.
+#### 2.5.5 Material-loop and empty records
+
+Three loops in `sub_1410ad700` iterate two equivalent 54-entry tables at
+`0x1421cad28` and `0x141fa5360` (stride `0x48`; category byte `+0x40`). The
+first loop selects categories 1, 2 and 4. The second and third select categories
+0, 1 and 3, assigning consecutive IDs starting at `392` and `440` respectively.
+The first loop starts after the 101 explicitly decoded `256..356` records;
+its zero-length branch adds `0x100` to the current append index at
+`0x1410b340b..0x1410b3442`. Its sole category-2 row, sulfur, computes the
+same ID using a rank over categories 1/2/4 plus `0x165` at
+`0x1410b3488..0x1410b350c` and copies the table's exact-length strings at
+`0x1410b3530..0x1410b3658`.
+
+In the second loop `0x1410b36d0..0x1410b371d` stores zero-length token and
+display-name fields for every selected material. In the third loop, the gold
+and copper branches load exact token/name literals at `0x1410b39d3` and
+`0x1410b3bad`; their computed IDs and lengths are stored at
+`0x1410b3869..0x1410b389a`. The iron branch stores empty fields at ID 440,
+not `iron_ingot`: the separately named iron ingot is ID 275. All other third
+loop records also have empty token/name fields. Altogether the three loops
+produce 131 IDs: the three named entries in §2.5.4 and 128 empty-field records.
+
+The source material token below identifies the **table iteration**, not a
+token, name, appearance, category or usability for the resulting item. A dash
+means the loop skips that table row. Except for sulfur 387, gold ingot 441 and
+copper ingot 442, these cells have empty item-token and display-name fields.
+Empty fields do **not** prove the IDs are unused or unusable; other code and the
+separate lookup field may still give them meaning.
+
+<!-- MATERIAL-IDS:BEGIN -->
+| table index | source material token | first loop | second loop | third loop |
+|---|---|---|---|---|
+| 0 | `iron` | — | 392 | 440 |
+| 1 | `gold` | — | 393 | 441 |
+| 2 | `copper` | — | 394 | 442 |
+| 3 | `tin` | 357 | 395 | 443 |
+| 4 | `manganese` | 358 | 396 | 444 |
+| 5 | `zinc` | 359 | 397 | 445 |
+| 6 | `silver` | 360 | 398 | 446 |
+| 7 | `platinum` | 361 | 399 | 447 |
+| 8 | `ignatius` | 362 | 400 | 448 |
+| 9 | `shadow_iron` | 363 | 401 | 449 |
+| 10 | `lemurite` | 364 | 402 | 450 |
+| 11 | `midasium` | 365 | 403 | 451 |
+| 12 | `vyroxeres` | 366 | 404 | 452 |
+| 13 | `ceruclase` | 367 | 405 | 453 |
+| 14 | `adluorite` | 368 | 406 | 454 |
+| 15 | `kalendrite` | 369 | 407 | 455 |
+| 16 | `vulcanite` | 370 | 408 | 456 |
+| 17 | `sanguinite` | 371 | 409 | 457 |
+| 18 | `prometheum` | 372 | 410 | 458 |
+| 19 | `deep_iron` | 373 | 411 | 459 |
+| 20 | `infusolium` | 374 | 412 | 460 |
+| 21 | `oureclase` | 375 | 413 | 461 |
+| 22 | `aredrite` | 376 | 414 | 462 |
+| 23 | `astral_silver` | 377 | 415 | 463 |
+| 24 | `carmot` | 378 | 416 | 464 |
+| 25 | `mithril` | 379 | 417 | 465 |
+| 26 | `rubracium` | 380 | 418 | 466 |
+| 27 | `orichalcum` | 381 | 419 | 467 |
+| 28 | `adamantine` | 382 | 420 | 468 |
+| 29 | `atlarus` | 383 | 421 | 469 |
+| 30 | `eximite` | 384 | 422 | 470 |
+| 31 | `meutoite` | 385 | 423 | 471 |
+| 32 | empty | 386 | — | — |
+| 33 | `sulfur` | 387 | — | — |
+| 34 | empty | 388 | — | — |
+| 35 | empty | 389 | — | — |
+| 36 | empty | 390 | — | — |
+| 37 | empty | 391 | — | — |
+| 38 | `bronze` | — | 424 | 472 |
+| 39 | `hepatizon` | — | 425 | 473 |
+| 40 | `angmallen` | — | 426 | 474 |
+| 41 | `damascus_steel` | — | 427 | 475 |
+| 42 | `steel` | — | 428 | 476 |
+| 43 | `brass` | — | 429 | 477 |
+| 44 | `electrum` | — | 430 | 478 |
+| 45 | `shadow_steel` | — | 431 | 479 |
+| 46 | `inolashite` | — | 432 | 480 |
+| 47 | `amordrine` | — | 433 | 481 |
+| 48 | `black_steel` | — | 434 | 482 |
+| 49 | `quicksilver` | — | 435 | 483 |
+| 50 | `haderoth` | — | 436 | 484 |
+| 51 | `celenegil` | — | 437 | 485 |
+| 52 | `tartarite` | — | 438 | 486 |
+| 53 | `desichalkos` | — | 439 | 487 |
+<!-- MATERIAL-IDS:END -->
+
+The following records also have pointer value `1` and length
+`0` for **both** token and display name. The addresses are the packed-ID
+stores. An earlier lookup using a string is not proof that the record carries
+that string as its name. All are direct decodes except 637, the conditional
+cosmetic-loop record described in §2.5.6.
+
+<!-- EMPTY-IDS:BEGIN -->
+| item id | record store |
+|---|---|
+| 299 (0x12b) | `0x1410b00d0` |
+| 313 (0x139) | `0x1410b0d2e` |
+| 314 (0x13a) | `0x1410b0e0f` |
+| 317 (0x13d) | `0x1410b10b0` |
+| 318 (0x13e) | `0x1410b1191` |
+| 319 (0x13f) | `0x1410b1272` |
+| 338 (0x152) | `0x1410b22e2` |
+| 593 (0x251) | `0x1410b6923` |
+| 637 (0x27d) | `0x1410b8594` |
+<!-- EMPTY-IDS:END -->
+
+#### 2.5.6 Late loops, blank displays and remaining unknowns [1207]
+
+The 574–586 flower loop takes 13 pointer/length pairs from `0x142205080`
+(stride `0x60`) and writes IDs at `0x1410b6387`. The 600–608 tool loop uses
+nine stack descriptors set at `0x1410b6d2d..0x1410b6fce` and stores the
+packed IDs at `0x1410b704c`. The 632–643 cosmetic loop uses a pointer table at
+`0x142208fc0` and stores IDs at `0x1410b8594`. Its entry 5 is a NULL
+descriptor, but the branch at `0x1410b8690` **still appends** ID 637 with both
+record strings empty; it does not skip that ID. The `stick` lookup in that
+branch is not its record token or display name. All these loops are modeled
+specifically for the pinned build; the shared store addresses appear in §2.5.4.
+
+Two more records have a decoded token but an explicitly empty display name:
+
+<!-- BLANK-DISPLAY-IDS:BEGIN -->
+| item id | record token | display name | record store |
+|---|---|---|---|
+| 561 (0x231) | `retired_red_shell_cart` | empty | `0x1410b5a69` |
+| 562 (0x232) | `retired_green_shell_cart` | empty | `0x1410b5b41` |
+<!-- BLANK-DISPLAY-IDS:END -->
+
+These fields alone do not prove that the records are unusable or equippable.
+The loop at `0x1410b4c5f..0x1410b4cda` appends 38 IDs 512–549, and three
+following records have IDs 550–552; their string fields are copied from a
+runtime-populated descriptor table whose contents have not yet been recovered.
+They are **unknown**, not automatically absent or empty. The initializer
+constructs a record for each ID 256–649: 214 have both names decoded, 137 have
+both fields empty (including the 128 material-loop entries), two have a token
+but an empty display, and 41 have unresolved fields. This static accounting
+does not establish how any entry behaves at runtime, nor the meaning of IDs
+below 256 or outside this range. The full item and block maps remain unresolved.
 
 ---
 
@@ -1043,7 +1217,7 @@ Trims are applied to gear and stored in the stack's `trim` field.
 
 ## 9. Unverified / open questions
 
-- **Full item type ID mapping** - unknown. §2.5.4 statically decodes 178 named
+- **Full item type ID mapping** - unknown. §2.5.4 statically decodes 214 named
   records; `0x1f4` = `magic_mirror` has independent static corroboration. The
   general name-registry index is a separate value.
 - **Item-to-equipment-slot bindings and armor list order** - unverified; names
@@ -1245,15 +1419,15 @@ Reading rules:
 | 135 | Ring | ring_band | + | ring slot family | slot exists (trim target/ghost icon); item membership inferred from name | ? |
 | 136 | World Trim | world_trim | - | unassigned | no slot-specific evidence | 598 (static record) |
 | 137 | Flint | flint | + | unassigned | no slot-specific evidence | 599 (static record) |
-| 138 | Crude Pickaxe | crude_pickaxe | - | unassigned | hand tool/weapon by name; no slot binding recovered | ? |
-| 139 | Crude Axe | crude_axe | - | unassigned | hand tool/weapon by name; no slot binding recovered | ? |
-| 140 | Bone Pickaxe | bone_pickaxe | - | unassigned | hand tool/weapon by name; no slot binding recovered | ? |
-| 141 | Bone Axe | bone_axe | - | unassigned | hand tool/weapon by name; no slot binding recovered | ? |
-| 142 | Copper Pickaxe | copper_pickaxe | - | unassigned | hand tool/weapon by name; no slot binding recovered | ? |
-| 143 | Copper Axe | copper_axe | - | unassigned | hand tool/weapon by name; no slot binding recovered | ? |
-| 144 | Copper Shovel | copper_shovel | - | unassigned | hand tool/weapon by name; no slot binding recovered | ? |
-| 145 | Copper Sword | copper_sword | - | unassigned | hand tool/weapon by name; no slot binding recovered | ? |
-| 146 | Copper Hoe | copper_hoe | - | unassigned | hand tool/weapon by name; no slot binding recovered | ? |
+| 138 | Crude Pickaxe | crude_pickaxe | - | unassigned | hand tool/weapon by name; no slot binding recovered | 600 (static record) |
+| 139 | Crude Axe | crude_axe | - | unassigned | hand tool/weapon by name; no slot binding recovered | 601 (static record) |
+| 140 | Bone Pickaxe | bone_pickaxe | - | unassigned | hand tool/weapon by name; no slot binding recovered | 602 (static record) |
+| 141 | Bone Axe | bone_axe | - | unassigned | hand tool/weapon by name; no slot binding recovered | 603 (static record) |
+| 142 | Copper Pickaxe | copper_pickaxe | - | unassigned | hand tool/weapon by name; no slot binding recovered | 604 (static record) |
+| 143 | Copper Axe | copper_axe | - | unassigned | hand tool/weapon by name; no slot binding recovered | 605 (static record) |
+| 144 | Copper Shovel | copper_shovel | - | unassigned | hand tool/weapon by name; no slot binding recovered | 606 (static record) |
+| 145 | Copper Sword | copper_sword | - | unassigned | hand tool/weapon by name; no slot binding recovered | 607 (static record) |
+| 146 | Copper Hoe | copper_hoe | - | unassigned | hand tool/weapon by name; no slot binding recovered | 608 (static record) |
 | 147 | Wooden Sign | wooden_sign | - | unassigned | no slot-specific evidence | 609 (static record) |
 | 148 | Water Jelly | water_jelly | - | unassigned | no slot-specific evidence | 610 (static record) |
 | 149 | Player Head | player_head | - | unassigned | no slot-specific evidence | 611 (static record) |

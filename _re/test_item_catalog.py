@@ -314,6 +314,26 @@ class DirectRecordTests(unittest.TestCase):
             with self.subTest(vector=vector):
                 self.assertEqual(ic.direct_records(*self.fixture(vector=vector, post_record=bytes.fromhex(code))), [])
 
+    def empty_fixture(self, pointer=1, length=0, post_record=b""):
+        code = bytes.fromhex("48 8b 44 24 40 48 6b cf 38")
+        code += bytes.fromhex("48 c7 04 08") + struct.pack("<I", pointer)
+        code += bytes.fromhex("48 c7 44 08 08") + struct.pack("<I", length)
+        code += bytes.fromhex("48 c7 44 08 10") + struct.pack("<I", pointer)
+        code += bytes.fromhex("48 c7 44 08 18") + struct.pack("<I", length)
+        code += b"\x48\xba" + struct.pack("<Q", 0x100000001012b)
+        code += bytes.fromhex("48 89 54 08 28") + post_record
+        return self.disassemble(code, 0x1410b0000), b"", 0x140000000, []
+
+    def test_empty_direct_records_are_opt_in_and_exact(self):
+        fixture = self.empty_fixture()
+        self.assertEqual(ic.direct_records(*fixture), [])
+        rows = ic.direct_records(*fixture, include_empty=True)
+        self.assertEqual([(r["item"], r["id"], r["name"]) for r in rows], [(299, "", "")])
+        self.assertEqual(ic.direct_records(*self.empty_fixture(pointer=2), include_empty=True), [])
+        self.assertEqual(ic.direct_records(*self.empty_fixture(length=1), include_empty=True), [])
+        self.assertEqual(ic.direct_records(*self.empty_fixture(post_record=bytes.fromhex("c6 44 08 09 01")),
+                                           include_empty=True), [])
+
     def test_installed_binary_record_examples(self):
         if not os.path.exists(EXE_1207):
             self.skipTest("1207 binary not present")
@@ -328,6 +348,115 @@ class DirectRecordTests(unittest.TestCase):
                                  500: ("magic_mirror", "Magic Mirror"),
                                  649: ("eyeball", "Eyeball")}.items():
             self.assertEqual(by_id[number], expected)
+        all_rows = ic.direct_records(ic.disassemble_init(data, base, secs), data, base, secs, include_empty=True)
+        self.assertEqual({r["item"] for r in all_rows if not r["id"] and r["item"] <= 356},
+                         {299, 313, 314, 317, 318, 319, 338})
+        self.assertEqual({r["item"] for r in all_rows if 256 <= r["item"] <= 356}, set(range(256, 357)))
+        partial = ic.direct_records(ic.disassemble_init(data, base, secs), data, base, secs,
+                                    include_blank_display=True)
+        self.assertEqual([(r["item"], r["id"], r["name"]) for r in partial if not r["name"]],
+                         [(561, "retired_red_shell_cart", ""), (562, "retired_green_shell_cart", "")])
+
+
+class MaterialLoopTests(unittest.TestCase):
+    def synthetic_materials(self):
+        kinds = [0] * 3 + [1] * 29 + [4, 2] + [4] * 4 + [3] * 16
+        rows = [{"index": i, "kind": kind, "token": "x%d" % i, "name": "X%d" % i}
+                for i, kind in enumerate(kinds)]
+        for i, token in ((0, "iron"), (1, "gold"), (2, "copper"), (33, "sulfur")):
+            rows[i]["token"] = token
+        rows[33]["name"] = "Sulfur"
+        return rows
+
+    def run_model(self, rows):
+        return ic.material_loop_records(rows, ("gold_ingot", "Gold Ingot"),
+                                        ("copper_ingot", "Copper Ingot"))
+
+    def test_loop_rank_and_named_exceptions(self):
+        rows, named = self.run_model(self.synthetic_materials())
+        self.assertEqual([r["item"] for r in named], [387, 441, 442])
+        self.assertEqual((rows[0]["first"], rows[0]["second"], rows[0]["third"]), (None, 392, 440))
+        self.assertEqual((rows[3]["first"], rows[3]["second"], rows[3]["third"]), (357, 395, 443))
+        self.assertEqual(rows[32]["first"], 386)
+        self.assertEqual(rows[33]["first"], 387)
+        self.assertEqual((rows[53]["second"], rows[53]["third"]), (439, 487))
+        all_ids = [r[k] for r in rows for k in ("first", "second", "third") if r[k] is not None]
+        self.assertEqual(len(all_ids), 131)
+        self.assertEqual(set(all_ids), set(range(357, 488)))
+
+    def test_changed_category_or_material_rejected(self):
+        rows = self.synthetic_materials()
+        rows[32]["kind"] = 2
+        with self.assertRaises(ic.BuildError):
+            self.run_model(rows)
+        rows = self.synthetic_materials()
+        rows[33]["token"] = "other"
+        with self.assertRaises(ic.BuildError):
+            self.run_model(rows)
+
+    def test_installed_binary_material_tables(self):
+        if not os.path.exists(EXE_1207):
+            self.skipTest("1207 binary not present")
+        data = read_bytes(EXE_1207)
+        self.assertTrue(ic.check_build(data))
+        base, secs = ic.pe_sections(data)
+        rows, named = ic.extract_material_records(data, base, secs)
+        self.assertEqual([(r["item"], r["id"], r["name"]) for r in named],
+                         [(387, "sulfur", "Sulfur"), (441, "gold_ingot", "Gold Ingot"),
+                          (442, "copper_ingot", "Copper Ingot")])
+        self.assertEqual(rows[3]["material"], "tin")
+        self.assertEqual(rows[53]["material"], "desichalkos")
+
+
+class LateLoopTests(unittest.TestCase):
+    def test_installed_late_loop_records(self):
+        if not os.path.exists(EXE_1207):
+            self.skipTest("1207 binary not present")
+        data = read_bytes(EXE_1207)
+        self.assertTrue(ic.check_build(data))
+        base, secs = ic.pe_sections(data)
+        named, empty = ic.extract_late_records(data, base, secs)
+        self.assertEqual(len(named), 33)
+        by_id = {r["item"]: (r["id"], r["name"]) for r in named}
+        for number, expected in {574: ("poppy", "Poppy"), 586: ("sunflower", "Sunflower"),
+                                 600: ("crude_pickaxe", "Crude Pickaxe"),
+                                 608: ("copper_hoe", "Copper Hoe"),
+                                 632: ("santa_hat", "Santa Hat"),
+                                 636: ("candy_cane_pickaxe", "Candy Cane"),
+                                 638: ("wizard_hat", "Wizard Hat"),
+                                 643: ("snow_boots", "Snowman Base")}.items():
+            self.assertEqual(by_id[number], expected)
+        self.assertNotIn(637, by_id)
+        self.assertEqual([(r["item"], r["id"], r["name"]) for r in empty], [(637, "", "")])
+
+    @unittest.skipIf(ic.capstone is None, "capstone not installed")
+    def test_installed_record_accounting_has_no_gaps_or_overlaps(self):
+        if not os.path.exists(EXE_1207):
+            self.skipTest("1207 binary not present")
+        data = read_bytes(EXE_1207)
+        self.assertTrue(ic.check_build(data))
+        base, secs = ic.pe_sections(data)
+        direct = ic.direct_records(ic.disassemble_init(data, base, secs), data, base, secs,
+                                   include_empty=True, include_blank_display=True)
+        materials, material_named = ic.extract_material_records(data, base, secs)
+        late_named, late_empty = ic.extract_late_records(data, base, secs)
+        material_ids = {r[k] for r in materials for k in ("first", "second", "third") if r[k] is not None}
+        named_material_ids = {r["item"] for r in material_named}
+        groups = [
+            {r["item"] for r in direct if r["id"] and r["name"]} | named_material_ids
+            | {r["item"] for r in late_named},
+            {r["item"] for r in direct if not r["id"]} | (material_ids - named_material_ids)
+            | {r["item"] for r in late_empty},
+            {r["item"] for r in direct if r["id"] and not r["name"]},
+            set(range(512, 553)),  # reviewed runtime-derived fields remain unknown
+        ]
+        self.assertEqual([len(group) for group in groups], [214, 137, 2, 41])
+        self.assertEqual(sum(map(len, groups)), len(set().union(*groups)))
+        self.assertEqual(set().union(*groups), set(range(256, 650)))
+
+    def test_unbacked_late_table_refused(self):
+        with self.assertRaises(ic.BuildError):
+            ic.extract_late_records(b"", 0x140000000, [])
 
 
 class CliTests(unittest.TestCase):
@@ -408,7 +537,10 @@ class CliTests(unittest.TestCase):
             doc = os.path.join(temp, "items.md")
             with open(doc, "wb") as f:
                 f.write(b"before\n<!-- NUMERIC-IDS:BEGIN -->\n<!-- NUMERIC-IDS:END -->\n"
-                        b"<!-- ITEM-CATALOG:BEGIN -->\n<!-- ITEM-CATALOG:END -->\nafter\n")
+                        b"<!-- ITEM-CATALOG:BEGIN -->\n<!-- ITEM-CATALOG:END -->\n"
+                        b"<!-- MATERIAL-IDS:BEGIN -->\n<!-- MATERIAL-IDS:END -->\n"
+                        b"<!-- EMPTY-IDS:BEGIN -->\n<!-- EMPTY-IDS:END -->\n"
+                        b"<!-- BLANK-DISPLAY-IDS:BEGIN -->\n<!-- BLANK-DISPLAY-IDS:END -->\nafter\n")
             args = ("--exe", EXE_1207, "--assets", temp, "--update", doc)
             first = self.run_cli(*args)
             self.assertEqual(first.returncode, 0, first.stderr)

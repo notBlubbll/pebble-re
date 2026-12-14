@@ -5,15 +5,17 @@ registry initialiser `sub_1410ad700` references individual tokens with
 RIP-relative `lea` instructions, so the referenced offsets give a tokenisation
 of the literal without guessing where an id ends and a display name begins.
 
-Two generated blocks are produced:
+Five generated blocks are produced:
 
 * `ITEM-CATALOG` - `display name <- lowercase token(s)`.  This is a
    tokenisation, not an item list. A group with more than one lowercase token,
    or a detected merged display name, is marked ambiguous and never gets a slot
    or a numeric id assigned. The merge detection is heuristic and can miss cases.
 * `NUMERIC-IDS` - named records with an explicitly stored low u16 at +0x28 and
-  exact-length id and display strings. The extraction is conservative static
-  analysis, not a runtime verification or a complete item list.
+  exact-length id and display strings, including reviewed loop models.
+* `MATERIAL-IDS`, `EMPTY-IDS`, and `BLANK-DISPLAY-IDS` - modeled material
+  iterations and records with empty string fields. These are conservative
+  static analyses, not runtime verification or a complete item list.
 
 Build pinning: all modes refuse a binary whose SHA256 is not the 2026121207
 hash. Capstone is required for `--check` and `--update`; without it those modes
@@ -306,7 +308,7 @@ def disassemble_init(data, image_base, secs, capstone_module=_UNSET):
                           INIT_START))
 
 
-def direct_records(ins, data, image_base, secs):
+def direct_records(ins, data, image_base, secs, include_empty=False, include_blank_display=False):
     """Extract complete records whose five fields are constant within one block.
 
     Record stores must share a basic block. A nonvolatile pointer may be
@@ -346,16 +348,23 @@ def direct_records(ins, data, image_base, secs):
     def complete(rec, site):
         if not all(k in rec for k in (0, 8, 0x10, 0x18, 0x28)):
             return
+        empty = rec[0] == 1 and rec[8] == 0 and rec[0x10] == 1 and rec[0x18] == 0
+        if empty:
+            if include_empty and isinstance(rec[0x28], int) and (rec[0x28] & 0xffff) >= 256:
+                results.append({"item": rec[0x28] & 0xffff, "id": "", "name": "", "at": site,
+                                "_record": rec, "_fields": dict(rec)})
+            return
         token = text(rec[0], rec[8])
         name = text(rec[0x10], rec[0x18])
-        if token is None or name is None or not re.fullmatch(r"[a-z][a-z0-9_]*", token):
+        blank_display = include_blank_display and rec[0x10] == 1 and rec[0x18] == 0
+        if token is None or (name is None and not blank_display) or not re.fullmatch(r"[a-z][a-z0-9_]*", token):
             return
-        if not name[:1].isupper() or not isinstance(rec[0x28], int):
+        if (not blank_display and not name[:1].isupper()) or not isinstance(rec[0x28], int):
             return
         number = rec[0x28] & 0xffff
         if number < 256:
             return
-        results.append({"item": number, "id": token, "name": name, "at": site,
+        results.append({"item": number, "id": token, "name": name or "", "at": site,
                         "_record": rec, "_fields": dict(rec)})
 
     def earlier_nonvolatile(pos, reg):
@@ -478,12 +487,13 @@ def direct_records(ins, data, image_base, secs):
             if src.type == x86.X86_OP_REG and src.size == 8:
                 source = canon_reg(x.reg_name(src.reg))
                 tracked = old.get(source)
-                if tracked is not None and tracked[1] == ("ptr" if field in (0, 0x10) else "imm"):
+                if tracked is not None and (tracked[1] == ("ptr" if field in (0, 0x10) else "imm")
+                                            or (field in (0, 0x10) and tracked == (1, "imm"))):
                     value = tracked[0]
                 elif tracked is None and field in (0, 0x10):
                     value = earlier_nonvolatile(pos, source)
             elif src.type == x86.X86_OP_IMM:
-                if field not in (0, 0x10):
+                if field not in (0, 0x10) or src.imm == 1:
                     value = src.imm & 0xffffffffffffffff
         if value is None:
             rec.pop(field, None)
@@ -502,6 +512,183 @@ def direct_records(ins, data, image_base, secs):
     for r in results:
         counts[r["item"]] = counts.get(r["item"], 0) + 1
     return sorted((r for r in results if counts[r["item"]] == 1), key=lambda r: r["item"])
+
+
+def read_va(data, image_base, secs, va, size):
+    """Read exactly from one file-backed PE section, never from virtual padding."""
+    for _name, sva, _vs, raw, raw_size in secs:
+        offset = va - image_base - sva
+        if 0 <= offset and 0 <= size <= raw_size - offset:
+            result = data[raw + offset:raw + offset + size]
+            if len(result) == size:
+                return result
+    raise BuildError("address %#x length %d is not file-backed" % (va, size))
+
+
+def read_material_table(data, image_base, secs, base):
+    """Read the four length-delimited strings fields and category byte."""
+    rows = []
+    for index in range(54):
+        blob = read_va(data, image_base, secs, base + 0x48 * index, 0x48)
+        token_ptr, token_len, name_ptr, name_len = struct.unpack_from("<QQQQ", blob)
+
+        def text(ptr, length):
+            if length == 0 and ptr == 1:
+                return ""
+            if not 0 < length <= 80:
+                raise BuildError("invalid material string length")
+            try:
+                result = read_va(data, image_base, secs, ptr, length).decode("ascii")
+            except UnicodeDecodeError as e:
+                raise BuildError("non-ASCII material string") from e
+            if not all(32 <= ord(c) < 127 for c in result):
+                raise BuildError("non-printable material string")
+            return result
+
+        rows.append({"token": text(token_ptr, token_len), "name": text(name_ptr, name_len),
+                     "kind": blob[0x40], "index": index})
+    return rows
+
+
+def material_loop_records(materials, gold, copper):
+    """Model three reviewed material loops; table names are not item names.
+
+    The first loop emits categories 1, 2, 4. Only sulfur's category 2 path
+    copies a material token/name into the item record. The other two loops
+    select categories 0, 1, 3, and only gold and copper have named ingot
+    records in the third loop. See the instruction addresses in ITEMS.md.
+    """
+    if (len(materials) != 54 or [r["index"] for r in materials] != list(range(54))
+            or [r["kind"] for r in materials] != [0] * 3 + [1] * 29 + [4, 2] + [4] * 4 + [3] * 16
+            or [materials[i]["token"] for i in (0, 1, 2, 33)] != ["iron", "gold", "copper", "sulfur"]
+            or materials[33]["name"] != "Sulfur"
+            or gold != ("gold_ingot", "Gold Ingot") or copper != ("copper_ingot", "Copper Ingot")):
+        raise BuildError("material-loop invariants failed")
+    first = second = third = 0
+    out = []
+    for m in materials:
+        row = {"index": m["index"], "material": m["token"], "first": None, "second": None, "third": None}
+        if m["kind"] in (1, 2, 4):
+            row["first"] = 357 + first
+            first += 1
+        if m["kind"] in (0, 1, 3):
+            row["second"] = 392 + second
+            row["third"] = 440 + third
+            second += 1
+            third += 1
+        out.append(row)
+    if (first, second, third) != (35, 48, 48):
+        raise BuildError("unexpected material-loop counts")
+    named = [
+        {"item": out[33]["first"], "id": materials[33]["token"], "name": materials[33]["name"],
+         "at": 0x1410b3658},
+        {"item": out[1]["third"], "id": gold[0], "name": gold[1], "at": 0x1410b389a},
+        {"item": out[2]["third"], "id": copper[0], "name": copper[1], "at": 0x1410b389a},
+    ]
+    return out, named
+
+
+def extract_material_records(data, image_base, secs):
+    """Extract the two material tables and the exact special ingot literals."""
+    first = read_material_table(data, image_base, secs, 0x1421cad28)
+    other = read_material_table(data, image_base, secs, 0x141fa5360)
+    if first != other:
+        raise BuildError("the two material tables disagree")
+
+    def literal(va, length):
+        try:
+            return read_va(data, image_base, secs, va, length).decode("ascii")
+        except UnicodeDecodeError as e:
+            raise BuildError("invalid ingot literal") from e
+
+    return material_loop_records(first, (literal(0x142205afe, 10), literal(0x142205b08, 10)),
+                                 (literal(0x142205ada, 12), literal(0x142205ae6, 12)))
+
+
+def extract_late_records(data, image_base, secs):
+    """Model reviewed, hash-pinned flower, tool and cosmetic record loops.
+
+    The flowers/cosmetics use file-backed pointer-length pairs; the nine tool
+    descriptors are built on the stack from exact-length literals. Store sites
+    are shared by the respective loops. This model is specific to build 1207.
+    """
+    def text(ptr, length):
+        if not 0 < length <= 80:
+            raise BuildError("invalid late-record string length")
+        try:
+            result = read_va(data, image_base, secs, ptr, length).decode("ascii")
+        except UnicodeDecodeError as e:
+            raise BuildError("invalid late-record string") from e
+        if not all(32 <= ord(c) < 127 for c in result):
+            raise BuildError("invalid late-record character")
+        return result
+
+    def pair(ptr, size, name_ptr, name_size, number, site):
+        token, name = text(ptr, size), text(name_ptr, name_size)
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", token) or not name[:1].isupper():
+            raise BuildError("invalid late-record name")
+        return {"item": number, "id": token, "name": name, "at": site}
+
+    named = []
+    for i in range(13):
+        fields = struct.unpack("<QQQQ", read_va(data, image_base, secs, 0x142205080 + i * 0x60, 0x20))
+        named.append(pair(*fields, 574 + i, 0x1410b6387))
+
+    # Literal addresses and lengths are from the stack descriptor stores at
+    # 0x1410b6d2d..0x1410b6fce, not inferred from string adjacency.
+    tools = [(0x142205632, 13, 0x14220563f, 13),
+             (0x14220564c, 9, 0x142205655, 9),
+             (0x14220565e, 12, 0x14220566a, 12),
+             (0x142205676, 8, 0x14220567e, 8),
+             (0x142205686, 14, 0x142205694, 14),
+             (0x1422056a2, 10, 0x1422056ac, 10),
+             (0x1422056b6, 13, 0x1422056c3, 13),
+             (0x1422056d0, 12, 0x1422056dc, 12),
+             (0x1422056e8, 10, 0x1422056f2, 10)]
+    for i, fields in enumerate(tools):
+        named.append(pair(*fields, 600 + i, 0x1410b704c))
+
+    for i in range(12):
+        ptr = struct.unpack("<Q", read_va(data, image_base, secs, 0x142208fc0 + i * 8, 8))[0]
+        if i == 5:
+            if ptr != 0:
+                raise BuildError("unexpected cosmetic placeholder descriptor")
+            continue  # the initializer appends an empty record instead
+        desc = read_va(data, image_base, secs, ptr, 0x60)
+        fields = struct.unpack_from("<QQQQ", desc, 0x18)
+        number = struct.unpack_from("<H", desc, 0x58)[0]
+        if number != 632 + i:
+            raise BuildError("unexpected cosmetic record ID")
+        named.append(pair(*fields, number, 0x1410b8594))
+    if len(named) != 33 or named[0]["id"] != "poppy" or named[-1]["id"] != "snow_boots":
+        raise BuildError("late-record invariants failed")
+    return named, [{"item": 637, "id": "", "name": "", "at": 0x1410b8594}]
+
+
+def render_material_records(rows):
+    out = ["| table index | source material token | first loop | second loop | third loop |",
+           "|---|---|---|---|---|"]
+    for row in rows:
+        values = [str(row[k]) if row[k] is not None else "—" for k in ("first", "second", "third")]
+        out.append("| %d | %s | %s | %s | %s |"
+                   % (row["index"], "`%s`" % row["material"] if row["material"] else "empty",
+                      *values))
+    return "\n".join(out)
+
+
+def render_empty_records(records):
+    out = ["| item id | record store |", "|---|---|"]
+    for r in records:
+        out.append("| %d (0x%03x) | `%#x` |" % (r["item"], r["item"], r["at"]))
+    return "\n".join(out)
+
+
+def render_blank_display_records(records):
+    out = ["| item id | record token | display name | record store |", "|---|---|---|---|"]
+    for r in records:
+        out.append("| %d (0x%03x) | `%s` | empty | `%#x` |"
+                   % (r["item"], r["item"], r["id"], r["at"]))
+    return "\n".join(out)
 
 
 def numeric_candidates(ins, table_va, token_by_off, length=TABLE_LEN):
@@ -718,18 +905,37 @@ def main(argv=None):
     known_lower = {t for _o, t in tokens if t[:1].islower()}
     token_by_off = {o: t for o, t in tokens}
 
-    anchors, direct = [], []
+    anchors, direct, empty, partial, materials, material_named, late_named, late_empty = ([], [], [], [], [], [], [], [])
     if capstone is not None:
         ins = disassemble_init(data, image_base, secs)
         anchors = numeric_candidates(ins, table_va, token_by_off)
-        direct = direct_records(ins, data, image_base, secs)
+        records = direct_records(ins, data, image_base, secs, include_empty=True, include_blank_display=True)
+        direct = [r for r in records if r["id"] and r["name"]]
+        partial = [r for r in records if r["id"] and not r["name"]]
+        empty = [r for r in records if not r["id"]]
+        try:
+            materials, material_named = extract_material_records(data, image_base, secs)
+            late_named, late_empty = extract_late_records(data, image_base, secs)
+        except BuildError as exc:
+            sys.exit("refusing: %s" % exc)
     if args.check or args.update:
         try:
             validate_direct_records(direct)
+            early = [r["item"] for r in direct + empty if 256 <= r["item"] <= 356]
+            if len(early) != 101 or set(early) != set(range(256, 357)):
+                raise BuildError("initial 256..356 record coverage incomplete")
+            if [(r["item"], r["id"]) for r in partial] != [(561, "retired_red_shell_cart"),
+                                                               (562, "retired_green_shell_cart")]:
+                raise BuildError("unexpected blank-display records")
+            material_ids = [r[k] for r in materials for k in ("first", "second", "third") if r[k] is not None]
+            all_ids = ([r["item"] for r in direct + empty + partial + late_named + late_empty]
+                       + material_ids + list(range(512, 553)))
+            if len(all_ids) != 394 or set(all_ids) != set(range(256, 650)):
+                raise BuildError("256..649 record coverage is incomplete or overlaps")
         except BuildError as exc:
             sys.exit("refusing: %s" % exc)
     by_token = anchors_by_token(anchors)
-    direct_by_token = anchors_by_token(direct)
+    direct_by_token = anchors_by_token(direct + material_named + late_named)
 
     textures = None
     tex_dir = os.path.join(args.assets, "textures", "items")
@@ -737,8 +943,11 @@ def main(argv=None):
         textures = {os.path.splitext(f)[0] for f in os.listdir(tex_dir) if f.lower().endswith(".png")}
 
     catalog = render_catalog(groups, by_token, known_lower, textures, REVIEWED_ITEM_HINTS, direct_by_token)
-    numeric = render_numeric(direct) if direct else \
+    numeric = render_numeric(sorted(direct + material_named + late_named, key=lambda r: r["item"])) if direct else \
         "<!-- numeric records unavailable: capstone missing or no complete records matched -->"
+    material_block = render_material_records(materials)
+    empty_block = render_empty_records(sorted(empty + late_empty, key=lambda r: r["item"]))
+    partial_block = render_blank_display_records(partial)
     header = ("<!-- generated by _re/item_catalog.py from %s (%d bytes, sha256 %s) -->"
                % (os.path.basename(args.exe), len(data), sha256_hex(data)))
     catalog_block = header + "\n\n" + catalog
@@ -748,13 +957,16 @@ def main(argv=None):
             doc = fh.read()
         try:
             doc = replace_blocks(doc, (("<!-- ITEM-CATALOG:BEGIN -->", "<!-- ITEM-CATALOG:END -->", catalog_block),
-                                       ("<!-- NUMERIC-IDS:BEGIN -->", "<!-- NUMERIC-IDS:END -->", numeric)))
+                                        ("<!-- NUMERIC-IDS:BEGIN -->", "<!-- NUMERIC-IDS:END -->", numeric),
+                                        ("<!-- MATERIAL-IDS:BEGIN -->", "<!-- MATERIAL-IDS:END -->", material_block),
+                                        ("<!-- EMPTY-IDS:BEGIN -->", "<!-- EMPTY-IDS:END -->", empty_block),
+                                        ("<!-- BLANK-DISPLAY-IDS:BEGIN -->", "<!-- BLANK-DISPLAY-IDS:END -->", partial_block)))
         except BuildError as exc:
             sys.exit(str(exc))
         with open(args.update, "w", encoding="utf-8", newline="") as fh:
             fh.write(doc)
-        print("updated %s (%d catalogue rows, %d direct numeric records)"
-              % (args.update, len(groups), len(direct)), file=sys.stderr)
+        print("updated %s (%d catalogue rows, %d direct and %d loop-generated named records)"
+              % (args.update, len(groups), len(direct), len(material_named) + len(late_named)), file=sys.stderr)
     else:
         print(catalog_block)
         print()
@@ -773,8 +985,8 @@ def main(argv=None):
         for k, v in (("stick", "Stick"), ("magic_mirror", "Magic Mirror"),
                      ("iron_helmet", "Iron Helmet")):
             assert by_id.get(k, "").startswith(v), (k, by_id.get(k))
-        print("check: %d groups, %d direct records, %d older candidates, invariants ok"
-              % (len(groups), len(direct), len(anchors)), file=sys.stderr)
+        print("check: %d groups, %d direct named, %d direct empty, %d blank display, %d loop named, %d older candidates; invariants ok"
+              % (len(groups), len(direct), len(empty), len(partial), len(material_named) + len(late_named), len(anchors)), file=sys.stderr)
 
 
 if __name__ == "__main__":

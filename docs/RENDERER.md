@@ -1,13 +1,17 @@
 # Renderer and shader layer
 
-The renderer is a hand-written wgpu pipeline. Every module below was recovered
-from `.rdata` as plain UTF-8 WGSL, so the shader layer is readable directly
-rather than inferred; offsets and entrypoint counts are in
-`_re/extracted/shaders_manifest.json`.
+The binary contains readable WGSL and wgpu-related text. The files below are
+**heuristic text windows**, not independently recovered shader modules:
+`_re/extract.py` clusters textual entrypoint-like anchors and takes a fixed
+2,500-byte margin. A window may start or end mid-function, join several source
+strings without delimiters, or contain unrelated binary text. The offsets and
+anchor counts in `_re/extracted/shaders_manifest.json` describe those windows,
+not validated module boundaries or entrypoint counts. The excerpts were made
+from the older 2026121203 build, not the 2026121207 item-catalog target.
 
-## Recovered modules
+## Recovered text windows
 
-| file | offset | entrypoints | role |
+| file | offset | anchors | observed content |
 |---|---|---|---|
 | `shader_00_0x21864d4.wgsl` | `0x21864d4` | 1 | terrain **vertex**: world offset, liquid wave lift, plant/leaf/flower sway, coral rock, cobweb shake, chopped-tree shake |
 | `shader_01_0x219416f.wgsl` | `0x219416f` | 12 | terrain **fragment** variants: `fs_opaque`, `fs_cutout`, `fs_trans`, `fs_crystal`, `fs_glow`, `fs_far` |
@@ -16,26 +20,27 @@ rather than inferred; offsets and entrypoint counts are in
 | `shader_04_0x2240f55.wgsl` | `0x2240f55` | 1 | wgpu indirect-draw validation (compute) |
 | `shader_05_0x225be2c.wgsl` | `0x225be2c` | 2 | wgpu timestamp normalisation (compute) |
 
-`shader_00` through `shader_02` are the game's own; `shader_03`–`shader_05` are
-wgpu internals that happen to be linked in verbatim (`shader_03` even keeps the
-`wgpu::util::TextureBlitter::` symbols in its tail, `shader_03:118`).
+`shader_00` through `shader_02` contain game-related text; `shader_03`–`shader_05`
+also include wgpu-internal text (`shader_03` includes a
+`wgpu::util::TextureBlitter::` symbol in its tail). These labels describe
+content, not complete, separable WGSL programs.
 
-The renderer asks for these files by name (`_re/extracted/shader_names.txt:1-9`):
+The binary contains these names (`_re/extracted/shader_names.txt:1-9`):
 
 ```
 common.wgsl  post.wgsl  sky.wgsl  terrain.wgsl  ui.wgsl  void_skin.wgsl  waterfx.wgsl
 ```
 
 plus the two wgpu-internal names `pipeline_layoutblit.wgsl` and
-`timestamp_normalization.wgsl`. Note that `terrain.wgsl` is a single logical module
-with several fragment entrypoints, and `waterfx.wgsl` is not a module of its own —
-it is appended to the terrain module and its header says so:
+`timestamp_normalization.wgsl`. A recovered comment says the waterfx text is
+appended to terrain; the precise source composition remains unverified:
 
 > `// Water's finishing touches (appended to terrain.wgsl; src/waterfx.rs has`
 > `// the CPU side and keeps the surf's timing alike):`
 > — `_re/extracted/shader_02_0x21a2bfd.wgsl:166-167`
 
-`common.wgsl` is textually prepended, and the file says how it is built:
+An internal shader comment describes preprocessing a `common.wgsl`, but this
+does not independently establish how Pebble's game shaders are assembled:
 
 > `// Must have "common.wgsl" preprocessed before this file's contents.`
 > — `_re/extracted/shader_05_0x225be2c.wgsl:64`
@@ -89,8 +94,8 @@ They share the cutaway/iso-mask/room logic at the top of the file
 
 ## Sky, void skin, UI, post
 
-`shader_02` is a concatenation of several modules in one `.rdata` span, in this
-order: void skin (`fn void_skin`, `shader_02:25`, driven by the `VOID_SKIN`
+`shader_02` includes text from several apparent sources in one `.rdata` window,
+in this order: void skin (`fn void_skin`, `shader_02:25`, driven by the `VOID_SKIN`
 `0x5EB00F1D` texel marker at `shader_02:21`), the waterfx tail
 (`shader_02:165-...`), the sky (`vs_full` `shader_02:343`, `fs_sky_up` `768`,
 `fs_sky` `970`, with birds, sun, moon and a `STAR_G` star grid), the UI pass
@@ -103,9 +108,8 @@ alpha the terrain writes for hot pixels (`shader_02:1771`, `1805`).
 
 ## Bind groups and bindings
 
-The whole game layer stays inside **three groups, six bindings**. Group 0 is the
-frame uniform plus the texture/sampler set, group 1 is pass-local extras, group 2
-appears once in an internal module:
+The following group/binding declarations are visible in these windows. They are
+not proof of the complete game-wide pipeline layout:
 
 | group | binding | resource | site |
 |---|---|---|---|
@@ -122,16 +126,15 @@ appears once in an internal module:
 Binding 5 of group 0 is left empty in the UI module; the internal compute modules
 use `(0,0)`/`(1,0)`/`(2,0)` only.
 
-There are **no push constants**: every per-frame value (view-projection, camera,
-fog, lights, shake, iso mask, portal ripples) is a field of a `Globals`/`Ripples`/
-`Post` uniform block. The wgpu-internal modules use naga `var<immediate>` plus
-`override` instead (`shader_04:79-99`, `shader_05:76-86`), and no module enables
-`f16` or `subgroups`.
+The visible game excerpts put many per-frame values in `Globals`, `Ripples`, or
+`Post` uniform blocks. Internal excerpts include `var<immediate>` and `override`
+(`shader_04:79-99`, `shader_05:76-86`). Incomplete windows cannot establish
+that every module or pipeline excludes push constants, `f16`, or subgroups.
 
 ## Texture arrays and `textureLoad`
 
-Block textures are a `texture_2d_array` addressed by an explicit layer, never a
-`textureSample` with derivatives, so mip selection is manual:
+In the cited excerpts, block textures are a `texture_2d_array` addressed by an
+explicit layer, not a `textureSample` with derivatives, so mip selection is manual:
 
 ```wgsl
 return premul(textureLoad(tiles, clamp(c, vec2<i32>(0), n - vec2<i32>(1)), layer, 0));
@@ -149,17 +152,25 @@ The layer comes out of the vertex data — `i32(in.tex & 0x7FFFu)` for blocks
 (`shader_01:29-30`). The isometric mask is a 64×32×64 wrapped 3D lookup through a
 2D texture (`ISO_MASK_SIZE`, `shader_01:4`, `36`), and the finished sky cube is
 read with `textureLoad(sky_tex, ...)` (`shader_02:778`). `atlas`, `font` and
-`material_atlas` are 2D and are the only resources ever `textureSample`d.
+`material_atlas` are 2D in the excerpts; this scan does not establish all
+resources sampled elsewhere.
 
 ## Compilation and backend split
 
-WGSL is compiled at runtime through **naga**: the binary carries naga's front end
+The binary carries **naga**'s WGSL front end
 (`src/front/wgsl/parse/{lexer,directive,number}.rs`, `src/front/wgsl/lower/*`,
 `_re/extracted/source_modules.txt:329-338`), its validator (`src/valid/*`,
-`742-750`) and its SPIR-V/HLSL/GLSL writers (`src/back/spv/*`, `src/back/hlsl/*`,
-`src/back/glsl/*`), and the panic anchors for those modules are live. Nothing is
-pre-baked to SPIR-V; the `.wgsl` sources are the shipped form, which is why they
-are recoverable as text.
+`742-750`) and SPIR-V/HLSL/GLSL writer references (`src/back/spv/*`,
+`src/back/hlsl/*`, `src/back/glsl/*`). This supports exploring Naga for parsing,
+validation and translation, but linked names alone do not prove which backends
+or sources actually compile at runtime or rule out other shader representations.
+
+Naga requires a complete, correctly assembled WGSL module. The heuristic windows
+above do not establish those boundaries or any required preprocessing, so a
+parse failure on a window would not prove the game's shader is invalid. A local
+Naga 30.0.2 probe was attempted offline, but its build ran out of disk space;
+no shader parse, validation or translation was completed. Naga would inspect
+shader logic, not recover the game's CPU-side item registry or command gates.
 
 The backend is a runtime choice, not a build-time one: `dx12`, `vulkan`, `metal`,
 `gl`/`gles` and `software` are all linked (`src/dx12/*`, `src/vulkan/*`,
@@ -169,7 +180,6 @@ table at `0x213b2d0` (`_re/FINDINGS.md:63-86`, `docs/DISTRIBUTION.md`). Adapter
 bring-up at `0x140f644c0` walks the adapter list with a vendor-name heuristic and
 logs `pebbleGPU device ready`.
 
-Two consequences for anyone reimplementing: the shader text is the source of truth
-for visuals (there is no shader bytecode to diff), and a port must reproduce the
-`tex`/`uv`/`ao` bit packing the mesher and vertex stage share, or the sway, wave
-and sway-suppression logic will not line up with the geometry.
+For a visual reimplementation, the recovered text is useful evidence. A port
+would also need to reproduce the observed `tex`/`uv`/`ao` packing shared by
+the mesher and vertex-stage excerpts for the described motion to line up.
