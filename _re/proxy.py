@@ -9,19 +9,20 @@ Set PEBBLE_PROXY_SUPPORTER=1 to give the local client a gold name/cape view.
 Set PEBBLE_PROXY_PORT to choose a different loopback listener port.
 Plain chat ".c" toggles the local view between creative and survival; it is
 never forwarded, because the stock client eats every unknown slash command.
-Chat "/g <item> [count]" (alias "/drop") is answered locally: the command text
-is never forwarded, and unless PEBBLE_PROXY_DROP_UPSTREAM=0 the proxy sends one
-synthetic drop_ground_item for it. Server acceptance is not guaranteed.
+Cheat chat: ".g <item> [count]" asks the server for a creative_stack, ".d"
+drops the item three blocks ahead, and ".dupe [count]" repeats the item in your
+selected save slot. All are consumed locally; server acceptance is not
+guaranteed. Replies are attributed to a fake player named CHEATS.
 PEBBLE_PROXY_DROP_REPLY picks the local acknowledgement: styled (system chat),
 error (red notice), self (echo as your own line) or all of them (default, for
 comparing which one the client renders best).
-PEBBLE_PROXY_DROP_PLAIN=1 also accepts the bare "g <id>" / "drop <id>" / "d <id>"
-chat forms, because the stock client consumes every unknown slash command locally.
+PEBBLE_PROXY_DROP_PLAIN=1 also accepts the bare "g <id>" / "d <id>" / "drop <id>"
+forms, because the stock client consumes every unknown slash command locally.
 PEBBLE_PROXY_SPLIT_SPECTATOR=1 opts into requesting real server spectator mode.
 The optional return mode is survival or creative; otherwise the proxy requires
 an observed server mode. The optional private upstream must be loopback.
 """
-import socket, ssl, struct, threading, datetime, os, base64, json, sys, time
+import socket, ssl, struct, threading, datetime, os, base64, json, sys, time, math, zlib
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from mods.mitm.commands.v import SpectatorToggle, private_endpoint, TRIGGER_NONCE
@@ -46,26 +47,45 @@ DROP_UPSTREAM = os.environ.get("PEBBLE_PROXY_DROP_UPSTREAM", "1") != "0"
 # "/g <item> [count]" and "/drop <item> [count]" are proxy-local commands.
 DROP_MAX_ITEM = 65535
 DROP_MAX_COUNT = 64
-# Display names are only known for the ids listed here; anything else prints
-# "item <id>". The mapping 1 -> stone is the operator's naming, not a static
-# decode of the client catalogue (see docs/ITEMS.md: ids below 256 are runtime).
-DROP_NAMES = {1: "stone", 256: "stick", 257: "coal", 258: "apple", 259: "bread",
-              260: "raw porkchop", 261: "cooked porkchop"}
+# Names come from the reverse-engineered catalogue in docs/ITEMS.md; the
+# generated table lives in _re/item_names.py. Ids the doc does not cover fall
+# back to "item <id>" (the catalogue below 256 is built at runtime).
+try:
+    from item_names import ALL as DROP_NAMES
+except ImportError:  # pragma: no cover - only if the generated table is missing
+    DROP_NAMES = {1: "Stone"}
+DROP_AHEAD = 3.0
+# The cheat replies are attributed to a fake player so the client renders a real
+# chat line with a head and the "pebble" name style.
+CHEATS_ID = "c" * 32
+CHEATS_STYLE = "pebble"
 # A slash command never leaves the stock client, so a bare "g 1" is the only
 # way to reach the proxy from an unpatched session. Off by default.
 DROP_PLAIN = os.environ.get("PEBBLE_PROXY_DROP_PLAIN") == "1"
 _drop_counter = [0]
 
 
-def parse_drop_command(text):
-    """Return (item_id, count) for "/g <id> [count]" or "/drop <id> [count]"."""
+GIVE_HEADS = (".g", "/g", "g")          # creative_stack: straight to inventory
+DROP_HEADS = (".d", "/d", "/drop", "d", "drop")  # drop_ground_item: into the world
+
+
+def parse_cheat_command(text):
+    """Return (action, item_id, count) for the .g / .d cheat commands."""
     if not isinstance(text, str):
         return None
     parts = text.strip().split()
     if len(parts) not in (2, 3):
         return None
     head = parts[0].lower()
-    if head not in ("/g", "/drop", "/d") and not (DROP_PLAIN and head in ("g", "drop", "d")):
+    if head in GIVE_HEADS:
+        action = "give"
+    elif head in DROP_HEADS:
+        action = "drop"
+    else:
+        return None
+    # Bare g/d/drop are ordinary chat words; only dot and slash forms are safe
+    # to swallow unconditionally.
+    if not head.startswith((".", "/")) and not DROP_PLAIN:
         return None
     try:
         item = int(parts[1])
@@ -74,7 +94,48 @@ def parse_drop_command(text):
         return None
     if not (1 <= item <= DROP_MAX_ITEM) or not (1 <= count <= DROP_MAX_COUNT):
         return None
-    return item, count
+    return action, item, count
+
+
+def held_item(pages, total):
+    """Return the selected inventory slot from a complete save_progress batch.
+
+    The client publishes its whole save (gzipped JSON) on every save; the batch
+    is only decoded when .dupe is used, so normal proxy traffic stays cheap.
+    """
+    if not pages or not total:
+        return None
+    try:
+        blob = b"".join(base64.b64decode(pages[i], validate=True) for i in range(total))
+        save = json.loads(zlib.decompress(blob, 31))
+    except (KeyError, ValueError, zlib.error, json.JSONDecodeError):
+        return None
+    inventory = save.get("inventory") if isinstance(save, dict) else None
+    main = inventory.get("main") if isinstance(inventory, dict) else None
+    if not isinstance(main, list):
+        return None
+    selected = inventory.get("sel")
+    order = ([selected] if isinstance(selected, int) and 0 <= selected < len(main) else [])
+    order += [i for i in range(len(main)) if i not in order]
+    for index in order:
+        slot = main[index]
+        if isinstance(slot, dict) and isinstance(slot.get("id"), int) and slot.get("id") > 0:
+            return slot
+    return None
+
+
+def parse_dupe_command(text):
+    """Return the repeat count for ".dupe [count]" / "/dupe [count]"."""
+    if not isinstance(text, str):
+        return None
+    parts = text.strip().split()
+    if not parts or parts[0].lower() not in (".dupe", "/dupe") or len(parts) > 2:
+        return None
+    try:
+        count = int(parts[1]) if len(parts) == 2 else 1
+    except ValueError:
+        return None
+    return count if 1 <= count <= DROP_MAX_COUNT else None
 
 
 def next_drop_id():
@@ -86,8 +147,9 @@ def next_drop_id():
 # styled: a server chat line (the emulator's join/leave shape)
 # error:  the client's red notice line
 # self:   a chat line attributed to the requesting player
-DROP_REPLY = os.environ.get("PEBBLE_PROXY_DROP_REPLY", "all").strip().lower()
-DROP_REPLY_MODES = ("styled", "error", "self")
+# cheats: a playerless chat line whose name is CHEATS (default)
+DROP_REPLY = os.environ.get("PEBBLE_PROXY_DROP_REPLY", "cheats").strip().lower()
+DROP_REPLY_MODES = ("cheats", "styled", "error", "self")
 
 
 def drop_replies(text, player, realm, look=None):
@@ -95,7 +157,14 @@ def drop_replies(text, player, realm, look=None):
     modes = DROP_REPLY_MODES if DROP_REPLY == "all" else (DROP_REPLY,)
     replies = []
     for mode in modes:
-        if mode == "styled":
+        if mode == "cheats":
+            reply = {"type": "styled_chat",
+                     "from": {"id": CHEATS_ID, "name": "CHEATS", "realm": realm},
+                     "text": text, "global": False, "style": "plain"}
+            if look is not None:
+                reply["look"] = look
+            replies.append(reply)
+        elif mode == "styled":
             replies.append({"type": "styled_chat",
                             "from": {"id": "f" * 32, "name": "", "realm": realm},
                             "text": text, "global": False, "style": "plain"})
@@ -129,6 +198,9 @@ def pump(src, dst, tag, spectator=None, session=None):
     buf = b""
     own_id = None
     last_pose = [0.0, 0.0, 0.0]
+    last_yaw = 0.0
+    last_drop = None
+    save_pages, save_total = {}, None
     last_realm = {"kind": "hall"}
     session = {} if session is None else session
 
@@ -170,33 +242,116 @@ def pump(src, dst, tag, spectator=None, session=None):
                             and isinstance(m.get("position"), list)
                             and len(m["position"]) == 3):
                         last_pose = list(m["position"])
+                        if isinstance(m.get("yaw"), (int, float)):
+                            last_yaw = float(m["yaw"])
                     elif m.get("type") == "join" and isinstance(m.get("realm"), dict):
                         last_realm = m["realm"]
-                    drop = (parse_drop_command(m.get("text"))
+                    if m.get("type") == "publish_head_look" and type(m.get("look")) is int:
+                        session["look"] = m["look"]
+                    if m.get("type") == "save_progress":
+                        idx, total = m.get("index"), m.get("total")
+                        if (isinstance(idx, int) and isinstance(total, int)
+                                and 0 <= idx < total <= 1000):
+                            if idx == 0:
+                                save_pages, save_total = {}, total
+                            if save_total == total:
+                                save_pages[idx] = m.get("data")
+                    if m.get("type") == "get_player_head_look" and m.get("owner") == CHEATS_ID:
+                        look = session.get("look")
+                        if type(look) is int:
+                            reply = {"type": "player_head_look", "owner": CHEATS_ID,
+                                     "look": look}
+                            data = json.dumps(reply, separators=(",", ":")).encode()
+                            send_client(src, struct.pack(">I", len(data)) + data)
+                            record("S>C", data)
+                        handled = True
+                    if m.get("type") == "drop_ground_item" and isinstance(m.get("item"), dict):
+                        # The only place the serialized carried record exists.
+                        last_drop = m
+                    dupe = (parse_dupe_command(m.get("text"))
                             if m.get("type") in ("chat", "channel_chat") else None)
-                    if drop is not None:
-                        item_id, count = drop
-                        name = DROP_NAMES.get(item_id, f"item {item_id}")
+                    if dupe is not None:
                         realm = session.get("realm") or last_realm
-                        if DROP_UPSTREAM:
-                            item = {"id": next_drop_id(),
-                                    "stack": {"id": item_id, "n": count},
-                                    "p": list(last_pose), "v": [0.0, 0.0, 0.0],
-                                    "delay": 0.3333333, "held": True}
-                            upstream = json.dumps({"type": "drop_ground_item",
-                                                   "realm": realm, "item": item},
-                                                  separators=(",", ":")).encode()
-                            dst.sendall(struct.pack(">I", len(upstream)) + upstream)
-                            record("P>S", upstream)
-                            log(f"drop: synthetic drop_ground_item id={item_id} n={count} "
-                                f"at {last_pose}; server acceptance unverified")
-                        text = f"Dropped {count}({name})"
+                        held = held_item(save_pages, save_total)
+                        if held is not None:
+                            item_id = held.get("id")
+                            count = held.get("n") if type(held.get("n")) is int else 1
+                            name = DROP_NAMES.get(item_id, f"item {item_id}")
+                            for _ in range(dupe):
+                                upstream = json.dumps({"type": "creative_stack",
+                                                       "item": item_id, "count": count},
+                                                      separators=(",", ":")).encode()
+                                dst.sendall(struct.pack(">I", len(upstream)) + upstream)
+                                record("P>S", upstream)
+                            text = f"Duped {dupe} {name}"
+                            log(f"dupe: held slot item={item_id} n={count} x{dupe} via "
+                                f"creative_stack; server acceptance unverified")
+                        elif last_drop is not None:
+                            base = last_drop.get("item") or {}
+                            stack = base.get("stack") or {}
+                            name = DROP_NAMES.get(stack.get("id"), f"item {stack.get('id')}")
+                            for _ in range(dupe):
+                                item = dict(base)
+                                item["id"] = next_drop_id()
+                                upstream = json.dumps({"type": "drop_ground_item",
+                                                       "realm": realm, "item": item},
+                                                      separators=(",", ":")).encode()
+                                dst.sendall(struct.pack(">I", len(upstream)) + upstream)
+                                record("P>S", upstream)
+                            text = f"Duped {dupe} {name}"
+                            log(f"dupe: no save yet, replayed the last drop x{dupe}; "
+                                f"server acceptance unverified")
+                        else:
+                            text = "Dupe: no held item found yet."
                         for reply in drop_replies(text, session.get("player"), realm,
                                                   session.get("look")):
                             data = json.dumps(reply, separators=(",", ":")).encode()
                             send_client(src, struct.pack(">I", len(data)) + data)
                             record("S>C", data)
-                            log(f"drop reply {reply['type']}: {text}")
+                            log(f"cheat reply {reply['type']}: {text}")
+                        handled = True
+                    cheat = (parse_cheat_command(m.get("text"))
+                             if not handled and m.get("type") in ("chat", "channel_chat") else None)
+                    if cheat is not None:
+                        action, item_id, count = cheat
+                        name = DROP_NAMES.get(item_id, f"item {item_id}")
+                        realm = session.get("realm") or last_realm
+                        if action == "give":
+                            if DROP_UPSTREAM:
+                                upstream = json.dumps({"type": "creative_stack",
+                                                       "item": item_id, "count": count},
+                                                      separators=(",", ":")).encode()
+                                dst.sendall(struct.pack(">I", len(upstream)) + upstream)
+                                record("P>S", upstream)
+                                log(f"give: synthetic creative_stack item={item_id} n={count}; "
+                                    f"server acceptance unverified")
+                            text = f"Gave {count} {name}"
+                        else:
+                            if DROP_UPSTREAM:
+                                # Three blocks in front. Measured convention from
+                                # the captures: forward = (-sin yaw, -cos yaw).
+                                spot = [last_pose[0] - DROP_AHEAD * math.sin(last_yaw),
+                                        last_pose[1],
+                                        last_pose[2] - DROP_AHEAD * math.cos(last_yaw)]
+                                item = {"id": next_drop_id(),
+                                        "stack": {"id": item_id, "n": count},
+                                        "p": spot, "v": [0.0, 0.0, 0.0],
+                                        "delay": 0.3333333, "held": True}
+                                upstream = json.dumps({"type": "drop_ground_item",
+                                                       "realm": realm, "item": item},
+                                                      separators=(",", ":")).encode()
+                                dst.sendall(struct.pack(">I", len(upstream)) + upstream)
+                                record("P>S", upstream)
+                                log(f"drop: synthetic drop_ground_item id={item_id} n={count} "
+                                    f"at {[round(v, 2) for v in spot]} (3 ahead of {last_pose}, "
+                                    f"yaw {round(last_yaw, 2)}); server acceptance unverified")
+                            text = f"Dropped {count} {name}"
+                        for reply in drop_replies(text, session.get("player"), realm,
+                                                  session.get("look")):
+                            data = json.dumps(reply, separators=(",", ":")).encode()
+                            send_client(src, struct.pack(">I", len(data)) + data)
+                            record("S>C", data)
+                            log(f"cheat reply {reply['type']}: {text}")
                         handled = True
                     mode = None
                     if m.get("type") == "set_game_mode":
@@ -311,6 +466,14 @@ def pump(src, dst, tag, spectator=None, session=None):
                         send_client(dst, struct.pack(">I", len(gm)) + gm)
                         record("S>C", gm)
                         log(f"inject {'operator true + ' if INJECT_OPERATOR else ''}game_mode {local_mode}")
+                        if sm.get("type") == "welcome":
+                            styles = json.dumps({"type": "name_styles",
+                                                 "players": [{"id": CHEATS_ID,
+                                                              "style": CHEATS_STYLE}]},
+                                                separators=(",", ":")).encode()
+                            send_client(dst, struct.pack(">I", len(styles)) + styles)
+                            record("S>C", styles)
+                            log("inject CHEATS name style pebble")
                         if INJECT_SUPPORTER and own_id and sm.get("type") == "welcome":
                             for item in ({"type": "name_styles", "players": [{"id": own_id, "style": "gold"}]},
                                          {"type": "wearing", "players": [{"id": own_id, "cape": "gold"}]}):

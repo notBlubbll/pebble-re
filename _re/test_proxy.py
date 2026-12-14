@@ -1,5 +1,7 @@
 """Exercise proxy frame rewrites without contacting the upstream service."""
 import ast
+import base64
+import gzip
 import json
 from pathlib import Path
 import socket
@@ -13,19 +15,25 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               drop_reply="all", drop_upstream=True, drop_plain=False):
     path = Path(__file__).with_name("proxy.py")
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    wanted = {"pump", "parse_drop_command", "next_drop_id", "drop_replies"}
+    wanted = {"pump", "parse_cheat_command", "parse_dupe_command",
+              "next_drop_id", "drop_replies", "held_item"}
     body = [node for node in tree.body
             if isinstance(node, ast.FunctionDef) and node.name in wanted]
     module = ast.fix_missing_locations(ast.Module(body=body, type_ignores=[]))
     context = {"json": json, "struct": struct, "socket": socket, "time": time,
+               "math": __import__("math"),
                "TRANSPARENT": transparent, "INJECT_OPERATOR": inject_operator,
                "INJECT_SUPPORTER": inject_supporter,
                "FORCED_MODE": "creative", "record": lambda *_: None, "log": lambda *_: None,
                "DROP_UPSTREAM": drop_upstream, "DROP_REPLY": drop_reply,
                "DROP_REPLY_MODES": ("styled", "error", "self"),
                "DROP_MAX_ITEM": 65535, "DROP_MAX_COUNT": 64,
-               "DROP_NAMES": {1: "stone", 256: "stick"}, "_drop_counter": [0],
-               "DROP_PLAIN": drop_plain}
+               "DROP_NAMES": {1: "Stone", 256: "Stick"}, "_drop_counter": [0],
+               "DROP_PLAIN": drop_plain, "DROP_AHEAD": 3.0,
+               "CHEATS_ID": "c" * 32, "CHEATS_STYLE": "pebble", "zlib": __import__("zlib"),
+               "base64": base64,
+               "GIVE_HEADS": (".g", "/g", "g"),
+               "DROP_HEADS": (".d", "/d", "/drop", "d", "drop")}
     exec(compile(module, str(path), "exec"), context)
     return context
 
@@ -59,12 +67,14 @@ class ProxyRewrites(unittest.TestCase):
                 sender.sendall(struct.pack(">I", len(body)) + body)
             sender.shutdown(socket.SHUT_WR)
             worker.join(timeout=3)
-            messages = [read_frame(receiver) for _ in range(6)]
+            messages = [read_frame(receiver) for _ in range(7)]
             self.assertEqual(messages[1], {"type": "operator", "op": True})
             self.assertEqual(messages[2], {"type": "game_mode", "mode": "creative"})
-            self.assertEqual(messages[3]["players"][0], {"id": "me", "style": "gold"})
-            self.assertEqual(messages[4]["players"][0], {"id": "me", "cape": "gold"})
-            self.assertEqual(messages[5]["players"], [{"id": "me", "style": "gold"},
+            self.assertEqual(messages[3], {"type": "name_styles",
+                                           "players": [{"id": "c" * 32, "style": "pebble"}]})
+            self.assertEqual(messages[4]["players"][0], {"id": "me", "style": "gold"})
+            self.assertEqual(messages[5]["players"][0], {"id": "me", "cape": "gold"})
+            self.assertEqual(messages[6]["players"], [{"id": "me", "style": "gold"},
                                                       {"id": "other", "style": "plain"}])
         finally:
             for sock in (sender, src, dst, receiver):
@@ -73,7 +83,10 @@ class ProxyRewrites(unittest.TestCase):
     def test_operator_injection_can_be_disabled_independently(self):
         for message, expected in (
             ({"type": "operator", "op": False}, [{"type": "operator", "op": False}]),
-            ({"type": "welcome"}, [{"type": "welcome"}, {"type": "game_mode", "mode": "creative"}]),
+            ({"type": "welcome"}, [{"type": "welcome"},
+                                   {"type": "game_mode", "mode": "creative"},
+                                   {"type": "name_styles",
+                                    "players": [{"id": "c" * 32, "style": "pebble"}]}]),
         ):
             with self.subTest(message=message):
                 ctx = load_pump(inject_operator=False)
@@ -190,8 +203,8 @@ def read_all(sock):
             return out
 
 
-class DropCommand(unittest.TestCase):
-    """`/g` and `/drop` are proxy-local: one synthetic drop, no chat upstream."""
+class CheatCommands(unittest.TestCase):
+    """`.g` gives into the inventory, `.d` drops into the world, `.dupe` replays."""
 
     def run_pump(self, messages, session=None, **context):
         ctx = load_pump(**context)
@@ -213,101 +226,141 @@ class DropCommand(unittest.TestCase):
             for sock in (sender, src, dst, receiver):
                 sock.close()
 
-    def test_g_is_swallowed_and_emits_one_drop_request(self):
+    def test_dot_d_drops_three_blocks_ahead(self):
         messages = [{"type": "join", "realm": {"kind": "home", "owner": "a" * 32}},
-                    {"type": "pose", "position": [1.5, 64.0, 2.5], "yaw": 0.0},
-                    {"type": "chat", "text": "/g 1"}]
-        _, upstream, replies = self.run_pump(messages)
+                    {"type": "pose_motion", "position": [1.5, 64.0, 2.5],
+                     "yaw": 0.0, "motion": 1},
+                    {"type": "chat", "text": ".d 1"}]
+        _, upstream, replies = self.run_pump(messages, drop_reply="cheats")
         self.assertEqual([m["type"] for m in upstream],
-                         ["join", "pose", "drop_ground_item"])
+                         ["join", "pose_motion", "drop_ground_item"])
         drop = upstream[-1]
         self.assertEqual(drop["realm"], {"kind": "home", "owner": "a" * 32})
         self.assertEqual(drop["item"]["stack"], {"id": 1, "n": 1})
-        self.assertEqual(drop["item"]["p"], [1.5, 64.0, 2.5])
-        self.assertNotIn("/g", json.dumps(upstream))
-        self.assertEqual([m["type"] for m in replies], ["styled_chat", "error"])
-        self.assertEqual([m.get("text") or m.get("message") for m in replies],
-                         ["Dropped 1(stone)", "Dropped 1(stone)"])
+        self.assertEqual(drop["item"]["p"], [1.5, 64.0, -0.5])   # yaw 0 = -z
+        self.assertNotIn(".d", json.dumps(upstream))
+        self.assertEqual(replies[0]["from"]["name"], "CHEATS")
+        self.assertEqual(replies[0]["text"], "Dropped 1 Stone")
 
-    def test_drop_alias_and_count(self):
-        _, upstream, replies = self.run_pump([{"type": "chat", "text": "/drop 256 3"}])
-        self.assertEqual(upstream[-1]["item"]["stack"], {"id": 256, "n": 3})
-        self.assertIn("Dropped 3(stick)", [m.get("text") for m in replies])
+    def test_dot_g_requests_an_inventory_stack(self):
+        _, upstream, replies = self.run_pump([{"type": "chat", "text": ".g 1"}],
+                                             drop_reply="cheats")
+        self.assertEqual(upstream, [{"type": "creative_stack", "item": 1, "count": 1}])
+        self.assertEqual(replies[0]["text"], "Gave 1 Stone")
 
-    def test_reply_modes(self):
-        for mode, expected in (("styled", "styled_chat"), ("error", "error")):
-            with self.subTest(mode=mode):
-                _, _, replies = self.run_pump([{"type": "chat", "text": "/g 1"}],
-                                              drop_reply=mode)
-                self.assertEqual([m["type"] for m in replies], [expected])
-        session = {"player": {"id": "a" * 32, "name": "Me"}}
-        _, _, replies = self.run_pump([{"type": "chat", "text": "/g 1"}],
-                                      session=session, drop_reply="self")
-        self.assertEqual([m["type"] for m in replies], ["styled_chat"])
-        self.assertEqual(replies[0]["from"]["id"], "a" * 32)
+    def test_dot_g_count_and_name(self):
+        _, upstream, replies = self.run_pump([{"type": "chat", "text": ".g 256 5"}],
+                                             drop_reply="cheats")
+        self.assertEqual(upstream[-1], {"type": "creative_stack", "item": 256, "count": 5})
+        self.assertEqual(replies[0]["text"], "Gave 5 Stick")
 
-    def test_self_reply_carries_the_known_look(self):
-        session = {"player": {"id": "b" * 32, "name": "Me"}, "look": 12345}
-        _, _, replies = self.run_pump([{"type": "chat", "text": "/g 1"}],
-                                      session=session, drop_reply="self")
-        self.assertEqual(replies[0]["look"], 12345)
+    def test_yaw_turns_the_drop_direction(self):
+        messages = [{"type": "pose_motion", "position": [0.0, 64.0, 0.0],
+                     "yaw": 1.5707963267948966, "motion": 1},
+                    {"type": "chat", "text": ".d 1"}]
+        _, upstream, _ = self.run_pump(messages, drop_reply="cheats")
+        spot = upstream[-1]["item"]["p"]
+        self.assertAlmostEqual(spot[0], -3.0, places=6)
+        self.assertAlmostEqual(spot[1], 64.0, places=6)
+        self.assertAlmostEqual(spot[2], 0.0, places=6)
+
+    def test_plain_forms_need_the_opt_in(self):
+        for text in ("g 1", "d 1", "drop 1"):
+            with self.subTest(text=text):
+                _, upstream, replies = self.run_pump([{"type": "chat", "text": text}])
+                self.assertEqual([m["type"] for m in upstream], ["chat"])
+                self.assertEqual(replies, [])
+        _, upstream, _ = self.run_pump([{"type": "chat", "text": "g 1"}],
+                                       drop_plain=True, drop_reply="cheats")
+        self.assertEqual(upstream[-1], {"type": "creative_stack", "item": 1, "count": 1})
+
+    def test_slash_forms_still_work_for_forwarding_clients(self):
+        _, upstream, replies = self.run_pump([{"type": "chat", "text": "/g 1"}],
+                                             drop_reply="cheats")
+        self.assertEqual([m["type"] for m in upstream], ["creative_stack"])
+        self.assertEqual(replies[0]["text"], "Gave 1 Stone")
+        _, upstream, _ = self.run_pump([{"type": "chat", "text": "/drop 1"}],
+                                       drop_reply="cheats")
+        self.assertEqual([m["type"] for m in upstream], ["drop_ground_item"])
 
     def test_invalid_forms_are_forwarded_as_chat(self):
-        for text in ("/g", "/g abc", "/g 0", "/g 1 999"):
+        for text in (".g", ".g abc", ".g 0", ".d 1 999", ".dupe 0"):
             with self.subTest(text=text):
                 _, upstream, replies = self.run_pump([{"type": "chat", "text": text}])
                 self.assertEqual([m["type"] for m in upstream], ["chat"])
                 self.assertEqual(upstream[0]["text"], text)
                 self.assertEqual(replies, [])
 
+    def test_cheats_reply_uses_the_fake_player(self):
+        session = {"player": {"id": "a" * 32, "name": "Me"}, "look": 4242}
+        _, _, replies = self.run_pump([{"type": "chat", "text": ".d 1"}],
+                                      session=session, drop_reply="cheats")
+        self.assertEqual(replies[0]["from"], {"id": "c" * 32, "name": "CHEATS",
+                                              "realm": {"kind": "hall"}})
+        self.assertEqual(replies[0]["look"], 4242)
+
+    def test_reply_modes(self):
+        for mode, expected in (("cheats", "styled_chat"), ("styled", "styled_chat"),
+                               ("error", "error")):
+            with self.subTest(mode=mode):
+                _, _, replies = self.run_pump([{"type": "chat", "text": ".d 1"}],
+                                              drop_reply=mode)
+                self.assertEqual([m["type"] for m in replies], [expected])
+        session = {"player": {"id": "a" * 32, "name": "Me"}}
+        _, _, replies = self.run_pump([{"type": "chat", "text": ".d 1"}],
+                                      session=session, drop_reply="self")
+        self.assertEqual([m["type"] for m in replies], ["styled_chat"])
+        self.assertEqual(replies[0]["from"]["id"], "a" * 32)
+
+    def test_self_reply_carries_the_known_look(self):
+        session = {"player": {"id": "b" * 32, "name": "Me"}, "look": 12345}
+        _, _, replies = self.run_pump([{"type": "chat", "text": ".d 1"}],
+                                      session=session, drop_reply="self")
+        self.assertEqual(replies[0]["look"], 12345)
+
     def test_drop_upstream_can_be_disabled(self):
-        _, upstream, replies = self.run_pump([{"type": "chat", "text": "/g 1"}],
-                                             drop_reply="error", drop_upstream=False)
-        self.assertEqual(upstream, [])
-        self.assertEqual([m["type"] for m in replies], ["error"])
-
-    def test_plain_g_requires_the_opt_in(self):
-        message = {"type": "chat", "text": "g 1"}
-        _, upstream, replies = self.run_pump([message])
-        self.assertEqual(upstream, [message])
-        self.assertEqual(replies, [])
-        _, upstream, replies = self.run_pump([message], drop_plain=True, drop_reply="styled")
-        self.assertEqual([m["type"] for m in upstream], ["drop_ground_item"])
-        self.assertNotIn("g 1", json.dumps(upstream))
-        self.assertEqual(replies[0]["text"], "Dropped 1(stone)")
-
-    def test_command_aliases(self):
-        for text in ("/g 1", "/drop 1", "/d 1"):
+        for text in (".d 1", ".g 1"):
             with self.subTest(text=text):
                 _, upstream, replies = self.run_pump([{"type": "chat", "text": text}],
-                                                     drop_reply="styled")
-                self.assertEqual([m["type"] for m in upstream], ["drop_ground_item"])
-                self.assertEqual(replies[0]["text"], "Dropped 1(stone)")
-        for text in ("g 1", "drop 1", "d 1"):
-            with self.subTest(text=text, plain=True):
-                _, upstream, _ = self.run_pump([{"type": "chat", "text": text}],
-                                               drop_plain=True, drop_reply="styled")
-                self.assertEqual([m["type"] for m in upstream], ["drop_ground_item"])
+                                                     drop_reply="error", drop_upstream=False)
+                self.assertEqual(upstream, [])
+                self.assertEqual([m["type"] for m in replies], ["error"])
 
-    def test_plain_dot_c_toggles_the_local_view(self):
-        ctx, upstream, replies = self.run_pump(
-            [{"type": "chat", "text": ".c"}, {"type": "chat", "text": ".c"}])
-        self.assertEqual(upstream, [])          # the command is never forwarded
-        self.assertEqual([m["mode"] for m in replies], ["survival", "creative"])
-        self.assertEqual(ctx["FORCED_MODE"], "creative")
+    def test_dupe_replays_the_last_drop(self):
+        dropped = {"type": "drop_ground_item", "realm": {"kind": "hall"},
+                   "item": {"id": 5, "stack": {"id": 1, "n": 1}, "p": [0, 64, 0],
+                            "v": [0, 0, 0], "delay": 0.33, "held": True,
+                            "carried": {"record": "abc"}}}
+        _, upstream, replies = self.run_pump([dropped, {"type": "chat", "text": ".dupe 3"}],
+                                             drop_reply="cheats")
+        self.assertEqual([m["type"] for m in upstream], ["drop_ground_item"] * 4)
+        self.assertNotIn(".dupe", json.dumps(upstream))
+        replayed = upstream[1:]
+        self.assertTrue(all(m["item"]["carried"] == {"record": "abc"} for m in replayed))
+        self.assertTrue(all(m["item"]["stack"] == {"id": 1, "n": 1} for m in replayed))
+        self.assertEqual(len({m["item"]["id"] for m in replayed}), 3)
+        self.assertEqual(replies[0]["text"], "Duped 3 Stone")
 
-    def test_dot_c_is_not_swallowed_in_transparent_mode(self):
-        message = {"type": "chat", "text": ".c"}
-        _, upstream, replies = self.run_pump([message], transparent=True)
-        self.assertEqual(upstream, [message])
-        self.assertEqual(replies, [])
+    def test_dupe_without_a_drop_says_so(self):
+        _, upstream, replies = self.run_pump([{"type": "chat", "text": ".dupe"}],
+                                             drop_reply="cheats")
+        self.assertEqual(upstream, [])
+        self.assertIn("no held item", replies[0]["text"])
 
-    def test_pose_motion_moves_the_drop_anchor(self):
-        messages = [{"type": "pose_motion", "position": [7.0, 64.0, -2.0],
-                     "yaw": 0.0, "motion": 1},
-                    {"type": "chat", "text": "/g 1"}]
-        _, upstream, _ = self.run_pump(messages, drop_reply="styled")
-        self.assertEqual(upstream[-1]["item"]["p"], [7.0, 64.0, -2.0])
+    def test_dupe_uses_the_held_hotbar_slot(self):
+        save = {"inventory": {"main": [{"id": 1, "n": 7, "data": 1},
+                                       {"id": 256, "n": 3, "data": 2}],
+                              "sel": 1}}
+        blob = gzip.compress(json.dumps(save).encode())
+        half = len(blob) // 2
+        pages = [{"type": "save_progress", "index": 0, "total": 2,
+                  "data": base64.b64encode(blob[:half]).decode()},
+                 {"type": "save_progress", "index": 1, "total": 2,
+                  "data": base64.b64encode(blob[half:]).decode()}]
+        _, upstream, replies = self.run_pump(pages + [{"type": "chat", "text": ".dupe 2"}],
+                                             drop_reply="cheats")
+        self.assertEqual(upstream[-2:], [{"type": "creative_stack", "item": 256, "count": 3}] * 2)
+        self.assertEqual(replies[0]["text"], "Duped 2 Stick")
 
 
 if __name__ == "__main__":

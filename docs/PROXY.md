@@ -5,45 +5,44 @@ The proxy offers two local-only conveniences: the `/g` drop command and the
 split `/v` toggle below. Use only with a disposable profile; a copied local
 profile does not isolate an official online account or world.
 
-## `/g <item> [count]`, `/drop` and `/d`
+## Cheat commands: `.g`, `.d`, `.dupe`
 
-These are **proxy-local** commands: `/g`, `/drop` and `/d`. The chat frame is
-consumed at the proxy and never forwarded upstream, and the proxy answers with
-one local acknowledgement. Unless `PEBBLE_PROXY_DROP_UPSTREAM=0`, it also emits
-exactly one synthetic `drop_ground_item` for that item id at the player's last
-reported position (`pose` or `pose_motion`), in the last joined realm.
+All three are proxy-local chat commands: the frame is consumed at the proxy and
+never forwarded. They are plain text on purpose - the stock client eats every
+unknown `/` token before it reaches the proxy, so the dot forms are the only ones
+that arrive. `/g`, `/d` and `/drop` still work for clients that forward them.
 
-```powershell
-python _re/proxy.py
-# /g 1        -> Dropped 1(stone)
-# /d 1        -> Dropped 1(stone)
-# /drop 256 3 -> Dropped 3(stick)
-```
+| command | what goes upstream | reply |
+|---|---|---|
+| `.g <item> [count]` | `creative_stack {item, count}` - the stack into your inventory | `Gave 1 Stone` |
+| `.d <item> [count]` | `drop_ground_item` three blocks in front of you | `Dropped 1 Stone` |
+| `.dupe [count]` | `creative_stack` of the item in your selected slot, `count` times | `Duped 1 Stone` |
 
-The stock client never sends an unknown slash command, so a vanilla session can
-only reach this with the plain form. Set `PEBBLE_PROXY_DROP_PLAIN=1` to accept
-`g 1` / `drop 1` / `d 1` as ordinary chat (off by default; it swallows any chat
-that starts with those words).
+`.d` uses the measured yaw convention `forward = (-sin yaw, -cos yaw)` and the
+player's last `pose`/`pose_motion`, at the same height.
 
-The acknowledgement shape is selectable so it can be compared in a real client:
+`.dupe` reads the held item from the client's own `save_progress` stream: the
+save is gzipped JSON containing `inventory.main` (36 slots of `{id, n, data}`)
+and `inventory.sel`, the selected slot. The batch is decoded only when `.dupe`
+runs, so normal traffic stays cheap. If no complete save has been seen yet it
+falls back to replaying the last real `drop_ground_item`, because the serialized
+`carried` record can only come from the client.
 
-| `PEBBLE_PROXY_DROP_REPLY` | message |
-|---|---|
-| `styled` | senderless `styled_chat` line (the emulator's notice shape) |
-| `error` | the client's red notice line |
-| `self` | a `styled_chat` attributed to your own player, with `look` if known |
-| `all` (default) | sends all three, to see which the client renders best |
+Replies are attributed to a fake player named `CHEATS` (id `ccc...`): the proxy
+injects `name_styles` with the `pebble` style on welcome and attaches the known
+head `look`, so the line renders like a real player saying it rather than a
+sendlness system notice.
 
-Names are only known for the ids in `DROP_NAMES` in `_re/proxy.py`; anything
-else prints `item <id>`. The `1 -> stone` mapping is the operator's naming, not
-a static decode of the client catalogue.
+Item names come from the reverse-engineered catalogue in
+[`docs/ITEMS.md`](../docs/ITEMS.md); the generated table is `_re/item_names.py`.
+Ids the doc does not cover print `item <id>` - the catalogue below 256 is built
+at runtime. The `1 -> Stone` material id is the operator mapping and is marked as
+such in that file.
 
-Honest limits: the synthetic drop has no `carried` record (the client normally
-attaches the serialized stack), so the server may reject or ignore it. The reply
-means "request sent", not "the server accepted it". And the client has to send
-the `/g` frame at all; the stock dispatcher consumes unknown slash commands
-locally, so this fires for clients that forward them (a synthetic client, or a
-future forward patch) rather than a vanilla 1207 session.
+Honest limits: all three are requests, not grants. The server decides whether a
+`creative_stack` or `drop_ground_item` is accepted, and the reply means "sent",
+not "accepted". `.dupe` duplicates whatever the save reports in the selected
+slot; it cannot invent the item's serialized record.
 
 Run the synthetic tests with:
 
