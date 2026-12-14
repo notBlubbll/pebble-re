@@ -13,6 +13,8 @@ synthetic drop_ground_item for it. Server acceptance is not guaranteed.
 PEBBLE_PROXY_DROP_REPLY picks the local acknowledgement: styled (system chat),
 error (red notice), self (echo as your own line) or all of them (default, for
 comparing which one the client renders best).
+PEBBLE_PROXY_DROP_PLAIN=1 also accepts the bare "g <id>" / "drop <id>" chat
+forms, because the stock client consumes every unknown slash command locally.
 PEBBLE_PROXY_SPLIT_SPECTATOR=1 opts into requesting real server spectator mode.
 The optional return mode is survival or creative; otherwise the proxy requires
 an observed server mode. The optional private upstream must be loopback.
@@ -47,6 +49,9 @@ DROP_MAX_COUNT = 64
 # decode of the client catalogue (see docs/ITEMS.md: ids below 256 are runtime).
 DROP_NAMES = {1: "stone", 256: "stick", 257: "coal", 258: "apple", 259: "bread",
               260: "raw porkchop", 261: "cooked porkchop"}
+# A slash command never leaves the stock client, so a bare "g 1" is the only
+# way to reach the proxy from an unpatched session. Off by default.
+DROP_PLAIN = os.environ.get("PEBBLE_PROXY_DROP_PLAIN") == "1"
 _drop_counter = [0]
 
 
@@ -55,7 +60,10 @@ def parse_drop_command(text):
     if not isinstance(text, str):
         return None
     parts = text.strip().split()
-    if len(parts) not in (2, 3) or parts[0].lower() not in ("/g", "/drop"):
+    if len(parts) not in (2, 3):
+        return None
+    head = parts[0].lower()
+    if head not in ("/g", "/drop") and not (DROP_PLAIN and head in ("g", "drop")):
         return None
     try:
         item = int(parts[1])

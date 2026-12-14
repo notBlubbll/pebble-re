@@ -10,7 +10,7 @@ import unittest
 
 
 def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
-              drop_reply="all", drop_upstream=True):
+              drop_reply="all", drop_upstream=True, drop_plain=False):
     path = Path(__file__).with_name("proxy.py")
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     wanted = {"pump", "parse_drop_command", "next_drop_id", "drop_replies"}
@@ -24,7 +24,8 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                "DROP_UPSTREAM": drop_upstream, "DROP_REPLY": drop_reply,
                "DROP_REPLY_MODES": ("styled", "error", "self"),
                "DROP_MAX_ITEM": 65535, "DROP_MAX_COUNT": 64,
-               "DROP_NAMES": {1: "stone", 256: "stick"}, "_drop_counter": [0]}
+               "DROP_NAMES": {1: "stone", 256: "stick"}, "_drop_counter": [0],
+               "DROP_PLAIN": drop_plain}
     exec(compile(module, str(path), "exec"), context)
     return context
 
@@ -264,6 +265,16 @@ class DropCommand(unittest.TestCase):
                                              drop_reply="error", drop_upstream=False)
         self.assertEqual(upstream, [])
         self.assertEqual([m["type"] for m in replies], ["error"])
+
+    def test_plain_g_requires_the_opt_in(self):
+        message = {"type": "chat", "text": "g 1"}
+        _, upstream, replies = self.run_pump([message])
+        self.assertEqual(upstream, [message])
+        self.assertEqual(replies, [])
+        _, upstream, replies = self.run_pump([message], drop_plain=True, drop_reply="styled")
+        self.assertEqual([m["type"] for m in upstream], ["drop_ground_item"])
+        self.assertNotIn("g 1", json.dumps(upstream))
+        self.assertEqual(replies[0]["text"], "Dropped 1(stone)")
 
 
 if __name__ == "__main__":

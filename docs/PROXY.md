@@ -19,6 +19,11 @@ python _re/proxy.py
 # /drop 256 3 -> Dropped 3(stick)
 ```
 
+The stock client never sends an unknown slash command, so a vanilla session can
+only reach this with the plain form. Set `PEBBLE_PROXY_DROP_PLAIN=1` to accept
+`g 1` / `drop 1` as ordinary chat (off by default; it swallows any chat that
+starts with those two words).
+
 The acknowledgement shape is selectable so it can be compared in a real client:
 
 | `PEBBLE_PROXY_DROP_REPLY` | message |
