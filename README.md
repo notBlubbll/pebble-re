@@ -30,6 +30,7 @@ which is plain text. The emulator is incomplete and not production-ready.
 
 ## Docs
 
+- [`doc/BLOCKS.md`](doc/BLOCKS.md) — exploratory, bounded block-state reconstruction
 - [`docs/ITEMS.md`](docs/ITEMS.md) — statically decoded item records and limits
 - [`docs/ENTITIES.md`](docs/ENTITIES.md) — distinct creature-name, death-cause and
   model-key tables, with evidence limits

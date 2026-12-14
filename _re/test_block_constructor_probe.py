@@ -1,0 +1,133 @@
+"""Tests of the bounded 1207 block constructor and synthetic lookup probe."""
+import importlib.util
+import os
+from pathlib import Path
+import unittest
+
+from _re import item_catalog
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_EXE = Path(os.environ.get('APPDATA', '')) / 'Pebble' / 'updates' / '2026121207' / 'Pebble' / 'Pebble.exe'
+EXE = Path(os.environ.get('PEBBLE_1207_EXE', DEFAULT_EXE))
+HAS_DEPS = bool(importlib.util.find_spec('capstone') and importlib.util.find_spec('unicorn'))
+
+
+@unittest.skipUnless(HAS_DEPS, 'requires capstone and unicorn')
+class BlockProbePinTests(unittest.TestCase):
+    def test_refuses_wrong_build(self):
+        from _re import block_constructor_probe as probe
+        for fn, args in ((probe.constructor, (b'wrong',)),
+                         (probe.lookup, (b'wrong', [0], 329, 323))):
+            with self.assertRaises(ValueError):
+                fn(*args)
+
+
+@unittest.skipUnless(HAS_DEPS and EXE.is_file(), 'requires capstone, unicorn and installed 1207 executable')
+class BlockConstructorTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from _re import block_constructor_probe as probe
+        cls.probe = probe
+        cls.data = EXE.read_bytes()
+        if not item_catalog.check_build(cls.data):
+            raise ValueError('installed 1207 executable does not match pinned SHA256')
+        cls.rows, cls.counts, cls.writes, cls.late_base = probe.constructor(cls.data)
+        cls.table = probe.zero_data_table(cls.data)
+        cls.additional = probe.additional_names(cls.data)
+
+    def test_constructor_prefix_and_known_names(self):
+        self.assertEqual(len(self.rows), 329)
+        self.assertEqual(self.late_base, 323)
+        for index, token, label in ((0, 'air', 'Air'), (6, 'planks', 'Oak Planks'),
+                                    (118, 'bed', 'Bed'), (256, 'red_torch', 'Red Torch'),
+                                    (317, 'maple_planks', 'Maple Planks')):
+            self.assertEqual(self.rows[index], (index, token, label))
+        self.assertEqual(self.rows[11][1:], ('', ''))
+        self.assertEqual(self.rows[103][1:], ('', 'Oak Planks'))
+        self.assertEqual(self.rows[323:], [
+            (323, 'spikes', 'Spikes'), (324, 'iron_bars', 'Iron Bars'),
+            (325, 'chain', 'Chain'), (326, 'ladder', 'Rope'),
+            (327, 'skull_post', 'Skull on a Stake'),
+            (328, 'tnt_barrel', 'Explosive Barrel')])
+
+    def test_actual_constructor_moves_earlier_entries(self):
+        pcs = [pc for pc, _field, _size in self.writes[11]]
+        self.assertIn(0x1410C2A39, pcs)
+        self.assertIn(0x1410D391E, pcs)
+        self.assertEqual(self.counts[0x140907F00], 1)
+        self.assertEqual(self.counts[0x140393410], 1)
+        self.assertEqual(self.counts[0x140D63470], 1)
+
+    def test_volatile_register_sensitivity(self):
+        rows, counts, _writes, late_base = self.probe.constructor(
+            self.data, poison_volatile=True)
+        self.assertEqual(rows, self.rows)
+        self.assertEqual(counts, self.counts)
+        self.assertEqual(late_base, self.late_base)
+
+    def test_zero_data_not_always_same_registry_index(self):
+        self.assertEqual(self.table[0], (0, 0, 'air', 'Air'))
+        self.assertEqual(self.table[11], (11, 256, 'red_torch', 'Red Torch'))
+        self.assertEqual(self.table[19], (19, 260, 'light_gray_pouch', 'Light Gray Pouch'))
+        self.assertEqual(self.table[118], (118, 118, 'bed', 'Bed'))
+        self.assertEqual(sum(bool(t and n) for _id, _index, t, n in self.table), 211)
+
+    def test_data_variants_change_lookup(self):
+        states = [6 << 6, (6 << 6) | 1, (6 << 6) | 2, (6 << 6) | 3,
+                  (7 << 6) | 1, (18 << 6) | 4, (70 << 6) | 24,
+                  (85 << 6) | 16, (118 << 6) | 4]
+        self.assertEqual(self.probe.lookup(self.data, states, len(self.rows), self.late_base),
+                         [('index', 6), ('index', 317), ('index', 318), ('index', 319),
+                          ('index', 300), ('index', 260), ('special', 0x141E82EF0),
+                          ('special', 0x141E82FB0), ('index', 118)])
+
+    def test_later_variants_require_constructor_global(self):
+        states = [(46 << 6) | d for d in (0, 4, 8, 12, 20, 24, 28)]
+        self.assertEqual(self.probe.lookup(self.data, states, len(self.rows), self.late_base),
+                         [('index', i) for i in (46, 323, 324, 325, 326, 327, 328)])
+        self.assertEqual(self.probe.lookup(self.data, [states[1]], len(self.rows), 0),
+                         [('index', 46)])
+        self.assertEqual(self.probe.lookup(self.data, [1023 << 6], len(self.rows), self.late_base),
+                         [('fallback', self.probe.VECTOR)])
+
+    def test_additional_names_cover_all_named_records(self):
+        self.assertEqual(len(self.additional), 35)
+        self.assertIn((46, 4, 323, 'spikes', 'Spikes'), self.additional)
+        self.assertIn((46, 28, 328, 'tnt_barrel', 'Explosive Barrel'), self.additional)
+        zero_indices = {index for _id, index, token, name in self.table if token and name}
+        additional_indices = {index for _id, _data, index, _token, _name in self.additional}
+        named_indices = {index for index, token, name in self.rows if token and name}
+        self.assertEqual(zero_indices | additional_indices, named_indices)
+
+    def test_static_instruction_and_names(self):
+        import capstone
+        base, sections = item_catalog.pe_sections(self.data)
+
+        def at(va, size):
+            offset = item_catalog.va_to_off(base, sections, va)
+            return self.data[offset:offset + size]
+
+        md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+        ins = list(md.disasm(at(0x1403471BB, 8), 0x1403471BB))
+        self.assertEqual([(i.mnemonic, i.op_str) for i in ins],
+                         [('and', 'r9d, 0x3f'), ('shr', 'r10d, 6')])
+        self.assertEqual(at(0x142206490, 6), b'airAir')
+        self.assertEqual(at(0x142206531, 18), b'red_torchRed Torch')
+        ins = next(md.disasm(at(0x1410D391E, 15), 0x1410D391E))
+        self.assertEqual((ins.mnemonic, ins.op_str), ('mov', 'qword ptr [r12], 1'))
+        ins = next(md.disasm(at(0x1410D4BD0, 7), 0x1410D4BD0))
+        self.assertEqual((ins.mnemonic, ins.op_str),
+                         ('mov', 'qword ptr [rip + 0x1604569], rbx'))
+
+    def test_document_table_matches_probe(self):
+        text = (ROOT / 'doc' / 'BLOCKS.md').read_text(encoding='utf8')
+        generated = self.probe.table_markdown(self.table)
+        self.assertIn('<!-- BEGIN ZERO-DATA TABLE -->\n' + generated +
+                      '\n<!-- END ZERO-DATA TABLE -->', text)
+        generated = self.probe.additional_markdown(self.additional)
+        self.assertIn('<!-- BEGIN ADDITIONAL-NAMES TABLE -->\n' + generated +
+                      '\n<!-- END ADDITIONAL-NAMES TABLE -->', text)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,295 @@
+"""Experimental isolated registry-constructor probe for Pebble build 1207.
+
+Runs a bounded part of the constructor in Unicorn, not the game process. Some
+external helpers are modeled rather than executed. Output is exploratory and
+must not be treated as a verified complete registry or block-ID map.
+"""
+import argparse
+from collections import Counter
+import json
+import struct
+
+import capstone
+from unicorn import Uc, UC_ARCH_X86, UC_MODE_64, UC_HOOK_CODE, UC_HOOK_MEM_WRITE
+from unicorn.x86_const import UC_X86_REG_RAX, UC_X86_REG_RCX, UC_X86_REG_RDX
+from unicorn.x86_const import UC_X86_REG_R8, UC_X86_REG_R9, UC_X86_REG_R10, UC_X86_REG_R11
+from unicorn.x86_const import UC_X86_REG_RIP, UC_X86_REG_RSP
+from unicorn.x86_const import UC_X86_REG_XMM0, UC_X86_REG_XMM1, UC_X86_REG_XMM2
+from unicorn.x86_const import UC_X86_REG_XMM3, UC_X86_REG_XMM4, UC_X86_REG_XMM5
+
+from _re import item_catalog
+
+START = 0x1410C1B90
+STOP = 0x1410D4CDD  # before name-to-index map construction and later initialization
+VECTOR = 0x50000000
+STACK = 0x51000000
+OBJECT = 0x52000000
+HEAP = 0x53000000
+
+
+def constructor(data, *, poison_volatile=False):
+    if not item_catalog.check_build(data):
+        raise ValueError("wrong executable SHA256; expected build 2026121207")
+    base, sections = item_catalog.pe_sections(data)
+    uc = Uc(UC_ARCH_X86, UC_MODE_64)
+    uc.mem_map(base, 0x4000000)
+    for _name, va, _vs, raw, size in sections:
+        if size:
+            uc.mem_write(base + va, data[raw:raw + size])
+    for address, size in ((VECTOR, 0x20000), (STACK, 0x20000),
+                          (OBJECT, 0x10000), (HEAP, 0x100000)):
+        uc.mem_map(address, size)
+    uc.mem_write(OBJECT, struct.pack('<Q', OBJECT + 0x1000))
+    uc.reg_write(UC_X86_REG_RCX, OBJECT)
+    uc.reg_write(UC_X86_REG_RDX, OBJECT)
+    uc.reg_write(UC_X86_REG_RSP, STACK + 0x10008)
+
+    offset = item_catalog.va_to_off(base, sections, START)
+    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+    calls = {i.address: (int(i.op_str, 16), i.size)
+             for i in md.disasm(data[offset:offset + STOP - START], START)
+             if i.mnemonic == 'call'}
+    # Execute the vector producer and its record-generation loop. Their own
+    # allocation, formatting and texture calls use the same models below.
+    for begin, end in ((0x140393410, 0x1403934E5), (0x140D63470, 0x140D639E0)):
+        offset = item_catalog.va_to_off(base, sections, begin)
+        calls.update({i.address: (int(i.op_str, 16), i.size)
+                      for i in md.disasm(data[offset:offset + end - begin], begin)
+                      if i.mnemonic == 'call' and i.op_str.startswith('0x')})
+    counts = Counter()
+    writes = {}
+    next_heap = HEAP
+
+    def read_qword(addr):
+        return struct.unpack('<Q', uc.mem_read(addr, 8))[0]
+
+    def write_qword(addr, value):
+        uc.mem_write(addr, struct.pack('<Q', value))
+
+    def hook(uc, address, _size, _user):
+        nonlocal next_heap
+        if address not in calls:
+            return
+        target, length = calls[address]
+        counts[target] += 1
+        rcx = uc.reg_read(UC_X86_REG_RCX)
+        if target in (0x140393410, 0x140D63470):
+            return  # execute the producer and loop, not a replacement
+        if target == 0x140907F00:  # initial 64-byte vector allocation
+            if counts[target] != 1:
+                raise ValueError('unexpected vector growth')
+            write_qword(rcx, 1024)
+            write_qword(rcx + 8, VECTOR)
+        elif target == 0x141E5D5E0:  # texture-name formatting, mocked empty
+            uc.mem_write(rcx, struct.pack('<QQQ', 0, OBJECT + 0x1000, 0))
+        elif target == 0x140E8A9A0:  # texture lookup, mocked
+            uc.reg_write(UC_X86_REG_RAX, 0)
+        elif target == 0x14106B930:  # fills texture words only
+            uc.mem_write(rcx, bytes(12))
+        elif target == 0x14106BAD0:  # name pairs passed to a record builder
+            rsp = uc.reg_read(UC_X86_REG_RSP)
+            uc.mem_write(rcx, struct.pack('<QQQQ', uc.reg_read(UC_X86_REG_R8),
+                                         uc.reg_read(UC_X86_REG_R9),
+                                         read_qword(rsp + 0x20),
+                                         read_qword(rsp + 0x28)) + bytes(32))
+        elif target == 0x141E7ED60:  # bounded memcpy
+            src = uc.reg_read(UC_X86_REG_RDX)
+            size = uc.reg_read(UC_X86_REG_R8)
+            if size > 0x10000:
+                raise ValueError('unexpected memcpy size')
+            uc.mem_write(rcx, bytes(uc.mem_read(src, size)))
+            uc.reg_write(UC_X86_REG_RAX, rcx)
+        elif target == 0x1413541E0:  # allocation setup
+            pass
+        elif target == 0x1413541A0:  # alloc for copied texture names
+            size = rcx
+            if not 0 < size <= 0x10000 or next_heap + size > HEAP + 0x100000:
+                raise ValueError('unexpected allocation size')
+            uc.reg_write(UC_X86_REG_RAX, next_heap)
+            next_heap += (size + 15) & ~15
+        elif target == 0x1413541B0:  # free, heap is isolated
+            pass
+        else:
+            raise ValueError('unmodeled call %#x at %#x' % (target, address))
+        if poison_volatile:
+            # Sensitivity check: these Windows x64 volatile registers may be
+            # clobbered by modeled calls. RAX is excluded because it also
+            # carries some modeled return values.
+            for reg in (UC_X86_REG_RCX, UC_X86_REG_RDX, UC_X86_REG_R8,
+                        UC_X86_REG_R9, UC_X86_REG_R10, UC_X86_REG_R11):
+                uc.reg_write(reg, 0xDEADBEEFDEADBEEF)
+            for reg in (UC_X86_REG_XMM0, UC_X86_REG_XMM1, UC_X86_REG_XMM2,
+                        UC_X86_REG_XMM3, UC_X86_REG_XMM4, UC_X86_REG_XMM5):
+                uc.reg_write(reg, 0xDEADBEEFDEADBEEFDEADBEEFDEADBEEF)
+        uc.reg_write(UC_X86_REG_RIP, address + length)
+
+    uc.hook_add(UC_HOOK_CODE, hook)
+    def record_write(uc, _access, address, size, _value, _user):
+        index, field = divmod(address - VECTOR, 64)
+        if field < 32:
+            writes.setdefault(index, []).append((uc.reg_read(UC_X86_REG_RIP), field, size))
+    uc.hook_add(UC_HOOK_MEM_WRITE, record_write, begin=VECTOR, end=VECTOR + 0xffff)
+    uc.emu_start(START, STOP, count=1000000)
+    if uc.reg_read(UC_X86_REG_RIP) != STOP:
+        raise ValueError('constructor did not reach the bounded stop')
+    rsp = uc.reg_read(UC_X86_REG_RSP)
+    count = read_qword(rsp + 0x50)
+    if read_qword(rsp + 0x48) != VECTOR or count > 1024:
+        raise ValueError('unexpected constructor vector')
+    rows = []
+    for index in range(count):
+        fields = struct.unpack('<QQQQ', uc.mem_read(VECTOR + index * 64, 32))
+        strings = []
+        for ptr, size in ((fields[0], fields[1]), (fields[2], fields[3])):
+            if not size:
+                strings.append('')
+            elif size > 512:
+                raise ValueError('unexpected string size at registry index %d' % index)
+            else:
+                if not any(name == '.rdata' and base + va <= ptr and
+                           ptr + size <= base + va + raw_size
+                           for name, va, _vs, _raw, raw_size in sections):
+                    raise ValueError('non-file-backed name at registry index %d' % index)
+                strings.append(bytes(uc.mem_read(ptr, size)).decode('utf-8'))
+        rows.append((index, *strings))
+    return rows, counts, writes, read_qword(0x1426D9140)
+
+
+def lookup(data, states, count, late_base):
+    """Execute the lookup with a synthetic registry; return indexes or special VAs.
+
+    Count and late_base must come from the modeled constructor or be explicitly
+    supplied synthetic values; neither proves final live initialization.
+    """
+    if not item_catalog.check_build(data):
+        raise ValueError('wrong executable SHA256; expected build 2026121207')
+    base, sections = item_catalog.pe_sections(data)
+    uc = Uc(UC_ARCH_X86, UC_MODE_64)
+    uc.mem_map(base, 0x4000000)
+    for _name, va, _vs, raw, size in sections:
+        if size:
+            uc.mem_write(base + va, data[raw:raw + size])
+    uc.mem_map(STACK, 0x20000)
+    uc.mem_map(VECTOR, 0x20000)
+    uc.mem_map(OBJECT, 0x10000)
+    uc.mem_write(0x141E83138, bytes(4))
+    uc.mem_write(0x141E82EB0, struct.pack('<QQ', VECTOR, count))
+    uc.mem_write(0x1426D9140, struct.pack('<Q', late_base))
+    fallback = False
+
+    def fallback_hook(_uc, _address, _size, _user):
+        nonlocal fallback
+        fallback = True
+
+    uc.hook_add(UC_HOOK_CODE, fallback_hook, begin=0x1403475DE, end=0x1403475DE)
+    end = OBJECT
+    results = []
+    for state in states:
+        fallback = False
+        if not 0 <= state <= 0xffff:
+            raise ValueError('state is not a u16')
+        uc.reg_write(UC_X86_REG_RSP, STACK + 0x10000)
+        uc.mem_write(STACK + 0x10000, struct.pack('<Q', end))
+        uc.reg_write(UC_X86_REG_RCX, state)
+        uc.emu_start(0x1403471A0, end, count=1000)
+        if uc.reg_read(UC_X86_REG_RIP) != end:
+            raise ValueError('lookup did not return for state %#x' % state)
+        result = uc.reg_read(UC_X86_REG_RAX)
+        if fallback:
+            results.append(('fallback', result))
+        elif VECTOR <= result < VECTOR + count * 64 and (result - VECTOR) % 64 == 0:
+            results.append(('index', (result - VECTOR) // 64))
+        else:
+            results.append(('special', result))
+    return results
+
+
+def zero_data_table(data):
+    """Reconstruct the 0..255 zero-data lookup, subject to the stub limitations."""
+    rows, _counts, _writes, late_base = constructor(data)
+    if len(rows) != 329 or late_base != 323:
+        raise ValueError('unexpected partial registry count')
+    resolved = lookup(data, (block_id << 6 for block_id in range(256)), len(rows), late_base)
+    table = []
+    for block_id, (kind, value) in enumerate(resolved):
+        if kind != 'index' or value >= len(rows):
+            raise ValueError('unexpected lookup result at block ID %d' % block_id)
+        _index, token, name = rows[value]
+        table.append((block_id, value, token, name))
+    return table
+
+
+def additional_names(data):
+    """One representative nonzero-data state for each additional named record."""
+    rows, _counts, _writes, late_base = constructor(data)
+    if len(rows) != 329 or late_base != 323:
+        raise ValueError('unexpected partial registry count')
+    resolved = lookup(data, range(256 * 64), len(rows), late_base)
+    if any(kind == 'fallback' for kind, _value in resolved):
+        raise ValueError('unexpected registry fallback in IDs 0..255')
+    zero_indexes = {value for kind, value in resolved[::64] if kind == 'index'}
+    found = set()
+    table = []
+    for state, (kind, index) in enumerate(resolved):
+        if kind != 'index' or index in zero_indexes or index in found:
+            continue
+        _index, token, name = rows[index]
+        if token and name:
+            table.append((state >> 6, state & 63, index, token, name))
+            found.add(index)
+    return table
+
+
+def additional_markdown(table):
+    result = ['| Block ID | Example data | Definition index | Token | Display name |',
+              '|---:|---:|---:|---|---|']
+    for block_id, data, index, token, name in table:
+        result.append('| %d | %d | %d | \x60%s\x60 | %s |' %
+                      (block_id, data, index, token, name.replace('|', '&#124;')))
+    return '\n'.join(result)
+
+
+def table_markdown(table):
+    result = ['| Block ID | Definition index | Token | Display name |',
+              '|---:|---:|---|---|']
+    for block_id, index, token, name in table:
+        token = chr(96) + token + chr(96) if token else '*empty*'
+        name = name.replace('|', '&#124;') if name else '*empty*'
+        result.append('| %d | %d | %s | %s |' % (block_id, index, token, name))
+    return '\n'.join(result)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--exe', required=True)
+    parser.add_argument('--zero-data', choices=('json', 'markdown'))
+    parser.add_argument('--additional', choices=('json', 'markdown'))
+    args = parser.parse_args()
+    with open(args.exe, 'rb') as fh:
+        data = fh.read()
+    if args.zero_data and args.additional:
+        parser.error('choose either --zero-data or --additional')
+    if args.additional:
+        table = additional_names(data)
+        print(json.dumps(table, ensure_ascii=False) if args.additional == 'json'
+              else additional_markdown(table))
+        return
+    if args.zero_data:
+        table = zero_data_table(data)
+        print(json.dumps(table, ensure_ascii=False) if args.zero_data == 'json'
+              else table_markdown(table))
+        return
+    rows, counts, writes, late_base = constructor(data)
+    print('Exploratory partial registry, not block IDs; %d rows, late base %d' %
+          (len(rows), late_base))
+    for index, token, label in rows:
+        print('%3d  %-32s %s' % (index, repr(token), repr(label)))
+    print('modeled calls:', {hex(k): v for k, v in sorted(counts.items())})
+    for index, token, label in rows:
+        if not token or not label:
+            print('empty field:', index, [(hex(pc), field, size)
+                                          for pc, field, size in writes.get(index, [])])
+
+
+if __name__ == '__main__':
+    main()
