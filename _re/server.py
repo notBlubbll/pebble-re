@@ -697,7 +697,11 @@ def channel_chat(c, state, msg, discord_explicit=False):
     if look is not None:
         remember_look(state, look)
     else:
-        look = state.get("look")
+        # Every observed official styled_chat carries `look` (2168/2169 in the
+        # private captures), and the client falls back to a globe without it.
+        # Prefer the look this client published, then anything already stored.
+        look = (state.get("look") or state.get("published_head_look")
+                or load_look(state["id"]) or load_published_head_look(state["id"]))
     reply = {"type": "styled_chat", "from": player_info(state), "text": text,
              "global": globally}
     if friends:
