@@ -12,7 +12,8 @@ import unittest
 
 
 def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
-              drop_reply="all", drop_upstream=True, drop_plain=False):
+              drop_reply="all", drop_upstream=True, drop_plain=False,
+              join_notice="styled"):
     path = Path(__file__).with_name("proxy.py")
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     wanted = {"pump", "parse_cheat_command", "parse_dupe_command",
@@ -22,6 +23,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
     module = ast.fix_missing_locations(ast.Module(body=body, type_ignores=[]))
     context = {"json": json, "struct": struct, "socket": socket, "time": time,
                "math": __import__("math"),
+               "JOIN_NOTICE": join_notice,
                "TRANSPARENT": transparent, "INJECT_OPERATOR": inject_operator,
                "INJECT_SUPPORTER": inject_supporter,
                "FORCED_MODE": "creative", "record": lambda *_: None, "log": lambda *_: None,
@@ -107,8 +109,9 @@ class ProxyRewrites(unittest.TestCase):
                     for sock in (sender, src, dst, receiver):
                         sock.close()
 
-    def exchange(self, tag, message, transparent=False, response_to_source=False):
-        ctx = load_pump(transparent)
+    def exchange(self, tag, message, transparent=False, response_to_source=False,
+                 join_notice="styled"):
+        ctx = load_pump(transparent, join_notice=join_notice)
         sender, src = socket.socketpair()
         dst, receiver = socket.socketpair()
         for sock in (sender, src, dst, receiver):
@@ -165,6 +168,36 @@ class ProxyRewrites(unittest.TestCase):
                 finally:
                     for sock in (sender, src, dst, receiver):
                         sock.close()
+
+    def test_join_leave_becomes_the_notice_line(self):
+        message = {"type": "join_leave", "name": "Someone", "joined": True}
+        out, _ = self.exchange("S>C", message)
+        self.assertEqual(out, {"type": "styled_chat",
+                               "from": {"id": "f" * 32, "name": "",
+                                        "realm": {"kind": "hall"}},
+                               "text": "Someone joined the world",
+                               "global": True, "style": "plain"})
+        out, _ = self.exchange("S>C", message, join_notice="off")
+        self.assertEqual(out, message)
+
+    def test_join_leave_supporter_shape_is_opt_in(self):
+        ctx = load_pump(join_notice="supporter")
+        sender, src = socket.socketpair()
+        dst, receiver = socket.socketpair()
+        for sock in (sender, src, dst, receiver):
+            sock.settimeout(3)
+        worker = threading.Thread(target=ctx["pump"], args=(src, dst, "S>C"))
+        worker.start()
+        try:
+            sender.sendall(encode({"type": "join_leave", "name": "Someone", "joined": False}))
+            sender.shutdown(socket.SHUT_WR)
+            worker.join(timeout=3)
+            out = read_frame(receiver)
+            self.assertEqual(out["type"], "supporter_chat")
+            self.assertEqual(out["text"], "Someone left the world")
+        finally:
+            for sock in (sender, src, dst, receiver):
+                sock.close()
 
     def test_gamemode_commands_are_intercepted(self):
         for command, mode in (("/gamemode survival", "survival"), ("/gm 1", "creative"),

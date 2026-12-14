@@ -40,6 +40,9 @@ TRANSPARENT = os.environ.get("PEBBLE_PROXY_TRANSPARENT") == "1"
 INJECT_OPERATOR = os.environ.get("PEBBLE_PROXY_OPERATOR", "1") != "0"
 INJECT_SUPPORTER = os.environ.get("PEBBLE_PROXY_SUPPORTER") == "1"
 SPLIT_SPECTATOR = os.environ.get("PEBBLE_PROXY_SPLIT_SPECTATOR") == "1"
+# Join/leave notice shape: "styled" (the '>>' line), "supporter" (experiment) or
+# "off" (forward the server's join_leave untouched).
+JOIN_NOTICE = os.environ.get("PEBBLE_PROXY_JOIN_NOTICE", "styled").strip().lower()
 VANISH_RETURN_MODE = os.environ.get("PEBBLE_PROXY_VANISH_RETURN_MODE", "")
 PRIVATE_UPSTREAM = os.environ.get("PEBBLE_PROXY_PRIVATE_UPSTREAM", "")
 DROP_UPSTREAM = os.environ.get("PEBBLE_PROXY_DROP_UPSTREAM", "1") != "0"
@@ -467,6 +470,26 @@ def pump(src, dst, tag, spectator=None, session=None):
                         sm = json.loads(body)
                     except Exception:
                         sm = {}
+                    if (JOIN_NOTICE != "off" and sm.get("type") == "join_leave"
+                            and isinstance(sm.get("name"), str) and sm["name"]):
+                        name = sm["name"]
+                        verb = "joined" if sm.get("joined") else "left"
+                        text = f"{name} {verb} the world"
+                        if JOIN_NOTICE == "supporter":
+                            # Unverified shape: supporter_chat is only known by name
+                            # from the protocol type table.
+                            sm = {"type": "supporter_chat",
+                                  "from": {"id": "f" * 32, "name": "",
+                                           "realm": {"kind": "hall"}},
+                                  "text": text, "global": True}
+                        else:
+                            sm = {"type": "styled_chat",
+                                  "from": {"id": "f" * 32, "name": "",
+                                           "realm": {"kind": "hall"}},
+                                  "text": text, "global": True, "style": "plain"}
+                        body = json.dumps(sm, separators=(",", ":")).encode()
+                        frame = struct.pack(">I", len(body)) + body
+                        log(f"rewrite join_leave -> {sm['type']}: {text}")
                     if sm.get("type") == "welcome" and isinstance(sm.get("player"), dict):
                         own_id = sm["player"].get("id")
                         session["player"] = {"id": sm["player"].get("id"),
