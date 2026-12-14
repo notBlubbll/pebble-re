@@ -1,45 +1,48 @@
 # Experimental proxy features
 
 The independent-server experiment and the official-server proxy are separate.
-The proxy has an **opt-in, client-view-only** filter for noisy incoming ground
-item announcements. It has synthetic tests, but has **not** been validated with
-an actual game client. Use only with a disposable profile and no valuable items;
-partial client/server ground state can have unverified effects on inventory and
-saves. A copied local profile does not isolate an official online account/world.
+The proxy offers two local-only conveniences: the `/g` drop command and the
+split `/v` toggle below. Use only with a disposable profile; a copied local
+profile does not isolate an official online account or world.
 
-For a future proxy launch, opt in in the proxy's own PowerShell environment:
+## `/g <item> [count]` and `/drop <item> [count]`
+
+These are **proxy-local** commands. The chat frame is consumed at the proxy and
+never forwarded upstream, and the proxy answers with one local acknowledgement.
+Unless `PEBBLE_PROXY_DROP_UPSTREAM=0`, it also emits exactly one synthetic
+`drop_ground_item` for that item id at the player's last reported position, in
+the last joined realm.
 
 ```powershell
-$env:PEBBLE_PROXY_GROUND_VIEW_FILTER = '1'
 python _re/proxy.py
+# /g 1        -> Dropped 1(stone)
+# /drop 256 3 -> Dropped 3(stick)
 ```
 
-The setting is off by default and ignored when `PEBBLE_PROXY_TRANSPARENT=1`.
-Existing proxy processes do not reload code or environment changes; enabling it
-requires a separate future launch, not a modification of the running client.
+The acknowledgement shape is selectable so it can be compared in a real client:
 
-The filter forwards at most one **newly visible** ground item per five seconds
-per connection and suppresses other new items at exactly the same coordinates
-as a currently visible item in the same realm. It filters `ground_news` and
-`ground_items` pages, preserving pagination cursors. Suppressed IDs remain hidden
-until the server sends their removal, or the proxy connection ends. It does not
-queue suppressed items for later display. Valid updates to an already visible ID
-pass through; if two visible items later move together, the filter does not
-fabricate a removal. It also cannot hide items the client independently created
-before an announcement.
+| `PEBBLE_PROXY_DROP_REPLY` | message |
+|---|---|
+| `styled` | senderless `styled_chat` line (the emulator's notice shape) |
+| `error` | the client's red notice line |
+| `self` | a `styled_chat` attributed to your own player, with `look` if known |
+| `all` (default) | sends all three, to see which the client renders best |
 
-This is not an authoritative despawn or a drop-rate limit: server items remain
-unchanged and may reappear on reconnect. Client-to-server drop, pickup and
-`lost` requests, acknowledgements and server `gone` notices are forwarded
-unchanged. The original private capture still contains unfiltered traffic. A
-tracking limit disables filtering and forwards subsequent frames unchanged;
-malformed or unknown messages also pass unchanged. Do not assume filtering
-prevents outgoing spam, duplicates, inventory loss, or server-side clutter.
+Names are only known for the ids in `DROP_NAMES` in `_re/proxy.py`; anything
+else prints `item <id>`. The `1 -> stone` mapping is the operator's naming, not
+a static decode of the client catalogue.
 
-Run the synthetic unit and proxy-pump tests with:
+Honest limits: the synthetic drop has no `carried` record (the client normally
+attaches the serialized stack), so the server may reject or ignore it. The reply
+means "request sent", not "the server accepted it". And the client has to send
+the `/g` frame at all; the stock dispatcher consumes unknown slash commands
+locally, so this fires for clients that forward them (a synthetic client, or a
+future forward patch) rather than a vanilla 1207 session.
+
+Run the synthetic tests with:
 
 ```powershell
-python -m unittest _re.test_ground_display_filter
+python -m unittest _re.test_proxy _re.test_spectator_toggle
 ```
 
 ## Experimental `/v`: split local creative and server spectator

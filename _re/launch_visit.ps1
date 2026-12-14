@@ -22,7 +22,7 @@
 #   PEBBLE_PROXY_OPERATOR=0          disable operator injection (ON by default)
 #   PEBBLE_PROXY_SUPPORTER=1         gold name/cape for the local client
 #   PEBBLE_PROXY_PORT=n              listener port (default 28443; set from -ProxyPort)
-#   PEBBLE_PROXY_GROUND_VIEW_FILTER=1 / PEBBLE_PROXY_GROUND_FILTER_CARRIED=1
+#   PEBBLE_PROXY_DROP_UPSTREAM=0     /g answers locally without emitting a drop
 #   PEBBLE_PROXY_SPLIT_SPECTATOR=1   (+ _VANISH_RETURN_MODE=survival|creative, _PRIVATE_UPSTREAM)
 #   PEBBLE_PROXY_CAPTURE_DIR         capture dir (default <repo>\_re\captures)
 param(

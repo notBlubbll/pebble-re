@@ -1,10 +1,41 @@
 """Offline tests only; do not connect to a game server."""
+import json
+import struct
 import unittest
 from unittest.mock import patch
 
 from _re import proxy
 from mods.mitm.commands.v import SpectatorToggle, private_endpoint, TRIGGER_NONCE
-from _re.test_ground_display_filter import FakeSocket, decode, encode
+
+
+def encode(message):
+    raw = json.dumps(message, separators=(',', ':')).encode()
+    return struct.pack('>I', len(raw)) + raw
+
+
+def decode(data):
+    result = []
+    while data:
+        length = struct.unpack('>I', data[:4])[0]
+        result.append(json.loads(data[4:4 + length]))
+        data = data[4 + length:]
+    return result
+
+
+class FakeSocket:
+    def __init__(self, data=b''):
+        self.data = data
+        self.sent = b''
+
+    def recv(self, size):
+        data, self.data = self.data[:size], self.data[size:]
+        return data
+
+    def sendall(self, data):
+        self.sent += data
+
+    def shutdown(self, how):
+        pass
 
 
 class SpectatorToggleTests(unittest.TestCase):

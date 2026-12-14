@@ -7,21 +7,20 @@ Set PEBBLE_PROXY_TRANSPARENT=1 to record without modifying traffic.
 Set PEBBLE_PROXY_OPERATOR=0 to disable operator injection only.
 Set PEBBLE_PROXY_SUPPORTER=1 to give the local client a gold name/cape view.
 Set PEBBLE_PROXY_PORT to choose a different loopback listener port.
-Set PEBBLE_PROXY_GROUND_VIEW_FILTER=1 for the experimental visual drop filter;
-it is disabled in transparent mode and does not change server ground state.
+Chat "/g <item> [count]" (alias "/drop") is answered locally: the command text
+is never forwarded, and unless PEBBLE_PROXY_DROP_UPSTREAM=0 the proxy sends one
+synthetic drop_ground_item for it. Server acceptance is not guaranteed.
+PEBBLE_PROXY_DROP_REPLY picks the local acknowledgement: styled (system chat),
+error (red notice), self (echo as your own line) or all of them (default, for
+comparing which one the client renders best).
 PEBBLE_PROXY_SPLIT_SPECTATOR=1 opts into requesting real server spectator mode.
 The optional return mode is survival or creative; otherwise the proxy requires
 an observed server mode. The optional private upstream must be loopback.
 """
-import socket, ssl, struct, threading, datetime, os, base64, json, sys
+import socket, ssl, struct, threading, datetime, os, base64, json, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from mods.mitm.commands.v import SpectatorToggle, private_endpoint, TRIGGER_NONCE
-
-try:
-    from .ground_display_filter import GroundDisplayFilter
-except ImportError:
-    from ground_display_filter import GroundDisplayFilter
 
 CAP = os.environ.get("PEBBLE_PROXY_CAPTURE_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "captures")
 STAMP = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -35,15 +34,76 @@ FORCED_MODE = "creative"
 TRANSPARENT = os.environ.get("PEBBLE_PROXY_TRANSPARENT") == "1"
 INJECT_OPERATOR = os.environ.get("PEBBLE_PROXY_OPERATOR", "1") != "0"
 INJECT_SUPPORTER = os.environ.get("PEBBLE_PROXY_SUPPORTER") == "1"
-GROUND_VIEW_FILTER = os.environ.get("PEBBLE_PROXY_GROUND_VIEW_FILTER") == "1"
-GROUND_FILTER_CARRIED = os.environ.get("PEBBLE_PROXY_GROUND_FILTER_CARRIED") == "1"
 SPLIT_SPECTATOR = os.environ.get("PEBBLE_PROXY_SPLIT_SPECTATOR") == "1"
 VANISH_RETURN_MODE = os.environ.get("PEBBLE_PROXY_VANISH_RETURN_MODE", "")
 PRIVATE_UPSTREAM = os.environ.get("PEBBLE_PROXY_PRIVATE_UPSTREAM", "")
+DROP_UPSTREAM = os.environ.get("PEBBLE_PROXY_DROP_UPSTREAM", "1") != "0"
+
+# "/g <item> [count]" and "/drop <item> [count]" are proxy-local commands.
+DROP_MAX_ITEM = 65535
+DROP_MAX_COUNT = 64
+# Display names are only known for the ids listed here; anything else prints
+# "item <id>". The mapping 1 -> stone is the operator's naming, not a static
+# decode of the client catalogue (see docs/ITEMS.md: ids below 256 are runtime).
+DROP_NAMES = {1: "stone", 256: "stick", 257: "coal", 258: "apple", 259: "bread",
+              260: "raw porkchop", 261: "cooked porkchop"}
+_drop_counter = [0]
+
+
+def parse_drop_command(text):
+    """Return (item_id, count) for "/g <id> [count]" or "/drop <id> [count]"."""
+    if not isinstance(text, str):
+        return None
+    parts = text.strip().split()
+    if len(parts) not in (2, 3) or parts[0].lower() not in ("/g", "/drop"):
+        return None
+    try:
+        item = int(parts[1])
+        count = int(parts[2]) if len(parts) == 3 else 1
+    except ValueError:
+        return None
+    if not (1 <= item <= DROP_MAX_ITEM) or not (1 <= count <= DROP_MAX_COUNT):
+        return None
+    return item, count
+
+
+def next_drop_id():
+    """A distinct u64 for each synthetic drop; server ids are opaque u64s."""
+    _drop_counter[0] = (_drop_counter[0] + 1) & 0xFFFF
+    return ((time.time_ns() & 0xFFFFFFFFFFFF0000) | _drop_counter[0]) & 0xFFFFFFFFFFFFFFFF
+
+
+# styled: a server chat line (the emulator's join/leave shape)
+# error:  the client's red notice line
+# self:   a chat line attributed to the requesting player
+DROP_REPLY = os.environ.get("PEBBLE_PROXY_DROP_REPLY", "all").strip().lower()
+DROP_REPLY_MODES = ("styled", "error", "self")
+
+
+def drop_replies(text, player, realm, look=None):
+    """Return the acknowledgement shapes selected by PEBBLE_PROXY_DROP_REPLY."""
+    modes = DROP_REPLY_MODES if DROP_REPLY == "all" else (DROP_REPLY,)
+    replies = []
+    for mode in modes:
+        if mode == "styled":
+            replies.append({"type": "styled_chat",
+                            "from": {"id": "f" * 32, "name": "", "realm": realm},
+                            "text": text, "global": False, "style": "plain"})
+        elif mode == "error":
+            replies.append({"type": "error", "message": text})
+        elif mode == "self" and isinstance(player, dict) and player.get("id"):
+            source = {"id": player["id"], "name": player.get("name", ""), "realm": realm}
+            reply = {"type": "styled_chat", "from": source, "text": text, "global": False}
+            if look is not None:
+                reply["look"] = look
+            replies.append(reply)
+    return replies
+
 
 def log(msg):
     with lock, open(LOG, "a", encoding="utf-8") as f:
         f.write(f"{datetime.datetime.now():%H:%M:%S.%f}"[:-3] + f" {msg}\n")
+
 
 def record(direction, body):
     with lock, open(RAW, "a", encoding="utf-8") as f:
@@ -53,9 +113,14 @@ def record(direction, body):
             "b64": base64.b64encode(body).decode(),
         }) + "\n")
 
-def pump(src, dst, tag, ground_filter=None, spectator=None):
+
+def pump(src, dst, tag, spectator=None, session=None):
     buf = b""
     own_id = None
+    last_pose = [0.0, 0.0, 0.0]
+    last_realm = {"kind": "hall"}
+    session = {} if session is None else session
+
     def send_client(sock, data):
         if spectator is None:
             sock.sendall(data)
@@ -85,8 +150,38 @@ def pump(src, dst, tag, ground_filter=None, spectator=None):
                         m = json.loads(body)
                     except Exception:
                         m = {}
-                    if ground_filter is not None:
-                        ground_filter.observe_client(m)
+                    # Track where and in which realm this client is, so a
+                    # synthetic drop lands at the player's feet.
+                    if m.get("type") == "pose" and isinstance(m.get("position"), list) and len(m["position"]) == 3:
+                        last_pose = list(m["position"])
+                    elif m.get("type") == "join" and isinstance(m.get("realm"), dict):
+                        last_realm = m["realm"]
+                    drop = (parse_drop_command(m.get("text"))
+                            if m.get("type") in ("chat", "channel_chat") else None)
+                    if drop is not None:
+                        item_id, count = drop
+                        name = DROP_NAMES.get(item_id, f"item {item_id}")
+                        realm = session.get("realm") or last_realm
+                        if DROP_UPSTREAM:
+                            item = {"id": next_drop_id(),
+                                    "stack": {"id": item_id, "n": count},
+                                    "p": list(last_pose), "v": [0.0, 0.0, 0.0],
+                                    "delay": 0.3333333, "held": True}
+                            upstream = json.dumps({"type": "drop_ground_item",
+                                                   "realm": realm, "item": item},
+                                                  separators=(",", ":")).encode()
+                            dst.sendall(struct.pack(">I", len(upstream)) + upstream)
+                            record("P>S", upstream)
+                            log(f"drop: synthetic drop_ground_item id={item_id} n={count} "
+                                f"at {last_pose}; server acceptance unverified")
+                        text = f"Dropped {count}({name})"
+                        for reply in drop_replies(text, session.get("player"), realm,
+                                                  session.get("look")):
+                            data = json.dumps(reply, separators=(",", ":")).encode()
+                            send_client(src, struct.pack(">I", len(data)) + data)
+                            record("S>C", data)
+                            log(f"drop reply {reply['type']}: {text}")
+                        handled = True
                     mode = None
                     if m.get("type") == "set_game_mode":
                         mode = m.get("mode")
@@ -98,7 +193,7 @@ def pump(src, dst, tag, ground_filter=None, spectator=None):
                             parts = txt.split()
                             if len(parts) == 2 and parts[0] in ("/gamemode", "/gm"):
                                 mode = {"0": "survival", "1": "creative", "2": "spectator"}.get(parts[1], parts[1])
-                    is_toggle = (spectator is not None and (
+                    is_toggle = (spectator is not None and not handled and (
                         (m.get("type") == "ping" and type(m.get("nonce")) is int
                          and m["nonce"] == TRIGGER_NONCE) or
                         (m.get("type") in ("chat", "channel_chat") and
@@ -123,7 +218,7 @@ def pump(src, dst, tag, ground_filter=None, spectator=None):
                         send_client(src, struct.pack(">I", len(notice)) + notice)
                         record("S>C", notice)
                         handled = True
-                    elif isinstance(mode, str) and mode in ("creative", "survival", "spectator"):
+                    elif not handled and isinstance(mode, str) and mode in ("creative", "survival", "spectator"):
                         global FORCED_MODE
                         if spectator is None:
                             FORCED_MODE = mode
@@ -140,15 +235,16 @@ def pump(src, dst, tag, ground_filter=None, spectator=None):
                         sm = json.loads(body)
                     except Exception:
                         sm = {}
-                    if ground_filter is not None:
-                        filtered = ground_filter.filter(sm)
-                        if filtered is None:
-                            handled = True
-                        elif filtered is not sm:
-                            body = json.dumps(filtered, separators=(",", ":")).encode()
-                            frame = struct.pack(">I", len(body)) + body
                     if sm.get("type") == "welcome" and isinstance(sm.get("player"), dict):
                         own_id = sm["player"].get("id")
+                        session["player"] = {"id": sm["player"].get("id"),
+                                             "name": sm["player"].get("name", "")}
+                        if isinstance(sm["player"].get("realm"), dict):
+                            session["realm"] = sm["player"]["realm"]
+                    if sm.get("type") == "joined" and isinstance(sm.get("realm"), dict):
+                        session["realm"] = sm["realm"]
+                    if sm.get("type") == "styled_chat" and type(sm.get("look")) is int:
+                        session["look"] = sm["look"]
                     if INJECT_SUPPORTER and own_id and sm.get("type") in ("name_styles", "wearing"):
                         field, value = ("style", "gold") if sm["type"] == "name_styles" else ("cape", "gold")
                         players = sm.get("players")
@@ -205,10 +301,9 @@ def pump(src, dst, tag, ground_filter=None, spectator=None):
     except Exception as e:
         log(f"{tag} end {e!r}")
     finally:
-        if ground_filter is not None:
-            log(f"ground view filter: suppressed={ground_filter.suppressed} tracking_limit_reached={ground_filter.disabled}")
         try: dst.shutdown(socket.SHUT_WR)
         except Exception: pass
+
 
 def handle(c, a):
     log(f"accept {a}")
@@ -226,9 +321,9 @@ def handle(c, a):
             log(f"upstream {up.version()} {up.cipher()[0]}")
         up.settimeout(None)
         spectator = SpectatorToggle(VANISH_RETURN_MODE or None) if SPLIT_SPECTATOR and not TRANSPARENT else None
-        ground_filter = GroundDisplayFilter(filter_carried=GROUND_FILTER_CARRIED) if GROUND_VIEW_FILTER and not TRANSPARENT else None
-        t1 = threading.Thread(target=pump, args=(c, up, "C>S", ground_filter, spectator), daemon=True)
-        t2 = threading.Thread(target=pump, args=(up, c, "S>C", ground_filter, spectator), daemon=True)
+        session = {}
+        t1 = threading.Thread(target=pump, args=(c, up, "C>S", spectator, session), daemon=True)
+        t2 = threading.Thread(target=pump, args=(up, c, "S>C", spectator, session), daemon=True)
         t1.start(); t2.start(); t1.join(); t2.join()
     except Exception as e:
         log(f"handle error {e!r}")
@@ -238,6 +333,7 @@ def handle(c, a):
                 if s: s.close()
             except Exception:
                 pass
+
 
 def main():
     if SPLIT_SPECTATOR:
@@ -254,7 +350,7 @@ def main():
     open(LOG, "w").close()
     open(RAW, "w").close()
     endpoint = PRIVATE_UPSTREAM if SPLIT_SPECTATOR and PRIVATE_UPSTREAM else f"{UPSTREAM[0]}:{UPSTREAM[1]}"
-    log(f"listening {LISTEN[0]}:{LISTEN[1]} -> {endpoint} transparent={TRANSPARENT} inject_operator={INJECT_OPERATOR} inject_supporter={INJECT_SUPPORTER} ground_view_filter={GROUND_VIEW_FILTER and not TRANSPARENT} split_spectator={SPLIT_SPECTATOR}")
+    log(f"listening {LISTEN[0]}:{LISTEN[1]} -> {endpoint} transparent={TRANSPARENT} inject_operator={INJECT_OPERATOR} inject_supporter={INJECT_SUPPORTER} drop_upstream={DROP_UPSTREAM} split_spectator={SPLIT_SPECTATOR}")
     srv = socket.socket()
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(LISTEN); srv.listen(16)
