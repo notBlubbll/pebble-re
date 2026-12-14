@@ -167,10 +167,32 @@ or sources actually compile at runtime or rule out other shader representations.
 
 Naga requires a complete, correctly assembled WGSL module. The heuristic windows
 above do not establish those boundaries or any required preprocessing, so a
-parse failure on a window would not prove the game's shader is invalid. A local
-Naga 30.0.2 probe was attempted offline, but its build ran out of disk space;
-no shader parse, validation or translation was completed. Naga would inspect
-shader logic, not recover the game's CPU-side item registry or command gates.
+parse failure on a window would not prove the game's shader is invalid.
+
+### Bounded 1203 Naga experiment
+
+A local offline probe using Naga 30.0.2 first parsed, validated and generated
+SPIR-V for a synthetic compute control. It then tested four private inputs
+recovered from the older executable with SHA256
+`5FAEE8DB2F796EFD1D1ECC3B363C9B47F87EB5B04D5AAF6512C6C076558270F3`.
+The test used all Naga validation capabilities and default SPIR-V writer options;
+the generated binaries also passed `spirv-val --target-env vulkan1.0`.
+
+| input | source evidence (1203 image-base VA / file offset) | result |
+|---|---|---|
+| sky | descriptor at `0x140f85340`: offset `0x21a5f7f`, length `0x9516` | parsed and validated; 3 entry points, 16,888 SPIR-V words |
+| post | descriptor at `0x140f8542d`: offset `0x21b4573`, length `0x1189` | parsed and validated; 5 entry points, 1,939 SPIR-V words |
+| terrain, altered | copies at `0x140f85252` and `0x140f852c5`: offsets `0x2180fcb`/`0x218125b`, lengths `0x290`/`0x24d1d` | with a synthetic zero-valued palette prefix: parsed and validated; 8 entry points, 66,734 SPIR-V words |
+| UI, altered | shared helper above and copy at `0x140f853af`: offset `0x21af495`, length `0x50d9` | with the same synthetic palette prefix: parsed and validated; 2 entry points, 11,535 SPIR-V words |
+
+The sky and post inputs are the exact bounded strings in the observed descriptors.
+The terrain and UI results use a **substitute**, not the game's actual generated
+palette: without it both partial inputs fail on a missing `TRIM_PALETTE`
+definition. Their successful diagnostic tests do not establish the full runtime
+source or visual equivalence. None of these tests compiles a game pipeline,
+executes a shader on a GPU, or establishes compatibility with build 1207. The
+extracted inputs and SPIR-V remain local. Naga inspects shader logic; it does not
+recover the game's CPU-side item registry or command gates.
 
 The backend is a runtime choice, not a build-time one: `dx12`, `vulkan`, `metal`,
 `gl`/`gles` and `software` are all linked (`src/dx12/*`, `src/vulkan/*`,
