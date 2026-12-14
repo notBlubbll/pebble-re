@@ -1,10 +1,10 @@
 # launch_visit.ps1 — launch script for the /visit session (new pebble-re-main).
 #
-# Starts (or reuses) the real-server MITM proxy from the NEW repo and launches
-# the game through it. The new proxy version is what made /give work unpatched,
-# so /visit work starts from the ORIGINAL Pebble.exe.
+# Starts (or reuses) the real-server MITM proxy from this repo and launches the
+# game through it. The proxy supplies the operator/creative state that makes
+# /give usable unpatched, so /visit work starts from the ORIGINAL Pebble.exe.
 #
-# Run:  powershell -ExecutionPolicy Bypass -File C:\Users\502ch\Downloads\pebble-re-run\launch_visit.ps1
+# Run:  powershell -ExecutionPolicy Bypass -File .\_re\launch_visit.ps1
 # Options:
 #   -GameExe <path>   launch a specific exe (defaults to newest installed Pebble.exe)
 #   -ProxyPort <n>    loopback listener port (default 28443)
@@ -13,14 +13,15 @@
 #   -HandedOff        set PEBBLE_HANDED_OFF=1 (REQUIRED for patched copies, else the
 #                     updater hands off to the installed build and discards the patch)
 #   -SavesRoot <dir>  isolated PEBBLE_SAVES root (recommended for patched copies;
-#                     defaults to pebble-re-run\state\patched-saves when -HandedOff)
+#                     defaults to <repo>\_re\state\patched-saves when -HandedOff)
+#   -Root <dir>       repo root to run _re\proxy.py from (defaults to this script's parent)
 #
 # Proxy knobs — new proxy.py reads these env vars (set them before calling this
 # script, or export them in your shell):
 #   PEBBLE_PROXY_TRANSPARENT=1       record without modifying traffic
 #   PEBBLE_PROXY_OPERATOR=0          disable operator injection (ON by default)
 #   PEBBLE_PROXY_SUPPORTER=1         gold name/cape for the local client
-#   PEBBLE_PROXY_PORT=n              listener port (default 28443)
+#   PEBBLE_PROXY_PORT=n              listener port (default 28443; set from -ProxyPort)
 #   PEBBLE_PROXY_GROUND_VIEW_FILTER=1 / PEBBLE_PROXY_GROUND_FILTER_CARRIED=1
 #   PEBBLE_PROXY_SPLIT_SPECTATOR=1   (+ _VANISH_RETURN_MODE=survival|creative, _PRIVATE_UPSTREAM)
 #   PEBBLE_PROXY_CAPTURE_DIR         capture dir (default <repo>\_re\captures)
@@ -30,13 +31,23 @@ param(
     [switch]$NoReuse,
     [switch]$ProxyOnly,
     [switch]$HandedOff,
-    [string]$SavesRoot = ''
+    [string]$SavesRoot = '',
+    [string]$Root = ''
 )
 $ErrorActionPreference = "Stop"
-$root = "C:\Users\502ch\Downloads\pebble-re-main\pebble-re-main"
-$run  = "C:\Users\502ch\Downloads\pebble-re-run"
+# Repo root: -Root, else the parent of this script's _re folder.
+if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
+$root = (Resolve-Path -LiteralPath $Root).Path
+$run  = Join-Path $root "_re\state"
+New-Item -ItemType Directory -Force $run | Out-Null
+if (-not (Test-Path -LiteralPath (Join-Path $root "_re\proxy.py"))) {
+    throw "proxy.py not found under $root\_re (pass -Root <repo>)"
+}
+# The proxy reads PEBBLE_PROXY_PORT; without this -ProxyPort would point the client
+# at a port the proxy is not listening on.
+$env:PEBBLE_PROXY_PORT = "$ProxyPort"
 
-# --- 1. proxy: reuse if present (unless -NoReuse), else start from NEW repo root ---
+# --- 1. proxy: reuse if present (unless -NoReuse), else start from this repo root ---
 $conn = Get-NetTCPConnection -LocalPort $ProxyPort -State Listen -ErrorAction SilentlyContinue
 if ($conn -and -not $NoReuse) {
     Write-Host "proxy already listening on $ProxyPort (pid $($conn[0].OwningProcess)) - reusing it"
@@ -47,7 +58,7 @@ if ($conn -and -not $NoReuse) {
         Start-Sleep -Milliseconds 500
     }
     Push-Location $root
-    $p = Start-Process python -ArgumentList "_re\proxy.py" `
+    $p = Start-Process python -ArgumentList "_re\proxy.py" -WorkingDirectory $root `
         -RedirectStandardOutput "$run\proxy.log" -RedirectStandardError "$run\proxy.err" `
         -PassThru -WindowStyle Hidden
     Pop-Location
@@ -76,7 +87,7 @@ $env:PEBBLE_SERVER = "127.0.0.1:$ProxyPort"
 # updater hands off to the installed build and silently discards the patch.
 if ($HandedOff) {
     $env:PEBBLE_HANDED_OFF = "1"
-    if (-not $SavesRoot) { $SavesRoot = "$run\state\patched-saves" }
+    if (-not $SavesRoot) { $SavesRoot = "$run\patched-saves" }
 }
 if ($SavesRoot) {
     New-Item -ItemType Directory -Force $SavesRoot | Out-Null

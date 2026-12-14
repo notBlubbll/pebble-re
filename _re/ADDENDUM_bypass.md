@@ -10,7 +10,7 @@ layers, neither of which `/give` goes through:
    unavailable in live creative mode."}`. That string is **not in the client** — it is the
    official server's. Ice passes this list; most other blocks fail it.
 2. **Client layer** — the client also carries `This item can't be created in a live world.`
-   and `Live creative inventory is unavailable right now.` (strings at `0x1f42ccd` region),
+   (`0x141f4509d`) and `Live creative inventory is unavailable right now.` (`0x141f450c8`),
    i.e. it knows the difference between a *live* world and the **private creative test
    world** that `/test` opens (`.creative-test:` realm, "your private creative test world").
 
@@ -21,12 +21,17 @@ block you already hold is a separate `edit_blocks` step the server accepts in cr
 ## The bypass: `/give` is ungated and client-side
 
 Evidence (build 2026121207):
-- Dispatcher arm: `cmp dword ptr [r14], 0x65766967` ("give") at `0x14006a2c0` →
-  `je 0x14006b9b4`; the arm is just `mov rcx,rsi / mov r8,[rsp+0x40] / call 0x14007ae40`.
-  No flag gate on the arm.
-- Handler `0x140079ee0..0x14007ae71` = **901 instructions, zero gate references**: no call
-  to the test-realm predicate `0x1411b0390`, no reads of `+0x5ec8` (op), `+0x3790` (test),
-  `+0x39c8` (route), `+0xee11` (fly). Only inventory/string/alloc helpers. **No packet send.**
+- Dispatcher arm: `cmp dword ptr [r14], 0x65766967` ("give") at `0x14006a6c0` →
+  `je 0x14006bdb4`; the arm is just `mov rcx,rsi / mov r8,[rsp+0x40] / call 0x14007b240`.
+  No flag gate on the arm. (The same arm is also reached from the `'i'` first-character
+  dispatch at `0x14006a03c`.)
+- Handler `0x14007b240..0x14007d4fb` = **2 028 instructions (linear sweep), 80 call sites /
+  32 distinct callees, zero gate references**: no call to the test-realm predicate `0x1411b0390`, no
+  reads of `+0x5ec8` (op), `+0x3790` (test), `+0x3bc0` (mirror), `+0x39c8` (route), `+0xee11`
+  (fly). It never calls the message encoder `0x140df5120` or the send wrapper `0x140defc42`.
+  Only inventory/string/alloc helpers. **No packet send.**
+  The `@<material-id>` form is real: the handler tests for `'@'` at `0x14007b6d4` before
+  parsing the numeric id.
 
 So `/give <block> <count>` adds the stack to the local inventory directly, in any realm,
 without touching the server's creative-availability list. **This is the way around it.**
@@ -41,7 +46,7 @@ placeable for the session.
    e.g. `/give stone 64`, `/give ice 64`. (If a block name is refused, try its material id
    form `/give @<material-id>`.)
 2. **`/test` → private creative test world** — not "live", so creation is unrestricted.
-   Gated by the test-owner flag `+0x3790` (set by the PBTEST record), which the stock proxy
+   Gated by the test-owner flag `+0x3790` (set by the PBTEST v4 record), which the stock proxy
    does not inject — see the proxy tool below for forcing it.
 3. **Proxy-forged grant / alias** — the proxy is MITM and already injects
    operator/game_mode; `creative_bypass_proxy.py` (below) adds a creative-stack id alias and
@@ -58,6 +63,9 @@ that adds, env-gated:
   state so `/test` is reachable (best-effort: injects an `operator`-style frame; the PBTEST
   record's exact wire producer is still unverified, so treat as experimental).
 - Suppresses the server's "unavailable in live creative mode" error so it doesn't surface.
+
+**It is not part of this PR/repo** — it lives in the session folder, and the stock `_re/proxy.py`
+knows neither `PEBBLE_GIVE_MAP` nor `PEBBLE_PROXY_FORCE_TEST`.
 
 Run it instead of the stock proxy:
 ```

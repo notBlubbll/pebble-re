@@ -27,3 +27,13 @@
 
 [13:4x] /visit research   gate confirmed at 0x14006a08c-93 (cmp byte[rsi+0x3bc0],0 -> je EMIT 0x140069a01). Arm fallthrough 0x14006a099: two 0x140025e50 lookups then handler 0x1400dfc80 (rcx=client, r8=target|0, edx=0) via 0x14006c147. Mirror flag +0x3bc0 written by record arm 0x1402acc61 fed by tag PBFRTV v4 (movabs 0x5042465254560004 at 0x1402a8d8e). welcome frame carries 'mirror' field (WORLD.md:22) - candidate proxy injection.
 [13:4x] patch#visit  unlock_1207.py dry-run OK (21 patches vs installed exe, sha matches). Built pebble-re-run\Pebble_visit_patched.exe; copied to build folder next to assets. Launching with -HandedOff + isolated saves (state\patched-saves). Awaiting user login + /visit test.
+
+# ---- 2026-12-14 re-verification pass (PR #1 review) ----
+VERIFIED  12:2x handler note was the drifted copy: /give cmp is 0x14006a6c0, je 0x14006bdb4, call 0x14007b240 (pdata 0x14007b240..0x14007d4fb, 2028 instrs, 80 call sites). 0x14007ae40 is a mid-function address of an unrelated 0x140079ee0..0x14007ae71 function. 13:0x REAL-address entry stands.
+VERIFIED  give arm also reached from 'i' first-char dispatch 0x14006a03c (e9 73 1d 00 00 -> 0x14006bdb4).
+VERIFIED  EMIT 0x140069a01 = 48 8d 15 5a 9d ed 01 (lea rdx) + 41 b8 2c 00 00 00 (len 0x2c) -> 'That command is unavailable in this session.' at 0x141f43762.
+VERIFIED  crash log fault 0x14007b26a = 'mov rax,[rdx+8]' inside handler 0x14007b240.
+VERIFIED  helper 0x1400e00b0 (pdata 0x1400e00b0..0x1400e022c): 80 b9 c0 3b 00 00 01 / 75 22 at 0x1400e00bd; false path returns 0 and the caller prints 'Finish the current action before visiting.' (0x141f3c47c, len 0x2a) at 0x1400dfdfc. patch_visit_helper.py applies cleanly (9 NOPs).
+CORRECTION  13:4x note: the PBFRTV v4 movabs is at 0x1402a8da1 (je 0x1402a8dae -> arm 0x1402acc61 -> +0x3bc0 at 0x1402acc66); 0x1402a8d8e is the v3 compare, whose jle is a chain skip, not the mirror arm. DM arm 0x1402acbd2 is fed by PBDMSG v4 (0x1402a9912/0x1402acbcd); test arm 0x1402acc49 by PBTEST v4 (0x1402a9ccb); kick 0x1402acb9f by PBMODE v4 (0x1402a9d8b); chat 0x1402acb71 by PBCHST v4 (0x1402a8cfa).
+CORRECTION  strings 'This item can't be created in a live world.' / 'Live creative inventory is unavailable right now.' are at VAs 0x141f4509d / 0x141f450c8 (the earlier 0x1f42ccd was a file offset with the 0x14 prefix dropped). 'That stack is unavailable in live creative mode.' is absent from the client.
+NOTE       flag_scan.py / dump_funcs.py / scan_capture.py / creative_bypass_proxy.py are not in this repo; only the four capstone helpers are.
