@@ -30,7 +30,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                "DROP_MAX_ITEM": 65535, "DROP_MAX_COUNT": 64,
                "DROP_NAMES": {1: "Stone", 256: "Stick"}, "_drop_counter": [0],
                "DROP_PLAIN": drop_plain, "DROP_AHEAD": 3.0,
-               "CHEATS_ID": "c" * 32, "CHEATS_STYLE": "pebble", "zlib": __import__("zlib"),
+               "CHEATS_ID": "c" * 32, "CHEATS_STYLE": "pebble", "REPLY_PREFIX": "CHEATS: ", "zlib": __import__("zlib"),
                "LIVE_CREATIVE_IDS": frozenset({1,2,3,4,5,6,7,8,10,35,36,41,42,45,
                                               50,55,56,57,89,91,96,105,106,107,108,206}),
                "base64": base64,
@@ -238,19 +238,19 @@ class CheatCommands(unittest.TestCase):
         self.assertEqual(drop["item"]["p"], [1.5, 64.0, -0.5])   # yaw 0 = -z
         self.assertNotIn(".d", json.dumps(upstream))
         self.assertEqual(replies[0]["from"]["name"], "CHEATS")
-        self.assertEqual(replies[0]["text"], "Dropped 1 Stone")
+        self.assertEqual(replies[0]["text"], "CHEATS: Dropped 1 Stone")
 
     def test_dot_g_requests_an_inventory_stack(self):
         _, upstream, replies = self.run_pump([{"type": "chat", "text": ".g 1"}],
                                              drop_reply="cheats")
         self.assertEqual(upstream, [{"type": "creative_stack", "item": 1, "count": 1}])
-        self.assertEqual(replies[0]["text"], "Gave 1 Stone")
+        self.assertEqual(replies[0]["text"], "CHEATS: Gave 1 Stone")
 
     def test_dot_g_count_and_name(self):
         _, upstream, replies = self.run_pump([{"type": "chat", "text": ".g 256 5"}],
                                              drop_reply="cheats")
         self.assertEqual(upstream[-1], {"type": "creative_stack", "item": 256, "count": 5})
-        self.assertEqual(replies[0]["text"], "Gave 5 Stick")
+        self.assertEqual(replies[0]["text"], "CHEATS: Gave 5 Stick")
 
     def test_yaw_turns_the_drop_direction(self):
         messages = [{"type": "pose_motion", "position": [0.0, 64.0, 0.0],
@@ -276,7 +276,7 @@ class CheatCommands(unittest.TestCase):
         _, upstream, replies = self.run_pump([{"type": "chat", "text": "/g 1"}],
                                              drop_reply="cheats")
         self.assertEqual([m["type"] for m in upstream], ["creative_stack"])
-        self.assertEqual(replies[0]["text"], "Gave 1 Stone")
+        self.assertEqual(replies[0]["text"], "CHEATS: Gave 1 Stone")
         _, upstream, _ = self.run_pump([{"type": "chat", "text": "/drop 1"}],
                                        drop_reply="cheats")
         self.assertEqual([m["type"] for m in upstream], ["drop_ground_item"])
@@ -315,18 +315,18 @@ class CheatCommands(unittest.TestCase):
         self.assertEqual(upstream[-1]["type"], "drop_ground_item")
         self.assertEqual(upstream[-1]["item"]["p"], [3.0, 64.0, 4.0])
         self.assertEqual(replies[0]["text"],
-                         "Dropped 1 item 209 at your feet (give refused)")
+                         "CHEATS: Dropped 1 item 209 at your feet (give refused)")
         _, upstream, replies = self.run_pump([{"type": "chat", "text": ".g 8"}],
                                              drop_reply="cheats")
         self.assertEqual(upstream[-1], {"type": "creative_stack", "item": 8, "count": 1})
-        self.assertEqual(replies[0]["text"], "Gave 1 item 8")
+        self.assertEqual(replies[0]["text"], "CHEATS: Gave 1 item 8")
 
     def test_notice_mode_is_a_death_notice(self):
         _, _, replies = self.run_pump([{"type": "chat", "text": ".d 1"}],
                                       drop_reply="notice")
         self.assertEqual(replies[0]["type"], "death_notice")
         self.assertEqual(replies[0]["victim"]["name"], "CHEATS")
-        self.assertEqual(replies[0]["cause"], "Dropped 1 Stone")
+        self.assertEqual(replies[0]["cause"], "CHEATS: Dropped 1 Stone")
 
     def test_reply_modes(self):
         for mode, expected in (("notice", "death_notice"), ("cheats", "styled_chat"),
@@ -368,7 +368,7 @@ class CheatCommands(unittest.TestCase):
         self.assertTrue(all(m["item"]["carried"] == {"record": "abc"} for m in replayed))
         self.assertTrue(all(m["item"]["stack"] == {"id": 1, "n": 1} for m in replayed))
         self.assertEqual(len({m["item"]["id"] for m in replayed}), 3)
-        self.assertEqual(replies[0]["text"], "Duped 3 Stone")
+        self.assertEqual(replies[0]["text"], "CHEATS: Duped 3 Stone")
 
     def test_dupe_falls_back_to_a_drop_for_refused_items(self):
         save = {"inventory": {"main": [{"id": 209, "n": 3, "data": 1}], "sel": 0}}
@@ -384,7 +384,7 @@ class CheatCommands(unittest.TestCase):
         self.assertTrue(all(m["item"]["p"] == [2.0, 64.0, 3.0] for m in drops))
         self.assertTrue(all(m["item"]["stack"] == {"id": 209, "n": 3} for m in drops))
         self.assertEqual(replies[0]["text"],
-                         "Dropped 2 item 209 at your feet (dupe refused)")
+                         "CHEATS: Dropped 2 item 209 at your feet (dupe refused)")
 
     def test_dupe_without_a_drop_says_so(self):
         _, upstream, replies = self.run_pump([{"type": "chat", "text": ".dupe"}],
@@ -405,7 +405,7 @@ class CheatCommands(unittest.TestCase):
         _, upstream, replies = self.run_pump(pages + [{"type": "chat", "text": ".dupe 2"}],
                                              drop_reply="cheats")
         self.assertEqual(upstream[-2:], [{"type": "creative_stack", "item": 256, "count": 3}] * 2)
-        self.assertEqual(replies[0]["text"], "Duped 2 Stick")
+        self.assertEqual(replies[0]["text"], "CHEATS: Duped 2 Stick")
 
 
 if __name__ == "__main__":

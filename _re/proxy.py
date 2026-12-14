@@ -59,6 +59,8 @@ DROP_AHEAD = 3.0
 # uses the system id, so the client draws no head.
 CHEATS_STYLE = "pebble"
 CHEATS_ID = "c" * 32
+# Text prefix for the local acknowledgements, since the sender is the system.
+REPLY_PREFIX = os.environ.get("PEBBLE_PROXY_DROP_PREFIX", "CHEATS: ")
 # The server refuses stack grants outside the live creative inventory table
 # (docs/COMMANDS.md: the 26 ids the 1207 client allows at 0x141f2f214).
 LIVE_CREATIVE_IDS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 10, 35, 36, 41, 42, 45,
@@ -158,6 +160,7 @@ DROP_REPLY_MODES = ("notice", "cheats", "styled", "error", "self")
 
 def drop_replies(text, player, realm, look=None):
     """Return the acknowledgement shapes selected by PEBBLE_PROXY_DROP_REPLY."""
+    text = f"{REPLY_PREFIX}{text}"
     modes = DROP_REPLY_MODES if DROP_REPLY == "all" else (DROP_REPLY,)
     replies = []
     for mode in modes:
