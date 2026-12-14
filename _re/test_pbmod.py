@@ -9,7 +9,7 @@ import tempfile
 import unittest
 import zipfile
 
-from mods.clientside import build_pbmod, launcher, pbmod, unlock_1207
+from mods.clientside.src import build_pbmod, launcher, pbmod, unlock_1207
 
 INSTALLED = Path(os.environ.get("APPDATA", "")) / "Pebble" / "updates" / "2026121207" / "Pebble" / "Pebble.exe"
 HAVE = INSTALLED.is_file() and hashlib.sha256(INSTALLED.read_bytes()).hexdigest() == unlock_1207.SOURCE_SHA256

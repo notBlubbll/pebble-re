@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 import time
 
-from mods.clientside import autologin, launcher
+from mods.clientside.src import autologin, launcher
 
 
 class WindowChoice(unittest.TestCase):
@@ -71,7 +71,7 @@ class LauncherWiring(unittest.TestCase):
              patch.object(launcher.pbmod, "load", return_value={"name": "m", "version": "1",
                                                                 "target_sha256": "0" * 64,
                                                                 "patches": []}), \
-             patch("mods.clientside.autologin.main") as auto:
+             patch("mods.clientside.src.autologin.main") as auto:
             self.assertEqual(launcher.main(["--mod", "m.pbmod", "--launch"]), 0)
             popen.assert_called_once()
             auto.assert_not_called()
@@ -87,7 +87,7 @@ class LauncherWiring(unittest.TestCase):
              patch.object(launcher.pbmod, "load", return_value={"name": "m", "version": "1",
                                                                 "target_sha256": "0" * 64,
                                                                 "patches": []}), \
-             patch("mods.clientside.autologin.main") as auto:
+             patch("mods.clientside.src.autologin.main") as auto:
             launcher.main(["--mod", "m.pbmod", "--launch", "--autologin"])
             for _ in range(100):
                 if auto.called:

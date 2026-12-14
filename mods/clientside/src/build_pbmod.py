@@ -1,6 +1,6 @@
 """Package the working clientside patches as `.pbmod` files.
 
-    python -m mods.clientside.build_pbmod --out mods/clientside/packages
+    python -m mods.clientside.src.build_pbmod --out mods/clientside/packages
 """
 import argparse
 from pathlib import Path
@@ -47,7 +47,7 @@ def v_trigger(source):
     patch cannot express. Hence the mix of offset and va entries.
     """
     import pefile
-    from ..mitm.commands import v_bridge_1207 as bridge
+    from ...mitm.commands import v_bridge_1207 as bridge
 
     pe = pefile.PE(data=bytes(source), fast_load=True)
     text = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".text")

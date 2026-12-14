@@ -14,9 +14,9 @@ It is deliberately conservative:
 - it foregrounds the window before sending anything;
 - it sends at most --presses keystrokes, --interval apart.
 
-    python -m mods.clientside.autologin --dry-run
-    python -m mods.clientside.autologin --pid 1234 --presses 2
-    python -m mods.clientside.autologin --launch path\\to\\Pebble.exe --wait 25
+    python -m mods.clientside.src.autologin --dry-run
+    python -m mods.clientside.src.autologin --pid 1234 --presses 2
+    python -m mods.clientside.src.autologin --launch path\\to\\Pebble.exe --wait 25
 """
 import argparse
 import ctypes

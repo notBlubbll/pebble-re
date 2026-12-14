@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-from mods.clientside import unlock_1207 as unlock
+from mods.clientside.src import unlock_1207 as unlock
 
 INSTALLED_1207 = Path(os.environ.get("APPDATA", "")) / "Pebble" / "updates" / "2026121207" / "Pebble" / "Pebble.exe"
 HAVE_SOURCE = INSTALLED_1207.is_file() and hashlib.sha256(INSTALLED_1207.read_bytes()).hexdigest() == unlock.SOURCE_SHA256

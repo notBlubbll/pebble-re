@@ -3,6 +3,18 @@
 These patch a **copy** of the game executable. Nothing is injected into a
 running process, nothing is uploaded, and no server permission is granted.
 
+## Layout
+
+```
+mods/clientside/
+  src/        patchers, launcher and automation (Python, the readable source)
+  packages/   compiled .pbmod files, which is what the launcher loads
+  README.md
+```
+
+Run the sources by module path, e.g. `python -m mods.clientside.src.launcher --list`,
+or use `mods\pbmod.cmd` from the repo root, which fills that in.
+
 ## `unlock_1207.py` - local command gates, build 2026121207
 
 ```powershell
@@ -136,9 +148,9 @@ mods\pbmod.cmd --launch --saves D:\tmp\saves `
 The `.cmd` only wraps the module, so the long forms work too:
 
 ```powershell
-python -m mods.clientside.build_pbmod                 # rebuild the package
-python -m mods.clientside.launcher --list             # show every patch
-python -m mods.clientside.launcher --dry-run          # verify, write nothing
+python -m mods.clientside.src.build_pbmod                 # rebuild the package
+python -m mods.clientside.src.launcher --list             # show every patch
+python -m mods.clientside.src.launcher --dry-run          # verify, write nothing
 ```
 
 Guarantees, each covered by `_re/test_pbmod.py`:

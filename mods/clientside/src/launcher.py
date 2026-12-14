@@ -4,9 +4,9 @@ The game file is only ever read. The result is written to a cache directory as
 `<first-mod>-<modset hash>.exe`; if that file already exists with the expected
 hash it is reused, otherwise the launcher refuses to overwrite it.
 
-    python -m mods.clientside.launcher --list
-    python -m mods.clientside.launcher --dry-run
-    python -m mods.clientside.launcher --launch --saves D:\\tmp\\saves
+    python -m mods.clientside.src.launcher --list
+    python -m mods.clientside.src.launcher --dry-run
+    python -m mods.clientside.src.launcher --launch --saves D:\\tmp\\saves
 
 Nothing is injected into a running process: this writes a patched executable and
 starts that file.
