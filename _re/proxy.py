@@ -125,6 +125,7 @@ def record(direction, body):
 
 
 def pump(src, dst, tag, spectator=None, session=None):
+    global FORCED_MODE
     buf = b""
     own_id = None
     last_pose = [0.0, 0.0, 0.0]
@@ -239,7 +240,6 @@ def pump(src, dst, tag, spectator=None, session=None):
                         record("S>C", notice)
                         handled = True
                     elif not handled and isinstance(mode, str) and mode in ("creative", "survival", "spectator"):
-                        global FORCED_MODE
                         if spectator is None:
                             FORCED_MODE = mode
                         else:
