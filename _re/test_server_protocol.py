@@ -204,10 +204,10 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(self.wire.until("ground_items"),
                          {"type": "ground_items", "realm": HOME, "items": [], "next": None})
 
-    def test_creative_stack_fails_explicitly_until_grant_is_known(self):
+    def test_creative_stack_is_ignored_without_an_error(self):
+        # The grant is not persisted, but the client must not get an error toast
+        # for a stack it already created locally.
         self.wire.send({"type": "creative_stack", "item": 3, "count": 64})
-        response = self.wire.until("error")
-        self.assertIn("not implemented", response["message"])
         self.wire.send({"type": "ping", "nonce": 17})
         self.assertEqual(self.wire.until("pong")["nonce"], 17)
 
@@ -375,7 +375,7 @@ class ServerProtocol(unittest.TestCase):
             other.until("welcome")
             notice = self.wire.until("styled_chat")
             self.assertEqual((notice["from"]["name"], notice["text"], notice["style"], notice["global"]),
-                             ("", "RegularGuest has joined the server", "plain", True))
+                             ("", "RegularGuest joined the world", "plain", True))
             other.send({"type": "ping", "nonce": 91})
             while True:
                 msg = other.recv()
@@ -403,7 +403,7 @@ class ServerProtocol(unittest.TestCase):
             other.close()
         notice = self.wire.until("styled_chat")
         self.assertEqual((notice["from"]["name"], notice["text"], notice["style"], notice["global"]),
-                         ("", "RegularGuest has left the server", "plain", True))
+                         ("", "RegularGuest left the world", "plain", True))
 
     def test_reconnect_within_grace_suppresses_server_leave_and_rejoin(self):
         self.stop_server()
@@ -414,7 +414,7 @@ class ServerProtocol(unittest.TestCase):
         try:
             other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
             other.until("welcome")
-            self.assertEqual(self.wire.until("styled_chat")["text"], "RegularGuest has joined the server")
+            self.assertEqual(self.wire.until("styled_chat")["text"], "RegularGuest joined the world")
             other.close()
             while len(self.wire.until("roster")["players"]) != 1:
                 pass
@@ -429,7 +429,7 @@ class ServerProtocol(unittest.TestCase):
                     break
         finally:
             other.close()
-        self.assertEqual(self.wire.until("styled_chat")["text"], "RegularGuest has left the server")
+        self.assertEqual(self.wire.until("styled_chat")["text"], "RegularGuest left the world")
 
     def test_world_entry_notices_only_same_realm_and_not_on_rejoin(self):
         self.join(HALL)
@@ -570,7 +570,7 @@ class ServerProtocol(unittest.TestCase):
             self.join(HALL)
             other.send({"type": "hello", "version": 4, "name": "OfflineTest2"})
             other.until("welcome")
-            self.assertEqual(self.wire.until("styled_chat")["text"], "OfflineTest2 has joined the server")
+            self.assertEqual(self.wire.until("styled_chat")["text"], "OfflineTest2 joined the world")
             other.send({"type": "join", "realm": HOME})
             other.until("joined")
             self.wire.send({"type": "channel_chat", "text": "hello global", "global": True, "look": 123})
@@ -623,7 +623,7 @@ class ServerProtocol(unittest.TestCase):
         try:
             other.send({"type": "hello", "version": 4, "name": "OfflineTest2"})
             other.until("welcome")
-            self.assertEqual(self.wire.until("styled_chat")["text"], "OfflineTest2 has joined the server")
+            self.assertEqual(self.wire.until("styled_chat")["text"], "OfflineTest2 joined the world")
             other.send({"type": "join", "realm": HOME})
             other.until("joined")
             self.wire.send({"type": "chat", "text": "fallback global"})

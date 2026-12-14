@@ -607,32 +607,26 @@ BATTERY_NEXT = [0]
 
 
 def notice_test_frames(realm):
-    """Every non-fatal message shape, labelled testN. supporter_chat is excluded:
-    it kills the client. Each test is checkpointed so a crash skips it next join."""
+    """Verified non-fatal shapes only, labelled testN with the send time.
+
+    Delivered and survived in a real client: styled variants, death_notice,
+    friend_added. moderated, join_leave, friend_removed and the untested guessed
+    types are excluded: moderated and supporter_chat are fatal.
+    """
+    stamp = time.strftime("%H:%M:%S")
     sid = "f" * 32
     fake = {"id": "c" * 32, "name": "CHEATS", "realm": realm}
     return [
         ("test1 styled local", {"type": "styled_chat", "from": {"id": sid, "name": "", "realm": realm},
-                                "text": "test1 styled senderless local", "global": False, "style": "plain"}),
+                                "text": f"test1 styled senderless local {stamp}", "global": False, "style": "plain"}),
         ("test2 styled global", {"type": "styled_chat", "from": {"id": sid, "name": "", "realm": realm},
-                                 "text": "test2 styled senderless global", "global": True, "style": "plain"}),
+                                 "text": f"test2 styled senderless global {stamp}", "global": True, "style": "plain"}),
         ("test3 styled cheats pebble", {"type": "styled_chat", "from": {"id": sid, "name": "CHEATS", "realm": realm},
-                                         "text": "test3 styled CHEATS pebble", "global": True, "style": "pebble"}),
+                                         "text": f"test3 styled CHEATS pebble {stamp}", "global": True, "style": "pebble"}),
         ("test4 styled gold", {"type": "styled_chat", "from": {"id": sid, "name": "GOLD", "realm": realm},
-                               "text": "test4 styled GOLD", "global": True, "style": "gold"}),
-        ("test5 join_leave joined", {"type": "join_leave", "name": "test5 join_leave", "joined": True}),
-        ("test6 join_leave left", {"type": "join_leave", "name": "test6 join_leave", "joined": False}),
-        ("test7 death_notice", {"type": "death_notice", "victim": fake, "cause": "test7 death_notice"}),
-        ("test8 moderated", {"type": "moderated", "text": "test8 moderated"}),
-        ("test9 friend_added", {"type": "friend_added", "player": fake}),
-        ("test10 friend_removed", {"type": "friend_removed", "player": fake}),
-        ("test11 milestone", {"type": "milestone", "id": "test11", "name": "test11 milestone",
-                              "description": "test11"}),
-        ("test12 update_required", {"type": "update_required", "message": "test12 update_required"}),
-        ("test13 dimension_about", {"type": "dimension_about", "key": "test13",
-                                    "about": "test13 dimension_about", "by": "test13"}),
-        ("test14 pebble_showered", {"type": "pebble_showered", "text": "test14 pebble_showered"}),
-        ("test15 tier_cape", {"type": "tier_cape", "text": "test15 tier_cape"}),
+                               "text": f"test4 styled GOLD {stamp}", "global": True, "style": "gold"}),
+        ("test5 death_notice", {"type": "death_notice", "victim": fake, "cause": f"test5 death_notice {stamp}"}),
+        ("test6 friend_added", {"type": "friend_added", "player": fake}),
     ]
 
 
@@ -851,8 +845,13 @@ def channel_chat(c, state, msg, discord_explicit=False):
         # Every observed official styled_chat carries `look` (2168/2169 in the
         # private captures), and the client falls back to a globe without it.
         # Prefer the look this client published, then anything already stored.
-        look = (state.get("look") or state.get("published_head_look")
-                or load_look(state["id"]) or load_published_head_look(state["id"]))
+        look = state.get("look")
+        if look is None:
+            look = state.get("published_head_look")
+        if look is None:
+            look = load_look(state["id"])
+        if look is None:
+            look = load_published_head_look(state["id"])
     reply = {"type": "styled_chat", "from": player_info(state), "text": text,
              "global": globally}
     if friends:
@@ -1543,7 +1542,6 @@ def join_realm(c, state, r):
         send_outfit_snapshot(c, state)
         relay_outfit(state)
         refresh_friend_presence(state["id"])
-        send_notice_tests(c, state)
         if previous != r:
             announce_world_entry(state)
             refresh_sim(previous)
