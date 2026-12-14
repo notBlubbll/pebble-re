@@ -69,6 +69,12 @@ SCALAR_PATCHES = [
     ("creative-inventory-gate-13", 0x1402F3118, b"\x0f\x84\x82\x01\x00\x00", NOP6),
     # Last gate before the item table: the operator byte 0x5ecb.
     ("creative-inventory-gate-operator", 0x1402F3125, b"\x0f\x84\x75\x01\x00\x00", NOP6),
+    # Replace the whole item lookup (movzx/dec/cmp/ja refusal/lea/movsxd/add/jmp rax)
+    # with an unconditional jump to the give arm. Rewriting the 206-entry table is
+    # not enough: ids outside 1..206 take the `ja` refusal before the table is read.
+    ("creative-inventory-item-arm", 0x1402F312B,
+     bytes.fromhex("0fb7c5ffc83dcd0000000f87d3010000488d0dd2c0c301486304814801c8ffe0"),
+     b"\xe9" + struct.pack("<i", 0x1402F314B - (0x1402F312B + 5)) + b"\x90" * 27),
 ]
 
 # 206-entry relative jump table consulted at 0x1402f313b. 26 entries reach the
@@ -80,18 +86,15 @@ WHITELIST_DENY_ARM = 0x1402F330E
 WHITELIST_ALLOWED = 26
 
 
-def _table(source, pe):
-    offset = pe.get_offset_from_rva(WHITELIST_TABLE - IMAGE_BASE)
-    raw = source[offset:offset + 4 * WHITELIST_ENTRIES]
-    if len(raw) != 4 * WHITELIST_ENTRIES:
-        raise ValueError("item table is truncated")
-    return raw, [struct.unpack_from("<i", raw, 4 * i)[0] for i in range(WHITELIST_ENTRIES)]
+def patch_image(source, expect_sha256=SOURCE_SHA256):
+    """Return (patched_bytes, [applied patch names]).
 
-
-def patch_image(source):
-    """Return (patched_bytes, [applied patch names])."""
-    if hashlib.sha256(source).hexdigest() != SOURCE_SHA256:
-        raise ValueError("source does not match the exact supported 2026121207 build")
+    `expect_sha256` exists only so a previously staged build (for example one
+    that already carries the /v trigger) can be extended. Every original byte
+    at every patch site is still asserted below.
+    """
+    if hashlib.sha256(source).hexdigest() != expect_sha256:
+        raise ValueError("source does not match the expected build")
     pe = pefile.PE(data=source, fast_load=True)
     if pe.OPTIONAL_HEADER.ImageBase != IMAGE_BASE:
         raise ValueError("unexpected image base")
@@ -110,17 +113,6 @@ def patch_image(source):
         write_va(va, replacement, original)
         applied.append(name)
 
-    # Assert the table is the documented 26/180 split before rewriting it, so a
-    # different build or a shifted table cannot be silently mangled.
-    raw, deltas = _table(bytes(result), pe)
-    give = sum(1 for d in deltas if (WHITELIST_TABLE + d) == WHITELIST_GIVE_ARM)
-    deny = sum(1 for d in deltas if (WHITELIST_TABLE + d) == WHITELIST_DENY_ARM)
-    if (give, deny) != (WHITELIST_ALLOWED, WHITELIST_ENTRIES - WHITELIST_ALLOWED):
-        raise ValueError(f"unexpected item table split: {give} allowed, {deny} refused")
-    write_va(WHITELIST_TABLE, struct.pack("<i", WHITELIST_GIVE_ARM - WHITELIST_TABLE)
-             * WHITELIST_ENTRIES, raw)
-    applied.append("creative-inventory-item-table")
-
     return bytes(result), applied
 
 
@@ -133,13 +125,13 @@ def main():
     parser.add_argument("--list", action="store_true", help="list the patches and exit")
     parser.add_argument("--dry-run", action="store_true",
                         help="verify the source and every original byte, write nothing")
+    parser.add_argument("--source-sha256", default=SOURCE_SHA256,
+                        help="expected source hash when extending an already staged build")
     args = parser.parse_args()
 
     if args.list:
         for name, va, original, replacement in SCALAR_PATCHES:
             print(f"{name:38} {va:#x}  {original.hex()} -> {replacement.hex()}")
-        print(f"{'creative-inventory-item-table':38} {WHITELIST_TABLE:#x}  "
-              f"{WHITELIST_ENTRIES} entries -> {WHITELIST_GIVE_ARM:#x}")
         return
 
     if not args.dry_run and args.output is None:
@@ -148,7 +140,7 @@ def main():
         parser.error("source and output must be different files")
 
     try:
-        modified, applied = patch_image(args.source.read_bytes())
+        modified, applied = patch_image(args.source.read_bytes(), args.source_sha256)
     except (OSError, ValueError, pefile.PEFormatError) as exc:
         parser.exit(1, f"Not patched: {exc}\n")
 

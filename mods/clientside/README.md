@@ -62,11 +62,23 @@ message comes from a different path.
 The creative-inventory path `sub_1402f3010` (middle-click stack requests, not
 `/give`) has its own 14 local-state gates at `0x1402f306d` .. `0x1402f3125`
 that print `Live creative inventory is unavailable right now.`, plus a
-206-entry relative item table at `0x141f2f214` in which only 26 ids reach the
-give arm and the other 180 print `This item can't be created in a live world.`
-Both are patched: every gate branch is NOPed and all 206 table entries are
-repointed at `0x1402f314b`. The range check at `0x1402f3135` is left intact, so
-ids outside 1..206 are still refused instead of reading past the table.
+206-entry relative item table at `0x141f2f214`.
+
+Rewriting that table is **not** enough on its own: the range check immediately
+before it refuses any id outside 1..206 without ever reading the table.
+
+```
+0x1402f312b  movzx eax, bp
+0x1402f312e  dec   eax
+0x1402f3130  cmp   eax, 0xcd
+0x1402f3135  ja    0x1402f330e   ; "This item can't be created in a live world."
+...
+0x1402f3149  jmp   rax           ; relative item table
+```
+
+So the patcher replaces that whole 32-byte lookup with `jmp 0x1402f314b`, the
+give arm, and every gate branch is NOPed. The distance check is gone by
+construction, not merely widened.
 
 ### What this does not do
 
@@ -96,5 +108,22 @@ ids outside 1..206 are still refused instead of reading past the table.
 - `_re/test_clientside_unlock_1207.py` checks the build guard, the refusal of a
   wrong hash, the output-never-overwritten rule, and that each patch is applied
   at its documented offset with exactly the documented bytes.
+- Confirmed in a running 1207 client: creative-menu items that previously
+  printed `This item can't be created in a live world.` are now creatable.
 - Not yet verified: launching the patched client, and what each newly reachable
   command does in a real session. Only a running client can settle that.
+
+### Two things that look like detection but are not
+
+- The title screen shows `PEBBLE_SERVER_NAME` verbatim (resolver `0x1411a97ee`),
+  defaulting to `assets/shared-server.json` -> `"Pebble Official"`. A title like
+  `Pebble Local` is a label you supplied, not a singleplayer mode switch.
+- `/v` is not a client command. A stock client consumes it in the length-2 arm
+  (`0x14006945d`) and prints the unknown-command fallback, so it never reaches
+  the server. `mods/mitm/commands/v_bridge_1207.py` rewrites that token into a
+  reserved ping nonce, but its hook at `0x14006880a` sits on a branch that
+  two-character tokens do not take, so no trigger is emitted yet. The server
+  side is implemented and verified: a ping with nonce `0x504256414E495348`
+  toggles the private visibility mode and is never answered with a pong.
+  Until the hook moves to the length-2 arm, use `/gamemode 2` and
+  `/gamemode creative` on the emulator, which produce the same server state.

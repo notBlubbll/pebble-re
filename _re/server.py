@@ -964,7 +964,10 @@ def handle(c, addr):
                 # these back (an echo makes the client see a duplicate portal).
                 log(f"  portal event {t} id={msg.get('id') or (msg.get('portal') or {}).get('id')}")
             elif t == "ping":
-                send(c, {"type": "pong", "nonce": msg.get("nonce")})
+                if PRIVATE_VANISH and vanish_mod.is_toggle_ping(msg):
+                    set_player_mode(c, state, vanish_mod.toggle_mode(state))
+                else:
+                    send(c, {"type": "pong", "nonce": msg.get("nonce")})
             elif t in ("get_block_snapshot", "get_blocks"):
                 r = msg.get("realm") or realm
                 send_snapshot(c, r)

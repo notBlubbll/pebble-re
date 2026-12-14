@@ -16,8 +16,10 @@ HAVE_SOURCE = INSTALLED_1207.is_file() and hashlib.sha256(INSTALLED_1207.read_by
 
 class PatcherMetadata(unittest.TestCase):
     def test_wrong_build_is_rejected_before_pe_parsing(self):
-        with self.assertRaisesRegex(ValueError, "exact supported"):
+        with self.assertRaisesRegex(ValueError, "expected build"):
             unlock.patch_image(b"not a Pebble executable")
+        with self.assertRaisesRegex(ValueError, "expected build"):
+            unlock.patch_image(b"not a Pebble executable", "0" * 64)
 
     def test_patch_list_is_same_length_unique_and_effective(self):
         names = [name for name, *_ in unlock.SCALAR_PATCHES]
@@ -53,21 +55,17 @@ class PatcherAgainstInstalledBuild(unittest.TestCase):
 
     def test_size_and_everything_outside_patch_sites_is_unchanged(self):
         self.assertEqual(len(self.patched), len(self.source))
-        self.assertEqual(self.applied[-1], "creative-inventory-item-table")
+        self.assertEqual(self.applied[-1], "creative-inventory-item-arm")
         pe = unlock.pefile.PE(data=self.source, fast_load=True)
         allowed = set()
         for _, va, original, _ in unlock.SCALAR_PATCHES:
             start = pe.get_offset_from_rva(va - unlock.IMAGE_BASE)
             allowed.update(range(start, start + len(original)))
-        table_start = pe.get_offset_from_rva(unlock.WHITELIST_TABLE - unlock.IMAGE_BASE)
-        table_end = table_start + 4 * unlock.WHITELIST_ENTRIES
         for offset in range(len(self.source)):
-            if table_start <= offset < table_end or offset in allowed:
+            if offset in allowed:
                 continue
             if self.patched[offset] != self.source[offset]:
                 self.fail(f"unexpected change at file offset {offset:#x}")
-        self.assertEqual(self.patched[table_start:table_end],
-                         struct.pack("<i", unlock.WHITELIST_GIVE_ARM - unlock.WHITELIST_TABLE) * unlock.WHITELIST_ENTRIES)
 
     def test_each_scalar_patch_landed_exactly(self):
         pe = unlock.pefile.PE(data=self.source, fast_load=True)

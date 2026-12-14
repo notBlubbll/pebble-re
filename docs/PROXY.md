@@ -112,8 +112,8 @@ python -m unittest _re.test_spectator_toggle _re.test_v_bridge_1207 _re.test_pro
 - the `/day`, `/night` creative check and the `/time`, `/weather` mode and
   permission checks
 - the `/visit` mirror requirement
-- the 14-condition creative-inventory gate and the 206-entry item table in
-  `sub_1402f3010`
+- the 14-condition creative-inventory gate and the item lookup in
+  `sub_1402f3010` (replaced with a jump straight to the give arm)
 
 It does **not** grant server permissions: `/tp`, `/op` and the rest still send
 the same request and the server still decides. It leaves the

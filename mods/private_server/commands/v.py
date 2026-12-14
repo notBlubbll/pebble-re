@@ -3,7 +3,21 @@
 This reduces roster, pose and outfit broadcasts; it cannot guarantee that a
 connected client discards previously cached avatars or that other features do
 not reveal the player.
+
+A stock client consumes `/v` locally and prints "That command is unavailable in
+this session.", so it never reaches the server. The clientside bridge rewrites
+that one token into a ping carrying PING_NONCE; the server treats that exact
+nonce as the toggle and never answers it with a pong.
 """
+
+# Reserved trigger carried by an ordinary ping. A ping is a harmless message on
+# any other server: it only earns a pong.
+PING_NONCE = 0x504256414E495348
+
+
+def is_toggle_ping(message):
+    nonce = message.get("nonce")
+    return type(nonce) is int and nonce == PING_NONCE
 
 
 def hidden(player, enabled):
