@@ -31,6 +31,8 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                "DROP_NAMES": {1: "Stone", 256: "Stick"}, "_drop_counter": [0],
                "DROP_PLAIN": drop_plain, "DROP_AHEAD": 3.0,
                "CHEATS_ID": "c" * 32, "CHEATS_STYLE": "pebble", "zlib": __import__("zlib"),
+               "LIVE_CREATIVE_IDS": frozenset({1,2,3,4,5,6,7,8,10,35,36,41,42,45,
+                                              50,55,56,57,89,91,96,105,106,107,108,206}),
                "base64": base64,
                "GIVE_HEADS": (".g", "/g", "g"),
                "DROP_HEADS": (".d", "/d", "/drop", "d", "drop")}
@@ -67,14 +69,12 @@ class ProxyRewrites(unittest.TestCase):
                 sender.sendall(struct.pack(">I", len(body)) + body)
             sender.shutdown(socket.SHUT_WR)
             worker.join(timeout=3)
-            messages = [read_frame(receiver) for _ in range(7)]
+            messages = [read_frame(receiver) for _ in range(6)]
             self.assertEqual(messages[1], {"type": "operator", "op": True})
             self.assertEqual(messages[2], {"type": "game_mode", "mode": "creative"})
-            self.assertEqual(messages[3], {"type": "name_styles",
-                                           "players": [{"id": "c" * 32, "style": "pebble"}]})
-            self.assertEqual(messages[4]["players"][0], {"id": "me", "style": "gold"})
-            self.assertEqual(messages[5]["players"][0], {"id": "me", "cape": "gold"})
-            self.assertEqual(messages[6]["players"], [{"id": "me", "style": "gold"},
+            self.assertEqual(messages[3]["players"][0], {"id": "me", "style": "gold"})
+            self.assertEqual(messages[4]["players"][0], {"id": "me", "cape": "gold"})
+            self.assertEqual(messages[5]["players"], [{"id": "me", "style": "gold"},
                                                       {"id": "other", "style": "plain"}])
         finally:
             for sock in (sender, src, dst, receiver):
@@ -84,9 +84,7 @@ class ProxyRewrites(unittest.TestCase):
         for message, expected in (
             ({"type": "operator", "op": False}, [{"type": "operator", "op": False}]),
             ({"type": "welcome"}, [{"type": "welcome"},
-                                   {"type": "game_mode", "mode": "creative"},
-                                   {"type": "name_styles",
-                                    "players": [{"id": "c" * 32, "style": "pebble"}]}]),
+                                   {"type": "game_mode", "mode": "creative"}]),
         ):
             with self.subTest(message=message):
                 ctx = load_pump(inject_operator=False)
@@ -291,13 +289,22 @@ class CheatCommands(unittest.TestCase):
                 self.assertEqual(upstream[0]["text"], text)
                 self.assertEqual(replies, [])
 
-    def test_cheats_reply_uses_the_fake_player(self):
+    def test_cheats_reply_is_styled_and_has_no_head(self):
         session = {"player": {"id": "a" * 32, "name": "Me"}, "look": 4242}
         _, _, replies = self.run_pump([{"type": "chat", "text": ".d 1"}],
                                       session=session, drop_reply="cheats")
-        self.assertEqual(replies[0]["from"], {"id": "c" * 32, "name": "CHEATS",
+        self.assertEqual(replies[0]["from"], {"id": "f" * 32, "name": "CHEATS",
                                               "realm": {"kind": "hall"}})
-        self.assertEqual(replies[0]["look"], 4242)
+        self.assertEqual(replies[0]["style"], "pebble")
+        self.assertNotIn("look", replies[0])
+
+    def test_give_warns_about_ids_live_creative_refuses(self):
+        _, _, replies = self.run_pump([{"type": "chat", "text": ".g 209"}],
+                                      drop_reply="cheats")
+        self.assertEqual(replies[0]["text"], "Gave 1 item 209 (not in the live creative set)")
+        _, _, replies = self.run_pump([{"type": "chat", "text": ".g 8"}],
+                                      drop_reply="cheats")
+        self.assertEqual(replies[0]["text"], "Gave 1 item 8")
 
     def test_reply_modes(self):
         for mode, expected in (("cheats", "styled_chat"), ("styled", "styled_chat"),

@@ -28,16 +28,21 @@ runs, so normal traffic stays cheap. If no complete save has been seen yet it
 falls back to replaying the last real `drop_ground_item`, because the serialized
 `carried` record can only come from the client.
 
-Replies are attributed to a fake player named `CHEATS` (id `ccc...`): the proxy
-injects `name_styles` with the `pebble` style on welcome and attaches the known
-head `look`, so the line renders like a real player saying it rather than a
-sendlness system notice.
+Replies are named `CHEATS` and carry the `pebble` style on the message itself -
+the same shape the official server uses (`from`, `global`, `style`, `text`, no
+`look`), with the system sender id so the client draws no head.
 
 Item names come from the reverse-engineered catalogue in
 [`docs/ITEMS.md`](../docs/ITEMS.md); the generated table is `_re/item_names.py`.
 Ids the doc does not cover print `item <id>` - the catalogue below 256 is built
 at runtime. The `1 -> Stone` material id is the operator mapping and is marked as
 such in that file.
+
+`.g` is also limited by the server's live creative table: the 26 ids the 1207
+client allows (`1-8, 10, 35, 36, 41, 42, 45, 50, 55-57, 89, 91, 96, 105-108, 206`)
+are accepted, everything else is refused with "That stack is unavailable in live
+creative mode." The reply says "(not in the live creative set)" for those.
+`.d` uses the ordinary drop path, which is not subject to that table.
 
 Honest limits: all three are requests, not grants. The server decides whether a
 `creative_stack` or `drop_ground_item` is accepted, and the reply means "sent",

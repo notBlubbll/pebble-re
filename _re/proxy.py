@@ -55,10 +55,13 @@ try:
 except ImportError:  # pragma: no cover - only if the generated table is missing
     DROP_NAMES = {1: "Stone"}
 DROP_AHEAD = 3.0
-# The cheat replies are attributed to a fake player so the client renders a real
-# chat line with a head and the "pebble" name style.
-CHEATS_ID = "c" * 32
+# The cheat replies carry the "pebble" style on the message itself; the sender
+# uses the system id, so the client draws no head.
 CHEATS_STYLE = "pebble"
+# The server refuses stack grants outside the live creative inventory table
+# (docs/COMMANDS.md: the 26 ids the 1207 client allows at 0x141f2f214).
+LIVE_CREATIVE_IDS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 10, 35, 36, 41, 42, 45,
+                               50, 55, 56, 57, 89, 91, 96, 105, 106, 107, 108, 206})
 # A slash command never leaves the stock client, so a bare "g 1" is the only
 # way to reach the proxy from an unpatched session. Off by default.
 DROP_PLAIN = os.environ.get("PEBBLE_PROXY_DROP_PLAIN") == "1"
@@ -158,12 +161,11 @@ def drop_replies(text, player, realm, look=None):
     replies = []
     for mode in modes:
         if mode == "cheats":
-            reply = {"type": "styled_chat",
-                     "from": {"id": CHEATS_ID, "name": "CHEATS", "realm": realm},
-                     "text": text, "global": False, "style": "plain"}
-            if look is not None:
-                reply["look"] = look
-            replies.append(reply)
+            # System sender id: the client draws no head for it, and the
+            # per-message style paints the name with the pebble style.
+            replies.append({"type": "styled_chat",
+                            "from": {"id": "f" * 32, "name": "CHEATS", "realm": realm},
+                            "text": text, "global": False, "style": CHEATS_STYLE})
         elif mode == "styled":
             replies.append({"type": "styled_chat",
                             "from": {"id": "f" * 32, "name": "", "realm": realm},
@@ -256,15 +258,6 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 save_pages, save_total = {}, total
                             if save_total == total:
                                 save_pages[idx] = m.get("data")
-                    if m.get("type") == "get_player_head_look" and m.get("owner") == CHEATS_ID:
-                        look = session.get("look")
-                        if type(look) is int:
-                            reply = {"type": "player_head_look", "owner": CHEATS_ID,
-                                     "look": look}
-                            data = json.dumps(reply, separators=(",", ":")).encode()
-                            send_client(src, struct.pack(">I", len(data)) + data)
-                            record("S>C", data)
-                        handled = True
                     if m.get("type") == "drop_ground_item" and isinstance(m.get("item"), dict):
                         # The only place the serialized carried record exists.
                         last_drop = m
@@ -326,6 +319,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 log(f"give: synthetic creative_stack item={item_id} n={count}; "
                                     f"server acceptance unverified")
                             text = f"Gave {count} {name}"
+                            if item_id < 256 and item_id not in LIVE_CREATIVE_IDS:
+                                text += " (not in the live creative set)"
                         else:
                             if DROP_UPSTREAM:
                                 # Three blocks in front. Measured convention from
@@ -466,14 +461,6 @@ def pump(src, dst, tag, spectator=None, session=None):
                         send_client(dst, struct.pack(">I", len(gm)) + gm)
                         record("S>C", gm)
                         log(f"inject {'operator true + ' if INJECT_OPERATOR else ''}game_mode {local_mode}")
-                        if sm.get("type") == "welcome":
-                            styles = json.dumps({"type": "name_styles",
-                                                 "players": [{"id": CHEATS_ID,
-                                                              "style": CHEATS_STYLE}]},
-                                                separators=(",", ":")).encode()
-                            send_client(dst, struct.pack(">I", len(styles)) + styles)
-                            record("S>C", styles)
-                            log("inject CHEATS name style pebble")
                         if INJECT_SUPPORTER and own_id and sm.get("type") == "welcome":
                             for item in ({"type": "name_styles", "players": [{"id": own_id, "style": "gold"}]},
                                          {"type": "wearing", "players": [{"id": own_id, "cape": "gold"}]}):
