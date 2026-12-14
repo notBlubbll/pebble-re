@@ -680,7 +680,25 @@ def relay_player_hit(state, target_id, hit):
         try:
             send(CLIENTS[target_id], {"type": "player_hurt", "realm": target["realm"],
                                       "by": state["id"], "hit": clean_hit})
+            # Remember who hit this player so a following death can be credited.
+            target["last_attacker"] = state["id"]
             state["last_pvp"] = now
+        except (OSError, KeyError):
+            pass
+
+
+def credit_kill(state):
+    """Tell the last attacker that this player died (player_slain: victim, by)."""
+    attacker_id = state.get("last_attacker")
+    if not PVP_ENABLED or not attacker_id or attacker_id == state["id"]:
+        return
+    with lock:
+        attacker = SESSIONS.get(attacker_id)
+        if not attacker or not attacker.get("joined"):
+            return
+        try:
+            send(CLIENTS[attacker_id], {"type": "player_slain",
+                                        "victim": state["id"], "by": attacker_id})
         except (OSError, KeyError):
             pass
 
@@ -1047,6 +1065,8 @@ def handle(c, addr):
             elif t == "died":
                 if state.get("joined") and not state.get("dead"):
                     state["dead"] = True
+                    credit_kill(state)
+                    state.pop("last_attacker", None)
                     announce_death(state, msg.get("cause"))
             elif t == "respawned":
                 state["dead"] = False
