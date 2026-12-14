@@ -114,7 +114,15 @@ def main(argv=None):
                        ("PEBBLE_SAVES", str(args.saves) if args.saves else None)):
         if value:
             env[key] = value
-    game = subprocess.Popen([str(target)], cwd=str(target.parent), env=env)
+    # A hidden parent passes SW_HIDE down through STARTUPINFO, so the game's
+    # window starts hidden and can never be focused - which is why pressing did
+    # nothing. Force a normal show state for the child.
+    startup = None
+    if os.name == "nt":
+        startup = subprocess.STARTUPINFO()
+        startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        startup.wShowWindow = 1  # SW_SHOWNORMAL
+    game = subprocess.Popen([str(target)], cwd=str(target.parent), env=env, startupinfo=startup)
     print(f"Started {target.name} pid {game.pid}")
     if args.autologin:
         # The menu has no skip flag, so drive the window we just started. Targeting
