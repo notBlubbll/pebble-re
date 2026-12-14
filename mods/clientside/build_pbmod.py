@@ -13,7 +13,7 @@ from . import pbmod, unlock_1207
 def creative_unlocker():
     return {
         "name": "creative-unlocker",
-        "version": "1.2.0",
+        "version": "1.3.0",
         "target_build": 2026121207,
         "target_sha256": unlock_1207.SOURCE_SHA256,
         "description": ("Removes local command gates: operator block, /day /night /time "

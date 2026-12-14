@@ -73,6 +73,10 @@ SCALAR_PATCHES = [
     ("creative-inventory-gate-11", 0x1402F30FE, b"\x0f\x84\x9c\x01\x00\x00", NOP6),
     ("creative-inventory-gate-12", 0x1402F310B, b"\x0f\x85\x8f\x01\x00\x00", NOP6),
     ("creative-inventory-gate-13", 0x1402F3118, b"\x0f\x84\x82\x01\x00\x00", NOP6),
+    # /time set: "test dil,dil / je <refusal>" where dil is the caller's
+    # permission argument. Skipping it lets the handler reach its compute path
+    # instead of printing "The time can't be changed here."
+    ("time-set-permission", 0x1400DE324, b"\x74\x31", NOP2),
     # Last gate before the item table: the operator byte 0x5ecb.
     ("creative-inventory-gate-operator", 0x1402F3125, b"\x0f\x84\x75\x01\x00\x00", NOP6),
     # Replace the whole item lookup (movzx/dec/cmp/ja refusal/lea/movsxd/add/jmp rax)
