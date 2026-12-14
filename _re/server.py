@@ -1149,7 +1149,7 @@ def handle(c, addr):
                         send(c, {"type": "error", "message": "Use the world's Hallway menu or /dim hall to switch."})
                     elif cmd == "home":
                         join_realm(c, state, {"kind": "home", "owner": state["id"]})
-                    elif cmd == "visit" and len(parts) == 2:
+                    elif cmd in ("visit", "go") and len(parts) == 2:
                         # Enter another player's Home realm. The server owns the
                         # join; the client's mirror check is only a local gate.
                         wanted = parts[1].lstrip("@").casefold()
