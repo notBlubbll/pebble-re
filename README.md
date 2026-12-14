@@ -22,7 +22,7 @@ which is plain text. The emulator is incomplete and not production-ready.
 - `_re/FINDINGS.md` — main report: engine, build, what is recoverable, method
 - `_re/decompiled/` — Ghidra C for backend selection (env override, gpu.txt reader,
   directive parser, word→enum matcher, adapter init)
-- `_re/extracted/` — 6 recovered WGSL shader modules, 4,500 JSON gameplay rows,
+- `_re/extracted/` — 6 heuristic WGSL text windows, 4,500 JSON gameplay rows,
   source-module map, panic anchors
 - `_re/scripts/` — Ghidra headless scripts used
 - `PROTOCOL.md` — wire format, message catalog, server overrides
@@ -30,6 +30,9 @@ which is plain text. The emulator is incomplete and not production-ready.
 
 ## Docs
 
+- [`docs/ITEMS.md`](docs/ITEMS.md) — statically decoded item records and limits
+- [`docs/ENTITIES.md`](docs/ENTITIES.md) — distinct creature-name, death-cause and
+  model-key tables, with evidence limits
 - [`docs/BOOK_GENERATION.md`](docs/BOOK_GENERATION.md) — book titles, dimension
   names and the observed title-only inventory
 - [`docs/LOCAL_SERVER.md`](docs/LOCAL_SERVER.md) — experimental emulator, private
@@ -40,7 +43,7 @@ which is plain text. The emulator is incomplete and not production-ready.
   portrait observations for build 2026121207
 - [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) — packaging, self-updater, `gpu.txt`
   build gate, website/Ko-fi funnel, telemetry and the server advertisement file
-- [`docs/RENDERER.md`](docs/RENDERER.md) — recovered WGSL modules, terrain
+- [`docs/RENDERER.md`](docs/RENDERER.md) — WGSL text windows, terrain
   vertex/fragment variants, bind groups, texture-array conventions, naga and backend split
 - [`docs/ENGINE.md`](docs/ENGINE.md) — engine stack, crate and module map,
   client/server responsibility split, open questions
