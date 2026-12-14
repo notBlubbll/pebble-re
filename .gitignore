@@ -31,3 +31,6 @@ __pycache__/
 /_re/progress_pages.json
 /_re/snapshot_cells.txt
 /_re/hall_cells.txt
+# Private Minecraft source assets and the locally generated Pebble override.
+/_re/minecraft-source/
+/_re/minecraft-assets/
