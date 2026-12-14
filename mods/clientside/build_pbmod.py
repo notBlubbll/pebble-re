@@ -4,6 +4,8 @@
 """
 import argparse
 from pathlib import Path
+import os
+import struct
 
 from . import pbmod, unlock_1207
 
@@ -37,12 +39,63 @@ def test_realm():
     }
 
 
+def v_trigger(source):
+    """Package the /v trigger bridge as offset+VA patches.
+
+    The bridge writes a stub into the executable section's raw padding and also
+    raises that section's VirtualSize so the padding is mapped, which a VA-based
+    patch cannot express. Hence the mix of offset and va entries.
+    """
+    import pefile
+    from ..mitm.commands import v_bridge_1207 as bridge
+
+    pe = pefile.PE(data=bytes(source), fast_load=True)
+    text = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".text")
+    stub_address = bridge.IMAGE_BASE + text.VirtualAddress + text.Misc_VirtualSize
+    stub = bridge.make_stub(stub_address)
+    cave = text.PointerToRawData + text.Misc_VirtualSize
+    spare = text.SizeOfRawData - text.Misc_VirtualSize
+    if len(stub) > spare:
+        raise ValueError("stub does not fit the section padding")
+    header = text.get_file_offset() + 8  # VirtualSize field
+    hook = bridge.relative(b"\xe9", bridge.HOOK, stub_address)
+    return {
+        "name": "v-trigger",
+        "version": "0.1.0",
+        "target_build": 2026121207,
+        "target_sha256": bridge.SOURCE_SHA256,
+        "description": ("Turns the literal /v token into the reserved ping nonce that the "
+                        "proxy and the emulator read as a vanish toggle. The client "
+                        "consumes /v before any server sees it, so this is the only way to "
+                        "send it."),
+        "patches": [
+            {"name": "map-stub-padding", "offset": header,
+             "original": struct.pack("<I", text.Misc_VirtualSize),
+             "patch": struct.pack("<I", text.SizeOfRawData)},
+            {"name": "stub", "offset": cave,
+             "original": source[cave:cave + len(stub)],
+             "patch": stub},
+            {"name": "hook", "va": bridge.HOOK,
+             "original": bridge.ORIGINAL,
+             "patch": hook + b"\x90" * (len(bridge.ORIGINAL) - len(hook))},
+        ],
+    }
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path(__file__).with_name("packages"))
+    parser.add_argument("--game", type=Path, default=None,
+                        help="pristine 2026121207 Pebble.exe, needed for the /v trigger package")
     args = parser.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
-    for mod in (creative_unlocker(), test_realm()):
+    mods = [creative_unlocker(), test_realm()]
+    game = args.game or Path(os.environ.get("APPDATA", "")) / "Pebble" / "updates" / "2026121207" / "Pebble" / "Pebble.exe"
+    if game.is_file():
+        mods.append(v_trigger(game.read_bytes()))
+    else:
+        print(f"Skipping v-trigger: {game} not found")
+    for mod in mods:
         target = args.out / f"{mod['name']}.pbmod"
         if target.exists():
             raise SystemExit(f"{target} already exists; move it aside first")

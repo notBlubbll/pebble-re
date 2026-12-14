@@ -43,7 +43,8 @@ def build(game, mods, cache):
     # otherwise the never-overwrite guard blocks the rebuild.
     modset = hashlib.sha256(b"".join(
         m["target_sha256"].encode() + m["name"].encode() + m["version"].encode()
-        + b"".join(p["va"].to_bytes(8, "little") + p["patch"] for p in m["patches"])
+        + b"".join((p.get("va") or p["offset"]).to_bytes(8, "little") + p["patch"]
+                   for p in m["patches"])
         for m in mods)).hexdigest()[:10]
     cache.mkdir(parents=True, exist_ok=True)
     target = cache / f"{mods[0]['name']}-{modset}.exe"

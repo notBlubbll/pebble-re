@@ -1128,9 +1128,12 @@ def handle(c, addr):
                     continue
                 set_player_mode(c, state, m)
             elif t == "creative_stack":
-                # A grant response has not yet been verified. Never acknowledge
-                # success or pretend the item was added to the client inventory.
-                send(c, {"type": "error", "message": "Creative item grants are not implemented on this local server yet."})
+                # The client has already created the stack locally; this message
+                # only asks the server to persist it. No reply type has been
+                # verified, so stay silent instead of sending an error toast the
+                # client would surface. Grants are NOT persisted here.
+                log(f"  creative_stack ignored (not persisted): "
+                    f"{json.dumps(msg, separators=(',', ':'))[:160]}")
             elif t == "switch_test_realm":
                 # Pages are never interpreted, retained or saved. Without
                 # PEBBLE_MOD_TEST_REALM the switch is refused; with it, the last

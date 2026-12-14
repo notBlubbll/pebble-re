@@ -92,6 +92,31 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         self.assertEqual([name for _, name, _ in report], applied)
         self.assertEqual(len(report), len(unlock_1207.SCALAR_PATCHES))
 
+    def test_v_trigger_package_reproduces_the_bridge_exactly(self):
+        from mods.mitm.commands import v_bridge_1207 as bridge
+        target = self.dir / "v-trigger.pbmod"
+        pbmod.write(target, build_pbmod.v_trigger(self.source))
+        from_package, report = pbmod.apply_mods(self.source, [pbmod.load(target)])
+        self.assertEqual(from_package, bridge.patch_image(self.source))
+        self.assertEqual([name for _, name, _ in report],
+                         ["map-stub-padding", "stub", "hook"])
+
+    def test_all_three_packages_apply_together(self):
+        mods = [build_pbmod.creative_unlocker(), build_pbmod.test_realm(),
+                build_pbmod.v_trigger(self.source)]
+        paths = []
+        for mod in mods:
+            path = self.dir / f"{mod['name']}.pbmod"
+            pbmod.write(path, mod)
+            paths.append(path)
+        combined, report = pbmod.apply_mods(self.source, [pbmod.load(p) for p in paths])
+        self.assertEqual(len(report), 22 + 1 + 3)
+        unlock_only, _ = unlock_1207.patch_image(self.source)
+        # every unlock byte survives alongside the bridge edits
+        for _, va, _original, replacement in unlock_1207.SCALAR_PATCHES:
+            offset = unlock_1207.pefile.PE(data=self.source, fast_load=True).get_offset_from_rva(va - unlock_1207.IMAGE_BASE)
+            self.assertEqual(combined[offset:offset + len(replacement)], replacement)
+
     def test_wrong_target_is_refused(self):
         mod = pbmod.load(self._packaged())
         mod = dict(mod, target_sha256="0" * 64)

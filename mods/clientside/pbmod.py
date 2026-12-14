@@ -81,26 +81,42 @@ def load(path):
         if not isinstance(item, dict):
             raise ModError(f"{path.name}: patch {index} is not an object")
         label = f"{path.name}: patch {item.get('name') or index}"
-        va_text = item.get("va")
-        if not isinstance(va_text, str):
-            raise ModError(f"{label}: va must be a hex string")
-        try:
-            va = int(va_text, 16)
-        except ValueError:
-            raise ModError(f"{label}: va is not hex") from None
-        if va <= 0:
-            raise ModError(f"{label}: va must be positive")
+        # A patch addresses the image either by VA (mapped through the PE
+        # section table) or by raw file offset, which a live PE needs when it
+        # changes a section header itself.
+        va = offset = None
+        if "va" in item:
+            if not isinstance(item["va"], str):
+                raise ModError(f"{label}: va must be a hex string")
+            try:
+                va = int(item["va"], 16)
+            except ValueError:
+                raise ModError(f"{label}: va is not hex") from None
+            if va <= 0:
+                raise ModError(f"{label}: va must be positive")
+        elif "offset" in item:
+            offset = item["offset"]
+            if type(offset) is not int or offset < 0:
+                raise ModError(f"{label}: offset must be a non-negative integer")
+        else:
+            raise ModError(f"{label}: needs va or offset")
         original = _hex(item.get("original"), "original", label)
         patch = _hex(item.get("patch"), "patch", label)
         if len(original) != len(patch):
             raise ModError(f"{label}: original and patch differ in length")
         if original == patch:
             raise ModError(f"{label}: patch changes nothing")
-        if va in seen:
-            raise ModError(f"{label}: duplicate va {va:#x}")
-        seen.add(va)
-        parsed.append({"name": str(item.get("name") or index), "va": va,
-                       "original": original, "patch": patch})
+        key = va if va is not None else offset
+        if (va is not None, key) in seen:
+            raise ModError(f"{label}: duplicate address {key:#x}")
+        seen.add((va is not None, key))
+        entry = {"name": str(item.get("name") or index),
+                 "original": original, "patch": patch}
+        if va is not None:
+            entry["va"] = va
+        else:
+            entry["offset"] = offset
+        parsed.append(entry)
 
     return {"path": path, "name": name, "version": str(manifest.get("version", "")),
             "target_build": build, "target_sha256": digest,
@@ -112,8 +128,10 @@ def write(path, mod):
     manifest = {"format": FORMAT, "name": mod["name"], "version": mod.get("version", ""),
                 "target_build": mod["target_build"], "target_sha256": mod["target_sha256"],
                 "description": mod.get("description", ""),
-                "patches": [{"name": p["name"], "va": f"{p['va']:#x}",
-                             "original": p["original"].hex(), "patch": p["patch"].hex()}
+                "patches": [dict({"name": p["name"],
+                                  "original": p["original"].hex(),
+                                  "patch": p["patch"].hex()},
+                                 **({"va": f"{p['va']:#x}"} if "va" in p else {"offset": p["offset"]}))
                             for p in mod["patches"]]}
     with Path(path).open("xb") as raw, zipfile.ZipFile(raw, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr(MANIFEST, json.dumps(manifest, indent=1))
@@ -132,19 +150,24 @@ def apply_mods(source, mods):
     used, report = [], []
     for mod in mods:
         for patch in mod["patches"]:
-            offset = pe.get_offset_from_rva(patch["va"] - base)
+            if "offset" in patch:
+                offset = patch["offset"]
+            else:
+                offset = pe.get_offset_from_rva(patch["va"] - base)
             if offset < 0 or offset + len(patch["original"]) > len(result):
-                raise ModError(f"{mod['name']}/{patch['name']}: {patch['va']:#x} is outside the file")
+                raise ModError(f"{mod['name']}/{patch['name']}: "
+                               f"{patch.get('va', patch.get('offset')):#x} is outside the file")
             end = offset + len(patch["original"])
             for start, stop, owner in used:
                 if offset < stop and start < end:
                     raise ModError(f"{mod['name']}/{patch['name']}: overlaps {owner} "
-                                   f"at {patch['va']:#x}")
+                                   f"at {patch.get('va', patch.get('offset')):#x}")
             current = bytes(result[offset:end])
             if current != patch["original"]:
-                raise ModError(f"{mod['name']}/{patch['name']}: bytes at {patch['va']:#x} "
-                               f"are {current.hex()}, expected {patch['original'].hex()}")
+                raise ModError(f"{mod['name']}/{patch['name']}: bytes at "
+                               f"{patch.get('va', patch.get('offset')):#x} are "
+                               f"{current.hex()}, expected {patch['original'].hex()}")
             result[offset:end] = patch["patch"]
             used.append((offset, end, f"{mod['name']}/{patch['name']}"))
-            report.append((mod["name"], patch["name"], patch["va"]))
+            report.append((mod["name"], patch["name"], patch.get("va", patch.get("offset"))))
     return bytes(result), report
