@@ -14,7 +14,7 @@ that arrive. `/g`, `/d` and `/drop` still work for clients that forward them.
 
 | command | what goes upstream | reply |
 |---|---|---|
-| `.g <item> [count]` | `creative_stack {item, count}` - the stack into your inventory | `Gave 1 Stone` |
+| `.g <item> [count]` | `creative_stack {item, count}` - into your inventory; falls back to a drop at your feet when the server would refuse the id | `Gave 1 Stone` / `Dropped 1 item 209 at your feet (give refused)` |
 | `.d <item> [count]` | `drop_ground_item` three blocks in front of you | `Dropped 1 Stone` |
 | `.dupe [count]` | `creative_stack` of the item in your selected slot, `count` times | `Duped 1 Stone` |
 
@@ -40,9 +40,11 @@ such in that file.
 
 `.g` is also limited by the server's live creative table: the 26 ids the 1207
 client allows (`1-8, 10, 35, 36, 41, 42, 45, 50, 55-57, 89, 91, 96, 105-108, 206`)
-are accepted, everything else is refused with "That stack is unavailable in live
-creative mode." The reply says "(not in the live creative set)" for those.
-`.d` uses the ordinary drop path, which is not subject to that table.
+are accepted; every other id below 256 is refused with "That stack is
+unavailable in live creative mode." For those the proxy does not leave you with
+a rejected request: it sends a `drop_ground_item` at your feet and replies
+`Dropped 1 item 209 at your feet (give refused)`. `.d` uses the same drop path
+directly, three blocks ahead.
 
 Honest limits: all three are requests, not grants. The server decides whether a
 `creative_stack` or `drop_ground_item` is accepted, and the reply means "sent",

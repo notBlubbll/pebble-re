@@ -298,12 +298,18 @@ class CheatCommands(unittest.TestCase):
         self.assertEqual(replies[0]["style"], "pebble")
         self.assertNotIn("look", replies[0])
 
-    def test_give_warns_about_ids_live_creative_refuses(self):
-        _, _, replies = self.run_pump([{"type": "chat", "text": ".g 209"}],
-                                      drop_reply="cheats")
-        self.assertEqual(replies[0]["text"], "Gave 1 item 209 (not in the live creative set)")
-        _, _, replies = self.run_pump([{"type": "chat", "text": ".g 8"}],
-                                      drop_reply="cheats")
+    def test_give_falls_back_to_a_drop_at_your_feet(self):
+        messages = [{"type": "pose_motion", "position": [3.0, 64.0, 4.0],
+                     "yaw": 1.0, "motion": 1},
+                    {"type": "chat", "text": ".g 209"}]
+        _, upstream, replies = self.run_pump(messages, drop_reply="cheats")
+        self.assertEqual(upstream[-1]["type"], "drop_ground_item")
+        self.assertEqual(upstream[-1]["item"]["p"], [3.0, 64.0, 4.0])
+        self.assertEqual(replies[0]["text"],
+                         "Dropped 1 item 209 at your feet (give refused)")
+        _, upstream, replies = self.run_pump([{"type": "chat", "text": ".g 8"}],
+                                             drop_reply="cheats")
+        self.assertEqual(upstream[-1], {"type": "creative_stack", "item": 8, "count": 1})
         self.assertEqual(replies[0]["text"], "Gave 1 item 8")
 
     def test_reply_modes(self):

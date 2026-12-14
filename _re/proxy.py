@@ -310,17 +310,33 @@ def pump(src, dst, tag, spectator=None, session=None):
                         name = DROP_NAMES.get(item_id, f"item {item_id}")
                         realm = session.get("realm") or last_realm
                         if action == "give":
-                            if DROP_UPSTREAM:
-                                upstream = json.dumps({"type": "creative_stack",
-                                                       "item": item_id, "count": count},
-                                                      separators=(",", ":")).encode()
-                                dst.sendall(struct.pack(">I", len(upstream)) + upstream)
-                                record("P>S", upstream)
-                                log(f"give: synthetic creative_stack item={item_id} n={count}; "
-                                    f"server acceptance unverified")
-                            text = f"Gave {count} {name}"
                             if item_id < 256 and item_id not in LIVE_CREATIVE_IDS:
-                                text += " (not in the live creative set)"
+                                # The server refuses stack grants outside the live
+                                # creative table, so drop the item at the player's
+                                # feet instead of promising a grant it will reject.
+                                if DROP_UPSTREAM:
+                                    item = {"id": next_drop_id(),
+                                            "stack": {"id": item_id, "n": count},
+                                            "p": list(last_pose), "v": [0.0, 0.0, 0.0],
+                                            "delay": 0.3333333, "held": True}
+                                    upstream = json.dumps({"type": "drop_ground_item",
+                                                           "realm": realm, "item": item},
+                                                          separators=(",", ":")).encode()
+                                    dst.sendall(struct.pack(">I", len(upstream)) + upstream)
+                                    record("P>S", upstream)
+                                    log(f"give fallback: {item_id} is outside the live creative "
+                                        f"set; dropped at {last_pose} instead")
+                                text = f"Dropped {count} {name} at your feet (give refused)"
+                            else:
+                                if DROP_UPSTREAM:
+                                    upstream = json.dumps({"type": "creative_stack",
+                                                           "item": item_id, "count": count},
+                                                          separators=(",", ":")).encode()
+                                    dst.sendall(struct.pack(">I", len(upstream)) + upstream)
+                                    record("P>S", upstream)
+                                    log(f"give: synthetic creative_stack item={item_id} n={count}; "
+                                        f"server acceptance unverified")
+                                text = f"Gave {count} {name}"
                         else:
                             if DROP_UPSTREAM:
                                 # Three blocks in front. Measured convention from
