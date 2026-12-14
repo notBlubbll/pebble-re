@@ -30,11 +30,11 @@ server would refuse. If no complete save has been seen yet it falls back to
 replaying the last real `drop_ground_item`, because the serialized `carried`
 record can only come from the client.
 
-Replies use the client's transient notice line, `death_notice` with the `CHEATS`
-victim and the text in `cause` - neither a chat entry nor an `error` (the client
-treats `error` as fatal and disconnects). `PEBBLE_PROXY_DROP_REPLY` selects the
-shape: `notice` (default), `cheats` (pebble chat line), `styled`, `error`,
-`self`.
+Replies default to a **senderless system chat line**: `styled_chat` with the
+system id and an empty name, so it appears in chat with no player name and no
+head. `PEBBLE_PROXY_DROP_REPLY` selects the shape: `styled` (default),
+`cheats` (pebble-styled CHEATS line), `notice` (`death_notice` line), `self`
+(your own player), `error` (fatal to the client - avoid).
 
 Item names come from the reverse-engineered catalogue in
 [`docs/ITEMS.md`](../docs/ITEMS.md); the generated table is `_re/item_names.py`.

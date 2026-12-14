@@ -152,7 +152,7 @@ def next_drop_id():
 # error:  the client's red notice line
 # self:   a chat line attributed to the requesting player
 # cheats: a playerless chat line whose name is CHEATS (default)
-DROP_REPLY = os.environ.get("PEBBLE_PROXY_DROP_REPLY", "notice").strip().lower()
+DROP_REPLY = os.environ.get("PEBBLE_PROXY_DROP_REPLY", "styled").strip().lower()
 DROP_REPLY_MODES = ("notice", "cheats", "styled", "error", "self")
 
 
