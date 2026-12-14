@@ -1,6 +1,7 @@
 """Synthetic tests plus optional read-only checks of an installed build."""
 import hashlib
 import os
+import struct
 import subprocess
 import sys
 import tempfile
@@ -208,10 +209,125 @@ class NumericTests(unittest.TestCase):
         g = {"ids": [(0, "canvas")], "name": "Canvas", "off": 0}
         self.assertEqual(ic.numeric_cell(g, {"canvas": [339]}, {"canvas"}), "~339?")
 
-    def test_numeric_render_labels_candidate(self):
+    def test_numeric_render_labels_slots_inferred(self):
         text = ic.render_numeric([{"item": 256, "id": "stick", "name": "Stick", "at": 0x1410AEAA8}])
-        self.assertIn("candidate", text)
-        self.assertNotIn("verified", text)
+        self.assertIn("inferred", text)
+        self.assertIn("not established", text)
+
+    def test_direct_record_numeric_cell(self):
+        g = {"ids": [(0, "stick")], "name": "Stick", "off": 0}
+        self.assertEqual(ic.numeric_cell(g, {}, {"stick"}, direct={"stick": [256]}),
+                         "256 (static record)")
+        self.assertEqual(ic.numeric_cell(g, {}, {"stick"}, direct={"stick": [256, 257]}), "?")
+        self.assertEqual(ic.numeric_cell(g, {"stick": [256]}, {"stick"}, direct={"stick": [256, 257]}), "?")
+
+
+@unittest.skipIf(ic.capstone is None, "capstone not installed")
+class DirectRecordTests(unittest.TestCase):
+    def disassemble(self, code, start):
+        md = ic.capstone.Cs(ic.capstone.CS_ARCH_X86, ic.capstone.CS_MODE_64)
+        md.detail = True
+        return list(md.disasm(code, start))
+
+    def fixture(self, *, invalidating_write=False, jump_over_definition=False, name_len=5,
+                vector=False, vector_r8=False, mid_record=b"", post_record=b""):
+        base, start, target = 0x140000000, 0x1410aea71, 0x141200000
+        code = bytearray()
+
+        def lea(reg, address):
+            prefix = b"\x48\x8d" + {"rbx": b"\x1d", "rdx": b"\x15", "rcx": b"\x0d", "rax": b"\x05"}[reg]
+            code.extend(prefix + struct.pack("<i", address - (start + len(code) + 7)))
+
+        if jump_over_definition:
+            code.extend(b"\x74\x07")  # path bypasses the following seven-byte LEA
+        lea("rbx" if vector else "rax", target)
+        if vector:
+            code.extend(bytes.fromhex("e8 00 00 00 00 48 8b 44 24 40"))
+            if vector_r8:
+                code.extend(bytes.fromhex("4c 6b c7 38 4a 89 1c 00 4a c7 44 00 08 05 00 00 00"))
+            else:
+                code.extend(bytes.fromhex("48 6b cf 38 48 89 1c 08 48 c7 44 08 08 05 00 00 00"))
+            code.extend(mid_record)
+            lea("rcx" if vector_r8 else "rdx", target + 5)
+            code.extend(bytes.fromhex("4a 89 4c 00 10 4a c7 44 00 18" if vector_r8
+                                     else "48 89 54 08 10 48 c7 44 08 18"))
+            code.extend(struct.pack("<I", name_len))
+            code.extend((b"\x48\xb9" if vector_r8 else b"\x48\xba") + struct.pack("<Q", 0x1000000400100))
+            code.extend(bytes.fromhex("4a 89 4c 00 28" if vector_r8 else "48 89 54 08 28"))
+        else:
+            if invalidating_write:
+                code.extend(bytes.fromhex("31 c0"))  # xor eax,eax kills the pointer
+            code.extend(bytes.fromhex("48 89 03 48 c7 43 08 05 00 00 00"))
+            code.extend(mid_record)
+            lea("rax", target + 5)
+            code.extend(bytes.fromhex("48 89 43 10 48 c7 43 18"))
+            code.extend(struct.pack("<I", name_len))
+            code.extend(b"\x48\xb8" + struct.pack("<Q", 0x1000000400100))
+            code.extend(bytes.fromhex("48 89 43 28"))
+        code.extend(post_record)
+        data = b"stickStick"
+        return self.disassemble(bytes(code), start), data, base, [(".rdata", target - base, len(data), 0, len(data))]
+
+    def test_fixed_record_uses_exact_lengths(self):
+        records = ic.direct_records(*self.fixture())
+        self.assertEqual([(r["item"], r["id"], r["name"]) for r in records], [(256, "stick", "Stick")])
+
+    def test_unmodelled_register_write_discards_record(self):
+        self.assertEqual(ic.direct_records(*self.fixture(invalidating_write=True)), [])
+
+    def test_invalid_length_discards_record(self):
+        self.assertEqual(ic.direct_records(*self.fixture(name_len=99)), [])
+
+    def test_nonvolatile_pointer_survives_call(self):
+        records = ic.direct_records(*self.fixture(vector=True))
+        self.assertEqual([(r["item"], r["id"], r["name"]) for r in records], [(256, "stick", "Stick")])
+
+    def test_vector_r8_index_allows_rcx_as_field_register(self):
+        records = ic.direct_records(*self.fixture(vector=True, vector_r8=True))
+        self.assertEqual([(r["item"], r["id"], r["name"]) for r in records], [(256, "stick", "Stick")])
+
+    def test_vector_r8_index_clobber_discards_record(self):
+        self.assertEqual(ic.direct_records(*self.fixture(vector=True, vector_r8=True,
+                                                       mid_record=bytes.fromhex("49 ff c0"))), [])
+
+    def test_outside_jump_into_nonvolatile_window_discards_record(self):
+        self.assertEqual(ic.direct_records(*self.fixture(vector=True, jump_over_definition=True)), [])
+
+    def test_fixed_record_does_not_cross_a_branch_or_call(self):
+        for code in ("75 00", "e8 00 00 00 00"):
+            with self.subTest(code=code):
+                self.assertEqual(ic.direct_records(*self.fixture(mid_record=bytes.fromhex(code))), [])
+
+    def test_partial_and_non_mov_overwrites_invalidate_fixed_fields(self):
+        for code in ("c6 43 01 ff", "c6 43 09 00", "48 ff 43 08"):
+            with self.subTest(code=code):
+                self.assertEqual(ic.direct_records(*self.fixture(mid_record=bytes.fromhex(code))), [])
+
+    def test_partial_overwrite_invalidates_vector_field(self):
+        self.assertEqual(ic.direct_records(*self.fixture(vector=True, mid_record=bytes.fromhex("c6 44 08 09 00"))), [])
+
+    def test_fixed_base_register_clobber_discards_record(self):
+        self.assertEqual(ic.direct_records(*self.fixture(mid_record=bytes.fromhex("48 83 c3 38"))), [])
+
+    def test_after_id_overwrite_discards_record(self):
+        for vector, code in ((False, "c6 43 01 ff"), (True, "c6 44 08 09 00")):
+            with self.subTest(vector=vector):
+                self.assertEqual(ic.direct_records(*self.fixture(vector=vector, post_record=bytes.fromhex(code))), [])
+
+    def test_installed_binary_record_examples(self):
+        if not os.path.exists(EXE_1207):
+            self.skipTest("1207 binary not present")
+        data = read_bytes(EXE_1207)
+        self.assertTrue(ic.check_build(data))
+        base, secs = ic.pe_sections(data)
+        rows = ic.direct_records(ic.disassemble_init(data, base, secs), data, base, secs)
+        self.assertEqual(len(rows), 178)
+        by_id = {r["item"]: (r["id"], r["name"]) for r in rows}
+        for number, expected in {264: ("bow", "Bow"), 265: ("backpack", "Backpack"),
+                                 285: ("bone_ring", "Bone Ring"), 325: ("armor_stand", "Armor Stand"),
+                                 500: ("magic_mirror", "Magic Mirror"),
+                                 649: ("eyeball", "Eyeball")}.items():
+            self.assertEqual(by_id[number], expected)
 
 
 class CliTests(unittest.TestCase):
@@ -271,6 +387,18 @@ class CliTests(unittest.TestCase):
             with patch.object(ic, "check_build", return_value=True), patch.object(ic, "capstone", None):
                 with self.assertRaisesRegex(SystemExit, "capstone is required"):
                     ic.main(["--exe", exe, "--update", doc])
+            self.assertEqual(read_bytes(doc), b"preserve")
+
+    def test_update_refuses_incomplete_numeric_extraction_before_writing(self):
+        if not os.path.exists(EXE_1207) or ic.capstone is None:
+            self.skipTest("1207 binary or capstone not available")
+        with tempfile.TemporaryDirectory() as temp:
+            doc = os.path.join(temp, "items.md")
+            with open(doc, "w", encoding="utf-8") as f:
+                f.write("preserve")
+            with patch.object(ic, "direct_records", return_value=[]):
+                with self.assertRaisesRegex(SystemExit, "expected 178 direct records"):
+                    ic.main(["--exe", EXE_1207, "--update", doc])
             self.assertEqual(read_bytes(doc), b"preserve")
 
     def test_update_is_idempotent_without_assets_when_binary_available(self):

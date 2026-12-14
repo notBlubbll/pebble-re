@@ -11,10 +11,9 @@ Two generated blocks are produced:
    tokenisation, not an item list. A group with more than one lowercase token,
    or a detected merged display name, is marked ambiguous and never gets a slot
    or a numeric id assigned. The merge detection is heuristic and can miss cases.
-* `NUMERIC-IDS` - sparse *candidate* numeric item ids.  A record's likely u16 id
-  is the low word of the qword at record offset +0x28, but the register dataflow
-  used to pair it with an id literal is block-local and not independently
-  verified.  The generator never injects a manual anchor into that block.
+* `NUMERIC-IDS` - named records with an explicitly stored low u16 at +0x28 and
+  exact-length id and display strings. The extraction is conservative static
+  analysis, not a runtime verification or a complete item list.
 
 Build pinning: all modes refuse a binary whose SHA256 is not the 2026121207
 hash. Capstone is required for `--check` and `--update`; without it those modes
@@ -44,6 +43,7 @@ DEFAULT_ASSETS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__
 
 BUILD = "2026121207"
 BUILD_SHA256 = "8ADE0046DB32508823D699E5FDAF936AD945E6850A4A7BE91F7B71146D535610"
+EXPECTED_DIRECT_RECORDS = 178
 
 # sub_1410ad700 is the registry initialiser in build 2026121207.  The bounds
 # come from .pdata and are only used to restrict the byte scan.
@@ -263,7 +263,7 @@ def classify_group(group, known_lower):
         return "armor slot (feet by name)", "name suffix only; armor index order is inferred"
     if "shield" in n:
         return "shield slot family", "slot exists (trim target/ghost icon); item membership inferred from name"
-    if n.startswith("ring_") or n in ("bone_ring", "ring_band"):
+    if n.startswith("ring_") or n in ("ring", "bone_ring", "ring_band"):
         return "ring slot family", "slot exists (trim target/ghost icon); item membership inferred from name"
     if n == "cape" or n.endswith("_cape"):
         return "cape slot family", "slot exists (trim target/ghost icon); item membership inferred from name"
@@ -301,8 +301,207 @@ def disassemble_init(data, image_base, secs, capstone_module=_UNSET):
     tb = data[text[3]:text[3] + text[4]]
     md = capstone_module.Cs(capstone_module.CS_ARCH_X86, capstone_module.CS_MODE_64)
     md.skipdata = True
+    md.detail = True
     return list(md.disasm(tb[INIT_START - image_base - text[1]:INIT_END - image_base - text[1]],
                           INIT_START))
+
+
+def direct_records(ins, data, image_base, secs):
+    """Extract complete records whose five fields are constant within one block.
+
+    Record stores must share a basic block. A nonvolatile pointer may be
+    recovered from an earlier RIP-relative definition only if no other write or
+    outside direct jump can enter the intervening window. The fixed allocation
+    and vector append have different addressing modes; only the pinned fixed
+    interval and a freshly calculated vector address are accepted. Both string
+    lengths and the numeric word must be explicit constants. No token-boundary
+    or display-name heuristic is used.
+    """
+    if capstone is None:
+        raise BuildError("capstone is required for numeric item ids")
+    x86 = capstone.x86_const
+    jumps = [(x.address, int(x.op_str, 16)) for x in ins
+             if x.mnemonic.startswith("j") and re.fullmatch(r"0x[0-9a-f]+", x.op_str)]
+    targets = {target for _site, target in jumps}
+    regs, fixed, vector = {}, {}, None
+    vector_index = None
+    fixed_base_valid = True
+    vector_base_ready = False
+    results = []
+
+    def text(ptr, size):
+        if not isinstance(ptr, int) or not isinstance(size, int) or not 0 < size <= 80:
+            return None
+        for _n, va, _vs, raw, raw_size in secs:
+            offset = ptr - image_base - va
+            if 0 <= offset and offset + size <= raw_size:
+                chunk = data[raw + offset:raw + offset + size]
+                try:
+                    value = chunk.decode("ascii")
+                except UnicodeDecodeError:
+                    return None
+                return value if all(32 <= c < 127 for c in chunk) else None
+        return None
+
+    def complete(rec, site):
+        if not all(k in rec for k in (0, 8, 0x10, 0x18, 0x28)):
+            return
+        token = text(rec[0], rec[8])
+        name = text(rec[0x10], rec[0x18])
+        if token is None or name is None or not re.fullmatch(r"[a-z][a-z0-9_]*", token):
+            return
+        if not name[:1].isupper() or not isinstance(rec[0x28], int):
+            return
+        number = rec[0x28] & 0xffff
+        if number < 256:
+            return
+        results.append({"item": number, "id": token, "name": name, "at": site,
+                        "_record": rec, "_fields": dict(rec)})
+
+    def earlier_nonvolatile(pos, reg):
+        """Prove a RIP address survives calls and direct branches to this use.
+
+        Only Windows x64 nonvolatile registers are considered. Reject a window
+        with an outside jump into it, an indirect jump, or any other write to
+        the register. This also catches back-edges bypassing the definition.
+        """
+        if reg not in {"rbx", "rbp", "rsi", "rdi", "r12", "r13", "r14", "r15"}:
+            return None
+        end = ins[pos].address
+        for j in range(pos - 1, max(-1, pos - 1200), -1):
+            prev = ins[j]
+            try:
+                if prev.mnemonic.startswith("j") and not re.fullmatch(r"0x[0-9a-f]+", prev.op_str):
+                    return None
+                _read, written = prev.regs_access()
+                writes = {canon_reg(prev.reg_name(r)) for r in written}
+            except capstone.CsError:
+                return None
+            if reg not in writes:
+                continue
+            ops = prev.operands
+            if (prev.mnemonic != "lea" or len(ops) != 2 or ops[0].type != x86.X86_OP_REG
+                    or canon_reg(prev.reg_name(ops[0].reg)) != reg or ops[0].size != 8
+                    or ops[1].type != x86.X86_OP_MEM or prev.reg_name(ops[1].mem.base) != "rip"
+                    or ops[1].mem.index):
+                return None
+            start = prev.address
+            if any(start < target <= end and not start <= site < end for site, target in jumps):
+                return None
+            return prev.address + prev.size + ops[1].mem.disp
+        return None
+
+    for pos, x in enumerate(ins):
+        if x.address in targets:
+            regs, fixed, vector, vector_index, vector_base_ready = {}, {}, None, None, False
+        if x.mnemonic == "call" or x.mnemonic.startswith("j") or x.mnemonic.startswith("ret"):
+            regs, fixed, vector, vector_index, vector_base_ready = {}, {}, None, None, False
+            continue
+        try:
+            ops = x.operands
+            _reads, writes = x.regs_access()
+        except capstone.CsError:  # skipdata or unsupported instruction
+            regs, fixed, vector, vector_index, vector_base_ready = {}, {}, None, None, False
+            continue
+        old = regs.copy()
+        changed = {canon_reg(x.reg_name(r)) for r in writes}
+        for reg in changed:
+            regs.pop(reg, None)
+        if 0x1410aea71 <= x.address < 0x1410af4e0 and "rbx" in changed:
+            fixed, fixed_base_valid = {}, False
+        if "rax" in changed or vector_index in changed:
+            vector, vector_index = None, None
+        if "rax" in changed:
+            vector_base_ready = False
+
+        if x.mnemonic == "mov" and len(ops) == 2 and ops[0].type == x86.X86_OP_REG:
+            dst = canon_reg(x.reg_name(ops[0].reg))
+            if dst == "rax" and ops[0].size == 8 and ops[1].type == x86.X86_OP_MEM:
+                m = ops[1].mem
+                if x.reg_name(m.base) == "rsp" and not m.index and m.disp == 0x40:
+                    vector_base_ready = True
+
+        if (x.mnemonic == "imul" and len(ops) == 3 and ops[0].type == x86.X86_OP_REG
+                and x.reg_name(ops[0].reg) in ("rcx", "r8") and ops[2].type == x86.X86_OP_IMM
+                and ops[2].imm == 0x38 and vector_base_ready):
+            vector = {}
+            vector_index = x.reg_name(ops[0].reg)
+
+        if x.mnemonic in ("lea", "mov", "movabs") and len(ops) == 2 and ops[0].type == x86.X86_OP_REG:
+            dst = canon_reg(x.reg_name(ops[0].reg))
+            src = ops[1]
+            value = None
+            kind = None
+            if x.mnemonic == "lea" and src.type == x86.X86_OP_MEM and x.reg_name(src.mem.base) == "rip" and not src.mem.index:
+                value = x.address + x.size + src.mem.disp
+                kind = "ptr"
+            elif x.mnemonic != "lea" and src.type == x86.X86_OP_IMM:
+                value = src.imm
+                kind = "imm"
+            elif x.mnemonic != "lea" and src.type == x86.X86_OP_REG:
+                source = old.get(canon_reg(x.reg_name(src.reg)))
+                if source is not None:
+                    value, kind = source
+            if value is not None and ops[0].size in (4, 8):
+                regs[dst] = (value & (0xffffffff if ops[0].size == 4 else 0xffffffffffffffff), kind)
+
+        if (not ops or ops[0].type != x86.X86_OP_MEM
+                or not ops[0].access & capstone.CS_AC_WRITE):
+            continue
+        dest = ops[0]
+        m = dest.mem
+        base, index = x.reg_name(m.base), x.reg_name(m.index)
+        field, rec = None, None
+        if (fixed_base_valid and 0x1410aea71 <= x.address < 0x1410af4e0 and base == "rbx" and not m.index):
+            # Handle writes crossing a record boundary, including writes that
+            # start just before the allocation but overlap its first field.
+            for record_index, known in fixed.items():
+                for offset in (0, 8, 0x10, 0x18, 0x28):
+                    absolute = record_index * 0x38 + offset
+                    if m.disp < absolute + 8 and m.disp + dest.size > absolute:
+                        known.pop(offset, None)
+            if 0 <= m.disp < 30 * 0x38:
+                field = m.disp % 0x38
+                rec = fixed.setdefault(m.disp // 0x38, {})
+        elif vector is not None and base == "rax" and index == vector_index and m.scale == 1:
+            field, rec = m.disp, vector
+            for offset in (0, 8, 0x10, 0x18, 0x28):
+                if field < offset + 8 and field + dest.size > offset:
+                    rec.pop(offset, None)
+        if rec is None:
+            continue
+        if x.mnemonic != "mov" or len(ops) != 2 or field not in (0, 8, 0x10, 0x18, 0x28):
+            continue
+        src = ops[1]
+        value = None
+        if dest.size == 8:
+            if src.type == x86.X86_OP_REG and src.size == 8:
+                source = canon_reg(x.reg_name(src.reg))
+                tracked = old.get(source)
+                if tracked is not None and tracked[1] == ("ptr" if field in (0, 0x10) else "imm"):
+                    value = tracked[0]
+                elif tracked is None and field in (0, 0x10):
+                    value = earlier_nonvolatile(pos, source)
+            elif src.type == x86.X86_OP_IMM:
+                if field not in (0, 0x10):
+                    value = src.imm & 0xffffffffffffffff
+        if value is None:
+            rec.pop(field, None)
+        else:
+            rec[field] = value
+        if field == 0x28:
+            complete(rec, x.address)
+
+    # Reject a record if a later same-block store changed a required field,
+    # even when its ID store happened before the overwriting instruction.
+    results = [r for r in results if r["_record"] == r["_fields"]]
+    for r in results:
+        del r["_record"], r["_fields"]
+    # Duplicate numeric IDs need review, not arbitrary selection.
+    counts = {}
+    for r in results:
+        counts[r["item"]] = counts.get(r["item"], 0) + 1
+    return sorted((r for r in results if counts[r["item"]] == 1), key=lambda r: r["item"])
 
 
 def numeric_candidates(ins, table_va, token_by_off, length=TABLE_LEN):
@@ -409,20 +608,37 @@ def anchors_by_token(anchors):
     return out
 
 
-def numeric_cell(group, by_token, known_lower, reviewed=None):
+def validate_direct_records(records):
+    """Fail closed before replacing a published block with incomplete output."""
+    if len(records) != EXPECTED_DIRECT_RECORDS:
+        raise BuildError("expected %d direct records for %s, got %d"
+                         % (EXPECTED_DIRECT_RECORDS, BUILD, len(records)))
+    by_id = {r["item"]: (r["id"], r["name"]) for r in records}
+    if len(by_id) != len(records) or any(by_id.get(k) != v for k, v in (
+            (256, ("stick", "Stick")), (325, ("armor_stand", "Armor Stand")),
+            (500, ("magic_mirror", "Magic Mirror")), (649, ("eyeball", "Eyeball")))):
+        raise BuildError("direct record invariants failed for %s" % BUILD)
+
+
+def numeric_cell(group, by_token, known_lower, reviewed=None, direct=None):
     ids = [t for _o, t in group["ids"]]
     ambiguous, _reason = group_ambiguity(group, known_lower)
     if ambiguous or len(ids) != 1:
         return "?"
     if reviewed and ids[0] in reviewed:
         return str(reviewed[ids[0]]) + " (reviewed)"
+    if direct and ids[0] in direct:
+        vals = sorted(set(direct[ids[0]]))
+        if len(vals) == 1:
+            return str(vals[0]) + " (static record)"
+        return "?"
     vals = by_token.get(ids[0])
     if not vals:
         return "?"
     return "~" + "/".join(str(v) for v in sorted(set(vals))) + "?"
 
 
-def render_catalog(groups, by_token, known_lower, textures, reviewed=None):
+def render_catalog(groups, by_token, known_lower, textures, reviewed=None, direct=None):
     out = ["| # | display name | lowercase token(s) | item texture | slot | slot evidence | numeric id |",
            "|---|---|---|---|---|---|---|"]
     for idx, g in enumerate(groups):
@@ -441,16 +657,20 @@ def render_catalog(groups, by_token, known_lower, textures, reviewed=None):
         slot, why = classify_group(g, known_lower)
         out.append("| %d | %s | %s | %s | %s | %s | %s |"
                    % (idx, shown or "-", id_text, tex, slot, why,
-                       numeric_cell(g, by_token, known_lower, reviewed)))
+                       numeric_cell(g, by_token, known_lower, reviewed, direct)))
     return "\n".join(out)
 
 
 def render_numeric(anchors):
-    out = ["| item id | id token | display name | record store | status |",
+    out = ["| item id | record token | display name | likely equipment slot (inferred) | record store |",
            "|---|---|---|---|---|"]
     for a in anchors:
-        out.append("| %d (0x%03x) | `%s` | %s | `%#x` | candidate |"
-                   % (a["item"], a["item"], a["id"], a["name"], a["at"]))
+        g = {"ids": [(0, a["id"])], "name": a["name"], "off": 0}
+        slot, _why = classify_group(g, {a["id"]})
+        if slot == "unassigned":
+            slot = "not established"
+        out.append("| %d (0x%03x) | `%s` | %s | %s | `%#x` |"
+                   % (a["item"], a["item"], a["id"], a["name"], slot, a["at"]))
     return "\n".join(out)
 
 
@@ -498,20 +718,27 @@ def main(argv=None):
     known_lower = {t for _o, t in tokens if t[:1].islower()}
     token_by_off = {o: t for o, t in tokens}
 
-    anchors = []
+    anchors, direct = [], []
     if capstone is not None:
         ins = disassemble_init(data, image_base, secs)
         anchors = numeric_candidates(ins, table_va, token_by_off)
+        direct = direct_records(ins, data, image_base, secs)
+    if args.check or args.update:
+        try:
+            validate_direct_records(direct)
+        except BuildError as exc:
+            sys.exit("refusing: %s" % exc)
     by_token = anchors_by_token(anchors)
+    direct_by_token = anchors_by_token(direct)
 
     textures = None
     tex_dir = os.path.join(args.assets, "textures", "items")
     if os.path.isdir(tex_dir):
         textures = {os.path.splitext(f)[0] for f in os.listdir(tex_dir) if f.lower().endswith(".png")}
 
-    catalog = render_catalog(groups, by_token, known_lower, textures, REVIEWED_ITEM_HINTS)
-    numeric = render_numeric(anchors) if anchors else \
-        "<!-- numeric anchors unavailable: capstone missing or no records matched -->"
+    catalog = render_catalog(groups, by_token, known_lower, textures, REVIEWED_ITEM_HINTS, direct_by_token)
+    numeric = render_numeric(direct) if direct else \
+        "<!-- numeric records unavailable: capstone missing or no complete records matched -->"
     header = ("<!-- generated by _re/item_catalog.py from %s (%d bytes, sha256 %s) -->"
                % (os.path.basename(args.exe), len(data), sha256_hex(data)))
     catalog_block = header + "\n\n" + catalog
@@ -526,8 +753,8 @@ def main(argv=None):
             sys.exit(str(exc))
         with open(args.update, "w", encoding="utf-8", newline="") as fh:
             fh.write(doc)
-        print("updated %s (%d catalogue rows, %d numeric candidates)"
-              % (args.update, len(groups), len(anchors)), file=sys.stderr)
+        print("updated %s (%d catalogue rows, %d direct numeric records)"
+              % (args.update, len(groups), len(direct)), file=sys.stderr)
     else:
         print(catalog_block)
         print()
@@ -546,8 +773,8 @@ def main(argv=None):
         for k, v in (("stick", "Stick"), ("magic_mirror", "Magic Mirror"),
                      ("iron_helmet", "Iron Helmet")):
             assert by_id.get(k, "").startswith(v), (k, by_id.get(k))
-        print("check: %d groups, %d numeric candidates, invariants ok"
-              % (len(groups), len(anchors)), file=sys.stderr)
+        print("check: %d groups, %d direct records, %d older candidates, invariants ok"
+              % (len(groups), len(direct), len(anchors)), file=sys.stderr)
 
 
 if __name__ == "__main__":

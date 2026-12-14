@@ -1,10 +1,10 @@
 # Pebble item system and catalogue
 
-> **Incomplete research catalogue:** the full item and block ID maps and most
-> item-to-slot bindings are not yet known. Candidate IDs and name-based slot
-> guesses below are not authoritative game data.
+> **Incomplete research catalogue:** 178 named item records have been decoded
+> statically for this build. The full item and block ID maps and most
+> item-to-slot bindings are not yet known; slot guesses are not authoritative.
 
-Jump to the [item token table](#item-table), [candidate numeric IDs](#candidate-ids),
+Jump to the [numeric item table](#item-ids), [item token table](#item-table),
 or [inventory and equipment fields](#equipment-slots).
 
 Target of this revision: **build `2026121207`**, `Pebble.exe` PE32+ x86-64,
@@ -40,9 +40,8 @@ Evidence sources used below:
 - `_re/extracted/embedded_tables.jsonl` - 4,500 extracted JSON rows.
 - `PROTOCOL.md` - wire message catalog recovered from the serde tag table.
 - `assets/` - shipped content in the local checkout (not committed to this repo).
-- `_re/item_catalog.py` and `_re/test_item_catalog.py` - generator and synthetic
-  tests added with this revision; the generator re-derives §10 and the §2.5.4
-  candidate table from the binary.
+- `_re/item_catalog.py` and `_re/test_item_catalog.py` - hash-pinned generator and
+  tests; the generator re-derives the §10 token scan and §2.5.4 record table.
 
 Evidence is cited inline. String adjacency and UI labels are clues, not proof of
 item IDs, aliases, slot membership, field types or numeric limits.
@@ -235,6 +234,13 @@ not a binding: it does not prove which item goes in which slot. `Storage
 PouchBackpack` (`:86331`, VA `0x14218d0ab`) and `Storage PouchEquipment`
 (`:77134`) are further inventory-screen labels.
 
+The 1207 UI code also indexes a label table: at `0x1401bd368`, a value
+selects `Helmet` for 0, `Chestplate` for 1, `Leggings` for 2 and `Boots` for
+values at least 3. The first three strings are selected via the length and
+relative-pointer tables at `0x141f4a078` and `0x141f4a07c`; the fallback
+starts at `0x1401bdb36`. This verifies **UI label selection**, not the order
+of `Inventory.armor` or the equipment acceptance rules.
+
 ### 1.5.7 Item-to-slot: name-based inferences only
 
 No item membership is verified in this revision. The table lists what the item
@@ -373,23 +379,24 @@ id", with `u16` the working range.
   `movzx r8d, word ptr [rdi + 0x28]` ... `inc r14` /
   `mov qword ptr [rdi + 0x28], r14`. This reads as an **insertion index**; it is
   not a hash and not a name-table position.
-- `sub_1410ad700` (`0x1410ad700`) is the registry initialiser. It walks the
-  concatenated name literal (§10), looks tokens up with `sub_140e8a9a0`, and
-  stores some results in locals. The assertion literal `item ids out of order`
-  (VA `0x142205a38`) is referenced at `0x1410b8f57` inside this function.
+- `sub_1410ad700` (`0x1410ad700`) builds item records with stride `0x38`. At
+  offsets `+0x00`/`+0x08` and `+0x10`/`+0x18` are the token and display-name
+  pointer/length pairs; the low word at `+0x28` carries the numeric ID. The
+  separate lookup result goes at `+0x30`; it is not the ID in the table below.
+  The assertion literal `item ids out of order` (VA `0x142205a38`) is referenced
+  at `0x1410b8f57` inside this function.
 - The only direct call found is from `0x140ea61aa` in `0x140ea17c0`, after nine
   `sub_140e90130` call sites in that function. The registry is used for more
   than item ids: the initialiser also looks up field-like names such as `quiver`.
   It reads as a general name registry, so a number from it is an item type id
   only when it is stored in an item stack.
 
-No full `name -> number` table has been recovered yet. The registry value appears
-to be an insertion counter, but its full registration order has not been
-recovered. That is a recorded gap, not proof that it can never be recovered.
+The full name-to-item-ID map has not been recovered. In particular, the general
+name-registry insertion index is not interchangeable with the item-record ID.
 
 #### 2.5.3 Specific numbers: what is actually established
 
-Only one number has a manually reviewed name pairing: **`0x1f4` (500) =
+One number has independent corroboration: **`0x1f4` (500) =
 `magic_mirror`**, with high confidence from static analysis, not an in-game test.
 In the
 record built at `0x1410b4723` the id literal is loaded at `0x1410b4686`
@@ -404,103 +411,228 @@ len 12), followed by:
 The low word is `0x1f4`. The `/home` command separately tests an inventory count
 for `0x1f4` (`sub_14107cd10(inventory, 0x1f4)` at the arm reached from
 `0x140069d61`) and its message names a magic mirror. That corroborates the
-number, but it does not verify the rest of the id space.
+number, but it does not independently verify the rest of the id space.
 
 Do not guess other IDs from table position:
 `magic_mirror` is at byte offset `0x7eb` (2027) of the main literal and group 93
 in the token stream (§10) - neither 2027 nor 93 is 500. It is also not a texture
 index (index 71, 0-based, of the 169 shipped item textures).
 
-The `id token` in the generated candidate table is a literal that the extractor
-associates with a record. It may be a texture name or alias rather than a
-canonical item name and must not be treated as one.
+The §2.5.4 tokens are taken from the records themselves, not from adjacent
+texture names. This establishes the strings used in those records, but does not
+by itself prove which other strings the game accepts as aliases.
 
+<a id="item-ids"></a>
 <a id="candidate-ids"></a>
-#### 2.5.4 Candidate numeric ids (generated)
+#### 2.5.4 Named numeric item records (generated)
 
-The item records contain numeric ids, so a subset can be extracted statically.
-The rows below come from `_re/item_catalog.py`. For each record it keeps only
-ones where the id and display-name literals were both set after the last jump
-target, using block-local register tracking. **These are candidates, not
-verified pairs.** The tracking can still mispair a literal with a number in a
-block with register aliasing or changing destination pointers, and it does not
-cover records whose fields span blocks. The store address is shown for review.
-The generator never adds hand-written values to this candidate table.
-The manually reviewed `magic_mirror` = 500 is instead shown separately above
-and in the catalogue table.
+The **178 rows** below come from `_re/item_catalog.py`, using the five exact
+record fields: token pointer and length, display-name pointer and length, and
+the low word of the packed ID. The extractor handles the first 30-record
+allocation and vector appends indexed by `rcx` or `r8`. The field stores must
+share a basic block; a pointer in a Windows x64 nonvolatile register may be
+traced back across calls only when there is no intervening write or direct jump
+into the window. The record-store VA is included for review. No display name is
+inferred by cutting the concatenated literal at a guessed boundary.
 
-The table is sparse - the record builder does not emit a record for every item.
-The first recovered number is 256 for `stick`, but that does **not** prove that
-block ids occupy 0..255; the reason for the starting value is not established.
+These are **static record decodes**, not live-client tests. The conservative
+analysis does not fully model indirect branches or runtime-computed records.
+Missing IDs are **unknown**, not necessarily unused. Material-family loops can
+construct records from another data table as well as empty-name records: do
+not assume `357..487` is a reserved or unused range. The first named number
+here is 256; that does not establish how IDs below it work.
 
-Where a number here also appears elsewhere as a wire stack id, that is only a
-number coincidence. It does not give the wire id a name.
+The slot column is **inferred from the token name only**, not from an
+item-to-slot predicate. `not established` means the slot is unknown, not that
+the item cannot be held or stored. For the separate, less reliable token scan
+and its older `~N?` candidates, see §10.
 
 <!-- NUMERIC-IDS:BEGIN -->
-| item id | id token | display name | record store | status |
+| item id | record token | display name | likely equipment slot (inferred) | record store |
 |---|---|---|---|---|
-| 256 (0x100) | `stick` | Stick | `0x1410aeaa8` | candidate |
-| 293 (0x125) | `wooden_hoe` | Wooden Hoe | `0x1410afbff` | candidate |
-| 309 (0x135) | `mana_potion` | Mana Potion | `0x1410b0992` | candidate |
-| 311 (0x137) | `fire_wand` | Fire Wand | `0x1410b0b64` | candidate |
-| 312 (0x138) | `ice_wand` | Ice Wand | `0x1410b0c4d` | candidate |
-| 327 (0x147) | `cushion` | Cushion | `0x1410b1995` | candidate |
-| 328 (0x148) | `blue_cushion` | Blue Cushion | `0x1410b1a7c` | candidate |
-| 329 (0x149) | `green_cushion` | Green Cushion | `0x1410b1b6a` | candidate |
-| 330 (0x14a) | `cream_cushion` | Cream Cushion | `0x1410b1c58` | candidate |
-| 337 (0x151) | `soul_crystal` | Soul Crystal | `0x1410b228d` | candidate |
-| 339 (0x153) | `canvas` | Canvas | `0x1410b23d0` | candidate |
-| 340 (0x154) | `canvas_2x1` | Wide Canvas (2x1) | `0x1410b24b0` | candidate |
-| 341 (0x155) | `canvas_1x2` | Tall Canvas (1x2) | `0x1410b2597` | candidate |
-| 342 (0x156) | `canvas_2x2` | Large Canvas (2x2) | `0x1410b267e` | candidate |
-| 343 (0x157) | `canvas_3x3` | Grand Canvas (3x3) | `0x1410b2765` | candidate |
-| 344 (0x158) | `canvas_3x2` | Long Canvas (3x2) | `0x1410b284c` | candidate |
-| 350 (0x15e) | `water_bucket` | Bucket of Water | `0x1410b2d97` | candidate |
-| 351 (0x15f) | `lava_bucket` | Bucket of Lava | `0x1410b2e80` | candidate |
-| 495 (0x1ef) | `heros_shield` | Hero's Shield | `0x1410b42df` | candidate |
-| 496 (0x1f0) | `fairy_in_a_bottle` | Fairy in a Bottle | `0x1410b43c6` | candidate |
-| 503 (0x1f7) | `neon_red` | Red Neon Light | `0x1410b4906` | candidate |
-| 504 (0x1f8) | `neon_green` | Green Neon Light | `0x1410b496e` | candidate |
-| 505 (0x1f9) | `neon_blue` | Blue Neon Light | `0x1410b49d6` | candidate |
-| 506 (0x1fa) | `neon_purple` | Purple Neon Light | `0x1410b4a3e` | candidate |
-| 507 (0x1fb) | `lamp` | Lamp | `0x1410b4aa6` | candidate |
-| 508 (0x1fc) | `lamp_red` | Red Lamp | `0x1410b4b0e` | candidate |
-| 509 (0x1fd) | `lamp_green` | Green Lamp | `0x1410b4b76` | candidate |
-| 510 (0x1fe) | `lamp_blue` | Blue Lamp | `0x1410b4bde` | candidate |
-| 511 (0x1ff) | `lamp_purple` | Purple Lamp | `0x1410b4c46` | candidate |
-| 553 (0x229) | `empty_bottle` | Empty Bottle | `0x1410b537f` | candidate |
-| 554 (0x22a) | `dungeon_map` | Dungeon Map | `0x1410b5461` | candidate |
-| 563 (0x233) | `burnt_log` | Burnt Log | `0x1410b5ba3` | candidate |
-| 564 (0x234) | `ash_block` | Ash Block | `0x1410b5c0b` | candidate |
-| 566 (0x236) | `bomb` | Bomb | `0x1410b5d4f` | candidate |
-| 568 (0x238) | `mana_crystal` | Mana Crystal | `0x1410b5f13` | candidate |
-| 570 (0x23a) | `gold_chest` | Gold Chest | `0x1410b6050` | candidate |
-| 587 (0x24b) | `spikes` | Spikes | `0x1410b65b6` | candidate |
-| 588 (0x24c) | `iron_bars` | Iron Bars | `0x1410b661e` | candidate |
-| 589 (0x24d) | `chain` | Chain | `0x1410b6686` | candidate |
-| 590 (0x24e) | `ladder` | Rope | `0x1410b6776` | candidate |
-| 591 (0x24f) | `skull_post` | Skull on a Stake | `0x1410b67d8` | candidate |
-| 592 (0x250) | `explosive_barrel` | Explosive Barrel | `0x1410b6840` | candidate |
-| 594 (0x252) | `unlit_lantern` | Unlit Lantern | `0x1410b6985` | candidate |
-| 595 (0x253) | `purple_maple_log` | Maple Log | `0x1410b69ed` | candidate |
-| 596 (0x254) | `moss_block` | Moss Block | `0x1410b6a55` | candidate |
-| 598 (0x256) | `world_trim` | World Trim | `0x1410b6c28` | candidate |
-| 612 (0x264) | `dungeon_chart` | Dungeon Chart | `0x1410b74dc` | candidate |
-| 615 (0x267) | `canvas_2x3` | Tall Canvas (2x3) | `0x1410b778a` | candidate |
-| 616 (0x268) | `canvas_1x3` | Tall Canvas (1x3) | `0x1410b7871` | candidate |
-| 617 (0x269) | `cauldron` | Cauldron | `0x1410b78d3` | candidate |
-| 626 (0x272) | `maple_planks` | Maple Planks | `0x1410b8046` | candidate |
-| 627 (0x273) | `redwood_planks` | Redwood Planks | `0x1410b80ae` | candidate |
-| 628 (0x274) | `mangrove_planks` | Mangrove Planks | `0x1410b8116` | candidate |
-| 629 (0x275) | `pine_sapling` | Pine Sapling | `0x1410b81ef` | candidate |
-| 630 (0x276) | `redwood_sapling` | Redwood Sapling | `0x1410b82d0` | candidate |
-| 631 (0x277) | `mangrove_sapling` | Mangrove Sapling | `0x1410b83b1` | candidate |
-| 644 (0x284) | `christmas_bed` | Christmas Bed | `0x1410b881c` | candidate |
+| 256 (0x100) | `stick` | Stick | not established | `0x1410aeaa8` |
+| 257 (0x101) | `coal` | Coal | not established | `0x1410aeaec` |
+| 258 (0x102) | `apple` | Apple | not established | `0x1410aeb3d` |
+| 259 (0x103) | `bread` | Bread | not established | `0x1410aeb9a` |
+| 260 (0x104) | `porkchop` | Raw Porkchop | not established | `0x1410aebfc` |
+| 261 (0x105) | `cooked_porkchop` | Cooked Porkchop | not established | `0x1410aec59` |
+| 262 (0x106) | `bone` | Bone | not established | `0x1410aecb2` |
+| 263 (0x107) | `arrow` | Arrow | not established | `0x1410aed0b` |
+| 264 (0x108) | `bow` | Bow | not established | `0x1410aed68` |
+| 265 (0x109) | `backpack` | Backpack | backpack slot family | `0x1410aedbb` |
+| 266 (0x10a) | `quiver` | Quiver | quiver slot family | `0x1410aee16` |
+| 267 (0x10b) | `wooden_pickaxe` | Wooden Pickaxe | not established | `0x1410aee73` |
+| 268 (0x10c) | `wooden_axe` | Wooden Axe | not established | `0x1410aeed0` |
+| 269 (0x10d) | `wooden_shovel` | Wooden Shovel | not established | `0x1410aef2d` |
+| 270 (0x10e) | `wooden_sword` | Wooden Sword | not established | `0x1410aef8a` |
+| 271 (0x10f) | `stone_pickaxe` | Stone Pickaxe | not established | `0x1410aefe7` |
+| 272 (0x110) | `stone_axe` | Stone Axe | not established | `0x1410af044` |
+| 273 (0x111) | `stone_shovel` | Stone Shovel | not established | `0x1410af0a1` |
+| 274 (0x112) | `stone_sword` | Stone Sword | not established | `0x1410af0fe` |
+| 275 (0x113) | `iron_ingot` | Iron Ingot | not established | `0x1410af157` |
+| 276 (0x114) | `leather` | Leather | not established | `0x1410af1b0` |
+| 277 (0x115) | `leather_helmet` | Leather Cap | armor slot (head by name) | `0x1410af20d` |
+| 278 (0x116) | `leather_chestplate` | Leather Tunic | armor slot (chest by name) | `0x1410af26a` |
+| 279 (0x117) | `leather_leggings` | Leather Pants | armor slot (legs by name) | `0x1410af2c7` |
+| 280 (0x118) | `leather_boots` | Leather Boots | armor slot (feet by name) | `0x1410af324` |
+| 281 (0x119) | `iron_helmet` | Iron Helmet | armor slot (head by name) | `0x1410af381` |
+| 282 (0x11a) | `iron_chestplate` | Iron Chestplate | armor slot (chest by name) | `0x1410af3d6` |
+| 283 (0x11b) | `iron_leggings` | Iron Leggings | armor slot (legs by name) | `0x1410af42c` |
+| 284 (0x11c) | `iron_boots` | Iron Boots | armor slot (feet by name) | `0x1410af482` |
+| 285 (0x11d) | `bone_ring` | Bone Ring | ring slot family | `0x1410af4d1` |
+| 286 (0x11e) | `potion_healing` | Potion of Healing | not established | `0x1410af5c7` |
+| 287 (0x11f) | `potion_regeneration` | Potion of Regeneration | not established | `0x1410af6a9` |
+| 288 (0x120) | `potion_swiftness` | Potion of Swiftness | not established | `0x1410af78b` |
+| 289 (0x121) | `potion_leaping` | Potion of Leaping | not established | `0x1410af86d` |
+| 290 (0x122) | `potion_night_vision` | Potion of Night Vision | not established | `0x1410af94f` |
+| 291 (0x123) | `potion_strength` | Potion of Strength | not established | `0x1410afa31` |
+| 292 (0x124) | `shield` | Shield | shield slot family | `0x1410afb11` |
+| 293 (0x125) | `wooden_hoe` | Wooden Hoe | not established | `0x1410afbff` |
+| 294 (0x126) | `stone_hoe` | Stone Hoe | not established | `0x1410afce6` |
+| 295 (0x127) | `wheat_seeds` | Wheat Seeds | not established | `0x1410afdcd` |
+| 296 (0x128) | `wheat` | Wheat | not established | `0x1410afead` |
+| 297 (0x129) | `cape` | Cape | cape slot family | `0x1410aff8d` |
+| 298 (0x12a) | `lantern` | Lantern | lantern slot family | `0x1410affe8` |
+| 300 (0x12c) | `gold_coin` | Gold Coin | not established | `0x1410b01b0` |
+| 301 (0x12d) | `old_coin_a` | Gold Coin | not established | `0x1410b0289` |
+| 302 (0x12e) | `old_coin_b` | Gold Coin | not established | `0x1410b0362` |
+| 303 (0x12f) | `old_coin_c` | Gold Coin | not established | `0x1410b043b` |
+| 304 (0x130) | `coin_pouch` | Coin Pouch | pouch slot family | `0x1410b051b` |
+| 305 (0x131) | `ring_of_magic` | Ring of Magic | ring slot family | `0x1410b05fb` |
+| 306 (0x132) | `ring_of_healing` | Ring of Healing | ring slot family | `0x1410b06db` |
+| 307 (0x133) | `speed_boots` | Speed Boots | armor slot (feet by name) | `0x1410b07c2` |
+| 308 (0x134) | `book_of_healing` | Book of Healing | not established | `0x1410b08a4` |
+| 309 (0x135) | `mana_potion` | Mana Potion | not established | `0x1410b0992` |
+| 310 (0x136) | `wand` | Wand | not established | `0x1410b0a7b` |
+| 311 (0x137) | `fire_wand` | Fire Wand | not established | `0x1410b0b64` |
+| 312 (0x138) | `ice_wand` | Ice Wand | not established | `0x1410b0c4d` |
+| 315 (0x13b) | `minecart` | Minecart | cart slot family | `0x1410b0eef` |
+| 316 (0x13c) | `flint_and_steel` | Flint and Steel | not established | `0x1410b0fcf` |
+| 320 (0x140) | `magma_crystal` | Magma Crystal | not established | `0x1410b1352` |
+| 321 (0x141) | `book` | Book | not established | `0x1410b1432` |
+| 322 (0x142) | `written_book` | Written Book | not established | `0x1410b1512` |
+| 323 (0x143) | `candle` | Candle | not established | `0x1410b15f2` |
+| 324 (0x144) | `tool_rack` | Tool Rack | not established | `0x1410b16d9` |
+| 325 (0x145) | `armor_stand` | Armor Stand | not established | `0x1410b17c0` |
+| 326 (0x146) | `statue` | Stone Statue | not established | `0x1410b18a7` |
+| 327 (0x147) | `cushion` | Cushion | not established | `0x1410b1995` |
+| 328 (0x148) | `blue_cushion` | Blue Cushion | not established | `0x1410b1a7c` |
+| 329 (0x149) | `green_cushion` | Green Cushion | not established | `0x1410b1b6a` |
+| 330 (0x14a) | `cream_cushion` | Cream Cushion | not established | `0x1410b1c58` |
+| 331 (0x14b) | `planter` | Planter | not established | `0x1410b1d3f` |
+| 332 (0x14c) | `skybell` | Skybell | not established | `0x1410b1e1f` |
+| 333 (0x14d) | `watering_can` | Watering Can | not established | `0x1410b1eff` |
+| 334 (0x14e) | `furnace` | Furnace | not established | `0x1410b1fe6` |
+| 335 (0x14f) | `fishing_rod` | Fishing Rod | not established | `0x1410b20c6` |
+| 336 (0x150) | `heart_crystal` | Heart Crystal | not established | `0x1410b21a6` |
+| 337 (0x151) | `soul_crystal` | Soul Crystal | not established | `0x1410b228d` |
+| 339 (0x153) | `canvas` | Canvas | not established | `0x1410b23d0` |
+| 340 (0x154) | `canvas_2x1` | Wide Canvas (2x1) | not established | `0x1410b24b0` |
+| 341 (0x155) | `canvas_1x2` | Tall Canvas (1x2) | not established | `0x1410b2597` |
+| 342 (0x156) | `canvas_2x2` | Large Canvas (2x2) | not established | `0x1410b267e` |
+| 343 (0x157) | `canvas_3x3` | Grand Canvas (3x3) | not established | `0x1410b2765` |
+| 344 (0x158) | `canvas_3x2` | Long Canvas (3x2) | not established | `0x1410b284c` |
+| 345 (0x159) | `paper` | Paper | not established | `0x1410b292c` |
+| 346 (0x15a) | `camera` | Camera | not established | `0x1410b2a0c` |
+| 347 (0x15b) | `photo` | Photo | not established | `0x1410b2aec` |
+| 348 (0x15c) | `map` | Map | not established | `0x1410b2bcc` |
+| 349 (0x15d) | `bucket` | Bucket | not established | `0x1410b2cae` |
+| 350 (0x15e) | `water_bucket` | Bucket of Water | not established | `0x1410b2d97` |
+| 351 (0x15f) | `lava_bucket` | Bucket of Lava | not established | `0x1410b2e80` |
+| 352 (0x160) | `iron_pickaxe` | Iron Pickaxe | not established | `0x1410b2f67` |
+| 353 (0x161) | `iron_axe` | Iron Axe | not established | `0x1410b304e` |
+| 354 (0x162) | `iron_shovel` | Iron Shovel | not established | `0x1410b3135` |
+| 355 (0x163) | `iron_sword` | Iron Sword | not established | `0x1410b321c` |
+| 356 (0x164) | `iron_hoe` | Iron Hoe | not established | `0x1410b3303` |
+| 488 (0x1e8) | `jelly` | Jelly | not established | `0x1410b3cb1` |
+| 489 (0x1e9) | `fire_jelly` | Fire Jelly | not established | `0x1410b3d98` |
+| 490 (0x1ea) | `magic_key` | Magic Key | not established | `0x1410b3e78` |
+| 491 (0x1eb) | `genie_bottle` | Genie Bottle | not established | `0x1410b3f58` |
+| 492 (0x1ec) | `genie_bottle_full` | Genie Bottle | not established | `0x1410b4031` |
+| 493 (0x1ed) | `grass_seeds` | Grass Seeds | not established | `0x1410b4118` |
+| 494 (0x1ee) | `old_book` | Old Book | not established | `0x1410b41f8` |
+| 495 (0x1ef) | `heros_shield` | Hero's Shield | shield slot family | `0x1410b42df` |
+| 496 (0x1f0) | `fairy_in_a_bottle` | Fairy in a Bottle | not established | `0x1410b43c6` |
+| 497 (0x1f1) | `magic_dye` | Magic Dye | not established | `0x1410b44a6` |
+| 498 (0x1f2) | `sugar` | Sugar | not established | `0x1410b458d` |
+| 499 (0x1f3) | `wind_chime` | Wind Chime | not established | `0x1410b4674` |
+| 500 (0x1f4) | `magic_mirror` | Magic Mirror | not established | `0x1410b4754` |
+| 501 (0x1f5) | `sporecap` | Sporecap | not established | `0x1410b47b6` |
+| 502 (0x1f6) | `chocolate_bar` | Chocolate Bar | not established | `0x1410b48a4` |
+| 503 (0x1f7) | `neon_red` | Red Neon Light | not established | `0x1410b4906` |
+| 504 (0x1f8) | `neon_green` | Green Neon Light | not established | `0x1410b496e` |
+| 505 (0x1f9) | `neon_blue` | Blue Neon Light | not established | `0x1410b49d6` |
+| 506 (0x1fa) | `neon_purple` | Purple Neon Light | not established | `0x1410b4a3e` |
+| 507 (0x1fb) | `lamp` | Lamp | not established | `0x1410b4aa6` |
+| 508 (0x1fc) | `lamp_red` | Red Lamp | not established | `0x1410b4b0e` |
+| 509 (0x1fd) | `lamp_green` | Green Lamp | not established | `0x1410b4b76` |
+| 510 (0x1fe) | `lamp_blue` | Blue Lamp | not established | `0x1410b4bde` |
+| 511 (0x1ff) | `lamp_purple` | Purple Lamp | not established | `0x1410b4c46` |
+| 553 (0x229) | `empty_bottle` | Empty Bottle | not established | `0x1410b537f` |
+| 554 (0x22a) | `dungeon_map` | Dungeon Map | not established | `0x1410b5461` |
+| 555 (0x22b) | `small_key` | Small Key | not established | `0x1410b553c` |
+| 556 (0x22c) | `big_key` | Master Key | not established | `0x1410b5617` |
+| 557 (0x22d) | `magic_dust` | Magic Dust | not established | `0x1410b56f2` |
+| 558 (0x22e) | `red_shell` | Red Shell | not established | `0x1410b57d4` |
+| 559 (0x22f) | `green_shell` | Green Shell | not established | `0x1410b58b6` |
+| 560 (0x230) | `spike` | Spike | not established | `0x1410b5991` |
+| 563 (0x233) | `burnt_log` | Burnt Log | not established | `0x1410b5ba3` |
+| 564 (0x234) | `ash_block` | Ash Block | not established | `0x1410b5c0b` |
+| 565 (0x235) | `ash_pile` | Ash Pile | not established | `0x1410b5cf4` |
+| 566 (0x236) | `bomb` | Bomb | not established | `0x1410b5d4f` |
+| 567 (0x237) | `golem_shield` | Golem Shield | shield slot family | `0x1410b5e31` |
+| 568 (0x238) | `mana_crystal` | Mana Crystal | not established | `0x1410b5f13` |
+| 569 (0x239) | `magical_pencil` | Magical Pencil | not established | `0x1410b5fee` |
+| 570 (0x23a) | `gold_chest` | Gold Chest | not established | `0x1410b6050` |
+| 571 (0x23b) | `trophy_gold` | Gold Trophy | not established | `0x1410b6139` |
+| 572 (0x23c) | `trophy_silver` | Silver Trophy | not established | `0x1410b621b` |
+| 573 (0x23d) | `trophy_copper` | Copper Trophy | not established | `0x1410b62fd` |
+| 587 (0x24b) | `spikes` | Spikes | not established | `0x1410b65b6` |
+| 588 (0x24c) | `iron_bars` | Iron Bars | not established | `0x1410b661e` |
+| 589 (0x24d) | `chain` | Chain | not established | `0x1410b6686` |
+| 590 (0x24e) | `ladder` | Rope | not established | `0x1410b6776` |
+| 591 (0x24f) | `skull_post` | Skull on a Stake | not established | `0x1410b67d8` |
+| 592 (0x250) | `explosive_barrel` | Explosive Barrel | not established | `0x1410b6840` |
+| 594 (0x252) | `unlit_lantern` | Unlit Lantern | lantern slot family | `0x1410b6985` |
+| 595 (0x253) | `purple_maple_log` | Maple Log | not established | `0x1410b69ed` |
+| 596 (0x254) | `moss_block` | Moss Block | not established | `0x1410b6a55` |
+| 597 (0x255) | `ring` | Ring | ring slot family | `0x1410b6b3e` |
+| 598 (0x256) | `world_trim` | World Trim | not established | `0x1410b6c28` |
+| 599 (0x257) | `flint` | Flint | not established | `0x1410b6d03` |
+| 609 (0x261) | `wooden_sign` | Wooden Sign | not established | `0x1410b722e` |
+| 610 (0x262) | `water_jelly` | Water Jelly | not established | `0x1410b7315` |
+| 611 (0x263) | `player_head` | Player Head | not established | `0x1410b73f5` |
+| 612 (0x264) | `dungeon_chart` | Dungeon Chart | not established | `0x1410b74dc` |
+| 613 (0x265) | `string` | String | not established | `0x1410b75bc` |
+| 614 (0x266) | `reed` | Reed | not established | `0x1410b76a3` |
+| 615 (0x267) | `canvas_2x3` | Tall Canvas (2x3) | not established | `0x1410b778a` |
+| 616 (0x268) | `canvas_1x3` | Tall Canvas (1x3) | not established | `0x1410b7871` |
+| 617 (0x269) | `cauldron` | Cauldron | not established | `0x1410b78d3` |
+| 618 (0x26a) | `potion_fire_resistance` | Potion of Fire Resistance | not established | `0x1410b79bc` |
+| 619 (0x26b) | `potion_water_breathing` | Potion of Water Breathing | not established | `0x1410b7a9e` |
+| 620 (0x26c) | `potion_poison` | Potion of Poison | not established | `0x1410b7b80` |
+| 621 (0x26d) | `potion_resistance` | Potion of Resistance | not established | `0x1410b7c62` |
+| 622 (0x26e) | `potion_slow_fall` | Potion of Slow Falling | not established | `0x1410b7d44` |
+| 623 (0x26f) | `message_bottle` | Message in a Bottle | not established | `0x1410b7e24` |
+| 624 (0x270) | `snowball` | Snowball | not established | `0x1410b7f04` |
+| 625 (0x271) | `magma_dust` | Magma Dust | not established | `0x1410b7fe4` |
+| 626 (0x272) | `maple_planks` | Maple Planks | not established | `0x1410b8046` |
+| 627 (0x273) | `redwood_planks` | Redwood Planks | not established | `0x1410b80ae` |
+| 628 (0x274) | `mangrove_planks` | Mangrove Planks | not established | `0x1410b8116` |
+| 629 (0x275) | `pine_sapling` | Pine Sapling | not established | `0x1410b81ef` |
+| 630 (0x276) | `redwood_sapling` | Redwood Sapling | not established | `0x1410b82d0` |
+| 631 (0x277) | `mangrove_sapling` | Mangrove Sapling | not established | `0x1410b83b1` |
+| 644 (0x284) | `christmas_bed` | Christmas Bed | not established | `0x1410b881c` |
+| 645 (0x285) | `christmas_tree` | Christmas Tree | not established | `0x1410b8903` |
+| 646 (0x286) | `village_chart` | Village Chart | not established | `0x1410b89e3` |
+| 647 (0x287) | `soul` | Soul | not established | `0x1410b8ac3` |
+| 648 (0x288) | `dark_soul` | Dark Soul | not established | `0x1410b8ba3` |
+| 649 (0x289) | `eyeball` | Eyeball | not established | `0x1410b8c84` |
 <!-- NUMERIC-IDS:END -->
 
-A runtime dump of the registry (entry counter plus key), or a decoded
-creative-menu interaction that pairs a visible item with the `creative_stack`
-id, would close the remaining gaps. The full mapping is **not yet recovered**.
+Further static analysis of the material loops, or an independently approved
+runtime or creative-menu verification, could close some gaps. The full mapping
+is **not yet recovered**.
 
 ---
 
@@ -911,9 +1043,11 @@ Trims are applied to gear and stored in the stack's `trim` field.
 
 ## 9. Unverified / open questions
 
-- **Full `name -> u16` item type id mapping** - unknown. Numeric ids appear to be
-  runtime map-insertion indices; `0x1f4` = `magic_mirror` is supported by
-  independent static evidence, while other extracted pairs are candidates (§2.5).
+- **Full item type ID mapping** - unknown. §2.5.4 statically decodes 178 named
+  records; `0x1f4` = `magic_mirror` has independent static corroboration. The
+  general name-registry index is a separate value.
+- **Item-to-equipment-slot bindings and armor list order** - unverified; names
+  and UI labels are not acceptance predicates or array-layout proof.
 - `data` bit usage - no masks or meanings recovered from strings.
 - `origin`, `surface_style`, `armor_style` value enums.
 - The 3 unrecovered `AuctionItem` field names and the 2 unrecovered `BlockEdit`
@@ -924,12 +1058,10 @@ Trims are applied to gear and stored in the stack's `trim` field.
   include id/name `&str`, a packed `u64` and a `u16` id) - partially read, not
   fully typed.
 
-Revised since the previous revision: `Inventory`'s 18 field names are verified
-(from the field run, not from contents); the armor slot *names* exist but their
-index order is inferred; `/trim` proves the slot classes `hand|armor|shield|ring|cape`
-exist; the ghost strings suggest UI placeholders, not item membership; and the item
-records yield 57 *candidate* numeric id anchors (the only manually reviewed
-anchor is `magic_mirror` = 500). Item-to-slot membership remains unresolved.
+`Inventory`'s 18 field names are verified from the field run, not from contents;
+the armor slot names exist but their inventory-array order is inferred. Ghost
+strings suggest UI placeholders, not item membership. The new item-record
+table is still incomplete, and item-to-slot membership remains unresolved.
 
 ---
 
@@ -965,9 +1097,11 @@ Reading rules:
   directory; `?` means no texture directory was available for the scan.
 - The slot column is a **name-based inference** from §1.5.7. `unassigned` means
   there is no slot-specific evidence. No row claims verified item membership.
-- The numeric id column shows `~N?` for a *candidate* from the block-local record
-  extraction (§2.5.4), `500 (reviewed)` for the separately reviewed Magic Mirror
-  anchor (§2.5.3), and `?` when no ID is safely attributable.
+- The numeric id column shows `N (static record)` when the separate record
+  extraction supports the unambiguous token (§2.5.4), `500 (reviewed)` for the
+  corroborated Magic Mirror anchor (§2.5.3), `~N?` for an older heuristic
+  candidate, and `?` when no ID is safely attributable. The record table is the
+  better source for numeric IDs, especially for ambiguous groups here.
 - A name of `-` means the token(s) had no following display name.
 
 <!-- ITEM-CATALOG:BEGIN -->
@@ -975,142 +1109,142 @@ Reading rules:
 
 | # | display name | lowercase token(s) | item texture | slot | slot evidence | numeric id |
 |---|---|---|---|---|---|---|
-| 0 | Stick | stick | + | unassigned | no slot-specific evidence | ~256? |
-| 1 | Coal | coal | + | unassigned | no slot-specific evidence | ? |
-| 2 | Apple | apple | + | unassigned | no slot-specific evidence | ? |
-| 3 | Bread | bread | + | unassigned | no slot-specific evidence | ? |
+| 0 | Stick | stick | + | unassigned | no slot-specific evidence | 256 (static record) |
+| 1 | Coal | coal | + | unassigned | no slot-specific evidence | 257 (static record) |
+| 2 | Apple | apple | + | unassigned | no slot-specific evidence | 258 (static record) |
+| 3 | Bread | bread | + | unassigned | no slot-specific evidence | 259 (static record) |
 | 4 | Raw Porkchop | pork_raw porkchop | + - | unassigned | ambiguous group: multiple lowercase tokens; no alias/canonical decision is made | ? |
 | 5 | Cooked Porkchop | pork_cooked cooked_porkchop | + - | unassigned | ambiguous group: multiple lowercase tokens; no alias/canonical decision is made | ? |
-| 6 | Bone | bone | + | unassigned | no slot-specific evidence | ? |
-| 7 | Arrow | arrow | + | unassigned | no slot-specific evidence | ? |
-| 8 | Bow | bow | + | unassigned | hand tool/weapon by name; no slot binding recovered | ? |
+| 6 | Bone | bone | + | unassigned | no slot-specific evidence | 262 (static record) |
+| 7 | Arrow | arrow | + | unassigned | no slot-specific evidence | 263 (static record) |
+| 8 | Bow | bow | + | unassigned | hand tool/weapon by name; no slot binding recovered | 264 (static record) |
 | 9 | Backpack | - | - | unassigned | name-only token; no id to bind | ? |
 | 10 | Quiver | - | - | unassigned | name-only token; no id to bind | ? |
 | 11 | Wooden Pickaxe | wood_pickaxe wooden_pickaxe | + - | unassigned | ambiguous group: multiple lowercase tokens; no alias/canonical decision is made | ? |
 | 12 | Wooden Axe | wood_axe wooden_axe | + - | unassigned | ambiguous group: multiple lowercase tokens; no alias/canonical decision is made | ? |
 | 13 | Wooden Shovel | wood_shovel wooden_shovel | + - | unassigned | ambiguous group: multiple lowercase tokens; no alias/canonical decision is made | ? |
 | 14 | Wooden Sword | wood_sword wooden_sword | + - | unassigned | ambiguous group: multiple lowercase tokens; no alias/canonical decision is made | ? |
-| 15 | Stone Pickaxe | stone_pickaxe | + | unassigned | hand tool/weapon by name; no slot binding recovered | ? |
-| 16 | Stone Axe | stone_axe | + | unassigned | hand tool/weapon by name; no slot binding recovered | ? |
-| 17 | Stone Shovel | stone_shovel | + | unassigned | hand tool/weapon by name; no slot binding recovered | ? |
-| 18 | Stone Sword | stone_sword | + | unassigned | hand tool/weapon by name; no slot binding recovered | ? |
-| 19 | Iron Ingot | iron_ingot | + | unassigned | no slot-specific evidence | ? |
-| 20 | Leather | leather | + | unassigned | no slot-specific evidence | ? |
-| 21 | Leather Cap | leather_helmet | + | armor slot (head by name) | name suffix only; armor index order is inferred | ? |
-| 22 | Leather Tunic | leather_chestplate | + | armor slot (chest by name) | name suffix only; armor index order is inferred | ? |
-| 23 | Leather Pants | leather_leggings | + | armor slot (legs by name) | name suffix only; armor index order is inferred | ? |
-| 24 | Leather Boots | leather_boots | + | armor slot (feet by name) | name suffix only; armor index order is inferred | ? |
-| 25 | Iron Helmet | iron_helmet | + | armor slot (head by name) | name suffix only; armor index order is inferred | ? |
-| 26 | Iron Chestplate | iron_chestplate | + | armor slot (chest by name) | name suffix only; armor index order is inferred | ? |
-| 27 | Iron Leggings | iron_leggings | + | armor slot (legs by name) | name suffix only; armor index order is inferred | ? |
-| 28 | Iron Boots | iron_boots | + | armor slot (feet by name) | name suffix only; armor index order is inferred | ? |
-| 29 | Bone Ring | bone_ring | + | ring slot family | slot exists (trim target/ghost icon); item membership inferred from name | ? |
+| 15 | Stone Pickaxe | stone_pickaxe | + | unassigned | hand tool/weapon by name; no slot binding recovered | 271 (static record) |
+| 16 | Stone Axe | stone_axe | + | unassigned | hand tool/weapon by name; no slot binding recovered | 272 (static record) |
+| 17 | Stone Shovel | stone_shovel | + | unassigned | hand tool/weapon by name; no slot binding recovered | 273 (static record) |
+| 18 | Stone Sword | stone_sword | + | unassigned | hand tool/weapon by name; no slot binding recovered | 274 (static record) |
+| 19 | Iron Ingot | iron_ingot | + | unassigned | no slot-specific evidence | 275 (static record) |
+| 20 | Leather | leather | + | unassigned | no slot-specific evidence | 276 (static record) |
+| 21 | Leather Cap | leather_helmet | + | armor slot (head by name) | name suffix only; armor index order is inferred | 277 (static record) |
+| 22 | Leather Tunic | leather_chestplate | + | armor slot (chest by name) | name suffix only; armor index order is inferred | 278 (static record) |
+| 23 | Leather Pants | leather_leggings | + | armor slot (legs by name) | name suffix only; armor index order is inferred | 279 (static record) |
+| 24 | Leather Boots | leather_boots | + | armor slot (feet by name) | name suffix only; armor index order is inferred | 280 (static record) |
+| 25 | Iron Helmet | iron_helmet | + | armor slot (head by name) | name suffix only; armor index order is inferred | 281 (static record) |
+| 26 | Iron Chestplate | iron_chestplate | + | armor slot (chest by name) | name suffix only; armor index order is inferred | 282 (static record) |
+| 27 | Iron Leggings | iron_leggings | + | armor slot (legs by name) | name suffix only; armor index order is inferred | 283 (static record) |
+| 28 | Iron Boots | iron_boots | + | armor slot (feet by name) | name suffix only; armor index order is inferred | 284 (static record) |
+| 29 | Bone Ring | bone_ring | + | ring slot family | slot exists (trim target/ghost icon); item membership inferred from name | 285 (static record) |
 | 30 | Shield | - | - | unassigned | name-only token; no id to bind | ? |
 | 31 | Wooden Hoe | wood_hoe wooden_hoe | + - | unassigned | ambiguous group: multiple lowercase tokens; no alias/canonical decision is made | ? |
-| 32 | Stone Hoe | stone_hoe | + | unassigned | hand tool/weapon by name; no slot binding recovered | ? |
-| 33 | Wheat Seeds | wheat_seeds | + | unassigned | no slot-specific evidence | ? |
-| 34 | Wheat | wheat | + | unassigned | no slot-specific evidence | ? |
+| 32 | Stone Hoe | stone_hoe | + | unassigned | hand tool/weapon by name; no slot binding recovered | 294 (static record) |
+| 33 | Wheat Seeds | wheat_seeds | + | unassigned | no slot-specific evidence | 295 (static record) |
+| 34 | Wheat | wheat | + | unassigned | no slot-specific evidence | 296 (static record) |
 | 35 | Cape | - | - | unassigned | name-only token; no id to bind | ? |
 | 36 | Gold Coin | mycelium_trim gold_coin | + + | unassigned | ambiguous group: multiple lowercase tokens; no alias/canonical decision is made | ? |
 | 37 | Coin Pouch | old_coin_a old_coin_b old_coin_c coin_pouch | - - - + | unassigned | ambiguous group: multiple lowercase tokens; no alias/canonical decision is made | ? |
-| 38 | Ring of Magic | ring_of_magic | + | ring slot family | slot exists (trim target/ghost icon); item membership inferred from name | ? |
-| 39 | Ring of Healing | ring_of_healing | + | ring slot family | slot exists (trim target/ghost icon); item membership inferred from name | ? |
-| 40 | Speed Boots | speed_boots | + | armor slot (feet by name) | name suffix only; armor index order is inferred | ? |
-| 41 | Book of Healing | book_of_healing | + | unassigned | no slot-specific evidence | ? |
+| 38 | Ring of Magic | ring_of_magic | + | ring slot family | slot exists (trim target/ghost icon); item membership inferred from name | 305 (static record) |
+| 39 | Ring of Healing | ring_of_healing | + | ring slot family | slot exists (trim target/ghost icon); item membership inferred from name | 306 (static record) |
+| 40 | Speed Boots | speed_boots | + | armor slot (feet by name) | name suffix only; armor index order is inferred | 307 (static record) |
+| 41 | Book of Healing | book_of_healing | + | unassigned | no slot-specific evidence | 308 (static record) |
 | 42 | Mana Potion | potion_mana mana_potion | + - | unassigned | ambiguous group: multiple lowercase tokens; no alias/canonical decision is made | ? |
 | 43 | Fire Wand | wand_basic wand_fire fire_wand | + + - | unassigned | ambiguous group: multiple lowercase tokens; no alias/canonical decision is made | ? |
 | 44 | Ice Wand | wand_ice ice_wand | + - | unassigned | ambiguous group: multiple lowercase tokens; no alias/canonical decision is made | ? |
-| 45 | Minecart | minecart | + | cart slot family | slot exists (Inventory field/ghost icon); item membership inferred | ? |
-| 46 | Flint and Steel | flint_and_steel | + | unassigned | no slot-specific evidence | ? |
-| 47 | Magma Crystal | magma_crystal | + | unassigned | no slot-specific evidence | ? |
-| 48 | Book | book | + | unassigned | no slot-specific evidence | ? |
-| 49 | Written Book | written_book | + | unassigned | no slot-specific evidence | ? |
-| 50 | Candle | candle | + | unassigned | no slot-specific evidence | ? |
-| 51 | Tool Rack | tool_rack | + | unassigned | no slot-specific evidence | ? |
+| 45 | Minecart | minecart | + | cart slot family | slot exists (Inventory field/ghost icon); item membership inferred | 315 (static record) |
+| 46 | Flint and Steel | flint_and_steel | + | unassigned | no slot-specific evidence | 316 (static record) |
+| 47 | Magma Crystal | magma_crystal | + | unassigned | no slot-specific evidence | 320 (static record) |
+| 48 | Book | book | + | unassigned | no slot-specific evidence | 321 (static record) |
+| 49 | Written Book | written_book | + | unassigned | no slot-specific evidence | 322 (static record) |
+| 50 | Candle | candle | + | unassigned | no slot-specific evidence | 323 (static record) |
+| 51 | Tool Rack | tool_rack | + | unassigned | no slot-specific evidence | 324 (static record) |
 | 52 | Armor Stand | - | - | unassigned | name-only token; no id to bind | ? |
 | 53 | Stone Statue | - | - | unassigned | name-only token; no id to bind | ? |
-| 54 | Cushion | cushion | + | unassigned | no slot-specific evidence | ~327? |
-| 55 | Blue Cushion | blue_cushion | - | unassigned | no slot-specific evidence | ~328? |
-| 56 | Green Cushion | green_cushion | - | unassigned | no slot-specific evidence | ~329? |
-| 57 | Cream Cushion | cream_cushion | - | unassigned | no slot-specific evidence | ~330? |
-| 58 | Planter | planter | + | unassigned | no slot-specific evidence | ? |
-| 59 | Skybell | skybell | + | unassigned | no slot-specific evidence | ? |
-| 60 | Watering Can | watering_can | + | unassigned | no slot-specific evidence | ? |
-| 61 | Furnace | furnace | + | unassigned | no slot-specific evidence | ? |
-| 62 | Fishing Rod | fishing_rod | + | unassigned | no slot-specific evidence | ? |
-| 63 | Heart Crystal | heart_crystal | + | unassigned | no slot-specific evidence | ? |
+| 54 | Cushion | cushion | + | unassigned | no slot-specific evidence | 327 (static record) |
+| 55 | Blue Cushion | blue_cushion | - | unassigned | no slot-specific evidence | 328 (static record) |
+| 56 | Green Cushion | green_cushion | - | unassigned | no slot-specific evidence | 329 (static record) |
+| 57 | Cream Cushion | cream_cushion | - | unassigned | no slot-specific evidence | 330 (static record) |
+| 58 | Planter | planter | + | unassigned | no slot-specific evidence | 331 (static record) |
+| 59 | Skybell | skybell | + | unassigned | no slot-specific evidence | 332 (static record) |
+| 60 | Watering Can | watering_can | + | unassigned | no slot-specific evidence | 333 (static record) |
+| 61 | Furnace | furnace | + | unassigned | no slot-specific evidence | 334 (static record) |
+| 62 | Fishing Rod | fishing_rod | + | unassigned | no slot-specific evidence | 335 (static record) |
+| 63 | Heart Crystal | heart_crystal | + | unassigned | no slot-specific evidence | 336 (static record) |
 | 64 | Soul Crystal | mana_crystal soul_crystal | + - | unassigned | ambiguous group: multiple lowercase tokens; no alias/canonical decision is made | ? |
-| 65 | Canvas | canvas | + | unassigned | no slot-specific evidence | ~339? |
-| 66 | Wide Canvas (2x1) | canvas_2x1 | - | unassigned | no slot-specific evidence | ~340? |
-| 67 | Tall Canvas (1x2) | canvas_1x2 | - | unassigned | no slot-specific evidence | ~341? |
-| 68 | Large Canvas (2x2) | canvas_2x2 | - | unassigned | no slot-specific evidence | ~342? |
-| 69 | Grand Canvas (3x3) | canvas_3x3 | - | unassigned | no slot-specific evidence | ~343? |
-| 70 | Long Canvas (3x2) | canvas_3x2 | - | unassigned | no slot-specific evidence | ~344? |
-| 71 | Paper | paper | + | unassigned | no slot-specific evidence | ? |
-| 72 | Camera | camera | + | unassigned | no slot-specific evidence | ? |
-| 73 | Photo | photo | + | unassigned | no slot-specific evidence | ? |
-| 74 | Map | map | + | unassigned | no slot-specific evidence | ? |
-| 75 | Bucket | bucket | + | unassigned | no slot-specific evidence | ? |
+| 65 | Canvas | canvas | + | unassigned | no slot-specific evidence | 339 (static record) |
+| 66 | Wide Canvas (2x1) | canvas_2x1 | - | unassigned | no slot-specific evidence | 340 (static record) |
+| 67 | Tall Canvas (1x2) | canvas_1x2 | - | unassigned | no slot-specific evidence | 341 (static record) |
+| 68 | Large Canvas (2x2) | canvas_2x2 | - | unassigned | no slot-specific evidence | 342 (static record) |
+| 69 | Grand Canvas (3x3) | canvas_3x3 | - | unassigned | no slot-specific evidence | 343 (static record) |
+| 70 | Long Canvas (3x2) | canvas_3x2 | - | unassigned | no slot-specific evidence | 344 (static record) |
+| 71 | Paper | paper | + | unassigned | no slot-specific evidence | 345 (static record) |
+| 72 | Camera | camera | + | unassigned | no slot-specific evidence | 346 (static record) |
+| 73 | Photo | photo | + | unassigned | no slot-specific evidence | 347 (static record) |
+| 74 | Map | map | + | unassigned | no slot-specific evidence | 348 (static record) |
+| 75 | Bucket | bucket | + | unassigned | no slot-specific evidence | 349 (static record) |
 | 76 | Bucket of Water | bucket_water water_bucket | + - | unassigned | ambiguous group: multiple lowercase tokens; no alias/canonical decision is made | ? |
 | 77 | Bucket of Lava | bucket_lava lava_bucket | + - | unassigned | ambiguous group: multiple lowercase tokens; no alias/canonical decision is made | ? |
-| 78 | Iron Pickaxe | iron_pickaxe | + | unassigned | hand tool/weapon by name; no slot binding recovered | ? |
-| 79 | Iron Axe | iron_axe | + | unassigned | hand tool/weapon by name; no slot binding recovered | ? |
-| 80 | Iron Shovel | iron_shovel | + | unassigned | hand tool/weapon by name; no slot binding recovered | ? |
-| 81 | Iron Sword | iron_sword | + | unassigned | hand tool/weapon by name; no slot binding recovered | ? |
-| 82 | Iron Hoe | iron_hoe | + | unassigned | hand tool/weapon by name; no slot binding recovered | ? |
+| 78 | Iron Pickaxe | iron_pickaxe | + | unassigned | hand tool/weapon by name; no slot binding recovered | 352 (static record) |
+| 79 | Iron Axe | iron_axe | + | unassigned | hand tool/weapon by name; no slot binding recovered | 353 (static record) |
+| 80 | Iron Shovel | iron_shovel | + | unassigned | hand tool/weapon by name; no slot binding recovered | 354 (static record) |
+| 81 | Iron Sword | iron_sword | + | unassigned | hand tool/weapon by name; no slot binding recovered | 355 (static record) |
+| 82 | Iron Hoe | iron_hoe | + | unassigned | hand tool/weapon by name; no slot binding recovered | 356 (static record) |
 | 83 | Fire Jelly | jelly fire_jelly | + + | unassigned | ambiguous group: multiple lowercase tokens; no alias/canonical decision is made | ? |
-| 84 | Magic Key | magic_key | + | unassigned | no slot-specific evidence | ? |
-| 85 | Genie Bottle | genie_bottle | + | unassigned | bottle-named; whether `bottles` holds bottle items is unverified | ? |
+| 84 | Magic Key | magic_key | + | unassigned | no slot-specific evidence | 490 (static record) |
+| 85 | Genie Bottle | genie_bottle | + | unassigned | bottle-named; whether `bottles` holds bottle items is unverified | 491 (static record) |
 | 86 | Grass Seeds | genie_bottle_full grass_seeds | + + | unassigned | ambiguous group: multiple lowercase tokens; no alias/canonical decision is made | ? |
-| 87 | Old Book | old_book | + | unassigned | no slot-specific evidence | ? |
+| 87 | Old Book | old_book | + | unassigned | no slot-specific evidence | 494 (static record) |
 | 88 | Hero's Shield | hero_shield heros_shield | + - | unassigned | ambiguous group: multiple lowercase tokens; no alias/canonical decision is made | ? |
 | 89 | Fairy in a Bottle | fairy_bottle fairy_in_a_bottle | + - | unassigned | ambiguous group: multiple lowercase tokens; no alias/canonical decision is made | ? |
-| 90 | Magic Dye | magic_dye | - | unassigned | no slot-specific evidence | ? |
-| 91 | Sugar | sugar | + | unassigned | no slot-specific evidence | ? |
-| 92 | Wind Chime | wind_chime | + | unassigned | no slot-specific evidence | ? |
+| 90 | Magic Dye | magic_dye | - | unassigned | no slot-specific evidence | 497 (static record) |
+| 91 | Sugar | sugar | + | unassigned | no slot-specific evidence | 498 (static record) |
+| 92 | Wind Chime | wind_chime | + | unassigned | no slot-specific evidence | 499 (static record) |
 | 93 | Magic Mirror | magic_mirror | + | unassigned | no slot-specific evidence | 500 (reviewed) |
 | 94 | Sporecap | - | - | unassigned | name-only token; no id to bind | ? |
 | 95 | Chocolate BarneonYellow Neon Light | chocolate_bar | + | unassigned | ambiguous group: display name runs into a following entry | ? |
-| 96 | Red Neon Light | neon_red | - | unassigned | no slot-specific evidence | ~503? |
-| 97 | Green Neon Light | neon_green | - | unassigned | no slot-specific evidence | ~504? |
-| 98 | Blue Neon Light | neon_blue | - | unassigned | no slot-specific evidence | ~505? |
-| 99 | Purple Neon Light | neon_purple | - | unassigned | no slot-specific evidence | ~506? |
-| 100 | Lamp | lamp | - | unassigned | no slot-specific evidence | ~507? |
-| 101 | Red Lamp | lamp_red | - | unassigned | no slot-specific evidence | ~508? |
-| 102 | Green Lamp | lamp_green | - | unassigned | no slot-specific evidence | ~509? |
-| 103 | Blue Lamp | lamp_blue | - | unassigned | no slot-specific evidence | ~510? |
-| 104 | Purple Lamp | lamp_purple | - | unassigned | no slot-specific evidence | ~511? |
+| 96 | Red Neon Light | neon_red | - | unassigned | no slot-specific evidence | 503 (static record) |
+| 97 | Green Neon Light | neon_green | - | unassigned | no slot-specific evidence | 504 (static record) |
+| 98 | Blue Neon Light | neon_blue | - | unassigned | no slot-specific evidence | 505 (static record) |
+| 99 | Purple Neon Light | neon_purple | - | unassigned | no slot-specific evidence | 506 (static record) |
+| 100 | Lamp | lamp | - | unassigned | no slot-specific evidence | 507 (static record) |
+| 101 | Red Lamp | lamp_red | - | unassigned | no slot-specific evidence | 508 (static record) |
+| 102 | Green Lamp | lamp_green | - | unassigned | no slot-specific evidence | 509 (static record) |
+| 103 | Blue Lamp | lamp_blue | - | unassigned | no slot-specific evidence | 510 (static record) |
+| 104 | Purple Lamp | lamp_purple | - | unassigned | no slot-specific evidence | 511 (static record) |
 | 106 | Empty Bottle | torch_pink torch_orange torch_cyan empty_jar empty_bottle | + + + + - | unassigned | ambiguous group: multiple lowercase tokens; no alias/canonical decision is made | ? |
-| 107 | Dungeon Map | dungeon_map | + | unassigned | no slot-specific evidence | ~554? |
-| 108 | Small Key | small_key | + | unassigned | no slot-specific evidence | ? |
-| 109 | Master Key | big_key | + | unassigned | no slot-specific evidence | ? |
-| 110 | Magic Dust | magic_dust | + | unassigned | no slot-specific evidence | ? |
-| 111 | Red Shell | red_shell | + | unassigned | no slot-specific evidence | ? |
-| 112 | Green Shell | green_shell | + | unassigned | no slot-specific evidence | ? |
-| 113 | Spike | spike | + | unassigned | no slot-specific evidence | ? |
+| 107 | Dungeon Map | dungeon_map | + | unassigned | no slot-specific evidence | 554 (static record) |
+| 108 | Small Key | small_key | + | unassigned | no slot-specific evidence | 555 (static record) |
+| 109 | Master Key | big_key | + | unassigned | no slot-specific evidence | 556 (static record) |
+| 110 | Magic Dust | magic_dust | + | unassigned | no slot-specific evidence | 557 (static record) |
+| 111 | Red Shell | red_shell | + | unassigned | no slot-specific evidence | 558 (static record) |
+| 112 | Green Shell | green_shell | + | unassigned | no slot-specific evidence | 559 (static record) |
+| 113 | Spike | spike | + | unassigned | no slot-specific evidence | 560 (static record) |
 | 114 | Burnt Log | retired_red_shell_cart retired_green_shell_cart burnt_log | - - - | unassigned | ambiguous group: multiple lowercase tokens; no alias/canonical decision is made | ? |
-| 115 | Ash Block | ash_block | - | unassigned | no slot-specific evidence | ~564? |
-| 116 | Ash Pile | ash_pile | + | unassigned | no slot-specific evidence | ? |
-| 117 | Bomb | bomb | - | unassigned | no slot-specific evidence | ~566? |
-| 118 | Golem Shield | golem_shield | + | shield slot family | slot exists (trim target/ghost icon); item membership inferred from name | ? |
+| 115 | Ash Block | ash_block | - | unassigned | no slot-specific evidence | 564 (static record) |
+| 116 | Ash Pile | ash_pile | + | unassigned | no slot-specific evidence | 565 (static record) |
+| 117 | Bomb | bomb | - | unassigned | no slot-specific evidence | 566 (static record) |
+| 118 | Golem Shield | golem_shield | + | shield slot family | slot exists (trim target/ghost icon); item membership inferred from name | 567 (static record) |
 | 119 | Mana Crystal | - | - | unassigned | name-only token; no id to bind | ? |
-| 120 | Magical Pencil | magical_pencil | + | unassigned | no slot-specific evidence | ? |
-| 121 | Gold Chest | gold_chest | - | unassigned | no slot-specific evidence | ~570? |
-| 122 | Gold Trophy | trophy_gold | + | unassigned | no slot-specific evidence | ? |
-| 123 | Silver Trophy | trophy_silver | + | unassigned | no slot-specific evidence | ? |
+| 120 | Magical Pencil | magical_pencil | + | unassigned | no slot-specific evidence | 569 (static record) |
+| 121 | Gold Chest | gold_chest | - | unassigned | no slot-specific evidence | 570 (static record) |
+| 122 | Gold Trophy | trophy_gold | + | unassigned | no slot-specific evidence | 571 (static record) |
+| 123 | Silver Trophy | trophy_silver | + | unassigned | no slot-specific evidence | 572 (static record) |
 | 124 | Copper TrophypoppyPoppyalliumemberspireEmbers... | trophy_copper | + | unassigned | ambiguous group: display name runs into a following entry | ? |
-| 126 | Spikes | spikes | - | unassigned | no slot-specific evidence | ~587? |
-| 127 | Iron Bars | iron_bars | - | unassigned | no slot-specific evidence | ~588? |
-| 128 | Chain | chain | - | unassigned | no slot-specific evidence | ~589? |
+| 126 | Spikes | spikes | - | unassigned | no slot-specific evidence | 587 (static record) |
+| 127 | Iron Bars | iron_bars | - | unassigned | no slot-specific evidence | 588 (static record) |
+| 128 | Chain | chain | - | unassigned | no slot-specific evidence | 589 (static record) |
 | 129 | Rope | rope ladder | + - | unassigned | ambiguous group: multiple lowercase tokens; no alias/canonical decision is made | ? |
-| 130 | Skull on a Stake | skull_post | - | unassigned | no slot-specific evidence | ~591? |
-| 131 | Explosive Barrel | explosive_barrel | - | unassigned | no slot-specific evidence | ~592? |
-| 132 | Unlit Lantern | unlit_lantern | - | lantern slot family | slot exists (Inventory field/ghost icon); the fairy_bottle ghost icon is a placeholder; item membership inferred from name | ~594? |
-| 133 | Maple Log | purple_maple_log | - | unassigned | no slot-specific evidence | ~595? |
-| 134 | Moss Block | moss_block | - | unassigned | no slot-specific evidence | ~596? |
+| 130 | Skull on a Stake | skull_post | - | unassigned | no slot-specific evidence | 591 (static record) |
+| 131 | Explosive Barrel | explosive_barrel | - | unassigned | no slot-specific evidence | 592 (static record) |
+| 132 | Unlit Lantern | unlit_lantern | - | lantern slot family | slot exists (Inventory field/ghost icon); the fairy_bottle ghost icon is a placeholder; item membership inferred from name | 594 (static record) |
+| 133 | Maple Log | purple_maple_log | - | unassigned | no slot-specific evidence | 595 (static record) |
+| 134 | Moss Block | moss_block | - | unassigned | no slot-specific evidence | 596 (static record) |
 | 135 | Ring | ring_band | + | ring slot family | slot exists (trim target/ghost icon); item membership inferred from name | ? |
-| 136 | World Trim | world_trim | - | unassigned | no slot-specific evidence | ~598? |
-| 137 | Flint | flint | + | unassigned | no slot-specific evidence | ? |
+| 136 | World Trim | world_trim | - | unassigned | no slot-specific evidence | 598 (static record) |
+| 137 | Flint | flint | + | unassigned | no slot-specific evidence | 599 (static record) |
 | 138 | Crude Pickaxe | crude_pickaxe | - | unassigned | hand tool/weapon by name; no slot binding recovered | ? |
 | 139 | Crude Axe | crude_axe | - | unassigned | hand tool/weapon by name; no slot binding recovered | ? |
 | 140 | Bone Pickaxe | bone_pickaxe | - | unassigned | hand tool/weapon by name; no slot binding recovered | ? |
@@ -1120,30 +1254,30 @@ Reading rules:
 | 144 | Copper Shovel | copper_shovel | - | unassigned | hand tool/weapon by name; no slot binding recovered | ? |
 | 145 | Copper Sword | copper_sword | - | unassigned | hand tool/weapon by name; no slot binding recovered | ? |
 | 146 | Copper Hoe | copper_hoe | - | unassigned | hand tool/weapon by name; no slot binding recovered | ? |
-| 147 | Wooden Sign | wooden_sign | - | unassigned | no slot-specific evidence | ? |
-| 148 | Water Jelly | water_jelly | - | unassigned | no slot-specific evidence | ? |
-| 149 | Player Head | player_head | - | unassigned | no slot-specific evidence | ? |
-| 150 | Dungeon Chart | dungeon_chart | - | unassigned | no slot-specific evidence | ~612? |
-| 151 | String | string | + | unassigned | no slot-specific evidence | ? |
-| 152 | Reed | reed | + | unassigned | no slot-specific evidence | ? |
-| 153 | Tall Canvas (2x3) | canvas_2x3 | - | unassigned | no slot-specific evidence | ~615? |
-| 154 | Tall Canvas (1x3) | canvas_1x3 | - | unassigned | no slot-specific evidence | ~616? |
-| 155 | Cauldron | cauldron | - | unassigned | no slot-specific evidence | ~617? |
-| 156 | Message in a Bottle | message_bottle | + | unassigned | bottle-named; whether `bottles` holds bottle items is unverified | ? |
-| 157 | Snowball | snowball | - | unassigned | no slot-specific evidence | ? |
-| 158 | Magma Dust | magma_dust | + | unassigned | no slot-specific evidence | ? |
-| 159 | Maple Planks | maple_planks | - | unassigned | no slot-specific evidence | ~626? |
-| 160 | Redwood Planks | redwood_planks | - | unassigned | no slot-specific evidence | ~627? |
-| 161 | Mangrove Planks | mangrove_planks | - | unassigned | no slot-specific evidence | ~628? |
-| 162 | Pine Sapling | pine_sapling | - | unassigned | no slot-specific evidence | ~629? |
-| 163 | Redwood Sapling | redwood_sapling | - | unassigned | no slot-specific evidence | ~630? |
-| 164 | Mangrove Sapling | mangrove_sapling | - | unassigned | no slot-specific evidence | ~631? |
-| 167 | Christmas Bed | christmas_bed | - | unassigned | no slot-specific evidence | ~644? |
-| 168 | Christmas Tree | christmas_tree | + | unassigned | no slot-specific evidence | ? |
-| 169 | Village Chart | village_chart | + | unassigned | no slot-specific evidence | ? |
-| 170 | Soul | soul | + | unassigned | no slot-specific evidence | ? |
-| 171 | Dark Soul | dark_soul | + | unassigned | no slot-specific evidence | ? |
-| 172 | Eyeball | eyeball | + | unassigned | no slot-specific evidence | ? |
+| 147 | Wooden Sign | wooden_sign | - | unassigned | no slot-specific evidence | 609 (static record) |
+| 148 | Water Jelly | water_jelly | - | unassigned | no slot-specific evidence | 610 (static record) |
+| 149 | Player Head | player_head | - | unassigned | no slot-specific evidence | 611 (static record) |
+| 150 | Dungeon Chart | dungeon_chart | - | unassigned | no slot-specific evidence | 612 (static record) |
+| 151 | String | string | + | unassigned | no slot-specific evidence | 613 (static record) |
+| 152 | Reed | reed | + | unassigned | no slot-specific evidence | 614 (static record) |
+| 153 | Tall Canvas (2x3) | canvas_2x3 | - | unassigned | no slot-specific evidence | 615 (static record) |
+| 154 | Tall Canvas (1x3) | canvas_1x3 | - | unassigned | no slot-specific evidence | 616 (static record) |
+| 155 | Cauldron | cauldron | - | unassigned | no slot-specific evidence | 617 (static record) |
+| 156 | Message in a Bottle | message_bottle | + | unassigned | bottle-named; whether `bottles` holds bottle items is unverified | 623 (static record) |
+| 157 | Snowball | snowball | - | unassigned | no slot-specific evidence | 624 (static record) |
+| 158 | Magma Dust | magma_dust | + | unassigned | no slot-specific evidence | 625 (static record) |
+| 159 | Maple Planks | maple_planks | - | unassigned | no slot-specific evidence | 626 (static record) |
+| 160 | Redwood Planks | redwood_planks | - | unassigned | no slot-specific evidence | 627 (static record) |
+| 161 | Mangrove Planks | mangrove_planks | - | unassigned | no slot-specific evidence | 628 (static record) |
+| 162 | Pine Sapling | pine_sapling | - | unassigned | no slot-specific evidence | 629 (static record) |
+| 163 | Redwood Sapling | redwood_sapling | - | unassigned | no slot-specific evidence | 630 (static record) |
+| 164 | Mangrove Sapling | mangrove_sapling | - | unassigned | no slot-specific evidence | 631 (static record) |
+| 167 | Christmas Bed | christmas_bed | - | unassigned | no slot-specific evidence | 644 (static record) |
+| 168 | Christmas Tree | christmas_tree | + | unassigned | no slot-specific evidence | 645 (static record) |
+| 169 | Village Chart | village_chart | + | unassigned | no slot-specific evidence | 646 (static record) |
+| 170 | Soul | soul | + | unassigned | no slot-specific evidence | 647 (static record) |
+| 171 | Dark Soul | dark_soul | + | unassigned | no slot-specific evidence | 648 (static record) |
+| 172 | Eyeball | eyeball | + | unassigned | no slot-specific evidence | 649 (static record) |
 | 178 | Copper Ingot | torch_red torch_green torch_blue torch_purple copper_ingot | + + + + - | unassigned | ambiguous group: multiple lowercase tokens; no alias/canonical decision is made | ? |
 | 179 | Gold Ingot | ingot_copper gold_ingot | + - | unassigned | ambiguous group: multiple lowercase tokens; no alias/canonical decision is made | ? |
 | 180 | - | ingot_gold items/torch | + - | unassigned | ambiguous group: multiple lowercase tokens; no alias/canonical decision is made | ? |
