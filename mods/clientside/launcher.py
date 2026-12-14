@@ -1,0 +1,111 @@
+"""Apply `.pbmod` packages to a copy of Pebble and optionally start it.
+
+The game file is only ever read. The result is written to a cache directory as
+`<first-mod>-<modset hash>.exe`; if that file already exists with the expected
+hash it is reused, otherwise the launcher refuses to overwrite it.
+
+    python -m mods.clientside.launcher --list
+    python -m mods.clientside.launcher --dry-run
+    python -m mods.clientside.launcher --launch --saves D:\\tmp\\saves
+
+Nothing is injected into a running process: this writes a patched executable and
+starts that file.
+"""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+from . import pbmod
+
+DEFAULT_ASSETS = Path(os.environ.get("APPDATA", "")) / "Pebble" / "updates" / "2026121207" / "Pebble" / "assets"
+DEFAULT_GAME = Path(os.environ.get("APPDATA", "")) / "Pebble" / "updates" / "2026121207" / "Pebble" / "Pebble.exe"
+DEFAULT_CACHE = Path(os.environ.get("TEMP", ".")) / "opencode" / "pbmod-cache"
+
+
+def discover(explicit, directory):
+    paths = [Path(p) for p in explicit]
+    if directory:
+        paths.extend(sorted(Path(directory).glob("*.pbmod")))
+    if not paths:
+        raise SystemExit("No mods: pass --mod FILE or --mods-dir DIR")
+    return paths
+
+
+def build(game, mods, cache):
+    """Return the path of the patched executable, creating it if needed."""
+    source = game.read_bytes()
+    patched, report = pbmod.apply_mods(source, mods)
+    modset = hashlib.sha256(b"".join(m["target_sha256"].encode() + m["name"].encode() + m["version"].encode()
+                                     for m in mods)).hexdigest()[:10]
+    cache.mkdir(parents=True, exist_ok=True)
+    target = cache / f"{mods[0]['name']}-{modset}.exe"
+    digest = hashlib.sha256(patched).hexdigest()
+    if target.exists():
+        if hashlib.sha256(target.read_bytes()).hexdigest() != digest:
+            raise SystemExit(f"{target} exists with different contents; refusing to overwrite it")
+        return target, report, True
+    with target.open("xb") as out:
+        out.write(patched)
+    return target, report, False
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--game", type=Path, default=DEFAULT_GAME,
+                        help=f"unmodified 2026121207 Pebble.exe (default: {DEFAULT_GAME})")
+    parser.add_argument("--mod", action="append", default=[], metavar="FILE.pbmod")
+    parser.add_argument("--mods-dir", type=Path, default=None, help="apply every *.pbmod in a directory")
+    parser.add_argument("--cache", type=Path, default=DEFAULT_CACHE)
+    parser.add_argument("--saves", type=Path, default=None, help="PEBBLE_SAVES for the launched copy")
+    parser.add_argument("--assets", type=Path, default=DEFAULT_ASSETS)
+    parser.add_argument("--server", default=None, help="PEBBLE_SERVER, e.g. 127.0.0.1:28444")
+    parser.add_argument("--server-name", default=None, help="PEBBLE_SERVER_NAME shown on the title screen")
+    parser.add_argument("--web-url", default=None, help="PEBBLE_WEB_URL for the login endpoint")
+    parser.add_argument("--launch", action="store_true", help="start the patched copy")
+    parser.add_argument("--dry-run", action="store_true", help="verify everything, write nothing")
+    parser.add_argument("--list", action="store_true", help="show the patches in each mod")
+    args = parser.parse_args(argv)
+
+    mods = [pbmod.load(p) for p in discover(args.mod, args.mods_dir)]
+    if args.list:
+        for mod in mods:
+            print(f"{mod['name']} {mod['version']}  target build {mod['target_build']}")
+            if mod["description"]:
+                print(f"  {mod['description']}")
+            for patch in mod["patches"]:
+                print(f"  {patch['name']:32} {patch['va']:#x}  "
+                      f"{patch['original'].hex()} -> {patch['patch'].hex()}")
+        return 0
+
+    if args.dry_run:
+        patched, report = pbmod.apply_mods(args.game.read_bytes(), mods)
+        print(f"Verified {len(report)} patches from {len(mods)} mod(s) against {args.game}")
+        print("Nothing written; no game process started.")
+        return 0
+
+    target, report, reused = build(args.game, mods, args.cache)
+    print(f"{'Reused' if reused else 'Created'} {target} ({len(report)} patches, "
+          f"{sum(len(p['patch']) for m in mods for p in m['patches'])} bytes changed)")
+    if not args.launch:
+        return 0
+
+    env = dict(os.environ)
+    env["PEBBLE_ASSETS"] = str(args.assets)
+    env["PEBBLE_HANDED_OFF"] = "1"  # keep the updater from handing off to the installed build
+    env["PEBBLE_BROWSER_LOGIN"] = "0"
+    for key, value in (("PEBBLE_SERVER", args.server), ("PEBBLE_SERVER_NAME", args.server_name),
+                       ("PEBBLE_WEB_URL", args.web_url),
+                       ("PEBBLE_SAVES", str(args.saves) if args.saves else None)):
+        if value:
+            env[key] = value
+    print(f"Starting {target.name}; saves={env.get('PEBBLE_SAVES', '(default)')} "
+          f"server={env.get('PEBBLE_SERVER', '(default)')}")
+    return subprocess.call([str(target)], cwd=str(target.parent), env=env)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

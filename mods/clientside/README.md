@@ -103,6 +103,87 @@ construction, not merely widened.
 - Keep a copied save root. Do not point this at an account, world or inventory
   you care about.
 
+## `pbmod` packages and the launcher
+
+There is **no injection**: nothing is written into a running process, no DLL is
+loaded, and the installed game is never modified. A mod is applied to a *copy*
+of the executable on disk, and that copy is what gets started. That is how the
+current test client was produced — a patched `stage3.exe` launched with its own
+`PEBBLE_SAVES` root.
+
+`unlock_1207.py` is the reference patcher. The same patches are also shipped as
+a declarative package, `packages/creative-unlocker.pbmod`, which contains only
+`mod.json`:
+
+```json
+{"format": "pbmod/1", "name": "creative-unlocker", "version": "1.1.0",
+ "target_build": 2026121207, "target_sha256": "8ade...5610",
+ "patches": [{"name": "creative-inventory-item-arm", "va": "0x1402f312b",
+              "original": "0fb7c5ff...", "patch": "e91b00000090..."}]}
+```
+
+Because a package carries data and no code, loading one cannot execute
+anything. The launcher enforces the rest:
+
+```powershell
+python -m mods.clientside.build_pbmod                 # rebuild the package
+python -m mods.clientside.launcher --list             # show every patch
+python -m mods.clientside.launcher --dry-run          # verify, write nothing
+python -m mods.clientside.launcher --launch --saves D:\tmp\saves `
+    --server 127.0.0.1:28444 --server-name "Pebble Official" --web-url http://127.0.0.1:28081
+```
+
+Guarantees, each covered by `_re/test_pbmod.py`:
+
+- a package targeting another build is refused before anything is written;
+- every patch must match its `original` bytes exactly, so a different build
+  fails at the site instead of being patched at the wrong offset;
+- two mods may not patch overlapping bytes;
+- the output is cached as `<first-mod>-<modset hash>.exe` and an existing file
+  with different contents is never overwritten;
+- `PEBBLE_HANDED_OFF=1` is set for the launched copy, so the updater cannot hand
+  off to the installed build and silently discard the patch;
+- the packaged patches reproduce `unlock_1207.patch_image()` byte for byte.
+
+Adding a mod means writing a second package; the launcher takes
+`--mod FILE.pbmod` repeatedly and applies them all in order.
+
+
+
+The table at `0x141f2f214` holds 206 signed 32-bit relative offsets, indexed by
+`item_id - 1`, so the valid ids are 1..206 (the check is `cmp eax, 0xcd`
+= 205). Exactly 26 entries reach the give arm `0x1402f314b`; the other 180
+reach the refusal at `0x1402f330e`.
+
+Allowed by the stock client:
+
+```
+1  2  3  4  5  6  7  8  10
+35 36 41 42 45 50 55 56 57
+89 91 96 105 106 107 108 206
+```
+
+Refused by the stock client (180 ids):
+
+```
+9  11-34  37-40  43-44  46-49  51-54  58-88
+90 92-95  97-104  109-205
+```
+
+That split is byte-verified against the installed build. Display names for
+these ids are **not** recoverable from the file: the catalogue is built at run
+time by `sub_1410ace70`, which indexes a heap array of `0x38`-byte records
+(`base + id*0x38` for `id < 0x100`, a second array for `id >= 0x100`), and
+neither base nor count exists in the image. `docs/ITEMS.md` covers records from
+id 256 upward; every whitelist id is below 256, which is exactly the part the
+static analysis could not reconstruct. Naming them from the material tables
+would conflate two numbering spaces, so only the ids are recorded here.
+
+This list is historical once the mod is installed: the lookup is replaced by an
+unconditional jump to the give arm, so the 180 refusals no longer happen and
+the whitelist cannot limit anything. It is kept because it documents what the
+stock build allowed, and therefore which ids were previously unreachable.
+
 ### Verified so far
 
 - `_re/test_clientside_unlock_1207.py` checks the build guard, the refusal of a

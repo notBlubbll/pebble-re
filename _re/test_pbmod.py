@@ -1,0 +1,147 @@
+"""Offline tests for the .pbmod format and launcher; never starts a game."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import unittest
+import zipfile
+
+from mods.clientside import build_pbmod, launcher, pbmod, unlock_1207
+
+INSTALLED = Path(os.environ.get("APPDATA", "")) / "Pebble" / "updates" / "2026121207" / "Pebble" / "Pebble.exe"
+HAVE = INSTALLED.is_file() and hashlib.sha256(INSTALLED.read_bytes()).hexdigest() == unlock_1207.SOURCE_SHA256
+
+
+def fake_package(path, manifest):
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("mod.json", json.dumps(manifest))
+
+
+class ManifestValidation(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name) / "x.pbmod"
+
+    def manifest(self, **over):
+        base = {"format": "pbmod/1", "name": "demo", "version": "1", "target_build": 1,
+                "target_sha256": "0" * 64,
+                "patches": [{"name": "p", "va": "0x1000", "original": "90", "patch": "cc"}]}
+        base.update(over)
+        return base
+
+    def test_accepts_a_minimal_package(self):
+        fake_package(self.path, self.manifest())
+        mod = pbmod.load(self.path)
+        self.assertEqual((mod["name"], mod["patches"][0]["va"]), ("demo", 0x1000))
+
+    def test_rejects_extra_files(self):
+        with zipfile.ZipFile(self.path, "w") as archive:
+            archive.writestr("mod.json", json.dumps(self.manifest()))
+            archive.writestr("evil.py", "print('no')")
+        with self.assertRaisesRegex(pbmod.ModError, "only mod.json"):
+            pbmod.load(self.path)
+
+    def test_rejects_bad_format_name_hash_and_patches(self):
+        cases = {
+            "format": self.manifest(format="pbmod/9"),
+            "name": self.manifest(name="../escape"),
+            "hash": self.manifest(target_sha256="zz"),
+            "build": self.manifest(target_build="1"),
+            "empty": self.manifest(patches=[]),
+            "length": self.manifest(patches=[{"name": "p", "va": "0x1000", "original": "90", "patch": "cccc"}]),
+            "same": self.manifest(patches=[{"name": "p", "va": "0x1000", "original": "90", "patch": "90"}]),
+            "hex": self.manifest(patches=[{"name": "p", "va": "0x1000", "original": "zz", "patch": "cc"}]),
+            "dupe": self.manifest(patches=[{"name": "a", "va": "0x1000", "original": "90", "patch": "cc"},
+                                           {"name": "b", "va": "0x1000", "original": "90", "patch": "cc"}]),
+        }
+        for label, manifest in cases.items():
+            with self.subTest(label):
+                fake_package(self.path, manifest)
+                with self.assertRaises(pbmod.ModError):
+                    pbmod.load(self.path)
+
+    def test_rejects_non_zip_and_bad_json(self):
+        self.path.write_bytes(b"not a zip")
+        with self.assertRaisesRegex(pbmod.ModError, "not a zip"):
+            pbmod.load(self.path)
+        with zipfile.ZipFile(self.path, "w") as archive:
+            archive.writestr("mod.json", "{oops")
+        with self.assertRaisesRegex(pbmod.ModError, "valid JSON"):
+            pbmod.load(self.path)
+
+
+@unittest.skipUnless(HAVE, "installed 2026121207 build not available")
+class PackagesAgainstInstalledBuild(unittest.TestCase):
+    def setUp(self):
+        self.source = INSTALLED.read_bytes()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+
+    def test_packaged_mod_reproduces_the_python_patcher_exactly(self):
+        target = self.dir / "creative-unlocker.pbmod"
+        pbmod.write(target, build_pbmod.creative_unlocker())
+        mod = pbmod.load(target)
+        from_package, report = pbmod.apply_mods(self.source, [mod])
+        from_python, applied = unlock_1207.patch_image(self.source)
+        self.assertEqual(from_package, from_python)
+        self.assertEqual([name for _, name, _ in report], applied)
+        self.assertEqual(len(report), len(unlock_1207.SCALAR_PATCHES))
+
+    def test_wrong_target_is_refused(self):
+        mod = pbmod.load(self._packaged())
+        mod = dict(mod, target_sha256="0" * 64)
+        with self.assertRaisesRegex(pbmod.ModError, "not this file"):
+            pbmod.apply_mods(self.source, [mod])
+
+    def test_overlapping_mods_are_refused(self):
+        first = pbmod.load(self._packaged())
+        second = dict(first, name="copy")
+        with self.assertRaisesRegex(pbmod.ModError, "overlaps"):
+            pbmod.apply_mods(self.source, [first, second])
+
+    def test_tampered_source_is_refused_at_the_site(self):
+        mod = pbmod.load(self._packaged())
+        broken = bytearray(self.source)
+        pe = unlock_1207.pefile.PE(data=self.source, fast_load=True)
+        offset = pe.get_offset_from_rva(0x1402F312B - 0x140000000)
+        broken[offset] ^= 0xFF
+        # Match the tampered hash so the whole-file guard passes and the
+        # per-site byte assertion is what has to catch the change.
+        mod = dict(mod, target_sha256=hashlib.sha256(bytes(broken)).hexdigest())
+        with self.assertRaisesRegex(pbmod.ModError, "expected"):
+            pbmod.apply_mods(bytes(broken), [mod])
+
+    def test_launcher_reuses_and_never_overwrites(self):
+        packaged = self._packaged()
+        target, report, reused = launcher.build(INSTALLED, [pbmod.load(packaged)], self.dir / "cache")
+        self.assertFalse(reused)
+        self.assertTrue(target.exists())
+        self.assertEqual(target.read_bytes(), unlock_1207.patch_image(self.source)[0])
+        again, _, reused = launcher.build(INSTALLED, [pbmod.load(packaged)], self.dir / "cache")
+        self.assertTrue(reused)
+        self.assertEqual(again, target)
+        # a tampered cache file must stop the launcher instead of being replaced
+        target.write_bytes(b"x" * 16)
+        with self.assertRaises(SystemExit):
+            launcher.build(INSTALLED, [pbmod.load(packaged)], self.dir / "cache")
+
+    def test_launcher_dry_run_and_list_write_nothing(self):
+        packaged = self._packaged()
+        cache = self.dir / "cache"
+        self.assertEqual(launcher.main(["--mod", str(packaged), "--dry-run", "--cache", str(cache)]), 0)
+        self.assertEqual(launcher.main(["--mod", str(packaged), "--list"]), 0)
+        self.assertFalse(cache.exists())
+
+    def _packaged(self):
+        target = self.dir / f"p{len(list(self.dir.iterdir()))}.pbmod"
+        pbmod.write(target, build_pbmod.creative_unlocker())
+        return target
+
+
+if __name__ == "__main__":
+    unittest.main()
