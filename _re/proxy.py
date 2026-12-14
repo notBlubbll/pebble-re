@@ -272,15 +272,32 @@ def pump(src, dst, tag, spectator=None, session=None):
                             item_id = held.get("id")
                             count = held.get("n") if type(held.get("n")) is int else 1
                             name = DROP_NAMES.get(item_id, f"item {item_id}")
-                            for _ in range(dupe):
-                                upstream = json.dumps({"type": "creative_stack",
-                                                       "item": item_id, "count": count},
-                                                      separators=(",", ":")).encode()
-                                dst.sendall(struct.pack(">I", len(upstream)) + upstream)
-                                record("P>S", upstream)
-                            text = f"Duped {dupe} {name}"
-                            log(f"dupe: held slot item={item_id} n={count} x{dupe} via "
-                                f"creative_stack; server acceptance unverified")
+                            if item_id < 256 and item_id not in LIVE_CREATIVE_IDS:
+                                # Same rule as .g: the server refuses the grant,
+                                # so drop the copies at the player's feet instead.
+                                for _ in range(dupe):
+                                    item = {"id": next_drop_id(),
+                                            "stack": {"id": item_id, "n": count},
+                                            "p": list(last_pose), "v": [0.0, 0.0, 0.0],
+                                            "delay": 0.3333333, "held": True}
+                                    upstream = json.dumps({"type": "drop_ground_item",
+                                                           "realm": realm, "item": item},
+                                                          separators=(",", ":")).encode()
+                                    dst.sendall(struct.pack(">I", len(upstream)) + upstream)
+                                    record("P>S", upstream)
+                                text = f"Dropped {dupe} {name} at your feet (dupe refused)"
+                                log(f"dupe fallback: {item_id} outside the live creative set; "
+                                    f"dropped x{dupe} at {last_pose}")
+                            else:
+                                for _ in range(dupe):
+                                    upstream = json.dumps({"type": "creative_stack",
+                                                           "item": item_id, "count": count},
+                                                          separators=(",", ":")).encode()
+                                    dst.sendall(struct.pack(">I", len(upstream)) + upstream)
+                                    record("P>S", upstream)
+                                text = f"Duped {dupe} {name}"
+                                log(f"dupe: held slot item={item_id} n={count} x{dupe} via "
+                                    f"creative_stack; server acceptance unverified")
                         elif last_drop is not None:
                             base = last_drop.get("item") or {}
                             stack = base.get("stack") or {}

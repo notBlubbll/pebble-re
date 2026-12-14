@@ -24,9 +24,11 @@ player's last `pose`/`pose_motion`, at the same height.
 `.dupe` reads the held item from the client's own `save_progress` stream: the
 save is gzipped JSON containing `inventory.main` (36 slots of `{id, n, data}`)
 and `inventory.sel`, the selected slot. The batch is decoded only when `.dupe`
-runs, so normal traffic stays cheap. If no complete save has been seen yet it
-falls back to replaying the last real `drop_ground_item`, because the serialized
-`carried` record can only come from the client.
+runs, so normal traffic stays cheap. If the held item is outside the live
+creative set, it drops the copies at your feet instead of sending a grant the
+server would refuse. If no complete save has been seen yet it falls back to
+replaying the last real `drop_ground_item`, because the serialized `carried`
+record can only come from the client.
 
 Replies are named `CHEATS` and carry the `pebble` style on the message itself -
 the same shape the official server uses (`from`, `global`, `style`, `text`, no

@@ -385,6 +385,22 @@ class CheatCommands(unittest.TestCase):
         self.assertEqual(len({m["item"]["id"] for m in replayed}), 3)
         self.assertEqual(replies[0]["text"], "Duped 3 Stone")
 
+    def test_dupe_falls_back_to_a_drop_for_refused_items(self):
+        save = {"inventory": {"main": [{"id": 209, "n": 3, "data": 1}], "sel": 0}}
+        blob = gzip.compress(json.dumps(save).encode())
+        pages = [{"type": "save_progress", "index": 0, "total": 1,
+                  "data": base64.b64encode(blob).decode()}]
+        messages = ([{"type": "pose_motion", "position": [2.0, 64.0, 3.0],
+                      "yaw": 0.0, "motion": 1}]
+                    + pages + [{"type": "chat", "text": ".dupe 2"}])
+        _, upstream, replies = self.run_pump(messages, drop_reply="cheats")
+        drops = [m for m in upstream if m["type"] == "drop_ground_item"]
+        self.assertEqual(len(drops), 2)
+        self.assertTrue(all(m["item"]["p"] == [2.0, 64.0, 3.0] for m in drops))
+        self.assertTrue(all(m["item"]["stack"] == {"id": 209, "n": 3} for m in drops))
+        self.assertEqual(replies[0]["text"],
+                         "Dropped 2 item 209 at your feet (dupe refused)")
+
     def test_dupe_without_a_drop_says_so(self):
         _, upstream, replies = self.run_pump([{"type": "chat", "text": ".dupe"}],
                                              drop_reply="cheats")
