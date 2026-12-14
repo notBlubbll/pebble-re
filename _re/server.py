@@ -595,17 +595,20 @@ def dot_command(c, state, text):
             return
         spawn_ground_item(c, state, item_id, count)
     elif head in (".tests", ".test") and len(parts) == 1:
-        cheat_notice(c, state, "sending test1..test17")
-        send_notice_tests(c, state)
+        cheat_notice(c, state, "sending test1..test15")
+        send_notice_tests(c, state, reset=True)
     elif head in (".g", ".dupe"):
         cheat_notice(c, state, "inventory grants need the proxy; the local server can .d")
     else:
         cheat_notice(c, state, f"unknown cheat command: {head}")
 
 
+BATTERY_NEXT = [0]
+
+
 def notice_test_frames(realm):
-    """Candidate notice shapes, each labelled testN; error is absent, and the
-    known-fatal supporter_chat variants are last so they cannot block the rest."""
+    """Every non-fatal message shape, labelled testN. supporter_chat is excluded:
+    it kills the client. Each test is checkpointed so a crash skips it next join."""
     sid = "f" * 32
     fake = {"id": "c" * 32, "name": "CHEATS", "realm": realm}
     return [
@@ -630,24 +633,23 @@ def notice_test_frames(realm):
                                     "about": "test13 dimension_about", "by": "test13"}),
         ("test14 pebble_showered", {"type": "pebble_showered", "text": "test14 pebble_showered"}),
         ("test15 tier_cape", {"type": "tier_cape", "text": "test15 tier_cape"}),
-        ("test16 supporter_chat senderless (fatal)", {"type": "supporter_chat",
-                                                       "from": {"id": sid, "name": "", "realm": realm},
-                                                       "text": "test16 supporter_chat senderless", "global": True}),
-        ("test17 supporter_chat named (fatal)", {"type": "supporter_chat",
-                                                  "from": {"id": "c" * 32, "name": "CHEATS", "realm": realm},
-                                                  "text": "test17 supporter_chat named", "global": True}),
     ]
 
 
-def send_notice_tests(c, state):
+def send_notice_tests(c, state, reset=False):
+    if reset:
+        BATTERY_NEXT[0] = 0
     realm = state.get("realm") or {"kind": "hall"}
     frames = notice_test_frames(realm)
+    start = BATTERY_NEXT[0]
 
     def run():
-        for label, packet in frames:
-            time.sleep(1.2)
+        for index in range(start, len(frames)):
+            label, packet = frames[index]
+            time.sleep(2.0)
             try:
                 send(c, packet)
+                BATTERY_NEXT[0] = index + 1
                 log(f"notice test sent: {label}")
             except OSError:
                 return
@@ -1425,6 +1427,7 @@ def handle(c, addr):
                 CLIENTS.pop(state["id"], None)
                 SESSIONS.pop(state["id"], None)
                 refresh_friend_presence(state["id"])
+        send_notice_tests(c, state)
                 for key in list(TELEPORT_REQUESTS):
                     if state["id"] in key:
                         TELEPORT_REQUESTS.pop(key, None)
@@ -1541,6 +1544,7 @@ def join_realm(c, state, r):
         send_outfit_snapshot(c, state)
         relay_outfit(state)
         refresh_friend_presence(state["id"])
+        send_notice_tests(c, state)
         if previous != r:
             announce_world_entry(state)
             refresh_sim(previous)
