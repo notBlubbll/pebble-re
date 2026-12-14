@@ -594,6 +594,9 @@ def dot_command(c, state, text):
             cheat_notice(c, state, "use .d <item> [count]")
             return
         spawn_ground_item(c, state, item_id, count)
+    elif head in (".heads", ".head") and len(parts) == 1:
+        cheat_notice(c, state, "sending head1..head5")
+        send_head_tests(c, state)
     elif head in (".tests", ".test") and len(parts) == 1:
         cheat_notice(c, state, "sending test1..test15")
         send_notice_tests(c, state, reset=True)
@@ -645,6 +648,30 @@ def send_notice_tests(c, state, reset=False):
                 send(c, packet)
                 BATTERY_NEXT[0] = index + 1
                 log(f"notice test sent: {label}")
+            except OSError:
+                return
+    threading.Thread(target=run, daemon=True).start()
+
+
+def send_head_tests(c, state):
+    """Senderless styled_chat with different sender ids, to find one without a head."""
+    realm = state.get("realm") or {"kind": "hall"}
+    variants = [
+        ("head1 all-f", "f" * 32),
+        ("head2 zero", "0" * 32),
+        ("head3 empty", ""),
+        ("head4 short", "0"),
+        ("head5 own", state["id"]),
+    ]
+
+    def run():
+        for text, ident in variants:
+            time.sleep(1.5)
+            packet = {"type": "styled_chat", "from": {"id": ident, "name": "", "realm": realm},
+                      "text": text, "global": True, "style": "plain"}
+            try:
+                send(c, packet)
+                log(f"head test sent: {text}")
             except OSError:
                 return
     threading.Thread(target=run, daemon=True).start()
