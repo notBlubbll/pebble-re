@@ -77,21 +77,6 @@ SCALAR_PATCHES = [
     # permission argument. Skipping it lets the handler reach its compute path
     # instead of printing "The time can't be changed here."
     ("time-set-permission", 0x1400DE324, b"\x74\x31", NOP2),
-    # The /day, /night and /time gates share one refusal chain: thirteen more
-    # branches to "The time can't be changed here." besides the one above.
-    ("time-frame-gate-1", 0x1400DE01F, bytes.fromhex("0f8432030000"), NOP6),
-    ("time-frame-gate-2", 0x1400DE02C, bytes.fromhex("0f8425030000"), NOP6),
-    ("time-frame-gate-3", 0x1400DE03C, bytes.fromhex("0f8415030000"), NOP6),
-    ("time-frame-gate-4", 0x1400DE049, bytes.fromhex("0f8408030000"), NOP6),
-    ("time-frame-gate-5", 0x1400DE059, bytes.fromhex("0f85f8020000"), NOP6),
-    ("time-frame-gate-6", 0x1400DE069, bytes.fromhex("0f85e8020000"), NOP6),
-    ("time-frame-gate-7", 0x1400DE079, bytes.fromhex("0f85d8020000"), NOP6),
-    ("time-frame-gate-8", 0x1400DE087, bytes.fromhex("0f85ca020000"), NOP6),
-    ("time-frame-gate-9", 0x1400DE0C7, bytes.fromhex("0f848a020000"), NOP6),
-    ("time-frame-gate-10", 0x1400DE0D8, bytes.fromhex("0f8479020000"), NOP6),
-    ("time-frame-gate-11", 0x1400DE0E1, bytes.fromhex("0f8570020000"), NOP6),
-    ("time-frame-gate-12", 0x1400DE0F8, bytes.fromhex("0f8559020000"), NOP6),
-    ("time-frame-gate-13", 0x1400DE125, bytes.fromhex("0f852c020000"), NOP6),
     # Last gate before the item table: the operator byte 0x5ecb.
     ("creative-inventory-gate-operator", 0x1402F3125, b"\x0f\x84\x75\x01\x00\x00", NOP6),
     # Replace the whole item lookup (movzx/dec/cmp/ja refusal/lea/movsxd/add/jmp rax)
