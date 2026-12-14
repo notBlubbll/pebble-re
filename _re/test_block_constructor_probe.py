@@ -14,6 +14,19 @@ HAS_DEPS = bool(importlib.util.find_spec('capstone') and importlib.util.find_spe
 
 @unittest.skipUnless(HAS_DEPS, 'requires capstone and unicorn')
 class BlockProbePinTests(unittest.TestCase):
+    def test_empty_ranges_preserve_id_index_mapping(self):
+        from _re import block_constructor_probe as probe
+        table = [(121, 121, '', ''), (122, 122, '', ''),
+                 (123, 275, '', ''), (124, 276, '', ''),
+                 (125, 125, '', 'Oak Planks'), (126, 126, 'token', 'Named'),
+                 (127, 127, '', '')]
+        self.assertEqual(probe.table_markdown(table).splitlines()[2:], [
+            '| 121-122 | 121-122 | *empty* | *empty* |',
+            '| 123-124 | 275-276 | *empty* | *empty* |',
+            '| 125 | 125 | *empty* | Oak Planks |',
+            '| 126 | 126 | `token` | Named |',
+            '| 127 | 127 | *empty* | *empty* |'])
+
     def test_refuses_wrong_build(self):
         from _re import block_constructor_probe as probe
         for fn, args in ((probe.constructor, (b'wrong',)),

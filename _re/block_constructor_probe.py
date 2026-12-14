@@ -252,10 +252,24 @@ def additional_markdown(table):
 def table_markdown(table):
     result = ['| Block ID | Definition index | Token | Display name |',
               '|---:|---:|---|---|']
-    for block_id, index, token, name in table:
+    cursor = 0
+    while cursor < len(table):
+        block_id, index, token, name = table[cursor]
+        end = cursor
+        if not token and not name:
+            while end + 1 < len(table):
+                next_id, next_index, next_token, next_name = table[end + 1]
+                offset = end + 1 - cursor
+                if (next_token or next_name or next_id != block_id + offset or
+                        next_index != index + offset):
+                    break
+                end += 1
+        id_cell = str(block_id) if end == cursor else '%d-%d' % (block_id, table[end][0])
+        index_cell = str(index) if end == cursor else '%d-%d' % (index, table[end][1])
         token = chr(96) + token + chr(96) if token else '*empty*'
         name = name.replace('|', '&#124;') if name else '*empty*'
-        result.append('| %d | %d | %s | %s |' % (block_id, index, token, name))
+        result.append('| %s | %s | %s | %s |' % (id_cell, index_cell, token, name))
+        cursor = end + 1
     return '\n'.join(result)
 
 

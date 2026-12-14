@@ -73,7 +73,9 @@ helper writes outside those name fields (0x14106ba70–0x14106ba84).
 
 The table shows the definition selected for **data 0 only**. An *empty* field
 is what this bounded reconstruction found; it does not prove an ID is unused.
-Both an ID and an index are shown so their distinction remains visible.
+Both an ID and an index are shown so their distinction remains visible. Adjacent
+empty rows are grouped only when both the IDs and indexes are consecutive; each
+ID in such a range maps to the corresponding index in the displayed range.
 
 ## Data-zero lookup results
 
@@ -201,49 +203,13 @@ Both an ID and an index are shown so their distinction remains visible.
 | 118 | 118 | `bed` | Bed |
 | 119 | 119 | `chalkstone` | Chalkstone |
 | 120 | 120 | `cinderstone` | Cinderstone |
-| 121 | 121 | *empty* | *empty* |
-| 122 | 122 | *empty* | *empty* |
-| 123 | 123 | *empty* | *empty* |
-| 124 | 124 | *empty* | *empty* |
+| 121-124 | 121-124 | *empty* | *empty* |
 | 125 | 125 | `cloudbloom` | Cloudbloom |
 | 126 | 126 | `honeyreed` | Honeyreed |
 | 127 | 127 | `glowsprout` | Glowsprout |
 | 128 | 128 | `cinderfern` | Cinderfern |
-| 129 | 129 | *empty* | *empty* |
-| 130 | 130 | *empty* | *empty* |
-| 131 | 131 | *empty* | *empty* |
-| 132 | 132 | *empty* | *empty* |
-| 133 | 133 | *empty* | *empty* |
-| 134 | 134 | *empty* | *empty* |
-| 135 | 135 | *empty* | *empty* |
-| 136 | 136 | *empty* | *empty* |
-| 137 | 137 | *empty* | *empty* |
-| 138 | 138 | *empty* | *empty* |
-| 139 | 139 | *empty* | *empty* |
-| 140 | 140 | *empty* | *empty* |
-| 141 | 141 | *empty* | *empty* |
-| 142 | 142 | *empty* | *empty* |
-| 143 | 143 | *empty* | *empty* |
-| 144 | 144 | *empty* | *empty* |
-| 145 | 275 | *empty* | *empty* |
-| 146 | 276 | *empty* | *empty* |
-| 147 | 277 | *empty* | *empty* |
-| 148 | 278 | *empty* | *empty* |
-| 149 | 279 | *empty* | *empty* |
-| 150 | 280 | *empty* | *empty* |
-| 151 | 281 | *empty* | *empty* |
-| 152 | 282 | *empty* | *empty* |
-| 153 | 283 | *empty* | *empty* |
-| 154 | 284 | *empty* | *empty* |
-| 155 | 285 | *empty* | *empty* |
-| 156 | 286 | *empty* | *empty* |
-| 157 | 287 | *empty* | *empty* |
-| 158 | 288 | *empty* | *empty* |
-| 159 | 289 | *empty* | *empty* |
-| 160 | 290 | *empty* | *empty* |
-| 161 | 291 | *empty* | *empty* |
-| 162 | 292 | *empty* | *empty* |
-| 163 | 293 | *empty* | *empty* |
+| 129-144 | 129-144 | *empty* | *empty* |
+| 145-163 | 275-293 | *empty* | *empty* |
 | 164 | 164 | *empty* | *empty* |
 | 165 | 165 | `glow_vine` | Glow Vine |
 | 166 | 166 | `green_mushroom` | Green Mushroom |
@@ -251,8 +217,7 @@ Both an ID and an index are shown so their distinction remains visible.
 | 168 | 168 | `mycelium_leaves` | Mycelium Leaves |
 | 169 | 169 | `cold_stone` | Cold Stone |
 | 170 | 170 | `ice_stone` | Ice Stone |
-| 171 | 171 | *empty* | *empty* |
-| 172 | 172 | *empty* | *empty* |
+| 171-172 | 171-172 | *empty* | *empty* |
 | 173 | 173 | `pale_log` | Pale Log |
 | 174 | 174 | `black_ice` | Black Ice |
 | 175 | 175 | `icy_lava` | Icy Lava |
