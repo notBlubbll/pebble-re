@@ -48,6 +48,12 @@ existing world's ID or seed merely to match this example.
 
 ## Known limitations
 
+- Private `/test` realm switching is **not implemented**. The local server
+  rejects `switch_test_realm` instead of acknowledging or saving its supplied
+  snapshot, and it does not grant the client owner flag. It sends one rejection
+  for a sequential page batch; malformed or reordered batches are not a supported
+  transaction protocol. The rejection behavior has wire tests, but has not been
+  verified with a real client.
 - Untagged chat is rejected by default because it does not reveal the selected
   audience. `PEBBLE_UNTAGGED_CHAT=global` is only a test override and can expose
   private intent. Friends and world chat need multi-client verification.

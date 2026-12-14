@@ -330,6 +330,15 @@ The `/test` owner flag is a separate client state: no username- or GUID-based
 check, or server message to grant that flag, has been verified. Other features
 may have their own independent permissions.
 
+The independent local server does not implement private test realms. It responds
+to a `switch_test_realm` page batch with `test_realm_rejected` and does not
+interpret or persist the supplied snapshot. It redacts these page payloads from
+its log. This rejection has only been tested with synthetic wire clients, not
+in-game. In static analysis of build 1207, the `test_realm_changing` message
+dispatch enters a separate pending-transition handler; it is not a directly
+identified grant of the owner flag. Its complete wire shape and successful
+transition/return behavior remain unverified.
+
 ### Real-server proxy
 
 Run `python _re/proxy.py`, then launch the game with

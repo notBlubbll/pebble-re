@@ -211,6 +211,44 @@ class ServerProtocol(unittest.TestCase):
         self.wire.send({"type": "ping", "nonce": 17})
         self.assertEqual(self.wire.until("pong")["nonce"], 17)
 
+    def test_test_realm_pages_are_rejected_once_without_mutating_progress(self):
+        payload = b'{"inventory":{"main":["synthetic stone"]}}'
+        self.wire.send({"type": "save_progress", "index": 0, "total": 1,
+                        "data": base64.b64encode(gzip.compress(payload)).decode()})
+        self.wire.until("progress_saved")
+        self.join(HOME)
+        for i in range(3):
+            self.wire.send({"type": "switch_test_realm", "index": i, "total": 3,
+                            "data": "synthetic-private-snapshot"})
+        self.wire.send({"type": "ping", "nonce": 51})
+        rejected = []
+        while True:
+            msg = self.wire.recv()
+            self.assertNotIn(msg["type"], ("test_realm_changing", "joined", "progress_saved"))
+            if msg["type"] == "test_realm_rejected":
+                rejected.append(msg)
+            if msg["type"] == "pong" and msg["nonce"] == 51:
+                break
+        self.assertEqual(len(rejected), 1)
+        self.assertIn("not implemented", rejected[0]["reason"])
+        self.assertEqual(self.progress(), payload)
+        self.wire.send({"type": "get_signs"})
+        self.assertEqual(self.wire.until("signs")["realm"], HOME)
+        logs = "".join(path.read_text(encoding="utf-8") for path in Path(self.tmp.name).glob("server-*.log"))
+        self.assertNotIn("synthetic-private-snapshot", logs)
+        self.assertIn("<redacted>", logs)
+
+    def test_test_realm_retry_and_stray_page_are_rejected(self):
+        self.wire.send({"type": "switch_test_realm", "index": 0, "total": 3, "data": "a"})
+        self.wire.until("test_realm_rejected")
+        # A fresh first page starts a new attempt even if the last was incomplete.
+        self.wire.send({"type": "switch_test_realm", "index": 0, "total": 1, "data": "b"})
+        self.wire.until("test_realm_rejected")
+        self.wire.send({"type": "switch_test_realm", "index": 2, "total": 3, "data": "c"})
+        self.wire.until("test_realm_rejected")
+        self.wire.send({"type": "ping", "nonce": 52})
+        self.assertEqual(self.wire.until("pong")["nonce"], 52)
+
     def test_forwarded_home_command_returns_to_own_home(self):
         self.join(HALL)
         self.wire.send({"type": "chat", "text": "/home"})

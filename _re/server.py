@@ -381,6 +381,9 @@ def log_frame(direction, obj, size):
         for key in ("invite", "reconnect", "token", "ticket", "password"):
             if obj.get(key) is not None:
                 obj[key] = "<redacted>"
+    if obj.get("type") == "switch_test_realm" and "data" in obj:
+        # Switch pages contain a private player snapshot, even when rejected.
+        obj = dict(obj, data="<redacted>")
     log(f"{direction} {size}: {json.dumps(obj, separators=(',', ':'))[:300]}")
 
 def send(sock, obj):
@@ -1098,6 +1101,17 @@ def handle(c, addr):
                 # A grant response has not yet been verified. Never acknowledge
                 # success or pretend the item was added to the client inventory.
                 send(c, {"type": "error", "message": "Creative item grants are not implemented on this local server yet."})
+            elif t == "switch_test_realm":
+                # Do not interpret, retain, or save the supplied snapshot.
+                # One rejection per observed sequential page batch prevents a
+                # 155-page request from producing 155 rejection messages. A new
+                # index 0 also permits retry after an interrupted batch.
+                idx, total = msg.get("index"), msg.get("total")
+                if (type(idx) is int and idx == 0) or not state.get("discarding_test_realm"):
+                    send(c, {"type": "test_realm_rejected",
+                             "reason": "Private test realms are not implemented on this local server."})
+                state["discarding_test_realm"] = not (
+                    type(idx) is int and type(total) is int and 0 <= idx == total - 1)
             elif t == "teleport_request":
                 request_teleport(c, state, msg.get("player"))
             elif t == "teleport_accept":
