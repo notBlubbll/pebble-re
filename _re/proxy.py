@@ -442,11 +442,10 @@ def pump(src, dst, tag, spectator=None, session=None):
                         name = sm.get("name")
                         if isinstance(name, str) and name:
                             verb = "joined" if sm.get("joined") else "left"
-                            sm = {"type": "styled_chat",
-                                  "from": {"id": "f" * 32, "name": "",
-                                           "realm": {"kind": "hall"}},
-                                  "text": f"{name} {verb} the server",
-                                  "global": True, "style": "plain"}
+                            # The client's notice line (the '>>' overlay), not a
+                            # chat entry: it does not stay in the chat log.
+                            sm = {"type": "error",
+                                  "message": f"{name} {verb} the world"}
                             body = json.dumps(sm, separators=(",", ":")).encode()
                             frame = struct.pack(">I", len(body)) + body
                             log(f"rewrite join_leave -> styled_chat: {name} {verb}")

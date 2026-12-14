@@ -183,9 +183,7 @@ class ProxyRewrites(unittest.TestCase):
             sender.shutdown(socket.SHUT_WR)
             worker.join(timeout=3)
             self.assertEqual(read_frame(receiver), {
-                "type": "styled_chat",
-                "from": {"id": "f" * 32, "name": "", "realm": {"kind": "hall"}},
-                "text": "Someone left the server", "global": True, "style": "plain"})
+                "type": "error", "message": "Someone left the world"})
         finally:
             for sock in (sender, src, dst, receiver):
                 sock.close()
