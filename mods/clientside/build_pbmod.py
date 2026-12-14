@@ -23,12 +23,26 @@ def creative_unlocker():
     }
 
 
+def test_realm():
+    return {
+        "name": "test-realm",
+        "version": "0.1.0",
+        "target_build": 2026121207,
+        "target_sha256": unlock_1207.SOURCE_SHA256,
+        "description": ("Skips the /test owner gate so the client runs its local test "
+                        "scenario. Unverified: the realm switch and its return path have "
+                        "not been exercised in a real client."),
+        "patches": [{"name": name, "va": va, "original": original, "patch": replacement}
+                    for name, va, original, replacement in unlock_1207.TEST_REALM_PATCHES],
+    }
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path(__file__).with_name("packages"))
     args = parser.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
-    for mod in (creative_unlocker(),):
+    for mod in (creative_unlocker(), test_realm()):
         target = args.out / f"{mod['name']}.pbmod"
         if target.exists():
             raise SystemExit(f"{target} already exists; move it aside first")

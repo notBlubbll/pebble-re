@@ -498,15 +498,19 @@ def broadcast_pose(state, motion=None):
                 except (OSError, KeyError):
                     pass
 
-def set_player_mode(c, state, mode):
-    """Persist the requested local mode and update the optional visibility view."""
+def set_player_mode(c, state, mode, view=None):
+    """Persist the requested local mode and update the optional visibility view.
+
+    `view` is what this client is told to render; the server keeps `mode`. The
+    vanished /v path uses it so the client stays in creative.
+    """
     with lock:
         p = load_player(state["id"])
         previous = state.get("mode", p.get("mode", "creative"))
         p["mode"] = mode
         save_player(state["id"], p)
         state["mode"] = mode
-        send(c, {"type": "game_mode", "mode": mode})
+        send(c, {"type": "game_mode", "mode": view or mode})
         if PRIVATE_VANISH and (previous == "spectator") != (mode == "spectator"):
             broadcast_roster()
             if mode != "spectator":
@@ -1092,7 +1096,7 @@ def handle(c, addr):
                         else:
                             send(c, {"type": "error", "message": "Use /gamemode survival, creative, or spectator."})
                     elif cmd == "v" and len(parts) == 1 and PRIVATE_VANISH:
-                        set_player_mode(c, state, vanish_mod.toggle_mode(state))
+                        set_player_mode(c, state, vanish_mod.toggle_mode(state), view="creative")
                     elif cmd == "tp" and len(parts) >= 4:
                         try:
                             pos = [float(parts[1]), float(parts[2]), float(parts[3])]
@@ -1333,7 +1337,9 @@ def join_realm(c, state, r):
                      "terrain": ent["terrain"], "revision": ent["revision"],
                      "editable": True})
         send(c, {"type": "operator", "op": is_admin(state)})
-        send(c, {"type": "game_mode", "mode": load_player(state["id"]).get("mode", "creative")})
+        send(c, {"type": "game_mode",
+                 "mode": vanish_mod.view_mode(state, PRIVATE_VANISH)
+                         or load_player(state["id"]).get("mode", "creative")})
         send_outfit_snapshot(c, state)
         relay_outfit(state)
         refresh_friend_presence(state["id"])

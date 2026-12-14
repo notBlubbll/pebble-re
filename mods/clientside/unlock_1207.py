@@ -86,7 +86,17 @@ WHITELIST_DENY_ARM = 0x1402F330E
 WHITELIST_ALLOWED = 26
 
 
-def patch_image(source, expect_sha256=SOURCE_SHA256):
+# The private test realm handler gates on the owner byte client+0x3790. That
+# byte is only ever written by the internal PBTEST.4 event, which our emulator
+# does not send. Skipping the branch lets /test run its local scenario. This is
+# separate from the package above because the local realm switch is unverified
+# and can leave a client in an inconsistent realm state.
+TEST_REALM_PATCHES = [
+    ("test-realm-owner-gate", 0x14014C873, b"\x74\x16", NOP2),
+]
+
+
+def patch_image(source, expect_sha256=SOURCE_SHA256, with_test_realm=False):
     """Return (patched_bytes, [applied patch names]).
 
     `expect_sha256` exists only so a previously staged build (for example one
@@ -113,6 +123,11 @@ def patch_image(source, expect_sha256=SOURCE_SHA256):
         write_va(va, replacement, original)
         applied.append(name)
 
+    if with_test_realm:
+        for name, va, original, replacement in TEST_REALM_PATCHES:
+            write_va(va, replacement, original)
+            applied.append(name)
+
     return bytes(result), applied
 
 
@@ -127,11 +142,15 @@ def main():
                         help="verify the source and every original byte, write nothing")
     parser.add_argument("--source-sha256", default=SOURCE_SHA256,
                         help="expected source hash when extending an already staged build")
+    parser.add_argument("--with-test-realm", action="store_true",
+                        help="also skip the /test owner gate (unverified realm switch)")
     args = parser.parse_args()
 
     if args.list:
         for name, va, original, replacement in SCALAR_PATCHES:
             print(f"{name:38} {va:#x}  {original.hex()} -> {replacement.hex()}")
+        for name, va, original, replacement in TEST_REALM_PATCHES:
+            print(f"{name:38} {va:#x}  {original.hex()} -> {replacement.hex()}  (--with-test-realm)")
         return
 
     if not args.dry_run and args.output is None:
@@ -140,7 +159,8 @@ def main():
         parser.error("source and output must be different files")
 
     try:
-        modified, applied = patch_image(args.source.read_bytes(), args.source_sha256)
+        modified, applied = patch_image(args.source.read_bytes(), args.source_sha256,
+                                        args.with_test_realm)
     except (OSError, ValueError, pefile.PEFormatError) as exc:
         parser.exit(1, f"Not patched: {exc}\n")
 

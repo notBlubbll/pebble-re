@@ -24,6 +24,15 @@ def hidden(player, enabled):
     return enabled and player.get("mode") == "spectator"
 
 
+def view_mode(player, enabled):
+    """The mode this client is told to render while the server keeps its own.
+
+    A vanished player is a server-side spectator but must stay in creative
+    locally, otherwise /v would drop the client into spectator itself.
+    """
+    return "creative" if hidden(player, enabled) else None
+
+
 def visible_to(player, viewer, enabled):
     return player.get("id") == viewer.get("id") or not hidden(player, enabled)
 

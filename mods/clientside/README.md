@@ -155,6 +155,38 @@ Guarantees, each covered by `_re/test_pbmod.py`:
 Adding a mod means writing a second package; the launcher takes
 `--mod FILE.pbmod` repeatedly and applies them all in order.
 
+### `test-realm.pbmod` (opt-in, unverified)
+
+Skips the `/test` owner gate so the handler runs its local scenario instead of
+printing `The private test realm is only available to the server owner.`:
+
+```
+0x14014c86c  cmp byte [rcx + 0x3790], 0
+0x14014c873  je  0x14014c88b        ; message arm -> NOPed
+```
+
+`client+0x3790` is only ever written by the internal `PBTEST.4` event, which a
+stock session never sees. This package is **separate** because the realm switch
+it unlocks saves, swaps and restores realm state locally, and its return path
+has never been exercised in a real client. Add it only for a throwaway profile:
+
+```powershell
+mods\pbmod.cmd --mod mods\clientside\packages\creative-unlocker.pbmod `
+               --mod mods\clientside\packages\test-realm.pbmod --launch --saves D:\tmp\s
+```
+
+### `/help` cannot be extended from the server
+
+`/help` is built and printed entirely in the client (`0x14007d9c0`), from the
+78-pair table at `0x141f394b0`. Nothing is sent to the server, so no emulator or
+proxy change can add a line to it. Options, in order of effort:
+
+1. an emulator notice on join or on a new command that lists the admin commands
+   (works today, but it is not `/help`);
+2. a clientside patch to that table, which needs the printer's entry count and
+   spare space for new `&str` pairs — not done yet.
+
+
 
 
 The table at `0x141f2f214` holds 206 signed 32-bit relative offsets, indexed by
