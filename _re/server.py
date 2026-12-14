@@ -1149,6 +1149,22 @@ def handle(c, addr):
                         send(c, {"type": "error", "message": "Use the world's Hallway menu or /dim hall to switch."})
                     elif cmd == "home":
                         join_realm(c, state, {"kind": "home", "owner": state["id"]})
+                    elif cmd == "visit" and len(parts) == 2:
+                        # Enter another player's Home realm. The server owns the
+                        # join; the client's mirror check is only a local gate.
+                        wanted = parts[1].lstrip("@").casefold()
+                        with lock:
+                            target = next((s for s in SESSIONS.values()
+                                           if s.get("joined") and s.get("name", "").casefold() == wanted),
+                                          None)
+                            target_id = target.get("id") if target else None
+                        if target_id is None:
+                            send(c, {"type": "error",
+                                     "message": f"No online player named {parts[1]}."})
+                        elif target_id == state["id"]:
+                            send(c, {"type": "error", "message": "That is your own Home."})
+                        else:
+                            join_realm(c, state, {"kind": "home", "owner": target_id})
                     continue
                 if text.strip():
                     if UNTAGGED_CHAT_GLOBAL:
