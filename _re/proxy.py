@@ -13,8 +13,8 @@ synthetic drop_ground_item for it. Server acceptance is not guaranteed.
 PEBBLE_PROXY_DROP_REPLY picks the local acknowledgement: styled (system chat),
 error (red notice), self (echo as your own line) or all of them (default, for
 comparing which one the client renders best).
-PEBBLE_PROXY_DROP_PLAIN=1 also accepts the bare "g <id>" / "drop <id>" chat
-forms, because the stock client consumes every unknown slash command locally.
+PEBBLE_PROXY_DROP_PLAIN=1 also accepts the bare "g <id>" / "drop <id>" / "d <id>"
+chat forms, because the stock client consumes every unknown slash command locally.
 PEBBLE_PROXY_SPLIT_SPECTATOR=1 opts into requesting real server spectator mode.
 The optional return mode is survival or creative; otherwise the proxy requires
 an observed server mode. The optional private upstream must be loopback.
@@ -63,7 +63,7 @@ def parse_drop_command(text):
     if len(parts) not in (2, 3):
         return None
     head = parts[0].lower()
-    if head not in ("/g", "/drop") and not (DROP_PLAIN and head in ("g", "drop")):
+    if head not in ("/g", "/drop", "/d") and not (DROP_PLAIN and head in ("g", "drop", "d")):
         return None
     try:
         item = int(parts[1])
@@ -159,8 +159,13 @@ def pump(src, dst, tag, spectator=None, session=None):
                     except Exception:
                         m = {}
                     # Track where and in which realm this client is, so a
-                    # synthetic drop lands at the player's feet.
-                    if m.get("type") == "pose" and isinstance(m.get("position"), list) and len(m["position"]) == 3:
+                    # synthetic drop lands at the player's feet. The client
+                    # streams pose_motion; a bare pose is rare (1 vs 1707 in a
+                    # live connection), so tracking only "pose" pinned the
+                    # anchor at the origin.
+                    if (m.get("type") in ("pose", "pose_motion")
+                            and isinstance(m.get("position"), list)
+                            and len(m["position"]) == 3):
                         last_pose = list(m["position"])
                     elif m.get("type") == "join" and isinstance(m.get("realm"), dict):
                         last_realm = m["realm"]

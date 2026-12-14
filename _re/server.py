@@ -519,14 +519,11 @@ def set_player_mode(c, state, mode, view=None):
                 broadcast_pose(state)
 
 def announce_connection(state, joined):
-    """Use normal global chat for visible, plainly styled server notices."""
+    """Server presence notices use the client's notice line (proxy reply method 2)."""
     if vanish_mod.hidden(state, PRIVATE_VANISH):
         return
-    notice = {"type": "styled_chat",
-              "from": {"id": "ffffffffffffffffffffffffffffffff", "name": "",
-                       "realm": {"kind": "hall"}},
-              "text": f"{state['name']} has {'joined' if joined else 'left'} the server",
-              "global": True, "style": "plain"}
+    notice = {"type": "error",
+              "message": f"{state['name']} has {'joined' if joined else 'left'} the server"}
     with lock:
         for ident, peer in list(SESSIONS.items()):
             if ident != state["id"] and peer.get("joined"):

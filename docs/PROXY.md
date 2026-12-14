@@ -5,24 +5,25 @@ The proxy offers two local-only conveniences: the `/g` drop command and the
 split `/v` toggle below. Use only with a disposable profile; a copied local
 profile does not isolate an official online account or world.
 
-## `/g <item> [count]` and `/drop <item> [count]`
+## `/g <item> [count]`, `/drop` and `/d`
 
-These are **proxy-local** commands. The chat frame is consumed at the proxy and
-never forwarded upstream, and the proxy answers with one local acknowledgement.
-Unless `PEBBLE_PROXY_DROP_UPSTREAM=0`, it also emits exactly one synthetic
-`drop_ground_item` for that item id at the player's last reported position, in
-the last joined realm.
+These are **proxy-local** commands: `/g`, `/drop` and `/d`. The chat frame is
+consumed at the proxy and never forwarded upstream, and the proxy answers with
+one local acknowledgement. Unless `PEBBLE_PROXY_DROP_UPSTREAM=0`, it also emits
+exactly one synthetic `drop_ground_item` for that item id at the player's last
+reported position (`pose` or `pose_motion`), in the last joined realm.
 
 ```powershell
 python _re/proxy.py
 # /g 1        -> Dropped 1(stone)
+# /d 1        -> Dropped 1(stone)
 # /drop 256 3 -> Dropped 3(stick)
 ```
 
 The stock client never sends an unknown slash command, so a vanilla session can
 only reach this with the plain form. Set `PEBBLE_PROXY_DROP_PLAIN=1` to accept
-`g 1` / `drop 1` as ordinary chat (off by default; it swallows any chat that
-starts with those two words).
+`g 1` / `drop 1` / `d 1` as ordinary chat (off by default; it swallows any chat
+that starts with those words).
 
 The acknowledgement shape is selectable so it can be compared in a real client:
 

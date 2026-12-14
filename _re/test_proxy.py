@@ -276,6 +276,26 @@ class DropCommand(unittest.TestCase):
         self.assertNotIn("g 1", json.dumps(upstream))
         self.assertEqual(replies[0]["text"], "Dropped 1(stone)")
 
+    def test_command_aliases(self):
+        for text in ("/g 1", "/drop 1", "/d 1"):
+            with self.subTest(text=text):
+                _, upstream, replies = self.run_pump([{"type": "chat", "text": text}],
+                                                     drop_reply="styled")
+                self.assertEqual([m["type"] for m in upstream], ["drop_ground_item"])
+                self.assertEqual(replies[0]["text"], "Dropped 1(stone)")
+        for text in ("g 1", "drop 1", "d 1"):
+            with self.subTest(text=text, plain=True):
+                _, upstream, _ = self.run_pump([{"type": "chat", "text": text}],
+                                               drop_plain=True, drop_reply="styled")
+                self.assertEqual([m["type"] for m in upstream], ["drop_ground_item"])
+
+    def test_pose_motion_moves_the_drop_anchor(self):
+        messages = [{"type": "pose_motion", "position": [7.0, 64.0, -2.0],
+                     "yaw": 0.0, "motion": 1},
+                    {"type": "chat", "text": "/g 1"}]
+        _, upstream, _ = self.run_pump(messages, drop_reply="styled")
+        self.assertEqual(upstream[-1]["item"]["p"], [7.0, 64.0, -2.0])
+
 
 if __name__ == "__main__":
     unittest.main()
