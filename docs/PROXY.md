@@ -66,15 +66,16 @@ python -m unittest _re.test_proxy _re.test_spectator_toggle
 
 The official server announces presence with `join_leave {name, joined}`. The
 proxy sees every one of those frames on the S>C leg and, with
-`PEBBLE_PROXY_JOIN_STYLE=1`, replaces it with our own plain white chat line:
+`PEBBLE_PROXY_JOIN_STYLE=1`, replaces it with the client's notice overlay:
 
-```
-{"type":"styled_chat","from":{"id":"fff...","name":"","realm":{"kind":"hall"}},
- "text":"Name joined the server","global":true,"style":"plain"}
+```json
+{"type":"error","message":"Name joined the world"}
 ```
 
-That is display-only for your client: the server still sent its own notice to
-everyone else. The text becomes "left the server" for `joined: false`.
+That renders as the ">>" line above the chat rather than a chat entry, so it
+does not linger in the log. `joined: false` becomes "Name left the world". It is
+display-only for your client; the server still announced its own notice to
+everyone else.
 
 ## `.c` - local creative toggle
 
