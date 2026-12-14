@@ -38,8 +38,13 @@ def build(game, mods, cache):
     """Return the path of the patched executable, creating it if needed."""
     source = game.read_bytes()
     patched, report = pbmod.apply_mods(source, mods)
-    modset = hashlib.sha256(b"".join(m["target_sha256"].encode() + m["name"].encode() + m["version"].encode()
-                                     for m in mods)).hexdigest()[:10]
+    # The key must cover the patch bytes, not just the names: editing a mod
+    # without bumping its version must still produce a different output file,
+    # otherwise the never-overwrite guard blocks the rebuild.
+    modset = hashlib.sha256(b"".join(
+        m["target_sha256"].encode() + m["name"].encode() + m["version"].encode()
+        + b"".join(p["va"].to_bytes(8, "little") + p["patch"] for p in m["patches"])
+        for m in mods)).hexdigest()[:10]
     cache.mkdir(parents=True, exist_ok=True)
     target = cache / f"{mods[0]['name']}-{modset}.exe"
     digest = hashlib.sha256(patched).hexdigest()

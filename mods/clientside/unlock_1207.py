@@ -51,6 +51,12 @@ SCALAR_PATCHES = [
     ("time-weather-permission", 0x140068EC7, b"\x75\x26", NOP2),
     # /visit: "cmp byte [rsi+0x3bc0],0 / je 0x140069a01" (mirror requirement).
     ("visit-mirror", 0x14006A093, b"\x0f\x84\x68\xf9\xff\xff", NOP6),
+    # Inside a connected .creative-test: realm the dispatcher takes a restricted
+    # branch that only forwards server command names, so every local command
+    # (/give, /wear, /trim, ...) falls through to the unavailable message.
+    # "je 0x14006943a" -> unconditional jmp: always run the local chain.
+    ("local-dispatch-in-test-realm", 0x140068F50, b"\x0f\x84\xe4\x04\x00\x00",
+     b"\xe9\xe5\x04\x00\x00\x90"),
     # --- creative inventory sub_1402f3010 -----------------------------------
     # The 14 local-state gates that print
     # "Live creative inventory is unavailable right now."
