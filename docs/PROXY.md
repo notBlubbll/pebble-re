@@ -51,6 +51,19 @@ Run the synthetic tests with:
 python -m unittest _re.test_proxy _re.test_spectator_toggle
 ```
 
+## `.c` - local creative toggle
+
+Plain chat `.c` flips the proxy's local view between `creative` and `survival`
+and answers with a local `game_mode` frame, so the client prints
+"Game mode set to Creative." / "... Survival." The frame is consumed at the
+proxy; the server keeps whatever mode it already had. Note the direction: the
+proxy starts in `creative`, so the first `.c` switches to `survival` and the
+second switches back.
+
+A slash command cannot do this from a stock client: every unknown `/` token is
+eaten by the dispatcher before the proxy sees it, which is why this is plain
+text.
+
 ## Experimental `/v`: split local creative and server spectator
 
 This is an **unverified experiment, not a guarantee of invisibility**. With the

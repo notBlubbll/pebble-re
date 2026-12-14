@@ -7,6 +7,8 @@ Set PEBBLE_PROXY_TRANSPARENT=1 to record without modifying traffic.
 Set PEBBLE_PROXY_OPERATOR=0 to disable operator injection only.
 Set PEBBLE_PROXY_SUPPORTER=1 to give the local client a gold name/cape view.
 Set PEBBLE_PROXY_PORT to choose a different loopback listener port.
+Plain chat ".c" toggles the local view between creative and survival; it is
+never forwarded, because the stock client eats every unknown slash command.
 Chat "/g <item> [count]" (alias "/drop") is answered locally: the command text
 is never forwarded, and unless PEBBLE_PROXY_DROP_UPSTREAM=0 the proxy sends one
 synthetic drop_ground_item for it. Server acceptance is not guaranteed.
@@ -200,7 +202,12 @@ def pump(src, dst, tag, spectator=None, session=None):
                         mode = m.get("mode")
                     else:
                         txt = (m.get("text") or "").strip().lower()
-                        if txt in ("/creative", "/survival", "/spectator"):
+                        # ".c" is plain chat, so it reaches the proxy where a
+                        # slash command never would. Toggle the local view.
+                        if txt == ".c":
+                            current = spectator.get_local_mode() if spectator is not None else FORCED_MODE
+                            mode = "survival" if current == "creative" else "creative"
+                        elif txt in ("/creative", "/survival", "/spectator"):
                             mode = txt[1:]
                         else:
                             parts = txt.split()

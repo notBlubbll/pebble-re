@@ -289,6 +289,19 @@ class DropCommand(unittest.TestCase):
                                                drop_plain=True, drop_reply="styled")
                 self.assertEqual([m["type"] for m in upstream], ["drop_ground_item"])
 
+    def test_plain_dot_c_toggles_the_local_view(self):
+        ctx, upstream, replies = self.run_pump(
+            [{"type": "chat", "text": ".c"}, {"type": "chat", "text": ".c"}])
+        self.assertEqual(upstream, [])          # the command is never forwarded
+        self.assertEqual([m["mode"] for m in replies], ["survival", "creative"])
+        self.assertEqual(ctx["FORCED_MODE"], "creative")
+
+    def test_dot_c_is_not_swallowed_in_transparent_mode(self):
+        message = {"type": "chat", "text": ".c"}
+        _, upstream, replies = self.run_pump([message], transparent=True)
+        self.assertEqual(upstream, [message])
+        self.assertEqual(replies, [])
+
     def test_pose_motion_moves_the_drop_anchor(self):
         messages = [{"type": "pose_motion", "position": [7.0, 64.0, -2.0],
                      "yaw": 0.0, "motion": 1},
