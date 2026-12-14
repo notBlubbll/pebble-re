@@ -5,6 +5,7 @@ alter client-to-server requests, acknowledgements, or server removal notices.
 """
 import json
 import math
+import threading
 import time
 
 
@@ -15,7 +16,7 @@ class GroundDisplayFilter:
     until the server announces its removal; no fabricated removals are sent.
     """
 
-    def __init__(self, interval=5.0, clock=time.monotonic, max_tracked=100000):
+    def __init__(self, interval=5.0, clock=time.monotonic, max_tracked=100000, filter_carried=False):
         self.interval = interval
         self.clock = clock
         self.max_tracked = max_tracked
@@ -25,6 +26,26 @@ class GroundDisplayFilter:
         self.last_shown = None
         self.suppressed = 0
         self.disabled = False
+        self.filter_carried = filter_carried
+        self.active = set()
+        self._lock = threading.RLock()
+
+    def observe_client(self, message):
+        """Keep IDs involved in this connection's own transactions visible."""
+        if not self.filter_carried or not isinstance(message, dict):
+            return
+        typ = message.get('type')
+        if typ not in ('drop_ground_item', 'take_ground_item', 'settle_ground_item'):
+            return
+        realm = self._realm(message.get('realm'))
+        ident = message.get('item', {}).get('id') if typ == 'drop_ground_item' and isinstance(message.get('item'), dict) else message.get('id')
+        if realm is None or not self._id(ident):
+            return
+        with self._lock:
+            if len(self.active) >= self.max_tracked:
+                self.disabled = True
+            else:
+                self.active.add((realm, ident))
 
     @staticmethod
     def _realm(value):
@@ -74,6 +95,10 @@ class GroundDisplayFilter:
         removal notices are never changed. Unexpectedly large tracking state
         disables filtering for the connection rather than discarding state.
         """
+        with self._lock:
+            return self._filter(message)
+
+    def _filter(self, message):
         if self.disabled or not isinstance(message, dict):
             return message
         typ = message.get('type')
@@ -103,10 +128,20 @@ class GroundDisplayFilter:
             return message
         for ident in gone:
             key = (realm, ident)
+            self.active.discard(key)
             self.hidden.discard(key)
             self._remove_visible(key)
         shown = []
         for item, key, position in prepared:
+            # Never hide IDs involved in this connection's own transactions or
+            # held items. The stricter carried filter is separately opt-in:
+            # transactions from a previous connection remain unknowable here.
+            if key in self.active or item.get('held') is True or (
+                    not self.filter_carried and item.get('carried') is not None):
+                self.hidden.discard(key)
+                self._set_visible(key, position)
+                shown.append(item)
+                continue
             if key in self.hidden:
                 self.suppressed += 1
                 continue

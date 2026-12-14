@@ -4,7 +4,10 @@ Run:  python _re/server.py
 Then: $env:PEBBLE_SERVER = "127.0.0.1:28443"; Pebble.exe
 Every frame is logged to _re/captures/server-<ts>.log.
 """
-import socket, json, struct, zlib, threading, datetime, os, secrets, base64, gzip, time, hashlib, re, sqlite3, math
+import socket, json, struct, zlib, threading, datetime, os, secrets, base64, gzip, time, hashlib, re, sqlite3, math, sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from mods.private_server.commands import test_realm as test_realm_mod, v as vanish_mod
 
 try:
     from . import accounts, admin_api, discord_webhook, friends
@@ -55,6 +58,7 @@ SERVER_MIRROR = os.environ.get("PEBBLE_SERVER_MIRROR", "1") == "1"
 UNTAGGED_CHAT_GLOBAL = os.environ.get("PEBBLE_UNTAGGED_CHAT") == "global"
 SYNC_SIM = os.environ.get("PEBBLE_SYNC_SIM") == "1"
 PVP_ENABLED = os.environ.get("PEBBLE_PVP") == "1"
+PRIVATE_VANISH = os.environ.get("PEBBLE_MOD_PRIVATE_VANISH") == "1"
 NOTICE_GRACE = float(os.environ.get("PEBBLE_NOTICE_GRACE_SECONDS", "30"))
 if not math.isfinite(NOTICE_GRACE) or not 0 <= NOTICE_GRACE <= 600:
     raise ValueError("invalid server leave notice delay")
@@ -424,25 +428,26 @@ def broadcast(obj, skip=None):
 
 def broadcast_roster():
     with lock:
-        players = [{"id": s["id"], "name": s["name"],
-                    "realm": s.get("realm") or {"kind": "hall"}}
-                   for s in SESSIONS.values()]
-        broadcast({"type": "roster", "players": players})
-        for ident in list(SESSIONS):
+        for ident, viewer in list(SESSIONS.items()):
+            players = [{"id": s["id"], "name": s["name"],
+                        "realm": s.get("realm") or {"kind": "hall"}}
+                       for s in SESSIONS.values() if vanish_mod.visible_to(s, viewer, PRIVATE_VANISH)]
             styles = [{"id": p["id"],
                        "style": name_style(SESSIONS[p["id"]]) if p["id"] == ident else "gold"}
                       for p in players]
             try:
+                send(CLIENTS[ident], {"type": "roster", "players": players})
                 send(CLIENTS[ident], {"type": "name_styles", "players": styles})
+                send(CLIENTS[ident], {"type": "wearing", "players": [{"id": p["id"], "cape": "gold"} for p in players]})
             except (OSError, KeyError):
                 pass
-        broadcast({"type": "wearing", "players": [{"id": p["id"], "cape": "gold"} for p in players]})
 
 def send_outfit_snapshot(c, state):
     with lock:
         players = [{"id": ident, "outfit": peer["outfit"]}
                    for ident, peer in SESSIONS.items()
-                   if ident != state["id"] and "outfit" in peer]
+                   if ident != state["id"] and "outfit" in peer
+                   and vanish_mod.visible_to(peer, state, PRIVATE_VANISH)]
         # Multiple outfits packets are observed on the official connection;
         # keep each comfortably below the client's 16 KiB frame limit.
         batch, size = [], 32
@@ -457,7 +462,7 @@ def send_outfit_snapshot(c, state):
 
 def relay_outfit(state):
     with lock:
-        if not state.get("joined") or "outfit" not in state:
+        if not state.get("joined") or "outfit" not in state or vanish_mod.hidden(state, PRIVATE_VANISH):
             return
         packet = {"type": "outfits", "players": [{"id": state["id"], "outfit": state["outfit"]}]}
         for ident, peer in list(SESSIONS.items()):
@@ -486,14 +491,32 @@ def broadcast_pose(state, motion=None):
             packet = {"type": "poses_moving", "players": [player], "motions": [motion]}
         for ident, peer in list(SESSIONS.items()):
             if (peer.get("joined") and peer.get("realm") == state["realm"]
+                    and vanish_mod.visible_to(state, peer, PRIVATE_VANISH)
                     and (motion is not None or ident != state["id"])):
                 try:
                     send(CLIENTS[ident], packet)
                 except (OSError, KeyError):
                     pass
 
+def set_player_mode(c, state, mode):
+    """Persist the requested local mode and update the optional visibility view."""
+    with lock:
+        p = load_player(state["id"])
+        previous = state.get("mode", p.get("mode", "creative"))
+        p["mode"] = mode
+        save_player(state["id"], p)
+        state["mode"] = mode
+        send(c, {"type": "game_mode", "mode": mode})
+        if PRIVATE_VANISH and (previous == "spectator") != (mode == "spectator"):
+            broadcast_roster()
+            if mode != "spectator":
+                relay_outfit(state)
+                broadcast_pose(state)
+
 def announce_connection(state, joined):
     """Use normal global chat for visible, plainly styled server notices."""
+    if vanish_mod.hidden(state, PRIVATE_VANISH):
+        return
     notice = {"type": "styled_chat",
               "from": {"id": "ffffffffffffffffffffffffffffffff", "name": "",
                        "realm": {"kind": "hall"}},
@@ -524,6 +547,8 @@ def schedule_leave(state):
     timer.start()
 
 def announce_world_entry(state):
+    if vanish_mod.hidden(state, PRIVATE_VANISH):
+        return
     notice = {"type": "styled_chat",
               "from": {"id": "ffffffffffffffffffffffffffffffff", "name": "",
                        "realm": {"kind": "hall"}},
@@ -868,6 +893,7 @@ def handle(c, addr):
                     state["id"], state["name"] = ident, name
                     if first_hello:
                         state["look"] = load_look(ident)
+                        state["mode"] = load_player(ident).get("mode", "creative")
                     CLIENTS[ident], SESSIONS[ident] = c, state
                     # Complete registration and the announcement atomically so
                     # a later connection cannot receive an earlier join notice
@@ -1059,12 +1085,11 @@ def handle(c, addr):
                                 "creative": "creative", "2": "spectator",
                                 "spectator": "spectator"}.get(choice)
                         if mode:
-                            p = load_player(state["id"])
-                            p["mode"] = mode
-                            save_player(state["id"], p)
-                            send(c, {"type": "game_mode", "mode": mode})
+                            set_player_mode(c, state, mode)
                         else:
                             send(c, {"type": "error", "message": "Use /gamemode survival, creative, or spectator."})
+                    elif cmd == "v" and len(parts) == 1 and PRIVATE_VANISH:
+                        set_player_mode(c, state, vanish_mod.toggle_mode(state))
                     elif cmd == "tp" and len(parts) >= 4:
                         try:
                             pos = [float(parts[1]), float(parts[2]), float(parts[3])]
@@ -1093,10 +1118,7 @@ def handle(c, addr):
                 if m not in MODES:
                     send(c, {"type": "error", "message": "Use survival, creative, or spectator."})
                     continue
-                p = load_player(state["id"])
-                p["mode"] = m
-                save_player(state["id"], p)
-                send(c, {"type": "game_mode", "mode": m})
+                set_player_mode(c, state, m)
             elif t == "creative_stack":
                 # A grant response has not yet been verified. Never acknowledge
                 # success or pretend the item was added to the client inventory.
@@ -1106,12 +1128,9 @@ def handle(c, addr):
                 # One rejection per observed sequential page batch prevents a
                 # 155-page request from producing 155 rejection messages. A new
                 # index 0 also permits retry after an interrupted batch.
-                idx, total = msg.get("index"), msg.get("total")
-                if (type(idx) is int and idx == 0) or not state.get("discarding_test_realm"):
-                    send(c, {"type": "test_realm_rejected",
-                             "reason": "Private test realms are not implemented on this local server."})
-                state["discarding_test_realm"] = not (
-                    type(idx) is int and type(total) is int and 0 <= idx == total - 1)
+                rejection = test_realm_mod.reject_page(state, msg)
+                if rejection is not None:
+                    send(c, rejection)
             elif t == "teleport_request":
                 request_teleport(c, state, msg.get("player"))
             elif t == "teleport_accept":

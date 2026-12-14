@@ -75,6 +75,36 @@ class GroundDisplayFilterTests(unittest.TestCase):
         self.assertEqual(filtered['gone'], [55])
         self.assertEqual(self.view.filter(news(gone=[1])), news(gone=[1]))
 
+    def test_carried_updates_are_never_hidden_even_if_previously_hidden(self):
+        self.view.filter(news([item(1, [0, 0, 0])]))
+        hidden = item(2, [0, 0, 0])
+        self.assertIsNone(self.view.filter(news([hidden])))
+        carried = dict(hidden, carried={'record': 10}, held=True)
+        self.assertEqual(self.view.filter(news([carried])), news([carried]))
+        # The item was exposed to the client, so later normal updates must pass.
+        self.assertEqual(self.view.filter(news([hidden])), news([hidden]))
+
+    def test_strict_carried_filter_preserves_current_transactions_and_held(self):
+        view = GroundDisplayFilter(clock=lambda: 0, filter_carried=True)
+        first = dict(item(1, [0, 0, 0]), carried={'record': 'example'})
+        hidden = dict(item(2, [0, 0, 0]), carried={'record': 'example'})
+        active = dict(item(3, [0, 0, 0]), carried={'record': 'example'})
+        held = dict(item(4, [0, 0, 0]), carried={'record': 'example'}, held=True)
+        view.observe_client({'type': 'drop_ground_item', 'realm': REALM, 'item': active})
+        self.assertEqual(view.filter(news([first, hidden, active, held])), news([first, active, held]))
+        view.observe_client({'type': 'take_ground_item', 'realm': REALM, 'id': 2})
+        self.assertEqual(view.filter(news([hidden])), news([hidden]))
+        self.assertEqual(view.filter(news(gone=[2, 3])), news(gone=[2, 3]))
+        self.assertFalse(view.active)
+
+    def test_active_limit_fails_open(self):
+        view = GroundDisplayFilter(clock=lambda: 0, max_tracked=1, filter_carried=True)
+        view.observe_client({'type': 'take_ground_item', 'realm': REALM, 'id': 2})
+        view.observe_client({'type': 'take_ground_item', 'realm': REALM, 'id': 3})
+        msg = news([item(2, [0, 0, 0]), item(3, [0, 0, 0])])
+        self.assertTrue(view.disabled)
+        self.assertIs(view.filter(msg), msg)
+
     def test_snapshot_cursor_and_other_fields_are_preserved(self):
         msg = {'type': 'ground_items', 'realm': REALM,
                'items': [item(1, [0, 0, 0]), item(2, [1, 0, 0])], 'next': 99, 'extra': 'keep'}
@@ -139,7 +169,7 @@ class ProxyWireTests(unittest.TestCase):
         drop = {'type': 'drop_ground_item', 'realm': REALM, 'item': item(3, [0, 0, 0])}
         source, dest = FakeSocket(encode(take) + encode(drop)), FakeSocket()
         with patch.object(proxy, 'TRANSPARENT', False), patch.object(proxy, 'log'), patch.object(proxy, 'record'):
-            proxy.pump(source, dest, 'C>S')
+            proxy.pump(source, dest, 'C>S', view)
         self.assertEqual(decode(dest.sent), [take, drop])
 
 
