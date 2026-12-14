@@ -1,0 +1,29 @@
+# pebble-re-run\events.log — running log of every action/event for the /give bypass.
+# Append-only. Format: <timestamp> <event> <detail>
+
+2026-12-14T12:19  proxy        user's original proxy running on 127.0.0.1:28443 (live multiplayer session)
+2026-12-14T12:2x  research     /give handler 0x14007ae40 ungated, client-side; "unavailable in this session" emit lea at 0x140069a01 (partner mov r8d,0x2c at +7)
+2026-12-14T12:3x  patch#1      0x140069a01 -> jmp 0x14006b9b4 (give arm). RESULT: game froze/crashed on /give torch 64
+2026-12-14T12:3x  revert#1     restored 488d155a9ded01 at 0x140069a01
+2026-12-14T12:3x  patch#2      0x140069a01 -> jmp 0x14006a2c0 (give compare). RESULT: game crashed again on /give
+2026-12-14T12:4x  revert#2     restored 488d155a9ded01 at 0x140069a01 (both copies). Patched exe now == original bytes at emit.
+2026-12-14T12:4x  note         crash.txt on disk is the STALE assets-missing error from the first mis-located launch; the /give freezes are runtime crashes with no new crash.txt.
+2026-12-14T12:4x  conclusion   redirecting from the emit is unsafe (command context/stack cleared by the time the emit runs). The session gate sits elsewhere; next step is to locate and NOP it.
+2026-12-14T13:0x  research   .pdata true fn bounds 0x1400685e0..0x140073d0d. The 10 branches->EMIT(0x140069a01) are the rdi slash-command dispatcher's no-match fallbacks (/list,/visit,...). /give (len5) is NOT in the slash list -> falls to EMIT = 'unavailable in this session'.
+2026-12-14T13:0x  research   REAL give compare: cmp dword[r14],0x65766967 at 0x14006a6c0; je 0x14006bdb4. REAL give arm 0x14006bdb4: mov rcx,rsi; mov r8,[rsp+0x40]; call 0x14007b240 (handler). Prior patches hit DRIFTED addrs (0x14006a2c0/0x14006b9b4) = why they crashed.
+2026-12-14T13:0x  patch#3    0x140069a01 -> E9 AE 23 00 00 (jmp 0x14006bdb4, correct give arm). Both copies. Relaunched via retest_give.ps1 (proxy pid 57352). Awaiting /give torch 64 test. Risk: handler rdx (args ptr) may be invalid at EMIT.
+
+2026-12-14T13:1x  crash#3    EMIT->arm(0x14006bdb4) crashed: handler arg2 rdx invalid at emit. No fault-address dump (crash.txt stale).
+2026-12-14T13:1x  research   give arm 0x14006bdb4 also reached by first-char dispatch 0x14006a03c ('i'); there rdx=args struct (0x140069ffc lea rdx,[rdi+0x10]); generic path loads args from [rsp+0x48].
+2026-12-14T13:1x  patch#4    EMIT trampoline: 48 8b 54 24 48 (mov rdx,[rsp+0x48]) + e9 a9 23 00 00 (jmp 0x14006bdb4). Both copies. Relaunched (proxy 57352). Awaiting /give torch 64.
+
+2026-12-14 CRASH LOG (WER Application event, pid 0x7C4C): Exception 0xc0000005 (access violation), fault offset 0x7b26a -> VA 0x14007b26a = handler 0x14007b240 instr 'mov rax,[rdx+8]'. CONFIRMS rdx (arg2 args-struct) invalid at the emit redirect. (0xc000041d entries = secondary fatal exit.) Fix must make rdx a valid args struct; trampoline patch#4 loads rdx from [rsp+0x48].
+
+2026-12-14 patch#5 DIAGNOSTIC: EMIT trampoline -> mov rdx,0x1426d9000 (zeroed .bss) ; jmp 0x14006bdb4. [rdx+8]=0 => handler no-args path, NO crash. Confirms redirect reaches handler. If /give no longer crashes, rdx was the only fault; next feed real args struct.
+
+[13:16] NEW SESSION SETUP (/visit goal). New pebble-re-main extracted 13:14 (new proxy.py w/ env knobs PEBBLE_PROXY_*). Stale old-repo proxy pid 57352 killed; new proxy pid 37064 listening 127.0.0.1:28443 -> pebbleworlds.com:28443, inject_operator=True, defaults otherwise. Launch script: pebble-re-run\launch_visit.ps1 (-ProxyOnly/-NoReuse/-GameExe). /give now works via proxy UNPATCHED (friend confirmed); /visit is the new target. Original Pebble.exe is the baseline binary.
+
+[13:20] Copied friend's changes into pebble-re-run\friend_changes (49 timestamp-filtered files + docs/PROXY.md + mods/clientside). Key: /visit gate = capability client+0x3bc0 + friend-list target (COMMANDS.md:233); unlock_1207.py removes /visit mirror requirement; /give ungated in 1207. launch_visit.ps1 gained -HandedOff/-SavesRoot for patched copies.
+
+[13:4x] /visit research   gate confirmed at 0x14006a08c-93 (cmp byte[rsi+0x3bc0],0 -> je EMIT 0x140069a01). Arm fallthrough 0x14006a099: two 0x140025e50 lookups then handler 0x1400dfc80 (rcx=client, r8=target|0, edx=0) via 0x14006c147. Mirror flag +0x3bc0 written by record arm 0x1402acc61 fed by tag PBFRTV v4 (movabs 0x5042465254560004 at 0x1402a8d8e). welcome frame carries 'mirror' field (WORLD.md:22) - candidate proxy injection.
+[13:4x] patch#visit  unlock_1207.py dry-run OK (21 patches vs installed exe, sha matches). Built pebble-re-run\Pebble_visit_patched.exe; copied to build folder next to assets. Launching with -HandedOff + isolated saves (state\patched-saves). Awaiting user login + /visit test.
