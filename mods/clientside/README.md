@@ -58,6 +58,7 @@ message comes from a different path.
 | `/time`, `/weather` | `0x140068eb9` | `74 34` | no longer require `client+0x5ec8 != 0` |
 | `/time`, `/weather` | `0x140068ec7` | `75 26` | no longer require `client+0x3878 == 1` |
 | `/visit` | `0x14006a093` | `0f 84 68 f9 ff ff` | no longer require the mirror byte `client+0x3bc0` |
+| local chain inside a test realm | `0x140068f50` | `0f 84 e4 04 00 00` -> `e9 e5 04 00 00 90` | always run the local command chain instead of the test-realm branch that only forwards server command names |
 
 The creative-inventory path `sub_1402f3010` (middle-click stack requests, not
 `/give`) has its own 14 local-state gates at `0x1402f306d` .. `0x1402f3125`
@@ -116,7 +117,7 @@ a declarative package, `packages/creative-unlocker.pbmod`, which contains only
 `mod.json`:
 
 ```json
-{"format": "pbmod/1", "name": "creative-unlocker", "version": "1.1.0",
+{"format": "pbmod/1", "name": "creative-unlocker", "version": "1.2.0",
  "target_build": 2026121207, "target_sha256": "8ade...5610",
  "patches": [{"name": "creative-inventory-item-arm", "va": "0x1402f312b",
               "original": "0fb7c5ff...", "patch": "e91b00000090..."}]}
@@ -146,8 +147,9 @@ Guarantees, each covered by `_re/test_pbmod.py`:
 - every patch must match its `original` bytes exactly, so a different build
   fails at the site instead of being patched at the wrong offset;
 - two mods may not patch overlapping bytes;
-- the output is cached as `<first-mod>-<modset hash>.exe` and an existing file
-  with different contents is never overwritten;
+- the output is cached as `<first-mod>-<modset hash>.exe`, where the hash covers
+  the patch bytes as well as the names and versions, and an existing file with
+  different contents is never overwritten;
 - `PEBBLE_HANDED_OFF=1` is set for the launched copy, so the updater cannot hand
   off to the installed build and silently discard the patch;
 - the packaged patches reproduce `unlock_1207.patch_image()` byte for byte.
