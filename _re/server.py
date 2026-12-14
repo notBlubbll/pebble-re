@@ -1427,7 +1427,6 @@ def handle(c, addr):
                 CLIENTS.pop(state["id"], None)
                 SESSIONS.pop(state["id"], None)
                 refresh_friend_presence(state["id"])
-        send_notice_tests(c, state)
                 for key in list(TELEPORT_REQUESTS):
                     if state["id"] in key:
                         TELEPORT_REQUESTS.pop(key, None)
