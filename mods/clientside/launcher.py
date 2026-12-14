@@ -72,6 +72,12 @@ def main(argv=None):
     parser.add_argument("--server-name", default=None, help="PEBBLE_SERVER_NAME shown on the title screen")
     parser.add_argument("--web-url", default=None, help="PEBBLE_WEB_URL for the login endpoint")
     parser.add_argument("--launch", action="store_true", help="start the patched copy")
+    parser.add_argument("--autologin", action="store_true",
+                        help="press Play on the main menu after starting the game")
+    parser.add_argument("--autologin-presses", type=int, default=2,
+                        help="how many times to press Enter (default 2)")
+    parser.add_argument("--autologin-title", default="Pebble",
+                        help="window title substring for the automation (default Pebble)")
     parser.add_argument("--dry-run", action="store_true", help="verify everything, write nothing")
     parser.add_argument("--list", action="store_true", help="show the patches in each mod")
     args = parser.parse_args(argv)
@@ -108,9 +114,19 @@ def main(argv=None):
                        ("PEBBLE_SAVES", str(args.saves) if args.saves else None)):
         if value:
             env[key] = value
-    print(f"Starting {target.name}; saves={env.get('PEBBLE_SAVES', '(default)')} "
-          f"server={env.get('PEBBLE_SERVER', '(default)')}")
-    return subprocess.call([str(target)], cwd=str(target.parent), env=env)
+    game = subprocess.Popen([str(target)], cwd=str(target.parent), env=env)
+    print(f"Started {target.name} pid {game.pid}")
+    if args.autologin:
+        # The menu has no skip flag, so drive the window we just started. Targeting
+        # the pid matters: several clients can run and all are titled "Pebble".
+        import threading
+        from . import autologin
+        threading.Thread(target=autologin.main, daemon=True, kwargs={"argv": [
+            "--title", args.autologin_title,
+            "--pid", str(game.pid),
+            "--presses", str(args.autologin_presses),
+        ]}).start()
+    return game.wait()
 
 
 if __name__ == "__main__":

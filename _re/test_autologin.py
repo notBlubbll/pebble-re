@@ -1,0 +1,111 @@
+"""Offline tests for the menu automation; no window is touched."""
+import unittest
+from unittest.mock import MagicMock, patch
+import time
+
+from mods.clientside import autologin, launcher
+
+
+class WindowChoice(unittest.TestCase):
+    def test_no_match_is_an_error(self):
+        with self.assertRaises(SystemExit):
+            autologin.choose([])
+
+    def test_single_match_wins(self):
+        self.assertEqual(autologin.choose([(0x1234, "Pebble", 11)]), (0x1234, "Pebble", 11))
+
+    def test_several_matches_need_a_decision(self):
+        matches = [(0x1, "Pebble", 11), (0x2, "Pebble (2)", 22)]
+        with self.assertRaises(SystemExit) as caught:
+            autologin.choose(matches)
+        self.assertIn("--hwnd", str(caught.exception))
+        self.assertEqual(autologin.choose(matches, first=True), (0x1, "Pebble", 11))
+        self.assertEqual(autologin.choose(matches, hwnd=0x2), (0x2, "Pebble (2)", 22))
+        with self.assertRaises(SystemExit):
+            autologin.choose(matches, hwnd=0x3)
+
+
+class ArgumentHandling(unittest.TestCase):
+    def test_negative_presses_are_rejected(self):
+        with self.assertRaises(SystemExit):
+            autologin.main(["--presses", "-1"])
+
+    def test_dry_run_reports_and_presses_nothing(self):
+        with patch.object(autologin, "find_windows", return_value=[(0x1, "Pebble", 11)]), \
+             patch.object(autologin, "press", side_effect=AssertionError("pressed")) as press:
+            self.assertEqual(autologin.main(["--dry-run"]), 0)
+            press.assert_not_called()
+
+    def test_presses_are_sent_the_requested_number_of_times(self):
+        with patch.object(autologin, "find_windows", return_value=[(0x1, "Pebble", 11)]), \
+             patch.object(autologin, "press") as press, patch.object(autologin.time, "sleep"):
+            self.assertEqual(autologin.main(["--presses", "3"]), 0)
+            self.assertEqual(press.call_count, 3)
+            press.assert_called_with(0x1)
+
+    def test_missing_launch_target_is_refused(self):
+        with self.assertRaises(SystemExit):
+            autologin.main(["--launch", "Z:\\does\\not\\exist.exe"])
+
+    def test_title_match_is_case_insensitive(self):
+        with patch.object(autologin, "find_windows", return_value=[(0x1, "PEBBLE 0.1.0", 11)]) as find, \
+             patch.object(autologin, "press"):
+            autologin.main(["--title", "pebble", "--presses", "0"])
+            find.assert_called_with("pebble")
+
+
+class LauncherWiring(unittest.TestCase):
+    def test_autologin_flags_exist(self):
+        import inspect
+        source = inspect.getsource(launcher.main)
+        self.assertIn("--autologin", source)
+        self.assertIn("autologin.main", source)
+
+    def test_autologin_is_not_started_without_the_flag(self):
+        import pathlib
+        fake = MagicMock(pid=4321)
+        fake.wait.return_value = 0
+        with patch.object(launcher, "build", return_value=(pathlib.Path("x.exe"), [], True)), \
+             patch.object(launcher.subprocess, "Popen", return_value=fake) as popen, \
+             patch.object(launcher, "discover", return_value=[]), \
+             patch.object(launcher.pbmod, "load", return_value={"name": "m", "version": "1",
+                                                                "target_sha256": "0" * 64,
+                                                                "patches": []}), \
+             patch("mods.clientside.autologin.main") as auto:
+            self.assertEqual(launcher.main(["--mod", "m.pbmod", "--launch"]), 0)
+            popen.assert_called_once()
+            auto.assert_not_called()
+            fake.wait.assert_called_once()
+
+    def test_autologin_targets_the_started_pid(self):
+        import pathlib
+        fake = MagicMock(pid=4321)
+        fake.wait.return_value = 0
+        with patch.object(launcher, "build", return_value=(pathlib.Path("x.exe"), [], True)), \
+             patch.object(launcher.subprocess, "Popen", return_value=fake), \
+             patch.object(launcher, "discover", return_value=[]), \
+             patch.object(launcher.pbmod, "load", return_value={"name": "m", "version": "1",
+                                                                "target_sha256": "0" * 64,
+                                                                "patches": []}), \
+             patch("mods.clientside.autologin.main") as auto:
+            launcher.main(["--mod", "m.pbmod", "--launch", "--autologin"])
+            for _ in range(100):
+                if auto.called:
+                    break
+                time.sleep(0.01)
+            auto.assert_called_once()
+            argv = auto.call_args.kwargs["argv"]
+            self.assertIn(str(fake.pid), argv)
+            self.assertIn("--pid", argv)
+
+    def test_pid_narrowing_beats_two_identical_titles(self):
+        matches = [(0x10, "Pebble", 111), (0x20, "Pebble", 222)]
+        self.assertEqual(autologin.choose(matches, title="Pebble", pid=222)[0], 0x20)
+        with self.assertRaises(SystemExit):
+            autologin.choose(matches, title="Pebble")
+        with self.assertRaises(SystemExit):
+            autologin.choose(matches, pid=333)
+
+
+if __name__ == "__main__":
+    unittest.main()
