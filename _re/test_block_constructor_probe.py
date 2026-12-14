@@ -120,7 +120,7 @@ class BlockConstructorTests(unittest.TestCase):
                          ('mov', 'qword ptr [rip + 0x1604569], rbx'))
 
     def test_document_table_matches_probe(self):
-        text = (ROOT / 'doc' / 'BLOCKS.md').read_text(encoding='utf8')
+        text = (ROOT / 'docs' / 'BLOCKS.md').read_text(encoding='utf8')
         generated = self.probe.table_markdown(self.table)
         self.assertIn('<!-- BEGIN ZERO-DATA TABLE -->\n' + generated +
                       '\n<!-- END ZERO-DATA TABLE -->', text)
