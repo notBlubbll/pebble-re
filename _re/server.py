@@ -573,6 +573,18 @@ def announce_death(state, cause):
         text = f"{state['name']} was slain by {cause}"
     else:
         text = f"{state['name']} died ({cause})"
+    # The wire message the client actually renders: {victim, cause}. A vanished
+    # player's death must not be announced, or it reveals that they are there.
+    if not vanish_mod.hidden(state, PRIVATE_VANISH):
+        notice = {"type": "death_notice", "victim": player_info(state), "cause": cause}
+        with lock:
+            for ident, peer in list(SESSIONS.items()):
+                if (ident != state["id"] and peer.get("joined")
+                        and peer.get("realm") == state.get("realm") and ident in CLIENTS):
+                    try:
+                        send(CLIENTS[ident], notice)
+                    except (OSError, KeyError):
+                        pass
     admin_message("chat", text, None)
 
 def refresh_sim(realm):
