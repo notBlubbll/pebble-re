@@ -278,9 +278,14 @@ position; the client then streams its new pose upstream as normal movement.
 
 | patch | address | effect |
 |---|---|---|
-| map-stub-padding | `.text` SizeOfRawData | map the 245-byte stub written in the section padding |
+| map-stub-padding | `.text` SizeOfRawData | map the 265-byte stub written in the section padding |
 | stub | `0x141e802f0` (padding) | prefix check, 3-token splitter, call `0x140077e20` |
 | chat-submit hook | `0x140038e17` | replaces the `/` first-char branch (`83 b8 c8 39 00 00 ff 0f 84 6d 29 00 00`) |
+
+`v-trigger.pbmod` uses the separate `.pdata` padding (stub at `0x142544a48`)
+so it can be combined with `tp-command.pbmod` in one patched client. The
+launcher's default `--mods-dir mods/clientside/packages` applies every shipped
+package together; `mods\pbmod.cmd --dry-run` verifies the complete set.
 
 Every other message follows the original branch (`/` to the slash dispatcher,
 anything else to plain chat including invalid `.tp` forms), so the proxy still
@@ -350,31 +355,38 @@ movement hook at `0x14022ebcc` scales the local movement-input vector
 integration, so both walking and sprinting scale. Invalid values keep the
 normal chat path. The multiplier resets to 1x when the client restarts.
 
-## `tpa-unlocker.pbmod` - teleport requests on a private server
+## `tpa-unlocker.pbmod` - Magic Mirror gates for `/tpa`, `/visit`, `/home`
 
-`/tpa` refuses before sending anything unless the server grants the Magic
-Mirror capability tracked in `client+0x3bc0`, or the player's inventory contains
-Magic Mirror item `0x1f4` (500). A private server that implements
-`teleport_request`/`teleport_accept` never sets that byte, so the stock client
-answers with `Teleport requests need a Magic Mirror on this server.` The
-`/tpaccept` handler (`sub_1402c96b0`) has no mirror gate.
-
-The package skips both gates in the `/tpa` path (`sub_1400df810` and its send
-helper `sub_1400dfee0`):
+The 1207 client tracks the server's Magic Mirror capability in
+`client+0x3bc0` (and the home mirror state in `client+0x3bc8`). A server that
+does not send the internal `PBFRTV` capability event - including the official
+server and the local emulator - leaves those bytes zero, so `/tpa` answers
+`Teleport requests need a Magic Mirror on this server.`, `/visit` fails its
+helper re-check, and `/home` can refuse. The `creative-unlocker` package already
+NOPs the `/visit` dispatcher gate at `0x14006a093`; this package patches the
+remaining mirror gates without overlapping it:
 
 | patch | address | original | effect |
 |---|---|---|---|
-| `/tpa` handler gate | `0x1400df830` | `75 18` -> `eb 18` | always take the "supported" path in `sub_1400df810` |
-| `/tpa` send-helper gate | `0x1400dff12` | `75 18` -> `eb 18` | same in `sub_1400dfee0` |
+| `/tpa` handler gate | `0x1400df830` | `75 18` -> `eb 18` | skip the mirror/item check in `sub_1400df810` |
+| `/tpa` send-helper gate | `0x1400dff12` | `75 18` -> `eb 18` | skip the mirror/item check in `sub_1400dfee0` |
+| `/tpa` offline-branch gate | `0x1400df959` | `0f 84 ...` -> NOP6 | always search the friends/offline branch |
+| `/visit` helper re-check | `0x1400e00bd` | `80 b9 ... 01 75 22` -> NOP9 | helper `sub_1400e00b0` no longer returns false without `+0x3bc0` |
+| `/home` mirror gate | `0x140069d68` | `74 1d` -> `eb 1d` | skip the `+0x3bc8`/item check in `/home` |
+| friends-panel flag | `0x1402c545d` | `movzx ebp, byte [rax+0x3bc0]` -> `mov ebp, 1` | panel sees the capability |
+| friends-panel gate | `0x1402c83e8` | compare `+0x3bc0` with `0xff` | always take the mirror-enabled branch |
 
-**Server-side alternative:** the local emulator (and `_re/start_local.ps1`)
-injects Magic Mirror item 500 into login progress by default
-(`PEBBLE_GUEST_MIRROR=0` disables it). The client accepts the item fallback, so
-a stock client can `/tpa <online player>` without this package; that path
-skips the friends-list search branch. `welcome.mirror:true` does not set
-`client+0x3bc0`. Keep the package if you want the capability branch/friends
-list, have a full inventory, or connect to a server without login-progress
-injection.
+`/tpaccept` itself has no mirror gate. The local emulator also injects Magic
+Mirror item 500 into login progress by default (`PEBBLE_GUEST_MIRROR=0`
+disables it), but the clientside package is what lets a probe/stock client use
+the capability branch (and works even with a full inventory or without the
+item).
+
+The local emulator (and `_re/start_local.ps1`) also injects Magic Mirror item
+500 into login progress by default (`PEBBLE_GUEST_MIRROR=0` disables it), so a
+stock client can use the item fallback. `welcome.mirror:true` does not set
+`client+0x3bc0`. Keep this package for the capability branch, the friends list,
+a full inventory, or a server without login-progress injection.
 
 It grants nothing by itself: the request still goes to the server as
 `teleport_request`, and the target still has to accept with `/tpaccept`. The

@@ -62,23 +62,27 @@ def patch_image(source):
     pe = pefile.PE(data=source, fast_load=True)
     if pe.OPTIONAL_HEADER.ImageBase != IMAGE_BASE:
         raise ValueError("unexpected image base")
-    text = next((s for s in pe.sections if s.Name.rstrip(b"\0") == b".text"), None)
-    if text is None or not (text.Characteristics & 0x20000000):
-        raise ValueError("executable text section not found")
-    old_size = text.Misc_VirtualSize
-    spare = text.SizeOfRawData - old_size
-    stub_address = IMAGE_BASE + text.VirtualAddress + old_size
+    # Keep the /v stub in the .pdata padding: tp-command uses the .text
+    # padding, and both packages must be combinable in one patched client.
+    pdata = next((s for s in pe.sections if s.Name.rstrip(b"\0") == b".pdata"), None)
+    if pdata is None:
+        raise ValueError("pdata section not found")
+    old_size = pdata.Misc_VirtualSize
+    spare = pdata.SizeOfRawData - old_size
+    stub_address = IMAGE_BASE + pdata.VirtualAddress + old_size
     stub = make_stub(stub_address)
-    cave = text.PointerToRawData + old_size
+    cave = pdata.PointerToRawData + old_size
     hook = pe.get_offset_from_rva(HOOK - IMAGE_BASE)
     if spare < len(stub) or source[cave:cave + spare] != bytes(spare):
-        raise ValueError("expected empty text-section padding is unavailable")
+        raise ValueError("expected empty pdata-section padding is unavailable")
     if source[hook:hook + len(ORIGINAL)] != ORIGINAL:
         raise ValueError("unexpected original hook instructions")
     result = bytearray(source)
     result[cave:cave + len(stub)] = stub
-    # The executable padding is in the same mapped page as the original text.
-    struct.pack_into("<I", result, text.get_file_offset() + 8, text.SizeOfRawData)
+    # Map the padding and mark .pdata executable so the stub can run.
+    header = pdata.get_file_offset()
+    struct.pack_into("<I", result, header + 8, pdata.SizeOfRawData)
+    struct.pack_into("<I", result, header + 0x24, pdata.Characteristics | 0x20000000)
     result[hook:hook + len(ORIGINAL)] = relative(b"\xe9", HOOK, stub_address) + b"\x90" * (len(ORIGINAL) - 5)
     return bytes(result)
 

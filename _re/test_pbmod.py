@@ -99,7 +99,50 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         from_package, report = pbmod.apply_mods(self.source, [pbmod.load(target)])
         self.assertEqual(from_package, bridge.patch_image(self.source))
         self.assertEqual([name for _, name, _ in report],
-                         ["map-stub-padding", "stub", "hook"])
+                         ["map-pdata-padding", "pdata-executable", "stub", "hook"])
+
+    def test_tpa_unlocker_package_has_all_mirror_gates(self):
+        target = self.dir / "tpa-unlocker.pbmod"
+        pbmod.write(target, build_pbmod.tpa_unlocker())
+        mod = pbmod.load(target)
+        self.assertEqual(mod["name"], "tpa-unlocker")
+        names = [p["name"] for p in mod["patches"]]
+        self.assertEqual(names, [
+            "tpa-mirror-gate", "tpa-send-helper-mirror-gate",
+            "tpa-offline-branch-mirror-gate", "visit-helper-mirror-gate",
+            "home-mirror-gate", "friends-panel-mirror-flag",
+            "friends-panel-mirror-gate"])
+        patched, report = pbmod.apply_mods(self.source, [mod])
+        self.assertEqual(len(report), 7)
+        pe = unlock_1207.pefile.PE(data=self.source, fast_load=True)
+        for va, expected in (
+                (0x1400DF830, "eb18"), (0x1400DFF12, "eb18"),
+                (0x1400DF959, "909090909090"),
+                (0x1400E00BD, "909090909090909090"),
+                (0x140069D68, "eb1d"),
+                (0x1402C545D, "bd010000009090"),
+                (0x1402C83E8, "80b8c03b0000ff")):
+            off = pe.get_offset_from_rva(va - 0x140000000)
+            self.assertEqual(patched[off:off + len(bytes.fromhex(expected))].hex(),
+                             expected)
+
+    def test_all_shipped_packages_apply_together(self):
+        packages = sorted((Path(__file__).resolve().parent.parent /
+                           "mods" / "clientside" / "packages").glob("*.pbmod"))
+        mods = [pbmod.load(p) for p in packages]
+        self.assertEqual({m["name"] for m in mods}, {
+            "creative-unlocker", "test-realm", "v-trigger", "tp-command",
+            "summon-unlocker", "god-mode", "speed-command", "tpa-unlocker"})
+        combined, report = pbmod.apply_mods(self.source, mods)
+        self.assertEqual(len(report), sum(len(m["patches"]) for m in mods))
+        # /v stub must not overlap tp-command's .text padding.
+        self.assertNotEqual(combined, self.source)
+        pe = unlock_1207.pefile.PE(data=self.source, fast_load=True)
+        # The /tpa mirror gate and /visit helper gate are both applied.
+        off = pe.get_offset_from_rva(0x1400DF830 - 0x140000000)
+        self.assertEqual(combined[off:off + 2], b"\xeb\x18")
+        off = pe.get_offset_from_rva(0x1400E00BD - 0x140000000)
+        self.assertEqual(combined[off:off + 9], b"\x90" * 9)
 
     def test_tp_command_package_reproduces_the_bridge_exactly(self):
         from mods.clientside.src import tp_bridge_1207 as bridge

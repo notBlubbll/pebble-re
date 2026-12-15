@@ -42,26 +42,28 @@ def test_realm():
 def v_trigger(source):
     """Package the /v trigger bridge as offset+VA patches.
 
-    The bridge writes a stub into the executable section's raw padding and also
-    raises that section's VirtualSize so the padding is mapped, which a VA-based
-    patch cannot express. Hence the mix of offset and va entries.
+    The bridge writes a stub into the .pdata padding (not .text, which
+    tp-command already uses) and raises that section's VirtualSize plus marks
+    it executable, which a VA-based patch cannot express.
     """
     import pefile
     from ...mitm.commands import v_bridge_1207 as bridge
 
     pe = pefile.PE(data=bytes(source), fast_load=True)
-    text = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".text")
-    stub_address = bridge.IMAGE_BASE + text.VirtualAddress + text.Misc_VirtualSize
+    pdata = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".pdata")
+    stub_address = bridge.IMAGE_BASE + pdata.VirtualAddress + pdata.Misc_VirtualSize
     stub = bridge.make_stub(stub_address)
-    cave = text.PointerToRawData + text.Misc_VirtualSize
-    spare = text.SizeOfRawData - text.Misc_VirtualSize
+    cave = pdata.PointerToRawData + pdata.Misc_VirtualSize
+    spare = pdata.SizeOfRawData - pdata.Misc_VirtualSize
     if len(stub) > spare:
-        raise ValueError("stub does not fit the section padding")
-    header = text.get_file_offset() + 8  # VirtualSize field
+        raise ValueError("stub does not fit the .pdata section padding")
+    if source[cave:cave + spare] != bytes(spare):
+        raise ValueError("expected empty .pdata padding is unavailable")
+    header = pdata.get_file_offset()
     hook = bridge.relative(b"\xe9", bridge.HOOK, stub_address)
     return {
         "name": "v-trigger",
-        "version": "0.1.0",
+        "version": "0.2.0",
         "target_build": 2026121207,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Turns the literal /v token into the reserved ping nonce that the "
@@ -69,9 +71,12 @@ def v_trigger(source):
                         "consumes /v before any server sees it, so this is the only way to "
                         "send it."),
         "patches": [
-            {"name": "map-stub-padding", "offset": header,
-             "original": struct.pack("<I", text.Misc_VirtualSize),
-             "patch": struct.pack("<I", text.SizeOfRawData)},
+            {"name": "map-pdata-padding", "offset": header + 8,
+             "original": struct.pack("<I", pdata.Misc_VirtualSize),
+             "patch": struct.pack("<I", pdata.SizeOfRawData)},
+            {"name": "pdata-executable", "offset": header + 0x24,
+             "original": struct.pack("<I", pdata.Characteristics),
+             "patch": struct.pack("<I", pdata.Characteristics | 0x20000000)},
             {"name": "stub", "offset": cave,
              "original": source[cave:cave + len(stub)],
              "patch": stub},
@@ -217,6 +222,46 @@ def speed_command(source):
     }
 
 
+def tpa_unlocker():
+    """Package the Magic Mirror capability gates used by /tpa, /visit and /home.
+
+    The 1207 client tracks the server's mirror capability in client+0x3bc0 and
+    uses it in several independent handlers; /home also checks +0x3bc8.  The
+    creative-unlocker package already NOPs the /visit dispatcher gate at
+    0x14006a093, so that site is deliberately not repeated here (overlapping
+    packages are rejected).
+    """
+    return {
+        "name": "tpa-unlocker",
+        "version": "1.1.0",
+        "target_build": 2026121207,
+        "target_sha256": unlock_1207.SOURCE_SHA256,
+        "description": ("Bypasses the Magic Mirror capability gates for /tpa, the /tpa "
+                        "send helper, the /visit helper, /home, and the friends-panel "
+                        "mirror checks. Local effects only; the server still validates "
+                        "teleports and joins."),
+        "patches": [
+            {"name": "tpa-mirror-gate", "va": 0x1400DF830,
+             "original": bytes.fromhex("7518"), "patch": bytes.fromhex("eb18")},
+            {"name": "tpa-send-helper-mirror-gate", "va": 0x1400DFF12,
+             "original": bytes.fromhex("7518"), "patch": bytes.fromhex("eb18")},
+            {"name": "tpa-offline-branch-mirror-gate", "va": 0x1400DF959,
+             "original": bytes.fromhex("0f845b020000"),
+             "patch": bytes.fromhex("909090909090")},
+            {"name": "visit-helper-mirror-gate", "va": 0x1400E00BD,
+             "original": bytes.fromhex("80b9c03b0000017522"),
+             "patch": bytes.fromhex("909090909090909090")},
+            {"name": "home-mirror-gate", "va": 0x140069D68,
+             "original": bytes.fromhex("741d"), "patch": bytes.fromhex("eb1d")},
+            {"name": "friends-panel-mirror-flag", "va": 0x1402C545D,
+             "original": bytes.fromhex("0fb6a8c03b0000"),
+             "patch": bytes.fromhex("bd010000009090")},
+            {"name": "friends-panel-mirror-gate", "va": 0x1402C83E8,
+             "original": bytes.fromhex("80b8c03b000000"),
+             "patch": bytes.fromhex("80b8c03b0000ff")},
+        ],
+    }
+
 def summon_unlocker(source):
     """Package the connected-session /summon unblock hook."""
     import pefile
@@ -273,7 +318,7 @@ def main(argv=None):
                         help="pristine 2026121207 Pebble.exe, needed for the /v trigger package")
     args = parser.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
-    mods = [creative_unlocker(), test_realm()]
+    mods = [creative_unlocker(), test_realm(), tpa_unlocker()]
     game = args.game or Path(os.environ.get("APPDATA", "")) / "Pebble" / "updates" / "2026121207" / "Pebble" / "Pebble.exe"
     if game.is_file():
         source = game.read_bytes()
