@@ -25,6 +25,7 @@ that arrive. `/g`, `/d`, `/drop` and `/s` still work for clients that forward th
 | `.dupe [count]` | `throw_ground_item` copies of the held stack, `count` times, at your feet | `Duped 1 Stone` |
 | `.go <realm name>` | `join` a realm by name: `hall`/`home`, a cached dimension title or `book-…` key (from `dimension_directory`/`dimension_entries`/`realms`), or a known player's realm; sends a normal `join` upstream, so the server still decides | `Joining <title>` / `Unknown realm: <name>` |
 | `.realm [player]` | without an argument: report the current realm/world name (Hall, your home, another player's home, or dimension title + key from the cached dimension directory). With `<player>`: `join` that player's current realm from the roster/friends cache | `Realm: Song For Deep Time (book-...)` / `Joining X's realm` |
+| `.ignore <user>` / `.unignore <user>` | add/remove a username (case-insensitive, also matching sender id when present) in `mods/ignored-users.json` (override with `PEBBLE_PROXY_IGNORED`). Incoming `styled_chat` / `supporter_chat` frames from an ignored user keep their sender line but their text is replaced with `<blocked>`. `.ignore` or `.ignore list` lists the stored names; `.ignore remove <user>` and `.ignore off <user>` are aliases for `.unignore <user>`. | `Ignoring Mememaid (chat text will show as <blocked>)` / `Ignored users: mememaid` |
 
 `.s <mob> ...` is **client-side**, not a proxy command: `summon-unlocker.pbmod`
 (>= 0.2.0) hooks the connected plain-chat path at `0x140038e32` and, when the
@@ -36,6 +37,12 @@ accepts the same options as `/summon` (`[x y z]`, sizes, `facing`, `sword`,
 unknown/other names fall through to the proxy's item path above; because the
 item catalogue also has `jelly`, `fire_jelly` and `water_jelly`, those three
 names are treated as mobs locally - use `.s item jelly` for the item.
+
+`.ignore` is persisted as `{"ignored": ["name", ...]}` in the repository's
+`mods/ignored-users.json` (the personal file is gitignored). Ignored chat is
+filtered on the server-to-client path only: the message still reaches the
+proxy, and this client receives it with `<blocked>` as the text while retaining
+the sender/avatar line. Join/leave notices are not filtered.
 
 `.d` and `.s` use the measured yaw convention `forward = (-sin yaw, -cos yaw)`
 and the player's last `pose`/`pose_motion`, at the same height.

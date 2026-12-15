@@ -25,6 +25,7 @@
 __pycache__/
 *.pyc
 /mind-automation-state.json
+/mods/ignored-users.json
 # Existing tracked files remain tracked; this prevents adding new captures.
 /_re/captures/
 /_re/state/

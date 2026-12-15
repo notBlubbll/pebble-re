@@ -122,6 +122,8 @@ try:
 except OSError:
     CT_IDS = set()
 PAINTINGS_FILE = os.environ.get("PEBBLE_PROXY_PAINTINGS") or os.path.join(CAP, "paintings.jsonl")
+IGNORED_FILE = os.environ.get("PEBBLE_PROXY_IGNORED") or os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mods", "ignored-users.json")
 PAINTINGS_SEEN = set()
 try:
     with open(PAINTINGS_FILE, encoding="utf-8") as _paint_file:
@@ -260,6 +262,76 @@ def parse_item_spec(token):
     if not (1 <= item_id <= DROP_MAX_ITEM):
         return None
     return item_id, data
+
+
+def load_ignored_users(path=None):
+    """Read case-folded usernames from ignored-users.json (missing/bad = empty)."""
+    path = IGNORED_FILE if path is None else path
+    if not path:
+        return set()
+    try:
+        with open(path, encoding="utf-8") as source:
+            data = json.load(source)
+    except (OSError, ValueError):
+        return set()
+    if isinstance(data, dict):
+        data = data.get("ignored")
+    if not isinstance(data, list):
+        return set()
+    return {name.strip().casefold() for name in data
+            if isinstance(name, str) and name.strip()}
+
+
+def save_ignored_users():
+    """Persist the current ignored usernames to IGNORED_FILE."""
+    if not IGNORED_FILE:
+        return False
+    try:
+        with open(IGNORED_FILE, "w", encoding="utf-8") as out:
+            json.dump({"ignored": sorted(IGNORED_USERS)}, out, indent=2)
+            out.write("\n")
+        return True
+    except OSError:
+        return False
+
+
+IGNORED_USERS = load_ignored_users()
+
+
+def parse_ignore_command(text):
+    """Parse `.ignore [name|list|remove name]` / `.unignore <name>`."""
+    if not isinstance(text, str):
+        return None
+    parts = text.strip().split()
+    if not parts:
+        return None
+    head = parts[0].lower()
+    if head in (".ignore", "/ignore"):
+        if len(parts) == 1:
+            return ("list", None)
+        if len(parts) == 2:
+            return ("list", None) if parts[1].lower() == "list" else ("add", parts[1])
+        if len(parts) == 3 and parts[1].lower() in ("remove", "off", "del", "delete"):
+            return ("remove", parts[2])
+        return None
+    if head in (".unignore", "/unignore"):
+        return ("remove", parts[1]) if len(parts) == 2 else None
+    return None
+
+
+def is_ignored_chat(message):
+    """True when a server chat frame is from an ignored username/id."""
+    if not isinstance(message, dict) or message.get("type") not in (
+            "styled_chat", "supporter_chat"):
+        return False
+    sender = message.get("from")
+    if not isinstance(sender, dict):
+        return False
+    for field in ("name", "id"):
+        value = sender.get(field)
+        if isinstance(value, str) and value.casefold() in IGNORED_USERS:
+            return True
+    return False
 
 
 def parse_cheat_command(text):
@@ -1394,6 +1466,46 @@ def pump(src, dst, tag, spectator=None, session=None):
                             record("S>C", data)
                             log(f"cheat reply {reply['type']}: {text}")
                         handled = True
+                    ignore_cmd = (parse_ignore_command(m.get("text"))
+                                  if not handled and m.get("type") in ("chat", "channel_chat")
+                                  else None)
+                    if ignore_cmd is not None:
+                        realm = session.get("realm") or last_realm
+                        action, target = ignore_cmd
+                        if action == "list":
+                            if IGNORED_USERS:
+                                text = "Ignored users: " + ", ".join(sorted(IGNORED_USERS))
+                            else:
+                                text = "Ignored users: none"
+                        elif action == "add":
+                            key = target.casefold()
+                            if key in IGNORED_USERS:
+                                text = f"Already ignoring {target}"
+                            else:
+                                IGNORED_USERS.add(key)
+                                saved = save_ignored_users()
+                                text = f"Ignoring {target} (chat text will show as <blocked>)"
+                                if not saved:
+                                    text += " [could not save ignored-users.json]"
+                                log(f".ignore add {key!r} saved={saved}")
+                        else:
+                            key = target.casefold()
+                            if key not in IGNORED_USERS:
+                                text = f"Not ignoring {target}"
+                            else:
+                                IGNORED_USERS.discard(key)
+                                saved = save_ignored_users()
+                                text = f"No longer ignoring {target}"
+                                if not saved:
+                                    text += " [could not save ignored-users.json]"
+                                log(f".ignore remove {key!r} saved={saved}")
+                        for reply in drop_replies(text, session.get("player"), realm,
+                                                  session.get("look")):
+                            data = json.dumps(reply, separators=(",", ":")).encode()
+                            send_client(src, struct.pack(">I", len(data)) + data)
+                            record("S>C", data)
+                            log(f"cheat reply {reply['type']}: {text}")
+                        handled = True
                     # Fail closed: a dot-prefixed chat line is our namespace, so
                     # it must never reach the server even when it does not parse.
                     if (not handled and m.get("type") in ("chat", "channel_chat")
@@ -1402,7 +1514,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                         realm = session.get("realm") or last_realm
                         hint = ("Unknown cheat command: .g/.d/.s <item>[:data] [count], "
                                 ".ct [item[:data] [count] [interval]], .dupe [count], "
-                                ".go <realm>, .realm [player], .reconnect, .c")
+                                ".go <realm>, .realm [player], .ignore <user>, .unignore <user>, "
+                                ".reconnect, .c")
                         for reply in drop_replies(hint, session.get("player"), realm,
                                                   session.get("look")):
                             data = json.dumps(reply, separators=(",", ":")).encode()
@@ -1422,6 +1535,14 @@ def pump(src, dst, tag, spectator=None, session=None):
                             title = draft.get("title", "") if isinstance(draft, dict) else ""
                             log(f"recorded painting: {title!r} by "
                                 f"{sm['painting'].get('author', '')}")
+                    if is_ignored_chat(sm):
+                        sender = sm.get("from") or {}
+                        label = sender.get("name") or sender.get("id") or "?"
+                        if sm.get("text") != "<blocked>":
+                            sm["text"] = "<blocked>"
+                            body = json.dumps(sm, separators=(",", ":")).encode()
+                            frame = struct.pack(">I", len(body)) + body
+                            log(f"block chat from ignored {label!r} -> <blocked>")
                     if CT_IDS and sm.get("type") in ("ground_news", "ground_items",
                                                       "ground_dropped"):
                         ct_ids = set(CT_IDS)

@@ -18,14 +18,15 @@ from _re.block_names import lookup as lookup_block_name
 def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               drop_reply="all", drop_upstream=True, drop_plain=False,
               join_notice="error", notice_delay=0.0, ghost=False,
-              reconnect_interval=0.0, paintings_file=None):
+              reconnect_interval=0.0, paintings_file=None, ignored_file=""):
     path = Path(__file__).with_name("proxy.py")
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     wanted = {"pump", "test_area_cells", "test_area_edits", "parse_cheat_command",
               "parse_dupe_command", "parse_item_spec", "parse_summon_command",
               "parse_ct_command", "make_stack", "item_label", "join_leave_text",
-              "realm_info_text", "record_painting", "next_drop_id", "drop_replies",
-              "held_item", "item_max_stack"}
+              "realm_info_text", "load_ignored_users", "save_ignored_users",
+              "parse_ignore_command", "is_ignored_chat", "record_painting",
+              "next_drop_id", "drop_replies", "held_item", "item_max_stack"}
     body = [node for node in tree.body
             if isinstance(node, ast.FunctionDef) and node.name in wanted]
     module = ast.fix_missing_locations(ast.Module(body=body, type_ignores=[]))
@@ -53,9 +54,12 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                "CT_COUNT": 1, "CT_INTERVAL": 0.1, "CT_IDS": set(),
                "CT_IDS_FILE": None,
                "PAINTINGS_FILE": paintings_file or "", "PAINTINGS_SEEN": set(),
+               "IGNORED_FILE": ignored_file or "", "IGNORED_USERS": set(),
                "lookup_block_name": lookup_block_name,
                "ITEM_MAX_STACK": ITEM_MAX_STACK}
     exec(compile(module, str(path), "exec"), context)
+    if ignored_file:
+        context["IGNORED_USERS"].update(context["load_ignored_users"](ignored_file))
     return context
 
 
@@ -1161,6 +1165,77 @@ class CheatCommands(unittest.TestCase):
         finally:
             for sock in (sender, src, dst, receiver):
                 sock.close()
+
+    def test_ignore_command_persists_and_lists_users(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = str(Path(tmp) / "ignored-users.json")
+            ctx = load_pump(drop_reply="cheats", ignored_file=path)
+            session = {"realm": {"kind": "hall"},
+                       "player": {"id": "a" * 32, "name": "Me"}}
+            _, upstream, replies = self.run_pump(
+                [{"type": "chat", "text": ".ignore Mememaid"}],
+                session=session, drop_reply="cheats", ignored_file=path)
+            self.assertEqual(upstream, [])
+            self.assertIn("Ignoring Mememaid", replies[0]["text"])
+            stored = json.loads(Path(path).read_text(encoding="utf-8"))
+            self.assertEqual(stored, {"ignored": ["mememaid"]})
+            # A fresh proxy context reloads the file and lists it.
+            _, _, replies = self.run_pump(
+                [{"type": "chat", "text": ".ignore"}],
+                session=session, drop_reply="cheats", ignored_file=path)
+            self.assertEqual(replies[0]["text"], "Ignored users: mememaid")
+            # Adding again is idempotent; unignore removes and persists.
+            _, _, replies = self.run_pump(
+                [{"type": "chat", "text": ".ignore MEMEMAID"}],
+                session=session, drop_reply="cheats", ignored_file=path)
+            self.assertIn("Already ignoring", replies[0]["text"])
+            _, _, replies = self.run_pump(
+                [{"type": "chat", "text": ".unignore mememaid"}],
+                session=session, drop_reply="cheats", ignored_file=path)
+            self.assertIn("No longer ignoring", replies[0]["text"])
+            self.assertEqual(json.loads(Path(path).read_text(encoding="utf-8")),
+                             {"ignored": []})
+
+    def test_ignored_user_chat_text_is_replaced_with_blocked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = str(Path(tmp) / "ignored-users.json")
+            Path(path).write_text(json.dumps({"ignored": ["mememaid"]}),
+                                  encoding="utf-8")
+            ctx = load_pump(ignored_file=path, drop_reply="cheats")
+            sender, src = socket.socketpair()
+            dst, receiver = socket.socketpair()
+            for sock in (sender, src, dst, receiver):
+                sock.settimeout(3)
+            worker = threading.Thread(target=ctx["pump"],
+                                      args=(src, dst, "S>C", None, open_session()))
+            worker.start()
+            try:
+                frames = [
+                    {"type": "styled_chat",
+                     "from": {"id": "b" * 32, "name": "Mememaid",
+                              "realm": {"kind": "hall"}},
+                     "text": "secret message", "global": True},
+                    {"type": "styled_chat",
+                     "from": {"id": "c" * 32, "name": "SomeoneElse",
+                              "realm": {"kind": "hall"}},
+                     "text": "visible", "global": True},
+                    {"type": "supporter_chat",
+                     "from": {"id": "b" * 32, "name": "MEMEMAID"},
+                     "text": "also hidden"},
+                ]
+                for frame in frames:
+                    sender.sendall(encode(frame))
+                sender.shutdown(socket.SHUT_WR)
+                worker.join(timeout=3)
+                self.assertFalse(worker.is_alive())
+                got = read_all(receiver)
+                self.assertEqual([m.get("text") for m in got],
+                                 ["<blocked>", "visible", "<blocked>"])
+                self.assertEqual(got[0]["from"]["name"], "Mememaid")
+                self.assertEqual(got[0]["type"], "styled_chat")
+            finally:
+                for sock in (sender, src, dst, receiver):
+                    sock.close()
 
     def test_realm_command_joins_the_players_current_realm(self):
         session = {"players_by_name": {
