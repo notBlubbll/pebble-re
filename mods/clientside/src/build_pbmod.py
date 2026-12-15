@@ -129,19 +129,24 @@ def summon_unlocker(source):
     pe = pefile.PE(data=bytes(source), fast_load=True)
     rdata = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".rdata")
     stub = summon.make_stub()
+    dot_stub = summon.make_dot_stub()
     cave = rdata.PointerToRawData + rdata.Misc_VirtualSize
     spare = rdata.SizeOfRawData - rdata.Misc_VirtualSize
-    if len(stub) > spare:
-        raise ValueError("summon stub does not fit rdata padding")
+    if summon.DOT_STUB_OFFSET + len(dot_stub) > spare:
+        raise ValueError("summon/dot-summon stubs do not fit rdata padding")
+    dot_cave = cave + summon.DOT_STUB_OFFSET
     hook = summon.relative(b"\xe9", summon.HOOK, summon.STUB_ADDRESS)
+    dot_jump = summon.relative(b"\xe9", summon.DOT_HOOK, summon.DOT_STUB_ADDRESS)
+    dot_patch = dot_jump + b"\x90" * (len(summon.DOT_ORIGINAL) - len(dot_jump))
     header = rdata.get_file_offset()
     return {
         "name": "summon-unlocker",
-        "version": "0.1.0",
+        "version": "0.2.0",
         "target_build": 2026121207,
         "target_sha256": summon.SOURCE_SHA256,
         "description": ("Routes /summon through the client's local summon handler in connected "
-                        "sessions instead of the unavailable-command fallback."),
+                        "sessions and makes `.s <mob> ...` plain chat call that same local handler "
+                        "client-side (item specs still fall through to the proxy)."),
         "patches": [
             {"name": "map-rdata-padding", "offset": header + 8,
              "original": struct.pack("<I", rdata.Misc_VirtualSize),
@@ -152,9 +157,15 @@ def summon_unlocker(source):
             {"name": "stub", "offset": cave,
              "original": source[cave:cave + len(stub)],
              "patch": stub},
+            {"name": "dot-stub", "offset": dot_cave,
+             "original": source[dot_cave:dot_cave + len(dot_stub)],
+             "patch": dot_stub},
             {"name": "hook", "va": summon.HOOK,
              "original": summon.ORIGINAL,
              "patch": hook + b"\x90"},
+            {"name": "dot-hook", "va": summon.DOT_HOOK,
+             "original": summon.DOT_ORIGINAL,
+             "patch": dot_patch},
         ],
     }
 

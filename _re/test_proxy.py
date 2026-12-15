@@ -24,8 +24,8 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
     wanted = {"pump", "test_area_cells", "test_area_edits", "parse_cheat_command",
               "parse_dupe_command", "parse_item_spec", "parse_summon_command",
               "parse_ct_command", "make_stack", "item_label", "join_leave_text",
-              "record_painting", "next_drop_id", "drop_replies", "held_item",
-              "item_max_stack"}
+              "realm_info_text", "record_painting", "next_drop_id", "drop_replies",
+              "held_item", "item_max_stack"}
     body = [node for node in tree.body
             if isinstance(node, ast.FunctionDef) and node.name in wanted]
     module = ast.fix_missing_locations(ast.Module(body=body, type_ignores=[]))
@@ -381,7 +381,7 @@ class ProxyRewrites(unittest.TestCase):
 
     def test_ghost_reconnects_upstream_and_resumes_relay(self):
         ctx = load_pump(ghost=True, reconnect_interval=0.05, inject_operator=False,
-                        inject_supporter=False, notice_delay=0.0)
+                        inject_supporter=False, notice_delay=0.0, drop_reply="cheats")
         old_proxy, old_server = socket.socketpair()
         new_proxy, new_server = socket.socketpair()
         client_rx, client_tx = socket.socketpair()
@@ -426,15 +426,18 @@ class ProxyRewrites(unittest.TestCase):
                                        "text": "after reconnect", "global": True,
                                        "style": "plain"}))
             client_tx.settimeout(2)
-            seen = []
-            while True:
-                out = read_frame(client_tx)
-                seen.append(out["type"])
-                if out["type"] == "styled_chat":
-                    break
+            first = read_frame(client_tx)
+            self.assertEqual(first, {"type": "styled_chat",
+                                     "from": {"id": "f" * 32, "name": "CHEATS",
+                                              "realm": {"kind": "hall"}},
+                                     "text": "Reconnected!", "global": False,
+                                     "style": "pebble"})
+            out = read_frame(client_tx)
+            self.assertEqual(out["type"], "styled_chat")
+            self.assertEqual(out["text"], "after reconnect")
+            seen = [first["type"], out["type"]]
             self.assertNotIn("welcome", seen)
             self.assertNotIn("joined", seen)
-            self.assertEqual(out["text"], "after reconnect")
             self.assertEqual(session["reconnect_token"], "tok2")
             self.assertFalse(session.get("ghost"))
             self.assertFalse(session.get("reconnecting"))
@@ -442,6 +445,63 @@ class ProxyRewrites(unittest.TestCase):
             # Close the new upstream and ensure the pump can still read it.
             client_tx.close()
             new_server.close()
+        finally:
+            for sock in (old_proxy, old_server, new_proxy, new_server, client_rx, client_tx):
+                try:
+                    sock.close()
+                except Exception:
+                    pass
+            worker.join(timeout=3)
+
+    def test_reconnect_join_rejection_falls_back_to_hall(self):
+        ctx = load_pump(ghost=True, reconnect_interval=0.05, inject_operator=False,
+                        inject_supporter=False, notice_delay=0.0, drop_reply="cheats")
+        old_proxy, old_server = socket.socketpair()
+        new_proxy, new_server = socket.socketpair()
+        client_rx, client_tx = socket.socketpair()
+
+        session = {
+            "ingame": True, "client_gone": False,
+            "hello": {"type": "hello", "version": 4, "name": "Me",
+                      "invite": None, "reconnect": "oldtoken", "build": 2026121207},
+            "reconnect_token": "tok1",
+            "last_join": {"type": "join",
+                          "realm": {"kind": "dimension", "key": "book-xyz"}},
+            "player": {"id": "a" * 32, "name": "Me"},
+            "realm": {"kind": "dimension", "key": "book-xyz"},
+            "reconnect_upstream": lambda: new_proxy,
+        }
+        worker = threading.Thread(target=ctx["pump"],
+                                  args=(old_proxy, client_rx, "S>C", None, session),
+                                  daemon=True)
+        worker.start()
+        try:
+            old_server.close()
+            new_server.settimeout(2)
+            self.assertEqual(read_frame(new_server)["type"], "hello")
+            new_server.sendall(encode({"type": "welcome", "version": 4,
+                                       "player": {"id": "a" * 32, "name": "Me",
+                                                  "realm": {"kind": "hall"}},
+                                       "reconnect": "tok2"}))
+            self.assertEqual(read_frame(new_server),
+                             {"type": "join", "realm": {"kind": "dimension",
+                                                        "key": "book-xyz"}})
+            new_server.sendall(encode({"type": "error",
+                                       "message": "Update Pebble to enter this dimension."}))
+            self.assertEqual(read_frame(new_server),
+                             {"type": "join", "realm": {"kind": "hall"}})
+            new_server.sendall(encode({"type": "joined", "realm": {"kind": "hall"},
+                                       "revision": 3, "editable": False}))
+            client_tx.settimeout(2)
+            notice = read_frame(client_tx)
+            self.assertEqual(notice["text"], "Reconnected!")
+            self.assertEqual(notice["type"], "styled_chat")
+            self.assertEqual(session["realm"], {"kind": "hall"})
+            self.assertEqual(session["last_join"],
+                             {"type": "join", "realm": {"kind": "hall"}})
+            self.assertFalse(session.get("reconnecting"))
+            self.assertFalse(session.get("ghost"))
+            self.assertFalse(session.get("reconnect_fallback"))
         finally:
             for sock in (old_proxy, old_server, new_proxy, new_server, client_rx, client_tx):
                 try:
@@ -1118,6 +1178,49 @@ class CheatCommands(unittest.TestCase):
             [{"type": "chat", "text": ".realm nobody"}], session=session, drop_reply="cheats")
         self.assertEqual(upstream, [])
         self.assertEqual(replies[0]["text"], "Unknown player: nobody")
+
+    def test_realm_command_without_arguments_reports_current_world(self):
+        cases = (
+            ({"realm": {"kind": "hall"}}, "Realm: the Hall"),
+            ({"realm": {"kind": "home", "owner": "b" * 32},
+              "player": {"id": "b" * 32, "name": "Me"}}, "Realm: your home"),
+            ({"realm": {"kind": "home", "owner": "b" * 32},
+              "player": {"id": "a" * 32, "name": "Me"},
+              "players_by_name": {"b" * 32: {"name": "AstraFortuna"}}},
+             "Realm: AstraFortuna's home"),
+            ({"realm": {"kind": "dimension", "key": "book-xyz"},
+              "dimensions": {"book-xyz": {"key": "book-xyz", "title": "Song For Deep Time"}}},
+             "Realm: Song For Deep Time (book-xyz)"),
+            ({"realm": {"kind": "dimension", "key": "book-unknown"}},
+             "Realm: dimension book-unknown"),
+        )
+        for session, expected in cases:
+            with self.subTest(expected=expected):
+                _, upstream, replies = self.run_pump(
+                    [{"type": "chat", "text": ".realm"}], session=session, drop_reply="cheats")
+                self.assertEqual(upstream, [])
+                self.assertEqual(replies[0]["text"], expected)
+
+    def test_dimension_added_populates_realm_title_cache(self):
+        ctx = load_pump()
+        session = {}
+        sender, src = socket.socketpair()
+        dst, receiver = socket.socketpair()
+        for sock in (sender, src, dst, receiver):
+            sock.settimeout(3)
+        worker = threading.Thread(target=ctx["pump"], args=(src, dst, "S>C", None, session))
+        worker.start()
+        try:
+            sender.sendall(encode({"type": "dimension_added", "dimension": {
+                "key": "book-new", "title": "Fresh Dimension", "seed": 1, "terrain": 9}}))
+            sender.shutdown(socket.SHUT_WR)
+            worker.join(timeout=3)
+            read_frame(receiver)
+            self.assertEqual(session["dimensions"]["book-new"],
+                             {"key": "book-new", "title": "Fresh Dimension"})
+        finally:
+            for sock in (sender, src, dst, receiver):
+                sock.close()
 
     def test_roster_and_friends_populate_realm_targets(self):
         ctx = load_pump()

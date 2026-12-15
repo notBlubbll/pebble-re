@@ -117,7 +117,8 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         from_package, report = pbmod.apply_mods(self.source, [pbmod.load(target)])
         self.assertEqual(from_package, bridge.patch_image(self.source))
         self.assertEqual([name for _, name, _ in report],
-                         ["map-rdata-padding", "rdata-executable", "stub", "hook"])
+                         ["map-rdata-padding", "rdata-executable", "stub",
+                          "dot-stub", "hook", "dot-hook"])
 
     def test_summon_unlocker_combines_with_tp_command(self):
         mods = [build_pbmod.creative_unlocker(), build_pbmod.tp_command(self.source),
@@ -127,6 +128,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         from mods.clientside.src import tp_bridge_1207, summon_unlock_1207
         self.assertEqual(combined.count(tp_bridge_1207.make_stub(0x141E802F0)), 1)
         self.assertEqual(combined.count(summon_unlock_1207.make_stub()), 1)
+        self.assertEqual(combined.count(summon_unlock_1207.make_dot_stub()), 1)
 
     def test_all_three_packages_apply_together(self):
         mods = [build_pbmod.creative_unlocker(), build_pbmod.test_realm(),

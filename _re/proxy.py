@@ -401,6 +401,45 @@ def item_label(item_id, data=0):
     return f"item {item_id}"
 
 
+def realm_info_text(realm, player=None, dimensions=None, known=None):
+    """Human-readable description of the realm the local player is in."""
+    if not isinstance(realm, dict):
+        return "Realm: unknown"
+    kind = realm.get("kind")
+    if kind == "hall":
+        return "Realm: the Hall"
+    if kind == "home":
+        owner = realm.get("owner")
+        own_id = player.get("id") if isinstance(player, dict) else None
+        if isinstance(owner, str) and own_id and owner == own_id:
+            return "Realm: your home"
+        name = None
+        if isinstance(owner, str) and isinstance(known, dict):
+            entry = known.get(owner.casefold())
+            if isinstance(entry, dict) and isinstance(entry.get("name"), str):
+                name = entry["name"]
+        if name:
+            return f"Realm: {name}'s home"
+        if isinstance(owner, str) and owner:
+            return f"Realm: home of {owner}"
+        return "Realm: home"
+    if kind == "dimension":
+        key = realm.get("key")
+        title = None
+        if isinstance(key, str) and isinstance(dimensions, dict):
+            entry = dimensions.get(key)
+            if isinstance(entry, dict) and isinstance(entry.get("title"), str):
+                title = entry["title"]
+        if title and isinstance(key, str) and key:
+            return f"Realm: {title} ({key})"
+        if isinstance(key, str) and key:
+            return f"Realm: dimension {key}"
+        return "Realm: dimension"
+    if isinstance(kind, str) and kind:
+        return f"Realm: {kind}"
+    return "Realm: unknown"
+
+
 def join_leave_text(message, own_id=None):
     """Mirror the 1207 client's native join_leave notice wording."""
     name = message.get("name")
@@ -681,6 +720,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                         record("P>S", payload)
                         session["upstream_sock"] = new_src
                         session["reconnecting"] = True
+                        session["reconnect_join_sent"] = False
+                        session["reconnect_fallback"] = False
                         session["reconnect_next"] = time.monotonic() + RECONNECT_INTERVAL
                         log("upstream reconnect: sent hello, waiting for welcome")
                         return new_src
@@ -1137,8 +1178,9 @@ def pump(src, dst, tag, spectator=None, session=None):
                     if reconnect_cmd:
                         realm = session.get("realm") or last_realm
                         session["reconnect_next"] = 0.0
-                        if session.get("ingame") and not session.get("ghost"):
+                        if session.get("ingame"):
                             enter_ghost("manual reconnect")
+                            session["reconnecting"] = False
                             sock = session.get("upstream_sock") or dst
                             try:
                                 sock.shutdown(socket.SHUT_RDWR)
@@ -1324,7 +1366,9 @@ def pump(src, dst, tag, spectator=None, session=None):
                     if realm_command is not None:
                         realm = session.get("realm") or last_realm
                         if not realm_command:
-                            text = "Use .realm <player>"
+                            text = realm_info_text(realm, session.get("player"),
+                                                   session.get("dimensions"),
+                                                   session.get("players_by_name"))
                         else:
                             known = session.get("players_by_name") or {}
                             target = known.get(realm_command.casefold())
@@ -1358,7 +1402,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                         realm = session.get("realm") or last_realm
                         hint = ("Unknown cheat command: .g/.d/.s <item>[:data] [count], "
                                 ".ct [item[:data] [count] [interval]], .dupe [count], "
-                                ".go <realm>, .realm <player>, .reconnect, .c")
+                                ".go <realm>, .realm [player], .reconnect, .c")
                         for reply in drop_replies(hint, session.get("player"), realm,
                                                   session.get("look")):
                             data = json.dumps(reply, separators=(",", ":")).encode()
@@ -1418,6 +1462,13 @@ def pump(src, dst, tag, spectator=None, session=None):
                             if isinstance(entry, dict) and isinstance(entry.get("key"), str):
                                 title = entry.get("title") if isinstance(entry.get("title"), str) else ""
                                 dims[entry["key"]] = {"key": entry["key"], "title": title}
+                    elif sm.get("type") == "dimension_added" \
+                            and isinstance(sm.get("dimension"), dict):
+                        entry = sm["dimension"]
+                        if isinstance(entry.get("key"), str):
+                            title = entry.get("title") if isinstance(entry.get("title"), str) else ""
+                            session.setdefault("dimensions", {})[entry["key"]] = {
+                                "key": entry["key"], "title": title}
                     elif sm.get("type") == "realms" and isinstance(sm.get("dimensions"), list):
                         dims = session.setdefault("dimensions", {})
                         for key in sm["dimensions"]:
@@ -1566,9 +1617,34 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 with upstream_write_lock:
                                     src.sendall(struct.pack(">I", len(payload)) + payload)
                                 record("P>S", payload)
+                                session["reconnect_join_sent"] = True
                                 log(f"reconnect: replaying join {join.get('realm')}")
                             except Exception as exc:
                                 log(f"reconnect join write failed: {exc!r}")
+                    if sm.get("type") == "error" and session.get("reconnecting"):
+                        message = sm.get("message")
+                        if (session.get("reconnect_join_sent")
+                                and not session.get("reconnect_fallback")):
+                            session["reconnect_fallback"] = True
+                            fallback = {"type": "join", "realm": {"kind": "hall"}}
+                            session["last_join"] = fallback
+                            payload = json.dumps(fallback, separators=(",", ":")).encode()
+                            try:
+                                with upstream_write_lock:
+                                    src.sendall(struct.pack(">I", len(payload)) + payload)
+                                record("P>S", payload)
+                                log(f"reconnect join rejected ({message!r}); falling back to hall")
+                            except Exception as exc:
+                                log(f"reconnect fallback join write failed: {exc!r}")
+                        else:
+                            log(f"reconnect rejected ({message!r}); retrying")
+                            session["reconnecting"] = False
+                            session["reconnect_next"] = 0.0
+                            handled = True
+                            try:
+                                src.shutdown(socket.SHUT_RDWR)
+                            except Exception:
+                                pass
                     if sm.get("type") == "joined" and isinstance(sm.get("realm"), dict):
                         session["realm"] = sm["realm"]
                         session["ingame"] = True
@@ -1580,10 +1656,20 @@ def pump(src, dst, tag, spectator=None, session=None):
                             previous.cancel()
                         if session.get("reconnecting"):
                             session["reconnecting"] = False
+                            session["reconnect_join_sent"] = False
+                            session["reconnect_fallback"] = False
                             session["ghost"] = False
                             session.pop("reconnect_next", None)
                             handled = True
                             log("upstream reconnected; relay resumed")
+                            for reply in drop_replies("Reconnected!",
+                                                      session.get("player"),
+                                                      session.get("realm"),
+                                                      session.get("look")):
+                                data = json.dumps(reply, separators=(",", ":")).encode()
+                                if send_to_client(struct.pack(">I", len(data)) + data):
+                                    record("S>C", data)
+                                    log(f"cheat reply {reply['type']}: Reconnected!")
                     elif sm.get("type") in ("leaving", "moderated"):
                         if (GHOST_KEEPALIVE and session.get("ingame")
                                 and not session.get("client_gone")):

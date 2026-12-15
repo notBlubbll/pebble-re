@@ -1,4 +1,4 @@
-"""Unblock `/summon` in connected sessions for the exact 2026121207 build.
+"""Unblock `/summon` in connected sessions and `.s <mob>` in plain chat (1207).
 
 In a connected realm the command dispatcher takes the common-command route at
 0x140069553 for length-7 tokens; it only knows `/friend` and `/unmute`, so
@@ -8,6 +8,13 @@ and expects rcx=client, rdx=arg slices, r8=arg count. This hook intercepts the
 unmatched length-7 path, checks `/summon`, calls that handler with the parsed
 argument vector, and returns through the normal command epilogue. Everything
 else still reaches the original unavailable-message arm.
+
+A second hook on the connected plain-chat path (0x140038e32) makes `.s <mob>
+[args]` invoke the same local summon handler directly, so `.s` can spawn mobs
+client-side without sending anything upstream. The first argument is matched
+case-insensitively against the client's own 35-name summon table (excluding
+`item`); anything else (`.s item ...`, numeric item ids, other text) keeps the
+original plain-chat path to the proxy.
 """
 import argparse
 import hashlib
@@ -31,6 +38,31 @@ FIXUPS = (
     (54, 55, 0x140069A01),
 )
 
+# Connected plain-chat hook: replicate `mov rcx,rbx; mov rdx,rdi;
+# call 0x140deefd0` for every line, except `.s`/`.S` whose first token is a
+# mob name (35-entry table at 0x141f366b0, excluding `item`). Those call the
+# local `/summon` handler directly with slices of the remaining arguments.
+DOT_HOOK = 0x140038E32
+DOT_ORIGINAL = bytes.fromhex("4889d94889fae89361db00")
+DOT_STUB_OFFSET = 0x40
+DOT_STUB_ADDRESS = STUB_ADDRESS + DOT_STUB_OFFSET
+DOT_STUB = bytes.fromhex(
+    "4883ff020f82ef000000803b2e0f85e60000008a43010c203c730f85d90000004883ff02740f"
+    "8a43023c2074083c090f85c40000004881ec000100004c8d43024c8d0c3b4531d24183fa0f7348"
+    "4d39c87343418a003c2074043c09750549ffc0ebeb4c89d148c1e1044c89040c4d89c34d39c873"
+    "10418a003c2074093c09740549ffc0ebeb4c89c04c29d84889440c0841ffc2ebb244899424f0"
+    "0000004585d274674c8b04244c8b4c240849bab066f341010000004531db4183fb237334498b"
+    "42084c39c87522498b1231c9418a04083c4172063c5a770204203a040a750a48ffc14c39c972"
+    "e5eb204983c21041ffc3ebc64881c4000100004889d94889fae89c1693fee9e4b6b7fd488b8c24"
+    "680100004889e2448b8424f00000004531c9e85c7abafd4881c400010000e9df0fb8fd"
+)
+DOT_FIXUPS = (
+    (0xFF, 0x100, 0x140DEEDF0),
+    (0x104, 0x105, 0x140038E3D),
+    (0x11F, 0x120, 0x1400651D0),
+    (0x12B, 0x12C, 0x14003E75F),
+)
+
 
 def relative(opcode, at, target):
     size = len(opcode) + 4
@@ -40,6 +72,13 @@ def relative(opcode, at, target):
 def make_stub(address=STUB_ADDRESS):
     stub = bytearray(STUB)
     for _pos, disp_at, target in FIXUPS:
+        struct.pack_into("<i", stub, disp_at, target - (address + disp_at + 4))
+    return bytes(stub)
+
+
+def make_dot_stub(address=DOT_STUB_ADDRESS):
+    stub = bytearray(DOT_STUB)
+    for _pos, disp_at, target in DOT_FIXUPS:
         struct.pack_into("<i", stub, disp_at, target - (address + disp_at + 4))
     return bytes(stub)
 
@@ -60,17 +99,26 @@ def patch_image(source):
     if stub_address != STUB_ADDRESS:
         raise ValueError("unexpected rdata padding address")
     stub = make_stub(stub_address)
+    dot_stub = make_dot_stub()
     hook = pe.get_offset_from_rva(HOOK - IMAGE_BASE)
+    dot_hook = pe.get_offset_from_rva(DOT_HOOK - IMAGE_BASE)
     if spare < len(stub) or source[cave:cave + spare] != bytes(spare):
         raise ValueError("expected empty rdata padding is unavailable")
+    if DOT_STUB_OFFSET + len(dot_stub) > spare:
+        raise ValueError("dot-summon stub does not fit rdata padding")
     if source[hook:hook + len(ORIGINAL)] != ORIGINAL:
         raise ValueError("unexpected original hook instructions")
+    if source[dot_hook:dot_hook + len(DOT_ORIGINAL)] != DOT_ORIGINAL:
+        raise ValueError("unexpected original dot-hook instructions")
     result = bytearray(source)
     result[cave:cave + len(stub)] = stub
+    result[cave + DOT_STUB_OFFSET:cave + DOT_STUB_OFFSET + len(dot_stub)] = dot_stub
     struct.pack_into("<I", result, rdata.get_file_offset() + 8, rdata.SizeOfRawData)
     chars = struct.unpack_from("<I", result, rdata.get_file_offset() + 0x24)[0]
     struct.pack_into("<I", result, rdata.get_file_offset() + 0x24, chars | 0x20000000)
     result[hook:hook + len(ORIGINAL)] = relative(b"\xe9", HOOK, stub_address) + b"\x90"
+    dot_jump = relative(b"\xe9", DOT_HOOK, DOT_STUB_ADDRESS)
+    result[dot_hook:dot_hook + len(DOT_ORIGINAL)] = dot_jump + b"\x90" * (len(DOT_ORIGINAL) - len(dot_jump))
     return bytes(result)
 
 

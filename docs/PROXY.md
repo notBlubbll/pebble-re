@@ -20,11 +20,22 @@ that arrive. `/g`, `/d`, `/drop` and `/s` still work for clients that forward th
 |---|---|---|
 | `.g <item> [count]` | `creative_stack {item, count}` - into your inventory; falls back to a drop at your feet when the server would refuse the id or a nonzero data suffix is given (creative_stack has no data field) | `Gave 1 Stone` / `Dropped 1 item 212:34 at your feet (give refused)` |
 | `.d <item> [count]` | `throw_ground_item` three blocks in front of you; count is clamped to the item's max stack (64/16/99/1), `data` is kept and `max` is sent like the client's `/summon item` | `Dropped 1 Stone` |
-| `.s [item] <item> [count] [x y z]` | server-visible mirror of the client's `/summon item`: `throw_ground_item` with the same stack/count clamp/`max`/`data`; optional coordinates are block coordinates centered at `x+0.5, y+0.1, z+0.5` (`~` is relative to the last pose); without coordinates it drops three blocks ahead | `Dropped 3 x item 212:34` |
+| `.s [item] <item> [count] [x y z]` | item path: server-visible mirror of the client's `/summon item`: `throw_ground_item` with the same stack/count clamp/`max`/`data`; optional coordinates are block coordinates centered at `x+0.5, y+0.1, z+0.5` (`~` is relative to the last pose); without coordinates it drops three blocks ahead. For mobs (`pig`, `frog`, `skeleton`, ...) see the client-side `.s <mob>` note below | `Dropped 3 x item 212:34` |
 | `.ct [item[:data] [count] [interval]]` | toggles a repeating burst of `throw_ground_item` frames: default 1 item every 100 ms (or `count` / `interval`), each stack `n=1`; item defaults to the held item (fallback `1` Stone). The proxy adds every generated ground id to `CT_IDS` and filters those ids out of `ground_dropped`, `ground_news` and `ground_items` for this client, so they exist server-side but stay invisible client-side. `.ct stop` / `.ct off` stops the loop (existing items remain hidden). | `.ct: 1 x Stone every 0.1s (client-side hidden)` |
 | `.dupe [count]` | `throw_ground_item` copies of the held stack, `count` times, at your feet | `Duped 1 Stone` |
 | `.go <realm name>` | `join` a realm by name: `hall`/`home`, a cached dimension title or `book-…` key (from `dimension_directory`/`dimension_entries`/`realms`), or a known player's realm; sends a normal `join` upstream, so the server still decides | `Joining <title>` / `Unknown realm: <name>` |
-| `.realm <player>` | `join` the target player's current realm from the roster/friends cache | `Joining X's realm` |
+| `.realm [player]` | without an argument: report the current realm/world name (Hall, your home, another player's home, or dimension title + key from the cached dimension directory). With `<player>`: `join` that player's current realm from the roster/friends cache | `Realm: Song For Deep Time (book-...)` / `Joining X's realm` |
+
+`.s <mob> ...` is **client-side**, not a proxy command: `summon-unlocker.pbmod`
+(>= 0.2.0) hooks the connected plain-chat path at `0x140038e32` and, when the
+first argument matches the client's own 35-name summon table, calls the local
+`/summon` handler `0x1400651d0` directly with the remaining argument slices.
+The command is consumed locally and never reaches the proxy or server. It
+accepts the same options as `/summon` (`[x y z]`, sizes, `facing`, `sword`,
+`shield`, `bow`, etc.). `.s item <item> ...`, numeric specs (`.s 212:34 3`) and
+unknown/other names fall through to the proxy's item path above; because the
+item catalogue also has `jelly`, `fire_jelly` and `water_jelly`, those three
+names are treated as mobs locally - use `.s item jelly` for the item.
 
 `.d` and `.s` use the measured yaw convention `forward = (-sin yaw, -cos yaw)`
 and the player's last `pose`/`pose_motion`, at the same height.
@@ -106,15 +117,21 @@ the client's local coordinate-teleport routine `0x140077e20` with no
 operator/state gate. The proxy never sees those lines, and the client streams
 its new `pose_motion` upstream like normal movement.
 
-## `.realm <player>`
+## `.realm [player]`
 
-Joins another player's current realm directly. The proxy caches the `roster`
-and `friends` player lists (name/id -> realm) from server frames; `.realm
-<player>` looks up an exact name, unique name prefix, or player id and sends a
-normal `{"type":"join","realm":<their realm>}` upstream. Works for `home`,
-`dimension` and `hall` realm objects as advertised by the server. Unknown names
-reply `Unknown player: <name>`. This bypasses the client's local `/visit`
-mirror/friend checks; the server still decides whether the join is accepted.
+Without arguments, `.realm` tells you where you currently are: `Realm: the
+Hall`, `Realm: your home`, `Realm: <name>'s home`, or `Realm: <dimension title>
+(<key>)` using the cached `dimension_directory` / `dimension_entries` /
+`dimension_added` metadata (falling back to `Realm: dimension <key>`).
+
+With `<player>`, it joins that player's current realm directly. The proxy caches
+the `roster` and `friends` player lists (name/id -> realm) from server frames;
+`.realm <player>` looks up an exact name, unique name prefix, or player id and
+sends a normal `{"type":"join","realm":<their realm>}` upstream. Works for
+`home`, `dimension` and `hall` realm objects as advertised by the server.
+Unknown names reply `Unknown player: <name>`. This bypasses the client's local
+`/visit` mirror/friend checks; the server still decides whether the join is
+accepted.
 
 ## Join/leave notices
 
@@ -172,9 +189,16 @@ swallows the handshake frames (`welcome` / `joined` and other frames received
 before `joined`) so the local client stays in its loaded world. Once `joined`
 arrives, ghost mode is cleared and both directions resume on the new
 connection. Reconnect state is logged (`upstream reconnect: sent hello`,
-`upstream reconnected; relay resumed`). `.reconnect` (alias `.rc`) in local
-chat forces an immediate upstream reconnect from inside the proxy; it replies
+`upstream reconnected; relay resumed`). If the server rejects the replayed join
+(for example `Update Pebble to enter this dimension.` or missing access), the
+proxy replies with a fallback `{"type":"join","realm":{"kind":"hall"}}` once
+and updates the cached last join so later reconnects do not repeat the rejected
+realm. On a successful reconnect (`joined` arrives) the proxy sends the local
+reply `Reconnected!` to the client. `.reconnect` (alias `.rc`) in local chat
+forces an immediate upstream reconnect from inside the proxy; it replies
 `Reconnecting...` and leaves the client in ghost keepalive while reconnecting.
+If a second `.reconnect` is sent while a reconnect handshake is in flight, the
+proxy restarts the attempt immediately.
 
 ## Painting recording
 

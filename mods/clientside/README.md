@@ -302,14 +302,22 @@ returning through the normal command epilogue `0x14006c761`.
 
 | patch | address | effect |
 |---|---|---|
-| map-rdata-padding | `.rdata` SizeOfRawData | map the 59-byte stub written in the rdata padding |
+| map-rdata-padding | `.rdata` SizeOfRawData | map the stubs written in the rdata padding |
 | rdata-executable | `.rdata` characteristics | allow execution from the padding |
 | stub | `0x1424bd610` (padding) | `/summon` check, call `0x1400651d0`, jump to epilogue |
+| dot-stub | `0x1424bd650` (padding) | `.s <mob> ...` tokenizer + 35-name case-insensitive lookup, call `0x1400651d0`, jump to chat epilogue |
 | hook | `0x14006957b` | replaces `jne 0x140069a01` (`0f 85 80 04 00 00`) |
+| dot-hook | `0x140038e32` | connected plain-chat path: routes `.s <mob>` locally, otherwise replicates `mov rcx,rbx; mov rdx,rdi; call 0x140deefd0` |
 
 It uses the `.rdata` padding rather than the `.text` padding, so it combines
-with `tp-command.pbmod` (which uses `.text`). Other commands, including
-`/friend` and `/unmute`, keep their original paths. Requires the exact
+with `tp-command.pbmod` (which uses `.text` at `0x140038e17`, ending before our
+dot-hook at `0x140038e32`). `.s <mob> [args]` is consumed client-side and calls
+the same local summon handler as `/summon`, so mobs spawn only on this client
+and nothing is sent to the server/proxy. The first argument is matched against
+the client's 35-name summon table (`item` excluded, so `.s item ...` and numeric
+item specs still reach the proxy's item path; `jelly`/`fire_jelly`/`water_jelly`
+are treated as mobs, use `.s item jelly` for the item). Other commands,
+including `/friend` and `/unmute`, keep their original paths. Requires the exact
 2026121207 build (`8ade0046...5610`).
 
 ## `tpa-unlocker.pbmod` - teleport requests on a private server
