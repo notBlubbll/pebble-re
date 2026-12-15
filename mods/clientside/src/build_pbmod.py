@@ -121,6 +121,54 @@ def tp_command(source):
     }
 
 
+def god_mode(source):
+    """Package the `.god` damage-immunity toggle and damage-function hook."""
+    import pefile
+    from . import god_mode_1207 as bridge
+
+    pe = pefile.PE(data=bytes(source), fast_load=True)
+    data = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".data")
+    old_size = data.Misc_VirtualSize
+    spare = data.SizeOfRawData - old_size
+    cave = data.PointerToRawData + old_size
+    stub_address = bridge.IMAGE_BASE + data.VirtualAddress + old_size
+    if stub_address != bridge.STUB_ADDRESS:
+        raise ValueError("unexpected .data padding address")
+    stub = bridge.make_stub(stub_address)
+    if len(stub) > spare:
+        raise ValueError("god-mode stub does not fit .data padding")
+    if source[cave:cave + spare] != bytes(spare):
+        raise ValueError("expected empty .data padding is unavailable")
+    header = data.get_file_offset()
+    return {
+        "name": "god-mode",
+        "version": "0.1.0",
+        "target_build": 2026121207,
+        "target_sha256": bridge.SOURCE_SHA256,
+        "description": ("Adds `.god` (and `/god`) as a local toggle that makes the "
+                        "client's damage function return immediately, preventing "
+                        "health loss and death while enabled. The chat line is consumed "
+                        "locally and prints an enabled/disabled notice."),
+        "patches": [
+            {"name": "map-data-padding", "offset": header + 8,
+             "original": struct.pack("<I", old_size),
+             "patch": struct.pack("<I", data.SizeOfRawData)},
+            {"name": "data-executable", "offset": header + 0x24,
+             "original": struct.pack("<I", data.Characteristics),
+             "patch": struct.pack("<I", data.Characteristics | 0x20000000)},
+            {"name": "stub", "offset": cave,
+             "original": source[cave:cave + len(stub)],
+             "patch": stub},
+            {"name": "chat-hook", "va": bridge.CHAT_HOOK,
+             "original": bridge.CHAT_ORIGINAL,
+             "patch": bridge.make_chat_jump(stub_address)},
+            {"name": "damage-hook", "va": bridge.DAMAGE_HOOK,
+             "original": bridge.DAMAGE_ORIGINAL,
+             "patch": bridge.make_damage_jump(stub_address)},
+        ],
+    }
+
+
 def summon_unlocker(source):
     """Package the connected-session /summon unblock hook."""
     import pefile
@@ -184,8 +232,9 @@ def main(argv=None):
         mods.append(v_trigger(source))
         mods.append(tp_command(source))
         mods.append(summon_unlocker(source))
+        mods.append(god_mode(source))
     else:
-        print(f"Skipping v-trigger/tp-command: {game} not found")
+        print(f"Skipping v-trigger/tp-command/summon-unlocker/god-mode: {game} not found")
     for mod in mods:
         target = args.out / f"{mod['name']}.pbmod"
         if target.exists():

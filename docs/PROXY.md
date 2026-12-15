@@ -148,6 +148,16 @@ the client's local coordinate-teleport routine `0x140077e20` with no
 operator/state gate. The proxy never sees those lines, and the client streams
 its new `pose_motion` upstream like normal movement.
 
+## `.god` damage immunity
+
+Use the `god-mode.pbmod` client package (see
+[`mods/clientside/README.md`](../mods/clientside/README.md)): `.god` (or
+`/god`) toggles local damage immunity on/off and prints `God mode enabled.` /
+`God mode disabled.`. While enabled, the client's local damage function
+`0x1401fe480` returns before applying health loss, knockback or death; the
+command is consumed client-side and never reaches the proxy or server. The
+toggle resets when the client restarts.
+
 ## `.realm [player]`
 
 Without arguments, `.realm` tells you where you currently are: `Realm: the
