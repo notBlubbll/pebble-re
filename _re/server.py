@@ -62,6 +62,9 @@ PVP_ENABLED = os.environ.get("PEBBLE_PVP") == "1"
 PRIVATE_VANISH = os.environ.get("PEBBLE_MOD_PRIVATE_VANISH") == "1"
 TEST_REALM = os.environ.get("PEBBLE_MOD_TEST_REALM") == "1"
 JOIN_NOTICE = os.environ.get("PEBBLE_JOIN_NOTICE", "error").strip().lower()
+JOIN_NOTICE_DELAY = float(os.environ.get("PEBBLE_JOIN_NOTICE_DELAY", "30"))
+if not math.isfinite(JOIN_NOTICE_DELAY) or not 0 <= JOIN_NOTICE_DELAY <= 600:
+    raise ValueError("invalid join notice delay")
 NOTICE_GRACE = float(os.environ.get("PEBBLE_NOTICE_GRACE_SECONDS", "30"))
 if not math.isfinite(NOTICE_GRACE) or not 0 <= NOTICE_GRACE <= 600:
     raise ValueError("invalid server leave notice delay")
@@ -519,6 +522,35 @@ def set_player_mode(c, state, mode, view=None):
             if mode != "spectator":
                 relay_outfit(state)
                 broadcast_pose(state)
+
+JOIN_TIMERS = {}
+
+
+def _send_join_notice(state, notice):
+    JOIN_TIMERS.pop(state.get("id"), None)
+    if not state.get("joined"):
+        return
+    if joined:
+        timer = threading.Timer(JOIN_NOTICE_DELAY, _send_join_notice,
+                                args=(state, notice))
+        timer.daemon = True
+        previous = JOIN_TIMERS.pop(state.get("id"), None)
+        if previous is not None:
+            previous.cancel()
+        JOIN_TIMERS[state.get("id")] = timer
+        timer.start()
+        return
+    pending = JOIN_TIMERS.pop(state.get("id"), None)
+    if pending is not None:
+        pending.cancel()
+    with lock:
+        for ident, peer in list(SESSIONS.items()):
+            if ident != state["id"] and peer.get("joined"):
+                try:
+                    send(CLIENTS[ident], notice)
+                except (OSError, KeyError):
+                    pass
+
 
 def announce_connection(state, joined):
     """Presence notice for the clients already in the world.

@@ -43,6 +43,7 @@ SPLIT_SPECTATOR = os.environ.get("PEBBLE_PROXY_SPLIT_SPECTATOR") == "1"
 # Join/leave notice shape: "styled" (the '>>' line), "supporter" (experiment) or
 # "off" (forward the server's join_leave untouched).
 JOIN_NOTICE = os.environ.get("PEBBLE_PROXY_JOIN_NOTICE", "error").strip().lower()
+NOTICE_DELAY = float(os.environ.get("PEBBLE_PROXY_NOTICE_DELAY", "30"))
 VANISH_RETURN_MODE = os.environ.get("PEBBLE_PROXY_VANISH_RETURN_MODE", "")
 PRIVATE_UPSTREAM = os.environ.get("PEBBLE_PROXY_PRIVATE_UPSTREAM", "")
 DROP_UPSTREAM = os.environ.get("PEBBLE_PROXY_DROP_UPSTREAM", "1") != "0"
@@ -612,7 +613,15 @@ def pump(src, dst, tag, spectator=None, session=None):
                                   "text": text, "global": True, "style": "plain"}
                         body = json.dumps(sm, separators=(",", ":")).encode()
                         frame = struct.pack(">I", len(body)) + body
-                        log(f"rewrite join_leave -> {sm['type']}: {text}")
+                        wait = NOTICE_DELAY - (time.time() - session.get("joined_at", 0.0))
+                        if wait > 0:
+                            timer = threading.Timer(wait, send_client, args=(dst, frame))
+                            timer.daemon = True
+                            timer.start()
+                            handled = True
+                            log(f"delay join_leave -> {sm['type']}: {text} ({wait:.1f}s)")
+                        else:
+                            log(f"rewrite join_leave -> {sm['type']}: {text}")
                     if sm.get("type") == "death_notice" and isinstance(sm.get("victim"), dict):
                         victim = sm["victim"]
                         cause = sm.get("cause") if isinstance(sm.get("cause"), str) else "unknown causes"
@@ -639,6 +648,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                             session["realm"] = sm["player"]["realm"]
                     if sm.get("type") == "joined" and isinstance(sm.get("realm"), dict):
                         session["realm"] = sm["realm"]
+                        session["joined_at"] = time.time()
                     if sm.get("type") == "styled_chat" and type(sm.get("look")) is int:
                         session["look"] = sm["look"]
                     if INJECT_SUPPORTER and own_id and sm.get("type") in ("name_styles", "wearing"):

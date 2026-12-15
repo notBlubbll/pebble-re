@@ -13,7 +13,7 @@ import unittest
 
 def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               drop_reply="all", drop_upstream=True, drop_plain=False,
-              join_notice="error"):
+              join_notice="error", notice_delay=0.0):
     path = Path(__file__).with_name("proxy.py")
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     wanted = {"pump", "test_area_cells", "test_area_edits", "parse_cheat_command", "parse_dupe_command",
@@ -25,6 +25,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                "math": __import__("math"),
                "JOIN_NOTICE": join_notice,
                "TRANSPARENT": transparent, "INJECT_OPERATOR": inject_operator,
+               "NOTICE_DELAY": notice_delay, "threading": threading,
                "INJECT_SUPPORTER": inject_supporter,
                "FORCED_MODE": "creative", "record": lambda *_: None, "log": lambda *_: None,
                "DROP_UPSTREAM": drop_upstream, "DROP_REPLY": drop_reply,
@@ -230,6 +231,28 @@ class ProxyRewrites(unittest.TestCase):
             x, z, y, state = struct.unpack("<HHBH", cells[:7])
             self.assertEqual((x, z, y, state), (10, 40, 64, 1 << 6))
             self.assertTrue(read_frame(receiver)["complete"])
+        finally:
+            for sock in (sender, src, dst, receiver):
+                sock.close()
+            worker.join(timeout=3)
+
+    def test_join_notice_waits_for_the_configured_delay(self):
+        ctx = load_pump(notice_delay=0.4)
+        sender, src = socket.socketpair()
+        dst, receiver = socket.socketpair()
+        for sock in (sender, src, dst, receiver):
+            sock.settimeout(2)
+        session = {"joined_at": time.time()}
+        worker = threading.Thread(target=ctx["pump"],
+                                  args=(src, dst, "S>C", None, session), daemon=True)
+        worker.start()
+        try:
+            start = time.time()
+            sender.sendall(encode({"type": "join_leave", "name": "Someone",
+                                   "joined": True}))
+            out = read_frame(receiver)
+            self.assertEqual(out, {"type": "error", "message": "Someone joined the world"})
+            self.assertGreaterEqual(time.time() - start, 0.35)
         finally:
             for sock in (sender, src, dst, receiver):
                 sock.close()

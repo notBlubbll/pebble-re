@@ -86,6 +86,12 @@ senderless `>>` line, `supporter` for the unverified `supporter_chat` shape, and
 `off` to forward the server's `join_leave` untouched. The emulator mirrors this
 with `PEBBLE_JOIN_NOTICE` (`error` default, `styled` fallback).
 
+Both sides hold presence notices for 30 seconds after the local client joins:
+`PEBBLE_PROXY_NOTICE_DELAY` on the proxy and `PEBBLE_JOIN_NOTICE_DELAY` on the
+emulator (seconds, `0` disables). A notice that arrives during the wait is
+queued and sent when it expires; the emulator also cancels a queued join notice
+if the player disconnects before it fires.
+
 Deaths use the same headless line. The upstream `death_notice` is rewritten to
 `{"type": "error", "message": "Name was slain by cause"}` / `"Name died
 (cause)"` for the other players, and dropped entirely for the victim: that
