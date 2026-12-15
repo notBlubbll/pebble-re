@@ -114,13 +114,17 @@ Mintfrost, `200` -> White Stone Bricks). Ids neither table covers print
 `item <id>`. The `1 -> Stone` material id is the operator mapping and is marked
 as such in `item_names.py`.
 
-`.g` is also limited by the server's live creative table: the 26 ids the 1207
-client allows (`1-8, 10, 35, 36, 41, 42, 45, 50, 55-57, 89, 91, 96, 105-108, 206`)
-are accepted; every other id below 256 is refused with "That stack is
-unavailable in live creative mode." For those the proxy does not leave you with
-a rejected request: it sends a `throw_ground_item` at your feet and replies
-`Dropped 1 item 209 at your feet (give refused)`. `.d` uses the same drop path
-directly, three blocks ahead.
+`.g` tries `creative_stack` only for ids in the 1207 client's 26-id live
+creative whitelist (`1-8, 10, 35, 36, 41, 42, 45, 50, 55-57, 89, 91, 96,
+105-108, 206`) with no data suffix. The official server has its own availability
+check and can still refuse one of those ids with "That stack is unavailable in
+live creative mode." (for example item `3`). When that error answers a synthetic
+`.g` request, the proxy suppresses the error, sends a `throw_ground_item` at the
+player's feet, replies `Dropped N <item> at your feet (give refused)`, and
+remembers the refused id for the rest of the connection so later `.g` calls for
+it drop directly. Ids outside the client whitelist and data-bearing stacks drop
+at the feet without asking the server. `.d` uses the same drop path directly,
+three blocks ahead.
 
 Anything starting with `.` is **fail-closed**: even a line that does not parse
 (`.d dirt 10`, `.nope`) is swallowed at the proxy and answered with

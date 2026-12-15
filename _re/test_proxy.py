@@ -850,6 +850,75 @@ class CheatCommands(unittest.TestCase):
         self.assertNotIn("look", replies[0])
         self.assertEqual(replies[0]["text"], "Dropped 1 Stone")
 
+    def test_give_refusal_error_from_server_falls_back_to_drop(self):
+        ctx = load_pump(drop_reply="cheats", inject_operator=False)
+        session = {}
+        server_tx, s_src = socket.socketpair()
+        s_dst, client_rx = socket.socketpair()
+        client_tx, c_src = socket.socketpair()
+        c_dst, server_rx = socket.socketpair()
+        socks = (server_tx, s_src, s_dst, client_rx, client_tx, c_src, c_dst, server_rx)
+        for sock in (server_tx, server_rx, client_tx, client_rx):
+            sock.settimeout(3)
+        w_s = threading.Thread(target=ctx["pump"], args=(s_src, s_dst, "S>C", None, session),
+                               daemon=True)
+        w_c = threading.Thread(target=ctx["pump"], args=(c_src, c_dst, "C>S", None, session),
+                               daemon=True)
+        w_s.start()
+        w_c.start()
+
+        def until(sock, kind):
+            while True:
+                frame = read_frame(sock)
+                if frame.get("type") == kind:
+                    return frame
+
+        try:
+            client_tx.sendall(encode({"type": "pose_motion", "position": [3.0, 64.0, 4.0],
+                                      "yaw": 0.0, "motion": 1}))
+            until(server_rx, "pose_motion")
+            client_tx.sendall(encode({"type": "chat", "text": ".g 3 2"}))
+            self.assertEqual(until(server_rx, "creative_stack"),
+                             {"type": "creative_stack", "item": 3, "count": 2})
+            # C>S-pump replies use its client source socket (the simulator
+            # splits the two pump ends into separate socketpairs).
+            self.assertEqual(read_frame(client_tx)["text"], "Gave 2 Dirt")
+            # The server's refusal for that synthetic creative_stack becomes a
+            # real drop + correction reply, and the raw error is suppressed.
+            server_tx.sendall(encode({"type": "error",
+                                      "message": "That stack is unavailable in live creative mode."}))
+            # The S>C pump writes synthetic upstream traffic on its src socket,
+            # so the drop arrives on the server-side sender end.
+            drop = until(server_tx, "throw_ground_item")
+            self.assertEqual(drop["realm"], {"kind": "hall"})
+            self.assertEqual(drop["item"]["stack"], {"id": 3, "n": 2})
+            self.assertEqual(drop["item"]["p"], [3.0, 64.0, 4.0])
+            self.assertEqual(read_frame(client_rx)["text"],
+                             "Dropped 2 Dirt at your feet (give refused)")
+            # The refused id is now cached: a second .g 3 drops directly and
+            # never sends another creative_stack, nor prints a false Gave line.
+            client_tx.sendall(encode({"type": "chat", "text": ".g 3"}))
+            drop2 = until(server_rx, "throw_ground_item")
+            self.assertEqual(drop2["item"]["stack"], {"id": 3, "n": 1})
+            self.assertEqual(read_frame(client_tx)["text"],
+                             "Dropped 1 Dirt at your feet (give refused)")
+            # With no synthetic .g pending, the same server error is passed
+            # through unchanged.
+            server_tx.sendall(encode({"type": "error",
+                                      "message": "That stack is unavailable in live creative mode."}))
+            self.assertEqual(read_frame(client_rx),
+                             {"type": "error",
+                              "message": "That stack is unavailable in live creative mode."})
+        finally:
+            for sock in socks:
+                try:
+                    sock.close()
+                except OSError:
+                    pass
+            for worker in (w_s, w_c):
+                worker.join(timeout=3)
+                self.assertFalse(worker.is_alive())
+
     def test_give_falls_back_to_a_drop_at_your_feet(self):
         messages = [{"type": "pose_motion", "position": [3.0, 64.0, 4.0],
                      "yaw": 1.0, "motion": 1},

@@ -1199,12 +1199,16 @@ def pump(src, dst, tag, spectator=None, session=None):
                         name = item_label(item_id, item_data)
                         realm = session.get("realm") or last_realm
                         if action == "give":
+                            refused_ids = session.get("give_refused_ids") or set()
                             if (item_data != 0
-                                    or (item_id < 256 and item_id not in LIVE_CREATIVE_IDS)):
-                                # The server refuses stack grants outside the live
-                                # creative table, and creative_stack has no data
-                                # field, so drop the item at the player's feet
-                                # instead of promising a grant it will reject.
+                                    or (item_id < 256 and item_id not in LIVE_CREATIVE_IDS)
+                                    or item_id in refused_ids):
+                                # The client whitelist is only a local gate: the
+                                # server can still reject an id (and may reject
+                                # ids that are not in the 26-id table anyway).
+                                # Drop at the player's feet for known-refused ids
+                                # and for data-bearing stacks, which creative_stack
+                                # cannot carry.
                                 if DROP_UPSTREAM:
                                     max_stack = item_max_stack(item_id)
                                     count = min(count, max_stack)
@@ -1219,8 +1223,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                                                           separators=(",", ":")).encode()
                                     send_upstream(struct.pack(">I", len(upstream)) + upstream)
                                     record("P>S", upstream)
-                                    log(f"give fallback: {item_id} data={item_data} is outside "
-                                        f"the live creative set; dropped at {last_pose} instead")
+                                    log(f"give fallback: {item_id} data={item_data} dropped at "
+                                        f"{last_pose} instead (cached={item_id in refused_ids})")
                                 text = f"Dropped {count} {name} at your feet (give refused)"
                             else:
                                 if DROP_UPSTREAM:
@@ -1229,6 +1233,20 @@ def pump(src, dst, tag, spectator=None, session=None):
                                                           separators=(",", ":")).encode()
                                     send_upstream(struct.pack(">I", len(upstream)) + upstream)
                                     record("P>S", upstream)
+                                    # Remember this synthetic request so a server
+                                    # "unavailable in live creative mode" error can
+                                    # be converted into a real drop at the feet.
+                                    pending = session.setdefault("pending_gives", [])
+                                    now = time.monotonic()
+                                    pending[:] = [entry for entry in pending
+                                                  if now - entry.get("at", 0.0) <= 5.0]
+                                    pending.append({
+                                        "item": item_id, "count": count, "data": item_data,
+                                        "realm": dict(realm) if isinstance(realm, dict) else realm,
+                                        "pose": list(last_pose), "at": now,
+                                        "player": dict(session.get("player") or {}),
+                                        "look": session.get("look"),
+                                    })
                                     log(f"give: synthetic creative_stack item={item_id} n={count}; "
                                         f"server acceptance unverified")
                                 text = f"Gave {count} {name}"
@@ -2143,6 +2161,58 @@ def pump(src, dst, tag, spectator=None, session=None):
                         body = json.dumps(sm, separators=(",", ":")).encode()
                         frame = struct.pack(">I", len(body)) + body
                         log("rewrite joined editable -> true")
+                    # A synthetic .g creative_stack that the live server rejects:
+                    # suppress the raw error, drop the requested stack at the
+                    # player's feet, and remember the item id so later .g calls
+                    # take the direct drop path without a rejected request.
+                    if (not handled and not session.get("reconnecting")
+                            and sm.get("type") == "error"
+                            and isinstance(sm.get("message"), str)
+                            and "unavailable in live creative mode" in sm["message"]):
+                        pending_gives = session.get("pending_gives") or []
+                        now = time.monotonic()
+                        while pending_gives and now - pending_gives[0].get("at", 0.0) > 5.0:
+                            pending_gives.pop(0)
+                        if pending_gives:
+                            pending_give = pending_gives.pop(0)
+                            item_id = pending_give.get("item")
+                            item_data = pending_give.get("data", 0)
+                            count = pending_give.get("count", 1)
+                            name = item_label(item_id, item_data)
+                            realm = pending_give.get("realm") or session.get("realm") or last_realm
+                            pose = list(pending_give.get("pose") or [0.0, 0.0, 0.0])
+                            refused_ids = session.setdefault("give_refused_ids", set())
+                            if isinstance(item_id, int):
+                                refused_ids.add(item_id)
+                            max_stack = item_max_stack(item_id)
+                            count = min(count, max_stack)
+                            if DROP_UPSTREAM:
+                                item = {"id": next_drop_id(),
+                                        "stack": make_stack(item_id, count, item_data),
+                                        "p": pose, "v": [0.0, 0.0, 0.0],
+                                        "delay": 1.6, "held": True}
+                                if max_stack > 1:
+                                    item["max"] = max_stack
+                                upstream = json.dumps({"type": "throw_ground_item",
+                                                       "realm": realm, "item": item},
+                                                      separators=(",", ":")).encode()
+                                try:
+                                    with upstream_write_lock:
+                                        src.sendall(struct.pack(">I", len(upstream)) + upstream)
+                                    record("P>S", upstream)
+                                    log(f"give fallback: server refused item={item_id}; "
+                                        f"dropped at {pose} instead")
+                                except Exception as exc:
+                                    log(f"give fallback drop send failed: {exc!r}")
+                            text = f"Dropped {count} {name} at your feet (give refused)"
+                            for reply in drop_replies(text,
+                                                      pending_give.get("player") or session.get("player"),
+                                                      realm, session.get("look")):
+                                data = json.dumps(reply, separators=(",", ":")).encode()
+                                send_client(dst, struct.pack(">I", len(data)) + data)
+                                record("S>C", data)
+                                log(f"cheat reply {reply['type']}: {text}")
+                            handled = True
                     if session.get("reconnecting"):
                         handled = True
                     if (not TRANSPARENT and tag == "S>C" and not handled
