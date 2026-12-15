@@ -13,7 +13,7 @@ vocabulary. There is no finite list of every possible title. The actual limit,
 the origin of any particular dimension title, and any server-side normalization
 are not yet established.
 
-[`BOOK_TITLES.json`](BOOK_TITLES.json) is the title-only inventory from 28
+[`BOOK_TITLES.json`](BOOK_TITLES.json) is the title-only inventory from 61
 captured proxy text logs, published with the owner's approval. It contains
 observed titles, including player-created names; it is not a built-in list or a
 complete list of all possible titles. It includes no keys, seeds, player IDs,
