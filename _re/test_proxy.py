@@ -45,7 +45,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                "GIVE_HEADS": (".g", "/g", "g"),
                "DROP_HEADS": (".d", "/d", "/drop", "d", "drop"),
                "SUMMON_HEADS": (".s", "/s", ".summon", "/summon"),
-               "CT_COUNT": 64, "CT_INTERVAL": 5.0, "CT_IDS": set(),
+               "CT_COUNT": 100, "CT_INTERVAL": 0.1, "CT_IDS": set(),
                "ITEM_MAX_STACK": ITEM_MAX_STACK}
     exec(compile(module, str(path), "exec"), context)
     return context
@@ -740,7 +740,7 @@ class CheatCommands(unittest.TestCase):
         self.assertEqual(parse(".CT on"), ("toggle",))
         self.assertEqual(parse(".ct off"), ("off",))
         self.assertEqual(parse(".ct stop"), ("off",))
-        self.assertEqual(parse(".ct 212:34"), ("start", 212, 64, 34, 5.0))
+        self.assertEqual(parse(".ct 212:34"), ("start", 212, 100, 34, 0.1))
         self.assertEqual(parse(".ct 1 3 0.5"), ("start", 1, 3, 0, 0.5))
         for text in (".ct nope", ".ct 1 0", ".ct 1 2 0", ".ct 1 2 3 4"):
             with self.subTest(text=text):

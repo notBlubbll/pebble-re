@@ -12,7 +12,7 @@ never forwarded, because the stock client eats every unknown slash command.
 Cheat chat: ".g <item> [count]" asks the server for a creative_stack, ".d"
 drops the item three blocks ahead, ".s <item> [count] [x y z]" mirrors the
 client's /summon item command server-side, ".ct [item[:data] [count]
-[interval]]" spawns 64 synthetic ground items every 5 seconds (or the given
+[interval]]" spawns 100 synthetic ground items every 100 ms (or the given
 count/interval) while filtering their server echoes from this client, and
 ".dupe [count]" repeats the item in your selected save slot. Items accept
 "<id>[:<data>]" (for example "212:34" for Mintfrost) or a known item name. All
@@ -105,8 +105,8 @@ DROP_HEADS = (".d", "/d", "/drop", "d", "drop")  # drop_ground_item: into the wo
 SUMMON_HEADS = (".s", "/s", ".summon", "/summon")  # /summon item mirror, server-side
 # `.ct`: spawn N synthetic ground items every interval, kept server-side but
 # hidden from this client by filtering their ground_news/ground_dropped frames.
-CT_COUNT = int(os.environ.get("PEBBLE_PROXY_CT_COUNT", "64"))
-CT_INTERVAL = float(os.environ.get("PEBBLE_PROXY_CT_INTERVAL", "5"))
+CT_COUNT = int(os.environ.get("PEBBLE_PROXY_CT_COUNT", "100"))
+CT_INTERVAL = float(os.environ.get("PEBBLE_PROXY_CT_INTERVAL", "0.1"))
 CT_IDS = set()
 
 
