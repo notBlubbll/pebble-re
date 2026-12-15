@@ -10,8 +10,9 @@ Set PEBBLE_PROXY_PORT to choose a different loopback listener port.
 Plain chat ".c" toggles the local view between creative and survival; it is
 never forwarded, because the stock client eats every unknown slash command.
 Cheat chat: ".g <item> [count]" asks the server for a creative_stack, ".d"
-drops the item three blocks ahead, ".s <item> [count] [x y z]" mirrors the
-client's /summon item command server-side, ".ct [item[:data] [count]
+drops the item three blocks ahead, ".s <mob|id>" is spawned client-side by the
+summon hook (item entities like ".s item <item>" fall back to the proxy),
+".ct [item[:data] [count]
 [interval]]" spawns 1 synthetic ground item every 100 ms (or the given
 count/interval) while filtering their server echoes from this client, and
 ".dupe [count]" repeats the item in your selected save slot. Items accept
@@ -1682,7 +1683,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                             and isinstance(m.get("text"), str)
                             and m["text"].strip().startswith(".")):
                         realm = session.get("realm") or last_realm
-                        hint = ("Unknown cheat command: .g/.d/.s <item>[:data] [count], "
+                        hint = ("Unknown cheat command: .g/.d <item>[:data] [count], .s <mob|id>, "
                                 ".ct [item[:data] [count] [interval]], .dupe [count], "
                                 ".go <realm>, .realm [player], .ignore <user>, .unignore <user>, "
                                 ".clone <player>, .reconnect, .c")

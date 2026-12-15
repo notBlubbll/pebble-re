@@ -12,9 +12,11 @@ else still reaches the original unavailable-message arm.
 A second hook on the connected plain-chat path (0x140038e32) makes `.s <mob>
 [args]` invoke the same local summon handler directly, so `.s` can spawn mobs
 client-side without sending anything upstream. The first argument is matched
-case-insensitively against the client's own 35-name summon table (excluding
-`item`); anything else (`.s item ...`, numeric item ids, other text) keeps the
-original plain-chat path to the proxy.
+case-insensitively against the client's own 35-name summon table, or parsed as
+a mob id (0-25 client mob-kind values, then 26-34 for the special-name mobs:
+26 pig, 27 skeleton, 28 red_skeleton, 29 goblin, 30 mage, 31 trader, 32 frog,
+33 snowman, 34 sneak_chest). Anything else (`.s item ...`, item specs, other
+text) keeps the original plain-chat path to the proxy.
 """
 import argparse
 import hashlib
@@ -47,21 +49,24 @@ DOT_ORIGINAL = bytes.fromhex("4889d94889fae89361db00")
 DOT_STUB_OFFSET = 0x40
 DOT_STUB_ADDRESS = STUB_ADDRESS + DOT_STUB_OFFSET
 DOT_STUB = bytes.fromhex(
-    "4883ff020f82ec000000803b2e0f85e30000008a43010c203c730f85d60000004883ff02740f"
-    "8a43023c2074083c090f85c10000004881ec000100004c8d43024c8d0c3b4531d24183fa0f7348"
-    "4d39c87343418a003c2074043c09750549ffc0ebeb4c89d148c1e1044c89040c4d89c34d39c873"
-    "10418a003c2074093c09740549ffc0ebeb4c89c04c29d84889440c0841ffc2ebb244899424f0"
-    "0000004585d274644c8b04244c8b4c24084c8d15a78fa7ff4531db4183fb237334498b42084c"
-    "39c87522498b1231c9418a04083c4172063c5a770204203a040a750a48ffc14c39c972e5eb20"
-    "4983c21041ffc3ebc64881c4000100004889d94889fae87f1893fee9e7b6b7fd488b8c246801"
-    "00004889e2448b8424f00000004531c9e85f7abafd4881c400010000e9e20fb8fd"
+    "4883ff020f8240010000803b2e0f85370100008a43010c203c730f852a0100004883ff02740f8a43"
+    "023c2074083c090f85150100004881ec000100004c8d43024c8d0c3b4531d24183fa0f73484d39c8"
+    "7343418a003c2074043c09750549ffc0ebeb4c89d148c1e1044c89040c4d89c34d39c87310418a00"
+    "3c2074093c09740549ffc0ebeb4c89c04c29d84889440c0841ffc2ebb244899424f00000004585d2"
+    "0f84b40000004c8b04244c8b4c24084c8d15cb0000004983f901724a4983f909774431c031c9410f"
+    "b6140883ea3083fa0977336bc00a01d0ffc14c39c972e783f8227776488d15960000000fb60402c1"
+    "e004498b1402498b4c02084889142448894c2408eb544531db4183fb237334498b42084c39c87522"
+    "498b1231c9418a04083c4172063c5a770204203a040a750a48ffc14c39c972e5eb204983c21041ff"
+    "c3ebc64881c4000100004889d94889fae82b1893fee993b6b7fd488b8c24680100004889e2448b84"
+    "24f00000004531c9e80b7abafd4881c400010000e98e0fb8fd0b0a0d0c0e0f101108121314151718"
+    "191a1b1c1d1e1f22202116000102030405060709"
 )
 DOT_FIXUPS = (
-    (0xAB, 0xAE, 0x141F366B0),   # lea r10, [rip + table] (relocation-safe)
-    (0xFC, 0xFD, 0x140DEEFD0),
-    (0x101, 0x102, 0x140038E3D),
-    (0x11C, 0x11D, 0x1400651D0),
-    (0x128, 0x129, 0x14003E75F),
+    (0xAF, 0xB2, 0x141F366B0),   # lea r10, [rip + T1 table]
+    (0x150, 0x151, 0x140DEEFD0),
+    (0x155, 0x156, 0x140038E3D),
+    (0x170, 0x171, 0x1400651D0),
+    (0x17C, 0x17D, 0x14003E75F),
 )
 
 

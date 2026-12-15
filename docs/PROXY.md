@@ -20,7 +20,7 @@ that arrive. `/g`, `/d`, `/drop` and `/s` still work for clients that forward th
 |---|---|---|
 | `.g <item> [count]` | `creative_stack {item, count}` - into your inventory; falls back to a drop at your feet when the server would refuse the id or a nonzero data suffix is given (creative_stack has no data field) | `Gave 1 Stone` / `Dropped 1 item 212:34 at your feet (give refused)` |
 | `.d <item> [count]` | `throw_ground_item` three blocks in front of you; count is clamped to the item's max stack (64/16/99/1), `data` is kept and `max` is sent like the client's `/summon item` | `Dropped 1 Stone` |
-| `.s [item] <item> [count] [x y z]` | item/entity path: server-visible mirror of the client's `/summon item`: `throw_ground_item` with `max`/`data`; a count larger than one stack is split into multiple stack-sized ground entities (for example `.s minecart 3` sends three `n=1` Minecarts, `.s 1 100` sends `64` + `36` Stone); optional coordinates are block coordinates centered at `x+0.5, y+0.1, z+0.5` (`~` is relative to the last pose); without coordinates it drops three blocks ahead. For mobs (`pig`, `frog`, `skeleton`, ...) see the client-side `.s <mob>` note below | `Dropped 3 x Minecart` |
+| `.s [item] <item> [count] [x y z]` | proxy fallback for item entities only (use `.g`/`.d` for ordinary items): server-visible mirror of the client's `/summon item`: `throw_ground_item` with `max`/`data`; a count larger than one stack is split into multiple stack-sized ground entities (for example `.s minecart 3` sends three `n=1` Minecarts); optional coordinates are block coordinates centered at `x+0.5, y+0.1, z+0.5` (`~` is relative to the last pose); without coordinates it drops three blocks ahead. Mob names and numeric mob ids are handled client-side (see the `.s <mob|id>` note below). | `Dropped 3 x Minecart` |
 | `.ct [item[:data] [count] [interval] [x y z]]` | toggles a repeating burst of `throw_ground_item` frames: default 1 item every 100 ms (or `count` / `interval`), each stack `n=1`; item defaults to the held item (fallback `1` Stone). Optional block coordinates `x y z` (centered at `x+0.5, y+0.1, z+0.5`; `~` is relative to the last pose) spawn there instead of at the player; `.ct <item> x y z` and `.ct <item> <count> <interval> x y z` also work. The proxy adds every generated ground id to `CT_IDS` and filters those ids out of `ground_dropped`, `ground_news` and `ground_items` for this client, so they exist server-side but stay invisible client-side. `.ct stop` / `.ct off` stops the loop and joins its worker (existing items remain hidden). | `.ct: 1 x Stone every 0.1s at (10.5, 20.1, 30.5) (client-side hidden)` |
 | `.dupe [count]` | `throw_ground_item` copies of the held stack, `count` times, at your feet | `Duped 1 Stone` |
 | `.go <realm name>` | `join` a realm by name: `hall`/`home`, a cached dimension title or `book-…` key (from `dimension_directory`/`dimension_entries`/`realms`), or a known player's realm; sends a normal `join` upstream, so the server still decides | `Joining <title>` / `Unknown realm: <name>` |
@@ -28,16 +28,28 @@ that arrive. `/g`, `/d`, `/drop` and `/s` still work for clients that forward th
 | `.ignore <user>` / `.unignore <user>` | add/remove a username (case-insensitive, also matching sender id when present) in `mods/ignored-users.json` (override with `PEBBLE_PROXY_IGNORED`). Incoming `styled_chat` / `supporter_chat` frames from an ignored user keep their sender line but their text is replaced with `<blocked>`. `.ignore` or `.ignore list` lists the stored names; `.ignore remove <user>` and `.ignore off <user>` are aliases for `.unignore <user>`. | `Ignoring Mememaid (chat text will show as <blocked>)` / `Ignored users: mememaid` |
 | `.clone <player>` | copies the target player's last seen `outfits` armor (all four slots, including `mat`/`trim`/`data` and empty slots) into your `inventory.armor` in your latest complete `save_progress` save, queues that save, and briefly reconnects the local client so its next login `progress` batch carries the cloned armor. Requires an `outfits` entry for the target (stand near/in front of them so the server has sent their outfit). | `Cloning Mememaid's armor (reconnecting...)` |
 
-`.s <mob> ...` is **client-side**, not a proxy command: `summon-unlocker.pbmod`
-(>= 0.2.0) hooks the connected plain-chat path at `0x140038e32` and, when the
-first argument matches the client's own 35-name summon table, calls the local
-`/summon` handler `0x1400651d0` directly with the remaining argument slices.
-The command is consumed locally and never reaches the proxy or server. It
-accepts the same options as `/summon` (`[x y z]`, sizes, `facing`, `sword`,
-`shield`, `bow`, etc.). `.s item <item> ...`, numeric specs (`.s 212:34 3`) and
-unknown/other names fall through to the proxy's item path above; because the
-item catalogue also has `jelly`, `fire_jelly` and `water_jelly`, those three
-names are treated as mobs locally - use `.s item jelly` for the item.
+`.s <mob|id> ...` is **client-side**, not a proxy command: `summon-unlocker.pbmod`
+(>= 0.2.2) hooks the connected plain-chat path at `0x140038e32` and, when the
+first argument matches the client's own 35-name summon table or is a numeric
+mob id, calls the local `/summon` handler `0x1400651d0` directly with the
+remaining argument slices. Numeric ids are 0-25 = the client mob-kind values
+(`0 sneak_bomb`, `1 sneak_stone`, `2 sneak_redshell`, `3 sneak_greenshell`,
+`4 jelly`, `5 fire_jelly`, `6 water_jelly`, `7 gold_jelly`, `8 sneak`,
+`9 ghost`, `10 lava_monster`, `11 skull`, `12 fire_bat`, `13 pot_snapper`,
+`14 snapper`, `15 potling`, `16 angler`, `17 angler_pup`, `18 flying_fish`,
+`19 peeper`, `20 bounder`, `21 thornback`, `22 lurker`, `23 spiderling`,
+`24 gazer`, `25 bat`), then `26 pig`, `27 skeleton`, `28 red_skeleton`,
+`29 goblin`, `30 mage`, `31 trader`, `32 frog`, `33 snowman`,
+`34 sneak_chest`; out-of-range numeric tokens print the `/summon` usage.
+The command is consumed locally and never reaches the proxy or server (in
+home/dimensions the client's `living_mobs` report still carries the spawned
+mob upstream; the Hall has no mob simulation). It accepts the same options as
+`/summon` (`[x y z]`, sizes, `facing`, `sword`, `shield`, `bow`, etc.).
+`.s item <item> ...`, specs such as `.s 212:34 3`, and unknown/other names fall
+through to the proxy's item-entity fallback above; because the item catalogue
+also has `jelly`, `fire_jelly` and `water_jelly`, those three names are treated
+as mobs locally - use `.s item jelly` for the item. `.g`/`.d` remain the item
+commands.
 
 `.clone` uses the `outfits` cache populated from server frames and the latest
 complete `save_progress` batch from your client. It preserves the target armor

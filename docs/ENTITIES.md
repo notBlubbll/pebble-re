@@ -25,6 +25,12 @@ pot_snapper snapper potling angler angler_pup flying_fish peeper bounder
 thornback spiderling gazer lurker item
 ```
 
+The `.s <id>` client hook maps numeric ids as follows: `0`-`25` are the
+client mob-kind values in the next section (`0 sneak_bomb` ... `25 bat`), then
+`26 pig`, `27 skeleton`, `28 red_skeleton`, `29 goblin`, `30 mage`, `31 trader`,
+`32 frog`, `33 snowman`, `34 sneak_chest`. Names still work too, and `item` is
+not a mob id (use `.g`/`.d` for items).
+
 ## Client mob-kind values
 
 The following are **internal 1207 client spawn-parser values**, not completion

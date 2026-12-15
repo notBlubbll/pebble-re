@@ -192,6 +192,31 @@ class DotSummonBridgeCodeTests(unittest.TestCase):
                 self.assertEqual(argc, len(expected))
                 self.assertEqual(tokens, expected)
 
+    def test_dot_s_numeric_mob_ids_call_the_local_summon_handler(self):
+        cases = {
+            b".s 0": [b"sneak_bomb"],
+            b".s 3 1 2 3": [b"sneak_greenshell", b"1", b"2", b"3"],
+            b".s 8": [b"sneak"],
+            b".s 25": [b"bat"],
+            b".s 26": [b"pig"],
+            b".s 27": [b"skeleton"],
+            b".s 32": [b"frog"],
+            b".s 33": [b"snowman"],
+            b".s 34": [b"sneak_chest"],
+            b".s 99": [b"99"],
+            b".s 1234": [b"1234"],
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                result = self.run_stub(text)
+                self.assertEqual(result["end"], 0x14003E75F)
+                self.assertEqual(result["fallback"], 0)
+                self.assertEqual(len(result["summon"]), 1)
+                client, argc, tokens = result["summon"][0]
+                self.assertEqual(client, 0x30000000)
+                self.assertEqual(argc, len(expected))
+                self.assertEqual(tokens, expected)
+
     def test_dot_s_item_specs_and_other_chat_keep_the_original_path(self):
         for text in (b"", b"hello", b".tp 1 2 3", b".sx pig", b".s item 256 2",
                      b".s 212:34 3", b".s Stone 3", b".s unknown_mob"):

@@ -141,11 +141,11 @@ def summon_unlocker(source):
     header = rdata.get_file_offset()
     return {
         "name": "summon-unlocker",
-        "version": "0.2.1",
+        "version": "0.2.2",
         "target_build": 2026121207,
         "target_sha256": summon.SOURCE_SHA256,
         "description": ("Routes /summon through the client's local summon handler in connected "
-                        "sessions and makes `.s <mob> ...` plain chat call that same local handler "
+                        "sessions and makes `.s <mob|id> ...` plain chat call that same local handler "
                         "client-side (item specs still fall through to the proxy)."),
         "patches": [
             {"name": "map-rdata-padding", "offset": header + 8,
