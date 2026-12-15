@@ -20,10 +20,14 @@ def build_parser():
                         help="server address (default tls://pebbleworlds.com:28443, "
                              "or PEBBLE_GUI_SERVER)")
     parser.add_argument("--name", default=None,
-                        help="account name (default qwen, or PEBBLE_GUI_NAME)")
+                        help="account name, or name:password (default qwen, or PEBBLE_GUI_NAME)")
+    parser.add_argument("--password", default=None,
+                        help="Pebble website password for fresh login (or PEBBLE_GUI_PASSWORD)")
     parser.add_argument("--token", default=None,
                         help="reconnect token (default PEBBLE_RECONNECT or ./reconnect_token)")
     parser.add_argument("--invite", default=None, help="website invite ticket (pb_...)")
+    parser.add_argument("--web-url", default=None,
+                        help="website login base URL (default PEBBLE_WEB_URL or https://pebbleworlds.com)")
     parser.add_argument("--world-size", type=int, default=None,
                         help="horizontal wrap size for poses/edits (default 384)")
     parser.add_argument("--connect", action="store_true",
@@ -46,6 +50,10 @@ def main(argv=None):
     app = PebbleGuiApp(root, args)
     if getattr(args, "invite", None):
         app.invite_var.set(args.invite)
+    if getattr(args, "password", None):
+        app.password_var.set(args.password)
+    if getattr(args, "web_url", None):
+        app.web_url = args.web_url
     if getattr(args, "connect", False) and not app.connected and not app.connecting:
         root.after(250, app._connect)
     try:

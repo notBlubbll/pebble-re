@@ -8,11 +8,15 @@ from __future__ import annotations
 
 import errno
 import json
+import os
 import queue
+import re
 import socket
 import ssl
 import threading
 import time
+import urllib.error
+import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -24,6 +28,8 @@ from .protocol import (
 PING_INTERVAL = 5.0
 HANDSHAKE_TIMEOUT = 20.0
 READ_TIMEOUT = 0.05
+DEFAULT_WEB_URL = "https://pebbleworlds.com"
+RECONNECT_TOKEN_RE = re.compile(r"[0-9a-fA-F]{64}")
 
 
 @dataclass
@@ -32,6 +38,8 @@ class ConnectionConfig:
     name: str = "qwen"
     token: str = ""
     invite: str = ""
+    password: str = ""
+    web_url: str = ""
     world_size: int = DEFAULT_WORLD_SIZE
     build: int = BUILD
     auto_join: bool = True
@@ -51,7 +59,6 @@ class SessionInfo:
 
 def find_default_token() -> str:
     """Find a reconnect token from env or ./reconnect_token (never printed)."""
-    import os
     for env_name in ("PEBBLE_RECONNECT", "PEBBLE_GUI_TOKEN"):
         value = os.environ.get(env_name, "").strip()
         if value:
@@ -66,6 +73,95 @@ def find_default_token() -> str:
         except OSError:
             pass
     return ""
+
+
+def looks_like_reconnect_token(value: str) -> bool:
+    """Official reconnect tokens are 64 hex chars; a password usually isn't."""
+    return bool(RECONNECT_TOKEN_RE.fullmatch((value or "").strip()))
+
+
+def parse_name_credentials(name: str, password: str = ""):
+    """Accept `name:password` in the name field as well as a separate password."""
+    name = (name or "").strip()
+    password = (password or "").strip()
+    if ":" in name:
+        left, right = name.split(":", 1)
+        left, right = left.strip(), right.strip()
+        if left and right:
+            name = left
+            if not password:
+                password = right
+    return name, password
+
+
+def _default_install_id() -> str:
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        try:
+            value = (Path(appdata) / "Pebble" / "multiplayer" / "install-id").read_text(
+                encoding="utf-8").strip()
+            if value:
+                return value
+        except OSError:
+            pass
+    return "0" * 32
+
+
+def website_login(username: str, password: str, web_url: str = "",
+                  install: str = "") -> str:
+    """Exchange Pebble username/password for a `pb_...` invite ticket."""
+    base = (web_url or os.environ.get("PEBBLE_WEB_URL") or DEFAULT_WEB_URL).strip()
+    base = base.rstrip("/") or DEFAULT_WEB_URL
+    if "://" not in base:
+        base = "https://" + base
+    payload = json.dumps({
+        "username": username,
+        "password": password,
+        "install": install or _default_install_id(),
+    }, separators=(",", ":")).encode("utf-8")
+    request = urllib.request.Request(
+        base + "/api/game-login", data=payload,
+        headers={"Content-Type": "application/json",
+                 "User-Agent": f"Pebble/{BUILD}"},
+        method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            body = response.read().decode("utf-8", "replace")
+            data = json.loads(body)
+    except urllib.error.HTTPError as exc:
+        message = None
+        try:
+            message = json.loads(exc.read().decode("utf-8", "replace")).get("error")
+        except Exception:
+            pass
+        raise ConnectionError(
+            f"login failed: {message or f'HTTP {exc.code}'}") from exc
+    except (OSError, ValueError) as exc:
+        raise ConnectionError(f"could not reach login server: {exc}") from exc
+    ticket = data.get("ticket") if isinstance(data, dict) else None
+    if not isinstance(ticket, str) or not ticket.startswith("pb_"):
+        raise ConnectionError("login failed: server returned no ticket")
+    return ticket
+
+
+def resolve_hello_credentials(name: str, token: str = "", invite: str = "",
+                              password: str = "", web_url: str = "",
+                              login_func=None):
+    """Return `(invite, reconnect)` for `hello`.
+
+    Password login obtains a fresh website ticket; an explicit invite ticket is
+    always sent with `reconnect: null` so a stale reconnect token from another
+    account/session cannot make the official server reject the hello.
+    """
+    token = (token or "").strip()
+    invite = (invite or "").strip()
+    password = (password or "").strip()
+    if password:
+        ticket = (login_func or website_login)(name, password, web_url)
+        return (str(ticket).strip(), None)
+    if invite:
+        return (invite, None)
+    return (None, token or None)
 
 
 def _is_would_block(exc: BaseException) -> bool:
@@ -110,16 +206,13 @@ class NetClient:
     @classmethod
     def open(cls, config: ConnectionConfig, events: queue.Queue):
         tls, host, port = parse_address(config.address)
-        name = (config.name or "").strip()
+        name, password = parse_name_credentials(config.name, config.password)
         if not name:
             raise ValueError("name is required")
         token = (config.token or "").strip()
-        invite = (config.invite or "").strip()
-        if invite and not token:
-            reconnect = None
-        else:
-            reconnect = token or None
-            invite = invite or None
+        invite, reconnect = resolve_hello_credentials(
+            name, token=token, invite=config.invite, password=password,
+            web_url=config.web_url)
         raw = socket.create_connection((host, port), timeout=HANDSHAKE_TIMEOUT)
         raw.settimeout(HANDSHAKE_TIMEOUT)
         sock = raw

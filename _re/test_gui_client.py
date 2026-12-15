@@ -26,7 +26,10 @@ from client.terrain import (
     Terrain, WATER, block_name, fold_seed, from_pebble_state, hall_column,
     is_solid,
 )
-from client.net import ConnectionConfig, NetClient
+from client.net import (
+    ConnectionConfig, NetClient, looks_like_reconnect_token,
+    parse_name_credentials, resolve_hello_credentials, website_login,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -222,6 +225,72 @@ class ProtocolTests(unittest.TestCase):
         from client.app import JOIN_LEAVE_COLOR, JOIN_LEAVE_SHADOW
         self.assertEqual(JOIN_LEAVE_COLOR, "#96dc78")  # rgb(150,220,120)
         self.assertEqual(JOIN_LEAVE_SHADOW, "#25371e")  # rgb(37,55,30)
+
+
+class CredentialsTests(unittest.TestCase):
+    def test_name_colon_credentials_and_reconnect_shape(self):
+        self.assertEqual(parse_name_credentials("femboi:*test-password*"),
+                         ("femboi", "*test-password*"))
+        self.assertEqual(parse_name_credentials("femboi", "*test-password*"),
+                         ("femboi", "*test-password*"))
+        self.assertEqual(parse_name_credentials("femboi:ignored", "explicit"),
+                         ("femboi", "explicit"))
+        self.assertTrue(looks_like_reconnect_token("a" * 64))
+        self.assertFalse(looks_like_reconnect_token("*test-password*"))
+
+    def test_resolve_hello_credentials_clears_stale_reconnect(self):
+        token = "a" * 64
+        invite = "pb_" + "b" * 64
+        self.assertEqual(resolve_hello_credentials("femboi", token=token,
+                                                   invite=invite),
+                         (invite, None))
+        seen = []
+        def fake_login(name, password, web_url):
+            seen.append((name, password, web_url))
+            return "pb_" + "c" * 64
+        self.assertEqual(
+            resolve_hello_credentials("femboi", token=token,
+                                      password="*test-password*",
+                                      web_url="http://login.test",
+                                      login_func=fake_login),
+            ("pb_" + "c" * 64, None))
+        self.assertEqual(seen, [("femboi", "*test-password*", "http://login.test")])
+        self.assertEqual(resolve_hello_credentials("femboi", token=token),
+                         (None, token))
+
+    def test_website_login_posts_credentials_and_reads_ticket(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import threading
+        received = {}
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                received["path"] = self.path
+                received["body"] = json.loads(self.rfile.read(length))
+                body = json.dumps({"username": "femboi",
+                                   "ticket": "pb_" + "d" * 64}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            def log_message(self, *args):
+                pass
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            ticket = website_login(
+                "femboi", "*test-password*",
+                f"http://127.0.0.1:{server.server_port}", install="0" * 32)
+        finally:
+            server.shutdown()
+            server.server_close()
+        self.assertEqual(ticket, "pb_" + "d" * 64)
+        self.assertEqual(received["path"], "/api/game-login")
+        self.assertEqual(received["body"]["username"], "femboi")
+        self.assertEqual(received["body"]["password"], "*test-password*")
+        self.assertEqual(received["body"]["install"], "0" * 32)
 
 
 class AppStateTests(unittest.TestCase):

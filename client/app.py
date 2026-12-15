@@ -21,7 +21,10 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import ttk
 
-from .net import ConnectionConfig, NetClient, SessionInfo, find_default_token
+from .net import (
+    ConnectionConfig, NetClient, SessionInfo, find_default_token,
+    looks_like_reconnect_token, parse_name_credentials,
+)
 from .protocol import (
     DEFAULT_LOOK, DEFAULT_SERVER, DEFAULT_WORLD_SIZE, BUILD,
     CellsError, RealmBounds, decode_cells_base64, decode_progress_pages,
@@ -115,6 +118,8 @@ class PebbleGuiApp:
         self.net: NetClient | None = None
         self.connected = False
         self.connecting = False
+        self.token_owner = None
+        self.web_url = getattr(args, "web_url", None) or os.environ.get("PEBBLE_WEB_URL", "")
         self.session: SessionInfo | None = None
         self.joined = False
         self.realm = None
@@ -237,6 +242,8 @@ class PebbleGuiApp:
         self.name_var = tk.StringVar(value=getattr(args, "name", None)
                                      or os.environ.get("PEBBLE_GUI_NAME", "qwen"))
         self.token_var = tk.StringVar(value=getattr(args, "token", None) or find_default_token())
+        self.password_var = tk.StringVar(
+            value=getattr(args, "password", None) or os.environ.get("PEBBLE_GUI_PASSWORD", ""))
         self.invite_var = tk.StringVar(value="")
         self.world_var = tk.StringVar(value=str(getattr(args, "world_size", None)
                                                 or os.environ.get("PEBBLE_GUI_WORLD_SIZE",
@@ -275,6 +282,7 @@ class PebbleGuiApp:
         self.name_entry = tk.Entry(conn, textvariable=self.name_var, bg=LOG_BG, fg=FG,
                                    insertbackground=FG, relief="flat", font=("Consolas", 9), width=12)
         self.name_entry.grid(row=2, column=1, sticky="ew", pady=2, ipady=3)
+        self.name_entry.bind("<KeyRelease>", self._on_name_typed)
         label(2, 2, "world")
         self.world_entry = tk.Entry(conn, textvariable=self.world_var, bg=LOG_BG, fg=FG,
                                     insertbackground=FG, relief="flat", font=("Consolas", 9), width=6)
@@ -287,6 +295,11 @@ class PebbleGuiApp:
         self.invite_entry = tk.Entry(conn, textvariable=self.invite_var, bg=LOG_BG, fg=FG,
                                      insertbackground=FG, relief="flat", font=("Consolas", 8))
         self.invite_entry.grid(row=3, column=3, sticky="ew", pady=2, ipady=3)
+        label(4, 0, "password")
+        self.password_entry = tk.Entry(conn, textvariable=self.password_var, bg=LOG_BG, fg=FG,
+                                       insertbackground=FG, relief="flat", font=("Consolas", 8),
+                                       show="*")
+        self.password_entry.grid(row=4, column=1, columnspan=3, sticky="ew", pady=2, ipady=3)
 
         btns = tk.Frame(left, bg=PANEL_BG)
         btns.grid(row=2, column=0, sticky="ew", padx=10, pady=(2, 2))
@@ -465,6 +478,14 @@ class PebbleGuiApp:
         if typed not in fixed and self.preset_var.get() != CUSTOM_PRESET_LABEL:
             self.preset_var.set(CUSTOM_PRESET_LABEL)
 
+    def _on_name_typed(self, _event=None):
+        typed, _password = parse_name_credentials(self.name_var.get())
+        if (self.token_owner and typed
+                and typed.casefold() != self.token_owner.casefold()):
+            self.token_var.set("")
+            self.token_owner = None
+            self._log("Cleared reconnect token for the new account name.", "dim")
+
     # ------------------------------------------------------------- logging
     def _log(self, text, tag="info"):
         widget = self.log
@@ -503,21 +524,45 @@ class PebbleGuiApp:
             self._disconnect()
             time.sleep(0.05)
         address = self.server_var.get().strip() or DEFAULT_SERVER
-        name = self.name_var.get().strip() or "qwen"
+        raw_name = self.name_var.get().strip() or "qwen"
+        password = self.password_var.get().strip()
+        name, password = parse_name_credentials(raw_name, password)
+        if name != raw_name:
+            self.name_var.set(name)
         token = self.token_var.get().strip()
         invite = self.invite_var.get().strip()
+        # The reconnect field historically also held the password for a fresh
+        # login (`femboi` + `*1234567890*`).  Treat any non-64-hex value there
+        # as a password when no explicit password/invite was supplied.
+        if token and not invite and not password and not looks_like_reconnect_token(token):
+            password = token
+            token = ""
+            self._log("Using password from reconnect field.", "dim")
+            self.token_var.set("")
+        # A fresh password/invite login must never also send a stale reconnect
+        # token: the official server prioritizes `reconnect` and rejects it.
+        if password or invite:
+            if token:
+                self._log("Cleared stale reconnect token for fresh login.", "dim")
+            token = ""
+            self.token_var.set("")
+        elif token and self.token_owner and self.token_owner.casefold() != name.casefold():
+            self._log(f"Cleared reconnect token from previous account {self.token_owner}.", "dim")
+            token = ""
+            self.token_var.set("")
         try:
             world_size = max(2, int(self.world_var.get().strip() or DEFAULT_WORLD_SIZE))
         except ValueError:
             world_size = DEFAULT_WORLD_SIZE
             self.world_var.set(str(world_size))
-        if not token and not invite:
-            self._log("No reconnect token or invite set. Put a token in the reconnect field "
-                      "(or ./reconnect_token) or an invite.", "error")
+        if not token and not invite and not password:
+            self._log("No reconnect token, password, or invite set. Enter a password, "
+                      "a reconnect token, or an invite.", "error")
             return
         self.bounds = RealmBounds.square(world_size)
         cfg = ConnectionConfig(address=address, name=name, token=token,
-                               invite=invite, world_size=world_size, build=BUILD,
+                               invite=invite, password=password,
+                               web_url=self.web_url, world_size=world_size, build=BUILD,
                                auto_join=True)
         self._set_connecting(True)
         self._log(f"Connecting to {address} as {name}...", "info")
@@ -601,6 +646,7 @@ class PebbleGuiApp:
                 self._set_terrain(info.home_seed, info.home_terrain)
                 self._log(f"Connected as {info.player_name} ({info.player_id}) — "
                           f"home seed {info.home_seed} terrain {info.home_terrain}", "ok")
+                self.token_owner = info.player_name
                 if info.reconnect and self.token_var.get().strip() != info.reconnect:
                     self.token_var.set(info.reconnect)
                     self._log("Reconnect token updated from welcome.", "dim")
@@ -610,7 +656,13 @@ class PebbleGuiApp:
                 self._set_connecting(False)
                 self.connected = False
                 self.net = None
-                self._log(f"Connect failed: {payload[0]}", "error")
+                message = str(payload[0])
+                if "reconnect credentials were not accepted" in message.lower():
+                    self.token_var.set("")
+                    self.token_owner = None
+                    self._log("Cleared rejected reconnect token; enter the password to sign in fresh.",
+                              "dim")
+                self._log(f"Connect failed: {message}", "error")
             elif kind == "packet":
                 self._handle_packet(payload[0])
             elif kind == "tx":
@@ -1346,7 +1398,7 @@ class PebbleGuiApp:
             "  .set <x> <y> <z> <state>  .palette",
             "  .progress  .inv  .save  .vitals",
             "  .raw <json>  .ping  .packets [on|off|last [n]]",
-            "  .state  .token <token>  .name <name>  .clear",
+            "  .state  .token <token>  .name <name[:password]>  .password <pw|clear>  .clear",
             "KEYS: WASD move, drag mouse look, Space jump/up, Ctrl down, Shift sprint,",
             "      F fly, Z sit, X swim, C sneak, G crawl, H climb, J glide, K ride,",
             "      V wave, Q block, E use, R respawn, Esc focus console.",
@@ -1370,14 +1422,29 @@ class PebbleGuiApp:
     def _cmd_token(self, rest):
         if rest:
             self.token_var.set(rest)
+            self.token_owner = None
             self._log("Reconnect token field updated.", "dim")
         else:
             self._log("Token field is set." if self.token_var.get() else "Token field is empty.", "dim")
 
+    def _cmd_password(self, rest):
+        if rest.lower() in ("", "clear", "none"):
+            self.password_var.set("")
+            self._log("Password field cleared." if rest else "Password field is empty.", "dim")
+        else:
+            self.password_var.set(rest)
+            self._log("Password field updated.", "dim")
+
     def _cmd_name(self, rest):
         if rest:
+            typed, _password = parse_name_credentials(rest)
+            if (self.token_owner and typed
+                    and typed.casefold() != self.token_owner.casefold()):
+                self.token_var.set("")
+                self.token_owner = None
+                self._log("Cleared reconnect token for the new account name.", "dim")
             self.name_var.set(rest)
-            self._log(f"Name field set to {rest}.", "dim")
+            self._log(f"Name field set to {typed}.", "dim")
 
     def _cmd_say(self, rest):
         if rest:

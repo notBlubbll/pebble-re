@@ -27,9 +27,15 @@ From the repository root:
 # offline window (Connect is offline until you click Connect)
 python -m client
 
-# Official server (TLS); token from PEBBLE_RECONNECT or ./reconnect_token,
-# or paste it into the masked reconnect field after launch.
-python -m client --server tls://pebbleworlds.com:28443 --name YOUR_NAME --connect
+# Official server (TLS) with username/password fresh login.  The password is
+# exchanged at https://pebbleworlds.com/api/game-login for a pb_ invite ticket;
+# `name:password` in the name field works too (`--name 'YOUR_NAME:YOUR_PASSWORD'`).
+python -m client --server tls://pebbleworlds.com:28443 --name YOUR_NAME \
+  --password 'YOUR_PASSWORD' --connect
+
+# Official server resume with a reconnect token (PEBBLE_RECONNECT /
+# ./reconnect_token or the masked reconnect field).
+python -m client --server tls://pebbleworlds.com:28443 --name YOUR_NAME --token <64hex> --connect
 
 # Pebble Custom (local emulator: start _re/server.py on its port first; default
 # PEBBLE_PORT=28444 when launched through _re/start_local.ps1 or set PEBBLE_PORT).
@@ -44,9 +50,11 @@ Options:
 | option | meaning |
 |---|---|
 | `--server ADDR` | `host:port`, `tls://host:port` (TLS), `tcp://host:port`, or a bare host (plain TCP, default port 28443). Default `tls://pebbleworlds.com:28443`; can also come from `PEBBLE_GUI_SERVER`. |
-| `--name NAME` | account/guest name used in `hello` and default world chat (default `qwen`; `PEBBLE_GUI_NAME`). |
-| `--token HEX64` | reconnect token (masked in the GUI). If omitted, reads `PEBBLE_RECONNECT` / `PEBBLE_GUI_TOKEN`, then `./reconnect_token` or `../reconnect_token`. |
+| `--name NAME` | account/guest name used in `hello` and default world chat; also accepts `name:password` (default `qwen`; `PEBBLE_GUI_NAME`). |
+| `--password PW` | website password for a fresh `/api/game-login` ticket (also `PEBBLE_GUI_PASSWORD` / GUI password field). A fresh password or invite login always sends `reconnect: null`, clearing any stale reconnect token. |
+| `--token HEX64` | reconnect token (masked in the GUI). If omitted, reads `PEBBLE_RECONNECT` / `PEBBLE_GUI_TOKEN`, then `./reconnect_token` or `../reconnect_token`. A non-64-hex value in this field (for example a password) is treated as a fresh-login password when no password/invite is set. |
 | `--invite TICKET` | optional website invite (`pb_` + 64 hex) for a fresh login instead of a reconnect token. |
+| `--web-url URL` | website login base URL (default `PEBBLE_WEB_URL` or `https://pebbleworlds.com`). |
 | `--world-size N` | horizontal wire wrap size used for poses/edits (default 384; `PEBBLE_GUI_WORLD_SIZE`). |
 | `--connect` | connect immediately instead of waiting for the **Connect** button. |
 
@@ -236,7 +244,7 @@ commands are local-only (never forwarded to the server) and support `.help`.
 | `.ping` | send a ping with a random nonce |
 | `.packets on|off|last [n]` | packet trace toggles / recent frame summary |
 | `.state` | JSON summary of connection, realm, pose, flags, overlay and caches |
-| `.token <token>`, `.name <name>` | set the reconnect/name fields |
+| `.token <token>`, `.name <name[:password]>`, `.password <pw\|clear>` | set the reconnect/name/password fields; changing the account name clears a token owned by the previous account |
 | `.clear` | clear the console log |
 
 Outgoing text beginning with `/` is also sent as global `channel_chat` text (the
@@ -323,8 +331,11 @@ python -m unittest _re.test_gui_client -v
   color sampled from its screenshot (`#96dc78` foreground, `#25371e` drop
   shadow).
 - **No automatic credential file management.** Reconnect tokens come from CLI,
-  environment, `./reconnect_token`, or the masked field. The client never logs or
-  commits tokens.
+  environment, `./reconnect_token`, or the masked field. Fresh logins exchange
+  the username/password at the website `/api/game-login` endpoint for a `pb_`
+  invite ticket; stale reconnect tokens are ignored/cleared for invite and
+  password logins, and changing the account name clears a token owned by the
+  previous account. The client never logs or commits tokens or passwords.
 - **Official server limits** still apply: edits/saves may be rejected, some
   realms are not editable, and only one active session per token is normally
   allowed by the official service.
