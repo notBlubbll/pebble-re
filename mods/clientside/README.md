@@ -399,3 +399,32 @@ It grants nothing by itself: the request still goes to the server as
 `teleport_request`, and the target still has to accept with `/tpaccept`. The
 emulator answers both, including the realm switch when the two players are in
 different realms.
+
+## `slash-prefix.pbmod` - `/` as the custom-command prefix
+
+Hooks the connected chat-submit path at `0x140038e0f` (replacing the
+`mov rdi, [rsp+0xf8]` instruction just before `tp-command`'s hook) and rewrites
+input before the existing dot-command hooks run:
+
+| input | result |
+|---|---|
+| `/foo ...` | first byte rewritten to `.`, then continues through `.tp`/`.god`/`.heal`/`.speed`/`.s` and the proxy dot commands |
+| `//foo ...` | one leading `/` stripped in place, so the stock slash dispatcher receives the vanilla `/foo ...` command |
+| `/c` | always local creative (calls the client mode-apply routine `0x140268ce0` with creative, and clears the spectator flag `client+0x5ec9`) |
+| `/s` | local survival (same routine, survival flag) |
+| `/s <mob ...>` | falls through the generic rewrite to `.s <mob ...>`, so the existing summon hook still spawns the mob |
+| `/summon ...` | rewritten to `.s ...` so the local summon handler stays reachable through the existing `.s` hook |
+| `/spawn` | reads the client's stored spawn point at `client+0xeadc` and applies the same position/state reset as the client coordinate teleport (`0x140077e20`), then prints `Respawned.` |
+| `/hub` | generic rewrite to `.hub`; the proxy maps `.hub` to the normal Hall `join` (the local server also handles `.hub` directly) |
+| other text | unchanged |
+
+The `/s` conflict is resolved by argument: bare `/s` is survival; `/s <mob>`
+is summoning. Plain `.s <mob>`, `/summon <mob>` and `//summon <mob>` also keep
+working (the latter through `summon-unlocker`'s dispatcher hook). Plain `.c`
+still toggles through the proxy, while `/c` is deterministic creative.
+
+The main stub lives in the unused `.xdata` padding at `0x1426d8e64`; the
+`/spawn` handler lives in the unused `.idata` padding at `0x1426df25c`. Both
+section virtual sizes are raised to their raw sizes and marked executable.
+The hook only uses the `.xdata`/`.idata` padding and the single instruction at
+`0x140038e0f`, so it combines with every other shipped package.

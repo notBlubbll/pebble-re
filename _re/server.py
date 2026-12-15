@@ -708,6 +708,8 @@ def dot_command(c, state, text):
     if head == ".c" and len(parts) == 1:
         current = state.get("mode", "creative")
         set_player_mode(c, state, "survival" if current == "creative" else "creative")
+    elif head == ".hub" and len(parts) == 1:
+        join_realm(c, state, {"kind": "hall"})
     elif head in (".d", ".drop") and len(parts) in (2, 3):
         try:
             item_id = int(parts[1])

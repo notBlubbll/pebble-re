@@ -1538,7 +1538,9 @@ def pump(src, dst, tag, spectator=None, session=None):
                             and isinstance(m.get("text"), str)):
                         raw_go = m["text"].strip()
                         low_go = raw_go.lower()
-                        if low_go in (".go", "/go"):
+                        if low_go in (".hub", "/hub"):
+                            go_command = "hall"
+                        elif low_go in (".go", "/go"):
                             go_command = ""
                         elif low_go.startswith((".go ", "/go ")):
                             go_command = raw_go.split(None, 1)[1].strip()
@@ -1823,7 +1825,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                         realm = session.get("realm") or last_realm
                         hint = ("Unknown cheat command: .g/.d <item>[:data] [count], .s <mob|id>, "
                                 ".ct [item[:data] [count] [interval]], .dupe [count], "
-                                ".go <realm>, .realm [player], .ignore <user>, .unignore <user>, "
+                                ".go <realm>, .hub, .realm [player], .ignore <user>, .unignore <user>, "
                                 ".clone <player>, .setslot <slot> <item|clear>, "
                                 ".reconnect, .c")
                         for reply in drop_replies(hint, session.get("player"), realm,

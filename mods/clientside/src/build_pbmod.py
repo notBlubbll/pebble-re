@@ -222,6 +222,65 @@ def speed_command(source):
     }
 
 
+def slash_prefix(source):
+    """Package the `/` custom-command prefix hook and `/spawn` handler."""
+    import pefile
+    from . import slash_prefix_1207 as bridge
+
+    pe = pefile.PE(data=bytes(source), fast_load=True)
+    xdata = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".xdata")
+    idata = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".idata")
+    xcave = xdata.PointerToRawData + xdata.Misc_VirtualSize
+    icave = idata.PointerToRawData + idata.Misc_VirtualSize
+    xspare = xdata.SizeOfRawData - xdata.Misc_VirtualSize
+    ispare = idata.SizeOfRawData - idata.Misc_VirtualSize
+    stub = bridge.make_stub()
+    spawn_stub = bridge.make_spawn_stub()
+    if len(stub) > xspare:
+        raise ValueError("slash-prefix stub does not fit .xdata padding")
+    if len(spawn_stub) > ispare:
+        raise ValueError("slash-prefix spawn stub does not fit .idata padding")
+    if source[xcave:xcave + xspare] != bytes(xspare):
+        raise ValueError("expected empty .xdata padding is unavailable")
+    if source[icave:icave + ispare] != bytes(ispare):
+        raise ValueError("expected empty .idata padding is unavailable")
+    return {
+        "name": "slash-prefix",
+        "version": "0.1.0",
+        "target_build": 2026121207,
+        "target_sha256": bridge.SOURCE_SHA256,
+        "description": ("Makes single `/` a custom-command prefix: `/foo` becomes "
+                        "`.foo`, `//foo` stays a vanilla slash command. `/c` and "
+                        "`/s` force local creative/survival (with `/s <mob>` still "
+                        "summoning), `/spawn` teleports to the client's spawn point, "
+                        "`/summon` is forwarded to `.s`, and `/hub` becomes `.hub` "
+                        "for the proxy's Hall join."),
+        "patches": [
+            {"name": "map-xdata-padding", "offset": xdata.get_file_offset() + 8,
+             "original": struct.pack("<I", xdata.Misc_VirtualSize),
+             "patch": struct.pack("<I", xdata.SizeOfRawData)},
+            {"name": "xdata-executable", "offset": xdata.get_file_offset() + 0x24,
+             "original": struct.pack("<I", xdata.Characteristics),
+             "patch": struct.pack("<I", xdata.Characteristics | 0x20000000)},
+            {"name": "stub", "offset": xcave,
+             "original": source[xcave:xcave + len(stub)],
+             "patch": stub},
+            {"name": "map-idata-padding", "offset": idata.get_file_offset() + 8,
+             "original": struct.pack("<I", idata.Misc_VirtualSize),
+             "patch": struct.pack("<I", idata.SizeOfRawData)},
+            {"name": "idata-executable", "offset": idata.get_file_offset() + 0x24,
+             "original": struct.pack("<I", idata.Characteristics),
+             "patch": struct.pack("<I", idata.Characteristics | 0x20000000)},
+            {"name": "spawn-stub", "offset": icave,
+             "original": source[icave:icave + len(spawn_stub)],
+             "patch": spawn_stub},
+            {"name": "hook", "va": bridge.HOOK,
+             "original": bridge.ORIGINAL,
+             "patch": bridge.make_hook_jump()},
+        ],
+    }
+
+
 def tpa_unlocker():
     """Package the Magic Mirror capability gates used by /tpa, /visit and /home.
 
@@ -327,8 +386,9 @@ def main(argv=None):
         mods.append(summon_unlocker(source))
         mods.append(god_mode(source))
         mods.append(speed_command(source))
+        mods.append(slash_prefix(source))
     else:
-        print(f"Skipping v-trigger/tp-command/summon-unlocker/god-mode/speed-command: {game} not found")
+        print(f"Skipping v-trigger/tp-command/summon-unlocker/god-mode/speed-command/slash-prefix: {game} not found")
     for mod in mods:
         target = args.out / f"{mod['name']}.pbmod"
         if target.exists():

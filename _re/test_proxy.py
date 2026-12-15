@@ -1269,6 +1269,12 @@ class CheatCommands(unittest.TestCase):
             [{"type": "chat", "text": ".go hall"}], session=session, drop_reply="cheats")
         self.assertEqual(upstream, [{"type": "join", "realm": {"kind": "hall"}}])
         self.assertEqual(replies[0]["text"], "Joining Hall")
+        for command in (".hub", "/hub"):
+            with self.subTest(command=command):
+                _, upstream, replies = self.run_pump(
+                    [{"type": "chat", "text": command}], session=session, drop_reply="cheats")
+                self.assertEqual(upstream, [{"type": "join", "realm": {"kind": "hall"}}])
+                self.assertEqual(replies[0]["text"], "Joining Hall")
         _, upstream, replies = self.run_pump(
             [{"type": "chat", "text": ".go nope"}], session=session, drop_reply="cheats")
         self.assertEqual(upstream, [])

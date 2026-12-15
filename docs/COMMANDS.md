@@ -7,6 +7,11 @@ extracted from the installed 1207 client (SHA256
 The repository-root executable is the older 1206 build. Addresses below are 1207
 image-base virtual addresses.
 
+With the clientside `slash-prefix.pbmod` package, single `/` is the custom
+command prefix (`//` reaches the built-in vanilla commands below): `/c` and
+`/s` force local creative/survival, `/s <mob>` still summons, `/spawn` goes to
+the client's spawn point, and `/hub` enters the Hall through `.hub`.
+
 **The help describes intended behavior; it does not prove availability, side
 effects, server authorization, or safety in a particular session.** Some
 commands can alter worlds, inventory, or player state. No command here was run

@@ -1,0 +1,182 @@
+"""Offline tests for the `/` custom-command prefix hook (1207)."""
+import struct
+import unittest
+
+from mods.clientside.src import slash_prefix_1207 as bridge
+
+try:
+    from unicorn import Uc, UC_ARCH_X86, UC_MODE_64, UC_HOOK_CODE
+    from unicorn.x86_const import (UC_X86_REG_RAX, UC_X86_REG_RBX, UC_X86_REG_RDI,
+                                   UC_X86_REG_RSP, UC_X86_REG_RIP, UC_X86_REG_RCX,
+                                   UC_X86_REG_RDX, UC_X86_REG_R8)
+except ImportError:
+    Uc = None
+
+MSG_SPAWN = b"\xc2\xa7aRespawned."
+
+
+class SlashPrefixValidationTests(unittest.TestCase):
+    def test_wrong_build_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "exact supported"):
+            bridge.patch_image(b"not a Pebble executable")
+
+    def test_stubs_fit_the_section_padding(self):
+        self.assertEqual(bridge.STUB_ADDRESS, 0x1426D8E64)
+        self.assertEqual(bridge.SPAWN_STUB_ADDRESS, 0x1426DF25C)
+        self.assertLessEqual(len(bridge.make_stub()), 0x19C)
+        self.assertLessEqual(len(bridge.make_spawn_stub()), 0x1A4)
+        self.assertEqual(bridge.make_stub(), bridge.STUB)
+        self.assertEqual(bridge.make_spawn_stub(), bridge.SPAWN_STUB)
+
+    def test_hook_jump_lands_on_the_main_stub(self):
+        hook = bridge.make_hook_jump()
+        self.assertEqual(len(hook), len(bridge.ORIGINAL))
+        self.assertEqual(hook[0], 0xE9)
+        self.assertEqual(hook[5:], b"\x90" * 3)
+        self.assertEqual(bridge.HOOK + 5 + struct.unpack("<i", hook[1:5])[0],
+                         bridge.STUB_ADDRESS)
+
+
+@unittest.skipIf(Uc is None, "unicorn package not installed")
+class SlashPrefixCodeTests(unittest.TestCase):
+    def _machine(self):
+        machine = Uc(UC_ARCH_X86, UC_MODE_64)
+        for address, size in (
+                (0x1426D8000, 0x2000), (0x1426DF000, 0x2000),
+                (0x30000000, 0x10000), (0x40000000, 0x4000),
+                (0x50000000, 0x1000),
+                (0x140038000, 0x2000), (0x14003E000, 0x2000),
+                (0x14021C000, 0x2000), (0x140268000, 0x2000)):
+            machine.mem_map(address, size)
+        machine.mem_write(bridge.STUB_ADDRESS, bridge.make_stub())
+        machine.mem_write(bridge.SPAWN_STUB_ADDRESS, bridge.make_spawn_stub())
+        return machine
+
+    def _run_chat(self, text, spawn=(12.5, 65.0, 34.5)):
+        machine = self._machine()
+        client, input_ptr, stack = 0x30000000, 0x50000000, 0x40001000
+        machine.mem_write(input_ptr, text)
+        machine.mem_write(client + 0xEADC, struct.pack("<fff", *spawn))
+        machine.mem_write(client + 0xE628, struct.pack("<fff", 1.0, 2.0, 3.0))
+        machine.mem_write(client + 0xE634, struct.pack("<fff", 4.0, 5.0, 6.0))
+        machine.mem_write(client + 0xE640, struct.pack("<fff", 7.0, 8.0, 9.0))
+        machine.mem_write(client + 0x5EC9, b"\x01")
+        machine.mem_write(client + 0x80, b"\xaa" * 0x348)
+        machine.mem_write(stack + 0x68, struct.pack("<Q", client))
+        machine.mem_write(stack + 0xF8, struct.pack("<Q", len(text)))
+        machine.reg_write(UC_X86_REG_RAX, client)
+        machine.reg_write(UC_X86_REG_RBX, input_ptr)
+        machine.reg_write(UC_X86_REG_RSP, stack)
+        observed = {"prints": [], "modes": [], "end": None}
+
+        def on_instruction(uc, address, size, userdata):
+            if address in (0x140038E17, 0x14003E75F):
+                observed["end"] = address
+                uc.emu_stop()
+            elif address == 0x140268CE0:
+                observed["modes"].append((uc.reg_read(UC_X86_REG_RCX),
+                                          uc.reg_read(UC_X86_REG_RDX) & 0xFF,
+                                          uc.reg_read(UC_X86_REG_R8) & 0xFF))
+                rsp = uc.reg_read(UC_X86_REG_RSP)
+                ret = struct.unpack("<Q", bytes(uc.mem_read(rsp, 8)))[0]
+                uc.reg_write(UC_X86_REG_RSP, rsp + 8)
+                uc.reg_write(UC_X86_REG_RIP, ret)
+            elif address == 0x14021C670:
+                rdx = uc.reg_read(UC_X86_REG_RDX)
+                length = uc.reg_read(UC_X86_REG_R8)
+                observed["prints"].append(bytes(uc.mem_read(rdx, length)))
+                rsp = uc.reg_read(UC_X86_REG_RSP)
+                ret = struct.unpack("<Q", bytes(uc.mem_read(rsp, 8)))[0]
+                uc.reg_write(UC_X86_REG_RSP, rsp + 8)
+                uc.reg_write(UC_X86_REG_RIP, ret)
+
+        machine.hook_add(UC_HOOK_CODE, on_instruction)
+        machine.emu_start(bridge.STUB_ADDRESS, 0, count=4000)
+        observed["text"] = bytes(machine.mem_read(input_ptr, len(text) + 4))
+        observed["rdi"] = machine.reg_read(UC_X86_REG_RDI)
+        observed["rbx"] = machine.reg_read(UC_X86_REG_RBX)
+        observed["rsp"] = machine.reg_read(UC_X86_REG_RSP)
+        observed["client"] = client
+        observed["stack"] = stack
+        observed["input"] = input_ptr
+        observed["pos"] = struct.unpack("<fff", bytes(machine.mem_read(client + 0xE628, 12)))
+        observed["prev"] = struct.unpack("<fff", bytes(machine.mem_read(client + 0xE634, 12)))
+        observed["vel"] = struct.unpack("<fff", bytes(machine.mem_read(client + 0xE640, 12)))
+        observed["spawn"] = struct.unpack("<fff", bytes(machine.mem_read(client + 0xEADC, 12)))
+        observed["spectator_flag"] = bytes(machine.mem_read(client + 0x5EC9, 1))[0]
+        observed["cleared_state"] = set(bytes(machine.mem_read(client + 0x80, 0x348)))
+        return observed
+
+    def test_single_slash_is_forwarded_to_dot_path(self):
+        for text, expected in ((b"/foo", b".foo"), (b"/tp 1 2 3", b".tp 1 2 3"),
+                               (b"/speed 2", b".speed 2"), (b"/hub", b".hub"),
+                               (b"/s pig", b".s pig"), (b"/", b".")
+                               ):
+            with self.subTest(text=text):
+                got = self._run_chat(text)
+                self.assertEqual(got["end"], 0x140038E17)
+                self.assertEqual(got["text"][:len(expected)], expected)
+                self.assertEqual(got["rdi"], len(expected))
+                self.assertEqual(got["rbx"], got["input"])
+                self.assertEqual(got["rsp"], got["stack"])
+
+    def test_double_slash_strips_one_slash_for_vanilla(self):
+        for text, expected in ((b"//foo", b"/foo"), (b"//tp 1 2 3", b"/tp 1 2 3"),
+                               (b"//", b"/")):
+            with self.subTest(text=text):
+                got = self._run_chat(text)
+                self.assertEqual(got["end"], 0x140038E17)
+                self.assertEqual(got["text"][:len(expected)], expected)
+                self.assertEqual(got["rdi"], len(expected))
+                self.assertEqual(got["rbx"], got["input"])
+
+    def test_summon_token_is_rewritten_to_dot_s(self):
+        for text, expected in ((b"/summon pig", b".s pig"),
+                               (b"/SUMMON item 1", b".s item 1"),
+                               (b"/summon", b".s")):
+            with self.subTest(text=text):
+                got = self._run_chat(text)
+                self.assertEqual(got["end"], 0x140038E17)
+                self.assertEqual(got["text"][:len(expected)], expected)
+                self.assertEqual(got["rdi"], len(expected))
+        got = self._run_chat(b"/summonize")
+        self.assertEqual(got["end"], 0x140038E17)
+        self.assertEqual(got["text"][:10], b".summonize")
+        self.assertEqual(got["rdi"], 10)
+
+    def test_c_and_s_force_local_mode(self):
+        for text, mode in ((b"/c", 1), (b"/C", 1), (b"/s", 0), (b"/S", 0)):
+            with self.subTest(text=text):
+                got = self._run_chat(text)
+                self.assertEqual(got["end"], 0x14003E75F)
+                self.assertEqual(got["modes"], [(got["client"], mode, 0)])
+                self.assertEqual(got["spectator_flag"], 0)
+                self.assertEqual(got["rsp"], got["stack"])
+                self.assertEqual(got["rbx"], got["input"])
+
+    def test_spawn_restores_client_spawn_point(self):
+        for text in (b"/spawn", b"/SPAWN"):
+            with self.subTest(text=text):
+                got = self._run_chat(text)
+                self.assertEqual(got["end"], 0x14003E75F)
+                self.assertEqual(got["prints"], [MSG_SPAWN])
+                self.assertEqual(got["pos"], (12.5, 65.0, 34.5))
+                self.assertEqual(got["prev"], (12.5, 65.0, 34.5))
+                self.assertEqual(got["vel"], (0.0, 0.0, 0.0))
+                self.assertEqual(got["spawn"], (12.5, 65.0, 34.5))
+                self.assertEqual(got["cleared_state"], {0})
+                self.assertEqual(got["rsp"], got["stack"])
+                self.assertEqual(got["rbx"], got["input"])
+
+    def test_other_chat_keeps_the_original_path(self):
+        for text in (b"", b"hello", b".god", b".s pig"):
+            with self.subTest(text=text):
+                got = self._run_chat(text)
+                self.assertEqual(got["end"], 0x140038E17)
+                self.assertEqual(got["text"][:len(text)], text)
+                self.assertEqual(got["rdi"], len(text))
+                self.assertEqual(got["rbx"], got["input"])
+
+
+if __name__ == "__main__":
+    unittest.main()
