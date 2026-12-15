@@ -270,11 +270,13 @@ or private world geometry are reproduced here.
   gzip pages produced a 26-key profile JSON (`health: 20`, `mana: 10`,
   `inventory` present), parsed by `decode_progress_pages`.
 - **Hall join**: `join {kind:"hall"}` -> `joined` with `seed: null`,
-  `revision: 1351`, `editable: false`; `block_snapshot_cells` returned 5306 bytes
-  / 758 ordinary cells, bounds `x 16..93`, `y 64..77`, `z 39..90`, decoded
+  `revision: 1351`, `editable: false`; `block_snapshot_cells` returned 5410 bytes
+  / 758 cells (52 extended), bounds `x 16..93`, `y 64..77`, `z 39..90`, decoded
   without error. An older private capture in the repo has the same area as
   5389 bytes / 755 cells including 52 extended cells (y flag `0x80` + 2-byte
-  extension); both forms are supported and covered by tests.
+  extension); both forms are supported and covered by tests. The snapshot is an
+  edit overlay over a client-hardcoded Hall base template (floor/architecture/
+  static portals); see `docs/WORLD.md`.
 - **Pose**: `pose_motion` with a u64 `motion` was echoed by the official server
   in `poses` frames containing the sender's player id, position and yaw.
 - **Outfit / realms**: `outfit` and `list_realms` sends were accepted without a

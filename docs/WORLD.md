@@ -300,9 +300,22 @@ Extended cells set bit 7 (`0x80`) of the y byte: clear it to recover y, then rea
 two-byte little-endian extension after `state` (observed `0xffde` / `0xffdf`). The
 private captured 5389-byte Hall snapshot decodes as 755 cells (52 extended, bounds
 x 16..93, y 64..77, z 39..90, sorted by x/y/z); a live official Hall snapshot on
-2026-12-15 (revision 1351) returned 5306 bytes / 758 ordinary cells for the same
-area, so clients should accept both forms. The emulator does not support
+2026-12-15 (revision 1351) returned 5410 bytes / 758 cells (52 extended) for the
+same area, so clients should accept both forms. The emulator does not support
 material-bearing edits.
+
+**Hall base template.** The Hall snapshot is an edit overlay, not the complete
+Hall world. In a local probe the 1207 client received `joined` for
+`{"kind":"hall"}` with `seed:null` and an empty `block_snapshot_cells` payload,
+and still rendered the Hall floor (`checker_floor`) and built-in Hall
+architecture. In the official 2026-12-15 17:05 capture, 52,026 of 52,341
+sampled Hall poses standing at `y=65` had no explicit cell in the snapshot at
+their floor coordinate. The base Hall template (floor, arches/portal frames,
+leaderboard podium, static Hall portals) is therefore client-side in the 1207
+build. Block-for-block emulation for the real client is reliable when the
+official snapshot bytes are replayed unchanged (including the 52 extended
+cells); an alternative client must reproduce the hardcoded base template as
+well.
 
 Gzip does appear elsewhere in the pipeline: `progress` page `data` is base64 gzip
 (`_re/get_progress_pages.py:24`), and saved blocks are written as `world.bin.gz`
@@ -349,6 +362,25 @@ closing shut` (`offset 0x1f37292`). Related messages: `home_portal_opened`,
 `Uncharted Dimension` (`_re/extracted/panic_anchors.txt:95`), and dimensions themselves
 are created by throwing a signed book into a portal (`_re/extracted/panic_anchors.txt:269`).
 
+**Hall portal metadata.** Official Hall sessions in the captured logs contain no
+`portal_opened` or `portal_lead` messages, so the static Hall portals are part
+of the client-side Hall template rather than server-sent portal frames. The
+server does return Hall exit shapes in `portal_lead` messages for portals in
+other realms that lead to the Hall. Across all captured logs these are:
+
+- a drawn portal centered at `[53.5, 67.0, 82.5]`, normal `[1, 0, 0]`, up
+  `[0, 1, 0]`, width 24, rows
+  `[32256, 262080, 524256, 1048560, 2097144, 4194300, 8388606, 8388606,
+  8388606, 16777215, 16777215, 16777215, 16777215, 16777215, 16777215,
+  8388606, 8388606, 8388606, 4194300, 2097144, 1048560, 524256, 262080, 32256]`;
+- a stand portal at `[[64, 65, 64]]`, axis 1;
+- a stand portal at `[[67, 64, 64]]`, axis 1.
+
+The Hall snapshot contains no `portal_stand` block IDs; the portal positions are
+metadata/template data, not cells. Replaying those exit shapes keeps portal
+links compatible with the 1207 client; `portal_opened` does not need to be sent
+for the Hall's built-in portals.
+
 **Structures in dimensions.** The dimension pack's `place` rules place
 `pillar`, `statue`, `tree`, `island` and `structure` objects; structure names include
 `watchtower`, `ruin`, `wizard`, `stones`, `cache`, `campsite` (`offset 0x211d458`).
@@ -364,6 +396,8 @@ are created by throwing a signed book into a portal (`_re/extracted/panic_anchor
 | realm membership / who is where (`roster`) | server | `_re/captures/handshake.log:9` |
 | `editable` flag, test realms, mirror | server | `_re/captures/handshake.log:60`; `mirror` in `welcome`; `switch_test_realm` / `test_realm_changing` messages (`PROTOCOL.md:99`, `:130`) |
 | portal geometry and tint (`portal_opened`) | client-reported | `_re/captures/session-20261212-224756.log:1214` (C>S) |
+| Hall base floor/architecture/static portals | client (hardcoded 1207 template) | empty-snapshot local probe still renders `checker_floor` + Hall podium; 52,026/52,341 sampled `y=65` official poses stand over coordinates absent from the snapshot; no `portal_opened`/`portal_lead` messages in Hall sessions |
+| Hall edit overlay (decorations, holes, extended cells) | server | live `block_snapshot_cells` 758 cells / 5410 bytes at revision 1351 |
 | signs, chests, furnaces, bed claims, vehicles, hung pictures, realm props | server | message catalog `PROTOCOL.md:96-100`, `:127-140` |
 
 The client regenerates the base world locally. In the observed multiplayer flow,

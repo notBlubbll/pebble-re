@@ -87,8 +87,8 @@ contain account credentials and personal game data; do not publish it.
   after `state` (observed values `0xffde` and `0xffdf`). The captured 5389-byte
   Hall snapshot decodes as 755 cells with 52 extended cells (bounds x 16..93,
   y 64..77, z 39..90, sorted x/y/z). A live official 1207 Hall snapshot on
-  2026-12-15 (revision 1351) instead returned 5306 bytes / 758 ordinary cells
-  for the same area, so both encodings must be accepted. The test client
+  2026-12-15 (revision 1351) instead returned 5410 bytes / 758 cells (52
+  extended) for the same area, so both encodings must be accepted. The test client
   (`client/`) implements this decoder. The emulator does not support
   material-bearing edits.
 - `portal_lead` describes a portal destination; it is not itself evidence that
