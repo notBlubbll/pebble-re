@@ -114,7 +114,7 @@ _drop_counter = [0]
 
 
 GIVE_HEADS = (".g", "/g", "g")          # creative_stack: straight to inventory
-DROP_HEADS = (".d", "/d", "/drop", "d", "drop")  # drop_ground_item: into the world
+DROP_HEADS = (".d", ".drop", "/d", "/drop", "d", "drop")  # drop_ground_item: into the world
 SUMMON_HEADS = (".s", "/s", ".summon", "/summon")  # /summon item mirror, server-side
 # `.ct`: spawn N synthetic ground items every interval, kept server-side but
 # hidden from this client by filtering their ground_news/ground_dropped frames.

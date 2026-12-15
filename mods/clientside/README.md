@@ -408,7 +408,7 @@ input before the existing dot-command hooks run:
 
 | input | result |
 |---|---|
-| `/foo ...` | first byte rewritten to `.`, then continues through `.tp`/`.god`/`.heal`/`.speed`/`.s` and the proxy dot commands |
+| `/foo ...` | first byte rewritten to `.`, then continues through `.tp`/`.god`/`.heal`/`.speed`/`.s` and the proxy dot commands (for example `/d <item>` → `.d`, `/drop <item>` → `.drop`) |
 | `//foo ...` | one leading `/` stripped in place, so the stock slash dispatcher receives the vanilla `/foo ...` command |
 | `/c` | always local creative (calls the client mode-apply routine `0x140268ce0` with creative, and clears the spectator flag `client+0x5ec9`) |
 | `/s` | local survival (same routine, survival flag) |

@@ -53,7 +53,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                                               50,55,56,57,89,91,96,105,106,107,108,206}),
                "base64": base64, "gzip": gzip,
                "GIVE_HEADS": (".g", "/g", "g"),
-               "DROP_HEADS": (".d", "/d", "/drop", "d", "drop"),
+               "DROP_HEADS": (".d", ".drop", "/d", "/drop", "d", "drop"),
                "SUMMON_HEADS": (".s", "/s", ".summon", "/summon"),
                "CT_COUNT": 1, "CT_INTERVAL": 0.1, "CT_IDS": set(),
                "CT_IDS_FILE": None,
@@ -819,9 +819,12 @@ class CheatCommands(unittest.TestCase):
                                              drop_reply="cheats")
         self.assertEqual([m["type"] for m in upstream], ["creative_stack"])
         self.assertEqual(replies[0]["text"], "Gave 1 Stone")
-        _, upstream, _ = self.run_pump([{"type": "chat", "text": "/drop 1"}],
-                                       drop_reply="cheats")
-        self.assertEqual([m["type"] for m in upstream], ["throw_ground_item"])
+        for command in ("/drop 1", "/d 1", ".drop 1", ".d 1"):
+            with self.subTest(command=command):
+                _, upstream, replies = self.run_pump(
+                    [{"type": "chat", "text": command}], drop_reply="cheats")
+                self.assertEqual([m["type"] for m in upstream], ["throw_ground_item"])
+                self.assertEqual(replies[0]["text"], "Dropped 1 Stone")
 
     def test_unknown_dot_commands_never_reach_the_server(self):
         for text in (".d dirt 10", ".nope", "."):
