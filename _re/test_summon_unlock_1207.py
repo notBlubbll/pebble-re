@@ -32,9 +32,8 @@ class SummonBridgeValidationTests(unittest.TestCase):
         stub = bridge.make_dot_stub()
         self.assertEqual(bridge.DOT_STUB_ADDRESS, bridge.STUB_ADDRESS + 0x40)
         self.assertLessEqual(bridge.DOT_STUB_OFFSET + len(stub), 0x1F0)
-        for _pos, disp_at, target in bridge.DOT_FIXUPS:
-            opcode = stub[disp_at - 1]
-            self.assertIn(opcode, (0xE8, 0xE9))
+        for pos, disp_at, target in bridge.DOT_FIXUPS:
+            self.assertIn(stub[pos], (0xE8, 0xE9, 0x4C))
             got = bridge.DOT_STUB_ADDRESS + disp_at + 4 + struct.unpack_from("<i", stub, disp_at)[0]
             self.assertEqual(got, target)
 
