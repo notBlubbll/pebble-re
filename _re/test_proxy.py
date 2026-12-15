@@ -182,6 +182,38 @@ class ProxyRewrites(unittest.TestCase):
         out, _ = self.exchange("S>C", message, join_notice="off")
         self.assertEqual(out, message)
 
+    def test_progress_rejection_is_answered_with_progress_saved(self):
+        out, _ = self.exchange("S>C", {"type": "progress_rejected",
+                                       "reason": "invalid account checkpoint"})
+        self.assertEqual(out, {"type": "progress_saved"})
+
+    def test_save_progress_is_forwarded_until_the_server_rejects(self):
+        ctx = load_pump()
+        session = {}
+        server_side, client_rx = socket.socketpair()
+        client_tx, server_rx = socket.socketpair()
+        for sock in (server_side, client_rx, client_tx, server_rx):
+            sock.settimeout(3)
+        up = threading.Thread(target=ctx["pump"],
+                              args=(server_side, client_rx, "S>C", None, session))
+        down = threading.Thread(target=ctx["pump"],
+                                args=(client_tx, server_rx, "C>S", None, session))
+        up.start()
+        down.start()
+        try:
+            server_side.sendall(encode({"type": "progress_rejected",
+                                        "reason": "invalid account checkpoint"}))
+            self.assertEqual(read_frame(client_rx)["type"], "progress_rejected")
+            client_tx.sendall(encode({"type": "save_progress", "index": 1, "total": 206,
+                                      "data": "AAAA"}))
+            client_tx.sendall(encode({"type": "ping", "nonce": 7}))
+            self.assertEqual(read_frame(server_rx)["type"], "save_progress")
+        finally:
+            for sock in (server_side, client_rx, client_tx, server_rx):
+                sock.close()
+            up.join(timeout=3)
+            down.join(timeout=3)
+
     def test_death_notice_becomes_the_plain_line(self):
         message = {"type": "death_notice",
                    "victim": {"id": "a" * 32, "name": "Blubbll", "realm": {"kind": "hall"}},

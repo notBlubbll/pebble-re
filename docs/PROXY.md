@@ -91,6 +91,16 @@ Deaths use the same headless line. The upstream `death_notice` is rewritten to
 (cause)"` for the other players, and dropped entirely for the victim: that
 client already prints its own "slain by" line from the kill it simulated.
 
+## Save rejections
+
+A profile whose checkpoint the upstream refuses (`progress_rejected`, reason
+`invalid account checkpoint`) makes the client re-upload the whole
+multi-megabyte save in a loop. The proxy answers the rejection with the
+`progress_saved` ack the client waits for, and prints a plain chat line
+`Save rejected by the server; progress is local only.` so nothing was
+persisted is visible. The client stops retrying and the upstream never sees the
+retry loop; the save itself stays local for that session.
+
 ## `.c` - local creative toggle
 
 Plain chat `.c` flips the proxy's local view between `creative` and `survival`

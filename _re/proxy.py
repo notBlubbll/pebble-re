@@ -251,6 +251,15 @@ def pump(src, dst, tag, spectator=None, session=None):
                         m = json.loads(body)
                     except Exception:
                         m = {}
+                    if session.get("save_rejected") and m.get("type") == "save_progress":
+                        # The upstream refused this session's checkpoint; the
+                        # client keeps re-sending the whole multi-megabyte save.
+                        # Forwarding that retry loop only adds load, so the rest
+                        # of this session's save pages stay local.
+                        handled = True
+                        if not session.get("save_drop_logged"):
+                            session["save_drop_logged"] = True
+                            log("dropping save_progress after the checkpoint rejection")
                     # Track where and in which realm this client is, so a
                     # synthetic drop lands at the player's feet. The client
                     # streams pose_motion; a bare pose is rare (1 vs 1707 in a
@@ -473,6 +482,22 @@ def pump(src, dst, tag, spectator=None, session=None):
                         sm = json.loads(body)
                     except Exception:
                         sm = {}
+                    if sm.get("type") == "progress_rejected":
+                        # The play profile's checkpoint is not accepted upstream.
+                        # Without the ack the client re-uploads the whole save in
+                        # a loop, so answer with progress_saved, then say in chat
+                        # that nothing was persisted.
+                        ack = {"type": "progress_saved"}
+                        data = json.dumps(ack, separators=(",", ":")).encode()
+                        send_client(dst, struct.pack(">I", len(data)) + data)
+                        record("S>C", data)
+                        notice = {"type": "error",
+                                  "message": "Save rejected by the server; progress is local only."}
+                        ndata = json.dumps(notice, separators=(",", ":")).encode()
+                        send_client(dst, struct.pack(">I", len(ndata)) + ndata)
+                        record("S>C", ndata)
+                        log(f"rewrite progress_rejected -> progress_saved: {sm.get('reason')!r}")
+                        handled = True
                     if (JOIN_NOTICE != "off" and sm.get("type") == "join_leave"
                             and isinstance(sm.get("name"), str) and sm["name"]):
                         name = sm["name"]
