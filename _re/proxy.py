@@ -80,6 +80,11 @@ HALL_SNAPSHOT = os.environ.get("PEBBLE_PROXY_HALL_SNAPSHOT") == "1"
 # verified: it fired on the first pose after a hall join, which can be
 # before the world finished loading (and could leak into a home join).
 HALL_TEST = os.environ.get("PEBBLE_PROXY_HALL_TEST") == "1"
+# When the official server kicks or drops the connection while we are in a
+# world, swallow the kick and keep serving the client from cache: answer pings
+# and saves locally and replay the last keepalive frames so it stays in-game.
+GHOST_KEEPALIVE = os.environ.get("PEBBLE_PROXY_GHOST", "1") != "0"
+GHOST_INTERVAL = float(os.environ.get("PEBBLE_PROXY_GHOST_INTERVAL", "0.25"))
 _drop_counter = [0]
 
 
@@ -305,6 +310,8 @@ def pump(src, dst, tag, spectator=None, session=None):
     client_sock = src if tag == "C>S" else dst
     if tag == "S>C":
         session["notice_client"] = dst
+        session["client_out"] = dst
+    keepalive_frames = session.setdefault("keepalive_frames", {})
 
     def flush_notices():
         # A kick drops us back to the title screen; the timer must not push
@@ -345,10 +352,85 @@ def pump(src, dst, tag, spectator=None, session=None):
         timer = session.pop("notice_timer", None)
         if timer is not None:
             timer.cancel()
+
+    def send_to_client(data):
+        sock = session.get("client_out") or (src if tag == "C>S" else dst)
+        try:
+            send_client(sock, data)
+            return True
+        except OSError:
+            session["client_gone"] = True
+            return False
+
+    def send_upstream(data):
+        if session.get("ghost"):
+            return False
+        try:
+            dst.sendall(data)
+            return True
+        except Exception as exc:
+            log(f"{tag} upstream write failed {exc!r}")
+            session["ghost"] = True
+            session["ghost_reason"] = f"upstream write failed: {exc!r}"
+            try:
+                dst.shutdown(socket.SHUT_RDWR)
+            except Exception:
+                pass
+            return False
+
+    def enter_ghost(reason):
+        if not session.get("ghost"):
+            session["ghost"] = True
+            session["ghost_reason"] = reason
+            log(f"ghost keepalive: {reason}")
+
+    def run_ghost_loop():
+        enter_ghost("upstream unavailable")
+        log("keepalive loop active; client stays in-game")
+        tick = 0
+        other_every = max(1, int(1.0 / max(GHOST_INTERVAL, 0.01)))
+        while not session.get("client_gone"):
+            frames = []
+            pose_frame = keepalive_frames.get("poses_moving") or keepalive_frames.get("poses")
+            if pose_frame is None and session.get("player") and session.get("last_pose"):
+                msg = {"type": "poses_moving",
+                       "players": [{"id": session["player"].get("id"),
+                                    "position": list(session["last_pose"]),
+                                    "yaw": session.get("last_yaw", 0.0)}],
+                       "motions": []}
+                pose_frame = json.dumps(msg, separators=(",", ":")).encode()
+            if pose_frame is not None:
+                frames.append(pose_frame)
+            if tick % other_every == 0:
+                for kind, cached in list(keepalive_frames.items()):
+                    if kind not in ("poses_moving", "poses") and cached is not None:
+                        frames.append(cached)
+            for cached in frames:
+                if not send_to_client(struct.pack(">I", len(cached)) + cached):
+                    return
+                record("S>C", cached)
+            tick += 1
+            time.sleep(GHOST_INTERVAL)
     try:
         while True:
-            d = src.recv(65536)
+            try:
+                d = src.recv(65536)
+            except Exception as exc:
+                log(f"{tag} recv end {exc!r}")
+                if tag == "C>S":
+                    session["client_gone"] = True
+                elif (GHOST_KEEPALIVE and session.get("ingame")
+                      and not session.get("client_gone")):
+                    enter_ghost(f"upstream recv failed: {exc!r}")
+                    run_ghost_loop()
+                break
             if not d:
+                if tag == "C>S":
+                    session["client_gone"] = True
+                elif (GHOST_KEEPALIVE and session.get("ingame")
+                      and not session.get("client_gone")):
+                    enter_ghost("upstream closed")
+                    run_ghost_loop()
                 break
             buf += d
             while len(buf) >= 4:
@@ -358,26 +440,53 @@ def pump(src, dst, tag, spectator=None, session=None):
                 frame = buf[:4 + n]
                 body = buf[4:4 + n]
                 buf = buf[4 + n:]
-                record(tag, body)
-                try:
-                    log(f"{tag} {n}: {body.decode()}")
-                except UnicodeDecodeError:
-                    log(f"{tag} {n} (binary): {body[:400]!r}")
+                dropped_save = (not TRANSPARENT and tag == "C>S"
+                                and (session.get("ghost") or session.get("save_rejected"))
+                                and b'"save_progress"' in body[:80])
+                if not dropped_save:
+                    record(tag, body)
+                    try:
+                        log(f"{tag} {n}: {body.decode()}")
+                    except UnicodeDecodeError:
+                        log(f"{tag} {n} (binary): {body[:400]!r}")
                 handled = False
                 if not TRANSPARENT and tag == "C>S":
                     try:
                         m = json.loads(body)
                     except Exception:
                         m = {}
-                    if session.get("save_rejected") and m.get("type") == "save_progress":
-                        # The upstream refused this session's checkpoint; the
-                        # client keeps re-sending the whole multi-megabyte save.
-                        # Forwarding that retry loop only adds load, so the rest
-                        # of this session's save pages stay local.
+                    if ((session.get("ghost") or session.get("save_rejected"))
+                            and m.get("type") == "save_progress"):
+                        # The upstream refused this session's checkpoint (or is
+                        # gone in ghost mode); the client still autosaves every
+                        # ~12s. Keep the whole multi-megabyte save local and ack
+                        # the batch when its last page arrives.
                         handled = True
+                        idx, total = m.get("index"), m.get("total")
                         if not session.get("save_drop_logged"):
                             session["save_drop_logged"] = True
-                            log("dropping save_progress after the checkpoint rejection")
+                            log("dropping save_progress locally (checkpoint rejected / ghost)")
+                        if (type(idx) is int and type(total) is int and total > 0
+                                and idx == total - 1):
+                            ack = json.dumps({"type": "progress_saved"},
+                                             separators=(",", ":")).encode()
+                            send_to_client(struct.pack(">I", len(ack)) + ack)
+                            record("S>C", ack)
+                    if (session.get("ghost") and m.get("type") == "ping"
+                            and type(m.get("nonce")) is int):
+                        pong = json.dumps({"type": "pong", "nonce": m["nonce"]},
+                                          separators=(",", ":")).encode()
+                        send_to_client(struct.pack(">I", len(pong)) + pong)
+                        record("S>C", pong)
+                        handled = True
+                    if session.get("ghost") and m.get("type") in ("leaving", "title"):
+                        session["client_gone"] = True
+                        leave_world()
+                        try:
+                            src.shutdown(socket.SHUT_RDWR)
+                        except Exception:
+                            pass
+                        handled = True
                     # Track where and in which realm this client is, so a
                     # synthetic drop lands at the player's feet. The client
                     # streams pose_motion; a bare pose is rare (1 vs 1707 in a
@@ -387,6 +496,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                             and isinstance(m.get("position"), list)
                             and len(m["position"]) == 3):
                         last_pose = list(m["position"])
+                        session["last_pose"] = last_pose
                         if session.get("awaiting_pose"):
                             arm_notice_window()
                         if session.get("hall_pending"):
@@ -412,6 +522,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                                     f"spawn {session['hall_spawn']}")
                         if isinstance(m.get("yaw"), (int, float)):
                             last_yaw = float(m["yaw"])
+                            session["last_yaw"] = last_yaw
                     elif m.get("type") == "join" and isinstance(m.get("realm"), dict):
                         last_realm = m["realm"]
                         session["ingame"] = True
@@ -439,32 +550,28 @@ def pump(src, dst, tag, spectator=None, session=None):
                             item_id = held.get("id")
                             count = held.get("n") if type(held.get("n")) is int else 1
                             name = DROP_NAMES.get(item_id, f"item {item_id}")
-                            if item_id < 256 and item_id not in LIVE_CREATIVE_IDS:
-                                # Same rule as .g: the server refuses the grant,
-                                # so drop the copies at the player's feet instead.
-                                for _ in range(dupe):
-                                    item = {"id": next_drop_id(),
-                                            "stack": {"id": item_id, "n": count},
-                                            "p": list(last_pose), "v": [0.0, 0.0, 0.0],
-                                            "delay": 0.3333333, "held": True}
-                                    upstream = json.dumps({"type": "drop_ground_item",
-                                                           "realm": realm, "item": item},
-                                                          separators=(",", ":")).encode()
-                                    dst.sendall(struct.pack(">I", len(upstream)) + upstream)
-                                    record("P>S", upstream)
-                                text = f"Dropped {dupe} {name} at your feet (dupe refused)"
-                                log(f"dupe fallback: {item_id} outside the live creative set; "
-                                    f"dropped x{dupe} at {last_pose}")
-                            else:
-                                for _ in range(dupe):
-                                    upstream = json.dumps({"type": "creative_stack",
-                                                           "item": item_id, "count": count},
-                                                          separators=(",", ":")).encode()
-                                    dst.sendall(struct.pack(">I", len(upstream)) + upstream)
-                                    record("P>S", upstream)
-                                text = f"Duped {dupe} {name}"
-                                log(f"dupe: held slot item={item_id} n={count} x{dupe} via "
-                                    f"creative_stack; server acceptance unverified")
+                            # Never ask creative_stack for a dupe: the live creative
+                            # table only accepts 26 ids, so anything else is refused
+                            # with "That stack is unavailable in live creative mode."
+                            # Instead drop exact copies of the held stack, keeping
+                            # every saved field (data, mat, trim, surface_style,
+                            # origin, cosmetic, ...) and the original count.
+                            stack = {"id": item_id, "n": count}
+                            for key, value in held.items():
+                                if key not in ("id", "n"):
+                                    stack[key] = value
+                            for _ in range(dupe):
+                                item = {"id": next_drop_id(),
+                                        "stack": dict(stack),
+                                        "p": list(last_pose), "v": [0.0, 0.0, 0.0],
+                                        "delay": 0.3333333, "held": True}
+                                upstream = json.dumps({"type": "drop_ground_item",
+                                                       "realm": realm, "item": item},
+                                                      separators=(",", ":")).encode()
+                                send_upstream(struct.pack(">I", len(upstream)) + upstream)
+                                record("P>S", upstream)
+                            text = f"Duped {dupe} {name}"
+                            log(f"dupe: dropped x{dupe} exact stack {stack} at {last_pose}")
                         elif last_drop is not None:
                             base = last_drop.get("item") or {}
                             stack = base.get("stack") or {}
@@ -475,7 +582,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 upstream = json.dumps({"type": "drop_ground_item",
                                                        "realm": realm, "item": item},
                                                       separators=(",", ":")).encode()
-                                dst.sendall(struct.pack(">I", len(upstream)) + upstream)
+                                send_upstream(struct.pack(">I", len(upstream)) + upstream)
                                 record("P>S", upstream)
                             text = f"Duped {dupe} {name}"
                             log(f"dupe: no save yet, replayed the last drop x{dupe}; "
@@ -508,7 +615,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                                     upstream = json.dumps({"type": "drop_ground_item",
                                                            "realm": realm, "item": item},
                                                           separators=(",", ":")).encode()
-                                    dst.sendall(struct.pack(">I", len(upstream)) + upstream)
+                                    send_upstream(struct.pack(">I", len(upstream)) + upstream)
                                     record("P>S", upstream)
                                     log(f"give fallback: {item_id} is outside the live creative "
                                         f"set; dropped at {last_pose} instead")
@@ -518,7 +625,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                                     upstream = json.dumps({"type": "creative_stack",
                                                            "item": item_id, "count": count},
                                                           separators=(",", ":")).encode()
-                                    dst.sendall(struct.pack(">I", len(upstream)) + upstream)
+                                    send_upstream(struct.pack(">I", len(upstream)) + upstream)
                                     record("P>S", upstream)
                                     log(f"give: synthetic creative_stack item={item_id} n={count}; "
                                         f"server acceptance unverified")
@@ -537,7 +644,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 upstream = json.dumps({"type": "drop_ground_item",
                                                        "realm": realm, "item": item},
                                                       separators=(",", ":")).encode()
-                                dst.sendall(struct.pack(">I", len(upstream)) + upstream)
+                                send_upstream(struct.pack(">I", len(upstream)) + upstream)
                                 record("P>S", upstream)
                                 log(f"drop: synthetic drop_ground_item id={item_id} n={count} "
                                     f"at {[round(v, 2) for v in spot]} (3 ahead of {last_pose}, "
@@ -576,7 +683,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                         if requested is not None:
                             upstream = json.dumps({"type": "set_game_mode", "mode": requested},
                                                   separators=(",", ":")).encode()
-                            dst.sendall(struct.pack(">I", len(upstream)) + upstream)
+                            send_upstream(struct.pack(">I", len(upstream)) + upstream)
                             record("P>S", upstream)
                             log(f"split spectator: requested server {requested}; visibility not verified")
                             resp = json.dumps({"type": "game_mode", "mode": "creative"},
@@ -657,6 +764,9 @@ def pump(src, dst, tag, spectator=None, session=None):
                         sm = json.loads(body)
                     except Exception:
                         sm = {}
+                    if sm.get("type") in ("poses_moving", "poses", "outfits", "wearing",
+                                          "name_styles", "realm_props", "operator", "game_mode"):
+                        keepalive_frames[sm["type"]] = body
                     if sm.get("type") == "joined" and isinstance(sm.get("realm"), dict) \
                             and sm["realm"].get("kind") != "hall":
                         session["hall_pending"] = False
@@ -691,9 +801,9 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 f"spawn {spawn} yaw {yaw:.2f}")
                     if sm.get("type") == "progress_rejected":
                         # The play profile's checkpoint is not accepted upstream.
-                        # Without the ack the client re-uploads the whole save in
-                        # a loop, so answer with progress_saved, then say in chat
-                        # that nothing was persisted.
+                        # Answer with progress_saved and keep every subsequent
+                        # autosave local (dropped + acked in the C>S pump).
+                        session["save_rejected"] = True
                         ack = {"type": "progress_saved"}
                         data = json.dumps(ack, separators=(",", ":")).encode()
                         send_client(dst, struct.pack(">I", len(data)) + data)
@@ -784,7 +894,16 @@ def pump(src, dst, tag, spectator=None, session=None):
                         if previous is not None:
                             previous.cancel()
                     elif sm.get("type") in ("leaving", "moderated"):
-                        leave_world()
+                        if (GHOST_KEEPALIVE and session.get("ingame")
+                                and not session.get("client_gone")):
+                            enter_ghost(f"suppressed server {sm.get('type')}")
+                            try:
+                                src.shutdown(socket.SHUT_RDWR)
+                            except Exception:
+                                pass
+                            handled = True
+                        else:
+                            leave_world()
                     if sm.get("type") == "styled_chat" and type(sm.get("look")) is int:
                         session["look"] = sm["look"]
                     if INJECT_SUPPORTER and own_id and sm.get("type") in ("name_styles", "wearing"):
@@ -814,7 +933,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                     if tag == "S>C":
                         send_client(dst, frame)
                     else:
-                        dst.sendall(frame)
+                        send_upstream(frame)
                 if not TRANSPARENT and tag == "S>C":
                     if INJECT_OPERATOR and sm.get("type") == "operator" and sm.get("op") is False:
                         fixed = json.dumps({"type": "operator", "op": True},
@@ -840,6 +959,9 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 send_client(dst, struct.pack(">I", len(cosmetic)) + cosmetic)
                                 record("S>C", cosmetic)
                             log("inject local supporter appearance")
+                    if session.get("ghost") and tag == "S>C":
+                        run_ghost_loop()
+                        return
     except Exception as e:
         log(f"{tag} end {e!r}")
     finally:

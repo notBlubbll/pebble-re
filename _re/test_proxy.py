@@ -13,7 +13,7 @@ import unittest
 
 def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               drop_reply="all", drop_upstream=True, drop_plain=False,
-              join_notice="error", notice_delay=0.0):
+              join_notice="error", notice_delay=0.0, ghost=False):
     path = Path(__file__).with_name("proxy.py")
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     wanted = {"pump", "test_area_cells", "test_area_edits", "parse_cheat_command", "parse_dupe_command",
@@ -26,6 +26,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                "JOIN_NOTICE": join_notice,
                "TRANSPARENT": transparent, "INJECT_OPERATOR": inject_operator,
                "NOTICE_DELAY": notice_delay, "threading": threading, "HALL_SNAPSHOT": False, "HALL_TEST": True,
+               "GHOST_KEEPALIVE": ghost, "GHOST_INTERVAL": 0.02,
                "INJECT_SUPPORTER": inject_supporter,
                "FORCED_MODE": "creative", "record": lambda *_: None, "log": lambda *_: None,
                "DROP_UPSTREAM": drop_upstream, "DROP_REPLY": drop_reply,
@@ -316,31 +317,127 @@ class ProxyRewrites(unittest.TestCase):
         self.assertEqual(out, {"type": "progress_saved"})
 
     def test_save_progress_is_forwarded_until_the_server_rejects(self):
-        ctx = load_pump()
+        ctx = load_pump(notice_delay=0.0)
         session = {}
-        server_side, client_rx = socket.socketpair()
-        client_tx, server_rx = socket.socketpair()
-        for sock in (server_side, client_rx, client_tx, server_rx):
-            sock.settimeout(3)
-        up = threading.Thread(target=ctx["pump"],
-                              args=(server_side, client_rx, "S>C", None, session))
-        down = threading.Thread(target=ctx["pump"],
-                                args=(client_tx, server_rx, "C>S", None, session))
-        up.start()
-        down.start()
+        server_tx, client_rx, client_tx, server_rx, socks, workers = self._dual(ctx, session)
+        for sock in (client_rx, server_rx):
+            sock.settimeout(2)
         try:
-            server_side.sendall(encode({"type": "progress_rejected",
-                                        "reason": "invalid account checkpoint"}))
-            self.assertEqual(read_frame(client_rx)["type"], "progress_rejected")
-            client_tx.sendall(encode({"type": "save_progress", "index": 1, "total": 206,
+            # Before a rejection the save pages go upstream.
+            client_tx.sendall(encode({"type": "save_progress", "index": 0, "total": 2,
                                       "data": "AAAA"}))
-            client_tx.sendall(encode({"type": "ping", "nonce": 7}))
-            self.assertEqual(read_frame(server_rx)["type"], "save_progress")
+            self._wait_type(server_rx, "save_progress")
+            # The rejection is answered with progress_saved (plus the one-time notice);
+            # later autosaves stay local and are acked at the end of each batch.
+            server_tx.sendall(encode({"type": "progress_rejected",
+                                      "reason": "invalid account checkpoint"}))
+            got = []
+            while not any(f.get("type") == "progress_saved" for f in got):
+                got.append(read_frame(client_rx))
+            self.assertIn({"type": "progress_saved"}, got)
+            self.assertTrue(session.get("save_rejected"))
+            client_tx.sendall(encode({"type": "save_progress", "index": 0, "total": 2,
+                                      "data": "AAAA"}))
+            client_tx.sendall(encode({"type": "save_progress", "index": 1, "total": 2,
+                                      "data": "BBBB"}))
+            self._wait_type(client_rx, "progress_saved")
+            with self.assertRaises((TimeoutError, OSError)):
+                read_frame(server_rx)
         finally:
-            for sock in (server_side, client_rx, client_tx, server_rx):
+            for sock in socks:
                 sock.close()
-            up.join(timeout=3)
-            down.join(timeout=3)
+            for worker in workers:
+                worker.join(timeout=3)
+
+    def test_server_kick_is_suppressed_and_client_stays_in_game(self):
+        ctx = load_pump(notice_delay=0.0, ghost=True, inject_operator=False,
+                        inject_supporter=False)
+        session = {}
+        server_tx, client_rx, client_tx, server_rx, socks, workers = self._dual(ctx, session)
+        for sock in (client_rx, server_rx):
+            sock.settimeout(2)
+        seen = []
+        def wait(kind, limit=40):
+            for _ in range(limit):
+                out = read_frame(client_rx)
+                seen.append(out.get("type"))
+                if out.get("type") == kind:
+                    return out
+            self.fail(f"no {kind} in {seen}")
+        try:
+            server_tx.sendall(encode({"type": "joined", "realm": {"kind": "hall"},
+                                      "revision": 1}))
+            wait("joined")
+            server_tx.sendall(encode({"type": "poses_moving",
+                                      "players": [{"id": "a" * 32, "position": [1.0, 2.0, 3.0],
+                                                   "yaw": 0.0}], "motions": []}))
+            wait("poses_moving")
+            # The official server kicks; the client must never see it.
+            server_tx.sendall(encode({"type": "leaving", "why": "kicked"}))
+            client_tx.sendall(encode({"type": "ping", "nonce": 12345}))
+            pong = wait("pong")
+            self.assertEqual(pong, {"type": "pong", "nonce": 12345})
+            self.assertNotIn("leaving", seen)
+            self.assertTrue(session.get("ghost"))
+            self.assertTrue(session.get("ingame"))
+            # Keepalive frames keep flowing on their own.
+            wait("poses_moving")
+            # Client traffic stays local: no ping or save reaches upstream.
+            client_tx.sendall(encode({"type": "save_progress", "index": 0,
+                                      "total": 2, "data": "AAAA"}))
+            client_tx.sendall(encode({"type": "save_progress", "index": 1,
+                                      "total": 2, "data": "BBBB"}))
+            wait("progress_saved")
+            server_rx.settimeout(0.3)
+            with self.assertRaises((TimeoutError, OSError)):
+                read_frame(server_rx)
+            # Leaving to the title still works and ends the ghost session.
+            client_tx.sendall(encode({"type": "leaving", "why": "title"}))
+            for worker in workers:
+                worker.join(timeout=3)
+                self.assertFalse(worker.is_alive())
+        finally:
+            for sock in socks:
+                sock.close()
+
+    def test_upstream_disconnect_enters_ghost_keepalive(self):
+        ctx = load_pump(notice_delay=0.0, ghost=True, inject_operator=False,
+                        inject_supporter=False)
+        session = {}
+        server_tx, client_rx, client_tx, server_rx, socks, workers = self._dual(ctx, session)
+        for sock in (client_rx,):
+            sock.settimeout(2)
+        try:
+            server_tx.sendall(encode({"type": "joined", "realm": {"kind": "hall"},
+                                      "revision": 1}))
+            while read_frame(client_rx).get("type") != "joined":
+                pass
+            server_tx.sendall(encode({"type": "poses_moving",
+                                      "players": [{"id": "a" * 32, "position": [1.0, 2.0, 3.0],
+                                                   "yaw": 0.0}], "motions": []}))
+            while read_frame(client_rx).get("type") != "poses_moving":
+                pass
+            # Upstream vanishes (official server dropped the connection).
+            server_tx.close()
+            client_tx.sendall(encode({"type": "ping", "nonce": 777}))
+            got_pose = False
+            pong = None
+            for _ in range(40):
+                out = read_frame(client_rx)
+                if out.get("type") == "poses_moving":
+                    got_pose = True
+                if out.get("type") == "pong":
+                    pong = out
+                    break
+            self.assertTrue(got_pose)
+            self.assertEqual(pong, {"type": "pong", "nonce": 777})
+            self.assertTrue(session.get("ghost"))
+        finally:
+            for sock in socks:
+                sock.close()
+            for worker in workers:
+                worker.join(timeout=3)
+                self.assertFalse(worker.is_alive())
 
     def test_death_notice_becomes_the_plain_line(self):
         message = {"type": "death_notice",
@@ -576,21 +673,30 @@ class CheatCommands(unittest.TestCase):
         self.assertEqual(len({m["item"]["id"] for m in replayed}), 3)
         self.assertEqual(replies[0]["text"], "Duped 3 Stone")
 
-    def test_dupe_falls_back_to_a_drop_for_refused_items(self):
-        save = {"inventory": {"main": [{"id": 209, "n": 3, "data": 1}], "sel": 0}}
-        blob = gzip.compress(json.dumps(save).encode())
-        pages = [{"type": "save_progress", "index": 0, "total": 1,
-                  "data": base64.b64encode(blob).decode()}]
-        messages = ([{"type": "pose_motion", "position": [2.0, 64.0, 3.0],
-                      "yaw": 0.0, "motion": 1}]
-                    + pages + [{"type": "chat", "text": ".dupe 2"}])
-        _, upstream, replies = self.run_pump(messages, drop_reply="cheats")
-        drops = [m for m in upstream if m["type"] == "drop_ground_item"]
-        self.assertEqual(len(drops), 2)
-        self.assertTrue(all(m["item"]["p"] == [2.0, 64.0, 3.0] for m in drops))
-        self.assertTrue(all(m["item"]["stack"] == {"id": 209, "n": 3} for m in drops))
-        self.assertEqual(replies[0]["text"],
-                         "Dropped 2 item 209 at your feet (dupe refused)")
+    def test_dupe_drops_the_exact_held_stack_with_all_metadata(self):
+        for held, name in (
+            ({"id": 209, "n": 3, "data": 1}, "item 209"),
+            ({"id": 347, "n": 1, "data": 3947}, "item 347"),
+            ({"id": 8, "n": 64, "data": 0, "mat": 65501, "trim": 77},
+             "item 8"),
+        ):
+            with self.subTest(held=held):
+                save = {"inventory": {"main": [held], "sel": 0}}
+                blob = gzip.compress(json.dumps(save).encode())
+                pages = [{"type": "save_progress", "index": 0, "total": 1,
+                          "data": base64.b64encode(blob).decode()}]
+                messages = ([{"type": "pose_motion", "position": [2.0, 64.0, 3.0],
+                              "yaw": 0.0, "motion": 1}]
+                            + pages + [{"type": "chat", "text": ".dupe 2"}])
+                _, upstream, replies = self.run_pump(messages, drop_reply="cheats")
+                self.assertFalse(any(m["type"] == "creative_stack" for m in upstream))
+                drops = [m for m in upstream if m["type"] == "drop_ground_item"]
+                self.assertEqual(len(drops), 2)
+                for drop in drops:
+                    self.assertEqual(drop["item"]["p"], [2.0, 64.0, 3.0])
+                    self.assertEqual(drop["item"]["stack"], held)
+                self.assertEqual(len({d["item"]["id"] for d in drops}), 2)
+                self.assertEqual(replies[0]["text"], f"Duped 2 {name}")
 
     def test_dupe_without_a_drop_says_so(self):
         _, upstream, replies = self.run_pump([{"type": "chat", "text": ".dupe"}],
@@ -610,7 +716,10 @@ class CheatCommands(unittest.TestCase):
                   "data": base64.b64encode(blob[half:]).decode()}]
         _, upstream, replies = self.run_pump(pages + [{"type": "chat", "text": ".dupe 2"}],
                                              drop_reply="cheats")
-        self.assertEqual(upstream[-2:], [{"type": "creative_stack", "item": 256, "count": 3}] * 2)
+        drops = [m for m in upstream if m["type"] == "drop_ground_item"]
+        self.assertEqual(len(drops), 2)
+        self.assertTrue(all(d["item"]["stack"] == {"id": 256, "n": 3, "data": 2}
+                            for d in drops))
         self.assertEqual(replies[0]["text"], "Duped 2 Stick")
 
 

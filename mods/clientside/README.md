@@ -263,6 +263,32 @@ stock build allowed, and therefore which ids were previously unreachable.
   Until the hook moves to the length-2 arm, use `/gamemode 2` and
   `/gamemode creative` on the emulator, which produce the same server state.
 
+## `tp-command.pbmod` - coordinate teleport without a client gate
+
+Stock clients only accept `/tp home` or `/tp <player>` on the normal
+dispatcher path (and that route is itself behind local session/state checks),
+while the coordinate form `/tp <x> <y> <z>` lives in the operator-gated block.
+Plain `.tp x y z` chat never reaches it at all. This package hooks the chat
+submit path at `0x140038e17` (before the client branches between plain chat and
+the slash dispatcher) and, when the trimmed text starts with `.tp ` or `/tp `,
+splits the next three arguments into slices and calls the client's existing
+coordinate-teleport routine `0x140077e20` directly. That routine accepts `~`
+and `^` relative coordinates, clamps to the world extent and writes the player
+position; the client then streams its new pose upstream as normal movement.
+
+| patch | address | effect |
+|---|---|---|
+| map-stub-padding | `.text` SizeOfRawData | map the 245-byte stub written in the section padding |
+| stub | `0x141e802f0` (padding) | prefix check, 3-token splitter, call `0x140077e20` |
+| chat-submit hook | `0x140038e17` | replaces the `/` first-char branch (`83 b8 c8 39 00 00 ff 0f 84 6d 29 00 00`) |
+
+Every other message follows the original branch (`/` to the slash dispatcher,
+anything else to plain chat including invalid `.tp` forms), so the proxy still
+answers malformed `.tp` with its usage line. The hook bypasses the client-side
+operator/state gate; it grants no server permission, but client position is
+authoritative and the server receives the resulting `pose_motion`. Requires the
+exact 2026121207 build (`8ade0046...5610`).
+
 ## `tpa-unlocker.pbmod` - teleport requests on a private server
 
 `/tpa` and `/tpaccept` refuse before sending anything unless the server

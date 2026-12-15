@@ -16,19 +16,23 @@ that arrive. `/g`, `/d` and `/drop` still work for clients that forward them.
 |---|---|---|
 | `.g <item> [count]` | `creative_stack {item, count}` - into your inventory; falls back to a drop at your feet when the server would refuse the id | `Gave 1 Stone` / `Dropped 1 item 209 at your feet (give refused)` |
 | `.d <item> [count]` | `drop_ground_item` three blocks in front of you | `Dropped 1 Stone` |
-| `.dupe [count]` | `creative_stack` of the item in your selected slot, `count` times | `Duped 1 Stone` |
+| `.dupe [count]` | `drop_ground_item` copies of the held stack, `count` times, at your feet | `Duped 1 Stone` |
 
 `.d` uses the measured yaw convention `forward = (-sin yaw, -cos yaw)` and the
 player's last `pose`/`pose_motion`, at the same height.
 
 `.dupe` reads the held item from the client's own `save_progress` stream: the
-save is gzipped JSON containing `inventory.main` (36 slots of `{id, n, data}`)
-and `inventory.sel`, the selected slot. The batch is decoded only when `.dupe`
-runs, so normal traffic stays cheap. If the held item is outside the live
-creative set, it drops the copies at your feet instead of sending a grant the
-server would refuse. If no complete save has been seen yet it falls back to
-replaying the last real `drop_ground_item`, because the serialized `carried`
-record can only come from the client.
+save is gzipped JSON containing `inventory.main` (36 slots of `{id, n, data,
+mat, trim, ...}`) and `inventory.sel`, the selected slot. The batch is decoded
+only when `.dupe` runs, so normal traffic stays cheap. It never requests a
+`creative_stack` grant (the live creative table only accepts 26 ids and rejects
+everything else with "That stack is unavailable in live creative mode.");
+instead it sends `count` synthetic `drop_ground_item` frames at your feet, each
+carrying an exact copy of the held stack: the same `n`, `data`, `mat`, `trim`,
+`surface_style`, `origin`, `cosmetic` and any other saved fields. If no complete
+save has been seen yet it falls back to replaying the last real
+`drop_ground_item`, including its `carried` record, because that opaque record
+can only come from the client.
 
 Replies default to a **senderless system chat line**: `styled_chat` with the
 system id and an empty name, so it appears in chat with no player name and no
@@ -65,6 +69,21 @@ Run the synthetic tests with:
 ```powershell
 python -m unittest _re.test_proxy _re.test_spectator_toggle
 ```
+
+## `.tp` coordinate teleport
+
+The stock client ignores its own id in server `poses`/`poses_moving` frames and
+`teleported` carries no coordinates, so the proxy cannot move a stock client
+with a server message. The proxy still parses `.tp x y z` (and `~` relative
+tokens), consumes the chat line, logs the target and answers with the local
+reply, but that alone does not move the player.
+
+Use the `tp-command.pbmod` client package (see
+[`mods/clientside/README.md`](../mods/clientside/README.md)): it hooks the chat
+submit path at `0x140038e17` and routes `.tp x y z` / `/tp x y z` directly into
+the client's local coordinate-teleport routine `0x140077e20` with no
+operator/state gate. The proxy never sees those lines, and the client streams
+its new `pose_motion` upstream like normal movement.
 
 ## Join/leave notices
 

@@ -82,6 +82,45 @@ def v_trigger(source):
     }
 
 
+def tp_command(source):
+    """Package the .tp / /tp coordinate bridge (chat-path hook)."""
+    import pefile
+    from . import tp_bridge_1207 as bridge
+
+    pe = pefile.PE(data=bytes(source), fast_load=True)
+    text = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".text")
+    stub_address = bridge.IMAGE_BASE + text.VirtualAddress + text.Misc_VirtualSize
+    stub = bridge.make_stub(stub_address)
+    cave = text.PointerToRawData + text.Misc_VirtualSize
+    spare = text.SizeOfRawData - text.Misc_VirtualSize
+    if len(stub) > spare:
+        raise ValueError("stub does not fit the section padding")
+    header = text.get_file_offset() + 8
+    hook = bridge.relative(b"\xe9", bridge.HOOK, stub_address)
+    return {
+        "name": "tp-command",
+        "version": "0.1.0",
+        "target_build": 2026121207,
+        "target_sha256": bridge.SOURCE_SHA256,
+        "description": ("Intercepts .tp <x> <y> <z> and /tp <x> <y> <z> (and ~ "
+                        "relative coordinates) on the chat submit path and calls the "
+                        "client's local coordinate-teleport routine directly, with no "
+                        "operator/state gate. The client then streams its new pose "
+                        "upstream like normal movement."),
+        "patches": [
+            {"name": "map-stub-padding", "offset": header,
+             "original": struct.pack("<I", text.Misc_VirtualSize),
+             "patch": struct.pack("<I", text.SizeOfRawData)},
+            {"name": "stub", "offset": cave,
+             "original": source[cave:cave + len(stub)],
+             "patch": stub},
+            {"name": "hook", "va": bridge.HOOK,
+             "original": bridge.ORIGINAL,
+             "patch": hook + b"\x90" * (len(bridge.ORIGINAL) - len(hook))},
+        ],
+    }
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path(__file__).resolve().parent.parent / "packages")
@@ -92,9 +131,11 @@ def main(argv=None):
     mods = [creative_unlocker(), test_realm()]
     game = args.game or Path(os.environ.get("APPDATA", "")) / "Pebble" / "updates" / "2026121207" / "Pebble" / "Pebble.exe"
     if game.is_file():
-        mods.append(v_trigger(game.read_bytes()))
+        source = game.read_bytes()
+        mods.append(v_trigger(source))
+        mods.append(tp_command(source))
     else:
-        print(f"Skipping v-trigger: {game} not found")
+        print(f"Skipping v-trigger/tp-command: {game} not found")
     for mod in mods:
         target = args.out / f"{mod['name']}.pbmod"
         if target.exists():
