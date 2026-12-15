@@ -848,7 +848,7 @@ class CheatCommands(unittest.TestCase):
                 self.assertEqual(upstream, [])
                 text = "\n".join(reply["text"] for reply in replies)
                 for expected in ("/g <item>", "/d|/drop", "/id", "/s <mob|id>",
-                                 "/fly", "/speed <1-5>", "/creative", "/gold <n>",
+                                 "/home", "/fly", "/speed <1-5>", "/creative", "/gold <n>",
                                  "/help", "//<command>"):
                     self.assertIn(expected, text)
                 self.assertNotIn(".g ", text)
@@ -1337,6 +1337,17 @@ class CheatCommands(unittest.TestCase):
                     [{"type": "chat", "text": command}], session=session, drop_reply="cheats")
                 self.assertEqual(upstream, go_upstream)
                 self.assertEqual(replies, go_replies)
+        home_upstream, home_replies = self.run_pump(
+            [{"type": "chat", "text": ".go home"}], session=session, drop_reply="cheats")[1:]
+        self.assertEqual(home_upstream, [{"type": "join", "realm": {
+            "kind": "home", "owner": "a" * 32}}])
+        self.assertEqual(home_replies[0]["text"], "Joining Home")
+        for command in (".home", "/home"):
+            with self.subTest(command=command):
+                _, upstream, replies = self.run_pump(
+                    [{"type": "chat", "text": command}], session=session, drop_reply="cheats")
+                self.assertEqual(upstream, home_upstream)
+                self.assertEqual(replies, home_replies)
         _, upstream, replies = self.run_pump(
             [{"type": "chat", "text": ".go nope"}], session=session, drop_reply="cheats")
         self.assertEqual(upstream, [])

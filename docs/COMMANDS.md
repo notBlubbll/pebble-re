@@ -11,9 +11,10 @@ With the clientside `slash-prefix.pbmod` package, single `/` is the custom
 command prefix (`//` reaches the built-in vanilla commands below): `/c` and
 `/s` force local creative/survival, `/s <mob>` still summons, `/fly` runs the
 stock creative fly toggle, `/gold <n>` sets the client coins field, `/spawn`
-goes to the client's spawn point, `/hub` enters the Hall through `.hub`, and
-`/help` lists the custom commands with `/` prefixes. `/creative` (and
-`/survival`/`/spectator`) are handled by the proxy's local game-mode injection.
+goes to the client's spawn point, `/hub` enters the Hall through `.hub`,
+`/home` joins your Home through `.home`, and `/help` lists the custom commands
+with `/` prefixes. `/creative` (and `/survival`/`/spectator`) are handled by
+the proxy's local game-mode injection.
 
 **The help describes intended behavior; it does not prove availability, side
 effects, server authorization, or safety in a particular session.** Some

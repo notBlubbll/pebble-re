@@ -1586,6 +1586,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                         low_go = raw_go.lower()
                         if low_go in (".hub", "/hub"):
                             go_command = "hall"
+                        elif low_go in (".home", "/home"):
+                            go_command = "home"
                         elif low_go in (".go", "/go"):
                             go_command = ""
                         elif low_go.startswith((".go ", "/go ")):
@@ -1866,7 +1868,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                         lines = (
                             "Commands: /g <item> [count], /d|/drop <item> [count], /id, "
                             "/s <mob|id>, /ct, /dupe [count], /setslot <1-13|slot> <item|clear>",
-                            "World/player: /go <realm>, /hub, /realm [player], /spawn, "
+                            "World/player: /go <realm>, /hub, /home, /realm [player], /spawn, "
                             "/tp <x> <y> <z>, /fly, /speed <1-5>, /c, /creative, /survival, "
                             "/spectator, /god, /heal, /gold <n>",
                             "Other: /ignore <user>, /unignore <user>, /clone <player>, "
@@ -1901,7 +1903,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                             and m["text"].strip().startswith(".")):
                         realm = session.get("realm") or last_realm
                         hint = ("Unknown cheat command: /g /d /drop <item>[:data] [count], "
-                                "/id, /s <mob|id>, /ct, /dupe [count], /go <realm>, /hub, "
+                                "/id, /s <mob|id>, /ct, /dupe [count], /go <realm>, /hub, /home, "
                                 "/realm [player], /setslot <1-13|slot> <item|clear>, "
                                 "/ignore <user>, /unignore <user>, /clone <player>, "
                                 "/reconnect, /c, /creative, /survival, /fly, /speed, "
