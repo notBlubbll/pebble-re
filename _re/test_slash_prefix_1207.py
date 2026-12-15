@@ -13,6 +13,7 @@ except ImportError:
     Uc = None
 
 MSG_SPAWN = b"\xc2\xa7aRespawned."
+MSG_GOLD = b"\xc2\xa7aGold set."
 
 
 class SlashPrefixValidationTests(unittest.TestCase):
@@ -23,10 +24,13 @@ class SlashPrefixValidationTests(unittest.TestCase):
     def test_stubs_fit_the_section_padding(self):
         self.assertEqual(bridge.STUB_ADDRESS, 0x1426D8E64)
         self.assertEqual(bridge.SPAWN_STUB_ADDRESS, 0x1426DF25C)
+        self.assertEqual(bridge.GOLD_STUB_ADDRESS, 0x1426DF340)
         self.assertLessEqual(len(bridge.make_stub()), 0x19C)
-        self.assertLessEqual(len(bridge.make_spawn_stub()), 0x1A4)
+        self.assertLessEqual(len(bridge.make_spawn_stub()) + len(bridge.make_gold_stub()),
+                             0x1A4)
         self.assertEqual(bridge.make_stub(), bridge.STUB)
         self.assertEqual(bridge.make_spawn_stub(), bridge.SPAWN_STUB)
+        self.assertEqual(bridge.make_gold_stub(), bridge.GOLD_STUB)
 
     def test_hook_jump_lands_on_the_main_stub(self):
         hook = bridge.make_hook_jump()
@@ -50,6 +54,7 @@ class SlashPrefixCodeTests(unittest.TestCase):
             machine.mem_map(address, size)
         machine.mem_write(bridge.STUB_ADDRESS, bridge.make_stub())
         machine.mem_write(bridge.SPAWN_STUB_ADDRESS, bridge.make_spawn_stub())
+        machine.mem_write(bridge.GOLD_STUB_ADDRESS, bridge.make_gold_stub())
         return machine
 
     def _run_chat(self, text, spawn=(12.5, 65.0, 34.5)):
@@ -61,6 +66,7 @@ class SlashPrefixCodeTests(unittest.TestCase):
         machine.mem_write(client + 0xE634, struct.pack("<fff", 4.0, 5.0, 6.0))
         machine.mem_write(client + 0xE640, struct.pack("<fff", 7.0, 8.0, 9.0))
         machine.mem_write(client + 0x5EC9, b"\x01")
+        machine.mem_write(client + 0x70C0, struct.pack("<I", 7))
         machine.mem_write(client + 0x80, b"\xaa" * 0x348)
         machine.mem_write(stack + 0x68, struct.pack("<Q", client))
         machine.mem_write(stack + 0xF8, struct.pack("<Q", len(text)))
@@ -105,12 +111,15 @@ class SlashPrefixCodeTests(unittest.TestCase):
         observed["spawn"] = struct.unpack("<fff", bytes(machine.mem_read(client + 0xEADC, 12)))
         observed["spectator_flag"] = bytes(machine.mem_read(client + 0x5EC9, 1))[0]
         observed["cleared_state"] = set(bytes(machine.mem_read(client + 0x80, 0x348)))
+        observed["coins"] = struct.unpack(
+            "<I", bytes(machine.mem_read(client + 0x70C0, 4)))[0]
         return observed
 
     def test_single_slash_is_forwarded_to_dot_path(self):
         for text, expected in ((b"/foo", b".foo"), (b"/tp 1 2 3", b".tp 1 2 3"),
                                (b"/speed 2", b".speed 2"), (b"/hub", b".hub"),
-                               (b"/id", b".id"), (b"/s pig", b".s pig"), (b"/", b".")
+                               (b"/id", b".id"), (b"/s pig", b".s pig"),
+                               (b"/creative", b".creative"), (b"/", b".")
                                ):
             with self.subTest(text=text):
                 got = self._run_chat(text)
@@ -153,6 +162,25 @@ class SlashPrefixCodeTests(unittest.TestCase):
                 self.assertEqual(got["spectator_flag"], 0)
                 self.assertEqual(got["rsp"], got["stack"])
                 self.assertEqual(got["rbx"], got["input"])
+
+    def test_fly_is_left_as_a_slash_command_for_the_stock_handler(self):
+        for text in (b"/fly", b"/FLY", b"/Fly"):
+            with self.subTest(text=text):
+                got = self._run_chat(text)
+                self.assertEqual(got["end"], 0x140038E17)
+                self.assertEqual(got["text"][:len(text)], text)
+                self.assertEqual(got["rdi"], len(text))
+                self.assertEqual(got["rbx"], got["input"])
+
+    def test_gold_sets_the_client_coins_field(self):
+        for text, coins in ((b"/gold 123", 123), (b"/gold 0", 0),
+                            (b"/GOLD 250", 250), (b"/gold 999 ", 999)):
+            with self.subTest(text=text):
+                got = self._run_chat(text)
+                self.assertEqual(got["end"], 0x14003E75F)
+                self.assertEqual(got["prints"], [MSG_GOLD])
+                self.assertEqual(got["coins"], coins)
+                self.assertEqual(got["rsp"], got["stack"])
 
     def test_spawn_restores_client_spawn_point(self):
         for text in (b"/spawn", b"/SPAWN"):

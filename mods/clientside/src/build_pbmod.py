@@ -176,7 +176,7 @@ def god_mode(source):
 
 
 def speed_command(source):
-    """Package the `.speed 1-5` walking-speed command and movement hook."""
+    """Package the `.speed 1-5` speed-stat command and per-tick stat hook."""
     import pefile
     from . import speed_1207 as bridge
 
@@ -196,12 +196,14 @@ def speed_command(source):
     header = tls.get_file_offset()
     return {
         "name": "speed-command",
-        "version": "0.1.0",
+        "version": "0.2.0",
         "target_build": 2026121207,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Adds `.speed <1-5>` (and `/speed <1-5>`) as a local client-side "
-                        "walking-speed multiplier. The chat line is consumed locally and "
-                        "the movement-input vector is scaled before normal acceleration."),
+                        "speed-stat multiplier. The chat line is consumed locally; the "
+                        "per-tick speed stat at client+0xe6c4 (the same stat Boots of "
+                        "Swiftness raises) is multiplied before it is stored, so the "
+                        "Equipment speed readout and movement scale together."),
         "patches": [
             {"name": "map-tls-padding", "offset": header + 8,
              "original": struct.pack("<I", old_size),
@@ -215,9 +217,9 @@ def speed_command(source):
             {"name": "chat-hook", "va": bridge.CHAT_HOOK,
              "original": bridge.CHAT_ORIGINAL,
              "patch": bridge.make_chat_jump(stub_address)},
-            {"name": "speed-hook", "va": bridge.SPEED_HOOK,
-             "original": bridge.SPEED_ORIGINAL,
-             "patch": bridge.make_speed_jump(stub_address)},
+            {"name": "stat-hook", "va": bridge.STAT_HOOK,
+             "original": bridge.STAT_ORIGINAL,
+             "patch": bridge.make_stat_jump(stub_address)},
         ],
     }
 
@@ -236,25 +238,31 @@ def slash_prefix(source):
     ispare = idata.SizeOfRawData - idata.Misc_VirtualSize
     stub = bridge.make_stub()
     spawn_stub = bridge.make_spawn_stub()
+    gold_stub = bridge.make_gold_stub()
     if len(stub) > xspare:
         raise ValueError("slash-prefix stub does not fit .xdata padding")
-    if len(spawn_stub) > ispare:
-        raise ValueError("slash-prefix spawn stub does not fit .idata padding")
+    if len(spawn_stub) + len(gold_stub) > ispare:
+        raise ValueError("slash-prefix spawn/gold stubs do not fit .idata padding")
     if source[xcave:xcave + xspare] != bytes(xspare):
         raise ValueError("expected empty .xdata padding is unavailable")
     if source[icave:icave + ispare] != bytes(ispare):
         raise ValueError("expected empty .idata padding is unavailable")
+    gold_at = icave + len(spawn_stub)
+    if (bridge.IMAGE_BASE + idata.VirtualAddress + idata.Misc_VirtualSize
+            + len(spawn_stub) != bridge.GOLD_STUB_ADDRESS):
+        raise ValueError("unexpected gold stub address")
     return {
         "name": "slash-prefix",
-        "version": "0.1.0",
+        "version": "0.2.0",
         "target_build": 2026121207,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Makes single `/` a custom-command prefix: `/foo` becomes "
                         "`.foo`, `//foo` stays a vanilla slash command. `/c` and "
                         "`/s` force local creative/survival (with `/s <mob>` still "
-                        "summoning), `/spawn` teleports to the client's spawn point, "
-                        "`/summon` is forwarded to `.s`, and `/hub` becomes `.hub` "
-                        "for the proxy's Hall join."),
+                        "summoning), `/fly` runs the stock creative fly toggle, "
+                        "`/gold <n>` sets the client's coins, `/spawn` teleports to "
+                        "the client's spawn point, `/summon` is forwarded to `.s`, "
+                        "and `/hub` becomes `.hub` for the proxy's Hall join."),
         "patches": [
             {"name": "map-xdata-padding", "offset": xdata.get_file_offset() + 8,
              "original": struct.pack("<I", xdata.Misc_VirtualSize),
@@ -274,6 +282,9 @@ def slash_prefix(source):
             {"name": "spawn-stub", "offset": icave,
              "original": source[icave:icave + len(spawn_stub)],
              "patch": spawn_stub},
+            {"name": "gold-stub", "offset": gold_at,
+             "original": source[gold_at:gold_at + len(gold_stub)],
+             "patch": gold_stub},
             {"name": "hook", "va": bridge.HOOK,
              "original": bridge.ORIGINAL,
              "patch": bridge.make_hook_jump()},

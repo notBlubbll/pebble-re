@@ -1500,11 +1500,13 @@ def pump(src, dst, tag, spectator=None, session=None):
                         if txt == ".c":
                             current = spectator.get_local_mode() if spectator is not None else FORCED_MODE
                             mode = "survival" if current == "creative" else "creative"
-                        elif txt in ("/creative", "/survival", "/spectator"):
-                            mode = txt[1:]
+                        elif txt in ("/creative", "/survival", "/spectator",
+                                     ".creative", ".survival", ".spectator"):
+                            mode = txt.lstrip("./")
                         else:
                             parts = txt.split()
-                            if len(parts) == 2 and parts[0] in ("/gamemode", "/gm"):
+                            if len(parts) == 2 and parts[0] in ("/gamemode", "/gm",
+                                                               ".gamemode", ".gm"):
                                 mode = {"0": "survival", "1": "creative", "2": "spectator"}.get(parts[1], parts[1])
                     is_toggle = (spectator is not None and not handled and (
                         (m.get("type") == "ping" and type(m.get("nonce")) is int
@@ -1856,17 +1858,54 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 except Exception:
                                     pass
                         handled = True
+                    help_cmd = (not handled and m.get("type") in ("chat", "channel_chat")
+                                and isinstance(m.get("text"), str)
+                                and m["text"].strip().lower() in (".help", "/help"))
+                    if help_cmd:
+                        realm = session.get("realm") or last_realm
+                        lines = (
+                            "Commands: /g <item> [count], /d|/drop <item> [count], /id, "
+                            "/s <mob|id>, /ct, /dupe [count], /setslot <1-13|slot> <item|clear>",
+                            "World/player: /go <realm>, /hub, /realm [player], /spawn, "
+                            "/tp <x> <y> <z>, /fly, /speed <1-5>, /c, /creative, /survival, "
+                            "/spectator, /god, /heal, /gold <n>",
+                            "Other: /ignore <user>, /unignore <user>, /clone <player>, "
+                            "/reconnect, /help. Vanilla commands: //<command>",
+                        )
+                        for line in lines:
+                            for reply in drop_replies(line, session.get("player"), realm,
+                                                      session.get("look")):
+                                data = json.dumps(reply, separators=(",", ":")).encode()
+                                send_client(src, struct.pack(">I", len(data)) + data)
+                                record("S>C", data)
+                        log(f"help: {len(lines)} lines")
+                        handled = True
+                    speed_cmd = (not handled and m.get("type") in ("chat", "channel_chat")
+                                 and isinstance(m.get("text"), str)
+                                 and m["text"].strip().split(None, 1)[0].lower()
+                                 in (".speed", "/speed"))
+                    if speed_cmd:
+                        realm = session.get("realm") or last_realm
+                        text = "Use /speed <1-5>."
+                        for reply in drop_replies(text, session.get("player"), realm,
+                                                  session.get("look")):
+                            data = json.dumps(reply, separators=(",", ":")).encode()
+                            send_client(src, struct.pack(">I", len(data)) + data)
+                            record("S>C", data)
+                        log(f"cheat reply: {text}")
+                        handled = True
                     # Fail closed: a dot-prefixed chat line is our namespace, so
                     # it must never reach the server even when it does not parse.
                     if (not handled and m.get("type") in ("chat", "channel_chat")
                             and isinstance(m.get("text"), str)
                             and m["text"].strip().startswith(".")):
                         realm = session.get("realm") or last_realm
-                        hint = ("Unknown cheat command: .g/.d <item>[:data] [count], .s <mob|id>, "
-                                ".ct [item[:data] [count] [interval]], .dupe [count], "
-                                ".go <realm>, .hub, .realm [player], .ignore <user>, .unignore <user>, "
-                                ".clone <player>, .setslot <slot> <item|clear>, "
-                                ".reconnect, .c")
+                        hint = ("Unknown cheat command: /g /d /drop <item>[:data] [count], "
+                                "/id, /s <mob|id>, /ct, /dupe [count], /go <realm>, /hub, "
+                                "/realm [player], /setslot <1-13|slot> <item|clear>, "
+                                "/ignore <user>, /unignore <user>, /clone <player>, "
+                                "/reconnect, /c, /creative, /survival, /fly, /speed, "
+                                "/god, /heal, /spawn, /gold, /help")
                         for reply in drop_replies(hint, session.get("player"), realm,
                                                   session.get("look")):
                             data = json.dumps(reply, separators=(",", ":")).encode()

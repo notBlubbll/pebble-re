@@ -11,16 +11,20 @@ overwritten `mov rdi, [rsp+0xf8]` instruction and then:
 - `/c` and `/s` (exactly, no arguments) switch the local game mode directly to
   creative/survival via the client's own mode-apply routine `0x140268ce0`.
   `/s <mob ...>` still rewrites to `.s <mob ...>` so mob summoning is unchanged.
+- `/fly` is left as `/fly` so the stock client `/fly` handler runs (creative
+  gate, `client+0xe6e1` toggle, `Flying.`/`Landed.` notices).
+- `/gold <n>` parses a decimal amount and writes it to the client's coins field
+  (`client+0x70c0`), printing `Gold set.` locally.
 - `/spawn` teleports to the client's stored spawn point (`client+0xeadc`) by
   writing the position/velocity state the client's coordinate teleport uses.
 - `/summon <...>` is rewritten to `.s <...>` so `/summon` keeps reaching the
   client's local summon handler through the existing dot hook.
 - `/hub` simply becomes `.hub`; the proxy maps `.hub` to the normal Hall join.
 
-The main stub lives in the unused `.xdata` section padding; the `/spawn`
-handler lives in the unused `.idata` section padding. Both sections' virtual
-sizes are raised to their raw sizes and they are marked executable. Exact
-2026121207 build only (SHA-256 8ade...).
+The main stub lives in the unused `.xdata` section padding; the `/spawn` and
+`/gold` handlers live in the unused `.idata` section padding. Both sections'
+virtual sizes are raised to their raw sizes and they are marked executable.
+Exact 2026121207 build only (SHA-256 8ade...).
 """
 import argparse
 import hashlib
@@ -41,15 +45,16 @@ SPAWN_STUB_ADDRESS = 0x1426DF25C               # .idata VA + old virtual size
 STUB = bytes.fromhex(
     "488bbc24f80000004885ff742b803b2f75264883ff02721d807b012f75244889"
     "fa48ffca4889d1488d73014889dff3a44889d7eb03c6032e488b442468e971ff"
-    "95fd4883ff02751e0fb7030d20200000663d2f630f84c2000000663d2f730f84"
-    "bf000000ebcf4883ff06723a8b030d202020203d2f737061752c0fb743040d20"
-    "200000663d776e751d4883ff060f84ab0000008a43063c200f84a00000003c09"
-    "0f84980000004883ff0772898b030d202020203d2f73756d0f8577ffffff0fb7"
-    "43040d20200000663d6d6f0f8564ffffff0fb643060c203c6e0f8556ffffff48"
-    "83ff0774108a43073c2074093c097405e940ffffffc6032ec64301734889f948"
-    "83e9074889fa4883ea05488d7307488d7b02f3a44889d7e91cffffffba010000"
-    "00eb0231d2488b4c2468c681c95e0000004531c0e843fdb8fde9bd5796fde9b5"
-    "620000"
+    "95fd4883ff02753b0fb7030d20200000663d2f63740b663d2f73740ce90e0100"
+    "00ba01000000eb0231d2488b4c2468c681c95e0000004531c0e8fefdb8fde978"
+    "5896fd4883ff04750e8b030d202020203d2f666c7974a14883ff0772308b030d"
+    "202020203d2f676f6c75228a43040c203c6475198a43053c2074043c09750e8a"
+    "43062c303c097705e90f6400004883ff0672358b030d202020203d2f73706175"
+    "270fb743040d20200000663d776e75184883ff06740d8a43063c2074063c0974"
+    "02eb05e9f06200004883ff0772618b030d202020203d2f73756d75530fb74304"
+    "0d20200000663d6d6f75440fb643060c203c6e753a4883ff07740d8a43073c20"
+    "74063c097402eb27c6032ec64301734889f94883e9074889fa4883ea05488d73"
+    "07488d7b02f3a44889d7e9c9feffffc6032ee9c1feffff"
 )
 SPAWN_STUB = bytes.fromhex(
     "4c8b442468f2410f1080dcea0000f3410f1088e4ea0000410f138028e60000f3410f1188"
@@ -59,6 +64,13 @@ SPAWN_STUB = bytes.fromhex(
     "0000000049c740780000000041c78020e60000ffffffff49c780d0e600000000000041c7"
     "80d8e60000000000004c89c1488d151000000041b80d000000e842d3b3fde92cf495fdc2"
     "a7615265737061776e65642e"
+)
+GOLD_STUB_ADDRESS = SPAWN_STUB_ADDRESS + len(SPAWN_STUB)  # 0x1426DF340
+GOLD_STUB = bytes.fromhex(
+    "4c8b44246831c0488d73064889fa4883ea064531c94885d2741f440fb6164183"
+    "ea304183fa0977116bc00a4401d041ffc148ffc648ffcaebdc418980c0700000"
+    "4c89c1488d151000000041b80c000000e8dbd2b3fde9c5f395fdc2a761476f6c"
+    "64207365742e"
 )
 
 
@@ -73,6 +85,10 @@ def make_stub():
 
 def make_spawn_stub():
     return SPAWN_STUB
+
+
+def make_gold_stub():
+    return GOLD_STUB
 
 
 def make_hook_jump(address=STUB_ADDRESS):
@@ -106,14 +122,19 @@ def patch_image(source):
         raise ValueError("unexpected .idata padding address")
     if len(STUB) > xspare or source[xcave:xcave + xspare] != bytes(xspare):
         raise ValueError("expected empty .xdata padding is unavailable")
-    if len(SPAWN_STUB) > ispare or source[icave:icave + ispare] != bytes(ispare):
+    if (len(SPAWN_STUB) + len(GOLD_STUB) > ispare
+            or source[icave:icave + ispare] != bytes(ispare)):
         raise ValueError("expected empty .idata padding is unavailable")
+    if GOLD_STUB_ADDRESS != SPAWN_STUB_ADDRESS + len(SPAWN_STUB):
+        raise ValueError("unexpected gold stub address")
     hook = pe.get_offset_from_rva(HOOK - IMAGE_BASE)
     if source[hook:hook + len(ORIGINAL)] != ORIGINAL:
         raise ValueError("unexpected original hook instructions")
     result = bytearray(source)
     result[xcave:xcave + len(STUB)] = STUB
     result[icave:icave + len(SPAWN_STUB)] = SPAWN_STUB
+    gold_at = icave + len(SPAWN_STUB)
+    result[gold_at:gold_at + len(GOLD_STUB)] = GOLD_STUB
     for section in (xdata, idata):
         header = section.get_file_offset()
         struct.pack_into("<I", result, header + 8, section.SizeOfRawData)

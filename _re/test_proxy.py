@@ -710,7 +710,10 @@ class ProxyRewrites(unittest.TestCase):
 
     def test_gamemode_commands_are_intercepted(self):
         for command, mode in (("/gamemode survival", "survival"), ("/gm 1", "creative"),
-                              ("/creative", "creative"), ("/spectator", "spectator")):
+                              ("/creative", "creative"), ("/spectator", "spectator"),
+                              (".creative", "creative"), (".survival", "survival"),
+                              (".spectator", "spectator"),
+                              (".gamemode survival", "survival"), (".gm 1", "creative")):
             with self.subTest(command=command):
                 out, ctx = self.exchange("C>S", {"type": "chat", "text": command}, response_to_source=True)
                 self.assertEqual(out, {"type": "game_mode", "mode": mode})
@@ -834,6 +837,30 @@ class CheatCommands(unittest.TestCase):
                 self.assertEqual(upstream, [])
                 self.assertEqual(replies[0]["from"]["name"], "CHEATS")
                 self.assertIn("Unknown cheat command", replies[0]["text"])
+                self.assertIn("/g /d /drop", replies[0]["text"])
+                self.assertNotIn(".g/.d", replies[0]["text"])
+
+    def test_help_lists_slash_prefixed_commands(self):
+        for command in ("/help", ".help"):
+            with self.subTest(command=command):
+                _, upstream, replies = self.run_pump(
+                    [{"type": "chat", "text": command}], drop_reply="cheats")
+                self.assertEqual(upstream, [])
+                text = "\n".join(reply["text"] for reply in replies)
+                for expected in ("/g <item>", "/d|/drop", "/id", "/s <mob|id>",
+                                 "/fly", "/speed <1-5>", "/creative", "/gold <n>",
+                                 "/help", "//<command>"):
+                    self.assertIn(expected, text)
+                self.assertNotIn(".g ", text)
+                self.assertNotIn(".help", text)
+
+    def test_invalid_speed_falls_back_to_the_proxy_hint(self):
+        for command in ("/speed 9", ".speed 9", ".speed"):
+            with self.subTest(command=command):
+                _, upstream, replies = self.run_pump(
+                    [{"type": "chat", "text": command}], drop_reply="cheats")
+                self.assertEqual(upstream, [])
+                self.assertEqual(replies[0]["text"], "Use /speed <1-5>.")
 
     def test_invalid_dot_forms_are_swallowed(self):
         for text in (".g", ".g abc", ".g 0", ".d 1 999", ".dupe 0"):

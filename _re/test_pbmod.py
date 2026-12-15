@@ -183,7 +183,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         self.assertEqual(from_package, bridge.patch_image(self.source))
         self.assertEqual([name for _, name, _ in report],
                          ["map-tls-padding", "tls-executable", "stub",
-                          "chat-hook", "speed-hook"])
+                          "chat-hook", "stat-hook"])
 
     def test_slash_prefix_package_reproduces_the_bridge_exactly(self):
         from mods.clientside.src import slash_prefix_1207 as bridge
@@ -194,7 +194,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         self.assertEqual([name for _, name, _ in report],
                          ["map-xdata-padding", "xdata-executable", "stub",
                           "map-idata-padding", "idata-executable", "spawn-stub",
-                          "hook"])
+                          "gold-stub", "hook"])
 
     def test_summon_unlocker_combines_with_tp_command(self):
         mods = [build_pbmod.creative_unlocker(), build_pbmod.tp_command(self.source),
@@ -293,7 +293,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         expected, report = pbmod.apply_mods(self.source, mods)
         plan = memory_patch.memory_patch_plan(self.source, mods)
         self.assertEqual(len(plan), len(report))
-        self.assertEqual(len(plan), 61)
+        self.assertEqual(len(plan), 62)
         # Every mapped RVA must hit the same file bytes the on-disk patcher
         # validates, and writing the plan through the PE section map must
         # reproduce the on-disk result byte for byte.

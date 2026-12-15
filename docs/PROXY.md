@@ -158,13 +158,16 @@ the client's local coordinate-teleport routine `0x140077e20` with no
 operator/state gate. The proxy never sees those lines, and the client streams
 its new `pose_motion` upstream like normal movement.
 
-## `.speed 1-5` walking speed
+## `.speed 1-5` speed stat
 
 Use the `speed-command.pbmod` client package (see
 [`mods/clientside/README.md`](../mods/clientside/README.md)): `.speed <1-5>`
-(or `/speed <1-5>`) sets a local 1x-5x walking-speed multiplier and prints
-`Speed set.`. It is consumed client-side and never reaches the proxy or server;
-the multiplier resets to 1x when the client restarts.
+(or `/speed <1-5>`) scales the local speed stat (`client+0xe6c4`, the same stat
+Boots of Swiftness raises to 125%) by 1x-5x and prints `Speed set.`. The
+Equipment screen percentage and walking speed scale together. It is consumed
+client-side and never reaches the proxy or server; the multiplier resets to 1x
+when the client restarts. Invalid values fall back to the proxy, which replies
+`Use /speed <1-5>.`.
 
 ## `.god` damage immunity and `.heal`
 
@@ -323,8 +326,11 @@ eaten by the dispatcher before the proxy sees it, which is why this is plain
 text. With the `slash-prefix.pbmod` clientside package, single-slash input is
 rewritten to the dot path (`/go`, `/g`, `/ct`, `/realm`, `/hub`, ... reach the
 proxy; `/c` and `/s` force local creative/survival client-side, `/s <mob>`
-still summons, and `/spawn` teleports to the client's spawn point). Use `//`
-for real vanilla slash commands.
+still summons, `/fly` runs the stock creative fly toggle, `/gold <n>` sets the
+client coins field, and `/spawn` teleports to the client's spawn point). Use
+`//` for real vanilla slash commands. `/help` (or `.help`) prints the custom
+command list with `/` prefixes; the proxy also accepts `.creative`,
+`.survival`, `.spectator`, `.gamemode`/`.gm`, and `.speed` fallback forms.
 
 ## Experimental `/v`: split local creative and server spectator
 

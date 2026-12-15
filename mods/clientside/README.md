@@ -351,16 +351,17 @@ raw size and it is marked executable. This is independent of the `.text` and
 `.rdata` caves used by `tp-command` and `summon-unlocker`, so all four packages
 can be combined.
 
-## `speed-command.pbmod` - `.speed 1-5` walking speed
+## `speed-command.pbmod` - `.speed 1-5` speed stat
 
-`.speed <1-5>` (or `/speed <1-5>`) sets a local walking-speed multiplier from
+`.speed <1-5>` (or `/speed <1-5>`) sets a local speed-stat multiplier from
 1x to 5x. The chat hook at `0x140038e29` (after the `.god`/`.heal` hook and
-before the `/` dispatcher) parses the level, updates a 16-byte factor vector in
-the `.tls` section padding, prints `Speed set.`, and consumes the line. The
-movement hook at `0x14022ebcc` scales the local movement-input vector
-(`client+0x8660`) by that factor before the normal acceleration/velocity
-integration, so both walking and sprinting scale. Invalid values keep the
-normal chat path. The multiplier resets to 1x when the client restarts.
+before the `/` dispatcher) parses the level, updates the factor in the `.tls`
+section padding, prints `Speed set.`, and consumes the line. The stat hook at
+`0x14022c999` multiplies the per-tick speed stat store (`client+0xe6c4`, the
+same stat Boots of Swiftness raises by `+0.25` to 125%) by that factor, so the
+Equipment screen percentage and actual walking scale together and the
+recompute cannot overwrite the value. Invalid values keep the normal chat path.
+The multiplier resets to 1x when the client restarts.
 
 ## `tpa-unlocker.pbmod` - Magic Mirror gates for `/tpa`, `/visit`, `/home`
 
@@ -413,6 +414,8 @@ input before the existing dot-command hooks run:
 | `/c` | always local creative (calls the client mode-apply routine `0x140268ce0` with creative, and clears the spectator flag `client+0x5ec9`) |
 | `/s` | local survival (same routine, survival flag) |
 | `/s <mob ...>` | falls through the generic rewrite to `.s <mob ...>`, so the existing summon hook still spawns the mob |
+| `/fly` | left as `/fly` so the stock client `/fly` handler runs (creative gate, `client+0xe6e1` toggle, `Flying.`/`Landed.` notices) |
+| `/gold <n>` | parses a decimal amount, writes it to the client coins field `client+0x70c0`, and prints `Gold set.` |
 | `/summon ...` | rewritten to `.s ...` so the local summon handler stays reachable through the existing `.s` hook |
 | `/spawn` | reads the client's stored spawn point at `client+0xeadc` and applies the same position/state reset as the client coordinate teleport (`0x140077e20`), then prints `Respawned.` |
 | `/hub` | generic rewrite to `.hub`; the proxy maps `.hub` to the normal Hall `join` (the local server also handles `.hub` directly) |
@@ -424,7 +427,8 @@ working (the latter through `summon-unlocker`'s dispatcher hook). Plain `.c`
 still toggles through the proxy, while `/c` is deterministic creative.
 
 The main stub lives in the unused `.xdata` padding at `0x1426d8e64`; the
-`/spawn` handler lives in the unused `.idata` padding at `0x1426df25c`. Both
-section virtual sizes are raised to their raw sizes and marked executable.
-The hook only uses the `.xdata`/`.idata` padding and the single instruction at
-`0x140038e0f`, so it combines with every other shipped package.
+`/spawn` and `/gold` handlers live in the unused `.idata` padding at
+`0x1426df25c` and `0x1426df340`. Both section virtual sizes are raised to their
+raw sizes and marked executable. The hook only uses the `.xdata`/`.idata`
+padding and the single instruction at `0x140038e0f`, so it combines with every
+other shipped package.
