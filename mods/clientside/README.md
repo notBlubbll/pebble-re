@@ -352,18 +352,29 @@ normal chat path. The multiplier resets to 1x when the client restarts.
 
 ## `tpa-unlocker.pbmod` - teleport requests on a private server
 
-`/tpa` and `/tpaccept` refuse before sending anything unless the server
-advertises the Magic Mirror capability, tracked in `client+0x3bc0`. A private
-server that implements `teleport_request`/`teleport_accept` never sets that
-byte, so the client answers with
-`Teleport requests need a Magic Mirror on this server.`
+`/tpa` refuses before sending anything unless the server grants the Magic
+Mirror capability tracked in `client+0x3bc0`, or the player's inventory contains
+Magic Mirror item `0x1f4` (500). A private server that implements
+`teleport_request`/`teleport_accept` never sets that byte, so the stock client
+answers with `Teleport requests need a Magic Mirror on this server.` The
+`/tpaccept` handler (`sub_1402c96b0`) has no mirror gate.
 
-The package skips the capability gate at both handler entries:
+The package skips both gates in the `/tpa` path (`sub_1400df810` and its send
+helper `sub_1400dfee0`):
 
 | patch | address | original | effect |
 |---|---|---|---|
-| `/tpa` gate | `0x1400df830` | `75 18` -> `eb 18` | always take the "supported" path in `sub_1400df810` |
-| `/tpaccept` gate | `0x1400dff12` | `75 18` -> `eb 18` | same in `sub_1400dfee0` |
+| `/tpa` handler gate | `0x1400df830` | `75 18` -> `eb 18` | always take the "supported" path in `sub_1400df810` |
+| `/tpa` send-helper gate | `0x1400dff12` | `75 18` -> `eb 18` | same in `sub_1400dfee0` |
+
+**Server-side alternative:** the local emulator (and `_re/start_local.ps1`)
+injects Magic Mirror item 500 into login progress by default
+(`PEBBLE_GUEST_MIRROR=0` disables it). The client accepts the item fallback, so
+a stock client can `/tpa <online player>` without this package; that path
+skips the friends-list search branch. `welcome.mirror:true` does not set
+`client+0x3bc0`. Keep the package if you want the capability branch/friends
+list, have a full inventory, or connect to a server without login-progress
+injection.
 
 It grants nothing by itself: the request still goes to the server as
 `teleport_request`, and the target still has to accept with `/tpaccept`. The

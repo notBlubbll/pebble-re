@@ -24,6 +24,18 @@ distributed. `PEBBLE_HOME_CELLS` and `PEBBLE_HALL_CELLS` can point to other
 base64-encoded cell snapshots. Do not substitute test fixtures for existing
 world geometry: that would change what a client sees.
 
+## Teleport requests and the Magic Mirror
+
+The stock 2026121207 client gates `/tpa` on an internal mirror-capability byte
+or inventory item 500 (Magic Mirror); `welcome.mirror` does not set that byte.
+For existing saved progress, the server adds a Magic Mirror to an empty main
+slot in the login progress pages by default (set `PEBBLE_GUEST_MIRROR=0` to
+disable; first logins with empty progress are not injected). This lets a stock
+client use `/tpa <online player>` against the emulator without the client-side
+`tpa-unlocker` patch, at the cost of the mirror being visible in inventory and
+possibly being written back by a later client save. `/tpaccept` has no mirror
+gate.
+
 The protocol, account and webhook tests generate small **synthetic** geometry
 and use disposable directories and loopback ports; they do not require those
 private geometry files. The optional real-capture test is skipped if its

@@ -127,9 +127,13 @@ if (not isinstance(FIXED, str) or not re.fullmatch(r"[0-9a-f]{32}", FIXED)
 SECOND_TEST_ID = "00000000000000000000000000000001"
 MODES = ("survival", "creative", "spectator")
 PORT = int(os.environ.get("PEBBLE_PORT", "28443"))
-GUEST_MIRROR = os.environ.get("PEBBLE_GUEST_MIRROR") == "1"
-# Advertise the server's mirror capability for teleport requests. This is
-# separate from the actual inventory item checked by the client's /home.
+# The stock 1207 client gates /tpa on client+0x3bc0 (an internal PBFRTV event
+# with no known wire message) OR inventory item 500 (Magic Mirror). Injecting
+# the item into login progress is the verified server-side way to let stock
+# clients use /tpa; disable with PEBBLE_GUEST_MIRROR=0.
+GUEST_MIRROR = os.environ.get("PEBBLE_GUEST_MIRROR", "1") == "1"
+# welcome.mirror is advertised for protocol compatibility, but it does not set
+# the client's /tpa capability byte.
 SERVER_MIRROR = os.environ.get("PEBBLE_SERVER_MIRROR", "1") == "1"
 UNTAGGED_CHAT_GLOBAL = os.environ.get("PEBBLE_UNTAGGED_CHAT") == "global"
 NOTICE_TEST = os.environ.get("PEBBLE_NOTICE_TEST") == "1"

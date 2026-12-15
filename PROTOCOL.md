@@ -316,13 +316,17 @@ unparsed snapshot is followed by additional pages containing saved ordinary
 edits. Wire tests cover persistence, but real-client replay and duplicate-cell
 precedence are not yet verified. Material-bearing edits are unsupported.
 
-`PEBBLE_GUEST_MIRROR=1` optionally adds a Magic Mirror (item ID 500) to an empty
-main-inventory slot in existing progress sent at login; it does not apply to a
-first login with empty progress. It does not edit the stored
-file directly, but the client can later save that changed inventory. It skips
-players with a mirror or no empty slot. This satisfies the client requirement;
-it does not remove the requirement. The option is off by default and has not yet
-been tested with a real client. If a client forwards `/home` as a chat command,
+Guest-mirror injection (`PEBBLE_GUEST_MIRROR`, enabled by default; disable with
+`PEBBLE_GUEST_MIRROR=0`) adds a Magic Mirror (item ID 500) to an empty
+main-inventory slot in existing progress sent at login. This is the custom
+server's stock-client `/tpa` workaround: the 1207 client accepts either the
+internal `PBFRTV` capability flag or a Magic Mirror item in inventory, and
+`welcome.mirror` does not set that flag. The item path still lets a stock
+client run `/tpa <online player>`; it does not enable the friends-list search
+branch. Injection does not apply to a first login with empty progress, skips
+players who already have a mirror or have no empty slot, and does not edit the
+stored file directly, though the client can later save the changed inventory.
+If a client forwards `/home` as a chat command,
 the server sends a join to that player's own home; that fallback has wire tests
 but has not been verified in-game. The client can instead intercept `/home`
 itself before sending anything, including when its mirror check fails.
