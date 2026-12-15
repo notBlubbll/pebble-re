@@ -296,10 +296,13 @@ editing player's id (the realm owner in the capture).
 Ordinary cells in the later real-server capture match seven-byte little-endian records
 `<HHBH` (x, z, y, state); for example, the synthetic bytes `01 00 02 00 03 04 00`
 encode `position:[1,3,2], state:4`. Earlier varint interpretation was incorrect.
-Seven individually complete Hall/dimension payloads in a private 1206 capture
-have decoded lengths not divisible by seven, so the ordinary-record layout is
-not a universal decoder. Their structure, including any extension or header,
-is unknown. The emulator does not support material-bearing edits.
+Extended cells set bit 7 (`0x80`) of the y byte: clear it to recover y, then read a
+two-byte little-endian extension after `state` (observed `0xffde` / `0xffdf`). The
+private captured 5389-byte Hall snapshot decodes as 755 cells (52 extended, bounds
+x 16..93, y 64..77, z 39..90, sorted by x/y/z); a live official Hall snapshot on
+2026-12-15 (revision 1351) returned 5306 bytes / 758 ordinary cells for the same
+area, so clients should accept both forms. The emulator does not support
+material-bearing edits.
 
 Gzip does appear elsewhere in the pipeline: `progress` page `data` is base64 gzip
 (`_re/get_progress_pages.py:24`), and saved blocks are written as `world.bin.gz`

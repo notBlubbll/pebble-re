@@ -26,10 +26,14 @@ which is plain text. The emulator is incomplete and not production-ready.
   source-module map, panic anchors
 - `_re/scripts/` — Ghidra headless scripts used
 - `PROTOCOL.md` — wire format, message catalog, server overrides
+- `client/` — minimal Tkinter GUI test client (console + in-game window; official,
+  local emulator, proxy and custom server selection; playable actions and realms)
 - `_re/server.py` and related modules — experimental local emulator and tests
 
 ## Docs
 
+- [`client/README.md`](client/README.md) — minimal GUI test client: controls, console
+  commands, server modes, protocol coverage, Hall geometry and official test results
 - [`docs/BLOCKS.md`](docs/BLOCKS.md) — exploratory, bounded block-state reconstruction
 - [`docs/ITEMS.md`](docs/ITEMS.md) — statically decoded item records and limits
 - [`docs/ENTITIES.md`](docs/ENTITIES.md) — distinct creature-name, death-cause and
