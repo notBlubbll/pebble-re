@@ -301,6 +301,11 @@ def pump(src, dst, tag, spectator=None, session=None):
         else:
             spectator.send_client(sock, data)
 
+    # In the C>S pump the client socket is src; in the S>C pump it is dst.
+    client_sock = src if tag == "C>S" else dst
+    if tag == "S>C":
+        session["notice_client"] = dst
+
     def flush_notices():
         # A kick drops us back to the title screen; the timer must not push
         # queued notices there. Keep them for the next join instead.
@@ -310,12 +315,30 @@ def pump(src, dst, tag, spectator=None, session=None):
         pending = session.pop("notice_queue", [])
         for queued in pending:
             try:
-                send_client(dst, queued)
+                send_client(session.get("notice_client") or client_sock, queued)
             except OSError:
                 break
 
+    def arm_notice_window():
+        # Only once the client is actually moving in the world (the joined frame
+        # arrives while the loading screen is still up).
+        session["joined_at"] = time.time()
+        session["awaiting_pose"] = False
+        previous = session.pop("notice_timer", None)
+        if previous is not None:
+            previous.cancel()
+        session["notice_open"] = NOTICE_DELAY <= 0
+        if NOTICE_DELAY > 0:
+            timer = threading.Timer(NOTICE_DELAY, flush_notices)
+            timer.daemon = True
+            session["notice_timer"] = timer
+            timer.start()
+        else:
+            flush_notices()
+
     def leave_world():
         session["ingame"] = False
+        session["awaiting_pose"] = False
         session["joined_at"] = None
         session["notice_open"] = False
         session["notice_queue"] = []
@@ -364,6 +387,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                             and isinstance(m.get("position"), list)
                             and len(m["position"]) == 3):
                         last_pose = list(m["position"])
+                        if session.get("awaiting_pose"):
+                            arm_notice_window()
                         if session.get("hall_pending"):
                             session["hall_spawn"] = list(m["position"])
                             session["hall_spawn_yaw"] = float(m.get("yaw") or 0.0)
@@ -752,18 +777,12 @@ def pump(src, dst, tag, spectator=None, session=None):
                     if sm.get("type") == "joined" and isinstance(sm.get("realm"), dict):
                         session["realm"] = sm["realm"]
                         session["ingame"] = True
-                        session["joined_at"] = time.time()
+                        session["joined_at"] = None
+                        session["notice_open"] = False
+                        session["awaiting_pose"] = True
                         previous = session.pop("notice_timer", None)
                         if previous is not None:
                             previous.cancel()
-                        session["notice_open"] = NOTICE_DELAY <= 0
-                        if NOTICE_DELAY > 0:
-                            timer = threading.Timer(NOTICE_DELAY, flush_notices)
-                            timer.daemon = True
-                            session["notice_timer"] = timer
-                            timer.start()
-                        else:
-                            flush_notices()
                     elif sm.get("type") in ("leaving", "moderated"):
                         leave_world()
                     if sm.get("type") == "styled_chat" and type(sm.get("look")) is int:

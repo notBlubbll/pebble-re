@@ -217,91 +217,98 @@ class ProxyRewrites(unittest.TestCase):
                 sock.close()
             worker.join(timeout=3)
 
+    def _dual(self, ctx, session):
+        server_tx, s_src = socket.socketpair()
+        s_dst, client_rx = socket.socketpair()
+        client_tx, c_src = socket.socketpair()
+        c_dst, server_rx = socket.socketpair()
+        worker_s = threading.Thread(target=ctx["pump"],
+                                    args=(s_src, s_dst, "S>C", None, session), daemon=True)
+        worker_c = threading.Thread(target=ctx["pump"],
+                                    args=(c_src, c_dst, "C>S", None, session), daemon=True)
+        worker_s.start()
+        worker_c.start()
+        socks = (server_tx, s_src, s_dst, client_rx, client_tx, c_src, c_dst, server_rx)
+        return server_tx, client_rx, client_tx, server_rx, socks, (worker_s, worker_c)
+
+    def _wait_type(self, sock, kind):
+        while True:
+            out = read_frame(sock)
+            if out.get("type") == kind:
+                return out
+
     def test_join_notice_waits_for_the_configured_delay(self):
-        ctx = load_pump(notice_delay=0.4)
-        sender, src = socket.socketpair()
-        dst, receiver = socket.socketpair()
-        for sock in (sender, src, dst, receiver):
-            sock.settimeout(2)
+        ctx = load_pump(notice_delay=0.4, inject_operator=False)
         session = {}
-        worker = threading.Thread(target=ctx["pump"],
-                                  args=(src, dst, "S>C", None, session), daemon=True)
-        worker.start()
+        server_tx, client_rx, client_tx, server_rx, socks, workers = self._dual(ctx, session)
+        for sock in (client_rx, server_rx):
+            sock.settimeout(2)
         try:
-            sender.sendall(encode({"type": "joined", "realm": {"kind": "hall"},
-                                   "revision": 1}))
-            while read_frame(receiver)["type"] != "joined":
-                pass
+            server_tx.sendall(encode({"type": "joined", "realm": {"kind": "hall"},
+                                      "revision": 1}))
+            self._wait_type(client_rx, "joined")
+            client_tx.sendall(encode({"type": "pose", "position": [1.0, 65.0, 1.0],
+                                      "yaw": 0.0}))
+            self._wait_type(server_rx, "pose")
             start = time.time()
-            sender.sendall(encode({"type": "join_leave", "name": "Someone",
-                                   "joined": True}))
-            while True:
-                out = read_frame(receiver)
-                if out.get("type") == "error":
-                    break
+            server_tx.sendall(encode({"type": "join_leave", "name": "Someone",
+                                      "joined": True}))
+            out = self._wait_type(client_rx, "error")
             self.assertEqual(out, {"type": "error", "message": "Someone joined the world"})
             self.assertGreaterEqual(time.time() - start, 0.35)
         finally:
-            for sock in (sender, src, dst, receiver):
+            for sock in socks:
                 sock.close()
-            worker.join(timeout=3)
+            for worker in workers:
+                worker.join(timeout=3)
 
     def test_notices_while_joining_are_dropped_for_good(self):
-        ctx = load_pump(notice_delay=0.3, inject_operator=False)
-        sender, src = socket.socketpair()
-        dst, receiver = socket.socketpair()
-        for sock in (sender, receiver):
-            sock.settimeout(0.5)
+        ctx = load_pump(notice_delay=0.3, inject_operator=False, inject_supporter=False)
         session = {}
-        worker = threading.Thread(target=ctx["pump"],
-                                  args=(src, dst, "S>C", None, session), daemon=True)
-        worker.start()
+        server_tx, client_rx, client_tx, server_rx, socks, workers = self._dual(ctx, session)
+        for sock in (client_rx, server_rx):
+            sock.settimeout(0.5)
         try:
-            # Not in game yet: the notice is dropped, never queued.
-            sender.sendall(encode({"type": "join_leave", "name": "MrGreaterThan",
-                                   "joined": False}))
-            sender.sendall(encode({"type": "ping", "nonce": 10}))
-            while True:
-                out = read_frame(receiver)
-                if out.get("type") == "ping":
-                    break
+            # Before joined: the notice is dropped and never queued.
+            server_tx.sendall(encode({"type": "join_leave", "name": "MrGreaterThan",
+                                      "joined": False}))
+            server_tx.sendall(encode({"type": "ping", "nonce": 10}))
+            self._wait_type(client_rx, "ping")
             self.assertEqual(session.get("notice_queue") or [], [])
-            # Join, then get kicked during the delay window: queued notices are
-            # discarded too and nothing is sent to the title screen.
-            sender.sendall(encode({"type": "joined", "realm": {"kind": "hall"},
-                                   "revision": 1}))
-            while read_frame(receiver)["type"] != "joined":
-                pass
-            sender.sendall(encode({"type": "join_leave", "name": "Someone",
-                                   "joined": True}))
-            sender.sendall(encode({"type": "leaving", "why": "kicked"}))
-            while True:
-                out = read_frame(receiver)
-                if out.get("type") == "leaving":
-                    break
+            # Join, arm with the first pose, then get kicked inside the window.
+            server_tx.sendall(encode({"type": "joined", "realm": {"kind": "hall"},
+                                      "revision": 1}))
+            self._wait_type(client_rx, "joined")
+            client_tx.sendall(encode({"type": "pose", "position": [1.0, 65.0, 1.0],
+                                      "yaw": 0.0}))
+            self._wait_type(server_rx, "pose")
+            server_tx.sendall(encode({"type": "join_leave", "name": "Someone",
+                                      "joined": True}))
+            server_tx.sendall(encode({"type": "leaving", "why": "kicked"}))
+            self._wait_type(client_rx, "leaving")
             with self.assertRaises((TimeoutError, OSError)):
                 while True:
-                    read_frame(receiver)
+                    read_frame(client_rx)
             self.assertEqual(session.get("notice_queue"), [])
             self.assertFalse(session.get("ingame"))
-            # A fresh join restarts the delay; a notice inside it is queued and
-            # delivered once the window opens.
-            sender.sendall(encode({"type": "joined", "realm": {"kind": "hall"},
-                                   "revision": 2}))
-            while read_frame(receiver)["type"] != "joined":
-                pass
-            sender.sendall(encode({"type": "join_leave", "name": "Someone",
-                                   "joined": False}))
-            receiver.settimeout(2)
-            while True:
-                out = read_frame(receiver)
-                if out.get("type") == "error":
-                    break
+            # A fresh join + pose restarts the delay; a notice inside it is held
+            # and only delivered once the window opens.
+            server_tx.sendall(encode({"type": "joined", "realm": {"kind": "hall"},
+                                      "revision": 2}))
+            self._wait_type(client_rx, "joined")
+            client_tx.sendall(encode({"type": "pose", "position": [1.0, 65.0, 1.0],
+                                      "yaw": 0.0}))
+            self._wait_type(server_rx, "pose")
+            server_tx.sendall(encode({"type": "join_leave", "name": "Someone",
+                                      "joined": False}))
+            client_rx.settimeout(2)
+            out = self._wait_type(client_rx, "error")
             self.assertEqual(out, {"type": "error", "message": "Someone left the world"})
         finally:
-            for sock in (sender, src, dst, receiver):
+            for sock in socks:
                 sock.close()
-            worker.join(timeout=3)
+            for worker in workers:
+                worker.join(timeout=3)
 
     def test_progress_rejection_is_answered_with_progress_saved(self):
         out, _ = self.exchange("S>C", {"type": "progress_rejected",
