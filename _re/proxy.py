@@ -11,11 +11,13 @@ Plain chat ".c" toggles the local view between creative and survival; it is
 never forwarded, because the stock client eats every unknown slash command.
 Cheat chat: ".g <item> [count]" asks the server for a creative_stack, ".d"
 drops the item three blocks ahead, ".s <item> [count] [x y z]" mirrors the
-client's /summon item command server-side, and ".dupe [count]" repeats the item
-in your selected save slot. Items accept "<id>[:<data>]" (for example
-"212:34" for Mintfrost) or a known item name. All are consumed locally; server
-acceptance is not guaranteed. Replies are attributed to a fake player named
-CHEATS.
+client's /summon item command server-side, ".ct [item[:data] [count]
+[interval]]" spawns 64 synthetic ground items every 5 seconds (or the given
+count/interval) while filtering their server echoes from this client, and
+".dupe [count]" repeats the item in your selected save slot. Items accept
+"<id>[:<data>]" (for example "212:34" for Mintfrost) or a known item name. All
+are consumed locally; server acceptance is not guaranteed. Replies are
+attributed to a fake player named CHEATS.
 PEBBLE_PROXY_DROP_REPLY picks the local acknowledgement: styled (system chat),
 error (red notice), self (echo as your own line) or all of them (default, for
 comparing which one the client renders best).
@@ -101,6 +103,11 @@ _drop_counter = [0]
 GIVE_HEADS = (".g", "/g", "g")          # creative_stack: straight to inventory
 DROP_HEADS = (".d", "/d", "/drop", "d", "drop")  # drop_ground_item: into the world
 SUMMON_HEADS = (".s", "/s", ".summon", "/summon")  # /summon item mirror, server-side
+# `.ct`: spawn N synthetic ground items every interval, kept server-side but
+# hidden from this client by filtering their ground_news/ground_dropped frames.
+CT_COUNT = int(os.environ.get("PEBBLE_PROXY_CT_COUNT", "64"))
+CT_INTERVAL = float(os.environ.get("PEBBLE_PROXY_CT_INTERVAL", "5"))
+CT_IDS = set()
 
 
 def test_area_cells(spawn, yaw):
@@ -287,6 +294,36 @@ def parse_summon_command(text, origin):
                     return None
         spot = (coords[0] + 0.5, coords[1] + 0.1, coords[2] + 0.5)
     return item_id, count, data, spot
+
+
+def parse_ct_command(text):
+    """Parse `.ct` (toggle), `.ct off`, or `.ct <item>[:data] [count] [interval]`."""
+    if not isinstance(text, str):
+        return None
+    parts = text.strip().split()
+    if not parts or parts[0].lower() != ".ct":
+        return None
+    if len(parts) == 1:
+        return ("toggle",)
+    if len(parts) > 4:
+        return None
+    word = parts[1].lower()
+    if word in ("off", "stop"):
+        return ("off",)
+    if word == "on":
+        return ("toggle",)
+    spec = parse_item_spec(parts[1])
+    if spec is None:
+        return None
+    item_id, data = spec
+    try:
+        count = int(parts[2]) if len(parts) >= 3 else CT_COUNT
+        interval = float(parts[3]) if len(parts) >= 4 else CT_INTERVAL
+    except ValueError:
+        return None
+    if not (1 <= count <= 1024) or not (0.05 <= interval <= 3600):
+        return None
+    return ("start", item_id, count, data, interval)
 
 
 def make_stack(item_id, count, data=0):
@@ -496,11 +533,14 @@ def pump(src, dst, tag, spectator=None, session=None):
             session["client_gone"] = True
             return False
 
+    upstream_write_lock = session.setdefault("upstream_write_lock", threading.Lock())
+
     def send_upstream(data):
         if session.get("ghost"):
             return False
         try:
-            dst.sendall(data)
+            with upstream_write_lock:
+                dst.sendall(data)
             return True
         except Exception as exc:
             log(f"{tag} upstream write failed {exc!r}")
@@ -511,6 +551,9 @@ def pump(src, dst, tag, spectator=None, session=None):
             except Exception:
                 pass
             return False
+
+    if tag == "C>S":
+        session["ct_send"] = send_upstream
 
     def enter_ghost(reason):
         if not session.get("ghost"):
@@ -864,6 +907,89 @@ def pump(src, dst, tag, spectator=None, session=None):
                             record("S>C", data)
                             log(f"cheat reply {reply['type']}: {text}")
                         handled = True
+                    ct = (parse_ct_command(m.get("text"))
+                          if not handled and m.get("type") in ("chat", "channel_chat")
+                          else None)
+                    if ct is not None:
+                        realm = session.get("realm") or last_realm
+                        if ct[0] == "off" or (ct[0] == "toggle" and session.get("ct_running")):
+                            previous = session.pop("ct_stop_event", None)
+                            if previous is not None:
+                                previous.set()
+                            session["ct_running"] = False
+                            text = ".ct: stopped"
+                        else:
+                            if ct[0] == "start":
+                                _, ct_item, ct_count, ct_data, ct_interval = ct
+                            else:
+                                held = held_item(save_pages, save_total)
+                                if (isinstance(held, dict)
+                                        and isinstance(held.get("id"), int)
+                                        and held.get("id") > 0):
+                                    ct_item = held["id"]
+                                    ct_data = held.get("data") if type(held.get("data")) is int else 0
+                                else:
+                                    ct_item, ct_data = 1, 0
+                                ct_count, ct_interval = CT_COUNT, CT_INTERVAL
+                            previous = session.pop("ct_stop_event", None)
+                            if previous is not None:
+                                previous.set()
+                            event = threading.Event()
+                            session["ct_stop_event"] = event
+                            session["ct_running"] = True
+                            session["ct_config"] = {"item": ct_item, "count": ct_count,
+                                                    "data": ct_data, "interval": ct_interval}
+
+                            def ct_loop(ct_item=ct_item, ct_count=ct_count,
+                                        ct_data=ct_data, ct_interval=ct_interval,
+                                        event=event):
+                                while (not event.is_set() and not session.get("client_gone")
+                                       and not session.get("ct_stop")):
+                                    pose = list(session.get("last_pose") or [0.0, 0.0, 0.0])
+                                    realm_now = session.get("realm") or {"kind": "hall"}
+                                    max_stack = item_max_stack(ct_item)
+                                    for _ in range(ct_count):
+                                        if (event.is_set() or session.get("client_gone")
+                                                or session.get("ct_stop")):
+                                            break
+                                        gid = next_drop_id()
+                                        CT_IDS.add(gid)
+                                        item = {"id": gid,
+                                                "stack": make_stack(ct_item, 1, ct_data),
+                                                "p": list(pose), "v": [0.0, 0.0, 0.0],
+                                                "delay": 1.6, "held": True}
+                                        if max_stack > 1:
+                                            item["max"] = max_stack
+                                        payload = json.dumps({"type": "throw_ground_item",
+                                                              "realm": realm_now, "item": item},
+                                                             separators=(",", ":")).encode()
+                                        sender = session.get("ct_send")
+                                        if sender is None or not sender(
+                                                struct.pack(">I", len(payload)) + payload):
+                                            break
+                                        record("P>S", payload)
+                                    if event.wait(ct_interval):
+                                        break
+                                if session.get("ct_stop_event") is event:
+                                    session["ct_running"] = False
+
+                            thread = threading.Thread(target=ct_loop, daemon=True)
+                            session["ct_thread"] = thread
+                            thread.start()
+                            label = DROP_NAMES.get(ct_item, f"item {ct_item}")
+                            if ct_data:
+                                label = f"{label}:{ct_data}"
+                            text = (f".ct: {ct_count} x {label} every {ct_interval:g}s "
+                                    f"(client-side hidden)")
+                            log(f".ct started: {ct_count} x item {ct_item} data={ct_data} "
+                                f"every {ct_interval}s; client-side hidden")
+                        for reply in drop_replies(text, session.get("player"), realm,
+                                                  session.get("look")):
+                            data = json.dumps(reply, separators=(",", ":")).encode()
+                            send_client(src, struct.pack(">I", len(data)) + data)
+                            record("S>C", data)
+                            log(f"cheat reply {reply['type']}: {text}")
+                        handled = True
                     mode = None
                     if m.get("type") == "set_game_mode":
                         mode = m.get("mode")
@@ -993,7 +1119,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                             and m["text"].strip().startswith(".")):
                         realm = session.get("realm") or last_realm
                         hint = ("Unknown cheat command: .g/.d/.s <item>[:data] [count], "
-                                ".dupe [count], .realm <player>, .c")
+                                ".ct [item[:data] [count] [interval]], .dupe [count], "
+                                ".realm <player>, .c")
                         for reply in drop_replies(hint, session.get("player"), realm,
                                                   session.get("look")):
                             data = json.dumps(reply, separators=(",", ":")).encode()
@@ -1006,6 +1133,39 @@ def pump(src, dst, tag, spectator=None, session=None):
                         sm = json.loads(body)
                     except Exception:
                         sm = {}
+                    if CT_IDS and sm.get("type") in ("ground_news", "ground_items",
+                                                      "ground_dropped"):
+                        ct_ids = set(CT_IDS)
+                        if sm.get("type") == "ground_dropped":
+                            if sm.get("id") in ct_ids:
+                                handled = True
+                                log(f"hide .ct ground_dropped {sm.get('id')}")
+                        else:
+                            changed = False
+                            items = sm.get("items")
+                            if isinstance(items, list):
+                                kept = [item for item in items
+                                        if not (isinstance(item, dict)
+                                                and item.get("id") in ct_ids)]
+                                if len(kept) != len(items):
+                                    sm["items"] = kept
+                                    changed = True
+                            if sm.get("type") == "ground_news":
+                                gone = sm.get("gone")
+                                if isinstance(gone, list):
+                                    kept_gone = [gid for gid in gone if gid not in ct_ids]
+                                    if len(kept_gone) != len(gone):
+                                        sm["gone"] = kept_gone
+                                        changed = True
+                            if changed:
+                                if (sm.get("type") == "ground_news"
+                                        and not sm.get("items") and not sm.get("gone")):
+                                    handled = True
+                                    log("hide .ct ground_news")
+                                else:
+                                    body = json.dumps(sm, separators=(",", ":")).encode()
+                                    frame = struct.pack(">I", len(body)) + body
+                                    log(f"filter .ct ground items: {sm.get('type')}")
                     if sm.get("type") in ("roster", "friends") and isinstance(sm.get("players"), list):
                         known = session.setdefault("players_by_name", {})
                         for player in sm["players"]:
@@ -1219,6 +1379,11 @@ def pump(src, dst, tag, spectator=None, session=None):
     except Exception as e:
         log(f"{tag} end {e!r}")
     finally:
+        if tag == "C>S":
+            session["ct_stop"] = True
+            event = session.pop("ct_stop_event", None)
+            if event is not None:
+                event.set()
         try: dst.shutdown(socket.SHUT_WR)
         except Exception: pass
 

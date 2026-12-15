@@ -20,7 +20,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     wanted = {"pump", "test_area_cells", "test_area_edits", "parse_cheat_command",
               "parse_dupe_command", "parse_item_spec", "parse_summon_command",
-              "make_stack", "join_leave_text",
+              "parse_ct_command", "make_stack", "join_leave_text",
               "next_drop_id", "drop_replies", "held_item", "item_max_stack"}
     body = [node for node in tree.body
             if isinstance(node, ast.FunctionDef) and node.name in wanted]
@@ -45,6 +45,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                "GIVE_HEADS": (".g", "/g", "g"),
                "DROP_HEADS": (".d", "/d", "/drop", "d", "drop"),
                "SUMMON_HEADS": (".s", "/s", ".summon", "/summon"),
+               "CT_COUNT": 64, "CT_INTERVAL": 5.0, "CT_IDS": set(),
                "ITEM_MAX_STACK": ITEM_MAX_STACK}
     exec(compile(module, str(path), "exec"), context)
     return context
@@ -731,6 +732,109 @@ class CheatCommands(unittest.TestCase):
                                                      drop_reply="cheats")
                 self.assertEqual(upstream, [])
                 self.assertIn("Unknown cheat command", replies[0]["text"])
+
+    def test_ct_parses_toggle_options_and_defaults(self):
+        ctx = load_pump()
+        parse = ctx["parse_ct_command"]
+        self.assertEqual(parse(".ct"), ("toggle",))
+        self.assertEqual(parse(".CT on"), ("toggle",))
+        self.assertEqual(parse(".ct off"), ("off",))
+        self.assertEqual(parse(".ct stop"), ("off",))
+        self.assertEqual(parse(".ct 212:34"), ("start", 212, 64, 34, 5.0))
+        self.assertEqual(parse(".ct 1 3 0.5"), ("start", 1, 3, 0, 0.5))
+        for text in (".ct nope", ".ct 1 0", ".ct 1 2 0", ".ct 1 2 3 4"):
+            with self.subTest(text=text):
+                self.assertIsNone(parse(text))
+
+    def test_ct_spawns_periodically_and_stops(self):
+        ctx = load_pump(drop_reply="cheats")
+        session = {"realm": {"kind": "home", "owner": "a" * 32},
+                   "last_pose": [1.0, 64.0, 2.0], "last_yaw": 0.0,
+                   "player": {"id": "a" * 32, "name": "Me"}, "ingame": True}
+        sender, src = socket.socketpair()
+        dst, receiver = socket.socketpair()
+        for sock in (sender, src, dst, receiver):
+            sock.settimeout(2)
+        worker = threading.Thread(target=ctx["pump"], args=(src, dst, "C>S", None, session),
+                                  daemon=True)
+        worker.start()
+        try:
+            sender.sendall(encode({"type": "chat", "text": ".ct 1 2 0.1"}))
+            reply = read_frame(sender)
+            self.assertIn("2 x Stone every 0.1s", reply["text"])
+            first = [read_frame(receiver), read_frame(receiver)]
+            self.assertEqual([m["type"] for m in first], ["throw_ground_item"] * 2)
+            self.assertTrue(all(m["item"]["stack"] == {"id": 1, "n": 1} for m in first))
+            self.assertTrue(all(m["item"]["p"] == [1.0, 64.0, 2.0] for m in first))
+            self.assertEqual(len({m["item"]["id"] for m in first}), 2)
+            self.assertTrue(all(m["item"]["id"] in ctx["CT_IDS"] for m in first))
+            second = [read_frame(receiver), read_frame(receiver)]
+            self.assertEqual(len({m["item"]["id"] for m in second}), 2)
+            self.assertNotEqual({m["item"]["id"] for m in first},
+                                {m["item"]["id"] for m in second})
+            sender.sendall(encode({"type": "chat", "text": ".ct off"}))
+            self.assertIn("stopped", read_frame(sender)["text"])
+            # Drain anything already in flight, then confirm the loop stopped.
+            receiver.settimeout(0.15)
+            try:
+                while True:
+                    read_frame(receiver)
+            except (EOFError, OSError):
+                pass
+            receiver.settimeout(0.3)
+            with self.assertRaises((TimeoutError, OSError)):
+                read_frame(receiver)
+        finally:
+            for sock in (sender, src, dst, receiver):
+                sock.close()
+            worker.join(timeout=3)
+        self.assertFalse(session.get("ct_running"))
+
+    def test_ct_hides_only_synthetic_ground_items_client_side(self):
+        ctx = load_pump()
+        ctx["CT_IDS"].update({1234, 5678})
+        sender, src = socket.socketpair()
+        dst, receiver = socket.socketpair()
+        for sock in (sender, src, dst, receiver):
+            sock.settimeout(3)
+        worker = threading.Thread(target=ctx["pump"],
+                                  args=(src, dst, "S>C", None, open_session()))
+        worker.start()
+        try:
+            frames = [
+                {"type": "ground_news", "realm": {"kind": "hall"},
+                 "items": [{"id": 1234, "stack": {"id": 1, "n": 1}},
+                           {"id": 999, "stack": {"id": 1, "n": 1}}], "gone": []},
+                {"type": "ground_news", "realm": {"kind": "hall"},
+                 "items": [{"id": 1234, "stack": {"id": 1, "n": 1}}], "gone": []},
+                {"type": "ground_news", "realm": {"kind": "hall"},
+                 "items": [], "gone": [1234]},
+                {"type": "ground_news", "realm": {"kind": "hall"},
+                 "items": [], "gone": [1234, 999]},
+                {"type": "ground_dropped", "realm": {"kind": "hall"},
+                 "id": 1234, "seq": 1},
+                {"type": "ground_dropped", "realm": {"kind": "hall"},
+                 "id": 999, "seq": 2},
+                {"type": "ground_items", "realm": {"kind": "hall"},
+                 "items": [{"id": 5678, "stack": {"id": 1, "n": 1}},
+                           {"id": 999, "stack": {"id": 1, "n": 1}}], "next": None},
+            ]
+            for frame in frames:
+                sender.sendall(encode(frame))
+            sender.shutdown(socket.SHUT_WR)
+            worker.join(timeout=3)
+            self.assertFalse(worker.is_alive())
+            got = read_all(receiver)
+            self.assertEqual([m["type"] for m in got],
+                             ["ground_news", "ground_news", "ground_dropped",
+                              "ground_items"])
+            self.assertEqual(got[0]["items"], [{"id": 999, "stack": {"id": 1, "n": 1}}])
+            self.assertEqual(got[1]["gone"], [999])
+            self.assertEqual(got[2]["id"], 999)
+            self.assertEqual(got[3]["items"], [{"id": 999, "stack": {"id": 1, "n": 1}}])
+        finally:
+            for sock in (sender, src, dst, receiver):
+                sock.close()
 
     def test_notice_mode_is_a_death_notice(self):
         _, _, replies = self.run_pump([{"type": "chat", "text": ".d 1"}],
