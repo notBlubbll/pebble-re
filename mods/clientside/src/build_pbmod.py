@@ -121,6 +121,44 @@ def tp_command(source):
     }
 
 
+def summon_unlocker(source):
+    """Package the connected-session /summon unblock hook."""
+    import pefile
+    from . import summon_unlock_1207 as summon
+
+    pe = pefile.PE(data=bytes(source), fast_load=True)
+    rdata = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".rdata")
+    stub = summon.make_stub()
+    cave = rdata.PointerToRawData + rdata.Misc_VirtualSize
+    spare = rdata.SizeOfRawData - rdata.Misc_VirtualSize
+    if len(stub) > spare:
+        raise ValueError("summon stub does not fit rdata padding")
+    hook = summon.relative(b"\xe9", summon.HOOK, summon.STUB_ADDRESS)
+    header = rdata.get_file_offset()
+    return {
+        "name": "summon-unlocker",
+        "version": "0.1.0",
+        "target_build": 2026121207,
+        "target_sha256": summon.SOURCE_SHA256,
+        "description": ("Routes /summon through the client's local summon handler in connected "
+                        "sessions instead of the unavailable-command fallback."),
+        "patches": [
+            {"name": "map-rdata-padding", "offset": header + 8,
+             "original": struct.pack("<I", rdata.Misc_VirtualSize),
+             "patch": struct.pack("<I", rdata.SizeOfRawData)},
+            {"name": "rdata-executable", "offset": header + 0x24,
+             "original": struct.pack("<I", rdata.Characteristics),
+             "patch": struct.pack("<I", rdata.Characteristics | 0x20000000)},
+            {"name": "stub", "offset": cave,
+             "original": source[cave:cave + len(stub)],
+             "patch": stub},
+            {"name": "hook", "va": summon.HOOK,
+             "original": summon.ORIGINAL,
+             "patch": hook + b"\x90"},
+        ],
+    }
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path(__file__).resolve().parent.parent / "packages")
@@ -134,6 +172,7 @@ def main(argv=None):
         source = game.read_bytes()
         mods.append(v_trigger(source))
         mods.append(tp_command(source))
+        mods.append(summon_unlocker(source))
     else:
         print(f"Skipping v-trigger/tp-command: {game} not found")
     for mod in mods:

@@ -18,7 +18,9 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               join_notice="error", notice_delay=0.0, ghost=False):
     path = Path(__file__).with_name("proxy.py")
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    wanted = {"pump", "test_area_cells", "test_area_edits", "parse_cheat_command", "parse_dupe_command",
+    wanted = {"pump", "test_area_cells", "test_area_edits", "parse_cheat_command",
+              "parse_dupe_command", "parse_item_spec", "parse_summon_command",
+              "make_stack", "join_leave_text",
               "next_drop_id", "drop_replies", "held_item", "item_max_stack"}
     body = [node for node in tree.body
             if isinstance(node, ast.FunctionDef) and node.name in wanted]
@@ -42,6 +44,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                "base64": base64,
                "GIVE_HEADS": (".g", "/g", "g"),
                "DROP_HEADS": (".d", "/d", "/drop", "d", "drop"),
+               "SUMMON_HEADS": (".s", "/s", ".summon", "/summon"),
                "ITEM_MAX_STACK": ITEM_MAX_STACK}
     exec(compile(module, str(path), "exec"), context)
     return context
@@ -183,17 +186,42 @@ class ProxyRewrites(unittest.TestCase):
     def test_join_leave_becomes_the_plain_notice_line(self):
         message = {"type": "join_leave", "name": "Someone", "joined": True}
         out, _ = self.exchange("S>C", message, session=open_session())
-        self.assertEqual(out, {"type": "error", "message": "Someone joined the world"})
+        self.assertEqual(out, {"type": "error", "message": "Someone joined the server"})
         out, _ = self.exchange("S>C", message, join_notice="styled",
                                session=open_session())
         self.assertEqual(out, {"type": "styled_chat",
                                "from": {"id": "f" * 32, "name": "",
                                         "realm": {"kind": "hall"}},
-                               "text": "Someone joined the world",
+                               "text": "Someone joined the server",
                                "global": True, "style": "plain"})
         out, _ = self.exchange("S>C", message, join_notice="off",
                                session=open_session())
         self.assertEqual(out, message)
+
+    def test_join_leave_mirrors_first_server_and_realm_wording(self):
+        session = dict(open_session(), player={"id": "a" * 32, "name": "Me"})
+        cases = (
+            ({"joined": True, "first": True}, "Someone joined for the first time!"),
+            ({"joined": True}, "Someone joined the server"),
+            ({"joined": False}, "Someone left the server"),
+            ({"joined": True, "realm": {"kind": "hall"}},
+             "Someone joined the Hall"),
+            ({"joined": False, "realm": {"kind": "hall"}},
+             "Someone left the Hall"),
+            ({"joined": True, "realm": {"kind": "home", "owner": "a" * 32}},
+             "Someone joined your world"),
+            ({"joined": False, "realm": {"kind": "home", "owner": "b" * 32}},
+             "Someone left this world"),
+            ({"joined": True, "realm": {"kind": "dimension", "key": "book-x"}},
+             "Someone joined this world"),
+            ({"joined": True, "first": True, "realm": {"kind": "hall"}},
+             "Someone joined for the first time!"),
+        )
+        for fields, expected in cases:
+            with self.subTest(fields=fields):
+                message = dict({"type": "join_leave", "name": "Someone"}, **fields)
+                out, _ = self.exchange("S>C", message, session=session)
+                self.assertEqual(out, {"type": "error", "message": expected})
 
     def test_hall_load_pushes_the_all_blocks_area(self):
         ctx = load_pump()
@@ -258,7 +286,7 @@ class ProxyRewrites(unittest.TestCase):
             server_tx.sendall(encode({"type": "join_leave", "name": "Someone",
                                       "joined": True}))
             out = self._wait_type(client_rx, "error")
-            self.assertEqual(out, {"type": "error", "message": "Someone joined the world"})
+            self.assertEqual(out, {"type": "error", "message": "Someone joined the server"})
             self.assertGreaterEqual(time.time() - start, 0.35)
         finally:
             for sock in socks:
@@ -307,7 +335,7 @@ class ProxyRewrites(unittest.TestCase):
                                       "joined": False}))
             client_rx.settimeout(2)
             out = self._wait_type(client_rx, "error")
-            self.assertEqual(out, {"type": "error", "message": "Someone left the world"})
+            self.assertEqual(out, {"type": "error", "message": "Someone left the server"})
         finally:
             for sock in socks:
                 sock.close()
@@ -466,7 +494,7 @@ class ProxyRewrites(unittest.TestCase):
             worker.join(timeout=3)
             out = read_frame(receiver)
             self.assertEqual(out["type"], "supporter_chat")
-            self.assertEqual(out["text"], "Someone left the world")
+            self.assertEqual(out["text"], "Someone left the server")
         finally:
             for sock in (sender, src, dst, receiver):
                 sock.close()
@@ -643,6 +671,66 @@ class CheatCommands(unittest.TestCase):
         drop = upstream[-1]
         self.assertEqual(drop["item"]["stack"], {"id": 343, "n": 1})
         self.assertNotIn("max", drop["item"])
+
+    def test_item_data_suffix_gives_mintfrost(self):
+        messages = [{"type": "pose_motion", "position": [3.0, 64.0, 4.0],
+                     "yaw": 1.0, "motion": 1},
+                    {"type": "chat", "text": ".g 212:34"}]
+        _, upstream, replies = self.run_pump(messages, drop_reply="cheats")
+        drop = upstream[-1]
+        self.assertEqual(drop["type"], "throw_ground_item")
+        self.assertEqual(drop["item"]["stack"], {"id": 212, "n": 1, "data": 34})
+        self.assertEqual(drop["item"]["p"], [3.0, 64.0, 4.0])
+        self.assertEqual(drop["item"]["max"], 64)
+        self.assertEqual(replies[0]["text"],
+                         "Dropped 1 item 212:34 at your feet (give refused)")
+
+    def test_drop_keeps_item_data(self):
+        messages = [{"type": "pose_motion", "position": [1.0, 64.0, 2.0],
+                     "yaw": 0.0, "motion": 1},
+                    {"type": "chat", "text": ".d 212:34 3"}]
+        _, upstream, replies = self.run_pump(messages, drop_reply="cheats")
+        drop = upstream[-1]
+        self.assertEqual(drop["item"]["stack"], {"id": 212, "n": 3, "data": 34})
+        self.assertEqual(drop["item"]["p"], [1.0, 64.0, -1.0])
+        self.assertEqual(replies[0]["text"], "Dropped 3 item 212:34")
+
+    def test_summon_mirrors_summon_item_in_front_and_with_coords(self):
+        messages = [{"type": "pose_motion", "position": [1.0, 64.0, 2.0],
+                     "yaw": 0.0, "motion": 1},
+                    {"type": "chat", "text": ".s 212:34 3"}]
+        _, upstream, replies = self.run_pump(messages, drop_reply="cheats")
+        drop = upstream[-1]
+        self.assertEqual(drop["type"], "throw_ground_item")
+        self.assertEqual(drop["item"]["stack"], {"id": 212, "n": 3, "data": 34})
+        self.assertEqual(drop["item"]["p"], [1.0, 64.0, -1.0])
+        self.assertEqual(drop["item"]["max"], 64)
+        self.assertEqual(replies[0]["text"], "Dropped 3 x item 212:34")
+        _, upstream, replies = self.run_pump(
+            [{"type": "chat", "text": ".s item 256 5 10 20 30"}],
+            drop_reply="cheats")
+        drop = upstream[-1]
+        self.assertEqual(drop["item"]["stack"], {"id": 256, "n": 5})
+        self.assertEqual(drop["item"]["p"], [10.5, 20.1, 30.5])
+        self.assertEqual(replies[0]["text"], "Dropped 5 x Stick")
+        _, upstream, _ = self.run_pump(
+            [{"type": "pose_motion", "position": [5.0, 64.0, 6.0],
+              "yaw": 0.0, "motion": 1},
+             {"type": "chat", "text": ".s 1 1 ~ ~1 ~"}],
+            drop_reply="cheats")
+        self.assertEqual(upstream[-1]["item"]["p"], [5.5, 65.1, 6.5])
+
+    def test_summon_clamps_count_and_rejects_bad_forms(self):
+        _, upstream, replies = self.run_pump(
+            [{"type": "chat", "text": ".s 343 9"}], drop_reply="cheats")
+        self.assertEqual(upstream[-1]["item"]["stack"], {"id": 343, "n": 1})
+        self.assertNotIn("max", upstream[-1]["item"])
+        for text in (".s", ".s nope", ".s 1 2 3", ".s 1 2 3 4"):
+            with self.subTest(text=text):
+                _, upstream, replies = self.run_pump([{"type": "chat", "text": text}],
+                                                     drop_reply="cheats")
+                self.assertEqual(upstream, [])
+                self.assertIn("Unknown cheat command", replies[0]["text"])
 
     def test_notice_mode_is_a_death_notice(self):
         _, _, replies = self.run_pump([{"type": "chat", "text": ".d 1"}],

@@ -89,7 +89,9 @@ def main(argv=None):
             if mod["description"]:
                 print(f"  {mod['description']}")
             for patch in mod["patches"]:
-                print(f"  {patch['name']:32} {patch['va']:#x}  "
+                location = (f"{patch['va']:#x}" if "va" in patch
+                            else f"off {patch.get('offset', 0):#x}")
+                print(f"  {patch['name']:32} {location:16}  "
                       f"{patch['original'].hex()} -> {patch['patch'].hex()}")
         return 0
 

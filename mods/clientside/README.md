@@ -289,6 +289,29 @@ operator/state gate; it grants no server permission, but client position is
 authoritative and the server receives the resulting `pose_motion`. Requires the
 exact 2026121207 build (`8ade0046...5610`).
 
+## `summon-unlocker.pbmod` - `/summon` in connected sessions
+
+In a connected realm the length-7 command arm at `0x140069553` only matches
+`/friend` and `/unmute`; `/summon` falls through to
+`That command is unavailable in this session.` The alternate local parser
+already contains the `/summon item <item> [count] [x y z]` handler
+`0x1400651d0` (same dispatcher arm as `/spawn`), so this package redirects the
+unmatched length-7 path to that handler when the token is `/summon`, passing
+the parsed argument slices (`rdx = &tokens[1]`, `r8 = token_count - 1`) and
+returning through the normal command epilogue `0x14006c761`.
+
+| patch | address | effect |
+|---|---|---|
+| map-rdata-padding | `.rdata` SizeOfRawData | map the 59-byte stub written in the rdata padding |
+| rdata-executable | `.rdata` characteristics | allow execution from the padding |
+| stub | `0x1424bd610` (padding) | `/summon` check, call `0x1400651d0`, jump to epilogue |
+| hook | `0x14006957b` | replaces `jne 0x140069a01` (`0f 85 80 04 00 00`) |
+
+It uses the `.rdata` padding rather than the `.text` padding, so it combines
+with `tp-command.pbmod` (which uses `.text`). Other commands, including
+`/friend` and `/unmute`, keep their original paths. Requires the exact
+2026121207 build (`8ade0046...5610`).
+
 ## `tpa-unlocker.pbmod` - teleport requests on a private server
 
 `/tpa` and `/tpaccept` refuse before sending anything unless the server

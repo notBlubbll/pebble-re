@@ -10,9 +10,12 @@ Set PEBBLE_PROXY_PORT to choose a different loopback listener port.
 Plain chat ".c" toggles the local view between creative and survival; it is
 never forwarded, because the stock client eats every unknown slash command.
 Cheat chat: ".g <item> [count]" asks the server for a creative_stack, ".d"
-drops the item three blocks ahead, and ".dupe [count]" repeats the item in your
-selected save slot. All are consumed locally; server acceptance is not
-guaranteed. Replies are attributed to a fake player named CHEATS.
+drops the item three blocks ahead, ".s <item> [count] [x y z]" mirrors the
+client's /summon item command server-side, and ".dupe [count]" repeats the item
+in your selected save slot. Items accept "<id>[:<data>]" (for example
+"212:34" for Mintfrost) or a known item name. All are consumed locally; server
+acceptance is not guaranteed. Replies are attributed to a fake player named
+CHEATS.
 PEBBLE_PROXY_DROP_REPLY picks the local acknowledgement: styled (system chat),
 error (red notice), self (echo as your own line) or all of them (default, for
 comparing which one the client renders best).
@@ -97,6 +100,7 @@ _drop_counter = [0]
 
 GIVE_HEADS = (".g", "/g", "g")          # creative_stack: straight to inventory
 DROP_HEADS = (".d", "/d", "/drop", "d", "drop")  # drop_ground_item: into the world
+SUMMON_HEADS = (".s", "/s", ".summon", "/summon")  # /summon item mirror, server-side
 
 
 def test_area_cells(spawn, yaw):
@@ -171,8 +175,37 @@ def parse_tp_command(text, origin):
     return tuple(out)
 
 
+def parse_item_spec(token):
+    """Return (item_id, data) for '<id>[:<data>]' or a known item name."""
+    if not isinstance(token, str) or not token:
+        return None
+    item_part, sep, data_part = token.partition(":")
+    if sep:
+        try:
+            data = int(data_part, 10)
+        except ValueError:
+            return None
+        if not (0 <= data <= 65535):
+            return None
+    else:
+        data = 0
+    try:
+        item_id = int(item_part, 10)
+    except ValueError:
+        key = item_part.casefold()
+        matches = {iid for iid, name in DROP_NAMES.items()
+                   if name.casefold() == key
+                   or name.casefold().replace(" ", "_") == key}
+        if len(matches) != 1:
+            return None
+        item_id = next(iter(matches))
+    if not (1 <= item_id <= DROP_MAX_ITEM):
+        return None
+    return item_id, data
+
+
 def parse_cheat_command(text):
-    """Return (action, item_id, count) for the .g / .d cheat commands."""
+    """Return (action, item_id, count, data) for .g / .d cheat commands."""
     if not isinstance(text, str):
         return None
     parts = text.strip().split()
@@ -189,14 +222,101 @@ def parse_cheat_command(text):
     # to swallow unconditionally.
     if not head.startswith((".", "/")) and not DROP_PLAIN:
         return None
+    spec = parse_item_spec(parts[1])
+    if spec is None:
+        return None
     try:
-        item = int(parts[1])
         count = int(parts[2]) if len(parts) == 3 else 1
     except ValueError:
         return None
-    if not (1 <= item <= DROP_MAX_ITEM) or not (1 <= count <= DROP_MAX_COUNT):
+    item, data = spec
+    if not (1 <= count <= DROP_MAX_COUNT):
         return None
-    return action, item, count
+    return action, item, count, data
+
+
+def parse_summon_command(text, origin):
+    """Return (item_id, count, data, spot) for `.s` mirroring /summon item.
+
+    Syntax follows the client: `<item> [count] [x y z]`, with an optional
+    `item` keyword so `.s item 212:34 3` works too. Coordinates are block
+    coordinates and are centered like the client's handler (x+0.5, y+0.1,
+    z+0.5); `~` is relative to `origin`. Without coordinates spot is None and
+    the caller places the drop in front of the player.
+    """
+    if not isinstance(text, str):
+        return None
+    parts = text.strip().split()
+    if not parts or parts[0].lower() not in SUMMON_HEADS:
+        return None
+    rest = parts[1:]
+    if rest and rest[0].lower() == "item":
+        rest = rest[1:]
+    if not rest:
+        return None
+    spec = parse_item_spec(rest[0])
+    if spec is None:
+        return None
+    item_id, data = spec
+    count = 1
+    index = 1
+    if index < len(rest):
+        try:
+            count = int(rest[index], 10)
+            index += 1
+        except ValueError:
+            pass
+    count = max(1, min(count, item_max_stack(item_id)))
+    spot = None
+    if index < len(rest):
+        if len(rest) - index != 3:
+            return None
+        coords = []
+        for axis, token in enumerate(rest[index:]):
+            base = (float(origin[axis])
+                    if isinstance(origin, (list, tuple)) and len(origin) == 3 else 0.0)
+            if token.startswith("~"):
+                try:
+                    coords.append(base + (float(token[1:]) if len(token) > 1 else 0.0))
+                except ValueError:
+                    return None
+            else:
+                try:
+                    coords.append(float(token))
+                except ValueError:
+                    return None
+        spot = (coords[0] + 0.5, coords[1] + 0.1, coords[2] + 0.5)
+    return item_id, count, data, spot
+
+
+def make_stack(item_id, count, data=0):
+    """Build a SavedStack-like dict, keeping nonzero data metadata."""
+    stack = {"id": item_id, "n": count}
+    if data:
+        stack["data"] = data
+    return stack
+
+
+def join_leave_text(message, own_id=None):
+    """Mirror the 1207 client's native join_leave notice wording."""
+    name = message.get("name")
+    if not isinstance(name, str) or not name:
+        return None
+    joined = bool(message.get("joined"))
+    if joined and message.get("first"):
+        return f"{name} joined for the first time!"
+    verb = "joined" if joined else "left"
+    realm = message.get("realm")
+    if not isinstance(realm, dict):
+        return f"{name} {verb} the server"
+    kind = realm.get("kind")
+    if kind == "hall":
+        where = "the Hall"
+    elif kind == "home" and own_id and realm.get("owner") == own_id:
+        where = "your world"
+    else:
+        where = "this world"
+    return f"{name} {verb} {where}"
 
 
 def held_item(pages, total):
@@ -633,19 +753,23 @@ def pump(src, dst, tag, spectator=None, session=None):
                     cheat = (parse_cheat_command(m.get("text"))
                              if not handled and m.get("type") in ("chat", "channel_chat") else None)
                     if cheat is not None:
-                        action, item_id, count = cheat
+                        action, item_id, count, item_data = cheat
                         name = DROP_NAMES.get(item_id, f"item {item_id}")
+                        if item_data:
+                            name = f"{name}:{item_data}"
                         realm = session.get("realm") or last_realm
                         if action == "give":
-                            if item_id < 256 and item_id not in LIVE_CREATIVE_IDS:
+                            if (item_data != 0
+                                    or (item_id < 256 and item_id not in LIVE_CREATIVE_IDS)):
                                 # The server refuses stack grants outside the live
-                                # creative table, so drop the item at the player's
-                                # feet instead of promising a grant it will reject.
+                                # creative table, and creative_stack has no data
+                                # field, so drop the item at the player's feet
+                                # instead of promising a grant it will reject.
                                 if DROP_UPSTREAM:
                                     max_stack = item_max_stack(item_id)
                                     count = min(count, max_stack)
                                     item = {"id": next_drop_id(),
-                                            "stack": {"id": item_id, "n": count},
+                                            "stack": make_stack(item_id, count, item_data),
                                             "p": list(last_pose), "v": [0.0, 0.0, 0.0],
                                             "delay": 1.6, "held": True}
                                     if max_stack > 1:
@@ -655,8 +779,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                                                           separators=(",", ":")).encode()
                                     send_upstream(struct.pack(">I", len(upstream)) + upstream)
                                     record("P>S", upstream)
-                                    log(f"give fallback: {item_id} is outside the live creative "
-                                        f"set; dropped at {last_pose} instead")
+                                    log(f"give fallback: {item_id} data={item_data} is outside "
+                                        f"the live creative set; dropped at {last_pose} instead")
                                 text = f"Dropped {count} {name} at your feet (give refused)"
                             else:
                                 if DROP_UPSTREAM:
@@ -678,7 +802,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 max_stack = item_max_stack(item_id)
                                 count = min(count, max_stack)
                                 item = {"id": next_drop_id(),
-                                        "stack": {"id": item_id, "n": count},
+                                        "stack": make_stack(item_id, count, item_data),
                                         "p": spot, "v": [0.0, 0.0, 0.0],
                                         "delay": 1.6, "held": True}
                                 if max_stack > 1:
@@ -689,9 +813,50 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 send_upstream(struct.pack(">I", len(upstream)) + upstream)
                                 record("P>S", upstream)
                                 log(f"drop: synthetic throw_ground_item id={item_id} n={count} "
-                                    f"at {[round(v, 2) for v in spot]} (3 ahead of {last_pose}, "
-                                    f"yaw {round(last_yaw, 2)}); server acceptance unverified")
+                                    f"data={item_data} at {[round(v, 2) for v in spot]} "
+                                    f"(3 ahead of {last_pose}, yaw {round(last_yaw, 2)}); "
+                                    f"server acceptance unverified")
                             text = f"Dropped {count} {name}"
+                        for reply in drop_replies(text, session.get("player"), realm,
+                                                  session.get("look")):
+                            data = json.dumps(reply, separators=(",", ":")).encode()
+                            send_client(src, struct.pack(">I", len(data)) + data)
+                            record("S>C", data)
+                            log(f"cheat reply {reply['type']}: {text}")
+                        handled = True
+                    summon = (parse_summon_command(m.get("text"), last_pose)
+                              if not handled and m.get("type") in ("chat", "channel_chat")
+                              else None)
+                    if summon is not None:
+                        item_id, count, item_data, spot = summon
+                        realm = session.get("realm") or last_realm
+                        if spot is None:
+                            # Mirror the client's default: three blocks ahead.
+                            spot = [last_pose[0] - DROP_AHEAD * math.sin(last_yaw),
+                                    last_pose[1],
+                                    last_pose[2] - DROP_AHEAD * math.cos(last_yaw)]
+                        else:
+                            spot = list(spot)
+                        name = DROP_NAMES.get(item_id, f"item {item_id}")
+                        if item_data:
+                            name = f"{name}:{item_data}"
+                        if DROP_UPSTREAM:
+                            max_stack = item_max_stack(item_id)
+                            item = {"id": next_drop_id(),
+                                    "stack": make_stack(item_id, count, item_data),
+                                    "p": spot, "v": [0.0, 0.0, 0.0],
+                                    "delay": 1.6, "held": True}
+                            if max_stack > 1:
+                                item["max"] = max_stack
+                            upstream = json.dumps({"type": "throw_ground_item",
+                                                   "realm": realm, "item": item},
+                                                  separators=(",", ":")).encode()
+                            send_upstream(struct.pack(">I", len(upstream)) + upstream)
+                            record("P>S", upstream)
+                            log(f"summon: synthetic throw_ground_item id={item_id} n={count} "
+                                f"data={item_data} at {[round(v, 2) for v in spot]}; "
+                                f"server acceptance unverified")
+                        text = f"Dropped {count} x {name}"
                         for reply in drop_replies(text, session.get("player"), realm,
                                                   session.get("look")):
                             data = json.dumps(reply, separators=(",", ":")).encode()
@@ -827,7 +992,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                             and isinstance(m.get("text"), str)
                             and m["text"].strip().startswith(".")):
                         realm = session.get("realm") or last_realm
-                        hint = ("Unknown cheat command: .g/.d <item> [count], "
+                        hint = ("Unknown cheat command: .g/.d/.s <item>[:data] [count], "
                                 ".dupe [count], .realm <player>, .c")
                         for reply in drop_replies(hint, session.get("player"), realm,
                                                   session.get("look")):
@@ -909,9 +1074,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                         handled = True
                     if (JOIN_NOTICE != "off" and sm.get("type") == "join_leave"
                             and isinstance(sm.get("name"), str) and sm["name"]):
-                        name = sm["name"]
-                        verb = "joined" if sm.get("joined") else "left"
-                        text = f"{name} {verb} the world"
+                        own = session.get("player") or {}
+                        text = join_leave_text(sm, own.get("id"))
                         if JOIN_NOTICE == "supporter":
                             # Unverified shape: supporter_chat is only known by name
                             # from the protocol type table.

@@ -5,22 +5,27 @@ The proxy offers two local-only conveniences: the `/g` drop command and the
 split `/v` toggle below. Use only with a disposable profile; a copied local
 profile does not isolate an official online account or world.
 
-## Cheat commands: `.g`, `.d`, `.dupe`
+## Cheat commands: `.g`, `.d`, `.s`, `.dupe`
 
-All three are proxy-local chat commands: the frame is consumed at the proxy and
+All are proxy-local chat commands: the frame is consumed at the proxy and
 never forwarded. They are plain text on purpose - the stock client eats every
 unknown `/` token before it reaches the proxy, so the dot forms are the only ones
-that arrive. `/g`, `/d` and `/drop` still work for clients that forward them.
+that arrive. `/g`, `/d`, `/drop` and `/s` still work for clients that forward them.
+
+`<item>` accepts `<id>`, `<id>:<data>`, or a known item name from
+`_re/item_names.py`. The data suffix selects a block/item variant, for example
+`.g 212:34` for Mintfrost (block 212, data 34; data 50 selects the same variant).
 
 | command | what goes upstream | reply |
 |---|---|---|
-| `.g <item> [count]` | `creative_stack {item, count}` - into your inventory; falls back to a drop at your feet when the server would refuse the id | `Gave 1 Stone` / `Dropped 1 item 209 at your feet (give refused)` |
-| `.d <item> [count]` | `throw_ground_item` three blocks in front of you; count is clamped to the item's max stack (64/16/99/1) and `max` is sent like the client's `/summon item` | `Dropped 1 Stone` |
+| `.g <item> [count]` | `creative_stack {item, count}` - into your inventory; falls back to a drop at your feet when the server would refuse the id or a nonzero data suffix is given (creative_stack has no data field) | `Gave 1 Stone` / `Dropped 1 item 212:34 at your feet (give refused)` |
+| `.d <item> [count]` | `throw_ground_item` three blocks in front of you; count is clamped to the item's max stack (64/16/99/1), `data` is kept and `max` is sent like the client's `/summon item` | `Dropped 1 Stone` |
+| `.s [item] <item> [count] [x y z]` | server-visible mirror of the client's `/summon item`: `throw_ground_item` with the same stack/count clamp/`max`/`data`; optional coordinates are block coordinates centered at `x+0.5, y+0.1, z+0.5` (`~` is relative to the last pose); without coordinates it drops three blocks ahead | `Dropped 3 x item 212:34` |
 | `.dupe [count]` | `throw_ground_item` copies of the held stack, `count` times, at your feet | `Duped 1 Stone` |
 | `.realm <player>` | `join` the target player's current realm from the roster/friends cache | `Joining X's realm` |
 
-`.d` uses the measured yaw convention `forward = (-sin yaw, -cos yaw)` and the
-player's last `pose`/`pose_motion`, at the same height.
+`.d` and `.s` use the measured yaw convention `forward = (-sin yaw, -cos yaw)`
+and the player's last `pose`/`pose_motion`, at the same height.
 
 `.dupe` reads the held item from the client's own `save_progress` stream: the
 save is gzipped JSON containing `inventory.main` (36 slots of `{id, n, data,
@@ -98,11 +103,18 @@ mirror/friend checks; the server still decides whether the join is accepted.
 
 ## Join/leave notices
 
-The official server announces presence with `join_leave {name, joined}` and the
-proxy rewrites each one into the client's headless notice line:
+The official server announces presence with `join_leave {name, joined, realm?,
+style?, first?}` and the proxy rewrites each one into the client's headless
+notice line, mirroring the native 1207 wording (formatter at `0x140b73590`):
+
+- `joined:true, first:true` -> `Name joined for the first time!`
+- no `realm` -> `Name joined the server` / `Name left the server`
+- `realm.kind == "hall"` -> `Name joined the Hall` / `Name left the Hall`
+- `realm.kind == "home"` owned by the local player -> `your world`
+- any other realm -> `this world`
 
 ```json
-{"type": "error", "message": "Name joined the world"}
+{"type": "error", "message": "Name joined the server"}
 ```
 
 The client prints `error.message` as plain chat: no head, no sender name and no
