@@ -76,6 +76,10 @@ DROP_PLAIN = os.environ.get("PEBBLE_PROXY_DROP_PLAIN") == "1"
 # Prepending a page to the hall snapshot resets the client connection, so
 # the all-blocks area is delivered as blocks_changed instead (default).
 HALL_SNAPSHOT = os.environ.get("PEBBLE_PROXY_HALL_SNAPSHOT") == "1"
+# The synthetic blocks_changed burst is also opt-in until its timing is
+# verified: it fired on the first pose after a hall join, which can be
+# before the world finished loading (and could leak into a home join).
+HALL_TEST = os.environ.get("PEBBLE_PROXY_HALL_TEST") == "1"
 _drop_counter = [0]
 
 
@@ -314,6 +318,7 @@ def pump(src, dst, tag, spectator=None, session=None):
         session["ingame"] = False
         session["joined_at"] = None
         session["notice_open"] = False
+        session["notice_queue"] = []
         timer = session.pop("notice_timer", None)
         if timer is not None:
             timer.cancel()
@@ -363,7 +368,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                             session["hall_spawn"] = list(m["position"])
                             session["hall_spawn_yaw"] = float(m.get("yaw") or 0.0)
                             session["hall_pending"] = False
-                            if not session.get("hall_edits_sent"):
+                            if (HALL_TEST and not session.get("hall_edits_sent")
+                                    and (session.get("realm") or {}).get("kind") == "hall"):
                                 edits = test_area_edits(session["hall_spawn"],
                                                         session["hall_spawn_yaw"])
                                 realm = session.get("hall_realm") or {"kind": "hall"}
@@ -626,6 +632,9 @@ def pump(src, dst, tag, spectator=None, session=None):
                         sm = json.loads(body)
                     except Exception:
                         sm = {}
+                    if sm.get("type") == "joined" and isinstance(sm.get("realm"), dict) \
+                            and sm["realm"].get("kind") != "hall":
+                        session["hall_pending"] = False
                     if (sm.get("type") == "joined" and isinstance(sm.get("realm"), dict)
                             and sm["realm"].get("kind") == "hall"):
                         session["hall_spawn"] = None
@@ -697,7 +706,12 @@ def pump(src, dst, tag, spectator=None, session=None):
                                   "text": text, "global": True, "style": "plain"}
                         body = json.dumps(sm, separators=(",", ":")).encode()
                         frame = struct.pack(">I", len(body)) + body
-                        if session.get("joined_at") is None or not session.get("notice_open"):
+                        if session.get("joined_at") is None:
+                            # Not in a world (title screen / still joining): drop it
+                            # for good, never queue it for later.
+                            handled = True
+                            log(f"drop join_leave while not in-game: {text}")
+                        elif not session.get("notice_open"):
                             session.setdefault("notice_queue", []).append(frame)
                             handled = True
                             log(f"queue join_leave -> {sm['type']}: {text}")
@@ -720,8 +734,10 @@ def pump(src, dst, tag, spectator=None, session=None):
                             sm = {"type": "error", "message": text}
                             body = json.dumps(sm, separators=(",", ":")).encode()
                             frame = struct.pack(">I", len(body)) + body
-                            if (session.get("joined_at") is None
-                                    or not session.get("notice_open")):
+                            if session.get("joined_at") is None:
+                                handled = True
+                                log(f"drop death_notice while not in-game: {text}")
+                            elif not session.get("notice_open"):
                                 session.setdefault("notice_queue", []).append(frame)
                                 handled = True
                                 log(f"queue death_notice -> error: {text}")

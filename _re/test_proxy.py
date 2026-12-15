@@ -25,7 +25,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                "math": __import__("math"),
                "JOIN_NOTICE": join_notice,
                "TRANSPARENT": transparent, "INJECT_OPERATOR": inject_operator,
-               "NOTICE_DELAY": notice_delay, "threading": threading, "HALL_SNAPSHOT": False,
+               "NOTICE_DELAY": notice_delay, "threading": threading, "HALL_SNAPSHOT": False, "HALL_TEST": True,
                "INJECT_SUPPORTER": inject_supporter,
                "FORCED_MODE": "creative", "record": lambda *_: None, "log": lambda *_: None,
                "DROP_UPSTREAM": drop_upstream, "DROP_REPLY": drop_reply,
@@ -199,33 +199,7 @@ class ProxyRewrites(unittest.TestCase):
             sock.settimeout(3)
         session = {"hall_pending": True, "hall_spawn": None, "hall_edits_sent": False,
                    "hall_realm": {"kind": "hall"}, "hall_revision": 10,
-                   "player": {"id": "a" * 32}}
-        worker = threading.Thread(target=ctx["pump"],
-                                  args=(src, dst, "C>S", None, session), daemon=True)
-        worker.start()
-        try:
-            client.sendall(encode({"type": "pose", "position": [10.0, 65.0, 20.0],
-                                   "yaw": 0.0}))
-            batches = [read_frame(client) for _ in range(4)]
-            self.assertTrue(all(b["type"] == "blocks_changed" for b in batches))
-            self.assertEqual(sum(len(b["edits"]) for b in batches), 328)
-            first = batches[0]["edits"][0]
-            self.assertEqual(first, {"position": [10, 64, 40], "state": 1 << 6})
-            self.assertTrue(session["hall_edits_sent"])
-        finally:
-            for sock in (client, src, dst, receiver):
-                sock.close()
-            worker.join(timeout=3)
-
-    def test_hall_load_pushes_the_all_blocks_area(self):
-        ctx = load_pump()
-        client, src = socket.socketpair()
-        dst, receiver = socket.socketpair()
-        for sock in (client, src, dst, receiver):
-            sock.settimeout(3)
-        session = {"hall_pending": True, "hall_spawn": None, "hall_edits_sent": False,
-                   "hall_realm": {"kind": "hall"}, "hall_revision": 10,
-                   "player": {"id": "a" * 32}}
+                   "realm": {"kind": "hall"}, "player": {"id": "a" * 32}}
         worker = threading.Thread(target=ctx["pump"],
                                   args=(src, dst, "C>S", None, session), daemon=True)
         worker.start()
@@ -272,7 +246,7 @@ class ProxyRewrites(unittest.TestCase):
                 sock.close()
             worker.join(timeout=3)
 
-    def test_kick_resets_the_notice_delay_and_holds_queued_notices(self):
+    def test_notices_while_joining_are_dropped_for_good(self):
         ctx = load_pump(notice_delay=0.3, inject_operator=False)
         sender, src = socket.socketpair()
         dst, receiver = socket.socketpair()
@@ -283,30 +257,47 @@ class ProxyRewrites(unittest.TestCase):
                                   args=(src, dst, "S>C", None, session), daemon=True)
         worker.start()
         try:
+            # Not in game yet: the notice is dropped, never queued.
+            sender.sendall(encode({"type": "join_leave", "name": "MrGreaterThan",
+                                   "joined": False}))
+            sender.sendall(encode({"type": "ping", "nonce": 10}))
+            while True:
+                out = read_frame(receiver)
+                if out.get("type") == "ping":
+                    break
+            self.assertEqual(session.get("notice_queue") or [], [])
+            # Join, then get kicked during the delay window: queued notices are
+            # discarded too and nothing is sent to the title screen.
             sender.sendall(encode({"type": "joined", "realm": {"kind": "hall"},
                                    "revision": 1}))
-            self.assertEqual(read_frame(receiver)["type"], "joined")
+            while read_frame(receiver)["type"] != "joined":
+                pass
+            sender.sendall(encode({"type": "join_leave", "name": "Someone",
+                                   "joined": True}))
             sender.sendall(encode({"type": "leaving", "why": "kicked"}))
             while True:
                 out = read_frame(receiver)
                 if out.get("type") == "leaving":
                     break
-            sender.sendall(encode({"type": "join_leave", "name": "MrGreaterThan",
-                                   "joined": False}))
             with self.assertRaises((TimeoutError, OSError)):
-                read_frame(receiver)
+                while True:
+                    read_frame(receiver)
+            self.assertEqual(session.get("notice_queue"), [])
             self.assertFalse(session.get("ingame"))
-            self.assertEqual(len(session.get("notice_queue") or []), 1)
+            # A fresh join restarts the delay; a notice inside it is queued and
+            # delivered once the window opens.
             sender.sendall(encode({"type": "joined", "realm": {"kind": "hall"},
                                    "revision": 2}))
-            self.assertEqual(read_frame(receiver)["type"], "joined")
+            while read_frame(receiver)["type"] != "joined":
+                pass
+            sender.sendall(encode({"type": "join_leave", "name": "Someone",
+                                   "joined": False}))
             receiver.settimeout(2)
             while True:
                 out = read_frame(receiver)
                 if out.get("type") == "error":
                     break
-            self.assertEqual(out,
-                             {"type": "error", "message": "MrGreaterThan left the world"})
+            self.assertEqual(out, {"type": "error", "message": "Someone left the world"})
         finally:
             for sock in (sender, src, dst, receiver):
                 sock.close()
