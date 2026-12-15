@@ -182,6 +182,15 @@ class ProxyRewrites(unittest.TestCase):
         out, _ = self.exchange("S>C", message, join_notice="off")
         self.assertEqual(out, message)
 
+    def test_death_notice_becomes_the_plain_line(self):
+        message = {"type": "death_notice",
+                   "victim": {"id": "a" * 32, "name": "Blubbll", "realm": {"kind": "hall"}},
+                   "cause": "skeleton"}
+        out, _ = self.exchange("S>C", message)
+        self.assertEqual(out, {"type": "error", "message": "Blubbll was slain by skeleton"})
+        out, _ = self.exchange("S>C", dict(message, cause="fall"))
+        self.assertEqual(out, {"type": "error", "message": "Blubbll died (fall)"})
+
     def test_join_leave_supporter_shape_is_opt_in(self):
         ctx = load_pump(join_notice="supporter")
         sender, src = socket.socketpair()

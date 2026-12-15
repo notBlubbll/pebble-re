@@ -725,11 +725,15 @@ def announce_death(state, cause):
     if not isinstance(cause, str) or not re.fullmatch(r"[A-Za-z0-9_ -]{1,48}", cause):
         cause = "unknown causes"
     # The dying client prints its own "X was slain by Y." line from the kill it
-    # simulated. Only the other clients need a notice, and it must be the
-    # death_notice frame: echoing the text as styled_chat as well doubled the
-    # line on every screen (and twice for the victim, who is excluded below).
+    # simulated, so it is excluded below. The other clients in the realm get the
+    # plain error line, the same headless shape the join notices use; a
+    # death_notice (or a styled_chat copy) would add a second '>>' line.
+    if cause in ("skeleton", "peeper", "skull"):
+        text = f"{state['name']} was slain by {cause}"
+    else:
+        text = f"{state['name']} died ({cause})"
     if not vanish_mod.hidden(state, PRIVATE_VANISH):
-        notice = {"type": "death_notice", "victim": player_info(state), "cause": cause}
+        notice = {"type": "error", "message": text}
         with lock:
             for ident, peer in list(SESSIONS.items()):
                 if (ident != state["id"] and peer.get("joined")

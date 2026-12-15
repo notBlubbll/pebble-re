@@ -498,6 +498,24 @@ def pump(src, dst, tag, spectator=None, session=None):
                         body = json.dumps(sm, separators=(",", ":")).encode()
                         frame = struct.pack(">I", len(body)) + body
                         log(f"rewrite join_leave -> {sm['type']}: {text}")
+                    if sm.get("type") == "death_notice" and isinstance(sm.get("victim"), dict):
+                        victim = sm["victim"]
+                        cause = sm.get("cause") if isinstance(sm.get("cause"), str) else "unknown causes"
+                        name = victim.get("name") if isinstance(victim.get("name"), str) else "Player"
+                        text = (f"{name} was slain by {cause}"
+                                if cause in ("skeleton", "peeper", "skull")
+                                else f"{name} died ({cause})")
+                        own = session.get("player") or {}
+                        if own.get("id") and victim.get("id") == own.get("id"):
+                            # The dying client prints its own line from the kill it
+                            # simulated; a second notice would mirror it.
+                            handled = True
+                            log("drop death_notice for the victim")
+                        else:
+                            sm = {"type": "error", "message": text}
+                            body = json.dumps(sm, separators=(",", ":")).encode()
+                            frame = struct.pack(">I", len(body)) + body
+                            log(f"rewrite death_notice -> error: {text}")
                     if sm.get("type") == "welcome" and isinstance(sm.get("player"), dict):
                         own_id = sm["player"].get("id")
                         session["player"] = {"id": sm["player"].get("id"),

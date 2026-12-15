@@ -1087,25 +1087,25 @@ class ServerProtocol(unittest.TestCase):
             other.until("joined")
             self.wire.until("styled_chat")  # "RegularGuest entered the world"
             self.wire.send({"type": "died", "cause": "skeleton"})
-            notice = other.until("death_notice")
-            self.assertEqual((notice["victim"]["name"], notice["cause"]),
-                             ("Test", "skeleton"))
+            notice = other.until("error")
+            self.assertEqual(notice["message"], "Test was slain by skeleton")
             self.wire.send({"type": "ping", "nonce": 112})
             while True:
                 msg = self.wire.recv()
                 self.assertNotEqual(msg.get("type"), "styled_chat")
+                self.assertNotEqual(msg.get("message"), "Test was slain by skeleton")
                 if msg.get("type") == "pong" and msg.get("nonce") == 112:
                     break
             self.wire.send({"type": "died", "cause": "skeleton"})
             other.send({"type": "ping", "nonce": 113})
             while True:
                 msg = other.recv()
-                self.assertNotEqual(msg.get("type"), "death_notice")
+                self.assertNotEqual(msg.get("message"), "Test was slain by skeleton")
                 if msg.get("type") == "pong" and msg.get("nonce") == 113:
                     break
             self.wire.send({"type": "respawned"})
             self.wire.send({"type": "died", "cause": "fall"})
-            self.assertEqual(other.until("death_notice")["cause"], "fall")
+            self.assertEqual(other.until("error")["message"], "Test died (fall)")
         finally:
             other.close()
 

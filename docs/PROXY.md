@@ -86,6 +86,11 @@ senderless `>>` line, `supporter` for the unverified `supporter_chat` shape, and
 `off` to forward the server's `join_leave` untouched. The emulator mirrors this
 with `PEBBLE_JOIN_NOTICE` (`error` default, `styled` fallback).
 
+Deaths use the same headless line. The upstream `death_notice` is rewritten to
+`{"type": "error", "message": "Name was slain by cause"}` / `"Name died
+(cause)"` for the other players, and dropped entirely for the victim: that
+client already prints its own "slain by" line from the kill it simulated.
+
 ## `.c` - local creative toggle
 
 Plain chat `.c` flips the proxy's local view between `creative` and `survival`
