@@ -15,7 +15,7 @@ that arrive. `/g`, `/d` and `/drop` still work for clients that forward them.
 | command | what goes upstream | reply |
 |---|---|---|
 | `.g <item> [count]` | `creative_stack {item, count}` - into your inventory; falls back to a drop at your feet when the server would refuse the id | `Gave 1 Stone` / `Dropped 1 item 209 at your feet (give refused)` |
-| `.d <item> [count]` | `throw_ground_item` three blocks in front of you | `Dropped 1 Stone` |
+| `.d <item> [count]` | `throw_ground_item` three blocks in front of you; count is clamped to the item's max stack (64/16/99/1) and `max` is sent like the client's `/summon item` | `Dropped 1 Stone` |
 | `.dupe [count]` | `throw_ground_item` copies of the held stack, `count` times, at your feet | `Duped 1 Stone` |
 | `.realm <player>` | `join` the target player's current realm from the roster/friends cache | `Joining X's realm` |
 

@@ -10,6 +10,8 @@ import threading
 import time
 import unittest
 
+from _re.item_max_stack import MAX_STACK as ITEM_MAX_STACK
+
 
 def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               drop_reply="all", drop_upstream=True, drop_plain=False,
@@ -17,7 +19,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
     path = Path(__file__).with_name("proxy.py")
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     wanted = {"pump", "test_area_cells", "test_area_edits", "parse_cheat_command", "parse_dupe_command",
-              "next_drop_id", "drop_replies", "held_item"}
+              "next_drop_id", "drop_replies", "held_item", "item_max_stack"}
     body = [node for node in tree.body
             if isinstance(node, ast.FunctionDef) and node.name in wanted]
     module = ast.fix_missing_locations(ast.Module(body=body, type_ignores=[]))
@@ -39,7 +41,8 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                                               50,55,56,57,89,91,96,105,106,107,108,206}),
                "base64": base64,
                "GIVE_HEADS": (".g", "/g", "g"),
-               "DROP_HEADS": (".d", "/d", "/drop", "d", "drop")}
+               "DROP_HEADS": (".d", "/d", "/drop", "d", "drop"),
+               "ITEM_MAX_STACK": ITEM_MAX_STACK}
     exec(compile(module, str(path), "exec"), context)
     return context
 
@@ -623,6 +626,23 @@ class CheatCommands(unittest.TestCase):
                                              drop_reply="cheats")
         self.assertEqual(upstream[-1], {"type": "creative_stack", "item": 8, "count": 1})
         self.assertEqual(replies[0]["text"], "Gave 1 item 8")
+
+    def test_drop_uses_throw_with_item_max_stack_and_clamps_count(self):
+        messages = [{"type": "pose_motion", "position": [1.0, 64.0, 2.0],
+                     "yaw": 0.0, "motion": 1},
+                    {"type": "chat", "text": ".d 568 20"}]
+        _, upstream, replies = self.run_pump(messages, drop_reply="cheats")
+        drop = upstream[-1]
+        self.assertEqual(drop["type"], "throw_ground_item")
+        self.assertEqual(drop["item"]["stack"], {"id": 568, "n": 16})
+        self.assertEqual(drop["item"]["max"], 16)
+        self.assertEqual(replies[0]["text"], "Dropped 16 item 568")
+        _, upstream, replies = self.run_pump(
+            [{"type": "pose_motion", "position": [1.0, 64.0, 2.0], "yaw": 0.0, "motion": 1},
+             {"type": "chat", "text": ".d 343 2"}], drop_reply="cheats")
+        drop = upstream[-1]
+        self.assertEqual(drop["item"]["stack"], {"id": 343, "n": 1})
+        self.assertNotIn("max", drop["item"])
 
     def test_notice_mode_is_a_death_notice(self):
         _, _, replies = self.run_pump([{"type": "chat", "text": ".d 1"}],

@@ -58,6 +58,13 @@ try:
     from item_names import ALL as DROP_NAMES
 except ImportError:  # pragma: no cover - only if the generated table is missing
     DROP_NAMES = {1: "Stone"}
+try:
+    from _re.item_max_stack import MAX_STACK as ITEM_MAX_STACK
+except ImportError:  # script run directly from _re/
+    try:
+        from item_max_stack import MAX_STACK as ITEM_MAX_STACK
+    except ImportError:  # pragma: no cover
+        ITEM_MAX_STACK = {}
 DROP_AHEAD = 3.0
 # The cheat replies carry the "pebble" style on the message itself; the sender
 # uses the system id, so the client draws no head.
@@ -132,6 +139,13 @@ def test_area_edits(spawn, yaw):
             edits.append({"position": [x, base_y, z],
                           "state": (block_id << 6) & 0xFFFF})
     return edits
+
+
+def item_max_stack(item_id):
+    """Max stack size the 1207 client uses for an item id (default 64)."""
+    if type(item_id) is not int:
+        return 64
+    return int(ITEM_MAX_STACK.get(item_id, 64))
 
 
 def parse_tp_command(text, origin):
@@ -571,13 +585,14 @@ def pump(src, dst, tag, spectator=None, session=None):
                             for key, value in held.items():
                                 if key not in ("id", "n"):
                                     stack[key] = value
+                            max_stack = item_max_stack(item_id)
                             for _ in range(dupe):
                                 item = {"id": next_drop_id(),
                                         "stack": dict(stack),
                                         "p": list(last_pose), "v": [0.0, 0.0, 0.0],
                                         "delay": 1.6, "held": True}
-                                if count > 1:
-                                    item["max"] = 64
+                                if max_stack > 1:
+                                    item["max"] = max_stack
                                 upstream = json.dumps({"type": "throw_ground_item",
                                                        "realm": realm, "item": item},
                                                       separators=(",", ":")).encode()
@@ -592,8 +607,12 @@ def pump(src, dst, tag, spectator=None, session=None):
                             for _ in range(dupe):
                                 item = dict(base)
                                 item["id"] = next_drop_id()
-                                if (item.get("stack") or {}).get("n", 1) > 1 and "max" not in item:
-                                    item["max"] = 64
+                                stack = item.get("stack") or {}
+                                max_stack = item_max_stack(stack.get("id"))
+                                if max_stack > 1:
+                                    item["max"] = max_stack
+                                elif "max" in item:
+                                    del item["max"]
                                 upstream = json.dumps({"type": "throw_ground_item",
                                                        "realm": realm, "item": item},
                                                       separators=(",", ":")).encode()
@@ -623,12 +642,14 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 # creative table, so drop the item at the player's
                                 # feet instead of promising a grant it will reject.
                                 if DROP_UPSTREAM:
+                                    max_stack = item_max_stack(item_id)
+                                    count = min(count, max_stack)
                                     item = {"id": next_drop_id(),
                                             "stack": {"id": item_id, "n": count},
                                             "p": list(last_pose), "v": [0.0, 0.0, 0.0],
                                             "delay": 1.6, "held": True}
-                                    if count > 1:
-                                        item["max"] = 64
+                                    if max_stack > 1:
+                                        item["max"] = max_stack
                                     upstream = json.dumps({"type": "throw_ground_item",
                                                            "realm": realm, "item": item},
                                                           separators=(",", ":")).encode()
@@ -654,12 +675,14 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 spot = [last_pose[0] - DROP_AHEAD * math.sin(last_yaw),
                                         last_pose[1],
                                         last_pose[2] - DROP_AHEAD * math.cos(last_yaw)]
+                                max_stack = item_max_stack(item_id)
+                                count = min(count, max_stack)
                                 item = {"id": next_drop_id(),
                                         "stack": {"id": item_id, "n": count},
                                         "p": spot, "v": [0.0, 0.0, 0.0],
                                         "delay": 1.6, "held": True}
-                                if count > 1:
-                                    item["max"] = 64
+                                if max_stack > 1:
+                                    item["max"] = max_stack
                                 upstream = json.dumps({"type": "throw_ground_item",
                                                        "realm": realm, "item": item},
                                                       separators=(",", ":")).encode()
