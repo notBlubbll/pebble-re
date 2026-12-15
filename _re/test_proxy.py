@@ -25,7 +25,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                "math": __import__("math"),
                "JOIN_NOTICE": join_notice,
                "TRANSPARENT": transparent, "INJECT_OPERATOR": inject_operator,
-               "NOTICE_DELAY": notice_delay, "threading": threading,
+               "NOTICE_DELAY": notice_delay, "threading": threading, "HALL_SNAPSHOT": False,
                "INJECT_SUPPORTER": inject_supporter,
                "FORCED_MODE": "creative", "record": lambda *_: None, "log": lambda *_: None,
                "DROP_UPSTREAM": drop_upstream, "DROP_REPLY": drop_reply,
@@ -41,6 +41,10 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                "DROP_HEADS": (".d", "/d", "/drop", "d", "drop")}
     exec(compile(module, str(path), "exec"), context)
     return context
+
+
+def open_session():
+    return {"joined_at": time.time(), "notice_open": True}
 
 
 def read_frame(sock):
@@ -62,7 +66,8 @@ class ProxyRewrites(unittest.TestCase):
         dst, receiver = socket.socketpair()
         for sock in (sender, src, dst, receiver):
             sock.settimeout(3)
-        worker = threading.Thread(target=ctx["pump"], args=(src, dst, "S>C"))
+        worker = threading.Thread(target=ctx["pump"],
+                                  args=(src, dst, "S>C", None, open_session()))
         worker.start()
         try:
             for message in ({"type": "welcome", "player": {"id": "me"}},
@@ -111,13 +116,14 @@ class ProxyRewrites(unittest.TestCase):
                         sock.close()
 
     def exchange(self, tag, message, transparent=False, response_to_source=False,
-                 join_notice="error"):
+                 join_notice="error", session=None):
         ctx = load_pump(transparent, join_notice=join_notice)
         sender, src = socket.socketpair()
         dst, receiver = socket.socketpair()
         for sock in (sender, src, dst, receiver):
             sock.settimeout(3)
-        worker = threading.Thread(target=ctx["pump"], args=(src, dst, tag))
+        worker = threading.Thread(target=ctx["pump"],
+                                 args=(src, dst, tag, None, session if session is not None else {}))
         worker.start()
         try:
             data = json.dumps(message).encode()
@@ -172,15 +178,17 @@ class ProxyRewrites(unittest.TestCase):
 
     def test_join_leave_becomes_the_plain_notice_line(self):
         message = {"type": "join_leave", "name": "Someone", "joined": True}
-        out, _ = self.exchange("S>C", message)
+        out, _ = self.exchange("S>C", message, session=open_session())
         self.assertEqual(out, {"type": "error", "message": "Someone joined the world"})
-        out, _ = self.exchange("S>C", message, join_notice="styled")
+        out, _ = self.exchange("S>C", message, join_notice="styled",
+                               session=open_session())
         self.assertEqual(out, {"type": "styled_chat",
                                "from": {"id": "f" * 32, "name": "",
                                         "realm": {"kind": "hall"}},
                                "text": "Someone joined the world",
                                "global": True, "style": "plain"})
-        out, _ = self.exchange("S>C", message, join_notice="off")
+        out, _ = self.exchange("S>C", message, join_notice="off",
+                               session=open_session())
         self.assertEqual(out, message)
 
     def test_hall_load_pushes_the_all_blocks_area(self):
@@ -209,30 +217,29 @@ class ProxyRewrites(unittest.TestCase):
                 sock.close()
             worker.join(timeout=3)
 
-    def test_hall_snapshot_is_extended_with_the_all_blocks_area(self):
+    def test_hall_load_pushes_the_all_blocks_area(self):
         ctx = load_pump()
-        sender, src = socket.socketpair()
+        client, src = socket.socketpair()
         dst, receiver = socket.socketpair()
-        for sock in (sender, src, dst, receiver):
+        for sock in (client, src, dst, receiver):
             sock.settimeout(3)
-        session = {"hall_spawn": [10.0, 65.0, 20.0], "hall_spawn_yaw": 0.0}
+        session = {"hall_pending": True, "hall_spawn": None, "hall_edits_sent": False,
+                   "hall_realm": {"kind": "hall"}, "hall_revision": 10,
+                   "player": {"id": "a" * 32}}
         worker = threading.Thread(target=ctx["pump"],
-                                  args=(src, dst, "S>C", None, session), daemon=True)
+                                  args=(src, dst, "C>S", None, session), daemon=True)
         worker.start()
         try:
-            sender.sendall(encode({"type": "block_snapshot_cells",
-                                   "realm": {"kind": "hall"}, "revision": 7,
-                                   "cells": "", "complete": True}))
-            extra = read_frame(receiver)
-            self.assertEqual((extra["type"], extra["complete"]),
-                             ("block_snapshot_cells", False))
-            cells = base64.b64decode(extra["cells"])
-            self.assertEqual(len(cells), 328 * 7)
-            x, z, y, state = struct.unpack("<HHBH", cells[:7])
-            self.assertEqual((x, z, y, state), (10, 40, 64, 1 << 6))
-            self.assertTrue(read_frame(receiver)["complete"])
+            client.sendall(encode({"type": "pose", "position": [10.0, 65.0, 20.0],
+                                   "yaw": 0.0}))
+            batches = [read_frame(client) for _ in range(4)]
+            self.assertTrue(all(b["type"] == "blocks_changed" for b in batches))
+            self.assertEqual(sum(len(b["edits"]) for b in batches), 328)
+            first = batches[0]["edits"][0]
+            self.assertEqual(first, {"position": [10, 64, 40], "state": 1 << 6})
+            self.assertTrue(session["hall_edits_sent"])
         finally:
-            for sock in (sender, src, dst, receiver):
+            for sock in (client, src, dst, receiver):
                 sock.close()
             worker.join(timeout=3)
 
@@ -242,15 +249,22 @@ class ProxyRewrites(unittest.TestCase):
         dst, receiver = socket.socketpair()
         for sock in (sender, src, dst, receiver):
             sock.settimeout(2)
-        session = {"joined_at": time.time()}
+        session = {}
         worker = threading.Thread(target=ctx["pump"],
                                   args=(src, dst, "S>C", None, session), daemon=True)
         worker.start()
         try:
+            sender.sendall(encode({"type": "joined", "realm": {"kind": "hall"},
+                                   "revision": 1}))
+            while read_frame(receiver)["type"] != "joined":
+                pass
             start = time.time()
             sender.sendall(encode({"type": "join_leave", "name": "Someone",
                                    "joined": True}))
-            out = read_frame(receiver)
+            while True:
+                out = read_frame(receiver)
+                if out.get("type") == "error":
+                    break
             self.assertEqual(out, {"type": "error", "message": "Someone joined the world"})
             self.assertGreaterEqual(time.time() - start, 0.35)
         finally:
@@ -294,9 +308,9 @@ class ProxyRewrites(unittest.TestCase):
         message = {"type": "death_notice",
                    "victim": {"id": "a" * 32, "name": "Blubbll", "realm": {"kind": "hall"}},
                    "cause": "skeleton"}
-        out, _ = self.exchange("S>C", message)
+        out, _ = self.exchange("S>C", message, session=open_session())
         self.assertEqual(out, {"type": "error", "message": "Blubbll was slain by skeleton"})
-        out, _ = self.exchange("S>C", dict(message, cause="fall"))
+        out, _ = self.exchange("S>C", dict(message, cause="fall"), session=open_session())
         self.assertEqual(out, {"type": "error", "message": "Blubbll died (fall)"})
 
     def test_join_leave_supporter_shape_is_opt_in(self):
@@ -305,7 +319,8 @@ class ProxyRewrites(unittest.TestCase):
         dst, receiver = socket.socketpair()
         for sock in (sender, src, dst, receiver):
             sock.settimeout(3)
-        worker = threading.Thread(target=ctx["pump"], args=(src, dst, "S>C"))
+        worker = threading.Thread(target=ctx["pump"],
+                                  args=(src, dst, "S>C", None, open_session()))
         worker.start()
         try:
             sender.sendall(encode({"type": "join_leave", "name": "Someone", "joined": False}))

@@ -73,6 +73,9 @@ LIVE_CREATIVE_IDS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 10, 35, 36, 41, 42, 45,
 # A slash command never leaves the stock client, so a bare "g 1" is the only
 # way to reach the proxy from an unpatched session. Off by default.
 DROP_PLAIN = os.environ.get("PEBBLE_PROXY_DROP_PLAIN") == "1"
+# Prepending a page to the hall snapshot resets the client connection, so
+# the all-blocks area is delivered as blocks_changed instead (default).
+HALL_SNAPSHOT = os.environ.get("PEBBLE_PROXY_HALL_SNAPSHOT") == "1"
 _drop_counter = [0]
 
 
@@ -120,6 +123,29 @@ def test_area_edits(spawn, yaw):
             edits.append({"position": [x, base_y, z],
                           "state": (block_id << 6) & 0xFFFF})
     return edits
+
+
+def parse_tp_command(text, origin):
+    """Return (x, y, z) for `.tp`, with `~`/`~n` relative to the last pose."""
+    if not isinstance(text, str):
+        return None
+    parts = text.strip().split()
+    if len(parts) != 4 or parts[0].lower() not in (".tp", "/tp"):
+        return None
+    out = []
+    for index, token in enumerate(parts[1:]):
+        base = float(origin[index]) if isinstance(origin, (list, tuple)) and len(origin) == 3 else 0.0
+        if token.startswith("~"):
+            try:
+                out.append(base + (float(token[1:]) if len(token) > 1 else 0.0))
+            except ValueError:
+                return None
+        else:
+            try:
+                out.append(float(token))
+            except ValueError:
+                return None
+    return tuple(out)
 
 
 def parse_cheat_command(text):
@@ -270,6 +296,15 @@ def pump(src, dst, tag, spectator=None, session=None):
             sock.sendall(data)
         else:
             spectator.send_client(sock, data)
+
+    def flush_notices():
+        session["notice_open"] = True
+        pending = session.pop("notice_queue", [])
+        for queued in pending:
+            try:
+                send_client(dst, queued)
+            except OSError:
+                break
     try:
         while True:
             d = src.recv(65536)
@@ -525,6 +560,37 @@ def pump(src, dst, tag, spectator=None, session=None):
                         record("S>C", resp)
                         log(f"inject game_mode {mode}")
                         handled = True
+                    if (not handled and m.get("type") in ("chat", "channel_chat")
+                            and isinstance(m.get("text"), str)
+                            and m["text"].strip().lower().startswith((".tp", "/tp"))):
+                        spot = parse_tp_command(m["text"], last_pose)
+                        if spot is not None:
+                            x, y, z = spot
+                            target = {"id": (session.get("player") or {}).get("id"),
+                                      "position": [x, y, z], "yaw": last_yaw}
+                            for packet in ({"type": "poses", "players": [target]},
+                                           {"type": "poses_moving", "players": [target],
+                                            "motions": []}):
+                                data = json.dumps(packet, separators=(",", ":")).encode()
+                                send_client(src, struct.pack(">I", len(data)) + data)
+                                record("S>C", data)
+                            realm = session.get("realm") or last_realm
+                            for reply in drop_replies(f"Teleported to {x:.1f} {y:.1f} {z:.1f}",
+                                                      session.get("player"), realm,
+                                                      session.get("look")):
+                                data = json.dumps(reply, separators=(",", ":")).encode()
+                                send_client(src, struct.pack(">I", len(data)) + data)
+                                record("S>C", data)
+                            log(f".tp -> {x:.2f} {y:.2f} {z:.2f}")
+                        else:
+                            for reply in drop_replies("Use .tp <x> <y> <z> (~ for here)",
+                                                      session.get("player"),
+                                                      session.get("realm") or last_realm,
+                                                      session.get("look")):
+                                data = json.dumps(reply, separators=(",", ":")).encode()
+                                send_client(src, struct.pack(">I", len(data)) + data)
+                                record("S>C", data)
+                        handled = True
                     # Fail closed: a dot-prefixed chat line is our namespace, so
                     # it must never reach the server even when it does not parse.
                     if (not handled and m.get("type") in ("chat", "channel_chat")
@@ -554,7 +620,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                         session["hall_edits_sent"] = False
                         session["hall_realm"] = dict(sm["realm"])
                         session["hall_revision"] = int(sm.get("revision") or 0)
-                    if (sm.get("type") == "block_snapshot_cells"
+                    if (HALL_SNAPSHOT
+                            and sm.get("type") == "block_snapshot_cells"
                             and isinstance(sm.get("realm"), dict)
                             and sm["realm"].get("kind") == "hall"
                             and not session.get("hall_test_injected")):
@@ -582,11 +649,13 @@ def pump(src, dst, tag, spectator=None, session=None):
                         data = json.dumps(ack, separators=(",", ":")).encode()
                         send_client(dst, struct.pack(">I", len(data)) + data)
                         record("S>C", data)
-                        notice = {"type": "error",
-                                  "message": "Save rejected by the server; progress is local only."}
-                        ndata = json.dumps(notice, separators=(",", ":")).encode()
-                        send_client(dst, struct.pack(">I", len(ndata)) + ndata)
-                        record("S>C", ndata)
+                        if not session.get("save_notice_sent"):
+                            session["save_notice_sent"] = True
+                            notice = {"type": "error",
+                                      "message": "Save rejected by the server; progress is local only."}
+                            ndata = json.dumps(notice, separators=(",", ":")).encode()
+                            send_client(dst, struct.pack(">I", len(ndata)) + ndata)
+                            record("S>C", ndata)
                         log(f"rewrite progress_rejected -> progress_saved: {sm.get('reason')!r}")
                         handled = True
                     if (JOIN_NOTICE != "off" and sm.get("type") == "join_leave"
@@ -613,13 +682,10 @@ def pump(src, dst, tag, spectator=None, session=None):
                                   "text": text, "global": True, "style": "plain"}
                         body = json.dumps(sm, separators=(",", ":")).encode()
                         frame = struct.pack(">I", len(body)) + body
-                        wait = NOTICE_DELAY - (time.time() - session.get("joined_at", 0.0))
-                        if wait > 0:
-                            timer = threading.Timer(wait, send_client, args=(dst, frame))
-                            timer.daemon = True
-                            timer.start()
+                        if session.get("joined_at") is None or not session.get("notice_open"):
+                            session.setdefault("notice_queue", []).append(frame)
                             handled = True
-                            log(f"delay join_leave -> {sm['type']}: {text} ({wait:.1f}s)")
+                            log(f"queue join_leave -> {sm['type']}: {text}")
                         else:
                             log(f"rewrite join_leave -> {sm['type']}: {text}")
                     if sm.get("type") == "death_notice" and isinstance(sm.get("victim"), dict):
@@ -639,7 +705,13 @@ def pump(src, dst, tag, spectator=None, session=None):
                             sm = {"type": "error", "message": text}
                             body = json.dumps(sm, separators=(",", ":")).encode()
                             frame = struct.pack(">I", len(body)) + body
-                            log(f"rewrite death_notice -> error: {text}")
+                            if (session.get("joined_at") is None
+                                    or not session.get("notice_open")):
+                                session.setdefault("notice_queue", []).append(frame)
+                                handled = True
+                                log(f"queue death_notice -> error: {text}")
+                            else:
+                                log(f"rewrite death_notice -> error: {text}")
                     if sm.get("type") == "welcome" and isinstance(sm.get("player"), dict):
                         own_id = sm["player"].get("id")
                         session["player"] = {"id": sm["player"].get("id"),
@@ -649,6 +721,13 @@ def pump(src, dst, tag, spectator=None, session=None):
                     if sm.get("type") == "joined" and isinstance(sm.get("realm"), dict):
                         session["realm"] = sm["realm"]
                         session["joined_at"] = time.time()
+                        session["notice_open"] = NOTICE_DELAY <= 0
+                        if NOTICE_DELAY > 0:
+                            timer = threading.Timer(NOTICE_DELAY, flush_notices)
+                            timer.daemon = True
+                            timer.start()
+                        else:
+                            flush_notices()
                     if sm.get("type") == "styled_chat" and type(sm.get("look")) is int:
                         session["look"] = sm["look"]
                     if INJECT_SUPPORTER and own_id and sm.get("type") in ("name_styles", "wearing"):
