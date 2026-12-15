@@ -204,6 +204,24 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(self.wire.until("ground_items"),
                          {"type": "ground_items", "realm": HOME, "items": [], "next": None})
 
+    def test_published_painting_is_stored_pushed_and_returned(self):
+        self.join(HALL)
+        draft = {"dimensions": [1, 1], "title": "Test Painting",
+                 "palette": [1, 2, 3]}
+        self.wire.send({"type": "publish_painting", "painting": draft})
+        shared = self.wire.until("painting_shared")
+        painting = shared["painting"]
+        self.assertEqual(painting["author"], "Test")
+        self.assertEqual(painting["draft"], draft)
+        self.assertEqual(len(painting["id"]), 16)
+        recent = self.wire.until("recent_paintings")
+        self.assertEqual(recent["ids"], [painting["id"]])
+        saved = json.loads((Path(self.tmp.name) / "paintings.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved, [painting])
+        self.wire.send({"type": "get_paintings"})
+        self.assertEqual(self.wire.until("painting_shared")["painting"], painting)
+        self.assertEqual(self.wire.until("recent_paintings")["ids"], [painting["id"]])
+
     def test_creative_stack_is_ignored_without_an_error(self):
         # The grant is not persisted, but the client must not get an error toast
         # for a stack it already created locally.

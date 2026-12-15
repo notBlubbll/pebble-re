@@ -174,6 +174,18 @@ connection. Reconnect state is logged (`upstream reconnect: sent hello`,
 chat forces an immediate upstream reconnect from inside the proxy; it replies
 `Reconnecting...` and leaves the client in ghost keepalive while reconnecting.
 
+## Painting recording
+
+Every upstream `painting_shared` frame is persisted (deduplicated by its
+16-byte painting id) to `_re/captures/paintings.jsonl` (override with
+`PEBBLE_PROXY_PAINTINGS`). Each line is `{"recorded": "<local time>",
+"painting": {id, author, draft}}`; the raw `painting` object is unchanged,
+including the draft title, dimensions, palette and optional photo. The frame is
+still forwarded to the client normally. On startup the proxy reloads known ids
+from that file so repeated pushes do not duplicate records. The custom server
+stores its own published paintings in `STATE/paintings.json` and serves them on
+`get_paintings` / broadcasts `painting_shared` on `publish_painting`.
+
 ## Save rejections
 
 A profile whose checkpoint the upstream refuses (`progress_rejected`, reason

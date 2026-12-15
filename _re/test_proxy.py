@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import socket
 import struct
+import tempfile
 import threading
 import time
 import unittest
@@ -16,13 +17,14 @@ from _re.item_max_stack import MAX_STACK as ITEM_MAX_STACK
 def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               drop_reply="all", drop_upstream=True, drop_plain=False,
               join_notice="error", notice_delay=0.0, ghost=False,
-              reconnect_interval=0.0):
+              reconnect_interval=0.0, paintings_file=None):
     path = Path(__file__).with_name("proxy.py")
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     wanted = {"pump", "test_area_cells", "test_area_edits", "parse_cheat_command",
               "parse_dupe_command", "parse_item_spec", "parse_summon_command",
               "parse_ct_command", "make_stack", "join_leave_text",
-              "next_drop_id", "drop_replies", "held_item", "item_max_stack"}
+              "record_painting", "next_drop_id", "drop_replies", "held_item",
+              "item_max_stack"}
     body = [node for node in tree.body
             if isinstance(node, ast.FunctionDef) and node.name in wanted]
     module = ast.fix_missing_locations(ast.Module(body=body, type_ignores=[]))
@@ -49,6 +51,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                "SUMMON_HEADS": (".s", "/s", ".summon", "/summon"),
                "CT_COUNT": 1, "CT_INTERVAL": 0.1, "CT_IDS": set(),
                "CT_IDS_FILE": None,
+               "PAINTINGS_FILE": paintings_file or "", "PAINTINGS_SEEN": set(),
                "ITEM_MAX_STACK": ITEM_MAX_STACK}
     exec(compile(module, str(path), "exec"), context)
     return context
@@ -184,6 +187,36 @@ class ProxyRewrites(unittest.TestCase):
                 finally:
                     for sock in (sender, src, dst, receiver):
                         sock.close()
+
+    def test_painting_shared_is_recorded_once(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "paintings.jsonl"
+        painting = {"id": list(range(16)), "author": "Painter",
+                    "draft": {"dimensions": [1, 1], "title": "Test Art",
+                              "palette": [1, 2, 3]}}
+        ctx = load_pump(paintings_file=str(path))
+        sender, src = socket.socketpair()
+        dst, receiver = socket.socketpair()
+        for sock in (sender, src, dst, receiver):
+            sock.settimeout(3)
+        worker = threading.Thread(target=ctx["pump"],
+                                  args=(src, dst, "S>C", None, open_session()))
+        worker.start()
+        try:
+            for _ in range(2):
+                sender.sendall(encode({"type": "painting_shared", "painting": painting}))
+            sender.shutdown(socket.SHUT_WR)
+            worker.join(timeout=3)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(read_frame(receiver)["painting"], painting)
+            self.assertEqual(read_frame(receiver)["painting"], painting)
+        finally:
+            for sock in (sender, src, dst, receiver):
+                sock.close()
+        lines = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(lines[0]["painting"], painting)
 
     def test_join_leave_becomes_the_plain_notice_line(self):
         message = {"type": "join_leave", "name": "Someone", "joined": True}

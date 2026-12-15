@@ -30,6 +30,82 @@ PENDING_LEAVES = {}
 STATE = os.environ.get("PEBBLE_STATE_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "state")
 os.makedirs(STATE, exist_ok=True)
 FRIEND_STORE = friends.FriendStore(os.path.join(STATE, "friends.sqlite3"))
+PAINTINGS_PATH = os.path.join(STATE, "paintings.json")
+
+
+def _valid_painting_id(value):
+    return (isinstance(value, list) and len(value) == 16
+            and all(type(v) is int and 0 <= v <= 255 for v in value))
+
+
+def _valid_painting_draft(draft):
+    if not isinstance(draft, dict):
+        return False
+    dims = draft.get("dimensions")
+    palette = draft.get("palette")
+    if not (isinstance(dims, list) and len(dims) == 2
+            and all(type(v) is int and 1 <= v <= 16 for v in dims)):
+        return False
+    if not (isinstance(palette, list) and 0 < len(palette) <= 65536
+            and all(type(v) is int and 0 <= v <= 255 for v in palette)):
+        return False
+    if "title" in draft and not isinstance(draft["title"], str):
+        return False
+    try:
+        json.dumps(draft)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def load_paintings():
+    try:
+        with open(PAINTINGS_PATH, encoding="utf-8") as f:
+            raw = json.load(f)
+    except (OSError, ValueError):
+        return []
+    out = []
+    seen = set()
+    if isinstance(raw, list):
+        for p in raw:
+            if (isinstance(p, dict) and _valid_painting_id(p.get("id"))
+                    and isinstance(p.get("author"), str)
+                    and _valid_painting_draft(p.get("draft"))):
+                key = bytes(p["id"]).hex()
+                if key not in seen:
+                    seen.add(key)
+                    out.append({"id": p["id"], "author": p["author"], "draft": p["draft"]})
+    return out
+
+
+PAINTINGS = load_paintings()
+
+
+def save_paintings():
+    tmp = PAINTINGS_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(PAINTINGS, f, separators=(",", ":"))
+    os.replace(tmp, PAINTINGS_PATH)
+
+
+def make_shared_painting(raw, state):
+    if not isinstance(raw, dict):
+        return None
+    if isinstance(raw.get("draft"), dict):
+        draft = raw["draft"]
+        author = raw.get("author")
+        if not isinstance(author, str) or not author:
+            author = state.get("name", "")
+        pid = raw.get("id")
+        if not _valid_painting_id(pid):
+            pid = list(os.urandom(16))
+    else:
+        draft = raw
+        author = state.get("name", "")
+        pid = list(os.urandom(16))
+    if not _valid_painting_draft(draft):
+        return None
+    return {"id": list(pid), "author": author, "draft": draft}
 # Legacy identity and seed belong to local state, not the public source tree.
 # Missing configuration permits fresh worlds but must not silently regenerate
 # an existing legacy world whose seed is unknown.
@@ -1275,8 +1351,38 @@ def handle(c, addr):
                 send(c, {"type": "realm_props", "realm": realm, "entries": []})
             elif t == "get_auction":
                 send(c, {"type": "auction_board", "now": int(time.time()), "lots": [], "receipts": []})
+            elif t == "publish_painting":
+                painting = make_shared_painting(msg.get("painting"), state)
+                if painting is None:
+                    send(c, {"type": "painting_rejected",
+                             "reason": "invalid painting"})
+                else:
+                    key = bytes(painting["id"]).hex()
+                    with lock:
+                        PAINTINGS[:] = [p for p in PAINTINGS
+                                        if bytes(p["id"]).hex() != key]
+                        PAINTINGS.insert(0, painting)
+                        try:
+                            save_paintings()
+                        except OSError as exc:
+                            log(f"  painting save failed: {exc!r}")
+                        recipients = [(ident, peer) for ident, peer in SESSIONS.items()
+                                      if peer.get("joined")]
+                    packet = {"type": "painting_shared", "painting": painting}
+                    for ident, peer in recipients:
+                        try:
+                            send(CLIENTS[ident], packet)
+                        except (OSError, KeyError):
+                            pass
+                    send(c, {"type": "recent_paintings",
+                             "ids": [p["id"] for p in PAINTINGS[:9]]})
             elif t == "get_paintings":
-                send(c, {"type": "recent_paintings", "ids": []})
+                with lock:
+                    snapshot = list(PAINTINGS)
+                for painting in snapshot:
+                    send(c, {"type": "painting_shared", "painting": painting})
+                send(c, {"type": "recent_paintings",
+                         "ids": [p["id"] for p in snapshot[:9]]})
             elif t == "list_realms":
                 keys = list(dict.fromkeys(FEATURED_DIMENSIONS +
                             [key[10:] for key in REALMS if key.startswith("dimension:")]))[:64]

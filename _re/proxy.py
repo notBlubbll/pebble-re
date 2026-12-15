@@ -114,6 +114,44 @@ try:
         CT_IDS = {int(line.strip()) for line in _ct_file if line.strip().isdigit()}
 except OSError:
     CT_IDS = set()
+PAINTINGS_FILE = os.environ.get("PEBBLE_PROXY_PAINTINGS") or os.path.join(CAP, "paintings.jsonl")
+PAINTINGS_SEEN = set()
+try:
+    with open(PAINTINGS_FILE, encoding="utf-8") as _paint_file:
+        for _paint_line in _paint_file:
+            try:
+                _entry = json.loads(_paint_line)
+                _painting = _entry.get("painting") if isinstance(_entry, dict) else None
+                _pid = _painting.get("id") if isinstance(_painting, dict) else None
+                if (isinstance(_pid, list) and len(_pid) == 16
+                        and all(type(v) is int and 0 <= v <= 255 for v in _pid)):
+                    PAINTINGS_SEEN.add(bytes(_pid).hex())
+            except (ValueError, TypeError):
+                pass
+except OSError:
+    pass
+
+
+def record_painting(painting):
+    """Persist a painting_shared record once, keyed by its 16-byte id."""
+    if not PAINTINGS_FILE or not isinstance(painting, dict):
+        return False
+    pid = painting.get("id")
+    if not (isinstance(pid, list) and len(pid) == 16
+            and all(type(v) is int and 0 <= v <= 255 for v in pid)):
+        return False
+    key = bytes(pid).hex()
+    if key in PAINTINGS_SEEN:
+        return False
+    PAINTINGS_SEEN.add(key)
+    entry = {"recorded": time.strftime("%Y-%m-%dT%H:%M:%S"), "painting": painting}
+    try:
+        with open(PAINTINGS_FILE, "a", encoding="utf-8") as out:
+            out.write(json.dumps(entry, separators=(",", ":")) + "\n")
+    except OSError:
+        PAINTINGS_SEEN.discard(key)
+        return False
+    return True
 
 
 def test_area_cells(spawn, yaw):
@@ -1314,6 +1352,13 @@ def pump(src, dst, tag, spectator=None, session=None):
                         sm = json.loads(body)
                     except Exception:
                         sm = {}
+                    if sm.get("type") == "painting_shared" \
+                            and isinstance(sm.get("painting"), dict):
+                        if record_painting(sm["painting"]):
+                            draft = sm["painting"].get("draft")
+                            title = draft.get("title", "") if isinstance(draft, dict) else ""
+                            log(f"recorded painting: {title!r} by "
+                                f"{sm['painting'].get('author', '')}")
                     if CT_IDS and sm.get("type") in ("ground_news", "ground_items",
                                                       "ground_dropped"):
                         ct_ids = set(CT_IDS)

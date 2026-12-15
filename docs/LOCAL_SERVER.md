@@ -11,6 +11,11 @@ Client and server state, captured packets, login tokens, webhook configuration,
 and real player appearances must remain private. The client can make writes
 outside its configured save root; complete isolation is not established.
 
+Published player paintings (`publish_painting`) are stored newest-first in
+`STATE/paintings.json`, broadcast as `painting_shared` to joined clients, and
+returned (all stored records plus the newest 9 ids in `recent_paintings`) when a
+client sends `get_paintings`.
+
 ## Geometry and isolated tests
 
 The experimental server defaults to reading `_re/snapshot_cells.txt` and
