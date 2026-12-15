@@ -12,6 +12,7 @@ import time
 import unittest
 
 from _re.item_max_stack import MAX_STACK as ITEM_MAX_STACK
+from _re.block_names import lookup as lookup_block_name
 
 
 def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
@@ -22,7 +23,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     wanted = {"pump", "test_area_cells", "test_area_edits", "parse_cheat_command",
               "parse_dupe_command", "parse_item_spec", "parse_summon_command",
-              "parse_ct_command", "make_stack", "join_leave_text",
+              "parse_ct_command", "make_stack", "item_label", "join_leave_text",
               "record_painting", "next_drop_id", "drop_replies", "held_item",
               "item_max_stack"}
     body = [node for node in tree.body
@@ -52,6 +53,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                "CT_COUNT": 1, "CT_INTERVAL": 0.1, "CT_IDS": set(),
                "CT_IDS_FILE": None,
                "PAINTINGS_FILE": paintings_file or "", "PAINTINGS_SEEN": set(),
+               "lookup_block_name": lookup_block_name,
                "ITEM_MAX_STACK": ITEM_MAX_STACK}
     exec(compile(module, str(path), "exec"), context)
     return context
@@ -756,11 +758,11 @@ class CheatCommands(unittest.TestCase):
         self.assertEqual(upstream[-1]["type"], "throw_ground_item")
         self.assertEqual(upstream[-1]["item"]["p"], [3.0, 64.0, 4.0])
         self.assertEqual(replies[0]["text"],
-                         "Dropped 1 item 209 at your feet (give refused)")
+                         "Dropped 1 Bells at your feet (give refused)")
         _, upstream, replies = self.run_pump([{"type": "chat", "text": ".g 8"}],
                                              drop_reply="cheats")
         self.assertEqual(upstream[-1], {"type": "creative_stack", "item": 8, "count": 1})
-        self.assertEqual(replies[0]["text"], "Gave 1 item 8")
+        self.assertEqual(replies[0]["text"], "Gave 1 Glass")
 
     def test_drop_uses_throw_with_item_max_stack_and_clamps_count(self):
         messages = [{"type": "pose_motion", "position": [1.0, 64.0, 2.0],
@@ -790,7 +792,7 @@ class CheatCommands(unittest.TestCase):
         self.assertEqual(drop["item"]["p"], [3.0, 64.0, 4.0])
         self.assertEqual(drop["item"]["max"], 64)
         self.assertEqual(replies[0]["text"],
-                         "Dropped 1 item 212:34 at your feet (give refused)")
+                         "Dropped 1 Mintfrost at your feet (give refused)")
 
     def test_drop_keeps_item_data(self):
         messages = [{"type": "pose_motion", "position": [1.0, 64.0, 2.0],
@@ -800,7 +802,10 @@ class CheatCommands(unittest.TestCase):
         drop = upstream[-1]
         self.assertEqual(drop["item"]["stack"], {"id": 212, "n": 3, "data": 34})
         self.assertEqual(drop["item"]["p"], [1.0, 64.0, -1.0])
-        self.assertEqual(replies[0]["text"], "Dropped 3 item 212:34")
+        self.assertEqual(replies[0]["text"], "Dropped 3 Mintfrost")
+        _, _, replies = self.run_pump([{"type": "chat", "text": ".d 200"}],
+                                      drop_reply="cheats")
+        self.assertEqual(replies[0]["text"], "Dropped 1 White Stone Bricks")
 
     def test_summon_mirrors_summon_item_in_front_and_with_coords(self):
         messages = [{"type": "pose_motion", "position": [1.0, 64.0, 2.0],
@@ -812,7 +817,7 @@ class CheatCommands(unittest.TestCase):
         self.assertEqual(drop["item"]["stack"], {"id": 212, "n": 3, "data": 34})
         self.assertEqual(drop["item"]["p"], [1.0, 64.0, -1.0])
         self.assertEqual(drop["item"]["max"], 64)
-        self.assertEqual(replies[0]["text"], "Dropped 3 x item 212:34")
+        self.assertEqual(replies[0]["text"], "Dropped 3 x Mintfrost")
         _, upstream, replies = self.run_pump(
             [{"type": "chat", "text": ".s item 256 5 10 20 30"}],
             drop_reply="cheats")
@@ -1022,10 +1027,10 @@ class CheatCommands(unittest.TestCase):
 
     def test_dupe_drops_the_exact_held_stack_with_all_metadata(self):
         for held, name in (
-            ({"id": 209, "n": 3, "data": 1}, "item 209"),
+            ({"id": 209, "n": 3, "data": 1}, "Bells"),
             ({"id": 347, "n": 1, "data": 3947}, "item 347"),
             ({"id": 8, "n": 64, "data": 0, "mat": 65501, "trim": 77},
-             "item 8"),
+             "Glass"),
         ):
             with self.subTest(held=held):
                 save = {"inventory": {"main": [held], "sel": 0}}

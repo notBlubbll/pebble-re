@@ -70,6 +70,13 @@ except ImportError:  # script run directly from _re/
         from item_max_stack import MAX_STACK as ITEM_MAX_STACK
     except ImportError:  # pragma: no cover
         ITEM_MAX_STACK = {}
+try:
+    from _re.block_names import lookup as lookup_block_name
+except ImportError:  # script run directly from _re/
+    try:
+        from block_names import lookup as lookup_block_name
+    except ImportError:  # pragma: no cover
+        lookup_block_name = None
 DROP_AHEAD = 3.0
 # The cheat replies carry the "pebble" style on the message itself; the sender
 # uses the system id, so the client draws no head.
@@ -376,6 +383,22 @@ def make_stack(item_id, count, data=0):
     if data:
         stack["data"] = data
     return stack
+
+
+def item_label(item_id, data=0):
+    """Display name for an item/block id (+ optional data) from our tables."""
+    name = DROP_NAMES.get(item_id)
+    if name is not None:
+        return name
+    if lookup_block_name is not None:
+        name = lookup_block_name(item_id, data)
+        if name:
+            return name
+        if data:
+            base = lookup_block_name(item_id, 0)
+            if base:
+                return f"{base}:{data}"
+    return f"item {item_id}"
 
 
 def join_leave_text(message, own_id=None):
@@ -849,7 +872,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                         if held is not None:
                             item_id = held.get("id")
                             count = held.get("n") if type(held.get("n")) is int else 1
-                            name = DROP_NAMES.get(item_id, f"item {item_id}")
+                            held_data = held.get("data") if type(held.get("data")) is int else 0
+                            name = item_label(item_id, held_data)
                             # Never ask creative_stack for a dupe: the live creative
                             # table only accepts 26 ids, so anything else is refused
                             # with "That stack is unavailable in live creative mode."
@@ -878,7 +902,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                         elif last_drop is not None:
                             base = last_drop.get("item") or {}
                             stack = base.get("stack") or {}
-                            name = DROP_NAMES.get(stack.get("id"), f"item {stack.get('id')}")
+                            stack_data = stack.get("data") if type(stack.get("data")) is int else 0
+                            name = item_label(stack.get("id"), stack_data)
                             for _ in range(dupe):
                                 item = dict(base)
                                 item["id"] = next_drop_id()
@@ -909,9 +934,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                              if not handled and m.get("type") in ("chat", "channel_chat") else None)
                     if cheat is not None:
                         action, item_id, count, item_data = cheat
-                        name = DROP_NAMES.get(item_id, f"item {item_id}")
-                        if item_data:
-                            name = f"{name}:{item_data}"
+                        name = item_label(item_id, item_data)
                         realm = session.get("realm") or last_realm
                         if action == "give":
                             if (item_data != 0
@@ -992,9 +1015,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                                     last_pose[2] - DROP_AHEAD * math.cos(last_yaw)]
                         else:
                             spot = list(spot)
-                        name = DROP_NAMES.get(item_id, f"item {item_id}")
-                        if item_data:
-                            name = f"{name}:{item_data}"
+                        name = item_label(item_id, item_data)
                         if DROP_UPSTREAM:
                             max_stack = item_max_stack(item_id)
                             item = {"id": next_drop_id(),
@@ -1096,9 +1117,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                             thread = threading.Thread(target=ct_loop, daemon=True)
                             session["ct_thread"] = thread
                             thread.start()
-                            label = DROP_NAMES.get(ct_item, f"item {ct_item}")
-                            if ct_data:
-                                label = f"{label}:{ct_data}"
+                            label = item_label(ct_item, ct_data)
                             text = (f".ct: {ct_count} x {label} every {ct_interval:g}s "
                                     f"(client-side hidden)")
                             log(f".ct started: {ct_count} x item {ct_item} data={ct_data} "

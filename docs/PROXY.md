@@ -60,10 +60,12 @@ head. `PEBBLE_PROXY_DROP_REPLY` selects the shape: `styled` (default),
 (your own player), `error` (fatal to the client - avoid).
 
 Item names come from the reverse-engineered catalogue in
-[`docs/ITEMS.md`](../docs/ITEMS.md); the generated table is `_re/item_names.py`.
-Ids the doc does not cover print `item <id>` - the catalogue below 256 is built
-at runtime. The `1 -> Stone` material id is the operator mapping and is marked as
-such in that file.
+[`docs/ITEMS.md`](../docs/ITEMS.md) (`_re/item_names.py`, ids >= 256) plus the
+modeled block lookup in [`docs/BLOCKS.md`](../docs/BLOCKS.md)
+(`_re/block_names.py`, ids < 256 and `id:data` variants such as `212:34` ->
+Mintfrost, `200` -> White Stone Bricks). Ids neither table covers print
+`item <id>`. The `1 -> Stone` material id is the operator mapping and is marked
+as such in `item_names.py`.
 
 `.g` is also limited by the server's live creative table: the 26 ids the 1207
 client allows (`1-8, 10, 35, 36, 41, 42, 45, 50, 55-57, 89, 91, 96, 105-108, 206`)
