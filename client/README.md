@@ -31,8 +31,8 @@ python -m client
 # or paste it into the masked reconnect field after launch.
 python -m client --server tls://pebbleworlds.com:28443 --name YOUR_NAME --connect
 
-# Local emulator (start _re/server.py on its port first; default PEBBLE_PORT=28444
-# when launched through _re/start_local.ps1 or set PEBBLE_PORT explicitly).
+# Pebble Custom (local emulator: start _re/server.py on its port first; default
+# PEBBLE_PORT=28444 when launched through _re/start_local.ps1 or set PEBBLE_PORT).
 python -m client --server 127.0.0.1:28444 --name OfflineTest --token 000... --connect
 
 # Local TLS-proxy path (pebble-re/_re/proxy.py in front of the official server).
@@ -52,16 +52,20 @@ Options:
 
 Inside the window the **mode** dropdown selects where to connect:
 
-1. **Official (pebbleworlds.com)** — `tls://pebbleworlds.com:28443` (default).
-2. **Local emulator (127.0.0.1:28444)** — plain TCP to the experimental
-   `_re/server.py` emulator (set `PEBBLE_PORT` on the emulator side).
-3. **Local proxy (127.0.0.1:28443)** — plain TCP to `_re/proxy.py` (which forwards
-   to the official TLS server and adds its client-side commands).
-4. **Custom** — keep the editable server field and type any `host:port` / scheme.
+1. **Pebble Official Profile** — the real official server,
+   `tls://pebbleworlds.com:28443` (default).
+2. **Pebble Proxy** — plain TCP to our proxy `_re/proxy.py` at
+   `127.0.0.1:28443` (which forwards to the official TLS server and adds its
+   client-side commands).
+3. **Pebble Custom** — the custom server preset: plain TCP to the experimental
+   `_re/server.py` custom server at `127.0.0.1:28444` (set `PEBBLE_PORT` on the
+   server side; edit the server field to use another custom address/port).
+4. **Custom Address** — keep the editable server field and type any
+   `host:port` / scheme.
 
-Choosing a preset fills the server field; editing the field switches the dropdown
-to Custom automatically. The name / world / reconnect / invite fields are all
-editable before pressing **Connect**.
+Choosing a preset fills the server field; editing the field away from a preset
+switches the dropdown to Custom Address automatically. The name / world /
+reconnect / invite fields are all editable before pressing **Connect**.
 
 > The reconnect token is never printed to the console or written to logs. Some
 > official sessions rotate the token in `welcome.reconnect`; when that happens the

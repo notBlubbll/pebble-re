@@ -1,4 +1,4 @@
-"""MITM recorder for Pebble: plain TCP in, TLS to the real server, every frame logged.
+"""Pebble Proxy: MITM recorder for Pebble, plain TCP in, TLS to the real server, every frame logged.
 
 Usage:  python _re/proxy.py
 Then:   $env:PEBBLE_SERVER = "127.0.0.1:28443"; Pebble.exe

@@ -153,6 +153,15 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(realm_dimension("book-1"),
                          {"kind": "dimension", "key": "book-1"})
 
+    def test_server_mode_preset_labels(self):
+        from client.app import CUSTOM_PRESET_LABEL, SERVER_PRESETS
+        presets = dict(SERVER_PRESETS)
+        self.assertEqual(presets["Pebble Official Profile"],
+                         "tls://pebbleworlds.com:28443")
+        self.assertEqual(presets["Pebble Proxy"], "127.0.0.1:28443")
+        self.assertEqual(presets["Pebble Custom"], "127.0.0.1:28444")
+        self.assertIsNone(presets[CUSTOM_PRESET_LABEL])
+
 
 class TerrainTests(unittest.TestCase):
     def test_deterministic_height_and_spawn(self):

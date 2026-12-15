@@ -1,6 +1,7 @@
-# Experimental proxy features
+# Pebble Proxy — experimental features
 
-The independent-server experiment and the official-server proxy are separate.
+**Pebble Proxy** (`_re/proxy.py`) is our local official-server proxy. The
+independent-server experiment and the official-server proxy are separate.
 The proxy offers two local-only conveniences: the `/g` drop command and the
 split `/v` toggle below. Use only with a disposable profile; a copied local
 profile does not isolate an official online account or world.

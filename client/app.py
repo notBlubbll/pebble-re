@@ -42,11 +42,12 @@ except Exception:  # optional repository helper; the client still runs alone
 
 
 SERVER_PRESETS = (
-    ("Official (pebbleworlds.com)", "tls://pebbleworlds.com:28443"),
-    ("Local emulator (127.0.0.1:28444)", "127.0.0.1:28444"),
-    ("Local proxy (127.0.0.1:28443)", "127.0.0.1:28443"),
-    ("Custom", None),
+    ("Pebble Official Profile", "tls://pebbleworlds.com:28443"),
+    ("Pebble Proxy", "127.0.0.1:28443"),
+    ("Pebble Custom", "127.0.0.1:28444"),
+    ("Custom Address", None),
 )
+CUSTOM_PRESET_LABEL = "Custom Address"
 
 PANEL_BG = "#151a21"
 LOG_BG = "#0d1117"
@@ -230,7 +231,7 @@ class PebbleGuiApp:
                                                 or os.environ.get("PEBBLE_GUI_WORLD_SIZE",
                                                                   DEFAULT_WORLD_SIZE)))
 
-        # Server mode selector: official vs local emulator vs local proxy/custom.
+        # Server mode selector: Pebble Official Profile / Pebble Proxy / Pebble Custom / manual.
         style = ttk.Style()
         try:
             style.theme_use("clam")
@@ -245,7 +246,7 @@ class PebbleGuiApp:
         self.preset_addresses = {label: address for label, address in SERVER_PRESETS}
         current_address = self.server_var.get().strip() or DEFAULT_SERVER
         current_label = next((label_text for label_text, address in SERVER_PRESETS
-                              if address == current_address), "Custom")
+                              if address == current_address), CUSTOM_PRESET_LABEL)
         self.preset_var = tk.StringVar(value=current_label)
         label(0, 0, "mode")
         self.preset_box = ttk.Combobox(
@@ -445,13 +446,13 @@ class PebbleGuiApp:
             self.server_var.set(address)
             self._log(f"Server mode: {label_text} -> {address}", "dim")
         else:
-            self._log("Server mode: Custom (edit the server field below).", "dim")
+            self._log("Server mode: Custom Address (edit the server field below).", "dim")
 
     def _on_server_typed(self, _event=None):
         typed = self.server_var.get().strip()
         fixed = {address for label_text, address in SERVER_PRESETS if address}
-        if typed not in fixed and self.preset_var.get() != "Custom":
-            self.preset_var.set("Custom")
+        if typed not in fixed and self.preset_var.get() != CUSTOM_PRESET_LABEL:
+            self.preset_var.set(CUSTOM_PRESET_LABEL)
 
     # ------------------------------------------------------------- logging
     def _log(self, text, tag="info"):
