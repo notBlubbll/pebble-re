@@ -92,6 +92,12 @@ emulator (seconds, `0` disables). A notice that arrives during the wait is
 queued and sent when it expires; the emulator also cancels a queued join notice
 if the player disconnects before it fires.
 
+On the proxy a kick or leave (`leaving`/`moderated`, or the client sending
+`leaving` to return to the title) stops the timer and clears the in-game flag,
+so queued notices are kept and only flushed after the next `joined` plus a full
+delay. A rejection `error` on the title screen can therefore never be sent
+early.
+
 Deaths use the same headless line. The upstream `death_notice` is rewritten to
 `{"type": "error", "message": "Name was slain by cause"}` / `"Name died
 (cause)"` for the other players, and dropped entirely for the victim: that

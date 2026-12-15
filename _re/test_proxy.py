@@ -272,6 +272,46 @@ class ProxyRewrites(unittest.TestCase):
                 sock.close()
             worker.join(timeout=3)
 
+    def test_kick_resets_the_notice_delay_and_holds_queued_notices(self):
+        ctx = load_pump(notice_delay=0.3, inject_operator=False)
+        sender, src = socket.socketpair()
+        dst, receiver = socket.socketpair()
+        for sock in (sender, receiver):
+            sock.settimeout(0.5)
+        session = {}
+        worker = threading.Thread(target=ctx["pump"],
+                                  args=(src, dst, "S>C", None, session), daemon=True)
+        worker.start()
+        try:
+            sender.sendall(encode({"type": "joined", "realm": {"kind": "hall"},
+                                   "revision": 1}))
+            self.assertEqual(read_frame(receiver)["type"], "joined")
+            sender.sendall(encode({"type": "leaving", "why": "kicked"}))
+            while True:
+                out = read_frame(receiver)
+                if out.get("type") == "leaving":
+                    break
+            sender.sendall(encode({"type": "join_leave", "name": "MrGreaterThan",
+                                   "joined": False}))
+            with self.assertRaises((TimeoutError, OSError)):
+                read_frame(receiver)
+            self.assertFalse(session.get("ingame"))
+            self.assertEqual(len(session.get("notice_queue") or []), 1)
+            sender.sendall(encode({"type": "joined", "realm": {"kind": "hall"},
+                                   "revision": 2}))
+            self.assertEqual(read_frame(receiver)["type"], "joined")
+            receiver.settimeout(2)
+            while True:
+                out = read_frame(receiver)
+                if out.get("type") == "error":
+                    break
+            self.assertEqual(out,
+                             {"type": "error", "message": "MrGreaterThan left the world"})
+        finally:
+            for sock in (sender, src, dst, receiver):
+                sock.close()
+            worker.join(timeout=3)
+
     def test_progress_rejection_is_answered_with_progress_saved(self):
         out, _ = self.exchange("S>C", {"type": "progress_rejected",
                                        "reason": "invalid account checkpoint"})

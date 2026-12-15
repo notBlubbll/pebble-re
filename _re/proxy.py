@@ -298,6 +298,10 @@ def pump(src, dst, tag, spectator=None, session=None):
             spectator.send_client(sock, data)
 
     def flush_notices():
+        # A kick drops us back to the title screen; the timer must not push
+        # queued notices there. Keep them for the next join instead.
+        if not session.get("ingame"):
+            return
         session["notice_open"] = True
         pending = session.pop("notice_queue", [])
         for queued in pending:
@@ -305,6 +309,14 @@ def pump(src, dst, tag, spectator=None, session=None):
                 send_client(dst, queued)
             except OSError:
                 break
+
+    def leave_world():
+        session["ingame"] = False
+        session["joined_at"] = None
+        session["notice_open"] = False
+        timer = session.pop("notice_timer", None)
+        if timer is not None:
+            timer.cancel()
     try:
         while True:
             d = src.recv(65536)
@@ -371,6 +383,9 @@ def pump(src, dst, tag, spectator=None, session=None):
                             last_yaw = float(m["yaw"])
                     elif m.get("type") == "join" and isinstance(m.get("realm"), dict):
                         last_realm = m["realm"]
+                        session["ingame"] = True
+                    elif m.get("type") in ("leaving", "title"):
+                        leave_world()
                     if m.get("type") == "publish_head_look" and type(m.get("look")) is int:
                         session["look"] = m["look"]
                     if m.get("type") == "save_progress":
@@ -720,14 +735,21 @@ def pump(src, dst, tag, spectator=None, session=None):
                             session["realm"] = sm["player"]["realm"]
                     if sm.get("type") == "joined" and isinstance(sm.get("realm"), dict):
                         session["realm"] = sm["realm"]
+                        session["ingame"] = True
                         session["joined_at"] = time.time()
+                        previous = session.pop("notice_timer", None)
+                        if previous is not None:
+                            previous.cancel()
                         session["notice_open"] = NOTICE_DELAY <= 0
                         if NOTICE_DELAY > 0:
                             timer = threading.Timer(NOTICE_DELAY, flush_notices)
                             timer.daemon = True
+                            session["notice_timer"] = timer
                             timer.start()
                         else:
                             flush_notices()
+                    elif sm.get("type") in ("leaving", "moderated"):
+                        leave_world()
                     if sm.get("type") == "styled_chat" and type(sm.get("look")) is int:
                         session["look"] = sm["look"]
                     if INJECT_SUPPORTER and own_id and sm.get("type") in ("name_styles", "wearing"):
