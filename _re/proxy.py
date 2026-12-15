@@ -1576,11 +1576,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                                             separators=(",", ":")).encode()
                             send_client(dst, struct.pack(">I", len(op)) + op)
                             record("S>C", op)
-                        gm = json.dumps({"type": "game_mode", "mode": local_mode},
-                                        separators=(",", ":")).encode()
-                        send_client(dst, struct.pack(">I", len(gm)) + gm)
-                        record("S>C", gm)
-                        log(f"inject {'operator true + ' if INJECT_OPERATOR else ''}game_mode {local_mode}")
+                            log("inject operator true")
                         if INJECT_SUPPORTER and own_id and sm.get("type") == "welcome":
                             for item in ({"type": "name_styles", "players": [{"id": own_id, "style": "gold"}]},
                                          {"type": "wearing", "players": [{"id": own_id, "cape": "gold"}]}):

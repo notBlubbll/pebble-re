@@ -88,12 +88,11 @@ class ProxyRewrites(unittest.TestCase):
                 sender.sendall(struct.pack(">I", len(body)) + body)
             sender.shutdown(socket.SHUT_WR)
             worker.join(timeout=3)
-            messages = [read_frame(receiver) for _ in range(6)]
+            messages = [read_frame(receiver) for _ in range(5)]
             self.assertEqual(messages[1], {"type": "operator", "op": True})
-            self.assertEqual(messages[2], {"type": "game_mode", "mode": "creative"})
-            self.assertEqual(messages[3]["players"][0], {"id": "me", "style": "gold"})
-            self.assertEqual(messages[4]["players"][0], {"id": "me", "cape": "gold"})
-            self.assertEqual(messages[5]["players"], [{"id": "me", "style": "gold"},
+            self.assertEqual(messages[2]["players"][0], {"id": "me", "style": "gold"})
+            self.assertEqual(messages[3]["players"][0], {"id": "me", "cape": "gold"})
+            self.assertEqual(messages[4]["players"], [{"id": "me", "style": "gold"},
                                                       {"id": "other", "style": "plain"}])
         finally:
             for sock in (sender, src, dst, receiver):
@@ -102,8 +101,7 @@ class ProxyRewrites(unittest.TestCase):
     def test_operator_injection_can_be_disabled_independently(self):
         for message, expected in (
             ({"type": "operator", "op": False}, [{"type": "operator", "op": False}]),
-            ({"type": "welcome"}, [{"type": "welcome"},
-                                   {"type": "game_mode", "mode": "creative"}]),
+            ({"type": "welcome"}, [{"type": "welcome"}]),
         ):
             with self.subTest(message=message):
                 ctx = load_pump(inject_operator=False)

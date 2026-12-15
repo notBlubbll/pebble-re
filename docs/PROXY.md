@@ -203,6 +203,10 @@ or replacing one sends an edit the official server rejects.
 
 ## `.c` - local creative toggle
 
+The proxy no longer injects an automatic `game_mode` frame on `welcome` /
+`joined`, so entering a realm no longer prints a spurious
+`Game mode set to Creative.` line. `.c` still toggles the local view.
+
 Plain chat `.c` flips the proxy's local view between `creative` and `survival`
 and answers with a local `game_mode` frame, so the client prints
 "Game mode set to Creative." / "... Survival." The frame is consumed at the
