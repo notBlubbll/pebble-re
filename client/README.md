@@ -120,12 +120,24 @@ reconnect / invite fields are all editable before pressing **Connect**.
 - **Realms**: `realms`, `dimension_directory`, `dimension_entries`, `joined`,
   `operator`, `game_mode`, `clock`, `vitals`, `progress_saved`,
   `progress_rejected`, `error`, `update_required`, `pong`.
-- **Pose motion**: `pose_motion` carries the opaque u64 `motion`. The official
-  binary's exact bit layout is not reversed; this client defines its own
-  documented layout (animation tick, primary/secondary action flags, head yaw,
-  action code, swing progress, frame counter) so sitting/swimming/sprinting etc.
-  are visible in the packets, and `.motion <u64>` overrides it for experiments.
-  The official server relays the u64 verbatim.
+- **Pose motion**: `pose_motion` carries the 2026121207 u64 `motion`, decoded
+  and encoded with the official binary's 14-byte Motion layout (encoder
+  `0x1402f33f0`, serializer `0x141124500`, deserializer `0x141124620`):
+  - bits 0-7: action/swing counter (`world+0x61e8`, increments on swing/edit);
+  - bits 8-15: primary flags (sneaking, sprinting, moving, blocking, using
+    item, swinging, holding item right, lantern/left);
+  - bits 16-23: signed head pitch in degrees (`round(clamp(pitch, -90..90))`);
+  - bits 24-35: low nibbles of the held-item descriptor bytes;
+  - bits 36-39: hurt/event counter low nibble;
+  - bit 40: dead flag; bit 41: activity flag;
+  - bits 42-47: secondary flags (`!on_ground`, `pebble_flying`, swimming,
+    low 3 bits of the item-use stage);
+  - bits 48-63: `(world_time_ms % 65535) + 1`.
+  There is no dedicated ride/sit/crawl bit in this u64: like the real client,
+  minecart riding sends the cart's position/yaw with an ordinary motion while
+  `ride_vehicle`/`vehicle_moved` carry the vehicle relation. `.motion <u64>`
+  overrides the packed value for experiments; the official server relays it
+  verbatim. Remote motion is decoded back into action state for rendering.
 
 ### Terrain, palette and rendering (`client/terrain.py`, `client/app.py`)
 
@@ -281,7 +293,7 @@ python -m unittest _re.test_gui_client -v
 | `client/__main__.py` | `python -m client` launcher and CLI arguments |
 | `client/app.py` | Tkinter UI, console commands, action/movement state, software voxel renderer |
 | `client/net.py` | TCP/TLS connection, handshake, keepalive, background packet pump |
-| `client/protocol.py` | framing/codec, `cells` (ordinary + extended), progress gzip pages, looks, motion bitfield, realm bounds |
+| `client/protocol.py` | framing/codec, `cells` (ordinary + extended), progress gzip pages, looks, real 1207 motion u64, realm bounds |
 | `client/terrain.py` | deterministic terrain approximation, block palette/state bridge, Hall base slab/overlay helper |
 | `client/README.md` | this document |
 | `_re/test_gui_client.py` | offline protocol/terrain tests plus loopback integration tests |
@@ -296,15 +308,20 @@ python -m unittest _re.test_gui_client -v
 - **Hall template fallback.** The exact official Hall base generation is not
   extracted; the client uses a flat floor slab at `y = 64` plus the decoded
   official Hall overlay so the supplied geometry is walkable and correctly placed.
-- **`motion` semantics** are still unknown in the official binary. The bitfield
-  documented here is this client's own layout; the server treats the u64 as
-  opaque and echoes it.
+- **`motion` semantics** follow the reversed 1207 encoder/deserializer layout.
+  Some rare flags (the activity bit and the two secondary flags derived from
+  the local simulation's portal/special state) are exposed as raw fields and
+  default to zero; held-item descriptors are exact for the captured Wand/
+  Magical Pencil cases and zero (the common case) otherwise. The server treats
+  the u64 as opaque and relays it verbatim.
 - **Rendering is minimal** (software canvas projection): no textures, mobs,
   particles, portals, inventories UI, voice, books, auctions, shops, etc. Remote
-  players and block edits are shown; world actions that depend on server-side
-  simulation follow the server's responses. Join/leave notices use the official
-  client's `§a` chat color sampled from its screenshot (`#96dc78` foreground,
-  `#25371e` drop shadow).
+  players and block edits are shown; remote positions are pruned on
+  roster/join-leave/realm changes and filtered by current realm so stale ghosts
+  are not drawn. World actions that depend on server-side simulation follow the
+  server's responses. Join/leave notices use the official client's `§a` chat
+  color sampled from its screenshot (`#96dc78` foreground, `#25371e` drop
+  shadow).
 - **No automatic credential file management.** Reconnect tokens come from CLI,
   environment, `./reconnect_token`, or the masked field. The client never logs or
   commits tokens.

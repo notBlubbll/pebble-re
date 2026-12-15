@@ -2,6 +2,7 @@
 import base64
 import gzip
 import json
+import math
 import os
 import queue
 import socket
@@ -129,23 +130,78 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(pack_look({"eye_shape": 1, **{k: v for k, v in char.items()
                                                       if k != "eye_shape"}}), 277493993)
 
-    def test_motion_pack_roundtrip_and_override_range(self):
-        state = {"action": "sit", "sit": True, "on_ground": True, "swim": False,
-                 "sneak": True, "sprint": False, "fly": False, "crawl": False}
-        value = pack_motion(state, 0x1234, 1.25)
+    def test_motion_pack_roundtrip_matches_1207_layout(self):
+        from client.protocol import motion_time_code
+        self.assertEqual(motion_time_code(0), 1)
+        self.assertEqual(motion_time_code(65534), 65535)
+        self.assertEqual(motion_time_code(65535), 1)
+        self.assertEqual(motion_time_code(123456), (123456 % 65535) + 1)
+        state = {
+            "on_ground": False, "sneak": True, "sprint": False, "moving": True,
+            "block": True, "use": True, "swinging": True, "fly": True,
+            "swim": True, "dead": False, "held_item": 298,
+            "swing_counter": 0xAB, "hurt_counter": 0x5, "pose_stage": 2,
+        }
+        value = pack_motion(state, 0x12345, -0.5)
         self.assertTrue(0 <= value < 2 ** 64)
+        # Field offsets verified against encoder 0x1402f33f0 and serializer
+        # 0x141124500.
+        self.assertEqual((value >> 48) & 0xFFFF, motion_time_code(0x12345))
+        self.assertEqual(value & 0xFF, 0xAB)
+        self.assertEqual((value >> 8) & 0xFF,
+                         1 | 4 | 8 | 16 | 32 | 64 | 128)
+        self.assertEqual((value >> 16) & 0xFF, (-29) & 0xFF)
+        self.assertEqual((value >> 36) & 0xF, 5)
+        self.assertEqual((value >> 40) & 1, 0)
+        self.assertEqual((value >> 41) & 1, 0)
+        flags2 = (value >> 42) & 0x3F
+        self.assertEqual(flags2, 1 | 2 | 4 | (2 << 3))
         info = unpack_motion(value)
-        self.assertEqual(info["action"], "sit")
-        self.assertTrue(info["sit"])
-        self.assertTrue(info["sneak"])
-        self.assertTrue(info["on_ground"])
-        self.assertEqual(info["frame"], 0x1234)
-        self.assertFalse(info["swim"])
-        # All named action codes round-trip.
-        self.assertEqual(len(set(unpack_motion(pack_motion(
-            {"action": name}, 1, 0.0))["action"] for name in
-            ("idle", "walk", "sprint", "jump", "fly", "swim", "sit", "sneak",
-             "crawl", "climb", "glide", "ride", "swing", "block", "use"))), 15)
+        self.assertEqual(info["time_code"], motion_time_code(0x12345))
+        self.assertEqual(info["counter"], 0xAB)
+        self.assertTrue(info["sneak"] and info["moving"] and info["block"])
+        self.assertTrue(info["use"] and info["swinging"])
+        self.assertTrue(info["holding_item_right"] and info["holding_item_left"])
+        self.assertEqual(info["head_pitch"], -29)
+        self.assertAlmostEqual(info["pitch"], math.radians(-29))
+        self.assertEqual(info["hurt_counter"], 5)
+        self.assertFalse(info["on_ground"])
+        self.assertTrue(info["fly"] and info["swim"])
+        self.assertEqual(info["pose_stage"], 2)
+        # Pitch clamps to [-90, 90] as an int8.
+        self.assertEqual(unpack_motion(pack_motion({"head_pitch": 300}))["head_pitch"], 90)
+        self.assertEqual(unpack_motion(pack_motion({"head_pitch": -300}))["head_pitch"], -90)
+
+    def test_motion_decodes_real_1207_capture_values(self):
+        # Minecart-riding capture motion 0xa77e000000e6001f (session-
+        # 20261215-121058.log): ordinary idle flags, no invented ride bit.
+        riding = unpack_motion(0xA77E000000E6001F)
+        self.assertEqual(riding["time_code"], 0xA77E)
+        self.assertEqual(riding["counter"], 0x1F)
+        self.assertEqual(riding["flags"], 0)
+        self.assertEqual(riding["head_pitch"], -26)
+        self.assertEqual(riding["held"], (0, 0, 0))
+        self.assertEqual(riding["flags2"], 0)
+        self.assertTrue(riding["on_ground"])
+        self.assertFalse(riding["dead"])
+        # Dead/void capture motion 0x5ecb053000fa0000: dead bit 40 set,
+        # hurt counter 3, airborne bit in flags2.
+        dead = unpack_motion(0x5ECB053000FA0000)
+        self.assertEqual(dead["time_code"], 0x5ECB)
+        self.assertEqual(dead["head_pitch"], -6)
+        self.assertEqual(dead["hurt_counter"], 3)
+        self.assertTrue(dead["dead"])
+        self.assertFalse(dead["active"])
+        self.assertEqual(dead["flags2"], 1)
+        self.assertFalse(dead["on_ground"])
+        # Riding state has no dedicated motion bit; pack must match idle.
+        base = {"on_ground": True, "held_item": 0}
+        self.assertEqual(pack_motion({**base, "ride": True}, 1000, 0.0),
+                         pack_motion(base, 1000, 0.0))
+        self.assertEqual(pack_motion({"held_item": 298}, 1000, 0.0) & (1 << 15), 1 << 15)
+        self.assertEqual(pack_motion({"held_item": 310,
+                                      "held": {"id": 310, "data": 2743}}, 1000, 0.0)
+                         >> 24 & 0xFFF, 0xCAA)
 
     def test_realm_helpers(self):
         self.assertEqual(realm_home("abc"), {"kind": "home", "owner": "abc"})
@@ -166,6 +222,99 @@ class ProtocolTests(unittest.TestCase):
         from client.app import JOIN_LEAVE_COLOR, JOIN_LEAVE_SHADOW
         self.assertEqual(JOIN_LEAVE_COLOR, "#96dc78")  # rgb(150,220,120)
         self.assertEqual(JOIN_LEAVE_SHADOW, "#25371e")  # rgb(37,55,30)
+
+
+class AppStateTests(unittest.TestCase):
+    def _stub(self):
+        from client.app import PebbleGuiApp
+        app = PebbleGuiApp.__new__(PebbleGuiApp)
+        app.players = {}
+        app.vehicles = {}
+        app.riding_vehicle = None
+        app.roster = []
+        app.friends = []
+        app.realm = {"kind": "hall"}
+        app.session = None
+        app.joined = False
+        app.last_packets = []
+        app.packet_trace = False
+        app.viewport_chat = []
+        app.view_dirty = False
+        app.logs = []
+        app._log = lambda text, tag="info": app.logs.append((tag, text))
+        app._add_viewport_chat = lambda *args, **kwargs: None
+        app._mark_dirty = lambda: setattr(app, "view_dirty", True)
+        return app
+
+    def test_roster_prunes_absent_players_and_other_realm_positions(self):
+        app = self._stub()
+        app.players = {
+            "alice": {"name": "Alice", "position": [1, 2, 3],
+                      "realm": {"kind": "hall"}},
+            "bob": {"name": "Bob", "position": [4, 5, 6],
+                    "realm": {"kind": "home", "owner": "bob"}},
+            "ghost": {"name": "Ghost", "position": [7, 8, 9]},
+        }
+        app._on_social("roster", {"type": "roster", "players": [
+            {"id": "alice", "name": "Alice", "realm": {"kind": "hall"}},
+            {"id": "bob", "name": "Bob",
+             "realm": {"kind": "home", "owner": "bob"}},
+        ]})
+        self.assertNotIn("ghost", app.players)
+        self.assertIn("position", app.players["alice"])
+        self.assertNotIn("position", app.players["bob"])
+        self.assertEqual({p["id"] for p in app.roster}, {"alice", "bob"})
+
+    def test_join_leave_leave_removes_stale_player(self):
+        app = self._stub()
+        app.players = {"alice": {"name": "Alice", "position": [1, 2, 3]},
+                       "bob": {"name": "Bob", "position": [4, 5, 6]}}
+        app.roster = [{"id": "alice", "name": "Alice"},
+                      {"id": "bob", "name": "Bob"}]
+        app._handle_packet({"type": "join_leave", "name": "Alice",
+                            "joined": False})
+        self.assertNotIn("alice", app.players)
+        self.assertEqual([p["id"] for p in app.roster], ["bob"])
+
+    def test_on_pose_decodes_real_motion_and_marks_realm(self):
+        app = self._stub()
+        app._on_pose({"id": "p1", "position": [1.0, 2.0, 3.0], "yaw": 0.5},
+                     0xA77E000000E6001F)
+        entry = app.players["p1"]
+        self.assertEqual(entry["realm"], {"kind": "hall"})
+        self.assertEqual(entry["motion"], 0xA77E000000E6001F)
+        self.assertEqual(entry["motion_info"]["head_pitch"], -26)
+        self.assertEqual(entry["motion_info"]["counter"], 0x1F)
+        self.assertTrue(entry["motion_info"]["on_ground"])
+        # A legacy pose clears stale decoded motion so animations don't stick.
+        app._on_pose({"id": "p1", "position": [2.0, 2.0, 3.0],
+                      "yaw": 0.25}, None)
+        self.assertIsNone(entry["motion_info"])
+
+    def test_on_joined_clears_remote_positions_and_sends_pose_immediately(self):
+        from client.app import PebbleGuiApp
+        app = self._stub()
+        app.players = {"old": {"name": "Old", "position": [9, 9, 9]}}
+        app.vehicles = {"1": {"id": 1}}
+        app.spawn = [0.0, 0.0, 0.0]
+        app.pos = [0.0, 0.0, 0.0]
+        app.vel = [0.0, 0.0, 0.0]
+        app.on_ground = False
+        app.hall_mode = False
+        app._col_cache = {}
+        app._clear_world = lambda: None
+        app._set_terrain = lambda *args, **kwargs: None
+        app._set_terrain_label = lambda: None
+        app.last_pose = 99.0
+        sent = []
+        app._send_pose = lambda: sent.append(True)
+        app._on_joined({"realm": {"kind": "hall"}, "seed": None,
+                        "revision": 7, "editable": False})
+        self.assertEqual(app.players, {})
+        self.assertEqual(app.vehicles, {})
+        self.assertTrue(app.joined)
+        self.assertEqual(sent, [True])
+        self.assertNotEqual(app.last_pose, 99.0)
 
 
 class TerrainTests(unittest.TestCase):
@@ -358,16 +507,20 @@ class NetClientIntegrationTests(unittest.TestCase):
         self.assertEqual(changed["edits"], [{"position": [7, 53, 378], "state": 64}])
         self.assertEqual(changed["by"], client.info.player_id)
 
-        self.assertTrue(client.pose([6.5, 51.0, 377.5], 0.25,
-                                    pack_motion({"action": "sit", "sit": True}, 3, 0.25)))
+        motion = pack_motion({"sneak": True, "on_ground": True, "held_item": 1},
+                             3000, -0.25)
+        self.assertTrue(client.pose([6.5, 51.0, 377.5], 0.25, motion))
         pose = _wait_packet(client, lambda p: p.get("type") == "poses_moving"
                             and any(pl.get("id") == client.info.player_id
                                     for pl in p.get("players", [])))
         ids = [pl["id"] for pl in pose["players"]]
         index = ids.index(client.info.player_id)
         self.assertEqual(pose["players"][index]["position"], [6.5, 51.0, 377.5])
-        self.assertEqual(pose["motions"][index],
-                         pack_motion({"action": "sit", "sit": True}, 3, 0.25))
+        self.assertEqual(pose["motions"][index], motion)
+        decoded = unpack_motion(motion)
+        self.assertTrue(decoded["sneak"])
+        self.assertEqual(decoded["head_pitch"], -14)
+        self.assertTrue(decoded["holding_item_right"])
 
     def test_join_hall_and_second_client_chat_and_roster(self):
         a, _ = self.make_client("OfflineTest")
@@ -405,6 +558,27 @@ class NetClientIntegrationTests(unittest.TestCase):
                               and p.get("text") == "global ping")
         self.assertEqual(chat_b["from"]["id"], a.info.player_id)
         self.assertTrue(chat_b.get("global"))
+        # Same-realm pose_motion is relayed with the real motion value.
+        motion = pack_motion({"sneak": True, "on_ground": True,
+                              "held_item": 1}, 5000, -0.2)
+        self.assertTrue(a.pose([12.5, 65.0, 34.5], 1.25, motion))
+        relayed = _wait_packet(
+            b, lambda p: p.get("type") == "poses_moving"
+            and any(pl.get("id") == a.info.player_id
+                    for pl in p.get("players", [])))
+        ids = [pl["id"] for pl in relayed["players"]]
+        index = ids.index(a.info.player_id)
+        self.assertEqual(relayed["players"][index]["position"],
+                         [12.5, 65.0, 34.5])
+        self.assertEqual(relayed["motions"][index], motion)
+        # A leaving connection disappears from the roster (no ghost entry).
+        a.close(graceful=False)
+        roster = _wait_packet(
+            b, lambda p: p.get("type") == "roster"
+            and all(pl.get("id") != a.info.player_id
+                    for pl in p.get("players", [])))
+        self.assertNotIn(a.info.player_id,
+                         {pl.get("id") for pl in roster["players"]})
 
 
 if __name__ == "__main__":

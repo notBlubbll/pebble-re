@@ -1,10 +1,10 @@
 """Wire codec and protocol helpers for the minimal Pebble GUI client.
 
-The framing, cell layout, progress gzip pages and packed look format are the
-capture-verified 2026121207 shapes documented in this repository.  The
-`motion` u64 is not reversed in the official binary; this client uses a small,
-documented bitfield for its own pose/action state and relays it as an opaque
-u64 (`.motion <value>` can override it for experiments).
+The framing, cell layout, progress gzip pages, packed look format and the
+2026121207 `motion` u64 layout are the capture/static-analysis verified shapes
+documented in this repository.  `pack_motion`/`unpack_motion` implement the
+same 14-byte Motion struct and wire packing as the official binary
+(encoder `0x1402f33f0`, serializer `0x141124500`, deserializer `0x141124620`).
 """
 from __future__ import annotations
 
@@ -337,111 +337,222 @@ DEFAULT_CHARACTER = {
 DEFAULT_LOOK = pack_look(DEFAULT_CHARACTER)
 
 
-MOTION_FLAG_ALIVE = 1 << 0
-MOTION_FLAG_ON_GROUND = 1 << 1
-MOTION_FLAG_SNEAKING = 1 << 2
-MOTION_FLAG_SPRINTING = 1 << 3
-MOTION_FLAG_JUMPING = 1 << 4
+# ---- 2026121207 pose motion u64 -------------------------------------------
+# Official binary layout (see `_re` notes / captures):
+#   bits  0..7   byte+4  world+0x61e8 action/swing counter (byte)
+#   bits  8..15  byte+5  primary flags (see MOTION_FLAG_*)
+#   bits 16..23  byte+6  head pitch in degrees, signed int8
+#   bits 24..27  byte+7  held-item descriptor byte 0 low nibble
+#   bits 28..31  byte+8  held-item descriptor byte 1 low nibble
+#   bits 32..35  byte+9  held-item descriptor byte 2 low nibble
+#   bits 36..39  byte+10 world+0x61e9 hurt/event counter low nibble
+#   bit  40      byte+12 dead flag (e6e2==1 && ee12==0)
+#   bit  41      byte+13 activity flag (e6e2==0 && ee12==0 && active)
+#   bits 42..47  byte+11 secondary flags low 6 bits (see MOTION2_*)
+#   bits 48..63  dword+0 low 16 bits: (world_time_ms % 65535) + 1
+#
+# There is no dedicated ride/sit/crawl bit in the 1207 motion u64: the real
+# client keeps those states in other simulation state (for minecart riding it
+# sends the cart's position/yaw and an ordinary motion while `ride_vehicle` /
+# `vehicle_moved` carry the vehicle relationship).
+MOTION_FLAG_SNEAKING = 1 << 0
+MOTION_FLAG_SPRINTING = 1 << 1
+MOTION_FLAG_MOVING = 1 << 2
+MOTION_FLAG_BLOCKING = 1 << 3
+MOTION_FLAG_USING_ITEM = 1 << 4
 MOTION_FLAG_SWINGING = 1 << 5
-MOTION_FLAG_BLOCKING = 1 << 6
-MOTION_FLAG_USING = 1 << 7
+MOTION_FLAG_HOLDING_ITEM_RIGHT = 1 << 6
+MOTION_FLAG_HOLDING_ITEM_LEFT = 1 << 7
 
-MOTION2_FLYING = 1 << 0
-MOTION2_SWIMMING = 1 << 1
-MOTION2_SITTING = 1 << 2
-MOTION2_CRAWLING = 1 << 3
-MOTION2_CLIMBING = 1 << 4
-MOTION2_GLIDING = 1 << 5
-MOTION2_RIDING = 1 << 6
+MOTION2_AIRBORNE = 1 << 0          # wire bit is !on_ground (world+0xe6dc == 0)
+MOTION2_FLYING = 1 << 1            # pebble_flying (world+0xe6e1)
+MOTION2_SWIMMING = 1 << 2          # world+0xe6e0 == 1 && world+0xeca8 >= 0.5
+MOTION2_STAGE_SHIFT = 3            # world+0x61eb low 3 bits
 
-ACTION_CODES = {
-    "idle": 0, "walk": 1, "sprint": 2, "jump": 3, "fly": 4, "swim": 5,
-    "sit": 6, "sneak": 7, "crawl": 8, "climb": 9, "glide": 10,
-    "ride": 11, "swing": 12, "block": 13, "use": 14,
-}
-ACTION_NAMES = {value: name for name, value in ACTION_CODES.items()}
+MOTION_MAX_PITCH = 90
+MOTION_MIN_PITCH = -90
 
 
-def pack_motion(state: dict, tick: int, yaw: float = 0.0) -> int:
-    """Pack local animation/action state into the opaque `motion` u64.
+def motion_time_code(elapsed_ms) -> int:
+    """Encode elapsed milliseconds the way `0x1402f33f0` fills dword+0."""
+    ms = max(0.0, float(elapsed_ms))
+    return (int(ms) % 65535) + 1
 
-    Layout: bits 0-7 animation tick, 8-15 primary flags, 16-23 head yaw,
-    24-31 action code, 32-39 secondary flags, 40-47 swing/use progress,
-    48-63 frame counter.  The official client's exact layout is unknown; the
-    server relays the value verbatim and `.motion` can override it.
+
+def held_item_nibbles(state: dict):
+    """Return the three low nibbles the official encoder puts in bytes 7..9.
+
+    The official client derives these from the held stack via `0x140b4cbd0`;
+    most items/empty hands yield (0, 0, 0).  Callers may pass `held_nibbles`
+    or `held_descriptor` explicitly for special held-item visual states.
     """
-    flags = MOTION_FLAG_ALIVE
-    if state.get("on_ground", True):
-        flags |= MOTION_FLAG_ON_GROUND
-    if state.get("sneak"):
+    explicit = state.get("held_nibbles")
+    if explicit is not None:
+        try:
+            a, b, c = explicit
+        except (TypeError, ValueError):
+            a = b = c = 0
+        return (int(a) & 0xF, int(b) & 0xF, int(c) & 0xF)
+    descriptor = state.get("held_descriptor")
+    if descriptor is None:
+        held = state.get("held", state.get("held_item"))
+        if isinstance(held, dict):
+            held = held.get("id")
+        try:
+            item_id = int(held or 0)
+        except (TypeError, ValueError):
+            item_id = 0
+        descriptor = 0
+        # Known nonzero descriptors from capture analysis (`sub_140b4cbd0`).
+        # Their wire form is only the low nibble of each descriptor byte.
+        if item_id == 310:
+            descriptor = 0x0003060A  # base Wand visual; data overrides below
+            held = state.get("held")
+            if isinstance(held, dict) and held.get("data") == 2743:
+                descriptor = 0x000C0A0A
+        elif item_id == 569:
+            descriptor = 0x00080406
+    try:
+        descriptor = int(descriptor) & 0xFFFFFF
+    except (TypeError, ValueError):
+        descriptor = 0
+    return (descriptor & 0xF, (descriptor >> 8) & 0xF,
+            (descriptor >> 16) & 0xF)
+
+
+def pack_motion(state: dict, elapsed_ms=0.0, pitch=0.0) -> int:
+    """Pack local animation state into the real 2026121207 `motion` u64.
+
+    `elapsed_ms` is the client's world time in milliseconds (the official
+    encoder stores `(ms % 65535) + 1` in the high 16 bits).  `pitch` is the
+    camera pitch in radians; it is rounded and clamped to -90..90 degrees for
+    the signed byte at bits 16..23.  A `pitch`/`head_pitch` key in `state`
+    overrides the positional value.
+    """
+    if "head_pitch" in state:
+        pitch_deg = int(round(float(state["head_pitch"])))
+    else:
+        pitch_rad = state.get("pitch", pitch)
+        try:
+            pitch_deg = int(round(math.degrees(float(pitch_rad))))
+        except (TypeError, ValueError, OverflowError):
+            pitch_deg = 0
+    pitch_deg = max(MOTION_MIN_PITCH, min(MOTION_MAX_PITCH, pitch_deg))
+
+    dead = bool(state.get("dead", state.get("is_dead", False)))
+    held = state.get("held", state.get("held_item"))
+    if isinstance(held, dict):
+        held_id = held.get("id")
+    else:
+        held_id = held
+    try:
+        held_id = int(held_id or 0)
+    except (TypeError, ValueError):
+        held_id = 0
+
+    flags = 0
+    if state.get("sneak", state.get("sneaking", False)):
         flags |= MOTION_FLAG_SNEAKING
-    if state.get("sprint"):
+    sprinting = bool(state.get("sprint", state.get("sprinting", False)))
+    if sprinting:
         flags |= MOTION_FLAG_SPRINTING
-    if state.get("jumping"):
-        flags |= MOTION_FLAG_JUMPING
-    if state.get("swinging"):
-        flags |= MOTION_FLAG_SWINGING
-    if state.get("block"):
+    elif state.get("moving", state.get("walking", False)):
+        # Official encoder: bit1 = smoothed sprint bool > 0.5; bit2 =
+        # smoothed speed > 0.5 only while bit1 is not set.
+        flags |= MOTION_FLAG_MOVING
+    if state.get("block", state.get("blocking", False)):
         flags |= MOTION_FLAG_BLOCKING
-    if state.get("use"):
-        flags |= MOTION_FLAG_USING
+    if state.get("use", state.get("using_item", False)):
+        flags |= MOTION_FLAG_USING_ITEM
+    if state.get("swinging", state.get("swing", False)):
+        flags |= MOTION_FLAG_SWINGING
+    holding_right = state.get("holding_item_right")
+    if holding_right is None:
+        holding_right = bool(held_id) and not dead
+    if holding_right:
+        flags |= MOTION_FLAG_HOLDING_ITEM_RIGHT
+    if state.get("holding_item_left", held_id == 298):
+        flags |= MOTION_FLAG_HOLDING_ITEM_LEFT
+
     flags2 = 0
-    if state.get("fly"):
+    if not state.get("on_ground", True):
+        flags2 |= MOTION2_AIRBORNE
+    if state.get("fly", state.get("flying", state.get("pebble_flying", False))):
         flags2 |= MOTION2_FLYING
-    if state.get("swim"):
+    if state.get("swim", state.get("swimming", state.get("in_water", False))):
         flags2 |= MOTION2_SWIMMING
-    if state.get("sit"):
-        flags2 |= MOTION2_SITTING
-    if state.get("crawl"):
-        flags2 |= MOTION2_CRAWLING
-    if state.get("climb"):
-        flags2 |= MOTION2_CLIMBING
-    if state.get("glide"):
-        flags2 |= MOTION2_GLIDING
-    if state.get("ride"):
-        flags2 |= MOTION2_RIDING
-    action = ACTION_CODES.get(state.get("action", "idle"), 0) & 0xFF
-    head_yaw = int((yaw % (2 * math.pi)) / (2 * math.pi) * 256) & 0xFF
-    progress = int(state.get("swing_progress", 0)) & 0xFF
+    stage = state.get("pose_stage", state.get("use_stage", 0))
+    try:
+        flags2 |= (int(stage) & 0x7) << MOTION2_STAGE_SHIFT
+    except (TypeError, ValueError):
+        pass
+    flags2 |= int(state.get("extra_flags2", 0)) & 0x30
+
+    counter = int(state.get("swing_counter", state.get("counter", 0))) & 0xFF
+    hurt = int(state.get("hurt_counter", 0)) & 0xF
+    dead_bit = 1 if dead else 0
+    active_bit = 1 if state.get("active", state.get("limb_active", False)) else 0
+    n0, n1, n2 = held_item_nibbles(state)
+
     value = (
-        (tick & 0xFF)
+        (motion_time_code(elapsed_ms) & 0xFFFF) << 48
+        | (counter & 0xFF)
         | ((flags & 0xFF) << 8)
-        | (head_yaw << 16)
-        | (action << 24)
-        | ((flags2 & 0xFF) << 32)
-        | (progress << 40)
-        | ((tick & 0xFFFF) << 48)
+        | ((pitch_deg & 0xFF) << 16)
+        | ((n0 & 0xF) << 24)
+        | ((n1 & 0xF) << 28)
+        | ((n2 & 0xF) << 32)
+        | ((hurt & 0xF) << 36)
+        | (dead_bit << 40)
+        | (active_bit << 41)
+        | ((flags2 & 0x3F) << 42)
     )
     return value & 0xFFFFFFFFFFFFFFFF
 
 
 def unpack_motion(value: int) -> dict:
+    """Decode a 2026121207 `motion` u64 into the Motion struct fields."""
     value = int(value) & 0xFFFFFFFFFFFFFFFF
     flags = (value >> 8) & 0xFF
-    flags2 = (value >> 32) & 0xFF
+    flags2 = (value >> 42) & 0x3F
+    pitch_raw = (value >> 16) & 0xFF
+    head_pitch = pitch_raw - 256 if pitch_raw >= 128 else pitch_raw
+    n0 = (value >> 24) & 0xF
+    n1 = (value >> 28) & 0xF
+    n2 = (value >> 32) & 0xF
     return {
-        "tick": value & 0xFF,
-        "frame": (value >> 48) & 0xFFFF,
+        "time_code": (value >> 48) & 0xFFFF,
+        "counter": value & 0xFF,
         "flags": flags,
-        "head_yaw": (value >> 16) & 0xFF,
-        "action": ACTION_NAMES.get((value >> 24) & 0xFF, "unknown"),
+        "head_pitch": head_pitch,
+        "pitch": math.radians(head_pitch),
+        "held": (n0, n1, n2),
+        "held_code": n0 | (n1 << 8) | (n2 << 16),
+        "hurt_counter": (value >> 36) & 0xF,
+        "dead": bool((value >> 40) & 1),
+        "active": bool((value >> 41) & 1),
         "flags2": flags2,
-        "progress": (value >> 40) & 0xFF,
-        "alive": bool(flags & MOTION_FLAG_ALIVE),
-        "on_ground": bool(flags & MOTION_FLAG_ON_GROUND),
         "sneak": bool(flags & MOTION_FLAG_SNEAKING),
+        "sneaking": bool(flags & MOTION_FLAG_SNEAKING),
         "sprint": bool(flags & MOTION_FLAG_SPRINTING),
-        "jumping": bool(flags & MOTION_FLAG_JUMPING),
-        "swinging": bool(flags & MOTION_FLAG_SWINGING),
+        "sprinting": bool(flags & MOTION_FLAG_SPRINTING),
+        "moving": bool(flags & MOTION_FLAG_MOVING),
         "block": bool(flags & MOTION_FLAG_BLOCKING),
-        "use": bool(flags & MOTION_FLAG_USING),
+        "blocking": bool(flags & MOTION_FLAG_BLOCKING),
+        "use": bool(flags & MOTION_FLAG_USING_ITEM),
+        "using_item": bool(flags & MOTION_FLAG_USING_ITEM),
+        "swinging": bool(flags & MOTION_FLAG_SWINGING),
+        "holding_item_right": bool(flags & MOTION_FLAG_HOLDING_ITEM_RIGHT),
+        "holding_item_left": bool(flags & MOTION_FLAG_HOLDING_ITEM_LEFT),
+        "on_ground": not bool(flags2 & MOTION2_AIRBORNE),
+        "airborne": bool(flags2 & MOTION2_AIRBORNE),
         "fly": bool(flags2 & MOTION2_FLYING),
+        "flying": bool(flags2 & MOTION2_FLYING),
         "swim": bool(flags2 & MOTION2_SWIMMING),
-        "sit": bool(flags2 & MOTION2_SITTING),
-        "crawl": bool(flags2 & MOTION2_CRAWLING),
-        "climb": bool(flags2 & MOTION2_CLIMBING),
-        "glide": bool(flags2 & MOTION2_GLIDING),
-        "ride": bool(flags2 & MOTION2_RIDING),
+        "swimming": bool(flags2 & MOTION2_SWIMMING),
+        "in_water": bool(flags2 & MOTION2_SWIMMING),
+        "pose_stage": (flags2 >> MOTION2_STAGE_SHIFT) & 0x7,
+        "extra_flags2": flags2 & 0x30,
     }
 
 

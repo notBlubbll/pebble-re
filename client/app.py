@@ -26,7 +26,7 @@ from .protocol import (
     DEFAULT_LOOK, DEFAULT_SERVER, DEFAULT_WORLD_SIZE, BUILD,
     CellsError, RealmBounds, decode_cells_base64, decode_progress_pages,
     encode_progress_pages, pack_look, pack_motion, realm_dimension,
-    realm_hall, realm_home, realm_label, unpack_look,
+    realm_hall, realm_home, realm_label, unpack_look, unpack_motion,
 )
 from .terrain import (
     AIR, BLOCKS, HALL_BASE_Y, HALL_REGION, HALL_SPAWN, HOTBAR, MAX_HEIGHT,
@@ -136,6 +136,7 @@ class PebbleGuiApp:
         self.on_ground = False
         self.in_water = False
         self.anim_tick = 0
+        self.world_time = 0.0
         self.swing_timer = 0.0
         self.flags = {
             "sit": False, "swim": False, "sneak": False, "fly": False,
@@ -146,6 +147,11 @@ class PebbleGuiApp:
         self.motion_override = None
         self.action = "idle"
         self.swing_progress = 0
+        self.swing_counter = 0
+        self.hurt_counter = 0
+        self.moving = False
+        self.dead = False
+        self.riding_vehicle = None
         self.keys_down = set()
         self.jump_requested = False
         self.drag_last = None
@@ -157,6 +163,7 @@ class PebbleGuiApp:
         self._col_cache = {}
 
         self.players = {}
+        self.vehicles = {}
         self.roster = []
         self.friends = []
         self.name_styles = {}
@@ -523,12 +530,18 @@ class PebbleGuiApp:
         except Exception as exc:
             self.events.put(("connect_failed", str(exc)))
 
+    def _clear_players(self):
+        self.players.clear()
+        self.vehicles.clear()
+        self.riding_vehicle = None
+
     def _disconnect(self):
         net = self.net
         self.net = None
         self.connected = False
         self.joined = False
         self.connecting = False
+        self._clear_players()
         self._set_connecting(False)
         if net is not None:
             try:
@@ -582,6 +595,8 @@ class PebbleGuiApp:
                 self.session = info
                 self.connected = True
                 self.joined = False
+                self.roster = []
+                self._clear_players()
                 self._set_connecting(False)
                 self._set_terrain(info.home_seed, info.home_terrain)
                 self._log(f"Connected as {info.player_name} ({info.player_id}) — "
@@ -610,6 +625,7 @@ class PebbleGuiApp:
                 self.connected = False
                 self.joined = False
                 self.net = None
+                self._clear_players()
                 self._set_connecting(False)
                 if was_connected:
                     self._log(f"Disconnected: {reason}", "error")
@@ -650,12 +666,24 @@ class PebbleGuiApp:
             self._on_chat(packet)
         elif kind == "join_leave":
             name = packet.get("name") or packet.get("player") or "?"
-            verb = "joined" if packet.get("joined") else "left"
+            joined = bool(packet.get("joined"))
+            verb = "joined" if joined else "left"
             realm = packet.get("realm")
             extra = f" ({realm_label(realm)})" if realm else ""
             self._log(f"{name} {verb} the server{extra}", "chat_local")
             self._add_viewport_chat(f"{name} {verb}", JOIN_LEAVE_COLOR,
                                     JOIN_LEAVE_SHADOW)
+            if not joined and isinstance(name, str):
+                # Official `join_leave` carries only the name; remove stale
+                # remote positions immediately, before the next roster arrives.
+                wanted = name.casefold()
+                for pid in [pid for pid, entry in self.players.items()
+                            if str(entry.get("name", "")).casefold() == wanted]:
+                    self.players.pop(pid, None)
+                self.roster = [entry for entry in self.roster
+                               if not (isinstance(entry, dict)
+                                       and str(entry.get("name", "")).casefold() == wanted)]
+                self._mark_dirty()
         elif kind == "death_notice":
             text = packet.get("text") or packet.get("message")
             if not text:
@@ -669,6 +697,25 @@ class PebbleGuiApp:
                 motion = motions[index] if index < len(motions) else None
                 self._on_pose(player, motion)
             self._mark_dirty()
+        elif kind in ("vehicles", "vehicle_news"):
+            for vehicle in packet.get("vehicles") or []:
+                if isinstance(vehicle, dict) and vehicle.get("id") is not None:
+                    self.vehicles[str(vehicle["id"])] = vehicle
+        elif kind in ("vehicle_placed", "vehicle_moved"):
+            vid = packet.get("id")
+            if vid is not None:
+                key = str(vid)
+                vehicle = self.vehicles.setdefault(key, {"id": vid, "state": {}})
+                state = packet.get("state")
+                if isinstance(state, dict):
+                    vehicle["state"] = state
+        elif kind == "vehicle_taken":
+            vid = packet.get("id")
+            if vid is not None:
+                self.vehicles.pop(str(vid), None)
+        elif kind == "vehicle_ride":
+            if packet.get("ok") is False:
+                self.riding_vehicle = None
         elif kind == "outfits":
             for player in packet.get("players") or []:
                 if isinstance(player, dict) and player.get("id"):
@@ -721,6 +768,10 @@ class PebbleGuiApp:
         self.joined_info = packet
         self.revision = packet.get("revision", 0)
         self.editable = bool(packet.get("editable", False))
+        # Never carry remote positions from the lobby/previous realm: a stale
+        # entry would render as a ghost until that player sends a fresh pose.
+        self._clear_players()
+        self.last_pose = 0.0
         seed = packet.get("seed")
         terrain_id = packet.get("terrain")
         if seed is not None:
@@ -739,6 +790,10 @@ class PebbleGuiApp:
         extra = f"seed {seed} terrain {terrain_id}" if seed is not None else "no seed"
         self._log(f"Joined {label} — {extra}, rev {self.revision}, editable {self.editable}", "ok")
         self._set_terrain_label()
+        # Broadcast our pose immediately on realm entry instead of waiting for
+        # the next 10 Hz tick; peers then get an accurate motion frame at once.
+        self._send_pose()
+        self.last_pose = time.monotonic()
         self._mark_dirty()
 
     def _on_snapshot(self, packet):
@@ -779,15 +834,25 @@ class PebbleGuiApp:
         entries = packet.get("players") or packet.get("friends") or packet.get("entries") or []
         if kind == "roster":
             self.roster = []
+            listed = set()
             for entry in entries:
                 if isinstance(entry, dict):
                     pid = entry.get("id")
                     if pid:
                         self.roster.append(entry)
+                        listed.add(pid)
                         player = self.players.setdefault(pid, {})
                         player.update({k: v for k, v in entry.items() if k != "outfit"})
                         if isinstance(entry.get("outfit"), dict):
                             player["outfit"] = entry["outfit"]
+                        # A roster snapshot is authoritative for membership:
+                        # drop positions of players who left or are elsewhere.
+                        if (self.realm and isinstance(entry.get("realm"), dict)
+                                and entry["realm"] != self.realm):
+                            player.pop("position", None)
+                            player.pop("motion_info", None)
+            for pid in [pid for pid in self.players if pid not in listed]:
+                self.players.pop(pid, None)
             self._log(f"Roster: {len(self.roster)} player(s)", "dim")
         elif kind == "friends":
             self.friends = []
@@ -815,8 +880,18 @@ class PebbleGuiApp:
             entry["yaw"] = player.get("yaw")
         if player.get("name") and not entry.get("name"):
             entry["name"] = player["name"]
+        if self.realm is not None:
+            entry["realm"] = self.realm
+        entry["last_seen"] = time.monotonic()
         if motion is not None:
             entry["motion"] = motion
+            try:
+                entry["motion_info"] = unpack_motion(motion)
+            except Exception:
+                entry["motion_info"] = None
+        else:
+            entry["motion"] = None
+            entry["motion_info"] = None
 
     def _on_progress(self, packet):
         index = packet.get("index")
@@ -928,10 +1003,17 @@ class PebbleGuiApp:
             **self.flags,
             "on_ground": self.on_ground,
             "swim": self.flags["swim"] or self.in_water,
+            "in_water": self.in_water,
             "swinging": self.swing_timer > 0,
             "swing_progress": self.swing_progress,
             "use": self.flags["use"],
             "action": self.action,
+            "moving": self.moving,
+            "dead": self.dead,
+            "held": self.outfit.get("held"),
+            "held_item": self.held_item,
+            "swing_counter": self.swing_counter,
+            "hurt_counter": self.hurt_counter,
         }
 
     def _compute_action(self):
@@ -978,12 +1060,13 @@ class PebbleGuiApp:
         state["action"] = self.action
         state["swing_progress"] = self.swing_progress
         motion = (self.motion_override if self.motion_override is not None
-                  else pack_motion(state, self.anim_tick, self.yaw))
+                  else pack_motion(state, self.world_time * 1000.0, self.pitch))
         self.net.pose(wire_pos, self.yaw, motion)
 
     def _update_player(self, dt):
         if dt <= 0:
             return
+        self.world_time += dt
         self.anim_tick = (self.anim_tick + 1) & 0xFFFF
         if self.swing_timer > 0:
             self.swing_timer = max(0.0, self.swing_timer - dt)
@@ -1115,6 +1198,11 @@ class PebbleGuiApp:
         self.pos[2] %= self.bounds.size_z
         if self.pos[1] > self.bounds.max_y:
             self.pos[1] = float(self.bounds.max_y)
+        # Match the official encoder's smoothed speed bit: a player glued to a
+        # minecart (or sitting) sends the ordinary idle motion; only real
+        # horizontal movement sets MOTION_FLAG_MOVING.
+        self.moving = (math.hypot(self.vel[0], self.vel[2]) > 0.5
+                       and not self.flags["sit"] and not self.flags["ride"])
         if ix or iz or not self.on_ground or self.swing_timer > 0:
             self._mark_dirty()
 
@@ -1126,6 +1214,7 @@ class PebbleGuiApp:
         if name == "wave":
             self.swing_timer = 0.35
             self.swing_progress = 0
+            self.swing_counter = (self.swing_counter + 1) & 0xFF
             self._log("Wave / swing.", "info")
             self._send_pose()
             self._mark_dirty()
@@ -1355,6 +1444,7 @@ class PebbleGuiApp:
         if not (self.connected and self.net):
             self._log("Not connected.", "error")
             return
+        self._clear_players()
         self.net.join(realm)
         self.joined = False
         self.realm = realm
@@ -1597,6 +1687,7 @@ class PebbleGuiApp:
             return
         ok = self.net.edit([(x, y, z, state)], realm=self.realm)
         if ok:
+            self.swing_counter = (self.swing_counter + 1) & 0xFF
             self._set_overlay(x, y, z, state)
             self._log(f"Edit sent: ({x}, {y}, {z}) -> state {state} "
                       f"({wire_state_name(state)})", "dim")
@@ -2014,50 +2105,77 @@ class PebbleGuiApp:
                 continue
             canvas.create_polygon(*flat, fill=color, outline=color, width=1)
 
-        # ---- remote players
-        for pid, entry in self.players.items():
-            if self.session and pid == self.session.player_id:
-                continue
-            pos = entry.get("position")
-            if not (isinstance(pos, (list, tuple)) and len(pos) == 3):
-                continue
-            try:
-                px, py, pz = float(pos[0]), float(pos[1]), float(pos[2])
-            except (TypeError, ValueError):
-                continue
-            dx, dy, dz = px - eye[0], py + 0.9 - eye[1], pz - eye[2]
-            zc = dx * fwd[0] + dy * fwd[1] + dz * fwd[2]
-            if zc <= 0.3 or zc > 45:
-                continue
-            xc = dx * right[0] + dy * right[1] + dz * right[2]
-            yc = dx * up[0] + dy * up[1] + dz * up[2]
-            sx = cx + xc / zc * scale
-            sy = cy - yc / zc * scale
-            if not (-100 < sx < w + 100 and -100 < sy < h + 100):
-                continue
-            height_px = max(12.0, min(h * 0.8, 1.8 * scale / zc))
-            width_px = max(7.0, height_px * 0.42)
-            # legs/body/head blocky avatar
-            canvas.create_rectangle(sx - width_px / 2, sy - height_px * 0.38,
-                                    sx + width_px / 2, sy,
-                                    fill="#39506b", outline="#101820")
-            canvas.create_rectangle(sx - width_px / 2, sy,
-                                    sx + width_px / 2, sy + height_px * 0.45,
-                                    fill="#2a394b", outline="#101820")
-            canvas.create_oval(sx - width_px * 0.42, sy - height_px * 0.8,
-                               sx + width_px * 0.42, sy - height_px * 0.34,
-                               fill="#d7a37a", outline="#101820")
-            look = entry.get("look")
-            name = entry.get("name") or pid[:8]
-            if look is not None:
-                cols = self._look_accent(int(look))
+        # ---- remote players (only live entries in this realm)
+        if self.joined:
+            now_seen = time.monotonic()
+            for pid, entry in list(self.players.items()):
+                if self.session and pid == self.session.player_id:
+                    continue
+                entry_realm = entry.get("realm")
+                if (isinstance(entry_realm, dict) and isinstance(self.realm, dict)
+                        and entry_realm != self.realm):
+                    continue
+                pos = entry.get("position")
+                if not (isinstance(pos, (list, tuple)) and len(pos) == 3):
+                    continue
+                last_seen = entry.get("last_seen")
+                if isinstance(last_seen, (int, float)) and now_seen - last_seen > 15.0:
+                    continue
+                try:
+                    px, py, pz = float(pos[0]), float(pos[1]), float(pos[2])
+                except (TypeError, ValueError):
+                    continue
+                info = entry.get("motion_info") or {}
+                # Real 1207 motion has no ride/sit bit: a minecart rider uses
+                # ordinary flags, with its pose position glued to the cart.
+                dead = bool(info.get("dead"))
+                sneaking = bool(info.get("sneaking"))
+                swimming = bool(info.get("swimming"))
+                body_scale = 1.0
+                if dead:
+                    body_scale = 0.45
+                elif sneaking or swimming:
+                    body_scale = 0.78
+                dx, dy, dz = px - eye[0], py + 0.9 * body_scale - eye[1], pz - eye[2]
+                zc = dx * fwd[0] + dy * fwd[1] + dz * fwd[2]
+                if zc <= 0.3 or zc > 45:
+                    continue
+                xc = dx * right[0] + dy * right[1] + dz * right[2]
+                yc = dx * up[0] + dy * up[1] + dz * up[2]
+                sx = cx + xc / zc * scale
+                sy = cy - yc / zc * scale
+                if not (-100 < sx < w + 100 and -100 < sy < h + 100):
+                    continue
+                height_px = max(12.0, min(h * 0.8, 1.8 * scale / zc)) * body_scale
+                width_px = max(7.0, height_px * 0.42)
+                body_fill = "#7d8894" if dead else "#39506b"
+                leg_fill = "#65707c" if dead else "#2a394b"
+                # legs/body/head blocky avatar
                 canvas.create_rectangle(sx - width_px / 2, sy - height_px * 0.38,
-                                        sx + width_px / 2, sy - height_px * 0.06,
-                                        fill=cols, outline="")
-            canvas.create_text(sx, sy - height_px * 0.88, text=name, fill="#0c1118",
-                               font=("Segoe UI", 9, "bold"))
-            canvas.create_text(sx - 1, sy - height_px * 0.88 - 1, text=name, fill="white",
-                               font=("Segoe UI", 9, "bold"))
+                                        sx + width_px / 2, sy,
+                                        fill=body_fill, outline="#101820")
+                canvas.create_rectangle(sx - width_px / 2, sy,
+                                        sx + width_px / 2, sy + height_px * 0.45,
+                                        fill=leg_fill, outline="#101820")
+                canvas.create_oval(sx - width_px * 0.42, sy - height_px * 0.8,
+                                   sx + width_px * 0.42, sy - height_px * 0.34,
+                                   fill="#d7a37a", outline="#101820")
+                if info.get("blocking") or info.get("using_item") or info.get("swinging"):
+                    arm_x = sx + width_px * 0.55
+                    canvas.create_rectangle(arm_x, sy - height_px * 0.32,
+                                            arm_x + width_px * 0.42, sy - height_px * 0.02,
+                                            fill="#c79269", outline="#101820")
+                look = entry.get("look")
+                name = entry.get("name") or pid[:8]
+                if look is not None:
+                    cols = self._look_accent(int(look))
+                    canvas.create_rectangle(sx - width_px / 2, sy - height_px * 0.38,
+                                            sx + width_px / 2, sy - height_px * 0.06,
+                                            fill=cols, outline="")
+                canvas.create_text(sx, sy - height_px * 0.88, text=name, fill="#0c1118",
+                                   font=("Segoe UI", 9, "bold"))
+                canvas.create_text(sx - 1, sy - height_px * 0.88 - 1, text=name, fill="white",
+                                   font=("Segoe UI", 9, "bold"))
 
         # ---- held item / hand
         hand_x = w - 94
