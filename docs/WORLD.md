@@ -475,3 +475,65 @@ Y field**; that observation does not establish the range of other packet or
 world formats. Overall vertical build height, a complete in-game walk around
 the seam, and the numeric meaning of the `home_size` network values remain
 open questions.
+
+
+## 9. PBW1 world chunk format (build 2026121207)
+
+The offline `world.bin.gz` block blob is gzip-compressed **PBW1** data. The
+serializer is `sub_1412c2ac0` and the loader is `sub_1412c15e0` in the 1207
+Windows build; the same build-2026121207 code is present in the Mac binary.
+
+### Header
+
+```text
+offset  size  field
+     0     4  magic "PBW1" (little-endian dword 0x31574250)
+     4     4  u32 S = horizontal world size in 16-block chunks (1..256)
+```
+
+The world is always `S * 16` blocks wide and deep and **8 vertical chunks**
+(128 blocks) high. There is no separate height field and no seed/terrain field
+in the file.
+
+### Chunk records
+
+After the 8-byte header are exactly `S * S * 8` chunk records, in this order:
+
+```text
+chunk_index = (z_chunk * S + x_chunk) * 8 + y_chunk
+x_chunk = (chunk_index / 8) % S
+z_chunk = (chunk_index / 8) / S
+y_chunk = chunk_index % 8
+```
+
+Each record begins with one flag byte:
+
+```text
+flag 0x00: uniform chunk
+  +0x01  u16 state   (whole 16x16x16 chunk is this block state)
+
+flag 0x01: full chunk (any nonzero flag is treated as full)
+  +0x01  0x2000 bytes = 4096 little-endian u16 block states
+```
+
+States use the same 16-bit packing as snapshots/edits:
+`block_id = state >> 6`, `data = state & 63`.
+
+Inside a full chunk the 4096 states are in cell order:
+
+```text
+cell_index = x_local + 16 * z_local + 256 * y_local
+```
+
+so x is the low nibble, z the next nibble, and y the high bits. There are no
+per-chunk coordinates, palettes, light fields, or RLE; the only compression in
+PBW1 is the uniform-chunk record, and the surrounding file is gzip-compressed.
+The loader migrates each state through `sub_1412c28c0(state, terrain_version)`;
+the version value comes from the surrounding save/dimension record.
+
+In memory each chunk slot is 32 bytes (two 16-byte `ChunkData` layers). PBW1
+writes and reads only the first (block-state) layer; the second 16-byte slot is
+not serialized and the loader initializes it to zero. The public block getter
+`0x1402df2b0` reads the first layer. This is a complete world block dump, not
+an edit overlay; network realms still use `block_snapshot_cells` edits over
+client-generated terrain, while `world.bin.gz` is the offline/full-world path.
