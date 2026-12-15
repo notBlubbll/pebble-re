@@ -20,12 +20,13 @@ that arrive. `/g`, `/d`, `/drop` and `/s` still work for clients that forward th
 |---|---|---|
 | `.g <item> [count]` | `creative_stack {item, count}` - into your inventory; falls back to a drop at your feet when the server would refuse the id or a nonzero data suffix is given (creative_stack has no data field) | `Gave 1 Stone` / `Dropped 1 item 212:34 at your feet (give refused)` |
 | `.d <item> [count]` | `throw_ground_item` three blocks in front of you; count is clamped to the item's max stack (64/16/99/1), `data` is kept and `max` is sent like the client's `/summon item` | `Dropped 1 Stone` |
-| `.s [item] <item> [count] [x y z]` | item path: server-visible mirror of the client's `/summon item`: `throw_ground_item` with the same stack/count clamp/`max`/`data`; optional coordinates are block coordinates centered at `x+0.5, y+0.1, z+0.5` (`~` is relative to the last pose); without coordinates it drops three blocks ahead. For mobs (`pig`, `frog`, `skeleton`, ...) see the client-side `.s <mob>` note below | `Dropped 3 x item 212:34` |
+| `.s [item] <item> [count] [x y z]` | item/entity path: server-visible mirror of the client's `/summon item`: `throw_ground_item` with `max`/`data`; a count larger than one stack is split into multiple stack-sized ground entities (for example `.s minecart 3` sends three `n=1` Minecarts, `.s 1 100` sends `64` + `36` Stone); optional coordinates are block coordinates centered at `x+0.5, y+0.1, z+0.5` (`~` is relative to the last pose); without coordinates it drops three blocks ahead. For mobs (`pig`, `frog`, `skeleton`, ...) see the client-side `.s <mob>` note below | `Dropped 3 x Minecart` |
 | `.ct [item[:data] [count] [interval]]` | toggles a repeating burst of `throw_ground_item` frames: default 1 item every 100 ms (or `count` / `interval`), each stack `n=1`; item defaults to the held item (fallback `1` Stone). The proxy adds every generated ground id to `CT_IDS` and filters those ids out of `ground_dropped`, `ground_news` and `ground_items` for this client, so they exist server-side but stay invisible client-side. `.ct stop` / `.ct off` stops the loop (existing items remain hidden). | `.ct: 1 x Stone every 0.1s (client-side hidden)` |
 | `.dupe [count]` | `throw_ground_item` copies of the held stack, `count` times, at your feet | `Duped 1 Stone` |
 | `.go <realm name>` | `join` a realm by name: `hall`/`home`, a cached dimension title or `book-…` key (from `dimension_directory`/`dimension_entries`/`realms`), or a known player's realm; sends a normal `join` upstream, so the server still decides | `Joining <title>` / `Unknown realm: <name>` |
 | `.realm [player]` | without an argument: report the current realm/world name (Hall, your home, another player's home, or dimension title + key from the cached dimension directory). With `<player>`: `join` that player's current realm from the roster/friends cache | `Realm: Song For Deep Time (book-...)` / `Joining X's realm` |
 | `.ignore <user>` / `.unignore <user>` | add/remove a username (case-insensitive, also matching sender id when present) in `mods/ignored-users.json` (override with `PEBBLE_PROXY_IGNORED`). Incoming `styled_chat` / `supporter_chat` frames from an ignored user keep their sender line but their text is replaced with `<blocked>`. `.ignore` or `.ignore list` lists the stored names; `.ignore remove <user>` and `.ignore off <user>` are aliases for `.unignore <user>`. | `Ignoring Mememaid (chat text will show as <blocked>)` / `Ignored users: mememaid` |
+| `.clone <player>` | copies the target player's last seen `outfits` armor (all four slots, including `mat`/`trim`/`data` and empty slots) into your `inventory.armor` in your latest complete `save_progress` save, queues that save, and briefly reconnects the local client so its next login `progress` batch carries the cloned armor. Requires an `outfits` entry for the target (stand near/in front of them so the server has sent their outfit). | `Cloning Mememaid's armor (reconnecting...)` |
 
 `.s <mob> ...` is **client-side**, not a proxy command: `summon-unlocker.pbmod`
 (>= 0.2.0) hooks the connected plain-chat path at `0x140038e32` and, when the
@@ -37,6 +38,15 @@ accepts the same options as `/summon` (`[x y z]`, sizes, `facing`, `sword`,
 unknown/other names fall through to the proxy's item path above; because the
 item catalogue also has `jelly`, `fire_jelly` and `water_jelly`, those three
 names are treated as mobs locally - use `.s item jelly` for the item.
+
+`.clone` uses the `outfits` cache populated from server frames and the latest
+complete `save_progress` batch from your client. It preserves the target armor
+entries' fields exactly (empty outfit slots clear the matching armor slot) and
+leaves the rest of the save JSON unchanged. Because the 1207 client ignores
+mid-session `progress` frames, the proxy closes the local client connection
+after the reply; the client auto-reconnects, and the proxy replaces the next
+login `progress` batch from the official server with the queued modified save.
+The official server is not asked to change your armor.
 
 `.ignore` is persisted as `{"ignored": ["name", ...]}` in the repository's
 `mods/ignored-users.json` (the personal file is gitignored). Ignored chat is

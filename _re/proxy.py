@@ -27,7 +27,7 @@ PEBBLE_PROXY_SPLIT_SPECTATOR=1 opts into requesting real server spectator mode.
 The optional return mode is survival or creative; otherwise the proxy requires
 an observed server mode. The optional private upstream must be loopback.
 """
-import socket, ssl, struct, threading, datetime, os, base64, json, sys, time, math, zlib
+import socket, ssl, struct, threading, datetime, os, base64, json, sys, time, math, zlib, gzip
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from mods.mitm.commands.v import SpectatorToggle, private_endpoint, TRIGGER_NONCE
@@ -105,6 +105,9 @@ HALL_TEST = os.environ.get("PEBBLE_PROXY_HALL_TEST") == "1"
 GHOST_KEEPALIVE = os.environ.get("PEBBLE_PROXY_GHOST", "1") != "0"
 GHOST_INTERVAL = float(os.environ.get("PEBBLE_PROXY_GHOST_INTERVAL", "0.25"))
 RECONNECT_INTERVAL = float(os.environ.get("PEBBLE_PROXY_RECONNECT", "10"))
+# Full local saves waiting to be injected into the next login `progress` batch
+# (used by `.clone`, which reconnects the local client so it applies the save).
+PENDING_CLONE_SAVES = {}
 _drop_counter = [0]
 
 
@@ -334,6 +337,52 @@ def is_ignored_chat(message):
     return False
 
 
+def decode_save_pages(pages, total):
+    """Decode one complete save_progress batch into its JSON object."""
+    if not pages or not total:
+        return None
+    try:
+        blob = b"".join(base64.b64decode(pages[i], validate=True) for i in range(total))
+        save = json.loads(gzip.decompress(blob))
+    except (KeyError, ValueError, OSError, EOFError, zlib.error, json.JSONDecodeError):
+        return None
+    return save if isinstance(save, dict) else None
+
+
+def armor_from_outfit(outfit):
+    """Copy the four outfit armor entries into saved-stack records."""
+    if not isinstance(outfit, dict):
+        return None
+    armor = outfit.get("armor")
+    if not isinstance(armor, list):
+        armor = []
+    slots = []
+    for index in range(4):
+        source = armor[index] if index < len(armor) and isinstance(armor[index], dict) else {}
+        item_id = source.get("id")
+        if type(item_id) is not int or item_id <= 0:
+            slots.append({"id": 0, "n": 0, "data": 0})
+            continue
+        stack = {"id": item_id, "n": 1, "data": source.get("data", 0)}
+        for key, value in source.items():
+            if key not in ("id", "n"):
+                stack[key] = value
+        slots.append(stack)
+    return slots
+
+
+def encode_progress_frames(save, chunk_size=7500):
+    """Turn a save JSON object into gzipped/base64 progress page frames."""
+    blob = gzip.compress(json.dumps(save, separators=(",", ":")).encode("utf-8"))
+    chunks = [blob[i:i + chunk_size] for i in range(0, len(blob), chunk_size)] or [b""]
+    frames = []
+    for index, chunk in enumerate(chunks):
+        msg = {"type": "progress", "index": index, "total": len(chunks),
+               "data": base64.b64encode(chunk).decode("ascii")}
+        frames.append(json.dumps(msg, separators=(",", ":")).encode())
+    return frames
+
+
 def parse_cheat_command(text):
     """Return (action, item_id, count, data) for .g / .d cheat commands."""
     if not isinstance(text, str):
@@ -396,7 +445,7 @@ def parse_summon_command(text, origin):
             index += 1
         except ValueError:
             pass
-    count = max(1, min(count, item_max_stack(item_id)))
+    count = max(1, min(count, 4096))
     spot = None
     if index < len(rest):
         if len(rest) - index != 3:
@@ -1131,20 +1180,25 @@ def pump(src, dst, tag, spectator=None, session=None):
                         name = item_label(item_id, item_data)
                         if DROP_UPSTREAM:
                             max_stack = item_max_stack(item_id)
-                            item = {"id": next_drop_id(),
-                                    "stack": make_stack(item_id, count, item_data),
-                                    "p": spot, "v": [0.0, 0.0, 0.0],
-                                    "delay": 1.6, "held": True}
-                            if max_stack > 1:
-                                item["max"] = max_stack
-                            upstream = json.dumps({"type": "throw_ground_item",
-                                                   "realm": realm, "item": item},
-                                                  separators=(",", ":")).encode()
-                            send_upstream(struct.pack(">I", len(upstream)) + upstream)
-                            record("P>S", upstream)
-                            log(f"summon: synthetic throw_ground_item id={item_id} n={count} "
-                                f"data={item_data} at {[round(v, 2) for v in spot]}; "
-                                f"server acceptance unverified")
+                            remaining = count
+                            while remaining > 0:
+                                stack_count = min(remaining, max_stack)
+                                remaining -= stack_count
+                                item = {"id": next_drop_id(),
+                                        "stack": make_stack(item_id, stack_count, item_data),
+                                        "p": spot, "v": [0.0, 0.0, 0.0],
+                                        "delay": 1.6, "held": True}
+                                if max_stack > 1:
+                                    item["max"] = max_stack
+                                upstream = json.dumps({"type": "throw_ground_item",
+                                                       "realm": realm, "item": item},
+                                                      separators=(",", ":")).encode()
+                                send_upstream(struct.pack(">I", len(upstream)) + upstream)
+                                record("P>S", upstream)
+                                log(f"summon: synthetic throw_ground_item id={item_id} "
+                                    f"n={stack_count} data={item_data} "
+                                    f"at {[round(v, 2) for v in spot]}; "
+                                    f"server acceptance unverified")
                         text = f"Dropped {count} x {name}"
                         for reply in drop_replies(text, session.get("player"), realm,
                                                   session.get("look")):
@@ -1506,6 +1560,67 @@ def pump(src, dst, tag, spectator=None, session=None):
                             record("S>C", data)
                             log(f"cheat reply {reply['type']}: {text}")
                         handled = True
+                    clone_parts = (m["text"].strip().split(None, 1)
+                                   if not handled and m.get("type") in ("chat", "channel_chat")
+                                   and isinstance(m.get("text"), str) else None)
+                    if (clone_parts and clone_parts[0].lower() in (".clone", "/clone")):
+                        realm = session.get("realm") or last_realm
+                        query = clone_parts[1].strip() if len(clone_parts) == 2 else ""
+                        if not query:
+                            text = "Use .clone <player>"
+                        else:
+                            known = session.get("players_by_name") or {}
+                            key = query.casefold()
+                            target = known.get(key)
+                            if target is None:
+                                matches = {entry["id"]: entry for name_key, entry in known.items()
+                                           if name_key.startswith(key)
+                                           and isinstance(entry, dict) and entry.get("name")}
+                                target = next(iter(matches.values())) if len(matches) == 1 else None
+                            if not isinstance(target, dict) or not isinstance(target.get("id"), str):
+                                text = f"Unknown player: {query}"
+                            else:
+                                label = target.get("name") or query
+                                outfit = (session.get("outfits_by_id") or {}).get(target["id"])
+                                armor = armor_from_outfit(outfit)
+                                if armor is None:
+                                    text = f"No outfit seen for {label} yet."
+                                else:
+                                    save = decode_save_pages(save_pages, save_total)
+                                    if save is None or not isinstance(save.get("inventory"), dict):
+                                        text = "No complete save data received yet."
+                                    else:
+                                        save["inventory"]["armor"] = armor
+                                        own = session.get("player") or {}
+                                        own_id = own.get("id")
+                                        if not isinstance(own_id, str) or not own_id:
+                                            text = "No player id received yet."
+                                        else:
+                                            PENDING_CLONE_SAVES[own_id] = save
+                                            text = f"Cloning {label}'s armor (reconnecting...)"
+                                            log(f".clone {label}: queued save armor={armor}; "
+                                                f"forcing local client reconnect")
+                                            # Mid-session `progress` frames are ignored by
+                                            # the 1207 client; reconnect so the next login
+                                            # progress batch carries the cloned armor.
+                                            session["clone_reconnect"] = True
+                        for reply in drop_replies(text, session.get("player"), realm,
+                                                  session.get("look")):
+                            data = json.dumps(reply, separators=(",", ":")).encode()
+                            send_client(src, struct.pack(">I", len(data)) + data)
+                            record("S>C", data)
+                            log(f"cheat reply {reply['type']}: {text}")
+                        if session.pop("clone_reconnect", False):
+                            session["client_gone"] = True
+                            time.sleep(0.1)
+                            old_up = session.get("upstream_sock")
+                            for sock in (src, old_up):
+                                try:
+                                    if sock:
+                                        sock.shutdown(socket.SHUT_RDWR)
+                                except Exception:
+                                    pass
+                        handled = True
                     # Fail closed: a dot-prefixed chat line is our namespace, so
                     # it must never reach the server even when it does not parse.
                     if (not handled and m.get("type") in ("chat", "channel_chat")
@@ -1515,7 +1630,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                         hint = ("Unknown cheat command: .g/.d/.s <item>[:data] [count], "
                                 ".ct [item[:data] [count] [interval]], .dupe [count], "
                                 ".go <realm>, .realm [player], .ignore <user>, .unignore <user>, "
-                                ".reconnect, .c")
+                                ".clone <player>, .reconnect, .c")
                         for reply in drop_replies(hint, session.get("player"), realm,
                                                   session.get("look")):
                             data = json.dumps(reply, separators=(",", ":")).encode()
@@ -1604,6 +1719,12 @@ def pump(src, dst, tag, spectator=None, session=None):
                                          "realm": player.get("realm")}
                                 known[player["name"].casefold()] = entry
                                 known[player["id"].casefold()] = entry
+                    if sm.get("type") == "outfits" and isinstance(sm.get("players"), list):
+                        outfits = session.setdefault("outfits_by_id", {})
+                        for entry in sm["players"]:
+                            if (isinstance(entry, dict) and isinstance(entry.get("id"), str)
+                                    and isinstance(entry.get("outfit"), dict)):
+                                outfits[entry["id"]] = entry["outfit"]
                     if sm.get("type") == "pong" and type(sm.get("nonce")) is int:
                         pending = session.get("pending_pings") or []
                         if sm["nonce"] in pending:
@@ -1722,6 +1843,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                             else:
                                 log(f"rewrite death_notice -> error: {text}")
                     if sm.get("type") == "welcome" and isinstance(sm.get("player"), dict):
+                        session["welcome_body"] = bytes(body)
                         own_id = sm["player"].get("id")
                         session["player"] = {"id": sm["player"].get("id"),
                                              "name": sm["player"].get("name", "")}
@@ -1829,6 +1951,33 @@ def pump(src, dst, tag, spectator=None, session=None):
                         log("rewrite joined editable -> true")
                     if session.get("reconnecting"):
                         handled = True
+                    if (not TRANSPARENT and tag == "S>C" and not handled
+                            and sm.get("type") == "progress"):
+                        own = session.get("player") or {}
+                        own_id = own.get("id")
+                        if isinstance(own_id, str) and own_id in PENDING_CLONE_SAVES:
+                            idx, total = sm.get("index"), sm.get("total")
+                            if type(idx) is int and type(total) is int and total > 0 \
+                                    and 0 <= idx < total:
+                                state = session.setdefault(
+                                    "login_progress", {"total": total, "pages": set()})
+                                if state["total"] != total:
+                                    state["total"] = total
+                                    state["pages"] = set()
+                                state["pages"].add(idx)
+                                handled = True
+                                if len(state["pages"]) == total:
+                                    pending_save = PENDING_CLONE_SAVES.pop(own_id, None)
+                                    session.pop("login_progress", None)
+                                    frames = (encode_progress_frames(pending_save)
+                                              if pending_save is not None else [])
+                                    for progress_frame in frames:
+                                        send_client(dst, struct.pack(">I", len(progress_frame))
+                                                    + progress_frame)
+                                        record("S>C", progress_frame)
+                                    log(f"clone: applied pending save for "
+                                        f"{own.get('name') or own_id} in "
+                                        f"{len(frames)} progress page(s)")
                 if not handled:
                     if tag == "S>C":
                         send_client(dst, frame)

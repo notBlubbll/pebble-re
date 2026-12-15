@@ -25,7 +25,8 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               "parse_dupe_command", "parse_item_spec", "parse_summon_command",
               "parse_ct_command", "make_stack", "item_label", "join_leave_text",
               "realm_info_text", "load_ignored_users", "save_ignored_users",
-              "parse_ignore_command", "is_ignored_chat", "record_painting",
+              "parse_ignore_command", "is_ignored_chat", "decode_save_pages",
+              "armor_from_outfit", "encode_progress_frames", "record_painting",
               "next_drop_id", "drop_replies", "held_item", "item_max_stack"}
     body = [node for node in tree.body
             if isinstance(node, ast.FunctionDef) and node.name in wanted]
@@ -42,18 +43,20 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                "DROP_UPSTREAM": drop_upstream, "DROP_REPLY": drop_reply,
                "DROP_REPLY_MODES": ("styled", "error", "self"),
                "DROP_MAX_ITEM": 65535, "DROP_MAX_COUNT": 64,
-               "DROP_NAMES": {1: "Stone", 256: "Stick"}, "_drop_counter": [0],
+               "DROP_NAMES": {1: "Stone", 256: "Stick", 315: "Minecart"},
+               "_drop_counter": [0],
                "DROP_PLAIN": drop_plain, "DROP_AHEAD": 3.0,
                "CHEATS_ID": "c" * 32, "CHEATS_STYLE": "pebble", "REPLY_PREFIX": "", "zlib": __import__("zlib"),
                "LIVE_CREATIVE_IDS": frozenset({1,2,3,4,5,6,7,8,10,35,36,41,42,45,
                                               50,55,56,57,89,91,96,105,106,107,108,206}),
-               "base64": base64,
+               "base64": base64, "gzip": gzip,
                "GIVE_HEADS": (".g", "/g", "g"),
                "DROP_HEADS": (".d", "/d", "/drop", "d", "drop"),
                "SUMMON_HEADS": (".s", "/s", ".summon", "/summon"),
                "CT_COUNT": 1, "CT_INTERVAL": 0.1, "CT_IDS": set(),
                "CT_IDS_FILE": None,
                "PAINTINGS_FILE": paintings_file or "", "PAINTINGS_SEEN": set(),
+               "PENDING_CLONE_SAVES": {},
                "IGNORED_FILE": ignored_file or "", "IGNORED_USERS": set(),
                "lookup_block_name": lookup_block_name,
                "ITEM_MAX_STACK": ITEM_MAX_STACK}
@@ -896,11 +899,23 @@ class CheatCommands(unittest.TestCase):
             drop_reply="cheats")
         self.assertEqual(upstream[-1]["item"]["p"], [5.5, 65.1, 6.5])
 
-    def test_summon_clamps_count_and_rejects_bad_forms(self):
+    def test_summon_splits_count_into_stack_sized_entities(self):
         _, upstream, replies = self.run_pump(
             [{"type": "chat", "text": ".s 343 9"}], drop_reply="cheats")
-        self.assertEqual(upstream[-1]["item"]["stack"], {"id": 343, "n": 1})
-        self.assertNotIn("max", upstream[-1]["item"])
+        self.assertEqual(len(upstream), 9)
+        self.assertTrue(all(m["item"]["stack"] == {"id": 343, "n": 1} for m in upstream))
+        self.assertTrue(all("max" not in m["item"] for m in upstream))
+        self.assertEqual(len({m["item"]["id"] for m in upstream}), 9)
+        self.assertEqual(replies[0]["text"], "Dropped 9 x item 343")
+        _, upstream, replies = self.run_pump(
+            [{"type": "chat", "text": ".s minecart 3"}], drop_reply="cheats")
+        self.assertEqual([m["item"]["stack"] for m in upstream],
+                         [{"id": 315, "n": 1}] * 3)
+        self.assertEqual(replies[0]["text"], "Dropped 3 x Minecart")
+        _, upstream, replies = self.run_pump(
+            [{"type": "chat", "text": ".s 1 100"}], drop_reply="cheats")
+        self.assertEqual([m["item"]["stack"]["n"] for m in upstream], [64, 36])
+        self.assertEqual(replies[0]["text"], "Dropped 100 x Stone")
         for text in (".s", ".s nope", ".s 1 2 3", ".s 1 2 3 4"):
             with self.subTest(text=text):
                 _, upstream, replies = self.run_pump([{"type": "chat", "text": text}],
@@ -1162,6 +1177,116 @@ class CheatCommands(unittest.TestCase):
             self.assertFalse(worker.is_alive())
             self.assertEqual(session["dimensions"]["book-abc"]["title"], "Test Realm")
             self.assertIn("book-xyz", session["dimensions"])
+        finally:
+            for sock in (sender, src, dst, receiver):
+                sock.close()
+
+    def test_clone_copies_exact_outfit_armor_into_progress(self):
+        save = {"location": {"realm": {"kind": "hall"}},
+                "inventory": {"main": [{"id": 1, "n": 1, "data": 0}],
+                              "armor": [{"id": 0, "n": 0, "data": 0}] * 4}}
+        blob = gzip.compress(json.dumps(save).encode())
+        page = {"type": "save_progress", "index": 0, "total": 1,
+                "data": base64.b64encode(blob).decode()}
+        session = {
+            "realm": {"kind": "hall"},
+            "player": {"id": "a" * 32, "name": "Me"},
+            "welcome_body": b'{"type":"welcome","version":4}',
+            "players_by_name": {
+                "mememaid": {"id": "b" * 32, "name": "Mememaid",
+                             "realm": {"kind": "hall"}},
+                "b" * 32: {"id": "b" * 32, "name": "Mememaid",
+                           "realm": {"kind": "hall"}},
+            },
+            "outfits_by_id": {
+                "b" * 32: {"armor": [
+                    {"id": 281, "trim": 2727436689, "mat": 2106},
+                    {"id": 282, "trim": 2812027411, "mat": 2106},
+                    {},
+                    {"id": 284, "data": 3},
+                ], "look": 2302772454},
+            },
+        }
+        ctx, upstream, replies = self.run_pump(
+            [page, {"type": "chat", "text": ".clone mememaid"}],
+            session=session, drop_reply="cheats")
+        self.assertEqual(upstream, [page])
+        self.assertEqual([m["type"] for m in replies], ["styled_chat"])
+        self.assertEqual(replies[0]["text"], "Cloning Mememaid's armor (reconnecting...)")
+        self.assertFalse(session.get("clone_reconnect"))
+        queued = ctx["PENDING_CLONE_SAVES"]["a" * 32]
+        self.assertEqual(queued["inventory"]["armor"], [
+            {"id": 281, "n": 1, "data": 0, "trim": 2727436689, "mat": 2106},
+            {"id": 282, "n": 1, "data": 0, "trim": 2812027411, "mat": 2106},
+            {"id": 0, "n": 0, "data": 0},
+            {"id": 284, "n": 1, "data": 3},
+        ])
+        self.assertEqual(queued["inventory"]["main"], save["inventory"]["main"])
+        # Missing target/outfit/save are reported cleanly.
+        _, _, replies = self.run_pump(
+            [{"type": "chat", "text": ".clone nobody"}], session=session,
+            drop_reply="cheats")
+        self.assertEqual(replies[0]["text"], "Unknown player: nobody")
+        _, _, replies = self.run_pump(
+            [{"type": "chat", "text": ".clone mememaid"}], session=session,
+            drop_reply="cheats")
+        self.assertEqual(replies[0]["text"], "No complete save data received yet.")
+
+    def test_clone_pending_save_replaces_login_progress_pages(self):
+        ctx = load_pump(inject_operator=False)
+        own_id = "a" * 32
+        pending = {"location": {"realm": {"kind": "hall"}},
+                   "inventory": {"main": [], "armor": [
+                       {"id": 281, "n": 1, "data": 0, "mat": 2106},
+                       {"id": 0, "n": 0, "data": 0},
+                       {"id": 0, "n": 0, "data": 0},
+                       {"id": 0, "n": 0, "data": 0}]}}
+        ctx["PENDING_CLONE_SAVES"][own_id] = pending
+        session = {"player": {"id": own_id, "name": "Me"}}
+        sender, src = socket.socketpair()
+        dst, receiver = socket.socketpair()
+        for sock in (sender, src, dst, receiver):
+            sock.settimeout(3)
+        worker = threading.Thread(target=ctx["pump"], args=(src, dst, "S>C", None, session))
+        worker.start()
+        try:
+            sender.sendall(encode({"type": "progress", "index": 0, "total": 2,
+                                   "data": base64.b64encode(b"old0").decode()}))
+            sender.sendall(encode({"type": "progress", "index": 1, "total": 2,
+                                   "data": base64.b64encode(b"old1").decode()}))
+            sender.sendall(encode({"type": "joined", "realm": {"kind": "hall"}}))
+            sender.shutdown(socket.SHUT_WR)
+            worker.join(timeout=3)
+            got = read_all(receiver)
+            pages = [m for m in got if m.get("type") == "progress"]
+            self.assertEqual(len(pages), 1)
+            self.assertEqual(pages[0]["index"], 0)
+            self.assertEqual(pages[0]["total"], 1)
+            cloned = json.loads(gzip.decompress(base64.b64decode(pages[0]["data"])))
+            self.assertEqual(cloned, pending)
+            self.assertEqual([m["type"] for m in got], ["progress", "joined"])
+            self.assertNotIn(own_id, ctx["PENDING_CLONE_SAVES"])
+        finally:
+            for sock in (sender, src, dst, receiver):
+                sock.close()
+
+    def test_outfits_frame_populates_clone_cache(self):
+        ctx = load_pump()
+        session = {}
+        sender, src = socket.socketpair()
+        dst, receiver = socket.socketpair()
+        for sock in (sender, src, dst, receiver):
+            sock.settimeout(3)
+        worker = threading.Thread(target=ctx["pump"], args=(src, dst, "S>C", None, session))
+        worker.start()
+        try:
+            sender.sendall(encode({"type": "outfits", "players": [{
+                "id": "b" * 32,
+                "outfit": {"armor": [{"id": 281}, {}, {}, {}], "look": 1}}]}))
+            sender.shutdown(socket.SHUT_WR)
+            worker.join(timeout=3)
+            read_frame(receiver)
+            self.assertEqual(session["outfits_by_id"]["b" * 32]["armor"][0]["id"], 281)
         finally:
             for sock in (sender, src, dst, receiver):
                 sock.close()
