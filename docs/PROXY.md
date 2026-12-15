@@ -15,8 +15,9 @@ that arrive. `/g`, `/d` and `/drop` still work for clients that forward them.
 | command | what goes upstream | reply |
 |---|---|---|
 | `.g <item> [count]` | `creative_stack {item, count}` - into your inventory; falls back to a drop at your feet when the server would refuse the id | `Gave 1 Stone` / `Dropped 1 item 209 at your feet (give refused)` |
-| `.d <item> [count]` | `drop_ground_item` three blocks in front of you | `Dropped 1 Stone` |
-| `.dupe [count]` | `drop_ground_item` copies of the held stack, `count` times, at your feet | `Duped 1 Stone` |
+| `.d <item> [count]` | `throw_ground_item` three blocks in front of you | `Dropped 1 Stone` |
+| `.dupe [count]` | `throw_ground_item` copies of the held stack, `count` times, at your feet | `Duped 1 Stone` |
+| `.realm <player>` | `join` the target player's current realm from the roster/friends cache | `Joining X's realm` |
 
 `.d` uses the measured yaw convention `forward = (-sin yaw, -cos yaw)` and the
 player's last `pose`/`pose_motion`, at the same height.
@@ -27,11 +28,11 @@ mat, trim, ...}`) and `inventory.sel`, the selected slot. The batch is decoded
 only when `.dupe` runs, so normal traffic stays cheap. It never requests a
 `creative_stack` grant (the live creative table only accepts 26 ids and rejects
 everything else with "That stack is unavailable in live creative mode.");
-instead it sends `count` synthetic `drop_ground_item` frames at your feet, each
+instead it sends `count` synthetic `throw_ground_item` frames at your feet, each
 carrying an exact copy of the held stack: the same `n`, `data`, `mat`, `trim`,
 `surface_style`, `origin`, `cosmetic` and any other saved fields. If no complete
 save has been seen yet it falls back to replaying the last real
-`drop_ground_item`, including its `carried` record, because that opaque record
+`drop_ground_item`/`throw_ground_item`, including its `carried` record, because that opaque record
 can only come from the client.
 
 Replies default to a **senderless system chat line**: `styled_chat` with the
@@ -50,7 +51,7 @@ such in that file.
 client allows (`1-8, 10, 35, 36, 41, 42, 45, 50, 55-57, 89, 91, 96, 105-108, 206`)
 are accepted; every other id below 256 is refused with "That stack is
 unavailable in live creative mode." For those the proxy does not leave you with
-a rejected request: it sends a `drop_ground_item` at your feet and replies
+a rejected request: it sends a `throw_ground_item` at your feet and replies
 `Dropped 1 item 209 at your feet (give refused)`. `.d` uses the same drop path
 directly, three blocks ahead.
 
@@ -60,7 +61,7 @@ Anything starting with `.` is **fail-closed**: even a line that does not parse
 are guaranteed; the bare `g`/`d`/`drop` words need `PEBBLE_PROXY_DROP_PLAIN=1`.
 
 Honest limits: all three are requests, not grants. The server decides whether a
-`creative_stack` or `drop_ground_item` is accepted, and the reply means "sent",
+`creative_stack` or `throw_ground_item` is accepted, and the reply means "sent",
 not "accepted". `.dupe` duplicates whatever the save reports in the selected
 slot; it cannot invent the item's serialized record.
 
@@ -84,6 +85,16 @@ submit path at `0x140038e17` and routes `.tp x y z` / `/tp x y z` directly into
 the client's local coordinate-teleport routine `0x140077e20` with no
 operator/state gate. The proxy never sees those lines, and the client streams
 its new `pose_motion` upstream like normal movement.
+
+## `.realm <player>`
+
+Joins another player's current realm directly. The proxy caches the `roster`
+and `friends` player lists (name/id -> realm) from server frames; `.realm
+<player>` looks up an exact name, unique name prefix, or player id and sends a
+normal `{"type":"join","realm":<their realm>}` upstream. Works for `home`,
+`dimension` and `hall` realm objects as advertised by the server. Unknown names
+reply `Unknown player: <name>`. This bypasses the client's local `/visit`
+mirror/friend checks; the server still decides whether the join is accepted.
 
 ## Join/leave notices
 

@@ -101,6 +101,15 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         self.assertEqual([name for _, name, _ in report],
                          ["map-stub-padding", "stub", "hook"])
 
+    def test_tp_command_package_reproduces_the_bridge_exactly(self):
+        from mods.clientside.src import tp_bridge_1207 as bridge
+        target = self.dir / "tp-command.pbmod"
+        pbmod.write(target, build_pbmod.tp_command(self.source))
+        from_package, report = pbmod.apply_mods(self.source, [pbmod.load(target)])
+        self.assertEqual(from_package, bridge.patch_image(self.source))
+        self.assertEqual([name for _, name, _ in report],
+                         ["map-stub-padding", "stub", "hook"])
+
     def test_all_three_packages_apply_together(self):
         mods = [build_pbmod.creative_unlocker(), build_pbmod.test_realm(),
                 build_pbmod.v_trigger(self.source)]

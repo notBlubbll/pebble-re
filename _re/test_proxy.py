@@ -533,7 +533,7 @@ class CheatCommands(unittest.TestCase):
                     {"type": "chat", "text": ".d 1"}]
         _, upstream, replies = self.run_pump(messages, drop_reply="cheats")
         self.assertEqual([m["type"] for m in upstream],
-                         ["join", "pose_motion", "drop_ground_item"])
+                         ["join", "pose_motion", "throw_ground_item"])
         drop = upstream[-1]
         self.assertEqual(drop["realm"], {"kind": "home", "owner": "a" * 32})
         self.assertEqual(drop["item"]["stack"], {"id": 1, "n": 1})
@@ -581,7 +581,7 @@ class CheatCommands(unittest.TestCase):
         self.assertEqual(replies[0]["text"], "Gave 1 Stone")
         _, upstream, _ = self.run_pump([{"type": "chat", "text": "/drop 1"}],
                                        drop_reply="cheats")
-        self.assertEqual([m["type"] for m in upstream], ["drop_ground_item"])
+        self.assertEqual([m["type"] for m in upstream], ["throw_ground_item"])
 
     def test_unknown_dot_commands_never_reach_the_server(self):
         for text in (".d dirt 10", ".nope", "."):
@@ -615,7 +615,7 @@ class CheatCommands(unittest.TestCase):
                      "yaw": 1.0, "motion": 1},
                     {"type": "chat", "text": ".g 209"}]
         _, upstream, replies = self.run_pump(messages, drop_reply="cheats")
-        self.assertEqual(upstream[-1]["type"], "drop_ground_item")
+        self.assertEqual(upstream[-1]["type"], "throw_ground_item")
         self.assertEqual(upstream[-1]["item"]["p"], [3.0, 64.0, 4.0])
         self.assertEqual(replies[0]["text"],
                          "Dropped 1 item 209 at your feet (give refused)")
@@ -665,7 +665,8 @@ class CheatCommands(unittest.TestCase):
                             "carried": {"record": "abc"}}}
         _, upstream, replies = self.run_pump([dropped, {"type": "chat", "text": ".dupe 3"}],
                                              drop_reply="cheats")
-        self.assertEqual([m["type"] for m in upstream], ["drop_ground_item"] * 4)
+        self.assertEqual([m["type"] for m in upstream],
+                         ["drop_ground_item"] + ["throw_ground_item"] * 3)
         self.assertNotIn(".dupe", json.dumps(upstream))
         replayed = upstream[1:]
         self.assertTrue(all(m["item"]["carried"] == {"record": "abc"} for m in replayed))
@@ -690,13 +691,53 @@ class CheatCommands(unittest.TestCase):
                             + pages + [{"type": "chat", "text": ".dupe 2"}])
                 _, upstream, replies = self.run_pump(messages, drop_reply="cheats")
                 self.assertFalse(any(m["type"] == "creative_stack" for m in upstream))
-                drops = [m for m in upstream if m["type"] == "drop_ground_item"]
+                drops = [m for m in upstream if m["type"] == "throw_ground_item"]
                 self.assertEqual(len(drops), 2)
                 for drop in drops:
                     self.assertEqual(drop["item"]["p"], [2.0, 64.0, 3.0])
                     self.assertEqual(drop["item"]["stack"], held)
                 self.assertEqual(len({d["item"]["id"] for d in drops}), 2)
                 self.assertEqual(replies[0]["text"], f"Duped 2 {name}")
+
+    def test_realm_command_joins_the_players_current_realm(self):
+        session = {"players_by_name": {
+            "astra": {"id": "b" * 32, "name": "AstraFortuna",
+                      "realm": {"kind": "home", "owner": "b" * 32}},
+            "b" * 32: {"id": "b" * 32, "name": "AstraFortuna",
+                       "realm": {"kind": "home", "owner": "b" * 32}},
+        }}
+        _, upstream, replies = self.run_pump(
+            [{"type": "chat", "text": ".realm astra"}], session=session, drop_reply="cheats")
+        self.assertEqual(upstream, [{"type": "join",
+                                     "realm": {"kind": "home", "owner": "b" * 32}}])
+        self.assertEqual(replies[0]["text"], "Joining AstraFortuna's realm")
+        _, upstream, replies = self.run_pump(
+            [{"type": "chat", "text": ".realm nobody"}], session=session, drop_reply="cheats")
+        self.assertEqual(upstream, [])
+        self.assertEqual(replies[0]["text"], "Unknown player: nobody")
+
+    def test_roster_and_friends_populate_realm_targets(self):
+        ctx = load_pump()
+        session = {}
+        sender, src = socket.socketpair()
+        dst, receiver = socket.socketpair()
+        for sock in (sender, src, dst, receiver):
+            sock.settimeout(3)
+        worker = threading.Thread(target=ctx["pump"],
+                                  args=(src, dst, "S>C", None, session))
+        worker.start()
+        try:
+            sender.sendall(encode({"type": "roster", "players": [
+                {"id": "c" * 32, "name": "Cobson",
+                 "realm": {"kind": "dimension", "key": "book-0123456789abcdef"}}]}))
+            sender.shutdown(socket.SHUT_WR)
+            worker.join(timeout=3)
+            read_frame(receiver)
+            self.assertEqual(session["players_by_name"]["cobson"]["realm"],
+                             {"kind": "dimension", "key": "book-0123456789abcdef"})
+        finally:
+            for sock in (sender, src, dst, receiver):
+                sock.close()
 
     def test_dupe_without_a_drop_says_so(self):
         _, upstream, replies = self.run_pump([{"type": "chat", "text": ".dupe"}],
@@ -716,7 +757,7 @@ class CheatCommands(unittest.TestCase):
                   "data": base64.b64encode(blob[half:]).decode()}]
         _, upstream, replies = self.run_pump(pages + [{"type": "chat", "text": ".dupe 2"}],
                                              drop_reply="cheats")
-        drops = [m for m in upstream if m["type"] == "drop_ground_item"]
+        drops = [m for m in upstream if m["type"] == "throw_ground_item"]
         self.assertEqual(len(drops), 2)
         self.assertTrue(all(d["item"]["stack"] == {"id": 256, "n": 3, "data": 2}
                             for d in drops))

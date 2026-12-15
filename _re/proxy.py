@@ -387,6 +387,11 @@ def pump(src, dst, tag, spectator=None, session=None):
     def run_ghost_loop():
         enter_ghost("upstream unavailable")
         log("keepalive loop active; client stays in-game")
+        for nonce in session.pop("pending_pings", []):
+            pong = json.dumps({"type": "pong", "nonce": nonce},
+                              separators=(",", ":")).encode()
+            if send_to_client(struct.pack(">I", len(pong)) + pong):
+                record("S>C", pong)
         tick = 0
         other_every = max(1, int(1.0 / max(GHOST_INTERVAL, 0.01)))
         while not session.get("client_gone"):
@@ -472,13 +477,18 @@ def pump(src, dst, tag, spectator=None, session=None):
                                              separators=(",", ":")).encode()
                             send_to_client(struct.pack(">I", len(ack)) + ack)
                             record("S>C", ack)
-                    if (session.get("ghost") and m.get("type") == "ping"
-                            and type(m.get("nonce")) is int):
-                        pong = json.dumps({"type": "pong", "nonce": m["nonce"]},
-                                          separators=(",", ":")).encode()
-                        send_to_client(struct.pack(">I", len(pong)) + pong)
-                        record("S>C", pong)
-                        handled = True
+                    if (m.get("type") == "ping" and type(m.get("nonce")) is int):
+                        if session.get("ghost"):
+                            pong = json.dumps({"type": "pong", "nonce": m["nonce"]},
+                                              separators=(",", ":")).encode()
+                            send_to_client(struct.pack(">I", len(pong)) + pong)
+                            record("S>C", pong)
+                            handled = True
+                        else:
+                            pending = session.setdefault("pending_pings", [])
+                            pending.append(m["nonce"])
+                            if len(pending) > 32:
+                                del pending[:-32]
                     if session.get("ghost") and m.get("type") in ("leaving", "title"):
                         session["client_gone"] = True
                         leave_world()
@@ -538,7 +548,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 save_pages, save_total = {}, total
                             if save_total == total:
                                 save_pages[idx] = m.get("data")
-                    if m.get("type") == "drop_ground_item" and isinstance(m.get("item"), dict):
+                    if (m.get("type") in ("drop_ground_item", "throw_ground_item")
+                            and isinstance(m.get("item"), dict)):
                         # The only place the serialized carried record exists.
                         last_drop = m
                     dupe = (parse_dupe_command(m.get("text"))
@@ -564,8 +575,10 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 item = {"id": next_drop_id(),
                                         "stack": dict(stack),
                                         "p": list(last_pose), "v": [0.0, 0.0, 0.0],
-                                        "delay": 0.3333333, "held": True}
-                                upstream = json.dumps({"type": "drop_ground_item",
+                                        "delay": 1.6, "held": True}
+                                if count > 1:
+                                    item["max"] = 64
+                                upstream = json.dumps({"type": "throw_ground_item",
                                                        "realm": realm, "item": item},
                                                       separators=(",", ":")).encode()
                                 send_upstream(struct.pack(">I", len(upstream)) + upstream)
@@ -579,7 +592,9 @@ def pump(src, dst, tag, spectator=None, session=None):
                             for _ in range(dupe):
                                 item = dict(base)
                                 item["id"] = next_drop_id()
-                                upstream = json.dumps({"type": "drop_ground_item",
+                                if (item.get("stack") or {}).get("n", 1) > 1 and "max" not in item:
+                                    item["max"] = 64
+                                upstream = json.dumps({"type": "throw_ground_item",
                                                        "realm": realm, "item": item},
                                                       separators=(",", ":")).encode()
                                 send_upstream(struct.pack(">I", len(upstream)) + upstream)
@@ -611,8 +626,10 @@ def pump(src, dst, tag, spectator=None, session=None):
                                     item = {"id": next_drop_id(),
                                             "stack": {"id": item_id, "n": count},
                                             "p": list(last_pose), "v": [0.0, 0.0, 0.0],
-                                            "delay": 0.3333333, "held": True}
-                                    upstream = json.dumps({"type": "drop_ground_item",
+                                            "delay": 1.6, "held": True}
+                                    if count > 1:
+                                        item["max"] = 64
+                                    upstream = json.dumps({"type": "throw_ground_item",
                                                            "realm": realm, "item": item},
                                                           separators=(",", ":")).encode()
                                     send_upstream(struct.pack(">I", len(upstream)) + upstream)
@@ -640,13 +657,15 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 item = {"id": next_drop_id(),
                                         "stack": {"id": item_id, "n": count},
                                         "p": spot, "v": [0.0, 0.0, 0.0],
-                                        "delay": 0.3333333, "held": True}
-                                upstream = json.dumps({"type": "drop_ground_item",
+                                        "delay": 1.6, "held": True}
+                                if count > 1:
+                                    item["max"] = 64
+                                upstream = json.dumps({"type": "throw_ground_item",
                                                        "realm": realm, "item": item},
                                                       separators=(",", ":")).encode()
                                 send_upstream(struct.pack(">I", len(upstream)) + upstream)
                                 record("P>S", upstream)
-                                log(f"drop: synthetic drop_ground_item id={item_id} n={count} "
+                                log(f"drop: synthetic throw_ground_item id={item_id} n={count} "
                                     f"at {[round(v, 2) for v in spot]} (3 ahead of {last_pose}, "
                                     f"yaw {round(last_yaw, 2)}); server acceptance unverified")
                             text = f"Dropped {count} {name}"
@@ -744,6 +763,41 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 send_client(src, struct.pack(">I", len(data)) + data)
                                 record("S>C", data)
                         handled = True
+                    realm_command = None
+                    if (not handled and m.get("type") in ("chat", "channel_chat")
+                            and isinstance(m.get("text"), str)):
+                        realm_parts = m["text"].strip().split(None, 1)
+                        if realm_parts and realm_parts[0].lower() in (".realm", "/realm"):
+                            realm_command = realm_parts[1].strip() if len(realm_parts) == 2 else ""
+                    if realm_command is not None:
+                        realm = session.get("realm") or last_realm
+                        if not realm_command:
+                            text = "Use .realm <player>"
+                        else:
+                            known = session.get("players_by_name") or {}
+                            target = known.get(realm_command.casefold())
+                            if target is None:
+                                matches = {entry["id"]: entry for key, entry in known.items()
+                                           if key.startswith(realm_command.casefold())
+                                           and isinstance(entry, dict) and entry.get("name")}
+                                target = next(iter(matches.values())) if len(matches) == 1 else None
+                            if target is None or not isinstance(target.get("realm"), dict):
+                                text = f"Unknown player: {realm_command}"
+                            else:
+                                join = {"type": "join", "realm": target["realm"]}
+                                upstream = json.dumps(join, separators=(",", ":")).encode()
+                                send_upstream(struct.pack(">I", len(upstream)) + upstream)
+                                record("P>S", upstream)
+                                label = target.get("name") or realm_command
+                                text = f"Joining {label}'s realm"
+                                log(f".realm {label} -> join {target['realm']}")
+                        for reply in drop_replies(text, session.get("player"), realm,
+                                                  session.get("look")):
+                            data = json.dumps(reply, separators=(",", ":")).encode()
+                            send_client(src, struct.pack(">I", len(data)) + data)
+                            record("S>C", data)
+                            log(f"cheat reply {reply['type']}: {text}")
+                        handled = True
                     # Fail closed: a dot-prefixed chat line is our namespace, so
                     # it must never reach the server even when it does not parse.
                     if (not handled and m.get("type") in ("chat", "channel_chat")
@@ -751,7 +805,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                             and m["text"].strip().startswith(".")):
                         realm = session.get("realm") or last_realm
                         hint = ("Unknown cheat command: .g/.d <item> [count], "
-                                ".dupe [count], .c")
+                                ".dupe [count], .realm <player>, .c")
                         for reply in drop_replies(hint, session.get("player"), realm,
                                                   session.get("look")):
                             data = json.dumps(reply, separators=(",", ":")).encode()
@@ -764,6 +818,19 @@ def pump(src, dst, tag, spectator=None, session=None):
                         sm = json.loads(body)
                     except Exception:
                         sm = {}
+                    if sm.get("type") in ("roster", "friends") and isinstance(sm.get("players"), list):
+                        known = session.setdefault("players_by_name", {})
+                        for player in sm["players"]:
+                            if (isinstance(player, dict) and isinstance(player.get("id"), str)
+                                    and isinstance(player.get("name"), str)):
+                                entry = {"id": player["id"], "name": player["name"],
+                                         "realm": player.get("realm")}
+                                known[player["name"].casefold()] = entry
+                                known[player["id"].casefold()] = entry
+                    if sm.get("type") == "pong" and type(sm.get("nonce")) is int:
+                        pending = session.get("pending_pings") or []
+                        if sm["nonce"] in pending:
+                            pending.remove(sm["nonce"])
                     if sm.get("type") in ("poses_moving", "poses", "outfits", "wearing",
                                           "name_styles", "realm_props", "operator", "game_mode"):
                         keepalive_frames[sm["type"]] = body
