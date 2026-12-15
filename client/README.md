@@ -302,7 +302,9 @@ python -m unittest _re.test_gui_client -v
 - **Rendering is minimal** (software canvas projection): no textures, mobs,
   particles, portals, inventories UI, voice, books, auctions, shops, etc. Remote
   players and block edits are shown; world actions that depend on server-side
-  simulation follow the server's responses.
+  simulation follow the server's responses. Join/leave notices use the official
+  client's `§a` chat color sampled from its screenshot (`#96dc78` foreground,
+  `#25371e` drop shadow).
 - **No automatic credential file management.** Reconnect tokens come from CLI,
   environment, `./reconnect_token`, or the masked field. The client never logs or
   commits tokens.

@@ -57,6 +57,10 @@ ACCENT = "#5ab0ff"
 ACTIVE_BG = "#2f7fb5"
 CHAT_COLOR = "#f1d58b"
 OK_COLOR = "#7fd18a"
+# Sampled from the official client's `§a` chat (the "Speed set." notice):
+# foreground fill rgb(150,220,120) with a dark-green rgb(37,55,30) drop shadow.
+JOIN_LEAVE_COLOR = "#96dc78"
+JOIN_LEAVE_SHADOW = "#25371e"
 ERR_COLOR = "#ff7b72"
 WARN_COLOR = "#ffb86c"
 
@@ -345,7 +349,7 @@ class PebbleGuiApp:
                            ("ok", OK_COLOR), ("error", ERR_COLOR),
                            ("warn", WARN_COLOR), ("cmd", "#c9a7ff"),
                            ("tx", "#65788d"), ("rx", "#65788d"),
-                           ("chat_local", CHAT_COLOR)):
+                           ("chat_local", JOIN_LEAVE_COLOR)):
             self.log.tag_configure(tag, foreground=color)
 
         cmd_frame = tk.Frame(left, bg=PANEL_BG)
@@ -650,7 +654,8 @@ class PebbleGuiApp:
             realm = packet.get("realm")
             extra = f" ({realm_label(realm)})" if realm else ""
             self._log(f"{name} {verb} the server{extra}", "chat_local")
-            self._add_viewport_chat(f"{name} {verb}")
+            self._add_viewport_chat(f"{name} {verb}", JOIN_LEAVE_COLOR,
+                                    JOIN_LEAVE_SHADOW)
         elif kind == "death_notice":
             text = packet.get("text") or packet.get("message")
             if not text:
@@ -1852,8 +1857,9 @@ class PebbleGuiApp:
         if self.status_label.cget("bg") != bg:
             self.status_label.configure(bg=bg, fg=fg)
 
-    def _add_viewport_chat(self, text):
-        self.viewport_chat.append((time.time(), text))
+    def _add_viewport_chat(self, text, color=None, shadow_color=None):
+        self.viewport_chat.append((time.time(), text, color or CHAT_COLOR,
+                                   shadow_color or "#0a0e14"))
 
     def _project_face(self, pts, eye, right, up, fwd, scale, cx, cy, near=0.15):
         cam = []
@@ -2125,15 +2131,19 @@ class PebbleGuiApp:
 
         # recent chat
         now = time.time()
-        visible = [(t, text) for t, text in self.viewport_chat if now - t < 10.0][-6:]
-        for i, (ts, text) in enumerate(visible):
+        visible = [(t, text, color, shadow_color)
+                   for t, text, color, shadow_color in self.viewport_chat
+                   if now - t < 10.0][-6:]
+        for i, (ts, text, color, shadow_color) in enumerate(visible):
             y = h - 66 - (len(visible) - 1 - i) * 16
-            self._hud_text(14, y, text[:120], CHAT_COLOR, ("Consolas", 9), shadow=True)
+            self._hud_text(14, y, text[:120], color, ("Consolas", 9), shadow=True,
+                           shadow_color=shadow_color)
 
-    def _hud_text(self, x, y, text, color, font, anchor="nw", shadow=True):
+    def _hud_text(self, x, y, text, color, font, anchor="nw", shadow=True,
+                  shadow_color="#0a0e14"):
         canvas = self.canvas
         if shadow:
-            canvas.create_text(x + 1, y + 1, text=text, fill="#0a0e14", font=font,
+            canvas.create_text(x + 1, y + 1, text=text, fill=shadow_color, font=font,
                                anchor=anchor)
         canvas.create_text(x, y, text=text, fill=color, font=font, anchor=anchor)
 

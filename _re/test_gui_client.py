@@ -162,6 +162,11 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(presets["Pebble Custom"], "127.0.0.1:28444")
         self.assertIsNone(presets[CUSTOM_PRESET_LABEL])
 
+    def test_join_leave_color_matches_official_speed_notice(self):
+        from client.app import JOIN_LEAVE_COLOR, JOIN_LEAVE_SHADOW
+        self.assertEqual(JOIN_LEAVE_COLOR, "#96dc78")  # rgb(150,220,120)
+        self.assertEqual(JOIN_LEAVE_SHADOW, "#25371e")  # rgb(37,55,30)
+
 
 class TerrainTests(unittest.TestCase):
     def test_deterministic_height_and_spawn(self):
