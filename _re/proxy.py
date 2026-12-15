@@ -107,7 +107,8 @@ GHOST_KEEPALIVE = os.environ.get("PEBBLE_PROXY_GHOST", "1") != "0"
 GHOST_INTERVAL = float(os.environ.get("PEBBLE_PROXY_GHOST_INTERVAL", "0.25"))
 RECONNECT_INTERVAL = float(os.environ.get("PEBBLE_PROXY_RECONNECT", "10"))
 # Full local saves waiting to be injected into the next login `progress` batch
-# (used by `.clone`, which reconnects the local client so it applies the save).
+# (used by `.clone` / `.setslot`, which reconnect the local client so it applies
+# the save).
 PENDING_CLONE_SAVES = {}
 _drop_counter = [0]
 
@@ -348,6 +349,57 @@ def decode_save_pages(pages, total):
     except (KeyError, ValueError, OSError, EOFError, zlib.error, json.JSONDecodeError):
         return None
     return save if isinstance(save, dict) else None
+
+
+def set_inventory_slot(inventory, slot, item_id=0, data=0, clear=False):
+    """Set one equipment slot in a saved Inventory to a single stack.
+
+    Supported slots: head/helmet, chest/body/chestplate, legs/leggings,
+    feet/boots (armor[0..3]); hand/held (the selected main slot); and the
+    single-item fields ring, shield, cape, lantern, backpack, quiver, cart,
+    pouch. Returns the canonical slot name, or None for an unknown slot or a
+    missing selected main slot.
+    """
+    if not isinstance(inventory, dict):
+        return None
+    aliases = {
+        "head": "head", "helmet": "head",
+        "chest": "chest", "body": "chest", "chestplate": "chest",
+        "legs": "legs", "leggings": "legs",
+        "feet": "feet", "boots": "feet",
+        "hand": "hand", "held": "hand",
+        "ring": "ring", "shield": "shield", "cape": "cape",
+        "lantern": "lantern", "backpack": "backpack", "quiver": "quiver",
+        "cart": "cart", "pouch": "pouch",
+    }
+    key = aliases.get(str(slot).strip().casefold())
+    if key is None:
+        return None
+    if clear:
+        stack = {"id": 0, "n": 0, "data": 0}
+    else:
+        stack = {"id": int(item_id), "n": 1, "data": int(data)}
+    armor_index = {"head": 0, "chest": 1, "legs": 2, "feet": 3}
+    if key in armor_index:
+        armor = inventory.get("armor")
+        if not isinstance(armor, list):
+            armor = []
+        armor = list(armor)
+        while len(armor) < 4:
+            armor.append({"id": 0, "n": 0, "data": 0})
+        armor[armor_index[key]] = stack
+        inventory["armor"] = armor
+        return key
+    if key == "hand":
+        main = inventory.get("main")
+        selected = inventory.get("sel")
+        if (not isinstance(main, list) or not isinstance(selected, int)
+                or not 0 <= selected < len(main)):
+            return None
+        main[selected] = stack
+        return key
+    inventory[key] = stack
+    return key
 
 
 def armor_from_outfit(outfit):
@@ -1677,6 +1729,74 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 except Exception:
                                     pass
                         handled = True
+                    setslot_parts = (m["text"].strip().split(None, 2)
+                                     if not handled and m.get("type") in ("chat", "channel_chat")
+                                     and isinstance(m.get("text"), str) else None)
+                    if (setslot_parts and setslot_parts[0].lower() in (".setslot", "/setslot")):
+                        realm = session.get("realm") or last_realm
+                        if len(setslot_parts) != 3:
+                            text = "Use .setslot <slot> <item|clear>"
+                        else:
+                            slot_token, item_token = setslot_parts[1], setslot_parts[2].strip()
+                            clear = item_token.casefold() in ("clear", "none", "empty", "off")
+                            item_id, data = 0, 0
+                            spec = None if clear else parse_item_spec(item_token)
+                            if not clear and spec is None:
+                                text = f"Unknown item: {item_token}"
+                            else:
+                                if spec is not None:
+                                    item_id, data = spec
+                                save = decode_save_pages(save_pages, save_total)
+                                if save is None or not isinstance(save.get("inventory"), dict):
+                                    text = "No complete save data received yet."
+                                else:
+                                    canonical = set_inventory_slot(
+                                        save["inventory"], slot_token, item_id, data, clear)
+                                    if canonical is None:
+                                        text = (f"Unknown slot: {slot_token}"
+                                                if slot_token.casefold() not in (
+                                                    "head", "helmet", "chest", "body",
+                                                    "chestplate", "legs", "leggings",
+                                                    "feet", "boots", "hand", "held",
+                                                    "ring", "shield", "cape", "lantern",
+                                                    "backpack", "quiver", "cart", "pouch")
+                                                else "No selected main slot.")
+                                    else:
+                                        own = session.get("player") or {}
+                                        own_id = own.get("id")
+                                        if not isinstance(own_id, str) or not own_id:
+                                            text = "No player id received yet."
+                                        else:
+                                            PENDING_CLONE_SAVES[own_id] = save
+                                            if clear:
+                                                text = (f"Cleared {canonical} slot "
+                                                        "(reconnecting...)")
+                                            else:
+                                                label = item_label(item_id, data)
+                                                suffix = f":{data}" if data else ""
+                                                text = (f"Set {canonical} slot to {label} "
+                                                        f"({item_id}{suffix}) (reconnecting...)")
+                                            log(f".setslot {canonical}: queued save "
+                                                f"item={item_id}:{data} clear={clear}; "
+                                                "forcing local client reconnect")
+                                            session["clone_reconnect"] = True
+                        for reply in drop_replies(text, session.get("player"), realm,
+                                                  session.get("look")):
+                            data = json.dumps(reply, separators=(",", ":")).encode()
+                            send_client(src, struct.pack(">I", len(data)) + data)
+                            record("S>C", data)
+                            log(f"cheat reply {reply['type']}: {text}")
+                        if session.pop("clone_reconnect", False):
+                            session["client_gone"] = True
+                            time.sleep(0.1)
+                            old_up = session.get("upstream_sock")
+                            for sock in (src, old_up):
+                                try:
+                                    if sock:
+                                        sock.shutdown(socket.SHUT_RDWR)
+                                except Exception:
+                                    pass
+                        handled = True
                     # Fail closed: a dot-prefixed chat line is our namespace, so
                     # it must never reach the server even when it does not parse.
                     if (not handled and m.get("type") in ("chat", "channel_chat")
@@ -1686,7 +1806,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                         hint = ("Unknown cheat command: .g/.d <item>[:data] [count], .s <mob|id>, "
                                 ".ct [item[:data] [count] [interval]], .dupe [count], "
                                 ".go <realm>, .realm [player], .ignore <user>, .unignore <user>, "
-                                ".clone <player>, .reconnect, .c")
+                                ".clone <player>, .setslot <slot> <item|clear>, "
+                                ".reconnect, .c")
                         for reply in drop_replies(hint, session.get("player"), realm,
                                                   session.get("look")):
                             data = json.dumps(reply, separators=(",", ":")).encode()

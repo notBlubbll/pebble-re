@@ -27,7 +27,8 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               "realm_info_text", "load_ignored_users", "save_ignored_users",
               "parse_ignore_command", "is_ignored_chat", "parse_block_spot",
               "decode_save_pages",
-              "armor_from_outfit", "encode_progress_frames", "record_painting",
+              "armor_from_outfit", "set_inventory_slot", "encode_progress_frames",
+              "record_painting",
               "next_drop_id", "drop_replies", "held_item", "item_max_stack"}
     body = [node for node in tree.body
             if isinstance(node, ast.FunctionDef) and node.name in wanted]
@@ -1276,6 +1277,93 @@ class CheatCommands(unittest.TestCase):
             [{"type": "chat", "text": ".clone mememaid"}], session=session,
             drop_reply="cheats")
         self.assertEqual(replies[0]["text"], "No complete save data received yet.")
+
+    def test_setslot_sets_armor_and_equipment_slots(self):
+        save = {"location": {"realm": {"kind": "hall"}},
+                "inventory": {"main": [{"id": 1, "n": 1, "data": 0},
+                                       {"id": 3, "n": 5, "data": 0}], "sel": 1,
+                              "armor": [{"id": 0, "n": 0, "data": 0}] * 4,
+                              "ring": {"id": 0, "n": 0, "data": 0}}}
+        blob = gzip.compress(json.dumps(save).encode())
+        page = {"type": "save_progress", "index": 0, "total": 1,
+                "data": base64.b64encode(blob).decode()}
+        session = {
+            "realm": {"kind": "hall"},
+            "player": {"id": "a" * 32, "name": "Me"},
+        }
+        ctx, upstream, replies = self.run_pump(
+            [page, {"type": "chat", "text": "/setslot head 2"}],
+            session=session, drop_reply="cheats")
+        self.assertEqual(upstream, [page])
+        self.assertEqual([m["type"] for m in replies], ["styled_chat"])
+        self.assertEqual(replies[0]["text"],
+                         "Set head slot to Cobblestone (2) (reconnecting...)")
+        self.assertNotIn("clone_reconnect", session)
+        queued = ctx["PENDING_CLONE_SAVES"]["a" * 32]
+        self.assertEqual(queued["inventory"]["armor"][0],
+                         {"id": 2, "n": 1, "data": 0})
+        self.assertEqual(queued["inventory"]["armor"][1:],
+                         [{"id": 0, "n": 0, "data": 0}] * 3)
+        self.assertEqual(queued["inventory"]["main"], save["inventory"]["main"])
+        # Other slot kinds and clear work too; item names / data suffixes parse.
+        for command, check in (
+            (".setslot chest 282", lambda inv: inv["armor"][1] == {"id": 282, "n": 1, "data": 0}),
+            (".setslot hand 3:2", lambda inv: inv["main"][1] == {"id": 3, "n": 1, "data": 2}),
+            (".setslot ring 305", lambda inv: inv["ring"] == {"id": 305, "n": 1, "data": 0}),
+            (".setslot head clear", lambda inv: inv["armor"][0] == {"id": 0, "n": 0, "data": 0}),
+        ):
+            with self.subTest(command=command):
+                ctx, _, replies = self.run_pump(
+                    [page, {"type": "chat", "text": command}],
+                    session=session, drop_reply="cheats")
+                self.assertEqual(replies[0]["type"], "styled_chat")
+                self.assertIn("(reconnecting...)", replies[0]["text"])
+                inv = ctx["PENDING_CLONE_SAVES"]["a" * 32]["inventory"]
+                self.assertTrue(check(inv))
+        # Invalid forms report cleanly and do not queue a save.
+        for command, expected in (
+            (".setslot head", "Use .setslot <slot> <item|clear>"),
+            (".setslot nose 2", "Unknown slot: nose"),
+            (".setslot head nope", "Unknown item: nope"),
+        ):
+            with self.subTest(command=command):
+                ctx, _, replies = self.run_pump(
+                    [page, {"type": "chat", "text": command}],
+                    session=session, drop_reply="cheats")
+                self.assertEqual(replies[0]["text"], expected)
+                self.assertNotIn("a" * 32, ctx["PENDING_CLONE_SAVES"])
+        _, _, replies = self.run_pump(
+            [{"type": "chat", "text": "/setslot head 2"}],
+            session=session, drop_reply="cheats")
+        self.assertEqual(replies[0]["text"], "No complete save data received yet.")
+        # Pending slot edits use the same login-progress replacement path.
+        pending = {"inventory": {"main": [], "armor": [
+            {"id": 2, "n": 1, "data": 0},
+            {"id": 0, "n": 0, "data": 0},
+            {"id": 0, "n": 0, "data": 0},
+            {"id": 0, "n": 0, "data": 0}]}}
+        ctx = load_pump(inject_operator=False)
+        own_id = "a" * 32
+        ctx["PENDING_CLONE_SAVES"][own_id] = pending
+        sender, src = socket.socketpair()
+        dst, receiver = socket.socketpair()
+        for sock in (sender, src, dst, receiver):
+            sock.settimeout(3)
+        worker = threading.Thread(target=ctx["pump"], args=(src, dst, "S>C", None,
+                                                            {"player": {"id": own_id}}))
+        worker.start()
+        try:
+            sender.sendall(encode({"type": "progress", "index": 0, "total": 1,
+                                   "data": base64.b64encode(b"old").decode()}))
+            sender.shutdown(socket.SHUT_WR)
+            worker.join(timeout=3)
+            pages = [m for m in read_all(receiver) if m.get("type") == "progress"]
+            self.assertEqual(len(pages), 1)
+            applied = json.loads(gzip.decompress(base64.b64decode(pages[0]["data"])))
+            self.assertEqual(applied, pending)
+        finally:
+            for sock in (sender, src, dst, receiver):
+                sock.close()
 
     def test_clone_pending_save_replaces_login_progress_pages(self):
         ctx = load_pump(inject_operator=False)

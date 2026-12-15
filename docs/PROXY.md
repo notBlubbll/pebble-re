@@ -28,6 +28,7 @@ that arrive. `/g`, `/d`, `/drop` and `/s` still work for clients that forward th
 | `.realm [player]` | without an argument: report the current realm/world name (Hall, your home, another player's home, or dimension title + key from the cached dimension directory). With `<player>`: `join` that player's current realm from the roster/friends cache | `Realm: Song For Deep Time (book-...)` / `Joining X's realm` |
 | `.ignore <user>` / `.unignore <user>` | add/remove a username (case-insensitive, also matching sender id when present) in `mods/ignored-users.json` (override with `PEBBLE_PROXY_IGNORED`). Incoming `styled_chat` / `supporter_chat` frames from an ignored user keep their sender line but their text is replaced with `<blocked>`. `.ignore` or `.ignore list` lists the stored names; `.ignore remove <user>` and `.ignore off <user>` are aliases for `.unignore <user>`. | `Ignoring Mememaid (chat text will show as <blocked>)` / `Ignored users: mememaid` |
 | `.clone <player>` | copies the target player's last seen `outfits` armor (all four slots, including `mat`/`trim`/`data` and empty slots) into your `inventory.armor` in your latest complete `save_progress` save, queues that save, and briefly reconnects the local client so its next login `progress` batch carries the cloned armor. Requires an `outfits` entry for the target (stand near/in front of them so the server has sent their outfit). | `Cloning Mememaid's armor (reconnecting...)` |
+| `.setslot <slot> <item\|clear>` | sets one equipment slot in your latest complete `save_progress` save to a single item stack, queues that save, and reconnects the local client so the next login `progress` batch carries it (the same mechanism as `.clone`). Slots: `head`/`helmet`, `chest`/`body`/`chestplate`, `legs`/`leggings`, `feet`/`boots` (`inventory.armor[0..3]`), `hand`/`held` (selected `inventory.main` slot), and `ring`, `shield`, `cape`, `lantern`, `backpack`, `quiver`, `cart`, `pouch`. `<item>` accepts an id, `id:data`, or known item/block name; `clear` empties the slot. Both `.setslot` and `/setslot` are accepted. | `Set head slot to Cobblestone (2) (reconnecting...)` / `Cleared head slot (reconnecting...)` |
 
 `.s <mob|id> ...` is **client-side**, not a proxy command: `summon-unlocker.pbmod`
 (>= 0.2.2) hooks the connected plain-chat path at `0x140038e32` and, when the
@@ -52,14 +53,17 @@ also has `jelly`, `fire_jelly` and `water_jelly`, those three names are treated
 as mobs locally - use `.s item jelly` for the item. `.g`/`.d` remain the item
 commands.
 
-`.clone` uses the `outfits` cache populated from server frames and the latest
-complete `save_progress` batch from your client. It preserves the target armor
-entries' fields exactly (empty outfit slots clear the matching armor slot) and
-leaves the rest of the save JSON unchanged. Because the 1207 client ignores
-mid-session `progress` frames, the proxy closes the local client connection
-after the reply; the client auto-reconnects, and the proxy replaces the next
-login `progress` batch from the official server with the queued modified save.
-The official server is not asked to change your armor.
+`.clone` and `.setslot` use the latest complete `save_progress` batch from your
+client. `.clone` takes the target armor from the `outfits` cache populated from
+server frames, preserves the entries' fields exactly (empty outfit slots clear
+the matching armor slot) and leaves the rest of the save JSON unchanged.
+`.setslot` replaces one slot with `{id, n: 1, data}` (or the empty stack
+`{id: 0, n: 0, data: 0}` for `clear`) and leaves the rest of the save JSON
+unchanged. Because the 1207 client ignores mid-session `progress` frames, the
+proxy closes the local client connection after the reply; the client
+auto-reconnects, and the proxy replaces the next login `progress` batch from
+the official server with the queued modified save. The official server is not
+asked to change your armor/inventory.
 
 `.ignore` is persisted as `{"ignored": ["name", ...]}` in the repository's
 `mods/ignored-users.json` (the personal file is gitignored). Ignored chat is
