@@ -1014,6 +1014,58 @@ class CheatCommands(unittest.TestCase):
                 self.assertEqual(len({d["item"]["id"] for d in drops}), 2)
                 self.assertEqual(replies[0]["text"], f"Duped 2 {name}")
 
+    def test_go_joins_cached_dimension_by_title_and_key(self):
+        session = {
+            "dimensions": {
+                "book-b3e62ff39abc2657": {"key": "book-b3e62ff39abc2657",
+                                           "title": "Song For Deep Time"},
+                "book-b3e62fd13e4ad48b": {"key": "book-b3e62fd13e4ad48b",
+                                           "title": "chudland"},
+            },
+            "player": {"id": "a" * 32, "name": "Me"},
+        }
+        _, upstream, replies = self.run_pump(
+            [{"type": "chat", "text": '.go "Song For Deep Time"'}],
+            session=session, drop_reply="cheats")
+        self.assertEqual(upstream, [{"type": "join", "realm": {
+            "kind": "dimension", "key": "book-b3e62ff39abc2657"}}])
+        self.assertEqual(replies[0]["text"], "Joining Song For Deep Time")
+        _, upstream, replies = self.run_pump(
+            [{"type": "chat", "text": ".go chud"}], session=session, drop_reply="cheats")
+        self.assertEqual(upstream, [{"type": "join", "realm": {
+            "kind": "dimension", "key": "book-b3e62fd13e4ad48b"}}])
+        self.assertEqual(replies[0]["text"], "Joining chudland")
+        _, upstream, replies = self.run_pump(
+            [{"type": "chat", "text": ".go hall"}], session=session, drop_reply="cheats")
+        self.assertEqual(upstream, [{"type": "join", "realm": {"kind": "hall"}}])
+        self.assertEqual(replies[0]["text"], "Joining Hall")
+        _, upstream, replies = self.run_pump(
+            [{"type": "chat", "text": ".go nope"}], session=session, drop_reply="cheats")
+        self.assertEqual(upstream, [])
+        self.assertEqual(replies[0]["text"], "Unknown realm: nope")
+
+    def test_dimension_directory_populates_go_cache(self):
+        ctx = load_pump()
+        session = {}
+        sender, src = socket.socketpair()
+        dst, receiver = socket.socketpair()
+        for sock in (sender, src, dst, receiver):
+            sock.settimeout(3)
+        worker = threading.Thread(target=ctx["pump"], args=(src, dst, "S>C", None, session))
+        worker.start()
+        try:
+            sender.sendall(encode({"type": "dimension_directory", "dimensions": [
+                {"key": "book-abc", "title": "Test Realm", "seed": 1, "terrain": 8}]}))
+            sender.sendall(encode({"type": "realms", "dimensions": ["book-xyz"]}))
+            sender.shutdown(socket.SHUT_WR)
+            worker.join(timeout=3)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(session["dimensions"]["book-abc"]["title"], "Test Realm")
+            self.assertIn("book-xyz", session["dimensions"])
+        finally:
+            for sock in (sender, src, dst, receiver):
+                sock.close()
+
     def test_realm_command_joins_the_players_current_realm(self):
         session = {"players_by_name": {
             "astra": {"id": "b" * 32, "name": "AstraFortuna",

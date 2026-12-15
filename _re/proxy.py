@@ -1182,6 +1182,82 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 send_client(src, struct.pack(">I", len(data)) + data)
                                 record("S>C", data)
                         handled = True
+                    go_command = None
+                    if (not handled and m.get("type") in ("chat", "channel_chat")
+                            and isinstance(m.get("text"), str)):
+                        raw_go = m["text"].strip()
+                        low_go = raw_go.lower()
+                        if low_go in (".go", "/go"):
+                            go_command = ""
+                        elif low_go.startswith((".go ", "/go ")):
+                            go_command = raw_go.split(None, 1)[1].strip()
+                            if (len(go_command) >= 2 and go_command[0] == go_command[-1]
+                                    and go_command[0] in "\"'"):
+                                go_command = go_command[1:-1].strip()
+                    if go_command is not None:
+                        realm = session.get("realm") or last_realm
+                        target_realm = None
+                        label = None
+                        key_cf = go_command.casefold()
+                        own_id_go = (session.get("player") or {}).get("id")
+                        if not go_command:
+                            text = "Use .go <realm name>"
+                        elif key_cf in ("hall", "the hall", "hallway"):
+                            target_realm = {"kind": "hall"}
+                            label = "Hall"
+                        elif key_cf in ("home", "my home") and own_id_go:
+                            target_realm = {"kind": "home", "owner": own_id_go}
+                            label = "Home"
+                        else:
+                            dims = session.get("dimensions") or {}
+                            match = None
+                            if go_command in dims:
+                                match = dims[go_command]
+                            else:
+                                exact = [d for d in dims.values()
+                                         if isinstance(d, dict)
+                                         and (d.get("key", "").casefold() == key_cf
+                                              or (d.get("title") or "").casefold() == key_cf)]
+                                if len(exact) == 1:
+                                    match = exact[0]
+                                else:
+                                    prefix = {d["key"]: d for d in dims.values()
+                                              if isinstance(d, dict) and d.get("key")
+                                              and ((d.get("key", "").casefold().startswith(key_cf))
+                                                   or (d.get("title") or "").casefold().startswith(key_cf))}
+                                    if len(prefix) == 1:
+                                        match = next(iter(prefix.values()))
+                            if match is not None:
+                                target_realm = {"kind": "dimension", "key": match["key"]}
+                                label = match.get("title") or match["key"]
+                            else:
+                                known = session.get("players_by_name") or {}
+                                target = known.get(key_cf)
+                                if target is None:
+                                    matches = {e["id"]: e for k, e in known.items()
+                                               if k.startswith(key_cf)
+                                               and isinstance(e, dict) and e.get("name")}
+                                    target = next(iter(matches.values())) if len(matches) == 1 else None
+                                if target is not None and isinstance(target.get("realm"), dict):
+                                    target_realm = target["realm"]
+                                    label = target.get("name") or go_command
+                        if target_realm is None:
+                            if go_command:
+                                text = f"Unknown realm: {go_command}"
+                        else:
+                            join = {"type": "join", "realm": target_realm}
+                            upstream = json.dumps(join, separators=(",", ":")).encode()
+                            send_upstream(struct.pack(">I", len(upstream)) + upstream)
+                            record("P>S", upstream)
+                            text = f"Joining {label}"
+                            log(f".go {go_command!r} -> join {target_realm} ({label})")
+                        for reply in drop_replies(text, session.get("player"), realm,
+                                                  session.get("look")):
+                            data = json.dumps(reply, separators=(",", ":")).encode()
+                            send_client(src, struct.pack(">I", len(data)) + data)
+                            record("S>C", data)
+                            log(f"cheat reply {reply['type']}: {text}")
+                        handled = True
                     realm_command = None
                     if (not handled and m.get("type") in ("chat", "channel_chat")
                             and isinstance(m.get("text"), str)):
@@ -1225,7 +1301,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                         realm = session.get("realm") or last_realm
                         hint = ("Unknown cheat command: .g/.d/.s <item>[:data] [count], "
                                 ".ct [item[:data] [count] [interval]], .dupe [count], "
-                                ".realm <player>, .reconnect, .c")
+                                ".go <realm>, .realm <player>, .reconnect, .c")
                         for reply in drop_replies(hint, session.get("player"), realm,
                                                   session.get("look")):
                             data = json.dumps(reply, separators=(",", ":")).encode()
@@ -1271,6 +1347,18 @@ def pump(src, dst, tag, spectator=None, session=None):
                                     body = json.dumps(sm, separators=(",", ":")).encode()
                                     frame = struct.pack(">I", len(body)) + body
                                     log(f"filter .ct ground items: {sm.get('type')}")
+                    if sm.get("type") in ("dimension_directory", "dimension_entries") \
+                            and isinstance(sm.get("dimensions"), list):
+                        dims = session.setdefault("dimensions", {})
+                        for entry in sm["dimensions"]:
+                            if isinstance(entry, dict) and isinstance(entry.get("key"), str):
+                                title = entry.get("title") if isinstance(entry.get("title"), str) else ""
+                                dims[entry["key"]] = {"key": entry["key"], "title": title}
+                    elif sm.get("type") == "realms" and isinstance(sm.get("dimensions"), list):
+                        dims = session.setdefault("dimensions", {})
+                        for key in sm["dimensions"]:
+                            if isinstance(key, str) and key not in dims:
+                                dims[key] = {"key": key, "title": ""}
                     if sm.get("type") in ("roster", "friends") and isinstance(sm.get("players"), list):
                         known = session.setdefault("players_by_name", {})
                         for player in sm["players"]:
