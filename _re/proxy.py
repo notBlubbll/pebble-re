@@ -102,6 +102,25 @@ def test_area_cells(spawn, yaw):
     return bytes(out)
 
 
+def test_area_edits(spawn, yaw):
+    """blocks_changed edits for one block per id (1..328), 20 behind the spawn."""
+    if not (isinstance(spawn, (list, tuple)) and len(spawn) == 3):
+        return []
+    base_x = int(round(float(spawn[0]) + math.sin(yaw) * 20.0))
+    base_z = int(round(float(spawn[2]) + math.cos(yaw) * 20.0))
+    base_y = int(math.floor(float(spawn[1]))) - 1
+    if not (0 <= base_y <= 255):
+        return []
+    edits = []
+    for index, block_id in enumerate(range(1, 329)):
+        x = base_x + index % 32
+        z = base_z + index // 32
+        if 0 <= x <= 65535 and 0 <= z <= 65535:
+            edits.append({"position": [x, base_y, z],
+                          "state": (block_id << 6) & 0xFFFF})
+    return edits
+
+
 def parse_cheat_command(text):
     """Return (action, item_id, count) for the .g / .d cheat commands."""
     if not isinstance(text, str):
@@ -296,6 +315,22 @@ def pump(src, dst, tag, spectator=None, session=None):
                             session["hall_spawn"] = list(m["position"])
                             session["hall_spawn_yaw"] = float(m.get("yaw") or 0.0)
                             session["hall_pending"] = False
+                            if not session.get("hall_edits_sent"):
+                                edits = test_area_edits(session["hall_spawn"],
+                                                        session["hall_spawn_yaw"])
+                                realm = session.get("hall_realm") or {"kind": "hall"}
+                                revision = int(session.get("hall_revision") or 0)
+                                for start in range(0, len(edits), 100):
+                                    packet = {"type": "blocks_changed", "realm": realm,
+                                              "revision": revision + start // 100 + 1,
+                                              "by": (session.get("player") or {}).get("id", ""),
+                                              "edits": edits[start:start + 100]}
+                                    data = json.dumps(packet, separators=(",", ":")).encode()
+                                    send_client(src, struct.pack(">I", len(data)) + data)
+                                    record("S>C", data)
+                                session["hall_edits_sent"] = True
+                                log(f"hall test area: {len(edits)} blocks, "
+                                    f"spawn {session['hall_spawn']}")
                         if isinstance(m.get("yaw"), (int, float)):
                             last_yaw = float(m["yaw"])
                     elif m.get("type") == "join" and isinstance(m.get("realm"), dict):
@@ -515,6 +550,9 @@ def pump(src, dst, tag, spectator=None, session=None):
                         session["hall_spawn_yaw"] = 0.0
                         session["hall_pending"] = True
                         session["hall_test_injected"] = False
+                        session["hall_edits_sent"] = False
+                        session["hall_realm"] = dict(sm["realm"])
+                        session["hall_revision"] = int(sm.get("revision") or 0)
                     if (sm.get("type") == "block_snapshot_cells"
                             and isinstance(sm.get("realm"), dict)
                             and sm["realm"].get("kind") == "hall"

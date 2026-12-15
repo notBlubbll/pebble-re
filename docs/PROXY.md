@@ -103,15 +103,20 @@ retry loop; the save itself stays local for that session.
 
 ## Hall test area
 
-Whenever the hall snapshot arrives (`block_snapshot_cells` with realm kind
-`hall`), the proxy prepends one extra page with a block for every id 1..328,
-laid 32 wide and 11 deep, 20 units behind the spawn on the floor below the
-spawn (7-byte `<HHBH` cells, `state = id << 6`). Paging is preserved: the extra
-page carries `complete: false` and the upstream's final page follows with
-`complete: true`, so the client concatenates them.
+Whenever the hall is entered (`joined` with realm kind `hall`), the proxy waits
+for the first pose (the spawn point) and then sends four synthetic
+`blocks_changed` frames to the client: one block for every id 1..328, laid 32
+wide and 11 deep, 20 units behind the spawn on the floor below it. Revisions
+continue from the `joined` revision, so the client applies them like a normal
+server edit batch.
 
-It is a client-side extension: the upstream never receives those cells, so
-breaking or replacing one sends an edit the official server rejects.
+If the upstream also sends a `block_snapshot_cells` snapshot for the hall, the
+proxy prepends a matching extra page (7-byte `<HHBH` cells, `state = id << 6`)
+with `complete: false`, leaving the upstream's final `complete: true` page to
+follow.
+
+Both are client-side only: the upstream never receives those cells, so breaking
+or replacing one sends an edit the official server rejects.
 
 ## `.c` - local creative toggle
 

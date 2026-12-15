@@ -16,7 +16,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               join_notice="error"):
     path = Path(__file__).with_name("proxy.py")
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    wanted = {"pump", "test_area_cells", "parse_cheat_command", "parse_dupe_command",
+    wanted = {"pump", "test_area_cells", "test_area_edits", "parse_cheat_command", "parse_dupe_command",
               "next_drop_id", "drop_replies", "held_item"}
     body = [node for node in tree.body
             if isinstance(node, ast.FunctionDef) and node.name in wanted]
@@ -181,6 +181,32 @@ class ProxyRewrites(unittest.TestCase):
                                "global": True, "style": "plain"})
         out, _ = self.exchange("S>C", message, join_notice="off")
         self.assertEqual(out, message)
+
+    def test_hall_load_pushes_the_all_blocks_area(self):
+        ctx = load_pump()
+        client, src = socket.socketpair()
+        dst, receiver = socket.socketpair()
+        for sock in (client, src, dst, receiver):
+            sock.settimeout(3)
+        session = {"hall_pending": True, "hall_spawn": None, "hall_edits_sent": False,
+                   "hall_realm": {"kind": "hall"}, "hall_revision": 10,
+                   "player": {"id": "a" * 32}}
+        worker = threading.Thread(target=ctx["pump"],
+                                  args=(src, dst, "C>S", None, session), daemon=True)
+        worker.start()
+        try:
+            client.sendall(encode({"type": "pose", "position": [10.0, 65.0, 20.0],
+                                   "yaw": 0.0}))
+            batches = [read_frame(client) for _ in range(4)]
+            self.assertTrue(all(b["type"] == "blocks_changed" for b in batches))
+            self.assertEqual(sum(len(b["edits"]) for b in batches), 328)
+            first = batches[0]["edits"][0]
+            self.assertEqual(first, {"position": [10, 64, 40], "state": 1 << 6})
+            self.assertTrue(session["hall_edits_sent"])
+        finally:
+            for sock in (client, src, dst, receiver):
+                sock.close()
+            worker.join(timeout=3)
 
     def test_hall_snapshot_is_extended_with_the_all_blocks_area(self):
         ctx = load_pump()
