@@ -27,7 +27,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               "realm_info_text", "load_ignored_users", "save_ignored_users",
               "parse_ignore_command", "is_ignored_chat", "parse_block_spot",
               "decode_save_pages",
-              "armor_from_outfit", "set_inventory_slot", "encode_progress_frames",
+              "armor_from_outfit", "canonical_slot", "set_inventory_slot", "encode_progress_frames",
               "record_painting",
               "next_drop_id", "drop_replies", "held_item", "item_max_stack"}
     body = [node for node in tree.body
@@ -1389,6 +1389,20 @@ class CheatCommands(unittest.TestCase):
             (".setslot hand 3:2", lambda inv: inv["main"][1] == {"id": 3, "n": 1, "data": 2}),
             (".setslot ring 305", lambda inv: inv["ring"] == {"id": 305, "n": 1, "data": 0}),
             (".setslot head clear", lambda inv: inv["armor"][0] == {"id": 0, "n": 0, "data": 0}),
+            (".setslot 1 2", lambda inv: inv["armor"][0] == {"id": 2, "n": 1, "data": 0}),
+            ("/setslot 2 282", lambda inv: inv["armor"][1] == {"id": 282, "n": 1, "data": 0}),
+            (".setslot 3 283", lambda inv: inv["armor"][2] == {"id": 283, "n": 1, "data": 0}),
+            (".setslot 4 284", lambda inv: inv["armor"][3] == {"id": 284, "n": 1, "data": 0}),
+            (".setslot 5 3:2", lambda inv: inv["main"][1] == {"id": 3, "n": 1, "data": 2}),
+            (".setslot 6 305", lambda inv: inv["ring"] == {"id": 305, "n": 1, "data": 0}),
+            (".setslot 7 306", lambda inv: inv["shield"] == {"id": 306, "n": 1, "data": 0}),
+            (".setslot 8 307", lambda inv: inv["cape"] == {"id": 307, "n": 1, "data": 0}),
+            (".setslot 9 308", lambda inv: inv["lantern"] == {"id": 308, "n": 1, "data": 0}),
+            (".setslot 10 309", lambda inv: inv["backpack"] == {"id": 309, "n": 1, "data": 0}),
+            (".setslot 11 310", lambda inv: inv["quiver"] == {"id": 310, "n": 1, "data": 0}),
+            (".setslot 12 311", lambda inv: inv["cart"] == {"id": 311, "n": 1, "data": 0}),
+            (".setslot 13 312", lambda inv: inv["pouch"] == {"id": 312, "n": 1, "data": 0}),
+            (".setslot 13 clear", lambda inv: inv["pouch"] == {"id": 0, "n": 0, "data": 0}),
         ):
             with self.subTest(command=command):
                 ctx, _, replies = self.run_pump(
@@ -1402,6 +1416,7 @@ class CheatCommands(unittest.TestCase):
         for command, expected in (
             (".setslot head", "Use .setslot <slot> <item|clear>"),
             (".setslot nose 2", "Unknown slot: nose"),
+            (".setslot 14 2", "Unknown slot: 14"),
             (".setslot head nope", "Unknown item: nope"),
         ):
             with self.subTest(command=command):

@@ -351,28 +351,38 @@ def decode_save_pages(pages, total):
     return save if isinstance(save, dict) else None
 
 
+def canonical_slot(slot):
+    """Map a slot name or 1-based numeric alias to its canonical name."""
+    aliases = {
+        "1": "head", "head": "head", "helmet": "head",
+        "2": "chest", "chest": "chest", "body": "chest", "chestplate": "chest",
+        "3": "legs", "legs": "legs", "leggings": "legs",
+        "4": "feet", "feet": "feet", "boots": "feet",
+        "5": "hand", "hand": "hand", "held": "hand",
+        "6": "ring", "ring": "ring",
+        "7": "shield", "shield": "shield",
+        "8": "cape", "cape": "cape",
+        "9": "lantern", "lantern": "lantern",
+        "10": "backpack", "backpack": "backpack",
+        "11": "quiver", "quiver": "quiver",
+        "12": "cart", "cart": "cart",
+        "13": "pouch", "pouch": "pouch",
+    }
+    return aliases.get(str(slot).strip().casefold())
+
+
 def set_inventory_slot(inventory, slot, item_id=0, data=0, clear=False):
     """Set one equipment slot in a saved Inventory to a single stack.
 
-    Supported slots: head/helmet, chest/body/chestplate, legs/leggings,
-    feet/boots (armor[0..3]); hand/held (the selected main slot); and the
-    single-item fields ring, shield, cape, lantern, backpack, quiver, cart,
-    pouch. Returns the canonical slot name, or None for an unknown slot or a
-    missing selected main slot.
+    Supported slots: head/helmet (1), chest/body/chestplate (2), legs/leggings
+    (3), feet/boots (4), hand/held (5, the selected main slot), and the
+    single-item fields ring (6), shield (7), cape (8), lantern (9), backpack
+    (10), quiver (11), cart (12), pouch (13). Returns the canonical slot name,
+    or None for an unknown slot or a missing selected main slot.
     """
     if not isinstance(inventory, dict):
         return None
-    aliases = {
-        "head": "head", "helmet": "head",
-        "chest": "chest", "body": "chest", "chestplate": "chest",
-        "legs": "legs", "leggings": "legs",
-        "feet": "feet", "boots": "feet",
-        "hand": "hand", "held": "hand",
-        "ring": "ring", "shield": "shield", "cape": "cape",
-        "lantern": "lantern", "backpack": "backpack", "quiver": "quiver",
-        "cart": "cart", "pouch": "pouch",
-    }
-    key = aliases.get(str(slot).strip().casefold())
+    key = canonical_slot(slot)
     if key is None:
         return None
     if clear:
@@ -1774,12 +1784,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                                         save["inventory"], slot_token, item_id, data, clear)
                                     if canonical is None:
                                         text = (f"Unknown slot: {slot_token}"
-                                                if slot_token.casefold() not in (
-                                                    "head", "helmet", "chest", "body",
-                                                    "chestplate", "legs", "leggings",
-                                                    "feet", "boots", "hand", "held",
-                                                    "ring", "shield", "cape", "lantern",
-                                                    "backpack", "quiver", "cart", "pouch")
+                                                if canonical_slot(slot_token) is None
                                                 else "No selected main slot.")
                                     else:
                                         own = session.get("player") or {}
