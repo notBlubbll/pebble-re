@@ -158,7 +158,7 @@ class DotSummonBridgeCodeTests(unittest.TestCase):
                 ret = struct.unpack("<Q", uc.mem_read(rsp, 8))[0]
                 uc.reg_write(UC_X86_REG_RSP, rsp + 8)
                 uc.reg_write(UC_X86_REG_RIP, ret)
-            elif address == 0x140DEEDF0:
+            elif address == 0x140DEEFD0:
                 observed["fallback"] += 1
                 rsp = uc.reg_read(UC_X86_REG_RSP)
                 ret = struct.unpack("<Q", uc.mem_read(rsp, 8))[0]

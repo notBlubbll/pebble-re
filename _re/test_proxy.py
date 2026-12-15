@@ -25,7 +25,8 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               "parse_dupe_command", "parse_item_spec", "parse_summon_command",
               "parse_ct_command", "make_stack", "item_label", "join_leave_text",
               "realm_info_text", "load_ignored_users", "save_ignored_users",
-              "parse_ignore_command", "is_ignored_chat", "decode_save_pages",
+              "parse_ignore_command", "is_ignored_chat", "parse_block_spot",
+              "decode_save_pages",
               "armor_from_outfit", "encode_progress_frames", "record_painting",
               "next_drop_id", "drop_replies", "held_item", "item_max_stack"}
     body = [node for node in tree.body
@@ -930,9 +931,22 @@ class CheatCommands(unittest.TestCase):
         self.assertEqual(parse(".CT on"), ("toggle",))
         self.assertEqual(parse(".ct off"), ("off",))
         self.assertEqual(parse(".ct stop"), ("off",))
-        self.assertEqual(parse(".ct 212:34"), ("start", 212, 1, 34, 0.1))
-        self.assertEqual(parse(".ct 1 3 0.5"), ("start", 1, 3, 0, 0.5))
-        for text in (".ct nope", ".ct 1 0", ".ct 1 2 0", ".ct 1 2 3 4"):
+        self.assertEqual(parse(".ct 212:34"), ("start", 212, 1, 34, 0.1, None))
+        self.assertEqual(parse(".ct 1 3 0.5"), ("start", 1, 3, 0, 0.5, None))
+        self.assertEqual(parse(".ct 1 10 20 30"),
+                         ("start", 1, 1, 0, 0.1, (10.5, 20.1, 30.5)))
+        self.assertEqual(parse(".ct 1 3 0.5 10 20 30"),
+                         ("start", 1, 3, 0, 0.5, (10.5, 20.1, 30.5)))
+        self.assertEqual(parse(".ct 1 5 10 20 30"),
+                         ("start", 1, 5, 0, 0.1, (10.5, 20.1, 30.5)))
+        self.assertEqual(parse(".ct 1 0.5 10 20 30"),
+                         ("start", 1, 1, 0, 0.5, (10.5, 20.1, 30.5)))
+        self.assertEqual(parse(".ct 1 10 20 30", [5.0, 64.0, 6.0]),
+                         ("start", 1, 1, 0, 0.1, (10.5, 20.1, 30.5)))
+        self.assertEqual(parse(".ct 1 ~ ~1 ~", [5.0, 64.0, 6.0]),
+                         ("start", 1, 1, 0, 0.1, (5.5, 65.1, 6.5)))
+        for text in (".ct nope", ".ct 1 0", ".ct 1 2 0", ".ct 1 2 0.1 1 2 3 4",
+                     ".ct 1 2 0.1 x y z", ".ct 1 x y z"):
             with self.subTest(text=text):
                 self.assertIsNone(parse(text))
 
@@ -949,20 +963,20 @@ class CheatCommands(unittest.TestCase):
                                   daemon=True)
         worker.start()
         try:
-            sender.sendall(encode({"type": "chat", "text": ".ct 1 2 0.1"}))
+            sender.sendall(encode({"type": "chat", "text": ".ct 1 2 0.1 10 20 30"}))
             reply = read_frame(sender)
-            self.assertIn("2 x Stone every 0.1s", reply["text"])
+            self.assertIn("2 x Stone every 0.1s at (10.5, 20.1, 30.5)", reply["text"])
             first = [read_frame(receiver), read_frame(receiver)]
             self.assertEqual([m["type"] for m in first], ["throw_ground_item"] * 2)
             self.assertTrue(all(m["item"]["stack"] == {"id": 1, "n": 1} for m in first))
-            self.assertTrue(all(m["item"]["p"] == [1.0, 64.0, 2.0] for m in first))
+            self.assertTrue(all(m["item"]["p"] == [10.5, 20.1, 30.5] for m in first))
             self.assertEqual(len({m["item"]["id"] for m in first}), 2)
             self.assertTrue(all(m["item"]["id"] in ctx["CT_IDS"] for m in first))
             second = [read_frame(receiver), read_frame(receiver)]
             self.assertEqual(len({m["item"]["id"] for m in second}), 2)
             self.assertNotEqual({m["item"]["id"] for m in first},
                                 {m["item"]["id"] for m in second})
-            sender.sendall(encode({"type": "chat", "text": ".ct off"}))
+            sender.sendall(encode({"type": "chat", "text": ".ct stop"}))
             self.assertIn("stopped", read_frame(sender)["text"])
             # Drain anything already in flight, then confirm the loop stopped.
             receiver.settimeout(0.15)

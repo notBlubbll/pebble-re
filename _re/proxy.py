@@ -468,8 +468,26 @@ def parse_summon_command(text, origin):
     return item_id, count, data, spot
 
 
-def parse_ct_command(text):
-    """Parse `.ct` (toggle), `.ct off`, or `.ct <item>[:data] [count] [interval]`."""
+def parse_block_spot(tokens, origin):
+    """Parse block-coordinate tokens into a centered spawn point (x+0.5, y+0.1, z+0.5)."""
+    if not isinstance(tokens, (list, tuple)) or len(tokens) != 3:
+        return None
+    coords = []
+    for axis, token in enumerate(tokens):
+        base = (float(origin[axis])
+                if isinstance(origin, (list, tuple)) and len(origin) == 3 else 0.0)
+        try:
+            if token.startswith("~"):
+                coords.append(base + (float(token[1:]) if len(token) > 1 else 0.0))
+            else:
+                coords.append(float(token))
+        except ValueError:
+            return None
+    return (coords[0] + 0.5, coords[1] + 0.1, coords[2] + 0.5)
+
+
+def parse_ct_command(text, origin=None):
+    """Parse `.ct` (toggle), `.ct off`, or `.ct <item>[:data] [count] [interval] [x y z]`."""
     if not isinstance(text, str):
         return None
     parts = text.strip().split()
@@ -477,8 +495,6 @@ def parse_ct_command(text):
         return None
     if len(parts) == 1:
         return ("toggle",)
-    if len(parts) > 4:
-        return None
     word = parts[1].lower()
     if word in ("off", "stop"):
         return ("off",)
@@ -488,14 +504,45 @@ def parse_ct_command(text):
     if spec is None:
         return None
     item_id, data = spec
-    try:
-        count = int(parts[2]) if len(parts) >= 3 else CT_COUNT
-        interval = float(parts[3]) if len(parts) >= 4 else CT_INTERVAL
-    except ValueError:
+    rest = parts[2:]
+    if rest and rest[0].lower() == "at":
+        rest = rest[1:]
+    count = CT_COUNT
+    interval = CT_INTERVAL
+    spot = None
+    if len(rest) in (3, 4, 5):
+        # Trailing three tokens are coordinates; 0-2 leading tokens are count/interval.
+        coord_tokens = rest[-3:]
+        prefix = rest[:-3]
+        spot = parse_block_spot(coord_tokens, origin)
+        if spot is None:
+            return None
+        if len(prefix) == 1:
+            try:
+                count = int(prefix[0], 10)
+            except ValueError:
+                try:
+                    interval = float(prefix[0])
+                except ValueError:
+                    return None
+        elif len(prefix) == 2:
+            try:
+                count = int(prefix[0], 10)
+                interval = float(prefix[1])
+            except ValueError:
+                return None
+    elif len(rest) in (1, 2):
+        try:
+            count = int(rest[0], 10)
+            if len(rest) == 2:
+                interval = float(rest[1])
+        except ValueError:
+            return None
+    elif rest:
         return None
     if not (1 <= count <= 1024) or not (0.05 <= interval <= 3600):
         return None
-    return ("start", item_id, count, data, interval)
+    return ("start", item_id, count, data, interval, spot)
 
 
 def make_stack(item_id, count, data=0):
@@ -1207,7 +1254,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                             record("S>C", data)
                             log(f"cheat reply {reply['type']}: {text}")
                         handled = True
-                    ct = (parse_ct_command(m.get("text"))
+                    ct = (parse_ct_command(m.get("text"), last_pose)
                           if not handled and m.get("type") in ("chat", "channel_chat")
                           else None)
                     if ct is not None:
@@ -1216,11 +1263,15 @@ def pump(src, dst, tag, spectator=None, session=None):
                             previous = session.pop("ct_stop_event", None)
                             if previous is not None:
                                 previous.set()
+                            thread = session.pop("ct_thread", None)
+                            if thread is not None and thread is not threading.current_thread():
+                                thread.join(timeout=0.5)
                             session["ct_running"] = False
+                            session.pop("ct_config", None)
                             text = ".ct: stopped"
                         else:
                             if ct[0] == "start":
-                                _, ct_item, ct_count, ct_data, ct_interval = ct
+                                _, ct_item, ct_count, ct_data, ct_interval, ct_spot = ct
                             else:
                                 held = held_item(save_pages, save_total)
                                 if (isinstance(held, dict)
@@ -1230,7 +1281,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                                     ct_data = held.get("data") if type(held.get("data")) is int else 0
                                 else:
                                     ct_item, ct_data = 1, 0
-                                ct_count, ct_interval = CT_COUNT, CT_INTERVAL
+                                ct_count, ct_interval, ct_spot = CT_COUNT, CT_INTERVAL, None
                             previous = session.pop("ct_stop_event", None)
                             if previous is not None:
                                 previous.set()
@@ -1238,14 +1289,16 @@ def pump(src, dst, tag, spectator=None, session=None):
                             session["ct_stop_event"] = event
                             session["ct_running"] = True
                             session["ct_config"] = {"item": ct_item, "count": ct_count,
-                                                    "data": ct_data, "interval": ct_interval}
+                                                    "data": ct_data, "interval": ct_interval,
+                                                    "spot": list(ct_spot) if ct_spot else None}
 
                             def ct_loop(ct_item=ct_item, ct_count=ct_count,
                                         ct_data=ct_data, ct_interval=ct_interval,
-                                        event=event):
+                                        ct_spot=ct_spot, event=event):
                                 while (not event.is_set() and not session.get("client_gone")
                                        and not session.get("ct_stop")):
-                                    pose = list(session.get("last_pose") or [0.0, 0.0, 0.0])
+                                    pose = (list(ct_spot) if ct_spot is not None
+                                            else list(session.get("last_pose") or [0.0, 0.0, 0.0]))
                                     realm_now = session.get("realm") or {"kind": "hall"}
                                     max_stack = item_max_stack(ct_item)
                                     batch_ids = []
@@ -1285,10 +1338,12 @@ def pump(src, dst, tag, spectator=None, session=None):
                             session["ct_thread"] = thread
                             thread.start()
                             label = item_label(ct_item, ct_data)
-                            text = (f".ct: {ct_count} x {label} every {ct_interval:g}s "
-                                    f"(client-side hidden)")
+                            where = (f" at ({ct_spot[0]:.1f}, {ct_spot[1]:.1f}, {ct_spot[2]:.1f})"
+                                     if ct_spot else "")
+                            text = (f".ct: {ct_count} x {label} every {ct_interval:g}s"
+                                    f"{where} (client-side hidden)")
                             log(f".ct started: {ct_count} x item {ct_item} data={ct_data} "
-                                f"every {ct_interval}s; client-side hidden")
+                                f"every {ct_interval}s{where}; client-side hidden")
                         for reply in drop_replies(text, session.get("player"), realm,
                                                   session.get("look")):
                             data = json.dumps(reply, separators=(",", ":")).encode()
