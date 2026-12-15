@@ -1268,16 +1268,16 @@ class CheatCommands(unittest.TestCase):
         self.assertEqual(upstream, [{"type": "join", "realm": {
             "kind": "dimension", "key": "book-b3e62fd13e4ad48b"}}])
         self.assertEqual(replies[0]["text"], "Joining chudland")
-        _, upstream, replies = self.run_pump(
+        _, go_upstream, go_replies = self.run_pump(
             [{"type": "chat", "text": ".go hall"}], session=session, drop_reply="cheats")
-        self.assertEqual(upstream, [{"type": "join", "realm": {"kind": "hall"}}])
-        self.assertEqual(replies[0]["text"], "Joining Hall")
+        self.assertEqual(go_upstream, [{"type": "join", "realm": {"kind": "hall"}}])
+        self.assertEqual(go_replies[0]["text"], "Joining Hall")
         for command in (".hub", "/hub"):
             with self.subTest(command=command):
                 _, upstream, replies = self.run_pump(
                     [{"type": "chat", "text": command}], session=session, drop_reply="cheats")
-                self.assertEqual(upstream, [{"type": "join", "realm": {"kind": "hall"}}])
-                self.assertEqual(replies[0]["text"], "Joining Hall")
+                self.assertEqual(upstream, go_upstream)
+                self.assertEqual(replies, go_replies)
         _, upstream, replies = self.run_pump(
             [{"type": "chat", "text": ".go nope"}], session=session, drop_reply="cheats")
         self.assertEqual(upstream, [])
