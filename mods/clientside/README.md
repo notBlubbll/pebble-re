@@ -1,7 +1,8 @@
 # Client-side command mods
 
-These patch a **copy** of the game executable. Nothing is injected into a
-running process, nothing is uploaded, and no server permission is granted.
+These patch the game executable either in a **copy on disk** or, by default for
+`--launch`, in the **suspended child process's memory**. Nothing is uploaded,
+and no server permission is granted.
 
 ## Layout
 
@@ -139,10 +140,11 @@ Because a package carries data and no code, loading one cannot execute
 anything. The launcher enforces the rest:
 
 ```powershell
-mods\pbmod.cmd                                        # every patch, verbatim bytes
+mods\pbmod.cmd                                        # list every patch
 mods\pbmod.cmd --dry-run                              # verify, write nothing
 mods\pbmod.cmd --launch --saves D:\tmp\saves `
     --server 127.0.0.1:28444 --server-name "Pebble custom" --web-url http://127.0.0.1:28081
+mods\pbmod.cmd --launch --copy --saves D:\tmp\saves  # on-disk patched copy instead
 ```
 
 The `.cmd` only wraps the module, so the long forms work too:
@@ -155,16 +157,21 @@ python -m mods.clientside.src.launcher --dry-run          # verify, write nothin
 
 Guarantees, each covered by `_re/test_pbmod.py`:
 
-- a package targeting another build is refused before anything is written;
+- a package targeting another build is refused before anything is written or
+  launched;
 - every patch must match its `original` bytes exactly, so a different build
   fails at the site instead of being patched at the wrong offset;
 - two mods may not patch overlapping bytes;
-- the output is cached as `<first-mod>-<modset hash>.exe`, where the hash covers
-  the patch bytes as well as the names and versions, and an existing file with
-  different contents is never overwritten;
-- `PEBBLE_HANDED_OFF=1` is set for the launched copy, so the updater cannot hand
-  off to the installed build and silently discard the patch;
-- the packaged patches reproduce `unlock_1207.patch_image()` byte for byte.
+- in memory mode the same manifests are mapped from file offsets/VAs to the
+  suspended child's ASLR-safe RVAs and verified against the live image before
+  any byte is written; no patched `.exe` is created;
+- in `--copy` mode the output is cached as `<first-mod>-<modset hash>.exe`,
+  where the hash covers the patch bytes as well as the names and versions, and
+  an existing file with different contents is never overwritten;
+- `PEBBLE_HANDED_OFF=1` is set for the launched client, so the updater cannot
+  hand off to the installed build and silently discard the patch;
+- the packaged patches reproduce `unlock_1207.patch_image()` byte for byte, and
+  the memory patch plan reproduces the same bytes through the PE section map.
 
 Adding a mod means writing a second package; the launcher takes
 `--mod FILE.pbmod` repeatedly and applies them all in order.

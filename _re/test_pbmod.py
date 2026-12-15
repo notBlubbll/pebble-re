@@ -7,9 +7,10 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 
-from mods.clientside.src import build_pbmod, launcher, pbmod, unlock_1207
+from mods.clientside.src import build_pbmod, launcher, memory_patch, pbmod, unlock_1207
 
 INSTALLED = Path(os.environ.get("APPDATA", "")) / "Pebble" / "updates" / "2026121207" / "Pebble" / "Pebble.exe"
 HAVE = INSTALLED.is_file() and hashlib.sha256(INSTALLED.read_bytes()).hexdigest() == unlock_1207.SOURCE_SHA256
@@ -272,6 +273,61 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         self.assertEqual(launcher.main(["--mod", str(packaged), "--dry-run", "--cache", str(cache)]), 0)
         self.assertEqual(launcher.main(["--mod", str(packaged), "--list"]), 0)
         self.assertFalse(cache.exists())
+
+    def test_memory_patch_plan_matches_file_patcher_for_every_package(self):
+        packages = sorted((Path(__file__).resolve().parent.parent /
+                           "mods" / "clientside" / "packages").glob("*.pbmod"))
+        mods = [pbmod.load(p) for p in packages]
+        expected, report = pbmod.apply_mods(self.source, mods)
+        plan = memory_patch.memory_patch_plan(self.source, mods)
+        self.assertEqual(len(plan), len(report))
+        self.assertEqual(len(plan), 54)
+        # Every mapped RVA must hit the same file bytes the on-disk patcher
+        # validates, and writing the plan through the PE section map must
+        # reproduce the on-disk result byte for byte.
+        pe = unlock_1207.pefile.PE(data=self.source, fast_load=True)
+        mapped = bytearray(self.source)
+        for rva, original, patch, label in plan:
+            offset = pe.get_offset_from_rva(rva)
+            self.assertEqual(bytes(mapped[offset:offset + len(original)]), original, label)
+            mapped[offset:offset + len(patch)] = patch
+        self.assertEqual(bytes(mapped), expected)
+        # Known VA and file-offset patches resolve to the expected mapped RVAs.
+        by_label = {label: rva for rva, _o, _p, label in plan}
+        self.assertEqual(by_label["creative-unlocker/operator-block-creative"],
+                         0x140068BA4 - 0x140000000)
+        pdata = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".pdata")
+        self.assertEqual(by_label["v-trigger/stub"],
+                         pdata.VirtualAddress + pdata.Misc_VirtualSize)
+        text = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".text")
+        self.assertEqual(by_label["tp-command/stub"],
+                         text.VirtualAddress + text.Misc_VirtualSize)
+        self.assertEqual(by_label["v-trigger/map-pdata-padding"],
+                         pdata.get_file_offset() + 8)
+        # The same whole-file and original-byte validation still applies.
+        wrong = dict(mods[0], target_sha256="0" * 64)
+        with self.assertRaisesRegex(pbmod.ModError, "not this file"):
+            memory_patch.memory_patch_plan(self.source, [wrong])
+
+    def test_launcher_launch_defaults_to_memory_and_copy_is_explicit(self):
+        packaged = self._packaged()
+        cache = self.dir / "cache"
+        fake = mock.Mock(pid=4242)
+        fake.wait.return_value = 0
+        with mock.patch.object(memory_patch, "launch_patched", return_value=fake) as launch, \
+                mock.patch.object(launcher.subprocess, "Popen", return_value=fake) as popen:
+            self.assertEqual(launcher.main(["--mod", str(packaged), "--launch",
+                                            "--cache", str(cache)]), 0)
+            launch.assert_called_once()
+            popen.assert_not_called()
+            self.assertFalse(cache.exists())
+        with mock.patch.object(memory_patch, "launch_patched", return_value=fake) as launch, \
+                mock.patch.object(launcher.subprocess, "Popen", return_value=fake) as popen:
+            self.assertEqual(launcher.main(["--mod", str(packaged), "--launch", "--copy",
+                                            "--cache", str(cache)]), 0)
+            launch.assert_not_called()
+            popen.assert_called_once()
+            self.assertTrue(any(cache.glob("*.exe")))
 
     def _packaged(self):
         target = self.dir / f"p{len(list(self.dir.iterdir()))}.pbmod"

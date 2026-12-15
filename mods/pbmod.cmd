@@ -2,7 +2,8 @@
 rem Mod launcher for Pebble 2026121207. Run from anywhere; paths resolve to the repo root.
 rem   pbmod.cmd                          list the patches in the shipped package
 rem   pbmod.cmd --dry-run                verify against the installed build, write nothing
-rem   pbmod.cmd --launch --saves D:\s    build the patched copy and start it
+rem   pbmod.cmd --launch --saves D:\s    start pristine Pebble with memory patches
+rem   pbmod.cmd --launch --copy --saves D:\s  build/start an on-disk patched copy
 rem Extra arguments are passed straight through to mods.clientside.src.launcher.
 setlocal
 pushd "%~dp0.." || (echo Cannot enter the repo root.& exit /b 1)
