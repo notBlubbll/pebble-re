@@ -1,12 +1,13 @@
-"""Add a `.god` toggle that makes the local client ignore all damage (1207).
+"""Add `.god` damage immunity and `.heal` full-health commands (1207).
 
 Two hooks share one small code cave in the `.data` section padding:
 
 - `0x140038e24`, the connected plain-chat path (after `tp-command`'s hook and
-  before the `/` dispatcher / `summon-unlocker` dot hook): `.god` and `/god`
-  toggle a one-byte flag in the cave, print `God mode enabled.` or
-  `God mode disabled.` locally, and consume the line without sending it to the
-  proxy or server.
+  before the `/` dispatcher / `summon-unlocker` dot hook): `.god`/`/god` toggle
+  a one-byte flag in the cave and print `God mode enabled.` / `God mode
+  disabled.` locally; `.heal`/`/heal` compute max health with `0x1400c61d0`,
+  write it to `client+0xe67c`, print `Healed.`, and consume the line without
+  sending it to the proxy or server. Both bypass the `/heal` dispatcher gates.
 - `0x1401fe480`, the local damage/death function: when the flag is set it
   returns immediately before the prologue, so health, knockback, hurt cooldown,
   death state and death notices are untouched. When clear it replays the three
@@ -33,21 +34,27 @@ DAMAGE_RESUME = 0x1401FE486
 DATA_SECTION = b".data"
 STUB_ADDRESS = 0x141F182A0                        # .data VA + old virtual size
 STUB = bytes.fromhex(
-    "4885ff74794883ff0472788a033c2e74043c2f756e8a43010c203c6775658a43020c203c6f755c"
-    "8a43030c203c6475534883ff04740d8a43043c2074063c097402eb4080357c00000001803d75"
-    "00000000740f488d154300000041b814000000eb0d488d154800000041b815000000488b4c24"
-    "68e8574330fee9416412fee90f0b12fee9010b12fe803d3700000000750b415741564155e94a"
-    "612efec3c2a761476f64206d6f646520656e61626c65642ec2a763476f64206d6f6465206469"
-    "7361626c65642e00"
+    "4885ff0f84fd0000004883ff040f82f80000008a033c2e74083c2f0f85ea0000008a43010c203c67"
+    "75288a43020c203c6f751f8a43030c203c6475164883ff04745d8a43043c2074563c097452e9b900"
+    "00004883ff050f82af0000008a43010c203c680f85a20000008a43020c203c650f85950000008a43"
+    "030c203c610f85880000008a43040c203c6c757f4883ff0574488a43053c2074413c09743deb6c80"
+    "35b200000001803dab00000000740f488d156f00000041b814000000eb0d488d157400000041b815"
+    "000000488b4c2468e8fb4230fee9e56312fe488b4c2468e84cde1afe488b4c246889817ce6000048"
+    "8d155800000041b80a000000e8cf4230fee9b96312fee9870a12fee9790a12fe803d410000000075"
+    "0b415741564155e9c2602efec3c2a761476f64206d6f646520656e61626c65642ec2a763476f6420"
+    "6d6f64652064697361626c65642ec2a7614865616c65642e00"
 )
-DAMAGE_OFFSET = 0x88
-FLAG_OFFSET = 0xC6
+DAMAGE_OFFSET = 0x110
+FLAG_OFFSET = 0x158
 FIXUPS = (
-    (0x74, 0x75, 0x14021C670),   # call local chat printer
-    (0x79, 0x7A, 0x14003E75F),   # chat epilogue (consumed)
-    (0x7E, 0x7F, 0x140038E32),   # empty text -> original formatter / summon hook
-    (0x83, 0x84, 0x140038E29),   # non-.god text -> original slash/plain path
-    (0x97, 0x98, DAMAGE_RESUME), # replay original pushes then resume damage fn
+    (0xD0, 0xD1, 0x14021C670),   # call local chat printer (god on/off)
+    (0xD5, 0xD6, 0x14003E75F),   # chat epilogue (god consumed)
+    (0xDF, 0xE0, 0x1400C61D0),   # max-health computation for .heal
+    (0xFC, 0xFD, 0x14021C670),   # call local chat printer (healed)
+    (0x101, 0x102, 0x14003E75F), # chat epilogue (heal consumed)
+    (0x106, 0x107, 0x140038E32), # empty text -> original formatter / summon hook
+    (0x10B, 0x10C, 0x140038E29), # non-command text -> original slash/plain path
+    (0x11F, 0x120, DAMAGE_RESUME), # replay original pushes then resume damage fn
 )
 
 

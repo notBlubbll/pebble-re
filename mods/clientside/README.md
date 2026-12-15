@@ -320,16 +320,19 @@ are treated as mobs, use `.s item jelly` for the item). Other commands,
 including `/friend` and `/unmute`, keep their original paths. Requires the exact
 2026121207 build (`8ade0046...5610`).
 
-## `god-mode.pbmod` - `.god` damage immunity
+## `god-mode.pbmod` - `.god` damage immunity and `.heal`
 
 Plain `.god` (or `/god`) is a local toggle. The chat hook at `0x140038e24`
 (immediately before the `/` dispatcher and `summon-unlocker`'s dot hook)
 toggles a byte in the `.data` section padding, prints `God mode enabled.` /
 `God mode disabled.` through the local chat printer, and consumes the line so
-the proxy and server never see it. The damage function `0x1401fe480` is hooked
-at its entry: while enabled it returns immediately before the prologue (no
-health loss, knockback, hurt cooldown or death); while disabled it replays the
-three overwritten pushes and resumes at `0x1401fe486`.
+the proxy and server never see it. `.heal` (or `/heal`) is also consumed there:
+it calls the max-health routine `0x1400c61d0`, writes the result to
+`client+0xe67c`, and prints `Healed.`, matching the local `/heal` handler while
+bypassing the dispatcher's session gates. The damage function `0x1401fe480` is
+hooked at its entry: while god mode is enabled it returns immediately before the
+prologue (no health loss, knockback, hurt cooldown or death); while disabled it
+replays the three overwritten pushes and resumes at `0x1401fe486`.
 
 The flag lives in `.data` padding; the section's virtual size is raised to its
 raw size and it is marked executable. This is independent of the `.text` and

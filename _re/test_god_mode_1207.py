@@ -6,15 +6,16 @@ from mods.clientside.src import god_mode_1207 as bridge
 
 try:
     from unicorn import Uc, UC_ARCH_X86, UC_MODE_64, UC_HOOK_CODE
-    from unicorn.x86_const import (UC_X86_REG_RBX, UC_X86_REG_RDI, UC_X86_REG_RSP,
-                                   UC_X86_REG_RIP, UC_X86_REG_R13, UC_X86_REG_R14,
-                                   UC_X86_REG_R15, UC_X86_REG_RCX, UC_X86_REG_RDX,
-                                   UC_X86_REG_R8)
+    from unicorn.x86_const import (UC_X86_REG_RAX, UC_X86_REG_RBX, UC_X86_REG_RDI,
+                                   UC_X86_REG_RSP, UC_X86_REG_RIP, UC_X86_REG_R13,
+                                   UC_X86_REG_R14, UC_X86_REG_R15, UC_X86_REG_RCX,
+                                   UC_X86_REG_RDX, UC_X86_REG_R8)
 except ImportError:
     Uc = None
 
 MSG_ON = b"\xc2\xa7aGod mode enabled."
 MSG_OFF = b"\xc2\xa7cGod mode disabled."
+MSG_HEAL = b"\xc2\xa7aHealed."
 
 
 class GodModeValidationTests(unittest.TestCase):
@@ -53,35 +54,45 @@ class GodModeCodeTests(unittest.TestCase):
     def _machine(self):
         machine = Uc(UC_ARCH_X86, UC_MODE_64)
         for address, size in ((bridge.STUB_ADDRESS & ~0xfff, 0x2000),
-                              (0x30000000, 0x1000),
+                              (0x30000000, 0x10000),
                               (0x40000000, 0x4000),
                               (0x50000000, 0x1000),
                               (0x60000000, 0x1000),
                               (0x140038000, 0x2000),
                               (0x14003E000, 0x2000),
+                              (0x1400C6000, 0x2000),
                               (0x1401FE000, 0x2000),
                               (0x14021C000, 0x2000)):
             machine.mem_map(address, size)
         machine.mem_write(bridge.STUB_ADDRESS, bridge.make_stub())
         return machine
 
-    def _run_chat(self, text, flag=0):
+    def _run_chat(self, text, flag=0, health=5, max_health=28):
         machine = self._machine()
         stub = bridge.STUB_ADDRESS
+        client = 0x30000000
         input_ptr, stack = 0x50000000, 0x40001000
         machine.mem_write(input_ptr, text)
         machine.mem_write(stub + bridge.FLAG_OFFSET, bytes([flag]))
-        machine.mem_write(stack + 0x68, struct.pack("<Q", 0x30000000))
+        machine.mem_write(client + 0xE67C, struct.pack("<i", health))
+        machine.mem_write(stack + 0x68, struct.pack("<Q", client))
         machine.reg_write(UC_X86_REG_RBX, input_ptr)
         machine.reg_write(UC_X86_REG_RDI, len(text))
         machine.reg_write(UC_X86_REG_RSP, stack)
-        observed = {"prints": [], "end": None}
+        observed = {"prints": [], "end": None, "max_health_calls": []}
 
         def on_instruction(uc, address, size, userdata):
             if address == 0x14021C670:
                 rdx = uc.reg_read(UC_X86_REG_RDX)
                 length = uc.reg_read(UC_X86_REG_R8)
                 observed["prints"].append(bytes(uc.mem_read(rdx, length)))
+                rsp = uc.reg_read(UC_X86_REG_RSP)
+                ret = struct.unpack("<Q", bytes(uc.mem_read(rsp, 8)))[0]
+                uc.reg_write(UC_X86_REG_RSP, rsp + 8)
+                uc.reg_write(UC_X86_REG_RIP, ret)
+            elif address == 0x1400C61D0:
+                observed["max_health_calls"].append(uc.reg_read(UC_X86_REG_RCX))
+                uc.reg_write(UC_X86_REG_RAX, max_health)
                 rsp = uc.reg_read(UC_X86_REG_RSP)
                 ret = struct.unpack("<Q", bytes(uc.mem_read(rsp, 8)))[0]
                 uc.reg_write(UC_X86_REG_RSP, rsp + 8)
@@ -93,29 +104,41 @@ class GodModeCodeTests(unittest.TestCase):
         machine.hook_add(UC_HOOK_CODE, on_instruction)
         machine.emu_start(stub, 0, count=2000)
         observed["flag"] = bytes(machine.mem_read(stub + bridge.FLAG_OFFSET, 1))[0]
+        observed["health"] = struct.unpack(
+            "<i", bytes(machine.mem_read(client + 0xE67C, 4)))[0]
         return observed
 
     def test_dot_god_toggles_and_consumes_the_chat_line(self):
+        base = {"max_health_calls": [], "health": 5}
         on = self._run_chat(b".god")
-        self.assertEqual(on, {"prints": [MSG_ON], "end": 0x14003E75F, "flag": 1})
+        self.assertEqual(on, dict(base, prints=[MSG_ON], end=0x14003E75F, flag=1))
         off = self._run_chat(b".god", flag=1)
-        self.assertEqual(off, {"prints": [MSG_OFF], "end": 0x14003E75F, "flag": 0})
+        self.assertEqual(off, dict(base, prints=[MSG_OFF], end=0x14003E75F, flag=0))
         upper = self._run_chat(b"/GOD")
-        self.assertEqual(upper, {"prints": [MSG_ON], "end": 0x14003E75F, "flag": 1})
+        self.assertEqual(upper, dict(base, prints=[MSG_ON], end=0x14003E75F, flag=1))
         trailing = self._run_chat(b".god   ")
-        self.assertEqual(trailing, {"prints": [MSG_ON], "end": 0x14003E75F, "flag": 1})
+        self.assertEqual(trailing, dict(base, prints=[MSG_ON], end=0x14003E75F, flag=1))
+
+    def test_dot_heal_sets_max_health_and_consumes_the_chat_line(self):
+        base = {"prints": [MSG_HEAL], "end": 0x14003E75F, "flag": 0,
+                "max_health_calls": [0x30000000], "health": 28}
+        for text in (b".heal", b"/heal", b".HEAL", b".heal now"):
+            with self.subTest(text=text):
+                self.assertEqual(self._run_chat(text, health=5), base)
 
     def test_other_chat_keeps_the_original_path(self):
         cases = {
             b"hello": 0x140038E29,
             b".godfoo": 0x140038E29,
+            b".healx": 0x140038E29,
             b".tp 1 2 3": 0x140038E29,
             b"": 0x140038E32,
         }
+        base = {"prints": [], "flag": 0, "max_health_calls": [], "health": 5}
         for text, end in cases.items():
             with self.subTest(text=text):
                 result = self._run_chat(text)
-                self.assertEqual(result, {"prints": [], "end": end, "flag": 0})
+                self.assertEqual(result, dict(base, end=end))
 
     def _run_damage(self, flag):
         machine = self._machine()

@@ -148,14 +148,16 @@ the client's local coordinate-teleport routine `0x140077e20` with no
 operator/state gate. The proxy never sees those lines, and the client streams
 its new `pose_motion` upstream like normal movement.
 
-## `.god` damage immunity
+## `.god` damage immunity and `.heal`
 
 Use the `god-mode.pbmod` client package (see
 [`mods/clientside/README.md`](../mods/clientside/README.md)): `.god` (or
 `/god`) toggles local damage immunity on/off and prints `God mode enabled.` /
-`God mode disabled.`. While enabled, the client's local damage function
-`0x1401fe480` returns before applying health loss, knockback or death; the
-command is consumed client-side and never reaches the proxy or server. The
+`God mode disabled.`. `.heal` (or `/heal`) sets local health to the computed
+maximum and prints `Healed.`, matching `/heal` but bypassing the dispatcher's
+session gates. While god mode is enabled, the client's local damage function
+`0x1401fe480` returns before applying health loss, knockback or death. Both
+commands are consumed client-side and never reach the proxy or server. The
 toggle resets when the client restarts.
 
 ## `.realm [player]`
