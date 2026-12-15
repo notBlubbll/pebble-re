@@ -1247,6 +1247,38 @@ class CheatCommands(unittest.TestCase):
                 self.assertEqual(len({d["item"]["id"] for d in drops}), 2)
                 self.assertEqual(replies[0]["text"], f"Duped 2 {name}")
 
+    def test_id_reports_the_selected_held_item(self):
+        for held, expected in (
+            ({"id": 209, "n": 3, "data": 1},
+             "Held: Bells (id 209, meta 1, count 3)"),
+            ({"id": 2, "n": 64, "data": 0},
+             "Held: Cobblestone (id 2, meta 0, count 64)"),
+            ({"id": 347, "n": 1, "data": 3947},
+             "Held: item 347 (id 347, meta 3947, count 1)"),
+        ):
+            with self.subTest(held=held):
+                save = {"inventory": {"main": [held], "sel": 0}}
+                blob = gzip.compress(json.dumps(save).encode())
+                page = {"type": "save_progress", "index": 0, "total": 1,
+                        "data": base64.b64encode(blob).decode()}
+                for command in (".id", "/id"):
+                    with self.subTest(command=command):
+                        _, upstream, replies = self.run_pump(
+                            [page, {"type": "chat", "text": command}],
+                            drop_reply="cheats")
+                        self.assertEqual(upstream, [page])
+                        self.assertEqual(replies[0]["text"], expected)
+        save = {"inventory": {"main": [{"id": 0, "n": 0, "data": 0}], "sel": 0}}
+        blob = gzip.compress(json.dumps(save).encode())
+        page = {"type": "save_progress", "index": 0, "total": 1,
+                "data": base64.b64encode(blob).decode()}
+        _, _, replies = self.run_pump([page, {"type": "chat", "text": "/id"}],
+                                      drop_reply="cheats")
+        self.assertEqual(replies[0]["text"], "Held: empty")
+        _, _, replies = self.run_pump([{"type": "chat", "text": ".id"}],
+                                      drop_reply="cheats")
+        self.assertEqual(replies[0]["text"], "No complete save data received yet.")
+
     def test_go_joins_cached_dimension_by_title_and_key(self):
         session = {
             "dimensions": {

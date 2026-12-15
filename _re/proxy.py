@@ -1202,6 +1202,40 @@ def pump(src, dst, tag, spectator=None, session=None):
                             record("S>C", data)
                             log(f"cheat reply {reply['type']}: {text}")
                         handled = True
+                    id_command = (not handled and m.get("type") in ("chat", "channel_chat")
+                                  and isinstance(m.get("text"), str)
+                                  and m["text"].strip().lower() in (".id", "/id"))
+                    if id_command:
+                        realm = session.get("realm") or last_realm
+                        save = decode_save_pages(save_pages, save_total)
+                        inventory = save.get("inventory") if isinstance(save, dict) else None
+                        main = inventory.get("main") if isinstance(inventory, dict) else None
+                        selected = inventory.get("sel") if isinstance(inventory, dict) else None
+                        slot = None
+                        if (isinstance(main, list) and isinstance(selected, int)
+                                and 0 <= selected < len(main)):
+                            slot = main[selected]
+                        if save is None or not isinstance(inventory, dict):
+                            text = "No complete save data received yet."
+                        elif (not isinstance(slot, dict)
+                              or not isinstance(slot.get("id"), int)
+                              or slot.get("id") <= 0):
+                            text = "Held: empty"
+                        else:
+                            item_id = slot["id"]
+                            item_data = (slot.get("data")
+                                         if type(slot.get("data")) is int else 0)
+                            count = slot.get("n") if type(slot.get("n")) is int else 1
+                            name = item_label(item_id, item_data)
+                            text = (f"Held: {name} "
+                                    f"(id {item_id}, meta {item_data}, count {count})")
+                        for reply in drop_replies(text, session.get("player"), realm,
+                                                  session.get("look")):
+                            data = json.dumps(reply, separators=(",", ":")).encode()
+                            send_client(src, struct.pack(">I", len(data)) + data)
+                            record("S>C", data)
+                            log(f"cheat reply {reply['type']}: {text}")
+                        handled = True
                     cheat = (parse_cheat_command(m.get("text"))
                              if not handled and m.get("type") in ("chat", "channel_chat") else None)
                     if cheat is not None:

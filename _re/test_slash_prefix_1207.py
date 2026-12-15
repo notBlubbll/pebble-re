@@ -110,7 +110,7 @@ class SlashPrefixCodeTests(unittest.TestCase):
     def test_single_slash_is_forwarded_to_dot_path(self):
         for text, expected in ((b"/foo", b".foo"), (b"/tp 1 2 3", b".tp 1 2 3"),
                                (b"/speed 2", b".speed 2"), (b"/hub", b".hub"),
-                               (b"/s pig", b".s pig"), (b"/", b".")
+                               (b"/id", b".id"), (b"/s pig", b".s pig"), (b"/", b".")
                                ):
             with self.subTest(text=text):
                 got = self._run_chat(text)
