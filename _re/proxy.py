@@ -12,7 +12,7 @@ never forwarded, because the stock client eats every unknown slash command.
 Cheat chat: ".g <item> [count]" asks the server for a creative_stack, ".d"
 drops the item three blocks ahead, ".s <item> [count] [x y z]" mirrors the
 client's /summon item command server-side, ".ct [item[:data] [count]
-[interval]]" spawns 100 synthetic ground items every 100 ms (or the given
+[interval]]" spawns 1 synthetic ground item every 100 ms (or the given
 count/interval) while filtering their server echoes from this client, and
 ".dupe [count]" repeats the item in your selected save slot. Items accept
 "<id>[:<data>]" (for example "212:34" for Mintfrost) or a known item name. All
@@ -97,6 +97,7 @@ HALL_TEST = os.environ.get("PEBBLE_PROXY_HALL_TEST") == "1"
 # and saves locally and replay the last keepalive frames so it stays in-game.
 GHOST_KEEPALIVE = os.environ.get("PEBBLE_PROXY_GHOST", "1") != "0"
 GHOST_INTERVAL = float(os.environ.get("PEBBLE_PROXY_GHOST_INTERVAL", "0.25"))
+RECONNECT_INTERVAL = float(os.environ.get("PEBBLE_PROXY_RECONNECT", "10"))
 _drop_counter = [0]
 
 
@@ -105,9 +106,14 @@ DROP_HEADS = (".d", "/d", "/drop", "d", "drop")  # drop_ground_item: into the wo
 SUMMON_HEADS = (".s", "/s", ".summon", "/summon")  # /summon item mirror, server-side
 # `.ct`: spawn N synthetic ground items every interval, kept server-side but
 # hidden from this client by filtering their ground_news/ground_dropped frames.
-CT_COUNT = int(os.environ.get("PEBBLE_PROXY_CT_COUNT", "100"))
+CT_COUNT = int(os.environ.get("PEBBLE_PROXY_CT_COUNT", "1"))
 CT_INTERVAL = float(os.environ.get("PEBBLE_PROXY_CT_INTERVAL", "0.1"))
-CT_IDS = set()
+CT_IDS_FILE = os.path.join(CAP, "ct_ids.txt")
+try:
+    with open(CT_IDS_FILE, encoding="ascii") as _ct_file:
+        CT_IDS = {int(line.strip()) for line in _ct_file if line.strip().isdigit()}
+except OSError:
+    CT_IDS = set()
 
 
 def test_area_cells(spawn, yaw):
@@ -538,16 +544,17 @@ def pump(src, dst, tag, spectator=None, session=None):
     def send_upstream(data):
         if session.get("ghost"):
             return False
+        sock = session.get("upstream_sock") or dst
         try:
             with upstream_write_lock:
-                dst.sendall(data)
+                sock.sendall(data)
             return True
         except Exception as exc:
             log(f"{tag} upstream write failed {exc!r}")
             session["ghost"] = True
             session["ghost_reason"] = f"upstream write failed: {exc!r}"
             try:
-                dst.shutdown(socket.SHUT_RDWR)
+                sock.shutdown(socket.SHUT_RDWR)
             except Exception:
                 pass
             return False
@@ -571,7 +578,51 @@ def pump(src, dst, tag, spectator=None, session=None):
                 record("S>C", pong)
         tick = 0
         other_every = max(1, int(1.0 / max(GHOST_INTERVAL, 0.01)))
-        while not session.get("client_gone"):
+        while not session.get("client_gone") and session.get("ghost"):
+            if (RECONNECT_INTERVAL > 0
+                    and time.monotonic() >= session.get("reconnect_next", 0.0)):
+                session["reconnect_next"] = time.monotonic() + RECONNECT_INTERVAL
+                factory = session.get("reconnect_upstream")
+                new_src = None
+                if factory is not None:
+                    try:
+                        new_src = factory()
+                    except Exception as exc:
+                        log(f"upstream reconnect failed: {exc!r}")
+                if new_src is not None:
+                    try:
+                        new_src.settimeout(None)
+                    except Exception:
+                        pass
+                    hello = dict(session.get("hello") or {
+                        "type": "hello", "version": 4,
+                        "name": (session.get("player") or {}).get("name", ""),
+                        "invite": None,
+                        "reconnect": session.get("reconnect_token"),
+                        "build": 2026121207,
+                    })
+                    hello["type"] = "hello"
+                    if session.get("reconnect_token"):
+                        hello["invite"] = None
+                        hello["reconnect"] = session["reconnect_token"]
+                    payload = json.dumps(hello, separators=(",", ":")).encode()
+                    try:
+                        with upstream_write_lock:
+                            new_src.sendall(struct.pack(">I", len(payload)) + payload)
+                    except Exception as exc:
+                        log(f"upstream reconnect hello failed: {exc!r}")
+                        try:
+                            new_src.close()
+                        except Exception:
+                            pass
+                        new_src = None
+                    if new_src is not None:
+                        record("P>S", payload)
+                        session["upstream_sock"] = new_src
+                        session["reconnecting"] = True
+                        session["reconnect_next"] = time.monotonic() + RECONNECT_INTERVAL
+                        log("upstream reconnect: sent hello, waiting for welcome")
+                        return new_src
             frames = []
             pose_frame = keepalive_frames.get("poses_moving") or keepalive_frames.get("poses")
             if pose_frame is None and session.get("player") and session.get("last_pose"):
@@ -589,10 +640,11 @@ def pump(src, dst, tag, spectator=None, session=None):
                         frames.append(cached)
             for cached in frames:
                 if not send_to_client(struct.pack(">I", len(cached)) + cached):
-                    return
+                    return None
                 record("S>C", cached)
             tick += 1
             time.sleep(GHOST_INTERVAL)
+        return None
     try:
         while True:
             try:
@@ -604,7 +656,16 @@ def pump(src, dst, tag, spectator=None, session=None):
                 elif (GHOST_KEEPALIVE and session.get("ingame")
                       and not session.get("client_gone")):
                     enter_ghost(f"upstream recv failed: {exc!r}")
-                    run_ghost_loop()
+                    session["reconnecting"] = False
+                    try:
+                        src.close()
+                    except Exception:
+                        pass
+                    new_src = run_ghost_loop()
+                    if new_src is not None:
+                        src = new_src
+                        buf = b""
+                        continue
                 break
             if not d:
                 if tag == "C>S":
@@ -612,7 +673,16 @@ def pump(src, dst, tag, spectator=None, session=None):
                 elif (GHOST_KEEPALIVE and session.get("ingame")
                       and not session.get("client_gone")):
                     enter_ghost("upstream closed")
-                    run_ghost_loop()
+                    session["reconnecting"] = False
+                    try:
+                        src.close()
+                    except Exception:
+                        pass
+                    new_src = run_ghost_loop()
+                    if new_src is not None:
+                        src = new_src
+                        buf = b""
+                        continue
                 break
             buf += d
             while len(buf) >= 4:
@@ -637,6 +707,10 @@ def pump(src, dst, tag, spectator=None, session=None):
                         m = json.loads(body)
                     except Exception:
                         m = {}
+                    if m.get("type") == "hello":
+                        session["hello"] = dict(m)
+                    elif m.get("type") == "join" and isinstance(m.get("realm"), dict):
+                        session["last_join"] = dict(m)
                     if ((session.get("ghost") or session.get("save_rejected"))
                             and m.get("type") == "save_progress"):
                         # The upstream refused this session's checkpoint (or is
@@ -948,12 +1022,14 @@ def pump(src, dst, tag, spectator=None, session=None):
                                     pose = list(session.get("last_pose") or [0.0, 0.0, 0.0])
                                     realm_now = session.get("realm") or {"kind": "hall"}
                                     max_stack = item_max_stack(ct_item)
+                                    batch_ids = []
                                     for _ in range(ct_count):
                                         if (event.is_set() or session.get("client_gone")
                                                 or session.get("ct_stop")):
                                             break
                                         gid = next_drop_id()
                                         CT_IDS.add(gid)
+                                        batch_ids.append(gid)
                                         item = {"id": gid,
                                                 "stack": make_stack(ct_item, 1, ct_data),
                                                 "p": list(pose), "v": [0.0, 0.0, 0.0],
@@ -968,6 +1044,12 @@ def pump(src, dst, tag, spectator=None, session=None):
                                                 struct.pack(">I", len(payload)) + payload):
                                             break
                                         record("P>S", payload)
+                                    if CT_IDS_FILE and batch_ids:
+                                        try:
+                                            with open(CT_IDS_FILE, "a", encoding="ascii") as out:
+                                                out.write("".join(f"{gid}\n" for gid in batch_ids))
+                                        except OSError:
+                                            pass
                                     if event.wait(ct_interval):
                                         break
                                 if session.get("ct_stop_event") is event:
@@ -983,6 +1065,29 @@ def pump(src, dst, tag, spectator=None, session=None):
                                     f"(client-side hidden)")
                             log(f".ct started: {ct_count} x item {ct_item} data={ct_data} "
                                 f"every {ct_interval}s; client-side hidden")
+                        for reply in drop_replies(text, session.get("player"), realm,
+                                                  session.get("look")):
+                            data = json.dumps(reply, separators=(",", ":")).encode()
+                            send_client(src, struct.pack(">I", len(data)) + data)
+                            record("S>C", data)
+                            log(f"cheat reply {reply['type']}: {text}")
+                        handled = True
+                    reconnect_cmd = (not handled
+                                     and m.get("type") in ("chat", "channel_chat")
+                                     and isinstance(m.get("text"), str)
+                                     and m["text"].strip().lower()
+                                     in (".reconnect", "/reconnect", ".rc"))
+                    if reconnect_cmd:
+                        realm = session.get("realm") or last_realm
+                        session["reconnect_next"] = 0.0
+                        if session.get("ingame") and not session.get("ghost"):
+                            enter_ghost("manual reconnect")
+                            sock = session.get("upstream_sock") or dst
+                            try:
+                                sock.shutdown(socket.SHUT_RDWR)
+                            except Exception:
+                                pass
+                        text = "Reconnecting..."
                         for reply in drop_replies(text, session.get("player"), realm,
                                                   session.get("look")):
                             data = json.dumps(reply, separators=(",", ":")).encode()
@@ -1120,7 +1225,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                         realm = session.get("realm") or last_realm
                         hint = ("Unknown cheat command: .g/.d/.s <item>[:data] [count], "
                                 ".ct [item[:data] [count] [interval]], .dupe [count], "
-                                ".realm <player>, .c")
+                                ".realm <player>, .reconnect, .c")
                         for reply in drop_replies(hint, session.get("player"), realm,
                                                   session.get("look")):
                             data = json.dumps(reply, separators=(",", ":")).encode()
@@ -1298,6 +1403,20 @@ def pump(src, dst, tag, spectator=None, session=None):
                                              "name": sm["player"].get("name", "")}
                         if isinstance(sm["player"].get("realm"), dict):
                             session["realm"] = sm["player"]["realm"]
+                        if isinstance(sm.get("reconnect"), str):
+                            session["reconnect_token"] = sm["reconnect"]
+                        if session.get("reconnecting"):
+                            join = session.get("last_join") or {
+                                "type": "join",
+                                "realm": session.get("realm") or {"kind": "hall"}}
+                            payload = json.dumps(join, separators=(",", ":")).encode()
+                            try:
+                                with upstream_write_lock:
+                                    src.sendall(struct.pack(">I", len(payload)) + payload)
+                                record("P>S", payload)
+                                log(f"reconnect: replaying join {join.get('realm')}")
+                            except Exception as exc:
+                                log(f"reconnect join write failed: {exc!r}")
                     if sm.get("type") == "joined" and isinstance(sm.get("realm"), dict):
                         session["realm"] = sm["realm"]
                         session["ingame"] = True
@@ -1307,6 +1426,12 @@ def pump(src, dst, tag, spectator=None, session=None):
                         previous = session.pop("notice_timer", None)
                         if previous is not None:
                             previous.cancel()
+                        if session.get("reconnecting"):
+                            session["reconnecting"] = False
+                            session["ghost"] = False
+                            session.pop("reconnect_next", None)
+                            handled = True
+                            log("upstream reconnected; relay resumed")
                     elif sm.get("type") in ("leaving", "moderated"):
                         if (GHOST_KEEPALIVE and session.get("ingame")
                                 and not session.get("client_gone")):
@@ -1343,6 +1468,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                         body = json.dumps(sm, separators=(",", ":")).encode()
                         frame = struct.pack(">I", len(body)) + body
                         log("rewrite joined editable -> true")
+                    if session.get("reconnecting"):
+                        handled = True
                 if not handled:
                     if tag == "S>C":
                         send_client(dst, frame)
@@ -1373,8 +1500,18 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 send_client(dst, struct.pack(">I", len(cosmetic)) + cosmetic)
                                 record("S>C", cosmetic)
                             log("inject local supporter appearance")
-                    if session.get("ghost") and tag == "S>C":
-                        run_ghost_loop()
+                    if (session.get("ghost") and not session.get("reconnecting")
+                            and tag == "S>C"):
+                        session["reconnecting"] = False
+                        try:
+                            src.close()
+                        except Exception:
+                            pass
+                        new_src = run_ghost_loop()
+                        if new_src is not None:
+                            src = new_src
+                            buf = b""
+                            break
                         return
     except Exception as e:
         log(f"{tag} end {e!r}")
@@ -1388,9 +1525,21 @@ def pump(src, dst, tag, spectator=None, session=None):
         except Exception: pass
 
 
+def connect_upstream():
+    """Open a fresh upstream connection (TLS to the official server by default)."""
+    if SPLIT_SPECTATOR and PRIVATE_UPSTREAM:
+        return socket.create_connection(private_endpoint(PRIVATE_UPSTREAM), timeout=10)
+    ctx = ssl.create_default_context()
+    up = socket.create_connection(UPSTREAM, timeout=10)
+    up = ctx.wrap_socket(up, server_hostname=UPSTREAM[0])
+    up.settimeout(None)
+    return up
+
+
 def handle(c, a):
     log(f"accept {a}")
     up = None
+    session = {}
     try:
         if SPLIT_SPECTATOR and PRIVATE_UPSTREAM:
             if TRANSPARENT:
@@ -1404,14 +1553,14 @@ def handle(c, a):
             log(f"upstream {up.version()} {up.cipher()[0]}")
         up.settimeout(None)
         spectator = SpectatorToggle(VANISH_RETURN_MODE or None) if SPLIT_SPECTATOR and not TRANSPARENT else None
-        session = {}
+        session = {"upstream_sock": up, "reconnect_upstream": connect_upstream}
         t1 = threading.Thread(target=pump, args=(c, up, "C>S", spectator, session), daemon=True)
         t2 = threading.Thread(target=pump, args=(up, c, "S>C", spectator, session), daemon=True)
         t1.start(); t2.start(); t1.join(); t2.join()
     except Exception as e:
         log(f"handle error {e!r}")
     finally:
-        for s in (c, up):
+        for s in (c, up, session.get("upstream_sock")):
             try:
                 if s: s.close()
             except Exception:

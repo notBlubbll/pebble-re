@@ -21,7 +21,7 @@ that arrive. `/g`, `/d`, `/drop` and `/s` still work for clients that forward th
 | `.g <item> [count]` | `creative_stack {item, count}` - into your inventory; falls back to a drop at your feet when the server would refuse the id or a nonzero data suffix is given (creative_stack has no data field) | `Gave 1 Stone` / `Dropped 1 item 212:34 at your feet (give refused)` |
 | `.d <item> [count]` | `throw_ground_item` three blocks in front of you; count is clamped to the item's max stack (64/16/99/1), `data` is kept and `max` is sent like the client's `/summon item` | `Dropped 1 Stone` |
 | `.s [item] <item> [count] [x y z]` | server-visible mirror of the client's `/summon item`: `throw_ground_item` with the same stack/count clamp/`max`/`data`; optional coordinates are block coordinates centered at `x+0.5, y+0.1, z+0.5` (`~` is relative to the last pose); without coordinates it drops three blocks ahead | `Dropped 3 x item 212:34` |
-| `.ct [item[:data] [count] [interval]]` | toggles a repeating burst of `throw_ground_item` frames: default 100 items every 100 ms (or `count` / `interval`), each stack `n=1`; item defaults to the held item (fallback `1` Stone). The proxy adds every generated ground id to `CT_IDS` and filters those ids out of `ground_dropped`, `ground_news` and `ground_items` for this client, so they exist server-side but stay invisible client-side. `.ct stop` / `.ct off` stops the loop (existing items remain hidden). | `.ct: 100 x Stone every 0.1s (client-side hidden)` |
+| `.ct [item[:data] [count] [interval]]` | toggles a repeating burst of `throw_ground_item` frames: default 1 item every 100 ms (or `count` / `interval`), each stack `n=1`; item defaults to the held item (fallback `1` Stone). The proxy adds every generated ground id to `CT_IDS` and filters those ids out of `ground_dropped`, `ground_news` and `ground_items` for this client, so they exist server-side but stay invisible client-side. `.ct stop` / `.ct off` stops the loop (existing items remain hidden). | `.ct: 1 x Stone every 0.1s (client-side hidden)` |
 | `.dupe [count]` | `throw_ground_item` copies of the held stack, `count` times, at your feet | `Duped 1 Stone` |
 | `.realm <player>` | `join` the target player's current realm from the roster/friends cache | `Joining X's realm` |
 
@@ -29,15 +29,15 @@ that arrive. `/g`, `/d`, `/drop` and `/s` still work for clients that forward th
 and the player's last `pose`/`pose_motion`, at the same height.
 
 `.ct` is a toggle: bare `.ct` starts with the held item (or item `1` if no
-save has arrived yet), 100 ground items every 100 ms; `.ct <item>[:data]
+save has arrived yet), 1 ground item every 100 ms; `.ct <item>[:data]
 [count] [interval]` starts/restarts with explicit settings, and `.ct stop` (or
 `.ct off`) stops it. Each burst uses the player's last pose and current realm.
 The official server accepts the synthetic `throw_ground_item` frames and keeps
 them, but the proxy hides every matching ground id from this client's
 `ground_dropped` / `ground_news` / `ground_items` frames, so the items remain
-server-side without appearing or accumulating client-side. The hidden-id set is
-process-local; restarting the proxy forgets ids it spawned earlier (those old
-items can then show up again on a fresh `get_ground_items`).
+server-side without appearing or accumulating client-side. Hidden ids are
+persisted to `_re/captures/ct_ids.txt` and reloaded on proxy restart, so old
+items stay filtered after a reconnect; delete that file to forget them.
 
 `.dupe` reads the held item from the client's own `save_progress` stream: the
 save is gzipped JSON containing `inventory.main` (36 slots of `{id, n, data,
@@ -156,6 +156,22 @@ Deaths use the same headless line. The upstream `death_notice` is rewritten to
 `{"type": "error", "message": "Name was slain by cause"}` / `"Name died
 (cause)"` for the other players, and dropped entirely for the victim: that
 client already prints its own "slain by" line from the kill it simulated.
+
+## Upstream auto-reconnect
+
+When the upstream connection drops while the client is in-game, the proxy stays
+in ghost keepalive mode and retries the upstream connection every
+`PEBBLE_PROXY_RECONNECT` seconds (default `10`; `0` disables). The first retry
+happens immediately, then once per interval. On a successful TCP/TLS connect it
+sends `hello` using the client's stored hello fields and the latest welcome
+`reconnect` token, waits for `welcome`, replays the last client `join`, and
+swallows the handshake frames (`welcome` / `joined` and other frames received
+before `joined`) so the local client stays in its loaded world. Once `joined`
+arrives, ghost mode is cleared and both directions resume on the new
+connection. Reconnect state is logged (`upstream reconnect: sent hello`,
+`upstream reconnected; relay resumed`). `.reconnect` (alias `.rc`) in local
+chat forces an immediate upstream reconnect from inside the proxy; it replies
+`Reconnecting...` and leaves the client in ghost keepalive while reconnecting.
 
 ## Save rejections
 

@@ -15,7 +15,8 @@ from _re.item_max_stack import MAX_STACK as ITEM_MAX_STACK
 
 def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               drop_reply="all", drop_upstream=True, drop_plain=False,
-              join_notice="error", notice_delay=0.0, ghost=False):
+              join_notice="error", notice_delay=0.0, ghost=False,
+              reconnect_interval=0.0):
     path = Path(__file__).with_name("proxy.py")
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     wanted = {"pump", "test_area_cells", "test_area_edits", "parse_cheat_command",
@@ -31,6 +32,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                "TRANSPARENT": transparent, "INJECT_OPERATOR": inject_operator,
                "NOTICE_DELAY": notice_delay, "threading": threading, "HALL_SNAPSHOT": False, "HALL_TEST": True,
                "GHOST_KEEPALIVE": ghost, "GHOST_INTERVAL": 0.02,
+               "RECONNECT_INTERVAL": reconnect_interval,
                "INJECT_SUPPORTER": inject_supporter,
                "FORCED_MODE": "creative", "record": lambda *_: None, "log": lambda *_: None,
                "DROP_UPSTREAM": drop_upstream, "DROP_REPLY": drop_reply,
@@ -45,7 +47,8 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                "GIVE_HEADS": (".g", "/g", "g"),
                "DROP_HEADS": (".d", "/d", "/drop", "d", "drop"),
                "SUMMON_HEADS": (".s", "/s", ".summon", "/summon"),
-               "CT_COUNT": 100, "CT_INTERVAL": 0.1, "CT_IDS": set(),
+               "CT_COUNT": 1, "CT_INTERVAL": 0.1, "CT_IDS": set(),
+               "CT_IDS_FILE": None,
                "ITEM_MAX_STACK": ITEM_MAX_STACK}
     exec(compile(module, str(path), "exec"), context)
     return context
@@ -343,6 +346,77 @@ class ProxyRewrites(unittest.TestCase):
             for worker in workers:
                 worker.join(timeout=3)
 
+    def test_ghost_reconnects_upstream_and_resumes_relay(self):
+        ctx = load_pump(ghost=True, reconnect_interval=0.05, inject_operator=False,
+                        inject_supporter=False, notice_delay=0.0)
+        old_proxy, old_server = socket.socketpair()
+        new_proxy, new_server = socket.socketpair()
+        client_rx, client_tx = socket.socketpair()
+        attempts = []
+
+        def factory():
+            attempts.append(time.monotonic())
+            return new_proxy if len(attempts) >= 1 else None
+
+        session = {
+            "ingame": True, "client_gone": False,
+            "hello": {"type": "hello", "version": 4, "name": "Me",
+                      "invite": None, "reconnect": "oldtoken", "build": 2026121207},
+            "reconnect_token": "tok1",
+            "last_join": {"type": "join", "realm": {"kind": "hall"}},
+            "player": {"id": "a" * 32, "name": "Me"},
+            "realm": {"kind": "hall"},
+            "reconnect_upstream": factory,
+        }
+        worker = threading.Thread(target=ctx["pump"],
+                                  args=(old_proxy, client_rx, "S>C", None, session),
+                                  daemon=True)
+        worker.start()
+        try:
+            old_server.close()
+            new_server.settimeout(2)
+            hello = read_frame(new_server)
+            self.assertEqual(hello["type"], "hello")
+            self.assertEqual(hello["reconnect"], "tok1")
+            self.assertIsNone(hello["invite"])
+            new_server.sendall(encode({"type": "welcome", "version": 4,
+                                       "player": {"id": "a" * 32, "name": "Me",
+                                                  "realm": {"kind": "hall"}},
+                                       "reconnect": "tok2"}))
+            join = read_frame(new_server)
+            self.assertEqual(join, {"type": "join", "realm": {"kind": "hall"}})
+            new_server.sendall(encode({"type": "joined", "realm": {"kind": "hall"},
+                                       "revision": 2, "editable": False}))
+            new_server.sendall(encode({"type": "styled_chat",
+                                       "from": {"id": "b" * 32, "name": "B",
+                                                "realm": {"kind": "hall"}},
+                                       "text": "after reconnect", "global": True,
+                                       "style": "plain"}))
+            client_tx.settimeout(2)
+            seen = []
+            while True:
+                out = read_frame(client_tx)
+                seen.append(out["type"])
+                if out["type"] == "styled_chat":
+                    break
+            self.assertNotIn("welcome", seen)
+            self.assertNotIn("joined", seen)
+            self.assertEqual(out["text"], "after reconnect")
+            self.assertEqual(session["reconnect_token"], "tok2")
+            self.assertFalse(session.get("ghost"))
+            self.assertFalse(session.get("reconnecting"))
+            self.assertGreaterEqual(len(attempts), 1)
+            # Close the new upstream and ensure the pump can still read it.
+            client_tx.close()
+            new_server.close()
+        finally:
+            for sock in (old_proxy, old_server, new_proxy, new_server, client_rx, client_tx):
+                try:
+                    sock.close()
+                except Exception:
+                    pass
+            worker.join(timeout=3)
+
     def test_progress_rejection_is_answered_with_progress_saved(self):
         out, _ = self.exchange("S>C", {"type": "progress_rejected",
                                        "reason": "invalid account checkpoint"})
@@ -454,12 +528,13 @@ class ProxyRewrites(unittest.TestCase):
             client_tx.sendall(encode({"type": "ping", "nonce": 777}))
             got_pose = False
             pong = None
-            for _ in range(40):
+            for _ in range(80):
                 out = read_frame(client_rx)
                 if out.get("type") == "poses_moving":
                     got_pose = True
                 if out.get("type") == "pong":
                     pong = out
+                if got_pose and pong is not None:
                     break
             self.assertTrue(got_pose)
             self.assertEqual(pong, {"type": "pong", "nonce": 777})
@@ -740,7 +815,7 @@ class CheatCommands(unittest.TestCase):
         self.assertEqual(parse(".CT on"), ("toggle",))
         self.assertEqual(parse(".ct off"), ("off",))
         self.assertEqual(parse(".ct stop"), ("off",))
-        self.assertEqual(parse(".ct 212:34"), ("start", 212, 100, 34, 0.1))
+        self.assertEqual(parse(".ct 212:34"), ("start", 212, 1, 34, 0.1))
         self.assertEqual(parse(".ct 1 3 0.5"), ("start", 1, 3, 0, 0.5))
         for text in (".ct nope", ".ct 1 0", ".ct 1 2 0", ".ct 1 2 3 4"):
             with self.subTest(text=text):
@@ -835,6 +910,34 @@ class CheatCommands(unittest.TestCase):
         finally:
             for sock in (sender, src, dst, receiver):
                 sock.close()
+
+    def test_reconnect_command_forces_upstream_reconnect(self):
+        ctx = load_pump(drop_reply="cheats")
+        upstream_sock, upstream_peer = socket.socketpair()
+        session = {"ingame": True, "realm": {"kind": "hall"},
+                   "player": {"id": "a" * 32, "name": "Me"},
+                   "upstream_sock": upstream_sock}
+        sender, src = socket.socketpair()
+        dst, receiver = socket.socketpair()
+        for sock in (sender, src, dst, receiver, upstream_sock, upstream_peer):
+            sock.settimeout(3)
+        worker = threading.Thread(target=ctx["pump"], args=(src, dst, "C>S", None, session),
+                                  daemon=True)
+        worker.start()
+        try:
+            sender.sendall(encode({"type": "chat", "text": ".reconnect"}))
+            reply = read_frame(sender)
+            self.assertIn("Reconnecting", reply["text"])
+            self.assertTrue(session.get("ghost"))
+            self.assertEqual(session.get("reconnect_next"), 0.0)
+            self.assertEqual(upstream_peer.recv(1), b"")
+        finally:
+            for sock in (sender, src, dst, receiver, upstream_sock, upstream_peer):
+                try:
+                    sock.close()
+                except Exception:
+                    pass
+            worker.join(timeout=3)
 
     def test_notice_mode_is_a_death_notice(self):
         _, _, replies = self.run_pump([{"type": "chat", "text": ".d 1"}],
