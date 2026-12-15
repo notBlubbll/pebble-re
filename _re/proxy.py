@@ -1841,6 +1841,23 @@ def pump(src, dst, tag, spectator=None, session=None):
                     if (JOIN_NOTICE != "off" and sm.get("type") == "join_leave"
                             and isinstance(sm.get("name"), str) and sm["name"]):
                         own = session.get("player") or {}
+                        # The official server often sends the same presence event
+                        # twice: first without `realm` ("left the server") and a
+                        # millisecond later with the realm ("left the Hall").
+                        # Collapse that pair so the client prints one line.
+                        key = (sm["name"].casefold(), bool(sm.get("joined")))
+                        now = time.monotonic()
+                        seen = session.setdefault("join_leave_seen", {})
+                        previous = seen.get(key)
+                        if previous is not None and now - previous < 1.0:
+                            log(f"drop duplicate join_leave for {sm['name']} "
+                                f"joined={bool(sm.get('joined'))}")
+                            continue
+                        if len(seen) > 128:
+                            for old_key, stamp in list(seen.items()):
+                                if now - stamp > 60:
+                                    del seen[old_key]
+                        seen[key] = now
                         text = join_leave_text(sm, own.get("id"))
                         if JOIN_NOTICE == "supporter":
                             # Unverified shape: supporter_chat is only known by name

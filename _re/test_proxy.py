@@ -244,7 +244,6 @@ class ProxyRewrites(unittest.TestCase):
         self.assertEqual(out, message)
 
     def test_join_leave_mirrors_first_server_and_realm_wording(self):
-        session = dict(open_session(), player={"id": "a" * 32, "name": "Me"})
         cases = (
             ({"joined": True, "first": True}, "Someone joined for the first time!"),
             ({"joined": True}, "Someone joined the server"),
@@ -264,9 +263,41 @@ class ProxyRewrites(unittest.TestCase):
         )
         for fields, expected in cases:
             with self.subTest(fields=fields):
+                session = dict(open_session(), player={"id": "a" * 32, "name": "Me"})
                 message = dict({"type": "join_leave", "name": "Someone"}, **fields)
                 out, _ = self.exchange("S>C", message, session=session)
                 self.assertEqual(out, {"type": "error", "message": expected})
+
+    def test_duplicate_join_leave_event_prints_only_once(self):
+        ctx = load_pump()
+        sender, src = socket.socketpair()
+        dst, receiver = socket.socketpair()
+        for sock in (sender, src, dst, receiver):
+            sock.settimeout(3)
+        worker = threading.Thread(target=ctx["pump"],
+                                  args=(src, dst, "S>C", None, open_session()))
+        worker.start()
+        try:
+            sender.sendall(encode({"type": "join_leave", "name": "Someone",
+                                   "joined": False}))
+            sender.sendall(encode({"type": "join_leave", "name": "Someone",
+                                   "joined": False, "realm": {"kind": "hall"}}))
+            sender.sendall(encode({"type": "join_leave", "name": "Someone",
+                                   "joined": True}))
+            sender.sendall(encode({"type": "join_leave", "name": "Someone",
+                                   "joined": True, "realm": {"kind": "hall"}}))
+            sender.shutdown(socket.SHUT_WR)
+            worker.join(timeout=3)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(read_frame(receiver),
+                             {"type": "error", "message": "Someone left the server"})
+            self.assertEqual(read_frame(receiver),
+                             {"type": "error", "message": "Someone joined the server"})
+            with self.assertRaises(EOFError):
+                read_frame(receiver)
+        finally:
+            for sock in (sender, src, dst, receiver):
+                sock.close()
 
     def test_hall_load_pushes_the_all_blocks_area(self):
         ctx = load_pump()

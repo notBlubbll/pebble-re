@@ -176,6 +176,11 @@ notice line, mirroring the native 1207 wording (formatter at `0x140b73590`):
 - `realm.kind == "home"` owned by the local player -> `your world`
 - any other realm -> `this world`
 
+The server frequently sends the same presence event twice (a realm-less frame
+followed immediately by a realm-bearing frame). The proxy collapses identical
+`(name, joined)` notices that arrive within one second, so the client prints
+only `Name left the server`, not an extra `Name left the Hall` line.
+
 ```json
 {"type": "error", "message": "Name joined the server"}
 ```
