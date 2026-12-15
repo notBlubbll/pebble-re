@@ -79,6 +79,29 @@ GIVE_HEADS = (".g", "/g", "g")          # creative_stack: straight to inventory
 DROP_HEADS = (".d", "/d", "/drop", "d", "drop")  # drop_ground_item: into the world
 
 
+def test_area_cells(spawn, yaw):
+    """One block per id (1..328) laid 20 units behind the spawn.
+
+    Records are the ordinary 7-byte cells (x:u16, z:u16, y:u8, state:u16) the
+    client already parses; state = block_id << 6 keeps data 0.
+    """
+    if not (isinstance(spawn, (list, tuple)) and len(spawn) == 3):
+        return b""
+    base_x = int(round(float(spawn[0]) + math.sin(yaw) * 20.0))
+    base_z = int(round(float(spawn[2]) + math.cos(yaw) * 20.0))
+    base_y = int(math.floor(float(spawn[1]))) - 1
+    if not (0 <= base_y <= 255):
+        return b""
+    out = bytearray()
+    for index, block_id in enumerate(range(1, 329)):
+        x = base_x + index % 32
+        z = base_z + index // 32
+        if not (0 <= x <= 65535 and 0 <= z <= 65535):
+            continue
+        out += struct.pack("<HHBH", x, z, base_y, (block_id << 6) & 0xFFFF)
+    return bytes(out)
+
+
 def parse_cheat_command(text):
     """Return (action, item_id, count) for the .g / .d cheat commands."""
     if not isinstance(text, str):
@@ -269,6 +292,10 @@ def pump(src, dst, tag, spectator=None, session=None):
                             and isinstance(m.get("position"), list)
                             and len(m["position"]) == 3):
                         last_pose = list(m["position"])
+                        if session.get("hall_pending"):
+                            session["hall_spawn"] = list(m["position"])
+                            session["hall_spawn_yaw"] = float(m.get("yaw") or 0.0)
+                            session["hall_pending"] = False
                         if isinstance(m.get("yaw"), (int, float)):
                             last_yaw = float(m["yaw"])
                     elif m.get("type") == "join" and isinstance(m.get("realm"), dict):
@@ -482,6 +509,31 @@ def pump(src, dst, tag, spectator=None, session=None):
                         sm = json.loads(body)
                     except Exception:
                         sm = {}
+                    if (sm.get("type") == "joined" and isinstance(sm.get("realm"), dict)
+                            and sm["realm"].get("kind") == "hall"):
+                        session["hall_spawn"] = None
+                        session["hall_spawn_yaw"] = 0.0
+                        session["hall_pending"] = True
+                        session["hall_test_injected"] = False
+                    if (sm.get("type") == "block_snapshot_cells"
+                            and isinstance(sm.get("realm"), dict)
+                            and sm["realm"].get("kind") == "hall"
+                            and not session.get("hall_test_injected")):
+                        spawn = session.get("hall_spawn") or last_pose
+                        yaw = session.get("hall_spawn_yaw", last_yaw)
+                        cells = test_area_cells(spawn, yaw)
+                        if cells:
+                            extra = {"type": "block_snapshot_cells",
+                                     "realm": sm["realm"],
+                                     "revision": sm.get("revision", 0),
+                                     "cells": base64.b64encode(cells).decode("ascii"),
+                                     "complete": False}
+                            data = json.dumps(extra, separators=(",", ":")).encode()
+                            send_client(dst, struct.pack(">I", len(data)) + data)
+                            record("S>C", data)
+                            session["hall_test_injected"] = True
+                            log(f"hall test area: {len(cells) // 7} blocks, "
+                                f"spawn {spawn} yaw {yaw:.2f}")
                     if sm.get("type") == "progress_rejected":
                         # The play profile's checkpoint is not accepted upstream.
                         # Without the ack the client re-uploads the whole save in

@@ -101,6 +101,18 @@ multi-megabyte save in a loop. The proxy answers the rejection with the
 persisted is visible. The client stops retrying and the upstream never sees the
 retry loop; the save itself stays local for that session.
 
+## Hall test area
+
+Whenever the hall snapshot arrives (`block_snapshot_cells` with realm kind
+`hall`), the proxy prepends one extra page with a block for every id 1..328,
+laid 32 wide and 11 deep, 20 units behind the spawn on the floor below the
+spawn (7-byte `<HHBH` cells, `state = id << 6`). Paging is preserved: the extra
+page carries `complete: false` and the upstream's final page follows with
+`complete: true`, so the client concatenates them.
+
+It is a client-side extension: the upstream never receives those cells, so
+breaking or replacing one sends an edit the official server rejects.
+
 ## `.c` - local creative toggle
 
 Plain chat `.c` flips the proxy's local view between `creative` and `survival`

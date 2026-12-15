@@ -16,7 +16,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               join_notice="error"):
     path = Path(__file__).with_name("proxy.py")
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    wanted = {"pump", "parse_cheat_command", "parse_dupe_command",
+    wanted = {"pump", "test_area_cells", "parse_cheat_command", "parse_dupe_command",
               "next_drop_id", "drop_replies", "held_item"}
     body = [node for node in tree.body
             if isinstance(node, ast.FunctionDef) and node.name in wanted]
@@ -181,6 +181,33 @@ class ProxyRewrites(unittest.TestCase):
                                "global": True, "style": "plain"})
         out, _ = self.exchange("S>C", message, join_notice="off")
         self.assertEqual(out, message)
+
+    def test_hall_snapshot_is_extended_with_the_all_blocks_area(self):
+        ctx = load_pump()
+        sender, src = socket.socketpair()
+        dst, receiver = socket.socketpair()
+        for sock in (sender, src, dst, receiver):
+            sock.settimeout(3)
+        session = {"hall_spawn": [10.0, 65.0, 20.0], "hall_spawn_yaw": 0.0}
+        worker = threading.Thread(target=ctx["pump"],
+                                  args=(src, dst, "S>C", None, session), daemon=True)
+        worker.start()
+        try:
+            sender.sendall(encode({"type": "block_snapshot_cells",
+                                   "realm": {"kind": "hall"}, "revision": 7,
+                                   "cells": "", "complete": True}))
+            extra = read_frame(receiver)
+            self.assertEqual((extra["type"], extra["complete"]),
+                             ("block_snapshot_cells", False))
+            cells = base64.b64decode(extra["cells"])
+            self.assertEqual(len(cells), 328 * 7)
+            x, z, y, state = struct.unpack("<HHBH", cells[:7])
+            self.assertEqual((x, z, y, state), (10, 40, 64, 1 << 6))
+            self.assertTrue(read_frame(receiver)["complete"])
+        finally:
+            for sock in (sender, src, dst, receiver):
+                sock.close()
+            worker.join(timeout=3)
 
     def test_progress_rejection_is_answered_with_progress_saved(self):
         out, _ = self.exchange("S>C", {"type": "progress_rejected",
