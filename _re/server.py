@@ -724,12 +724,10 @@ def announce_world_entry(state):
 def announce_death(state, cause):
     if not isinstance(cause, str) or not re.fullmatch(r"[A-Za-z0-9_ -]{1,48}", cause):
         cause = "unknown causes"
-    if cause in ("skeleton", "peeper", "skull"):
-        text = f"{state['name']} was slain by {cause}"
-    else:
-        text = f"{state['name']} died ({cause})"
-    # The wire message the client actually renders: {victim, cause}. A vanished
-    # player's death must not be announced, or it reveals that they are there.
+    # The dying client prints its own "X was slain by Y." line from the kill it
+    # simulated. Only the other clients need a notice, and it must be the
+    # death_notice frame: echoing the text as styled_chat as well doubled the
+    # line on every screen (and twice for the victim, who is excluded below).
     if not vanish_mod.hidden(state, PRIVATE_VANISH):
         notice = {"type": "death_notice", "victim": player_info(state), "cause": cause}
         with lock:
@@ -740,7 +738,6 @@ def announce_death(state, cause):
                         send(CLIENTS[ident], notice)
                     except (OSError, KeyError):
                         pass
-    admin_message("chat", text, None)
 
 def refresh_sim(realm):
     """Assign one local simulation authority per realm; never cross realms."""

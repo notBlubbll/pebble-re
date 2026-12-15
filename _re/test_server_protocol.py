@@ -1075,22 +1075,39 @@ class ServerProtocol(unittest.TestCase):
         finally:
             other.close()
 
-    def test_death_notice_is_not_duplicated_until_respawn(self):
+    def test_death_notice_goes_only_to_peers_and_once_until_respawn(self):
+        # The dying client prints its own "slain by" line from the kill it
+        # simulated, so the server must not echo a styled_chat copy.
         self.join(HALL)
-        self.wire.send({"type": "died", "cause": "skeleton"})
-        notice = self.wire.until("styled_chat")
-        self.assertEqual((notice["from"]["name"], notice["text"], notice["style"]),
-                         ("", "Test was slain by skeleton", "plain"))
-        self.wire.send({"type": "died", "cause": "skeleton"})
-        self.wire.send({"type": "ping", "nonce": 112})
-        while True:
-            msg = self.wire.recv()
-            self.assertNotEqual(msg.get("type"), "styled_chat")
-            if msg.get("type") == "pong" and msg.get("nonce") == 112:
-                break
-        self.wire.send({"type": "respawned"})
-        self.wire.send({"type": "died", "cause": "skeleton"})
-        self.assertEqual(self.wire.until("styled_chat")["text"], "Test was slain by skeleton")
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+            other.until("welcome")
+            other.send({"type": "join", "realm": HALL})
+            other.until("joined")
+            self.wire.until("styled_chat")  # "RegularGuest entered the world"
+            self.wire.send({"type": "died", "cause": "skeleton"})
+            notice = other.until("death_notice")
+            self.assertEqual((notice["victim"]["name"], notice["cause"]),
+                             ("Test", "skeleton"))
+            self.wire.send({"type": "ping", "nonce": 112})
+            while True:
+                msg = self.wire.recv()
+                self.assertNotEqual(msg.get("type"), "styled_chat")
+                if msg.get("type") == "pong" and msg.get("nonce") == 112:
+                    break
+            self.wire.send({"type": "died", "cause": "skeleton"})
+            other.send({"type": "ping", "nonce": 113})
+            while True:
+                msg = other.recv()
+                self.assertNotEqual(msg.get("type"), "death_notice")
+                if msg.get("type") == "pong" and msg.get("nonce") == 113:
+                    break
+            self.wire.send({"type": "respawned"})
+            self.wire.send({"type": "died", "cause": "fall"})
+            self.assertEqual(other.until("death_notice")["cause"], "fall")
+        finally:
+            other.close()
 
     def test_two_guests_have_isolated_progress_and_rosters(self):
         other = Wire(self.port)
