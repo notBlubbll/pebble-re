@@ -170,6 +170,53 @@ def god_mode(source):
     }
 
 
+def speed_command(source):
+    """Package the `.speed 1-5` walking-speed command and movement hook."""
+    import pefile
+    from . import speed_1207 as bridge
+
+    pe = pefile.PE(data=bytes(source), fast_load=True)
+    tls = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".tls")
+    old_size = tls.Misc_VirtualSize
+    spare = tls.SizeOfRawData - old_size
+    cave = tls.PointerToRawData + old_size
+    stub_address = bridge.IMAGE_BASE + tls.VirtualAddress + old_size
+    if stub_address != bridge.STUB_ADDRESS:
+        raise ValueError("unexpected .tls padding address")
+    stub = bridge.make_stub(stub_address)
+    if len(stub) > spare:
+        raise ValueError("speed-command stub does not fit .tls padding")
+    if source[cave:cave + spare] != bytes(spare):
+        raise ValueError("expected empty .tls padding is unavailable")
+    header = tls.get_file_offset()
+    return {
+        "name": "speed-command",
+        "version": "0.1.0",
+        "target_build": 2026121207,
+        "target_sha256": bridge.SOURCE_SHA256,
+        "description": ("Adds `.speed <1-5>` (and `/speed <1-5>`) as a local client-side "
+                        "walking-speed multiplier. The chat line is consumed locally and "
+                        "the movement-input vector is scaled before normal acceleration."),
+        "patches": [
+            {"name": "map-tls-padding", "offset": header + 8,
+             "original": struct.pack("<I", old_size),
+             "patch": struct.pack("<I", tls.SizeOfRawData)},
+            {"name": "tls-executable", "offset": header + 0x24,
+             "original": struct.pack("<I", tls.Characteristics),
+             "patch": struct.pack("<I", tls.Characteristics | 0x20000000)},
+            {"name": "stub", "offset": cave,
+             "original": source[cave:cave + len(stub)],
+             "patch": stub},
+            {"name": "chat-hook", "va": bridge.CHAT_HOOK,
+             "original": bridge.CHAT_ORIGINAL,
+             "patch": bridge.make_chat_jump(stub_address)},
+            {"name": "speed-hook", "va": bridge.SPEED_HOOK,
+             "original": bridge.SPEED_ORIGINAL,
+             "patch": bridge.make_speed_jump(stub_address)},
+        ],
+    }
+
+
 def summon_unlocker(source):
     """Package the connected-session /summon unblock hook."""
     import pefile
@@ -234,8 +281,9 @@ def main(argv=None):
         mods.append(tp_command(source))
         mods.append(summon_unlocker(source))
         mods.append(god_mode(source))
+        mods.append(speed_command(source))
     else:
-        print(f"Skipping v-trigger/tp-command/summon-unlocker/god-mode: {game} not found")
+        print(f"Skipping v-trigger/tp-command/summon-unlocker/god-mode/speed-command: {game} not found")
     for mod in mods:
         target = args.out / f"{mod['name']}.pbmod"
         if target.exists():

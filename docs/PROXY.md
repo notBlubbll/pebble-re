@@ -148,6 +148,14 @@ the client's local coordinate-teleport routine `0x140077e20` with no
 operator/state gate. The proxy never sees those lines, and the client streams
 its new `pose_motion` upstream like normal movement.
 
+## `.speed 1-5` walking speed
+
+Use the `speed-command.pbmod` client package (see
+[`mods/clientside/README.md`](../mods/clientside/README.md)): `.speed <1-5>`
+(or `/speed <1-5>`) sets a local 1x-5x walking-speed multiplier and prints
+`Speed set.`. It is consumed client-side and never reaches the proxy or server;
+the multiplier resets to 1x when the client restarts.
+
 ## `.god` damage immunity and `.heal`
 
 Use the `god-mode.pbmod` client package (see

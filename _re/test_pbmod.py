@@ -130,6 +130,16 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
                          ["map-data-padding", "data-executable", "stub",
                           "chat-hook", "damage-hook"])
 
+    def test_speed_command_package_reproduces_the_bridge_exactly(self):
+        from mods.clientside.src import speed_1207 as bridge
+        target = self.dir / "speed-command.pbmod"
+        pbmod.write(target, build_pbmod.speed_command(self.source))
+        from_package, report = pbmod.apply_mods(self.source, [pbmod.load(target)])
+        self.assertEqual(from_package, bridge.patch_image(self.source))
+        self.assertEqual([name for _, name, _ in report],
+                         ["map-tls-padding", "tls-executable", "stub",
+                          "chat-hook", "speed-hook"])
+
     def test_summon_unlocker_combines_with_tp_command(self):
         mods = [build_pbmod.creative_unlocker(), build_pbmod.tp_command(self.source),
                 build_pbmod.summon_unlocker(self.source)]
@@ -148,6 +158,16 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         combined, report = pbmod.apply_mods(self.source, mods)
         self.assertEqual(len(report), sum(len(m["patches"]) for m in mods))
         self.assertEqual(combined.count(god_mode_1207.make_stub()), 1)
+
+    def test_speed_command_combines_with_all_client_mods(self):
+        from mods.clientside.src import speed_1207
+        mods = [build_pbmod.creative_unlocker(), build_pbmod.tp_command(self.source),
+                build_pbmod.summon_unlocker(self.source),
+                build_pbmod.god_mode(self.source),
+                build_pbmod.speed_command(self.source)]
+        combined, report = pbmod.apply_mods(self.source, mods)
+        self.assertEqual(len(report), sum(len(m["patches"]) for m in mods))
+        self.assertEqual(combined.count(speed_1207.make_stub()), 1)
 
     def test_all_three_packages_apply_together(self):
         mods = [build_pbmod.creative_unlocker(), build_pbmod.test_realm(),

@@ -339,6 +339,17 @@ raw size and it is marked executable. This is independent of the `.text` and
 `.rdata` caves used by `tp-command` and `summon-unlocker`, so all four packages
 can be combined.
 
+## `speed-command.pbmod` - `.speed 1-5` walking speed
+
+`.speed <1-5>` (or `/speed <1-5>`) sets a local walking-speed multiplier from
+1x to 5x. The chat hook at `0x140038e29` (after the `.god`/`.heal` hook and
+before the `/` dispatcher) parses the level, updates a 16-byte factor vector in
+the `.tls` section padding, prints `Speed set.`, and consumes the line. The
+movement hook at `0x14022ebcc` scales the local movement-input vector
+(`client+0x8660`) by that factor before the normal acceleration/velocity
+integration, so both walking and sprinting scale. Invalid values keep the
+normal chat path. The multiplier resets to 1x when the client restarts.
+
 ## `tpa-unlocker.pbmod` - teleport requests on a private server
 
 `/tpa` and `/tpaccept` refuse before sending anything unless the server
