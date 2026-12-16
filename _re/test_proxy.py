@@ -24,6 +24,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
     wanted = {"pump", "test_area_cells", "test_area_edits", "parse_cheat_command",
               "parse_dupe_command", "parse_item_spec", "parse_summon_command",
               "parse_ct_command", "make_stack", "item_label", "join_leave_text",
+              "parse_tpa_command", "resolve_player_query", "select_pending_teleport",
               "realm_info_text", "load_ignored_users", "save_ignored_users",
               "parse_ignore_command", "is_ignored_chat", "parse_block_spot",
               "decode_save_pages",
@@ -1752,6 +1753,73 @@ class CheatCommands(unittest.TestCase):
                     drop_reply="cheats")
                 self.assertEqual(upstream, [])
                 self.assertEqual(replies[0]["text"], "Unknown player: nobody")
+
+    def test_tpa_sends_vanilla_teleport_request(self):
+        target_id = "d" * 32
+        session = {"players_by_name": {
+            "derpyy": {"id": target_id, "name": "Derpyy", "realm": {"kind": "hall"}},
+            target_id: {"id": target_id, "name": "Derpyy", "realm": {"kind": "hall"}},
+        }}
+        for command in (".tpa derpy", "/tpa Derpyy", ".tpa " + target_id):
+            with self.subTest(command=command):
+                _, upstream, replies = self.run_pump(
+                    [{"type": "chat", "text": command}], session=session,
+                    drop_reply="cheats")
+                self.assertEqual(upstream, [{"type": "teleport_request",
+                                             "player": target_id}])
+                self.assertEqual(replies[0]["text"],
+                                 "Teleport request sent to Derpyy.")
+        for command, expected in ((".tpa", "Use /tpa <player>."),
+                                  ("/tpa nobody", "Unknown player: nobody")):
+            with self.subTest(command=command):
+                _, upstream, replies = self.run_pump(
+                    [{"type": "chat", "text": command}], session=session,
+                    drop_reply="cheats")
+                self.assertEqual(upstream, [])
+                self.assertEqual(replies[0]["text"], expected)
+
+    def test_tpa_accept_and_deny_use_pending_requests(self):
+        ctx = load_pump()
+        session = {}
+        sender, src = socket.socketpair()
+        dst, receiver = socket.socketpair()
+        for sock in (sender, src, dst, receiver):
+            sock.settimeout(3)
+        worker = threading.Thread(target=ctx["pump"], args=(src, dst, "S>C", None, session))
+        worker.start()
+        try:
+            sender.sendall(encode({"type": "teleport_request", "from": {
+                "id": "d" * 32, "name": "Derpyy", "realm": {"kind": "hall"}}}))
+            sender.sendall(encode({"type": "teleport_request", "from": {
+                "id": "e" * 32, "name": "Eddend", "realm": {"kind": "home", "owner": "e" * 32}}}))
+            sender.shutdown(socket.SHUT_WR)
+            worker.join(timeout=3)
+            got = read_all(receiver)
+            self.assertEqual([m["type"] for m in got],
+                             ["teleport_request", "teleport_request"])
+            self.assertIn("d" * 32, session["teleport_requests"])
+            self.assertIn("e" * 32, session["teleport_requests"])
+        finally:
+            for sock in (sender, src, dst, receiver):
+                sock.close()
+        _, upstream, replies = self.run_pump(
+            [{"type": "chat", "text": ".tpaccept derpy"}], session=session,
+            drop_reply="cheats")
+        self.assertEqual(upstream, [{"type": "teleport_accept", "player": "d" * 32}])
+        self.assertEqual(replies[0]["text"], "Accepted teleport request from Derpyy.")
+        self.assertNotIn("d" * 32, session["teleport_requests"])
+        self.assertIn("e" * 32, session["teleport_requests"])
+        _, upstream, replies = self.run_pump(
+            [{"type": "chat", "text": "/tpdeny"}], session=session,
+            drop_reply="cheats")
+        self.assertEqual(upstream, [])
+        self.assertEqual(replies[0]["text"], "Denied teleport request from Eddend.")
+        self.assertEqual(session["teleport_requests"], {})
+        _, upstream, replies = self.run_pump(
+            [{"type": "chat", "text": "/tpaccept"}], session=session,
+            drop_reply="cheats")
+        self.assertEqual(upstream, [])
+        self.assertEqual(replies[0]["text"], "No pending teleport request.")
 
     def test_realm_command_without_arguments_reports_current_world(self):
         cases = (

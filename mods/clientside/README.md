@@ -420,6 +420,7 @@ input before the existing dot-command hooks run:
 | `/spawn` | reads the client's stored spawn point at `client+0xeadc` and applies the same position/state reset as the client coordinate teleport (`0x140077e20`), then prints `Respawned.` |
 | `/hub` | generic rewrite to `.hub`; the proxy maps `.hub` to the normal Hall `join` (the local server also handles `.hub` directly) |
 | `/home` | generic rewrite to `.home`; the proxy maps `.home` to `.go home` (a normal `join` of your own Home realm) |
+| `/tpa`, `/tpaccept`, `/tpdeny` | generic rewrite to `.tpa`, `.tpaccept`, `.tpdeny`; the proxy translates them to the stock `teleport_request` / `teleport_accept` messages (deny is local because the official protocol has no deny message) |
 | other text | unchanged |
 
 The `/s` conflict is resolved by argument: bare `/s` is survival; `/s <mob>`

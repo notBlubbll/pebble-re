@@ -240,6 +240,68 @@ def parse_tp_command(text, origin):
     return tuple(out)
 
 
+def parse_tpa_command(text):
+    """Parse `.tpa <player>`, `.tpaccept [player]`, `.tpdeny [player]`."""
+    if not isinstance(text, str):
+        return None
+    stripped = text.strip()
+    if not stripped:
+        return None
+    parts = stripped.split(None, 1)
+    head = parts[0].lower()
+    arg = parts[1].strip() if len(parts) > 1 else ""
+    if len(arg) >= 2 and arg[0] == arg[-1] and arg[0] in "\"'":
+        arg = arg[1:-1].strip()
+    if head in (".tpa", "/tpa"):
+        return ("tpa", arg or None)
+    if head in (".tpaccept", "/tpaccept"):
+        return ("tpaccept", arg or None)
+    if head in (".tpdeny", "/tpdeny"):
+        return ("tpdeny", arg or None)
+    return None
+
+
+def resolve_player_query(session, query):
+    """Resolve a player name, id, or unique prefix from the session cache."""
+    if not isinstance(query, str) or not query:
+        return None
+    known = session.get("players_by_name") or {}
+    key_cf = query.casefold()
+    target = known.get(key_cf)
+    if not isinstance(target, dict) or not isinstance(target.get("id"), str):
+        matches = {entry["id"]: entry for key, entry in known.items()
+                   if key.startswith(key_cf) and isinstance(entry, dict)
+                   and isinstance(entry.get("id"), str)}
+        target = next(iter(matches.values())) if len(matches) == 1 else None
+    return target if isinstance(target, dict) and isinstance(target.get("id"), str) else None
+
+
+def select_pending_teleport(session, query=None):
+    """Return (requester_id, from_entry) for a pending incoming /tpa."""
+    pending = session.get("teleport_requests")
+    if not isinstance(pending, dict) or not pending:
+        return None, None
+    if not query:
+        requester_id = next(reversed(pending))
+        return requester_id, pending[requester_id]
+    key_cf = query.casefold()
+    exact = [(pid, entry) for pid, entry in pending.items()
+             if pid.casefold() == key_cf
+             or (isinstance(entry, dict)
+                 and isinstance(entry.get("name"), str)
+                 and entry["name"].casefold() == key_cf)]
+    if len(exact) == 1:
+        return exact[0]
+    prefix = [(pid, entry) for pid, entry in pending.items()
+              if pid.casefold().startswith(key_cf)
+              or (isinstance(entry, dict)
+                  and isinstance(entry.get("name"), str)
+                  and entry["name"].casefold().startswith(key_cf))]
+    if len(prefix) == 1:
+        return prefix[0]
+    return None, None
+
+
 # Namespaced shop grants (client parser at 0x1411ce270). Each entry maps to
 # (item_id, data, extra stack fields, display-name override).
 GRANT_SPECS = {
@@ -1666,6 +1728,55 @@ def pump(src, dst, tag, spectator=None, session=None):
                         record("S>C", resp)
                         log(f"inject game_mode {mode}")
                         handled = True
+                    tpa_cmd = (parse_tpa_command(m.get("text"))
+                               if not handled and m.get("type") in ("chat", "channel_chat")
+                               else None)
+                    if tpa_cmd is not None:
+                        action, target_query = tpa_cmd
+                        realm = session.get("realm") or last_realm
+                        if action == "tpa":
+                            if not target_query:
+                                text = "Use /tpa <player>."
+                            else:
+                                target = resolve_player_query(session, target_query)
+                                if target is None:
+                                    text = f"Unknown player: {target_query}"
+                                else:
+                                    upstream = json.dumps(
+                                        {"type": "teleport_request", "player": target["id"]},
+                                        separators=(",", ":")).encode()
+                                    send_upstream(struct.pack(">I", len(upstream)) + upstream)
+                                    record("P>S", upstream)
+                                    target_name = target.get("name") or target_query
+                                    text = f"Teleport request sent to {target_name}."
+                                    log(f".tpa -> teleport_request {target_name} ({target['id']})")
+                        else:
+                            requester_id, requester = select_pending_teleport(
+                                session, target_query)
+                            if requester_id is None or not isinstance(requester, dict):
+                                text = (f"No pending teleport request from {target_query}."
+                                        if target_query else "No pending teleport request.")
+                            else:
+                                pending = session.get("teleport_requests") or {}
+                                pending.pop(requester_id, None)
+                                requester_name = requester.get("name") or requester_id
+                                if action == "tpaccept":
+                                    upstream = json.dumps(
+                                        {"type": "teleport_accept", "player": requester_id},
+                                        separators=(",", ":")).encode()
+                                    send_upstream(struct.pack(">I", len(upstream)) + upstream)
+                                    record("P>S", upstream)
+                                    text = f"Accepted teleport request from {requester_name}."
+                                    log(f".tpaccept -> teleport_accept {requester_name} ({requester_id})")
+                                else:
+                                    text = f"Denied teleport request from {requester_name}."
+                                    log(f".tpdeny -> {requester_name} ({requester_id})")
+                        for reply in drop_replies(text, session.get("player"), realm,
+                                                  session.get("look")):
+                            data = json.dumps(reply, separators=(",", ":")).encode()
+                            send_client(src, struct.pack(">I", len(data)) + data)
+                            record("S>C", data)
+                        handled = True
                     if (not handled and m.get("type") in ("chat", "channel_chat")
                             and isinstance(m.get("text"), str)
                             and m["text"].strip().lower().startswith((".tp", "/tp"))):
@@ -1952,6 +2063,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                             "/s <mob|id>, /ct, /dupe [count], /setslot <1-13|slot> <item|clear>",
                             "World/player: /go|/goto <realm|player>, /hub, /home, "
                             "/realm|/dimension [realm|player], /spawn, /tp <x> <y> <z>, "
+                            "/tpa <player>, /tpaccept [player], /tpdeny [player], "
                             "/fly, /speed <1-5>, /c, /creative, /survival, /spectator, "
                             "/god, /heal, /gold <n>",
                             "Other: /ignore <user>, /unignore <user>, /clone <player>, "
@@ -1987,11 +2099,12 @@ def pump(src, dst, tag, spectator=None, session=None):
                         realm = session.get("realm") or last_realm
                         hint = ("Unknown cheat command: /g /d /drop <item>[:data] [count], "
                                 "/id, /s <mob|id>, /ct, /dupe [count], /go|/goto <realm>, /hub, "
-                                "/home, /realm|/dimension [realm|player], "
-                                "/setslot <1-13|slot> <item|clear>, "
-                                "/ignore <user>, /unignore <user>, /clone <player>, "
-                                "/reconnect, /c, /creative, /survival, /fly, /speed, "
-                                "/god, /heal, /spawn, /gold, /help")
+                                 "/home, /realm|/dimension [realm|player], "
+                                 "/tpa <player>, /tpaccept, /tpdeny, "
+                                 "/setslot <1-13|slot> <item|clear>, "
+                                 "/ignore <user>, /unignore <user>, /clone <player>, "
+                                 "/reconnect, /c, /creative, /survival, /fly, /speed, "
+                                 "/god, /heal, /spawn, /gold, /help")
                         for reply in drop_replies(hint, session.get("player"), realm,
                                                   session.get("look")):
                             data = json.dumps(reply, separators=(",", ":")).encode()
@@ -2071,7 +2184,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                         for key in sm["dimensions"]:
                             if isinstance(key, str) and key not in dims:
                                 dims[key] = {"key": key, "title": ""}
-                    if sm.get("type") in ("roster", "friends") and isinstance(sm.get("players"), list):
+                    if sm.get("type") in ("roster", "friends", "friends_page") \
+                            and isinstance(sm.get("players"), list):
                         known = session.setdefault("players_by_name", {})
                         for player in sm["players"]:
                             if (isinstance(player, dict) and isinstance(player.get("id"), str)
@@ -2080,6 +2194,19 @@ def pump(src, dst, tag, spectator=None, session=None):
                                          "realm": player.get("realm")}
                                 known[player["name"].casefold()] = entry
                                 known[player["id"].casefold()] = entry
+                    if sm.get("type") == "teleport_request" and isinstance(sm.get("from"), dict):
+                        sender = sm["from"]
+                        if isinstance(sender.get("id"), str):
+                            entry = {"id": sender["id"],
+                                     "name": sender.get("name") or sender["id"],
+                                     "realm": sender.get("realm")}
+                            pending = session.setdefault("teleport_requests", {})
+                            pending.pop(sender["id"], None)
+                            pending[sender["id"]] = entry
+                            if isinstance(sender.get("name"), str):
+                                known = session.setdefault("players_by_name", {})
+                                known[sender["name"].casefold()] = entry
+                                known[sender["id"].casefold()] = entry
                     if sm.get("type") == "outfits" and isinstance(sm.get("players"), list):
                         outfits = session.setdefault("outfits_by_id", {})
                         for entry in sm["players"]:
