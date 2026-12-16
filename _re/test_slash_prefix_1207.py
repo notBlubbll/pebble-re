@@ -25,12 +25,14 @@ class SlashPrefixValidationTests(unittest.TestCase):
         self.assertEqual(bridge.STUB_ADDRESS, 0x1426D8E64)
         self.assertEqual(bridge.SPAWN_STUB_ADDRESS, 0x1426DF25C)
         self.assertEqual(bridge.GOLD_STUB_ADDRESS, 0x1426DF340)
+        self.assertEqual(bridge.CLEAR_STUB_ADDRESS, 0x1426DF3A6)
         self.assertLessEqual(len(bridge.make_stub()), 0x19C)
-        self.assertLessEqual(len(bridge.make_spawn_stub()) + len(bridge.make_gold_stub()),
-                             0x1A4)
+        self.assertLessEqual(len(bridge.make_spawn_stub()) + len(bridge.make_gold_stub())
+                             + len(bridge.make_clear_stub()), 0x1A4)
         self.assertEqual(bridge.make_stub(), bridge.STUB)
         self.assertEqual(bridge.make_spawn_stub(), bridge.SPAWN_STUB)
         self.assertEqual(bridge.make_gold_stub(), bridge.GOLD_STUB)
+        self.assertEqual(bridge.make_clear_stub(), bridge.CLEAR_STUB)
 
     def test_hook_jump_lands_on_the_main_stub(self):
         hook = bridge.make_hook_jump()
@@ -50,11 +52,14 @@ class SlashPrefixCodeTests(unittest.TestCase):
                 (0x30000000, 0x10000), (0x40000000, 0x4000),
                 (0x50000000, 0x1000),
                 (0x140038000, 0x2000), (0x14003E000, 0x2000),
-                (0x14021C000, 0x2000), (0x140268000, 0x2000)):
+                (0x140068000, 0x2000), (0x14021C000, 0x2000),
+                (0x140268000, 0x2000), (0x142218000, 0x2000)):
             machine.mem_map(address, size)
         machine.mem_write(bridge.STUB_ADDRESS, bridge.make_stub())
         machine.mem_write(bridge.SPAWN_STUB_ADDRESS, bridge.make_spawn_stub())
         machine.mem_write(bridge.GOLD_STUB_ADDRESS, bridge.make_gold_stub())
+        machine.mem_write(bridge.CLEAR_STUB_ADDRESS, bridge.make_clear_stub())
+        machine.mem_write(0x142218338, b"/clearchat\0")
         return machine
 
     def _run_chat(self, text, spawn=(12.5, 65.0, 34.5)):
@@ -73,12 +78,22 @@ class SlashPrefixCodeTests(unittest.TestCase):
         machine.reg_write(UC_X86_REG_RAX, client)
         machine.reg_write(UC_X86_REG_RBX, input_ptr)
         machine.reg_write(UC_X86_REG_RSP, stack)
-        observed = {"prints": [], "modes": [], "end": None}
+        observed = {"prints": [], "modes": [], "dispatches": [], "end": None}
 
         def on_instruction(uc, address, size, userdata):
             if address in (0x140038E17, 0x14003E75F):
                 observed["end"] = address
                 uc.emu_stop()
+            elif address == 0x1400685E0:
+                rdx = uc.reg_read(UC_X86_REG_RDX)
+                r8 = uc.reg_read(UC_X86_REG_R8)
+                observed["dispatches"].append(
+                    (uc.reg_read(UC_X86_REG_RCX), rdx, r8,
+                     bytes(uc.mem_read(rdx, r8))))
+                rsp = uc.reg_read(UC_X86_REG_RSP)
+                ret = struct.unpack("<Q", bytes(uc.mem_read(rsp, 8)))[0]
+                uc.reg_write(UC_X86_REG_RSP, rsp + 8)
+                uc.reg_write(UC_X86_REG_RIP, ret)
             elif address == 0x140268CE0:
                 observed["modes"].append((uc.reg_read(UC_X86_REG_RCX),
                                           uc.reg_read(UC_X86_REG_RDX) & 0xFF,
@@ -174,6 +189,37 @@ class SlashPrefixCodeTests(unittest.TestCase):
                 self.assertEqual(got["text"][:len(text)], text)
                 self.assertEqual(got["rdi"], len(text))
                 self.assertEqual(got["rbx"], got["input"])
+
+    def test_clearchat_is_left_as_a_vanilla_slash_command(self):
+        for text in (b"/clearchat", b"/CLEARCHAT", b"/ClearChat"):
+            with self.subTest(text=text):
+                got = self._run_chat(text)
+                self.assertEqual(got["end"], 0x140038E17)
+                self.assertEqual(got["text"][:len(text)], text)
+                self.assertEqual(got["rdi"], len(text))
+                self.assertEqual(got["rbx"], got["input"])
+                self.assertEqual(got["dispatches"], [])
+
+    def test_cc_and_cls_aliases_dispatch_clearchat(self):
+        for text in (b"/cc", b"/CC", b"/cls", b"/CLS"):
+            with self.subTest(text=text):
+                got = self._run_chat(text)
+                self.assertEqual(got["end"], 0x14003E75F)
+                self.assertEqual(got["dispatches"],
+                                 [(got["client"], 0x142218338, 10, b"/clearchat")])
+                self.assertEqual(got["rbx"], got["input"])
+                self.assertEqual(got["rsp"], got["stack"])
+
+    def test_alias_requires_exact_command(self):
+        for text, expected in ((b"/cc extra", b".cc extra"),
+                               (b"/cls ", b".cls ")):
+            with self.subTest(text=text):
+                got = self._run_chat(text)
+                self.assertEqual(got["end"], 0x140038E17)
+                self.assertEqual(got["text"][:len(expected)], expected)
+                self.assertEqual(got["rdi"], len(expected))
+                self.assertEqual(got["rbx"], got["input"])
+                self.assertEqual(got["dispatches"], [])
 
     def test_gold_sets_the_client_coins_field(self):
         for text, coins in ((b"/gold 123", 123), (b"/gold 0", 0),

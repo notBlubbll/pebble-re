@@ -239,10 +239,11 @@ def slash_prefix(source):
     stub = bridge.make_stub()
     spawn_stub = bridge.make_spawn_stub()
     gold_stub = bridge.make_gold_stub()
+    clear_stub = bridge.make_clear_stub()
     if len(stub) > xspare:
         raise ValueError("slash-prefix stub does not fit .xdata padding")
-    if len(spawn_stub) + len(gold_stub) > ispare:
-        raise ValueError("slash-prefix spawn/gold stubs do not fit .idata padding")
+    if len(spawn_stub) + len(gold_stub) + len(clear_stub) > ispare:
+        raise ValueError("slash-prefix spawn/gold/clear stubs do not fit .idata padding")
     if source[xcave:xcave + xspare] != bytes(xspare):
         raise ValueError("expected empty .xdata padding is unavailable")
     if source[icave:icave + ispare] != bytes(ispare):
@@ -251,15 +252,20 @@ def slash_prefix(source):
     if (bridge.IMAGE_BASE + idata.VirtualAddress + idata.Misc_VirtualSize
             + len(spawn_stub) != bridge.GOLD_STUB_ADDRESS):
         raise ValueError("unexpected gold stub address")
+    clear_at = gold_at + len(gold_stub)
+    if (bridge.IMAGE_BASE + idata.VirtualAddress + idata.Misc_VirtualSize
+            + len(spawn_stub) + len(gold_stub) != bridge.CLEAR_STUB_ADDRESS):
+        raise ValueError("unexpected clear stub address")
     return {
         "name": "slash-prefix",
-        "version": "0.2.0",
+        "version": "0.3.0",
         "target_build": 2026121207,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Makes single `/` a custom-command prefix: `/foo` becomes "
                         "`.foo`, `//foo` stays a vanilla slash command. `/c` and "
                         "`/s` force local creative/survival (with `/s <mob>` still "
                         "summoning), `/fly` runs the stock creative fly toggle, "
+                        "`/clearchat` clears chat and `/cc`/`/cls` alias it, "
                         "`/gold <n>` sets the client's coins, `/spawn` teleports to "
                         "the client's spawn point, `/summon` is forwarded to `.s`, "
                         "and `/hub` becomes `.hub` for the proxy's Hall join."),
@@ -285,6 +291,9 @@ def slash_prefix(source):
             {"name": "gold-stub", "offset": gold_at,
              "original": source[gold_at:gold_at + len(gold_stub)],
              "patch": gold_stub},
+            {"name": "clear-stub", "offset": clear_at,
+             "original": source[clear_at:clear_at + len(clear_stub)],
+             "patch": clear_stub},
             {"name": "hook", "va": bridge.HOOK,
              "original": bridge.ORIGINAL,
              "patch": bridge.make_hook_jump()},

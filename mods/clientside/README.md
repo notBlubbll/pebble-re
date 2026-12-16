@@ -415,6 +415,8 @@ input before the existing dot-command hooks run:
 | `/s` | local survival (same routine, survival flag) |
 | `/s <mob ...>` | falls through the generic rewrite to `.s <mob ...>`, so the existing summon hook still spawns the mob |
 | `/fly` | left as `/fly` so the stock client `/fly` handler runs (creative gate, `client+0xe6e1` toggle, `Flying.`/`Landed.` notices) |
+| `/clearchat` | left as `/clearchat` so the stock client chat-clear handler runs |
+| `/cc`, `/cls` | exact aliases that call the stock slash dispatcher with `/clearchat` directly (no buffer rewrite/free issues) |
 | `/gold <n>` | parses a decimal amount, writes it to the client coins field `client+0x70c0`, and prints `Gold set.` |
 | `/summon ...` | rewritten to `.s ...` so the local summon handler stays reachable through the existing `.s` hook |
 | `/spawn` | reads the client's stored spawn point at `client+0xeadc` and applies the same position/state reset as the client coordinate teleport (`0x140077e20`), then prints `Respawned.` |
@@ -431,8 +433,8 @@ working (the latter through `summon-unlocker`'s dispatcher hook). Plain `.c`
 still toggles through the proxy, while `/c` is deterministic creative.
 
 The main stub lives in the unused `.xdata` padding at `0x1426d8e64`; the
-`/spawn` and `/gold` handlers live in the unused `.idata` padding at
-`0x1426df25c` and `0x1426df340`. Both section virtual sizes are raised to their
-raw sizes and marked executable. The hook only uses the `.xdata`/`.idata`
+`/spawn`, `/gold`, and `/cc`/`/cls` helper live in the unused `.idata` padding
+at `0x1426df25c`, `0x1426df340`, and `0x1426df3a6`. Both section virtual sizes
+are raised to their raw sizes and marked executable. The hook only uses the `.xdata`/`.idata`
 padding and the single instruction at `0x140038e0f`, so it combines with every
 other shipped package.
