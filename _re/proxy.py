@@ -2271,6 +2271,28 @@ def pump(src, dst, tag, spectator=None, session=None):
                             record("S>C", ndata)
                         log(f"rewrite progress_rejected -> progress_saved: {sm.get('reason')!r}")
                         handled = True
+                    if (sm.get("type") == "join_leave"
+                            and sm.get("joined") and sm.get("first")
+                            and isinstance(sm.get("name"), str) and sm["name"]):
+                        joining = sm["name"].strip()
+                        own = session.get("player") or {}
+                        own_name = own.get("name")
+                        if (joining and session.get("ingame")
+                                and not (isinstance(own_name, str)
+                                         and own_name.casefold() == joining.casefold())):
+                            welcomed = session.setdefault("welcomed_first_joins", set())
+                            key = joining.casefold()
+                            if key not in welcomed:
+                                welcomed.add(key)
+                                chat = {"type": "channel_chat",
+                                        "text": f"Welcome, {joining}!",
+                                        "global": True}
+                                if type(session.get("look")) is int:
+                                    chat["look"] = session["look"]
+                                payload = json.dumps(chat, separators=(",", ":")).encode()
+                                send_upstream(struct.pack(">I", len(payload)) + payload)
+                                record("P>S", payload)
+                                log(f"first-join welcome: {joining!r}")
                     if (JOIN_NOTICE != "off" and sm.get("type") == "join_leave"
                             and isinstance(sm.get("name"), str) and sm["name"]):
                         own = session.get("player") or {}

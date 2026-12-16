@@ -274,6 +274,40 @@ class ProxyRewrites(unittest.TestCase):
                 out, _ = self.exchange("S>C", message, session=session)
                 self.assertEqual(out, {"type": "error", "message": expected})
 
+    def test_first_join_sends_global_welcome_once(self):
+        ctx = load_pump()
+        session = {"ingame": True, "joined_at": time.time(), "notice_open": True,
+                   "player": {"id": "a" * 32, "name": "Me"}, "look": 12345}
+        sender, src = socket.socketpair()
+        dst, receiver = socket.socketpair()
+        upstream_sock, upstream_peer = socket.socketpair()
+        for sock in (sender, src, dst, receiver, upstream_sock, upstream_peer):
+            sock.settimeout(3)
+        session["upstream_sock"] = upstream_sock
+        worker = threading.Thread(target=ctx["pump"], args=(src, dst, "S>C", None, session))
+        worker.start()
+        try:
+            sender.sendall(encode({"type": "join_leave", "name": "Moltexion",
+                                   "joined": True, "first": True}))
+            sender.sendall(encode({"type": "join_leave", "name": "Moltexion",
+                                   "joined": True, "first": True}))
+            sender.sendall(encode({"type": "join_leave", "name": "Someone",
+                                   "joined": True}))
+            sender.shutdown(socket.SHUT_WR)
+            worker.join(timeout=3)
+            self.assertFalse(worker.is_alive())
+            upstream_sock.shutdown(socket.SHUT_WR)
+            sent = read_all(upstream_peer)
+            self.assertEqual(sent, [{"type": "channel_chat",
+                                     "text": "Welcome, Moltexion!",
+                                     "global": True, "look": 12345}])
+            got = read_all(receiver)
+            self.assertEqual(got[0], {"type": "error",
+                                      "message": "Moltexion joined for the first time!"})
+        finally:
+            for sock in (sender, src, dst, receiver, upstream_sock, upstream_peer):
+                sock.close()
+
     def test_duplicate_join_leave_event_prints_only_once(self):
         ctx = load_pump()
         sender, src = socket.socketpair()

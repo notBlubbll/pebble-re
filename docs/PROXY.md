@@ -289,6 +289,13 @@ from that file so repeated pushes do not duplicate records. The custom server
 stores its own published paintings in `STATE/paintings.json` and serves them on
 `get_paintings` / broadcasts `painting_shared` on `publish_painting`.
 
+## First-join welcome
+
+When the server announces a player's first join (`join_leave` with `joined: true`
+and `first: true`), the proxy automatically sends a global `channel_chat` from
+the local player: `Welcome, <playername>!`. Each player name is welcomed once
+per proxy session, and duplicate `join_leave` frames do not double-send.
+
 ## Save rejections
 
 A profile whose checkpoint the upstream refuses (`progress_rejected`, reason
