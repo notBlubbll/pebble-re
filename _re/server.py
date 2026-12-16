@@ -138,6 +138,9 @@ SERVER_MIRROR = os.environ.get("PEBBLE_SERVER_MIRROR", "1") == "1"
 UNTAGGED_CHAT_GLOBAL = os.environ.get("PEBBLE_UNTAGGED_CHAT") == "global"
 NOTICE_TEST = os.environ.get("PEBBLE_NOTICE_TEST") == "1"
 SYNC_SIM = os.environ.get("PEBBLE_SYNC_SIM") == "1"
+DAY_LOCK_DEFAULT = os.environ.get("PEBBLE_DAY_LOCK", "1") != "0"
+DAY_TIME = 1000.0
+DAY_LOCK_INTERVAL = 0.5
 PVP_ENABLED = os.environ.get("PEBBLE_PVP") == "1"
 PRIVATE_VANISH = os.environ.get("PEBBLE_MOD_PRIVATE_VANISH") == "1"
 TEST_REALM = os.environ.get("PEBBLE_MOD_TEST_REALM") == "1"
@@ -674,6 +677,149 @@ def cheat_notice(c, state, text):
         pass
 
 
+def format_clock_value(value):
+    if isinstance(value, (int, float)) and float(value).is_integer():
+        return str(int(value))
+    return f"{float(value):.3f}".rstrip("0").rstrip(".")
+
+
+def parse_time_command(text):
+    """Parse local `.time` / `.day` / `.night` commands."""
+    if not isinstance(text, str):
+        return None
+    parts = text.strip().split()
+    if not parts:
+        return None
+    head = parts[0].lower()
+    if head == ".day-on":
+        return ("day_on", 1000.0) if len(parts) == 1 else None
+    if head == ".day-off":
+        return ("day_off", None) if len(parts) == 1 else None
+    if head == ".day":
+        return ("day", 1000.0) if len(parts) == 1 else None
+    if head == ".night":
+        return ("night", 13000.0) if len(parts) == 1 else None
+    if head != ".time":
+        return None
+    if len(parts) == 1:
+        return ("query", None)
+    sub = parts[1].lower()
+    if sub == "query" and len(parts) == 2:
+        return ("query", None)
+    names = {
+        "day": 1000.0, "morning": 1000.0, "noon": 6000.0,
+        "sunset": 12000.0, "evening": 12000.0, "night": 13000.0,
+        "midnight": 18000.0, "dawn": 23000.0, "sunrise": 23000.0,
+    }
+    if sub in names and len(parts) == 2:
+        return ("set", names[sub])
+    usage = "Usage: /time set <day|noon|night|midnight|number>"
+    if sub == "set":
+        if len(parts) != 3:
+            return ("error", usage)
+        token = parts[2].lower()
+        if token in names:
+            return ("set", names[token])
+        try:
+            value = float(token)
+        except ValueError:
+            return ("error", usage)
+        if not math.isfinite(value):
+            return ("error", usage)
+        return ("set", value)
+    if sub == "add":
+        if len(parts) != 3:
+            return ("error", "Usage: /time add <number>")
+        try:
+            value = float(parts[2])
+        except ValueError:
+            return ("error", "Usage: /time add <number>")
+        if not math.isfinite(value):
+            return ("error", "Usage: /time add <number>")
+        return ("add", value)
+    return ("error", usage)
+
+
+def day_target_time(current_time):
+    day = math.floor(float(current_time) / 24000.0)
+    return float(day) * 24000.0 + DAY_TIME
+
+
+def send_clock(c, state, target_time=None, *, snap=True):
+    """Send a day-locked clock frame to the client (worlds are lit by default)."""
+    if target_time is None:
+        target_time = state.get("clock_time", DAY_TIME)
+    target_time = float(target_time)
+    ticks = max(0, int(round(target_time * 3.0)))
+    clock = {"time": target_time, "ticks": ticks, "sky": 0,
+             "left": 0.0, "spell": False, "spell_left": 0.0}
+    realm = state.get("realm") or {"kind": "hall"}
+    packet = {"type": "clock", "realm": realm, "lead": False,
+              "clock": clock, "snap": bool(snap)}
+    try:
+        send(c, packet)
+    except OSError:
+        return
+    state["clock_time"] = target_time
+    state["clock_ticks"] = ticks
+    state["day_lock_last_sent"] = time.monotonic()
+
+
+def maybe_send_day_clock(c, state, force=False):
+    if not state.get("day_lock", DAY_LOCK_DEFAULT):
+        return
+    now = time.monotonic()
+    last = state.get("day_lock_last_sent", 0.0)
+    if not force and isinstance(last, (int, float)) and now - last < DAY_LOCK_INTERVAL:
+        return
+    send_clock(c, state, state.get("day_lock_target_time", DAY_TIME), snap=True)
+
+
+def handle_time_command(c, state, action, value):
+    current = state.get("clock_time", DAY_TIME)
+    if not isinstance(current, (int, float)):
+        current = DAY_TIME
+    current = float(current)
+    if action == "error":
+        cheat_notice(c, state, value)
+        return
+    if action == "query":
+        day = math.floor(current / 24000.0)
+        tod = current - day * 24000.0
+        cheat_notice(c, state, f"Day {int(day)}, time {format_clock_value(tod)}.")
+        return
+    if action == "day_off":
+        state["day_lock"] = False
+        state.pop("day_lock_target_time", None)
+        cheat_notice(c, state, "Day lock off.")
+        return
+    if action in ("day", "day_on"):
+        target = day_target_time(current)
+        state["day_lock"] = True
+        state["day_lock_target_time"] = target
+        text = "Day lock on." if action == "day_on" else f"Time set to {format_clock_value(target)}."
+    elif action == "night":
+        day = math.floor(current / 24000.0)
+        target = day * 24000.0 + 13000.0
+        state["day_lock"] = False
+        state.pop("day_lock_target_time", None)
+        text = f"Time set to {format_clock_value(target)}."
+    elif action == "set":
+        day = math.floor(current / 24000.0)
+        target = day * 24000.0 + (float(value) % 24000.0)
+        state["day_lock"] = False
+        state.pop("day_lock_target_time", None)
+        text = f"Time set to {format_clock_value(target)}."
+    else:
+        delta = min(24000000.0, max(0.0, float(value)))
+        target = current + delta
+        state["day_lock"] = False
+        state.pop("day_lock_target_time", None)
+        text = f"Added {format_clock_value(delta)} to the time."
+    send_clock(c, state, target, snap=True)
+    cheat_notice(c, state, text)
+
+
 def broadcast_realm(realm, packet, exclude=None):
     with lock:
         for ident, peer in list(SESSIONS.items()):
@@ -708,6 +854,19 @@ def dot_command(c, state, text):
     if head == ".c" and len(parts) == 1:
         current = state.get("mode", "creative")
         set_player_mode(c, state, "survival" if current == "creative" else "creative")
+    elif head in (".gamemode", ".gm") and len(parts) == 2:
+        mode = {"0": "survival", "1": "creative", "2": "spectator",
+                "survival": "survival", "creative": "creative",
+                "spectator": "spectator"}.get(parts[1].lower())
+        if mode:
+            set_player_mode(c, state, mode)
+        else:
+            cheat_notice(c, state, "Use /gamemode survival, creative, or spectator.")
+    elif head in (".creative", ".survival", ".spectator") and len(parts) == 1:
+        set_player_mode(c, state, head[1:])
+    elif parse_time_command(text) is not None:
+        action, value = parse_time_command(text)
+        handle_time_command(c, state, action, value)
     elif head == ".hub" and len(parts) == 1:
         join_realm(c, state, {"kind": "hall"})
     elif head in (".d", ".drop") and len(parts) in (2, 3):
@@ -1163,7 +1322,8 @@ def accept_teleport(c, state, requester_id):
 def handle(c, addr):
     log(f"accept {addr}")
     state = {"id": None, "name": "Player", "joined": False, "pages": {}, "realm": None,
-             "pos": None, "book_offset": 0}
+             "pos": None, "book_offset": 0, "day_lock": DAY_LOCK_DEFAULT,
+             "clock_time": DAY_TIME, "day_lock_last_sent": 0.0}
     try:
         for msg in recv_frames(c):
             t = msg.get("type")
@@ -1270,6 +1430,7 @@ def handle(c, addr):
                     state["pos"] = pos
                     state["yaw"] = msg.get("yaw", 0.0)
                     broadcast_pose(state, motion)
+                    maybe_send_day_clock(c, state)
             elif t == "portal_lead":
                 # This describes a portal's destination, not a crossing event.
                 log(f"  client portal lead {msg.get('id')}: {json.dumps(msg.get('lead'))[:160]}")
@@ -1287,6 +1448,7 @@ def handle(c, addr):
             elif t in ("get_block_snapshot", "get_blocks"):
                 r = msg.get("realm") or realm
                 send_snapshot(c, r)
+                maybe_send_day_clock(c, state, force=True)
             elif t == "get_progress":
                 saved = load_progress(state["id"])
                 # The official server uses this sentinel for a first login;
@@ -1414,6 +1576,8 @@ def handle(c, addr):
             elif t == "clock":
                 if SYNC_SIM:
                     relay_sim(state, msg)
+                elif state.get("day_lock", DAY_LOCK_DEFAULT):
+                    send_clock(c, state, state.get("day_lock_target_time", DAY_TIME), snap=True)
                 else:
                     send(c, {"type": "clock", "realm": realm, "lead": True, "clock": None, "snap": True})
             elif t == "mob_frame":
@@ -1742,20 +1906,69 @@ def snapshot_edits(r):
         cells[pos] = value
     return [{"position": list(pos), "state": value} for pos, value in sorted(cells.items())]
 
+def decode_snapshot_cells(raw):
+    """Decode ordinary and extended snapshot cells into {(x,y,z): (state, extra)}."""
+    cells = {}
+    offset = 0
+    while offset < len(raw):
+        if offset + 7 > len(raw):
+            raise ValueError("truncated snapshot cell")
+        x, z, y_raw, state = struct.unpack_from("<HHBH", raw, offset)
+        offset += 7
+        extra = None
+        y = y_raw
+        if y_raw & 0x80:
+            y = y_raw & 0x7f
+            if offset + 2 > len(raw):
+                raise ValueError("truncated extended snapshot cell")
+            extra = struct.unpack_from("<H", raw, offset)[0]
+            offset += 2
+        cells[(x, y, z)] = (state, extra)
+    return cells
+
+def encode_snapshot_cells(cells):
+    """Encode sorted (x,y,z) cells, preserving extended-cell extras."""
+    raw = bytearray()
+    for (x, y, z), (state, extra) in cells:
+        if extra is None:
+            raw += struct.pack("<HHBH", x, z, y, state)
+        else:
+            raw += struct.pack("<HHBH", x, z, y | 0x80, state)
+            raw += struct.pack("<H", extra)
+    return bytes(raw)
+
 def send_snapshot(c, r):
     with lock:
         ent = REALMS.setdefault(realm_key(r), new_realm(r))
         revision = ent["revision"]
         if r.get("kind") == "hall":
-            # Preserve the captured extended-cell encoding byte-for-byte. Append
-            # ordinary edits as later snapshot pages without decoding that base.
-            # Duplicate-cell precedence still requires real-client verification.
-            edits = []
-            for key, value in sorted(load_edits(realm_key(r)).items()):
-                edits.append({"position": [int(v) for v in key.split(",")], "state": value})
-            chunks = [base64.b64decode(ent["cells"])] + [
-                b"".join(encode_cell(e) for e in edits[i:i + 1500])
-                for i in range(0, len(edits), 1500)]
+            raw = base64.b64decode(ent["cells"])
+            edit_map = {}
+            for key, value in load_edits(realm_key(r)).items():
+                edit_map[tuple(int(v) for v in key.split(","))] = value
+            try:
+                cells = decode_snapshot_cells(raw)
+            except ValueError:
+                cells = None
+            if cells is None:
+                # Keep malformed/legacy fixture bytes byte-for-byte.
+                chunks = [raw]
+                if edit_map:
+                    edits = [{"position": list(pos), "state": state}
+                             for pos, state in sorted(edit_map.items())]
+                    chunks += [b"".join(encode_cell(e) for e in edits[i:i + 1024])
+                               for i in range(0, len(edits), 1024)]
+            elif not edit_map and len(raw) % 7 != 0:
+                # Official extended-cell Hall snapshot: preserve bytes unchanged.
+                chunks = [raw]
+            else:
+                for pos, state in edit_map.items():
+                    cells[pos] = (state, None)
+                # The client requires snapshot cells sorted by x/y/z and a page
+                # (ordinary or extended) must stay below the 16 KiB frame cap.
+                ordered = sorted(cells.items())
+                chunks = [encode_snapshot_cells(ordered[i:i + 1024])
+                          for i in range(0, len(ordered), 1024)] or [b""]
         else:
             edits = snapshot_edits(r)
             chunks = [b"".join(encode_cell(e) for e in edits[i:i + 1500])
@@ -1782,6 +1995,7 @@ def join_realm(c, state, r):
         send(c, {"type": "game_mode",
                  "mode": vanish_mod.view_mode(state, PRIVATE_VANISH)
                          or load_player(state["id"]).get("mode", "creative")})
+        maybe_send_day_clock(c, state, force=True)
         send_outfit_snapshot(c, state)
         relay_outfit(state)
         refresh_friend_presence(state["id"])

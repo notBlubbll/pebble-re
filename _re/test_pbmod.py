@@ -134,7 +134,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         self.assertEqual({m["name"] for m in mods}, {
             "creative-unlocker", "test-realm", "v-trigger", "tp-command",
             "summon-unlocker", "god-mode", "speed-command", "tpa-unlocker",
-            "slash-prefix"})
+            "slash-prefix", "full-illumination"})
         combined, report = pbmod.apply_mods(self.source, mods)
         self.assertEqual(len(report), sum(len(m["patches"]) for m in mods))
         # /v stub must not overlap tp-command's .text padding.
@@ -164,6 +164,20 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         self.assertEqual([name for _, name, _ in report],
                          ["map-rdata-padding", "rdata-executable", "stub",
                           "dot-stub", "hook", "dot-hook"])
+
+    def test_full_illumination_package_patches_the_embedded_shader(self):
+        from mods.clientside.src import full_illumination_1207 as bridge
+        target = self.dir / "full-illumination.pbmod"
+        pbmod.write(target, build_pbmod.full_illumination(self.source))
+        mod = pbmod.load(target)
+        self.assertEqual([p["name"] for p in mod["patches"]], ["shader-light-curve"])
+        patched, report = pbmod.apply_mods(self.source, [mod])
+        self.assertEqual(patched, bridge.patch_image(self.source))
+        self.assertEqual(len(report), 1)
+        off = self.source.find(bridge.CURVE_ORIGINAL)
+        self.assertNotEqual(off, -1)
+        self.assertEqual(patched[off:off + len(bridge.CURVE_ORIGINAL)],
+                         bridge.CURVE_REPLACEMENT)
 
     def test_god_mode_package_reproduces_the_bridge_exactly(self):
         from mods.clientside.src import god_mode_1207 as bridge
@@ -293,7 +307,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         expected, report = pbmod.apply_mods(self.source, mods)
         plan = memory_patch.memory_patch_plan(self.source, mods)
         self.assertEqual(len(plan), len(report))
-        self.assertEqual(len(plan), 63)
+        self.assertEqual(len(plan), 64)
         # Every mapped RVA must hit the same file bytes the on-disk patcher
         # validates, and writing the plan through the PE section map must
         # reproduce the on-disk result byte for byte.

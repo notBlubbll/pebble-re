@@ -358,6 +358,18 @@ official snapshot bytes are replayed unchanged (including the 52 extended
 cells); an alternative client must reproduce the hardcoded base template as
 well.
 
+**Live Hall snapshot limits (1207 client).** Snapshot probes show the Hall
+world accepts cells only inside x/z `0..127` and y `1..127`; a cell at y=0 or
+x/z>=128 resets the connection. Cells must be ordered by x/y/z across the
+whole snapshot (an unsorted page also resets it). Block id 9 (bedrock) and
+block ids >=304 (poppy/sunflower etc.) reset the connection as snapshot
+cells; block id 212 data 32 (poppy) is a safe flower state. The local
+`minecraft_import.py --fit-hall` option resamples a larger Minecraft map into
+this 128x128x127 Hall box, sorts cells, clears the base Hall box y=60..90 and
+remaps those unsafe states. The Hall's dark lighting is a client-side
+dimension effect independent of `/time`; `full-illumination.pbmod` patches
+the embedded terrain WGSL light curve to full brightness.
+
 Gzip does appear elsewhere in the pipeline: `progress` page `data` is base64 gzip
 (`_re/get_progress_pages.py:24`), and saved blocks are written as `world.bin.gz`
 (`_re/extracted/panic_anchors.txt:92`, `:557`).

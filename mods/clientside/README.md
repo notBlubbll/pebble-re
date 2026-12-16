@@ -458,3 +458,14 @@ at `0x1426df25c`, `0x1426df340`, and `0x1426df3a6`. Both section virtual sizes
 are raised to their raw sizes and marked executable. The hook only uses the `.xdata`/`.idata`
 padding and the single instruction at `0x140038e0f`, so it combines with every
 other shipped package.
+
+## `full-illumination.pbmod` - full terrain illumination
+
+The Hall's dark dimension lighting ignores the normal `/time` clock. This
+package patches the embedded terrain WGSL text in `.rdata` at
+`0x1421d47a0` (file offset `0x21d23a0`): the 161-byte `fn curve` function is
+replaced in place (same length, 96 spaces before the closing brace) with
+`return vec3<f32>(1.0);`. Every terrain/entity light level then maps to full
+brightness in the Hall and all other realms, while face shading and corner AO
+remain unchanged. No code is executed and no section headers change; it
+combines with all other packages.

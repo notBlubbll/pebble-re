@@ -368,7 +368,8 @@ python _re/minecraft_import.py "C:\path\to\MinecraftWorld" `
 ```
 
 The importer reads Java Edition Anvil `.mca` region files directly (1.18+
-`sections`/`block_states` and 1.13–1.17 `Level.Sections`), maps common
+`sections`/`block_states`, 1.13–1.17 `Level.Sections`, and legacy 1.7–1.12
+`Blocks`/`Data`/`AddBlocks`), maps common
 Minecraft block names to the 1207 Pebble block catalogue, and writes a template
 with `hide_props: true` by default. Important options:
 
@@ -385,6 +386,14 @@ with `hide_props: true` by default. Important options:
 - `--show-props` keeps the upstream Hall `realm_props` (statues, trees, stands);
   by default they are suppressed while the template is enabled.
 - `--spawn X Y Z` stores optional spawn metadata; `--name` names the template.
+- `--fit-hall` resamples the imported map to fit the client's 128x128 Hall
+  bounds (`--hall-size W H`, default `128 128`): cells are limited to
+  x/z `0..127` and y `1..127`, sorted by x/y/z, the map center surface is
+  mapped to `--hall-surface-y` (default 64), the tallest column reaches y=127,
+  a `--hall-clear-y` box (default `60 90`) clears the hardcoded Hall base,
+  and client-rejected states (block id 9 and ids >= 304) are remapped.
+- `--cells-out PATH` also writes the sorted base64 ordinary-cell snapshot
+  expected by the local server (`PEBBLE_HALL_CELLS`).
 - Unmapped block names use a conservative name heuristic (for example stairs
   and slabs fall back to their base block, unknown blocks to stone) and are
   listed in the import summary and `source.unmapped` metadata.

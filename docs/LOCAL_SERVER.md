@@ -24,6 +24,17 @@ distributed. `PEBBLE_HOME_CELLS` and `PEBBLE_HALL_CELLS` can point to other
 base64-encoded cell snapshots. Do not substitute test fixtures for existing
 world geometry: that would change what a client sees.
 
+The client's Hall world is 128x128x127: Hall snapshot cells must stay within
+x/z `0..127` and y `1..127`, sorted by x/y/z, and avoid block id 9 (bedrock)
+and block ids >= 304, which reset the client connection. The server decodes
+ordinary and extended snapshots, merges persisted edits, re-sorts them, and
+pages at 1024 cells so each frame stays under the 16 KiB cap. Day lock is on
+by default (`PEBBLE_DAY_LOCK=0` disables it); `.time`/`.day`/`.night` dot
+commands are available locally. Hall NPCs/items from the official server are
+suppressed (`realm_props` entries are empty), but client-side `ambient_life`
+critters and static Hall portals are controlled by the client (set
+`ambient_life: false` in the save root's `settings.json` to hide critters).
+
 ## Teleport requests and the Magic Mirror
 
 The stock 2026121207 client gates `/tpa` on an internal mirror-capability byte

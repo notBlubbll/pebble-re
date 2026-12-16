@@ -8,6 +8,7 @@ and writes a `pebble-hub-template/1` JSON file usable by the proxy's
 Supported chunk layouts:
   * 1.18+ root `sections` with `block_states` (palette + packed long data)
   * 1.13-1.17 `Level.Sections` with `Palette` / `BlockStates`
+  * 1.7-1.12 `Level.Sections` with legacy `Blocks` / `Data` / `AddBlocks`
 
 Air blocks are included inside the selected volume by default, so the template
 overrides (clears) the client's hardcoded Hall base inside that volume. Pass
@@ -16,6 +17,7 @@ overrides (clears) the client's hardcoded Hall base inside that volume. Pass
 from __future__ import annotations
 
 import argparse
+import base64
 from collections import Counter
 import gzip
 import json
@@ -26,10 +28,10 @@ import sys
 import zlib
 
 try:
-    from _re.hub_template import HubTemplate
+    from _re.hub_template import HubTemplate, encode_cells
     from _re.block_names import RANGES as BLOCK_RANGES
 except ImportError:  # direct execution: python _re/minecraft_import.py
-    from hub_template import HubTemplate
+    from hub_template import HubTemplate, encode_cells
     from block_names import RANGES as BLOCK_RANGES
 
 
@@ -516,6 +518,123 @@ def _palette_indices(palette, data):
     return [value if value < length else 0 for value in values]
 
 
+_LEGACY_BLOCKS = {
+    0: "air", 1: "stone", 2: "grass_block", 3: "dirt", 4: "cobblestone",
+    5: "oak_planks", 6: "oak_sapling", 7: "bedrock", 8: "water", 9: "water",
+    10: "lava", 11: "lava", 12: "sand", 13: "gravel", 14: "gold_ore",
+    15: "iron_ore", 16: "coal_ore", 17: "oak_log", 18: "oak_leaves",
+    19: "sponge", 20: "glass", 21: "lapis_ore", 22: "blue_wool",
+    23: "stone", 24: "sandstone", 25: "note_block", 26: "white_wool",
+    27: "powered_rail", 28: "detector_rail", 29: "stone", 30: "cobweb",
+    31: "short_grass", 32: "dead_bush", 33: "stone", 34: "stone", 35: "white_wool",
+    36: "air", 37: "dandelion", 38: "poppy", 39: "brown_mushroom",
+    40: "red_mushroom", 41: "yellow_wool", 42: "polished_stone",
+    43: "stone", 44: "stone", 45: "bricks", 46: "red_wool", 47: "bookshelf",
+    48: "mossy_cobblestone", 49: "obsidian", 50: "torch", 51: "fire",
+    52: "spawner", 53: "oak_planks", 54: "chest", 55: "stone", 56: "diamond_ore",
+    57: "glass", 58: "crafting_table", 59: "short_grass", 60: "dirt",
+    61: "stone", 62: "stone", 63: "oak_planks", 64: "oak_planks",
+    65: "iron_bars", 66: "rail", 67: "stone", 68: "oak_planks", 69: "stone",
+    70: "stone", 71: "iron_bars", 72: "oak_planks", 73: "redstone_ore",
+    74: "redstone_ore", 75: "redstone_torch", 76: "redstone_torch",
+    77: "stone", 78: "snow", 79: "ice", 80: "snow_block", 81: "cactus",
+    82: "clay", 83: "sugar_cane", 84: "oak_planks", 85: "oak_planks",
+    86: "pumpkin", 87: "netherrack", 88: "soul_sand", 89: "glowstone",
+    90: "obsidian", 91: "jack_o_lantern", 92: "white_wool", 93: "stone",
+    94: "stone", 95: "glass", 96: "oak_planks", 97: "stone",
+    98: "stone_bricks", 99: "brown_mushroom_block", 100: "red_mushroom_block",
+    101: "iron_bars", 102: "glass_pane", 103: "melon", 104: "short_grass",
+    105: "short_grass", 106: "vine", 107: "oak_planks", 108: "bricks",
+    109: "stone_bricks", 110: "mycelium", 111: "lily_pad",
+    112: "nether_bricks", 113: "nether_bricks", 114: "nether_bricks",
+    115: "short_grass", 116: "bookshelf", 117: "stone", 118: "cauldron",
+    119: "obsidian", 120: "stone", 121: "end_stone", 122: "obsidian",
+    123: "glowstone", 124: "glowstone", 125: "oak_planks", 126: "oak_planks",
+    127: "short_grass", 128: "sandstone", 129: "diamond_ore",
+    130: "ender_chest", 131: "stone", 132: "stone", 133: "green_wool",
+    134: "spruce_planks", 135: "birch_planks", 136: "jungle_planks",
+    137: "stone", 138: "glass", 139: "cobblestone", 140: "stone",
+    141: "short_grass", 142: "short_grass", 143: "oak_planks",
+    144: "stone", 145: "anvil", 146: "trapped_chest", 147: "stone",
+    148: "stone", 149: "stone", 150: "stone", 151: "glass",
+    152: "red_wool", 153: "stone", 154: "iron_bars", 155: "polished_stone",
+    156: "polished_stone", 157: "activator_rail", 158: "stone",
+    159: "terracotta", 160: "glass_pane", 161: "oak_leaves", 162: "oak_log",
+    163: "oak_planks", 164: "oak_planks", 165: "green_wool",
+    166: "glass", 167: "iron_bars", 168: "prismarine", 169: "sea_lantern",
+    170: "yellow_wool", 171: "white_wool", 172: "terracotta",
+}
+
+_LEGACY_PLANKS = ("oak_planks", "spruce_planks", "birch_planks", "jungle_planks")
+_LEGACY_LOGS = ("oak_log", "spruce_log", "birch_log", "jungle_log")
+_LEGACY_LEAVES = ("oak_leaves", "spruce_leaves", "birch_leaves", "jungle_leaves")
+_LEGACY_WOOL = (
+    "white_wool", "orange_wool", "magenta_wool", "light_blue_wool",
+    "yellow_wool", "lime_wool", "pink_wool", "gray_wool",
+    "light_gray_wool", "cyan_wool", "purple_wool", "blue_wool",
+    "brown_wool", "green_wool", "red_wool", "black_wool",
+)
+_LEGACY_SLAB = (
+    "stone", "sandstone", "oak_planks", "cobblestone",
+    "bricks", "stone_bricks", "nether_bricks", "polished_stone",
+)
+_LEGACY_FLOWERS = (
+    "poppy", "blue_orchid", "allium", "azure_bluet", "red_tulip",
+    "orange_tulip", "white_tulip", "pink_tulip", "oxeye_daisy",
+)
+_LEGACY_STONE_VARIANTS = ("stone", "granite", "granite", "diorite",
+                          "diorite", "andesite", "andesite")
+
+
+def legacy_block_name(block_id, data=0):
+    """Map a 1.7-1.12 numeric block id + metadata nibble to a Minecraft name."""
+    if not isinstance(block_id, int):
+        return "minecraft:stone"
+    data = int(data) & 0xF if isinstance(data, int) else 0
+    if block_id == 0:
+        return "minecraft:air"
+    if block_id == 1:
+        name = _LEGACY_STONE_VARIANTS[data] if data < len(_LEGACY_STONE_VARIANTS) else "stone"
+    elif block_id == 3:
+        name = "podzol" if data == 2 else "dirt"
+    elif block_id == 5:
+        name = _LEGACY_PLANKS[data & 3]
+    elif block_id == 6:
+        name = ("oak_sapling", "spruce_sapling", "birch_sapling", "jungle_sapling")[data & 3]
+    elif block_id == 12:
+        name = "red_sand" if data == 1 else "sand"
+    elif block_id == 17:
+        name = _LEGACY_LOGS[data & 3]
+    elif block_id == 18:
+        name = _LEGACY_LEAVES[data & 3]
+    elif block_id == 24:
+        name = "chiseled_sandstone" if data == 1 else ("cut_sandstone" if data == 2 else "sandstone")
+    elif block_id == 31:
+        name = ("dead_bush", "short_grass", "fern")[data] if data < 3 else "short_grass"
+    elif block_id == 35:
+        name = _LEGACY_WOOL[data]
+    elif block_id == 38:
+        name = _LEGACY_FLOWERS[data] if data < len(_LEGACY_FLOWERS) else "poppy"
+    elif block_id in (43, 44):
+        name = _LEGACY_SLAB[data & 7]
+    elif block_id == 95:
+        name = ("white_stained_glass", "orange_stained_glass", "magenta_stained_glass",
+                "light_blue_stained_glass", "yellow_stained_glass", "lime_stained_glass",
+                "pink_stained_glass", "gray_stained_glass", "light_gray_stained_glass",
+                "cyan_stained_glass", "purple_stained_glass", "blue_stained_glass",
+                "brown_stained_glass", "green_stained_glass", "red_stained_glass",
+                "black_stained_glass")[data]
+    elif block_id == 161:
+        name = _LEGACY_LEAVES[data & 1] if data & 1 else "oak_leaves"
+    elif block_id == 162:
+        name = "spruce_log" if data & 1 else "oak_log"
+    elif block_id == 171:
+        name = _LEGACY_WOOL[data]
+    else:
+        name = _LEGACY_BLOCKS.get(block_id, "stone")
+    return "minecraft:" + name
+
+
 def _iter_chunk_blocks(root):
     """Yield `(x, y, z, block_name)` for a parsed chunk NBT root."""
     if "sections" in root:
@@ -544,7 +663,29 @@ def _iter_chunk_blocks(root):
         else:
             palette = section.get("Palette") or []
             data = section.get("BlockStates")
-        if not isinstance(palette, list) or not palette:
+        if not (isinstance(palette, list) and palette):
+            blocks = section.get("Blocks")
+            if isinstance(blocks, list) and len(blocks) == 4096:
+                nibble = section.get("Data")
+                add = section.get("AddBlocks")
+                if not isinstance(add, list):
+                    add = section.get("Add")
+                base_x = x_chunk * 16
+                base_z = z_chunk * 16
+                base_y = y_section * 16
+                for local_y in range(16):
+                    for local_z in range(16):
+                        for local_x in range(16):
+                            idx = (local_y * 256) + (local_z * 16) + local_x
+                            block_id = blocks[idx]
+                            if isinstance(add, list) and idx // 2 < len(add):
+                                block_id |= ((add[idx // 2] >> (4 * (idx & 1))) & 0xF) << 8
+                            block_data = 0
+                            if isinstance(nibble, list) and idx // 2 < len(nibble):
+                                block_data = (nibble[idx // 2] >> (4 * (idx & 1))) & 0xF
+                            yield (base_x + local_x, base_y + local_y,
+                                   base_z + local_z,
+                                   legacy_block_name(block_id, block_data))
             continue
         names = []
         for entry in palette:
@@ -715,6 +856,120 @@ def build_template(input_path, *, area=None, center=None, radius=None,
     return template, source
 
 
+HALL_WIDTH = 128
+HALL_HEIGHT = 128
+HALL_Y_MIN = 1
+HALL_Y_MAX = 127
+HALL_SURFACE_Y = 64
+HALL_CLEAR_Y = (60, 90)
+
+
+def safe_hall_state(state):
+    """Avoid states the live 1207 client rejects in Hall snapshots.
+
+    The client resets the connection for block id 9 (bedrock) and for block
+    ids >= 304 (poppy/sunflower and later entries). Map those to safe states
+    the client renders: stone for bedrock, poppy for the flower ids.
+    """
+    block_id = state >> 6
+    if block_id == 9:
+        return 1 << 6
+    if block_id >= 304:
+        return (212 << 6) | 32
+    return state
+
+
+def fit_hall(template, *, width=HALL_WIDTH, height=HALL_HEIGHT,
+             surface_y=HALL_SURFACE_Y, clear_y=HALL_CLEAR_Y, spawn=None):
+    """Resample a template to fit the client's 128x128 Hall world.
+
+    The client Hall world accepts cells only for x/z 0..127 and y 1..127,
+    sorted by x/y/z, and resets on unsupported states. Resample source columns
+    by nearest neighbour to the target width/height, map the source center
+    surface height to `surface_y` while keeping the tallest source column at
+    y=127, remap unsafe states, add an air box that clears the hardcoded Hall
+    base, and return a sorted HubTemplate.
+    """
+    if not (1 <= int(width) <= 0xFFFF and 1 <= int(height) <= 0xFFFF):
+        raise ImportError_("hall size must be positive")
+    width, height = int(width), int(height)
+    surface_y = max(HALL_Y_MIN, min(HALL_Y_MAX, int(surface_y)))
+    clear0 = max(HALL_Y_MIN, min(HALL_Y_MAX, int(clear_y[0])))
+    clear1 = max(clear0, min(HALL_Y_MAX, int(clear_y[1])))
+    columns = {}
+    for (x, y, z), state in template.cells.items():
+        if state == 0 or y < HALL_Y_MIN or y > HALL_Y_MAX:
+            continue
+        columns.setdefault((x, z), []).append((y, state))
+    if not columns:
+        raise ImportError_("cannot fit an empty template")
+    xs = [key[0] for key in columns]
+    zs = [key[1] for key in columns]
+    x0, x1 = min(xs), max(xs)
+    z0, z1 = min(zs), max(zs)
+    src_w = x1 - x0 + 1
+    src_h = z1 - z0 + 1
+
+    def sample(tx, tz):
+        sx = x0 + min(src_w - 1, int((tx + 0.5) * src_w / width))
+        sz = z0 + min(src_h - 1, int((tz + 0.5) * src_h / height))
+        return sx, sz
+
+    center_x, center_z = sample(width // 2, height // 2)
+    center_top = max((y for y, _state in columns.get((center_x, center_z), ())),
+                     default=None)
+    if center_top is None:
+        center_top = min(HALL_Y_MAX, surface_y)
+    max_y = max(y for column in columns.values() for y, _state in column)
+    if max_y > center_top:
+        slope = (HALL_Y_MAX - surface_y) / (max_y - center_top)
+
+        def map_y(y):
+            return int(round(surface_y + (y - center_top) * slope))
+    else:
+        def map_y(y):
+            return int(round(surface_y + (y - center_top)))
+
+    mapped = {}
+    for tx in range(width):
+        for tz in range(height):
+            sx, sz = sample(tx, tz)
+            for y, state in columns.get((sx, sz), ()):
+                ty = max(HALL_Y_MIN, min(HALL_Y_MAX, map_y(y)))
+                mapped[(tx, ty, tz)] = safe_hall_state(state)
+
+    cells = {}
+    for x in range(width):
+        for z in range(height):
+            for y in range(clear0, clear1 + 1):
+                cells[(x, y, z)] = 0
+    cells.update(mapped)
+    ordered = [(x, y, z, state) for (x, y, z), state in sorted(cells.items())]
+    source = dict(template.source)
+    source.update({
+        "fit": [width, height],
+        "source_size": [src_w, src_h],
+        "vertical_map": f"{center_top}->{surface_y},{max_y}->{HALL_Y_MAX}",
+        "clear_y": [clear0, clear1],
+        "remapped": {"bedrock": "stone", "block_id>=304": "poppy"},
+    })
+    if spawn is None:
+        spawn = template.spawn or [
+            min(width - 1, width // 2 + 3),
+            min(HALL_Y_MAX, surface_y + 1),
+            min(height - 1, height // 2),
+        ]
+    return HubTemplate(
+        ordered,
+        name=(template.name or "hub-template") + f" (fitted {width}x{height})",
+        enabled=template.enabled,
+        revision=max(1, template.revision),
+        hide_props=template.hide_props,
+        source=source,
+        spawn=list(spawn),
+    )
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -741,6 +996,16 @@ def main(argv=None):
                         help="keep upstream Hall realm_props (default hides them)")
     parser.add_argument("--spawn", nargs=3, type=int, metavar=("X", "Y", "Z"),
                         help="optional template spawn metadata")
+    parser.add_argument("--fit-hall", action="store_true",
+                        help="fit the imported map into the client's 128x128 Hall bounds")
+    parser.add_argument("--hall-size", nargs=2, type=int, default=(128, 128),
+                        metavar=("W", "H"), help="target Hall width/height for --fit-hall")
+    parser.add_argument("--hall-surface-y", type=int, default=64,
+                        help="target surface Y at the map center for --fit-hall (default 64)")
+    parser.add_argument("--hall-clear-y", nargs=2, type=int, default=(60, 90),
+                        metavar=("Y0", "Y1"), help="base-Hall clearing box Y range (default 60 90)")
+    parser.add_argument("--cells-out", type=Path,
+                        help="also write a base64 ordinary-cell snapshot for the local server")
     args = parser.parse_args(argv)
     try:
         template, summary = build_template(
@@ -749,7 +1014,19 @@ def main(argv=None):
             y_min=args.y_min, y_max=args.y_max, solid_only=args.solid_only,
             name=args.name, hide_props=not args.show_props, spawn=args.spawn,
         )
+        if args.fit_hall:
+            template = fit_hall(
+                template, width=args.hall_size[0], height=args.hall_size[1],
+                surface_y=args.hall_surface_y, clear_y=args.hall_clear_y,
+                spawn=args.spawn,
+            )
+            summary["fit"] = [args.hall_size[0], args.hall_size[1]]
         template.save(args.out)
+        if args.cells_out:
+            raw = encode_cells(template.cell_tuples())
+            args.cells_out.parent.mkdir(parents=True, exist_ok=True)
+            args.cells_out.write_text(base64.b64encode(raw).decode("ascii"),
+                                      encoding="utf-8")
     except (ImportError_, OSError, ValueError) as exc:
         print(f"import failed: {exc}", file=sys.stderr)
         return 1

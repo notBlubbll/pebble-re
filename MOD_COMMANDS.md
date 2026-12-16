@@ -330,6 +330,9 @@ These are implemented by `_re/server.py` with optional policies in
 | `/v` or reserved ping nonce | `PEBBLE_MOD_PRIVATE_VANISH=1` | Toggles private vanish/spectator mode: the server keeps the player in spectator and hides them from roster/pose/outfit broadcasts while telling their client to render creative. Not guaranteed complete invisibility. Can be sent as chat `/v` by a custom client or as the ping nonce from `v_bridge_1207.py`/`v-trigger.pbmod`. |
 | `/test` / `switch_test_realm` | `PEBBLE_MOD_TEST_REALM=1` | Accepts test-realm snapshot page batches and sends `test_realm_changing` after the last page so the client runs its local `/test` scenario. Default is fail-closed and rejects with `test_realm_rejected`. This is not a hosted test world; the client owns/restores the realm state. |
 | `.c` | emulator dot command | Toggle local player mode between creative and survival on the emulator. |
+| `.gamemode <0\|1\|2\|survival\|creative\|spectator>`, `.gm ...`, `.creative`, `.survival`, `.spectator` | emulator dot command | Set local player mode after slash-prefix rewriting (for example `/gamemode 2` becomes `.gamemode 2`). |
+| `.time [query]`, `.time set <day\|morning\|noon\|sunset\|evening\|night\|midnight\|dawn\|sunrise\|number>`, `.time add <number>`, `.time <day\|noon\|night\|...>` | emulator dot command | Set/query the local clock and send a matching `clock` frame. Day lock (`time=1000`, resynced every 0.5 s) is on by default; set `PEBBLE_DAY_LOCK=0` to disable. |
+| `.day`, `.day-on`, `.day-off`, `.night` | emulator dot command | Day/night helpers mirroring the proxy: `.day`/`.day-on` enable day lock at 1000, `.night` sets 13000 and disables it, `.day-off` disables it. |
 | `.hub` | emulator dot command | Join the Hall. |
 | `.d <item> [count]`, `.drop ...` | emulator dot command | Spawn a ground item (id/count form; emulator item support is limited). |
 | `.g`, `.dupe` | emulator dot command | Print a notice that inventory grants need the proxy; the local server can only drop items. |
@@ -354,6 +357,7 @@ official-server mods.
 | `god-mode.pbmod` | 0.3.0 | `.godmode` (alias `.god`) damage immunity and `.heal`. |
 | `speed-command.pbmod` | 0.2.0 | `.speed <1-5>` speed-stat multiplier. |
 | `slash-prefix.pbmod` | 0.3.0 | Single-`/` custom command prefix, `//` vanilla escape, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/clearchat`, `/cc`, `/cls`, `/summon` routing. |
+| `full-illumination.pbmod` | 0.1.0 | Patches the embedded terrain shader light curve to full illumination (fixes the Hall's dark dimension lighting; no commands). |
 
 See [`mods/clientside/README.md`](mods/clientside/README.md) for patch
 addresses and implementation details, [`docs/PROXY.md`](docs/PROXY.md) for proxy

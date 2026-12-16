@@ -56,6 +56,10 @@ def t_long_array(name, values):
                           for v in values))
 
 
+def t_byte_array(name, values):
+    return tag(7, name, struct.pack(">i", len(values)) + bytes(values))
+
+
 def pack_indices(indices, bits):
     """Pack palette indices the way modern Minecraft block_states data does."""
     longs = []
@@ -230,6 +234,72 @@ class MinecraftImportTests(unittest.TestCase):
         self.assertEqual(root["sections"][0]["Y"], 4)
         palette = root["sections"][0]["block_states"]["palette"]
         self.assertEqual(palette[1]["Name"], "minecraft:stone")
+
+    def test_import_legacy_blocks_data_chunk(self):
+        blocks = [0] * 4096
+        blocks[0] = 1     # stone at local (0,0,0)
+        blocks[1] = 2     # grass_block at (1,0,0)
+        blocks[2] = 5     # oak_planks with data=1 -> spruce_planks
+        blocks[16] = 17   # oak_log at (0,0,1)
+        blocks[256] = 9   # water at (0,1,0)
+        data = [0] * 2048
+        data[1] = 0x01    # index 2 (second byte, low nibble) = 1
+        section = compound_payload([
+            t_byte("Y", 4),
+            t_byte_array("Blocks", blocks),
+            t_byte_array("Data", data),
+        ])
+        legacy = t_compound("", [t_compound("Level", [
+            t_int("xPos", 0), t_int("zPos", 0),
+            t_list("Sections", 10, [section]),
+        ])])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "region").mkdir()
+            make_region(root / "region" / "r.0.0.mca", [(0, 0, legacy)])
+            template, summary = mc.build_template(
+                root, area=(0, 0, 16, 16), y_min=64, y_max=65,
+                translate=(10, 0, 20), solid_only=True)
+        self.assertEqual(template.cells[(10, 64, 20)], 1 << 6)   # stone
+        self.assertEqual(template.cells[(11, 64, 20)], 4 << 6)   # grass_block
+        self.assertEqual(template.cells[(12, 64, 20)], (6 << 6) | 2)  # spruce planks
+        self.assertEqual(template.cells[(10, 64, 21)], 7 << 6)   # oak_log
+        self.assertEqual(template.cells[(10, 65, 20)], 53 << 6)  # water
+        self.assertEqual(summary["chunks"], 1)
+
+    def test_fit_hall_clamps_sorts_and_remaps_unsafe_states(self):
+        source = ht.HubTemplate([
+            # Center column top 27 with a flower; plus a tall column top 127.
+            (0, 0, 0, 9 << 6), (0, 1, 0, 1 << 6),
+            (2, 27, 2, 256), (2, 26, 2, 304 << 6), (2, 25, 2, 316 << 6),
+            (3, 127, 3, 1 << 6),
+        ], name="source", source={"kind": "test"})
+        fitted = mc.fit_hall(source, width=4, height=4, surface_y=64,
+                             clear_y=(60, 90), spawn=[2, 65, 2])
+        self.assertEqual(fitted.name, "source (fitted 4x4)")
+        self.assertEqual(fitted.spawn, [2, 65, 2])
+        self.assertEqual(fitted.source["fit"], [4, 4])
+        self.assertEqual(fitted.source["source_size"], [4, 4])
+        self.assertEqual(fitted.bounds()[0], 0)
+        self.assertEqual(fitted.bounds()[1], 48)
+        self.assertEqual(fitted.bounds()[2], 0)
+        self.assertEqual(fitted.bounds()[3], 3)
+        self.assertEqual(fitted.bounds()[4], 127)
+        self.assertEqual(fitted.bounds()[5], 3)
+        # Cells are sorted by x/y/z and never use the client-rejected states.
+        keys = list(fitted.cells)
+        self.assertEqual(keys, sorted(keys))
+        self.assertNotIn(9 << 6, fitted.cells.values())
+        self.assertNotIn(304 << 6, fitted.cells.values())
+        self.assertNotIn(316 << 6, fitted.cells.values())
+        self.assertIn(13600, fitted.cells.values())
+        # The center surface is raised to y=64 and the tall column reaches 127.
+        center_top = max(y for (x, y, z), state in fitted.cells.items()
+                         if (x, z) == (2, 2) and state != 0)
+        self.assertEqual(center_top, 64)
+        self.assertEqual(fitted.cells[(3, 127, 3)], 1 << 6)
+        # Base Hall clearing box is air except where map cells overwrite it.
+        self.assertEqual(fitted.cells[(0, 60, 0)], 0)
 
 
 if __name__ == "__main__":

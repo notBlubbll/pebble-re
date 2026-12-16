@@ -612,6 +612,20 @@ class ServerProtocol(unittest.TestCase):
         self.join(HALL)
         self.assertEqual(self.wire.until("game_mode")["mode"], "creative")
 
+    def test_dot_gamemode_aliases_after_slash_prefix_rewrite(self):
+        self.join(HALL)
+        self.wire.until("game_mode")
+        for command, expected in ((".gamemode 2", "spectator"),
+                                  (".gm 1", "creative"),
+                                  (".gamemode survival", "survival"),
+                                  (".creative", "creative"),
+                                  (".survival", "survival"),
+                                  (".spectator", "spectator")):
+            with self.subTest(command=command):
+                self.wire.send({"type": "channel_chat", "text": command,
+                                "global": True})
+                self.assertEqual(self.wire.until("game_mode")["mode"], expected)
+
     def test_non_admin_mode_change_persists_only_for_self(self):
         self.join(HALL)
         original = self.wire.until("game_mode")["mode"]
@@ -1518,6 +1532,51 @@ class ServerProtocol(unittest.TestCase):
         self.start_server()
         self.assertEqual(self.join(HALL)["revision"], changed["revision"])
         self.assertEqual(self.snapshot(HALL)[1], original + struct.pack("<HHBH", 123, 456, 65, 2501))
+
+    def test_ordinary_hall_snapshot_is_sorted_and_merges_edits(self):
+        self.stop_server()
+        cells = [(2, 64, 2, 64), (0, 64, 0, 192), (1, 65, 1, 6528)]
+        raw = b"".join(struct.pack("<HHBH", x, z, y, state)
+                       for x, y, z, state in cells)
+        self.hall_cells.write_text(base64.b64encode(raw).decode(), encoding="utf-8")
+        self.start_server()
+        self.join(HALL)
+        revision, data = self.snapshot(HALL)
+        ordered = sorted(cells, key=lambda cell: (cell[0], cell[1], cell[2]))
+        expected = b"".join(struct.pack("<HHBH", x, z, y, state)
+                            for x, y, z, state in ordered)
+        self.assertEqual(data, expected)
+        self.wire.send({"type": "edit_blocks", "realm": HALL, "edits": [
+            {"position": [0, 64, 0], "state": 13600},
+            {"position": [3, 64, 3], "state": 64},
+        ]})
+        changed = self.wire.until("blocks_changed")
+        self.assertEqual(changed["revision"], revision + 1)
+        _revision, merged = self.snapshot(HALL)
+        decoded, keys = {}, []
+        for x, z, y, state in struct.iter_unpack("<HHBH", merged):
+            decoded[(x, y, z)] = state
+            keys.append((x, y, z))
+        self.assertEqual(keys, sorted(keys))
+        self.assertEqual(decoded[(0, 64, 0)], 13600)
+        self.assertEqual(decoded[(3, 64, 3)], 64)
+        self.assertEqual(len(decoded), 4)
+
+    def test_dot_time_commands_send_clock_and_notices(self):
+        self.join(HALL)
+        self.assertEqual(self.wire.until("clock")["clock"]["time"], 1000.0)
+        self.wire.send({"type": "channel_chat", "text": ".time set noon",
+                        "global": True})
+        clock = self.wire.until("clock")
+        self.assertEqual(clock["clock"]["time"], 6000.0)
+        self.assertEqual(clock["clock"]["ticks"], 18000)
+        notice = self.wire.until("styled_chat")
+        self.assertIn("Time set to 6000", notice["text"])
+        self.wire.send({"type": "channel_chat", "text": ".day", "global": True})
+        clock = self.wire.until("clock")
+        self.assertEqual(clock["clock"]["time"], 1000.0)
+        notice = self.wire.until("styled_chat")
+        self.assertIn("Time set to 1000", notice["text"])
 
     def test_reference_worlds_shop_and_leaderboard(self):
         self.wire.send({"type": "list_realms"})

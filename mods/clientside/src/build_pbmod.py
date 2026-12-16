@@ -302,6 +302,30 @@ def slash_prefix(source):
     }
 
 
+def full_illumination(source):
+    """Package the embedded terrain shader full-illumination patch."""
+    from . import full_illumination_1207 as bridge
+
+    if source.count(bridge.CURVE_ORIGINAL) != 1:
+        raise ValueError("expected exactly one embedded shader curve function")
+    return {
+        "name": "full-illumination",
+        "version": "0.1.0",
+        "target_build": 2026121207,
+        "target_sha256": bridge.SOURCE_SHA256,
+        "description": ("Patches the embedded terrain WGSL light curve so every block "
+                        "receives full illumination (0.05..1.0 -> 1.0). The Hall's dark "
+                        "dimension lighting no longer leaves the world in shadow; face "
+                        "shading and corner AO stay intact."),
+        "patches": [{
+            "name": "shader-light-curve",
+            "va": bridge.CURVE_VA,
+            "original": bridge.CURVE_ORIGINAL,
+            "patch": bridge.make_patch(),
+        }],
+    }
+
+
 def tpa_unlocker():
     """Package the Magic Mirror capability gates used by /tpa, /visit and /home.
 
@@ -408,6 +432,7 @@ def main(argv=None):
         mods.append(god_mode(source))
         mods.append(speed_command(source))
         mods.append(slash_prefix(source))
+        mods.append(full_illumination(source))
     else:
         print(f"Skipping v-trigger/tp-command/summon-unlocker/god-mode/speed-command/slash-prefix: {game} not found")
     for mod in mods:
