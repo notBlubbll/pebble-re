@@ -141,6 +141,12 @@ def save_paintings():
     os.replace(tmp, PAINTINGS_PATH)
 
 
+def wire_painting(painting):
+    """Client-facing shared painting record (realm stays server/disk-only)."""
+    return {"id": painting["id"], "author": painting["author"],
+            "draft": painting["draft"]}
+
+
 def make_shared_painting(raw, state, realm=None):
     if not isinstance(raw, dict):
         return None
@@ -193,7 +199,7 @@ UNTAGGED_CHAT_MODE = os.environ.get("PEBBLE_UNTAGGED_CHAT", "world").strip().low
 if UNTAGGED_CHAT_MODE not in ("world", "global", "error"):
     UNTAGGED_CHAT_MODE = "world"
 NOTICE_TEST = os.environ.get("PEBBLE_NOTICE_TEST") == "1"
-SYNC_SIM = os.environ.get("PEBBLE_SYNC_SIM") == "1"
+SYNC_SIM = os.environ.get("PEBBLE_SYNC_SIM", "1") != "0"
 DAY_LOCK_DEFAULT = os.environ.get("PEBBLE_DAY_LOCK", "1") != "0"
 DAY_TIME = 1000.0
 DAY_LOCK_INTERVAL = 0.5
@@ -721,25 +727,58 @@ def is_admin(state):
 def name_style(state):
     return "pebble" if is_admin(state) or state.get("name", "").casefold() in PEBBLE_STYLE_NAMES else "gold"
 
+def normalized_yaw(value):
+    try:
+        yaw = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    if not math.isfinite(yaw):
+        return 0.0
+    return yaw % math.tau
+
+
+def pose_entry(peer):
+    return {"id": peer["id"], "position": peer["pos"],
+            "yaw": normalized_yaw(peer.get("yaw", 0.0))}
+
+
 def broadcast_pose(state, motion=None):
     with lock:
         if not state.get("joined") or state.get("pos") is None:
             return
-        player = {"id": state["id"], "position": state["pos"], "yaw": state.get("yaw", 0.0)}
-        if motion is None:
-            packet = {"type": "poses", "players": [player]}
-        else:
-            # The official 1207 stream wraps yaw and includes the sender.
-            player["yaw"] %= math.tau
-            packet = {"type": "poses_moving", "players": [player], "motions": [motion]}
+        state["motion"] = motion
+        # Official 1207 pose frames always wrap yaw modulo 2*pi and send
+        # `poses_moving` as a batched snapshot of every visible player in the
+        # realm (with parallel `motions`). The stock client expects that
+        # complete shape; per-player packets made the remote model blink.
         for ident, peer in list(SESSIONS.items()):
-            if (peer.get("joined") and peer.get("realm") == state["realm"]
-                    and vanish_mod.visible_to(state, peer, PRIVATE_VANISH)
-                    and (motion is not None or ident != state["id"])):
-                try:
-                    send(CLIENTS[ident], packet)
-                except (OSError, KeyError):
-                    pass
+            if not peer.get("joined") or peer.get("realm") != state["realm"]:
+                continue
+            if motion is None:
+                if ident == state["id"] or not vanish_mod.visible_to(
+                        state, peer, PRIVATE_VANISH):
+                    continue
+                packet = {"type": "poses", "players": [pose_entry(state)]}
+            else:
+                players, motions = [], []
+                for other in SESSIONS.values():
+                    if (not other.get("joined")
+                            or other.get("realm") != state["realm"]
+                            or other.get("pos") is None):
+                        continue
+                    if not vanish_mod.visible_to(other, peer, PRIVATE_VANISH):
+                        continue
+                    players.append(pose_entry(other))
+                    other_motion = other.get("motion")
+                    motions.append(other_motion if other_motion is not None else 0)
+                if not players:
+                    continue
+                packet = {"type": "poses_moving", "players": players,
+                          "motions": motions}
+            try:
+                send(CLIENTS[ident], packet)
+            except (OSError, KeyError):
+                pass
 
 def set_player_mode(c, state, mode, view=None):
     """Persist the requested local mode and update the optional visibility view.
@@ -816,7 +855,10 @@ def announce_connection(state, joined):
                     pass
 
 GROUND_ITEMS = {}
-GROUND_SEQ = [0]
+GROUND_META = {}
+GROUND_MAX_ITEMS = 2048
+GROUND_MAX_PACKET = 12000
+GROUND_TAKE_CACHE = 512
 VEHICLES = {}
 
 
@@ -987,17 +1029,172 @@ def broadcast_realm(realm, packet, exclude=None):
                 pass
 
 
-def spawn_ground_item(c, state, item_id, count):
-    realm = state.get("realm")
-    key = realm_key(realm)
-    position = list(state.get("pos") or [0.0, 64.0, 0.0])
-    ground_id = int.from_bytes(os.urandom(8), "little")
-    item = {"id": ground_id, "stack": {"id": item_id, "n": count},
-            "p": position, "v": [0.0, 0.0, 0.0], "delay": 0.0, "held": False}
+def ground_path(key):
+    return os.path.join(realm_state_dir(key), "ground.json")
+
+
+def valid_ground_pos(value):
+    return (isinstance(value, list) and len(value) == 3
+            and all(finite_number(v) for v in value))
+
+
+def _ground_wire_item(item):
+    """Return a client-facing copy, matching the official default omission."""
+    out = dict(item)
+    stack = out.get("stack")
+    if isinstance(stack, dict):
+        out["stack"] = dict(stack)
+    pos = out.get("p")
+    if isinstance(pos, list):
+        out["p"] = list(pos)
+    vel = out.get("v")
+    if isinstance(vel, list):
+        if all(finite_number(v) and float(v) == 0.0 for v in vel):
+            out.pop("v", None)
+        else:
+            out["v"] = list(vel)
+    if out.get("held") is False:
+        out.pop("held", None)
+    return out
+
+
+def normalize_ground_item(raw):
+    if not isinstance(raw, dict):
+        return None
+    gid = raw.get("id")
+    if type(gid) is not int or not 0 <= gid < 2**64:
+        return None
+    stack = raw.get("stack")
+    if not isinstance(stack, dict):
+        return None
+    sid, count = stack.get("id"), stack.get("n")
+    if type(sid) is not int or not 0 <= sid <= 65535:
+        return None
+    if type(count) is not int or not 1 <= count <= 65535:
+        return None
+    pos = raw.get("p")
+    if not valid_ground_pos(pos):
+        return None
+    vel = raw.get("v")
+    if vel is not None and not valid_ground_pos(vel):
+        return None
+    delay = raw.get("delay", 0.0)
+    if not finite_number(delay) or float(delay) < 0.0:
+        return None
+    if "held" in raw and type(raw.get("held")) is not bool:
+        return None
+    if "max" in raw and (type(raw.get("max")) is not int
+                         or not 0 <= raw["max"] <= 65535):
+        return None
+    item = {"id": gid, "stack": dict(stack), "p": list(pos),
+            "delay": float(delay)}
+    if vel is not None:
+        item["v"] = list(vel)
+    if "held" in raw:
+        item["held"] = raw["held"]
+    if "max" in raw:
+        item["max"] = raw["max"]
+    if "carried" in raw:
+        item["carried"] = raw["carried"]
+    try:
+        if len(json.dumps(item, separators=(",", ":"))) > 65536:
+            return None
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return item
+
+
+def ground_state(key):
+    """Load and return the mutable per-realm ground ledger (lock held)."""
+    items = GROUND_ITEMS.setdefault(key, {})
+    meta = GROUND_META.get(key)
+    if meta is not None and meta.get("loaded"):
+        return items, meta
+    meta = {"loaded": True, "seq": 0, "taken": {}, "drop_seq": {}}
+    try:
+        with open(ground_path(key), encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            seq = data.get("seq")
+            if type(seq) is int and seq >= 0:
+                meta["seq"] = seq
+            saved = data.get("items")
+            if isinstance(saved, list):
+                for raw in saved[:GROUND_MAX_ITEMS]:
+                    item = normalize_ground_item(raw)
+                    if item is not None:
+                        items[item["id"]] = item
+    except (OSError, ValueError, TypeError):
+        pass
+    GROUND_META[key] = meta
+    return items, meta
+
+
+def save_ground(key):
+    """Persist the per-realm ledger atomically (lock held)."""
+    items, meta = ground_state(key)
+    path = ground_path(key)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    payload = {"seq": meta["seq"],
+               "items": [_ground_wire_item(item) for item in items.values()]}
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(payload, f, separators=(",", ":"))
+    os.replace(tmp, path)
+
+
+def send_ground_snapshot(c, req_realm, after=None):
+    key = realm_key(req_realm)
     with lock:
-        GROUND_ITEMS.setdefault(key, {})[ground_id] = item
+        items, _meta = ground_state(key)
+        ordered = sorted(items.values(), key=lambda it: it.get("id", 0))
+    if type(after) is int:
+        ordered = [it for it in ordered if it.get("id", 0) > after]
+    batch, size, next_cursor = [], 160, None
+    for ground in ordered:
+        wire = _ground_wire_item(ground)
+        entry_size = len(json.dumps(wire, separators=(",", ":")).encode()) + 1
+        if batch and size + entry_size > GROUND_MAX_PACKET:
+            next_cursor = batch[-1]["id"]
+            break
+        batch.append(wire)
+        size += entry_size
+    send(c, {"type": "ground_items", "realm": req_realm,
+             "items": batch, "next": next_cursor})
+
+
+def spawn_ground_item(c, state, item_id, count):
+    realm = state.get("realm") or {"kind": "hall"}
+    key = realm_key(realm)
+    position = state.get("pos")
+    if not valid_ground_pos(position):
+        position = load_realm_spawn(key)
+    if not valid_ground_pos(position):
+        position = ([70.7053, 65.0, 64.4698]
+                    if (realm or {}).get("kind") == "hall" else [0.0, 64.0, 0.0])
+    position = list(position)
+    ground_id = int.from_bytes(os.urandom(8), "little")
+    item = normalize_ground_item({
+        "id": ground_id, "stack": {"id": item_id, "n": count},
+        "p": position, "delay": 0.0})
+    if item is None:
+        cheat_notice(c, state, "invalid ground item")
+        return
+    with lock:
+        items, meta = ground_state(key)
+        meta["seq"] += 1
+        seq = meta["seq"]
+        meta["drop_seq"][ground_id] = seq
+        items[ground_id] = item
+        if len(items) > GROUND_MAX_ITEMS:
+            oldest = next(iter(items))
+            items.pop(oldest, None)
+        save_ground(key)
+        wire = _ground_wire_item(item)
+    broadcast_realm(realm, {"type": "ground_dropped", "realm": realm,
+                            "id": ground_id, "seq": seq})
     broadcast_realm(realm, {"type": "ground_news", "realm": realm,
-                            "items": [item], "gone": []})
+                            "items": [wire], "gone": []})
     cheat_notice(c, state, f"dropped {count} item {item_id} at your feet")
 
 
@@ -1606,20 +1803,7 @@ def schedule_leave(state):
     PENDING_LEAVES[ident] = (marker, timer)
     timer.start()
 
-def announce_world_entry(state):
-    if vanish_mod.hidden(state, PRIVATE_VANISH):
-        return
-    notice = {"type": "styled_chat",
-              "from": {"id": "ffffffffffffffffffffffffffffffff", "name": "",
-                       "realm": {"kind": "hall"}},
-              "text": f"{state['name']} entered the world", "global": False, "style": "plain"}
-    with lock:
-        for ident, peer in list(SESSIONS.items()):
-            if ident != state["id"] and peer.get("joined") and peer.get("realm") == state.get("realm"):
-                try:
-                    send(CLIENTS[ident], notice)
-                except (OSError, KeyError):
-                    pass
+
 
 def announce_death(state, cause):
     if not isinstance(cause, str) or not re.fullmatch(r"[A-Za-z0-9_ -]{1,48}", cause):
@@ -1674,6 +1858,32 @@ def finite_number(value):
     except OverflowError:
         return False
 
+def flatten_mob_notes(raw_notes):
+    """Convert Frame.notes ([(player_id, [MobNote])]) to the server's flat list."""
+    if not isinstance(raw_notes, list):
+        return []
+    notes = []
+    for entry in raw_notes[:256]:
+        if isinstance(entry, dict):
+            notes.append(entry)
+        elif (isinstance(entry, list) and len(entry) == 2
+              and isinstance(entry[1], list)):
+            for note in entry[1][:256]:
+                if isinstance(note, dict):
+                    notes.append(note)
+        elif isinstance(entry, list) and all(isinstance(n, dict) for n in entry):
+            notes.extend(entry[:256])
+        if len(notes) >= 512:
+            break
+    notes = notes[:512]
+    try:
+        if len(json.dumps(notes, separators=(",", ":"))) > 65536:
+            return []
+    except (TypeError, ValueError, OverflowError):
+        return []
+    return notes
+
+
 def relay_sim(state, msg):
     realm = state.get("realm")
     if not SYNC_SIM or not state.get("joined") or not realm:
@@ -1697,15 +1907,48 @@ def relay_sim(state, msg):
             frame = msg.get("frame")
             if not isinstance(frame, dict) or len(json.dumps(frame)) > 262144:
                 return
-            # Frame notes need server-side decoding not yet established.
+            notes = flatten_mob_notes(frame.get("notes"))
             frame = {k: v for k, v in frame.items() if k != "notes"}
-            packet = {"type": "mob_frame", "realm": realm, "frame": frame, "notes": []}
+            if len(json.dumps(frame, separators=(",", ":"))) > 262144:
+                return
+            sim["frame"] = frame
+            sim["notes"] = notes
+            packet = {"type": "mob_frame", "realm": realm,
+                      "frame": frame, "notes": notes}
         for ident, peer in list(SESSIONS.items()):
             if ident != state["id"] and peer.get("joined") and peer.get("realm") == realm:
                 try:
                     send(CLIENTS[ident], packet)
                 except (OSError, KeyError):
                     pass
+
+
+def relay_shots(state, shots):
+    realm = state.get("realm")
+    if not SYNC_SIM or not state.get("joined") or not realm:
+        return
+    if (not isinstance(shots, list) or len(shots) > 256
+            or len(json.dumps(shots, separators=(",", ":"))) > 16384):
+        return
+    packet = {"type": "shots", "realm": realm, "by": state["id"],
+              "shots": shots}
+    broadcast_realm(realm, packet, exclude=state["id"])
+
+
+def store_living_mobs(state, msg):
+    realm = state.get("realm")
+    if not SYNC_SIM or not state.get("joined") or not realm:
+        return
+    lives = msg.get("lives")
+    if (not isinstance(lives, list) or len(lives) > 512
+            or len(json.dumps(lives, separators=(",", ":"))) > 65536):
+        return
+    with lock:
+        sim = SIM_REALMS.setdefault(realm_key(realm),
+                                    {"leader": None, "clock": None})
+        sim["living"] = lives
+        sim["living_by"] = state["id"]
+
 
 def relay_mob_hit(state, hit):
     realm = state.get("realm")
@@ -1941,7 +2184,8 @@ def accept_teleport(c, state, requester_id):
             if requester.get("realm") != state["realm"]:
                 join_realm(requester_socket, requester, state["realm"])
             send(requester_socket, {"type": "poses", "players": [
-                {"id": state["id"], "position": state["pos"], "yaw": state.get("yaw", 0.0)}]})
+                {"id": state["id"], "position": state["pos"],
+                 "yaw": normalized_yaw(state.get("yaw", 0.0))}]})
             send(requester_socket, {"type": "teleported", "target": player_info(state)})
         except (OSError, KeyError):
             send(c, {"type": "error", "message": "Requesting player is unavailable."})
@@ -2134,8 +2378,8 @@ def handle(c, addr):
                                    "ride_vehicle": "vehicle_ride"}[t]
                 broadcast_realm(packet_realm, relayed, exclude=state["id"])
             elif t == "get_ground_items":
-                items = list(GROUND_ITEMS.get(realm_key(realm), {}).values())
-                send(c, {"type": "ground_items", "realm": realm, "items": items, "next": None})
+                req_realm = msg.get("realm") if isinstance(msg.get("realm"), dict) else realm
+                send_ground_snapshot(c, req_realm, msg.get("after"))
             elif t == "get_hung_pictures":
                 send(c, {"type": "hung_pictures", "realm": realm, "revision": 0, "entries": [], "next": None})
             elif t == "get_player_heads":
@@ -2167,7 +2411,8 @@ def handle(c, addr):
                                 log(f"  painting save failed: {exc!r}")
                         recipients = [(ident, peer) for ident, peer in SESSIONS.items()
                                       if peer.get("joined")]
-                    packet = {"type": "painting_shared", "painting": painting}
+                    packet = {"type": "painting_shared",
+                              "painting": wire_painting(painting)}
                     for ident, peer in recipients:
                         try:
                             send(CLIENTS[ident], packet)
@@ -2179,7 +2424,8 @@ def handle(c, addr):
                 with lock:
                     snapshot = list(PAINTINGS)
                 for painting in snapshot:
-                    send(c, {"type": "painting_shared", "painting": painting})
+                    send(c, {"type": "painting_shared",
+                             "painting": wire_painting(painting)})
                 send(c, {"type": "recent_paintings",
                          "ids": [p["id"] for p in snapshot[:9]]})
             elif t == "list_realms":
@@ -2211,39 +2457,146 @@ def handle(c, addr):
                 relay_sim(state, msg)
             elif t == "mob_hit":
                 relay_mob_hit(state, msg.get("hit"))
+            elif t == "living_mobs":
+                store_living_mobs(state, msg)
+            elif t == "mob_fell":
+                if SYNC_SIM and state.get("joined") and realm:
+                    mob_id = msg.get("mob")
+                    if type(mob_id) is int and 0 <= mob_id < 2**64:
+                        with lock:
+                            sim = SIM_REALMS.setdefault(realm_key(realm),
+                                                        {"leader": None, "clock": None})
+                            sim["last_fell"] = {"mob": mob_id,
+                                                "p": msg.get("p"),
+                                                "burnt": msg.get("burnt"),
+                                                "killer": msg.get("killer")}
+            elif t == "shots":
+                relay_shots(state, msg.get("shots"))
             elif t == "player_hit":
                 relay_player_hit(state, msg.get("target"), msg.get("hit"))
+            elif t in ("drop_ground_item", "throw_ground_item", "mine_ground_item"):
+                item = normalize_ground_item(msg.get("item"))
+                if item is None:
+                    log(f"  invalid ground item: {json.dumps(msg.get('item'))[:160]}")
+                    continue
+                key = realm_key(realm)
+                gid = item["id"]
+                with lock:
+                    items, meta = ground_state(key)
+                    existing = gid in items
+                    if existing:
+                        seq = meta["drop_seq"].get(gid)
+                        if seq is None:
+                            meta["seq"] += 1
+                            seq = meta["seq"]
+                            meta["drop_seq"][gid] = seq
+                        wire = _ground_wire_item(items[gid])
+                    else:
+                        meta["seq"] += 1
+                        seq = meta["seq"]
+                        meta["drop_seq"][gid] = seq
+                        items[gid] = item
+                        if len(items) > GROUND_MAX_ITEMS:
+                            items.pop(next(iter(items)), None)
+                        save_ground(key)
+                        wire = _ground_wire_item(item)
+                broadcast_realm(realm, {"type": "ground_dropped", "realm": realm,
+                                        "id": gid, "seq": seq})
+                if existing:
+                    send(c, {"type": "ground_news", "realm": realm,
+                             "items": [wire], "gone": []})
+                else:
+                    broadcast_realm(realm, {"type": "ground_news", "realm": realm,
+                                            "items": [wire], "gone": []})
             elif t == "settle_ground_item":
                 gid = msg.get("id")
                 pos = msg.get("p")
                 key = realm_key(realm)
                 settled = None
-                with lock:
-                    ground = GROUND_ITEMS.get(key, {}).get(gid)
-                    if (ground is not None and isinstance(pos, list) and len(pos) == 3
-                            and all(finite_number(v) for v in pos)):
-                        ground["p"] = pos
-                        ground["v"] = [0.0, 0.0, 0.0]
-                        ground["held"] = False
-                        settled = {"type": "ground_news", "realm": realm,
-                                   "items": [ground], "gone": []}
+                if type(gid) is int and valid_ground_pos(pos):
+                    with lock:
+                        items, _meta = ground_state(key)
+                        ground = items.get(gid)
+                        if ground is not None:
+                            ground["p"] = list(pos)
+                            ground.pop("v", None)
+                            save_ground(key)
+                            settled = {"type": "ground_news", "realm": realm,
+                                       "items": [_ground_wire_item(ground)], "gone": []}
                 if settled is not None:
                     broadcast_realm(realm, settled)
             elif t == "release_ground_items":
-                pass
+                ids = msg.get("ids")
+                if isinstance(ids, list):
+                    key = realm_key(realm)
+                    released = []
+                    with lock:
+                        items, _meta = ground_state(key)
+                        for gid in ids[:1024]:
+                            if type(gid) is not int:
+                                continue
+                            ground = items.get(gid)
+                            if ground is not None and ground.get("held") is not False:
+                                ground["held"] = False
+                                released.append(_ground_wire_item(ground))
+                        if released:
+                            save_ground(key)
+                    if released:
+                        broadcast_realm(realm, {"type": "ground_news", "realm": realm,
+                                                "items": released, "gone": []})
             elif t == "take_ground_item":
                 gid = msg.get("id")
+                request = msg.get("request")
+                requested = msg.get("n")
                 key = realm_key(realm)
+                req_key = (state.get("id"), request) if type(request) is int else None
+                cached_packet = None
+                broadcast_packet = None
+                taken_packet = None
                 with lock:
-                    ground = GROUND_ITEMS.get(key, {}).pop(gid, None)
-                    GROUND_SEQ[0] += 1
-                    seq = GROUND_SEQ[0]
-                if ground is not None:
-                    broadcast_realm(realm, {"type": "ground_news", "realm": realm,
-                                            "items": [], "gone": [gid]})
-                    send(c, {"type": "ground_taken", "realm": realm,
-                             "request": msg.get("request"), "id": gid,
-                             "stack": ground["stack"], "seq": seq})
+                    items, meta = ground_state(key)
+                    if req_key is not None:
+                        cached = meta["taken"].get(req_key)
+                        if cached is not None and cached.get("id") == gid:
+                            cached_packet = cached.get("packet")
+                    if cached_packet is None and type(gid) is int:
+                        ground = items.get(gid)
+                        if ground is not None:
+                            stack = ground.get("stack") or {}
+                            available = stack.get("n")
+                            if type(available) is int and available > 0:
+                                if type(requested) is not int or requested <= 0:
+                                    take = available
+                                else:
+                                    take = min(requested, available)
+                                taken_stack = dict(stack)
+                                taken_stack["n"] = take
+                                if take >= available:
+                                    items.pop(gid, None)
+                                    broadcast_packet = {"type": "ground_news", "realm": realm,
+                                                        "items": [], "gone": [gid]}
+                                else:
+                                    stack["n"] = available - take
+                                    broadcast_packet = {"type": "ground_news", "realm": realm,
+                                                        "items": [_ground_wire_item(ground)],
+                                                        "gone": []}
+                                meta["seq"] += 1
+                                seq = meta["seq"]
+                                taken_packet = {"type": "ground_taken", "realm": realm,
+                                                "request": request, "id": gid,
+                                                "stack": taken_stack, "seq": seq}
+                                if "carried" in ground:
+                                    taken_packet["carried"] = ground["carried"]
+                                if req_key is not None:
+                                    meta["taken"][req_key] = {"id": gid, "packet": taken_packet}
+                                    while len(meta["taken"]) > GROUND_TAKE_CACHE:
+                                        meta["taken"].pop(next(iter(meta["taken"])), None)
+                                save_ground(key)
+                if cached_packet is not None:
+                    send(c, dict(cached_packet))
+                elif taken_packet is not None:
+                    broadcast_realm(realm, broadcast_packet)
+                    send(c, taken_packet)
             elif t == "died":
                 if state.get("joined") and not state.get("dead"):
                     state["dead"] = True
@@ -2445,10 +2798,13 @@ def handle(c, addr):
                         ent = REALMS.setdefault(key, new_realm(r))
                         ed = load_edits(key)
                         corrected = []
+                        broken = []
                         for edit in edits:
                             pos = list(edit["position"])
                             new_state = edit["state"]
                             prev = current_block_state(r, tuple(pos))
+                            if new_state == 0 and isinstance(prev, int) and prev != 0:
+                                broken.append((pos, prev))
                             prev_shape = ((prev & 63) >> 3) if isinstance(prev, int) else 0
                             new_shape = (new_state & 63) >> 3
                             if prev_shape != 0 and new_shape == 0:
@@ -2468,9 +2824,26 @@ def handle(c, addr):
                         ent["revision"] = revision
                         broadcast({"type": "blocks_changed", "realm": r, "revision": revision,
                                    "by": state["id"], "edits": corrected})
+                        for bpos, bstate in broken:
+                            broadcast_realm(r, {"type": "block_damage", "realm": r,
+                                                "at": bpos, "state": bstate,
+                                                "damage": 1.0, "breaker": state["id"]})
                 except (ValueError, KeyError, TypeError, struct.error, OSError) as exc:
                     log(f"block edit rejected: {exc!r}")
                     send(c, {"type": "error", "message": "Could not save block edits"})
+            elif t == "block_damage":
+                at = msg.get("at")
+                bstate = msg.get("state")
+                amount = msg.get("amount")
+                if (isinstance(at, list) and len(at) == 3
+                        and all(type(v) is int for v in at)
+                        and type(bstate) is int and 0 <= bstate <= 65535
+                        and finite_number(amount) and 0.0 <= float(amount) <= 1.0):
+                    broadcast_realm(realm, {"type": "block_damage", "realm": realm,
+                                            "at": at, "state": bstate,
+                                            "damage": float(amount),
+                                            "breaker": state["id"]},
+                                    exclude=state["id"])
             elif t == "publish_head_look":
                 publish_head_look(state, msg.get("look"))
             elif t == "get_player_head_look":
@@ -2702,12 +3075,18 @@ def send_snapshot(c, r):
             send(c, {"type": "block_snapshot_cells", "realm": r, "revision": revision,
                      "cells": base64.b64encode(chunk).decode("ascii"),
                      "complete": i == len(chunks) - 1})
+        try:
+            send_ground_snapshot(c, r)
+        except OSError:
+            pass
 
 def join_realm(c, state, r):
     with lock:
         previous = state.get("realm") if state.get("joined") else None
         state["joined"] = True
         state["realm"] = r
+        if previous != r:
+            state["pos"] = None
         broadcast_roster()
         ent = REALMS.setdefault(realm_key(r), new_realm(r))
         if r.get("kind") == "hall":
@@ -2726,7 +3105,6 @@ def join_realm(c, state, r):
         relay_outfit(state)
         refresh_friend_presence(state["id"])
         if previous != r:
-            announce_world_entry(state)
             refresh_sim(previous)
         refresh_sim(r)
 

@@ -27,7 +27,10 @@ class GodModeValidationTests(unittest.TestCase):
         self.assertEqual(bridge.STUB_ADDRESS, 0x141F182A0)
         self.assertLessEqual(len(bridge.make_stub()), 0x160)
         self.assertEqual(len(bridge.make_stub()), len(bridge.STUB))
-        self.assertEqual(bridge.make_stub(), bridge.STUB)
+        self.assertEqual(bridge.make_stub()[:0x8E], bridge.STUB[:0x8E])
+        self.assertEqual(bridge.make_stub()[0x8E:0x8E + len(bridge.REALM_CHECK)],
+                         bridge.REALM_CHECK)
+        self.assertLessEqual(0x8E + len(bridge.REALM_CHECK), 0x110)
         for pos, disp_at, target in bridge.FIXUPS:
             opcode = bridge.STUB[pos]
             self.assertIn(opcode, (0xE8, 0xE9))
@@ -146,13 +149,16 @@ class GodModeCodeTests(unittest.TestCase):
                 result = self._run_chat(text)
                 self.assertEqual(result, dict(base, end=end))
 
-    def _run_damage(self, flag):
+    def _run_damage(self, flag, realm=0):
         machine = self._machine()
         entry = bridge.STUB_ADDRESS + bridge.DAMAGE_OFFSET
         stack, ret_target = 0x40001000, 0x60000000
+        client = 0x30000000
         machine.mem_write(bridge.STUB_ADDRESS + bridge.FLAG_OFFSET, bytes([flag]))
+        machine.mem_write(client + bridge.REALM_OFFSET, struct.pack("<i", realm))
         machine.mem_write(stack, struct.pack("<Q", ret_target))
         machine.reg_write(UC_X86_REG_RSP, stack)
+        machine.reg_write(UC_X86_REG_RCX, client)
         machine.reg_write(UC_X86_REG_R15, 0x11111111)
         machine.reg_write(UC_X86_REG_R14, 0x22222222)
         machine.reg_write(UC_X86_REG_R13, 0x33333333)
@@ -180,6 +186,16 @@ class GodModeCodeTests(unittest.TestCase):
         self.assertEqual(on["end"], 0x60000000)
         self.assertEqual(on["rsp"], 0x40001000 + 8)
         self.assertEqual(on["stack"][0], 0x60000000)
+
+    def test_hall_realm_is_always_damage_immune_and_other_realms_use_the_flag(self):
+        for flag in (0, 1):
+            with self.subTest(flag=flag, realm=1):
+                hall = self._run_damage(flag, realm=1)
+                self.assertEqual(hall["end"], 0x60000000)
+                self.assertEqual(hall["rsp"], 0x40001000 + 8)
+        home = self._run_damage(0, realm=0)
+        self.assertEqual(home["end"], bridge.DAMAGE_RESUME)
+        self.assertEqual(home["rsp"], 0x40001000 - 24)
 
 
 if __name__ == "__main__":

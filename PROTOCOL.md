@@ -240,9 +240,10 @@ recipients. These presentation changes need real-client verification.
 The per-viewer `name_styles` roster similarly marks other players `gold`, while
 the viewer's own overhead style follows the configured name style.
 Server leave notices wait 30 seconds by default; reconnecting during that window
-cancels the leave and suppresses a duplicate server-join notice. A realm change
-sends an `entered the world` message only to players in the destination realm.
-Server and world notices are local-server policies, not verified official logic.
+cancels the leave and suppresses a duplicate server-join notice. Realm changes
+send no extra world-entry notice (the server-connect `joined the world` line
+already covers joining).
+Server notices are local-server policies, not verified official logic.
 
 In a transparent 1207 capture, the client connected with `hello` and received
 `welcome` (protocol version 4), then requested the Hall with `join` and received
@@ -259,10 +260,10 @@ The official server also sent native `join_leave` packets with `name` and
 `joined`, sometimes adding `realm`, `first`, or `style`. Their exact recipient
 and presentation semantics have not been established from this single-client
 capture. The local synthetic server-connect announcement is generated after a
-successful first `hello`, whereas its world-entry announcement is generated
-after a change of realm and reaches only existing peers in the destination.
-Neither local notice is sent back to the player causing it. The local policies
-are covered by wire tests but still need a multi-client rendering test.
+successful first `hello` and reaches existing peers; it is not sent back to
+the player causing it. No separate world-entry notice is sent on realm changes.
+The local policies are covered by wire tests but still need a multi-client
+rendering test.
 The official recording's `styled_chat` messages include a packed `look` for the
 speaker. The local server saves a player's own reported `look` from
 `channel_chat`, `outfit` or `publish_head_look` in its private state directory,

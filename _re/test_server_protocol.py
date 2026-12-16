@@ -205,6 +205,89 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(self.wire.until("ground_items"),
                          {"type": "ground_items", "realm": HOME, "items": [], "next": None})
 
+    def test_ground_item_drop_settle_release_partial_take_and_retry(self):
+        self.join(HOME)
+        item = {"id": 123456789, "stack": {"id": 5, "n": 10},
+                "p": [1.0, 2.0, 3.0], "v": [0.0, -1.0, 0.0],
+                "delay": 1.6, "held": True, "max": 64}
+        self.wire.send({"type": "drop_ground_item", "realm": HOME, "item": item})
+        dropped = self.wire.until("ground_dropped")
+        self.assertEqual((dropped["id"], type(dropped["seq"])), (item["id"], int))
+        news = self.wire.until("ground_news")
+        self.assertEqual(news["items"][0]["id"], item["id"])
+        self.assertEqual(news["items"][0]["v"], item["v"])
+        # Retrying the same drop is idempotent and returns the same seq.
+        self.wire.send({"type": "drop_ground_item", "realm": HOME, "item": item})
+        self.assertEqual(self.wire.until("ground_dropped")["seq"], dropped["seq"])
+        self.assertEqual(self.wire.until("ground_news")["items"][0]["id"], item["id"])
+        self.wire.send({"type": "get_ground_items", "realm": HOME, "after": None})
+        snap = self.wire.until("ground_items")
+        self.assertEqual([it["id"] for it in snap["items"]], [item["id"]])
+        self.assertIsNone(snap["next"])
+        # Settling clears velocity but keeps held until released.
+        self.wire.send({"type": "settle_ground_item", "realm": HOME,
+                        "id": item["id"], "p": [1.5, 1.0, 3.5]})
+        settled = self.wire.until("ground_news")["items"][0]
+        self.assertEqual(settled["p"], [1.5, 1.0, 3.5])
+        self.assertNotIn("v", settled)
+        self.assertTrue(settled["held"])
+        self.wire.send({"type": "release_ground_items", "realm": HOME,
+                        "ids": [item["id"]]})
+        released = self.wire.until("ground_news")["items"][0]
+        self.assertNotIn("held", released)
+        # Partial pickup leaves the remainder and reports the taken stack.
+        self.wire.send({"type": "take_ground_item", "realm": HOME,
+                        "request": 7, "id": item["id"], "n": 3, "lost": False})
+        partial_news = self.wire.until("ground_news")
+        self.assertEqual(partial_news["items"][0]["stack"], {"id": 5, "n": 7})
+        self.assertEqual(partial_news["gone"], [])
+        taken = self.wire.until("ground_taken")
+        self.assertEqual((taken["request"], taken["stack"]), (7, {"id": 5, "n": 3}))
+        # Retrying the same request resends the same ground_taken without
+        # taking more items.
+        self.wire.send({"type": "take_ground_item", "realm": HOME,
+                        "request": 7, "id": item["id"], "n": 3, "lost": False})
+        self.assertEqual(self.wire.until("ground_taken"), taken)
+        self.wire.send({"type": "ping", "nonce": 202})
+        while True:
+            msg = self.wire.recv()
+            self.assertNotEqual(msg["type"], "ground_news")
+            if msg["type"] == "pong" and msg["nonce"] == 202:
+                break
+        self.wire.send({"type": "get_ground_items", "realm": HOME, "after": None})
+        snap = self.wire.until("ground_items")
+        self.assertEqual(snap["items"][0]["stack"], {"id": 5, "n": 7})
+        # Full pickup removes the item and broadcasts the gone id.
+        self.wire.send({"type": "take_ground_item", "realm": HOME,
+                        "request": 8, "id": item["id"], "n": 7, "lost": False})
+        gone = self.wire.until("ground_news")
+        self.assertEqual((gone["items"], gone["gone"]), ([], [item["id"]]))
+        self.assertEqual(self.wire.until("ground_taken")["stack"], {"id": 5, "n": 7})
+        self.wire.send({"type": "get_ground_items", "realm": HOME, "after": None})
+        self.assertEqual(self.wire.until("ground_items")["items"], [])
+
+    def test_ground_drop_and_pickup_sync_between_players(self):
+        self.join(HOME)
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "OfflineTest2"})
+            other.until("welcome")
+            other.send({"type": "join", "realm": HOME})
+            other.until("joined")
+            item = {"id": 987654321, "stack": {"id": 3, "n": 2},
+                    "p": [4.0, 5.0, 6.0], "v": [0.0, 0.0, 0.0],
+                    "delay": 1.6, "held": True}
+            self.wire.send({"type": "throw_ground_item", "realm": HOME, "item": item})
+            self.wire.until("ground_dropped")
+            self.assertEqual(self.wire.until("ground_news")["items"][0]["id"], item["id"])
+            self.assertEqual(other.until("ground_news")["items"][0]["id"], item["id"])
+            other.send({"type": "take_ground_item", "realm": HOME,
+                        "request": 1, "id": item["id"], "n": 2, "lost": False})
+            self.assertEqual(self.wire.until("ground_news")["gone"], [item["id"]])
+            self.assertEqual(other.until("ground_taken")["stack"], {"id": 3, "n": 2})
+        finally:
+            other.close()
+
     def test_published_painting_is_stored_pushed_and_returned(self):
         self.join(HALL)
         draft = {"dimensions": [1, 1], "title": "Test Painting",
@@ -214,7 +297,7 @@ class ServerProtocol(unittest.TestCase):
         painting = shared["painting"]
         self.assertEqual(painting["author"], "Test")
         self.assertEqual(painting["draft"], draft)
-        self.assertEqual(painting["realm"], HALL)
+        self.assertNotIn("realm", painting)
         self.assertEqual(len(painting["id"]), 16)
         recent = self.wire.until("recent_paintings")
         self.assertEqual(recent["ids"], [painting["id"]])
@@ -235,7 +318,7 @@ class ServerProtocol(unittest.TestCase):
                   "palette": [4, 5, 6]}
         self.wire.send({"type": "publish_painting", "painting": draft2})
         shared2 = self.wire.until("painting_shared")
-        self.assertEqual(shared2["painting"]["realm"], DIM)
+        self.assertNotIn("realm", shared2["painting"])
         self.wire.until("recent_paintings")
         saved = json.loads((Path(self.tmp.name) / "paintings.json").read_text(encoding="utf-8"))
         self.assertEqual([p["realm"] for p in saved], [DIM, HALL])
@@ -520,7 +603,7 @@ class ServerProtocol(unittest.TestCase):
             other.close()
         self.assertEqual(self.wire.until("styled_chat")["text"], "RegularGuest left the world")
 
-    def test_world_entry_notices_only_same_realm_and_not_on_rejoin(self):
+    def test_realm_join_sends_no_extra_world_entry_notice(self):
         self.stop_server()
         self.extra_env = {"PEBBLE_JOIN_NOTICE": "styled"}
         self.start_server()
@@ -529,7 +612,7 @@ class ServerProtocol(unittest.TestCase):
         try:
             other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
             other.until("welcome")
-            self.wire.until("styled_chat")
+            self.wire.until("styled_chat")  # "RegularGuest joined the world"
             other.send({"type": "join", "realm": HOME})
             other.until("joined")
             self.wire.send({"type": "ping", "nonce": 95})
@@ -538,11 +621,6 @@ class ServerProtocol(unittest.TestCase):
                 self.assertNotEqual(msg.get("type"), "styled_chat")
                 if msg.get("type") == "pong" and msg.get("nonce") == 95:
                     break
-            other.send({"type": "join", "realm": HALL})
-            other.until("joined")
-            notice = self.wire.until("styled_chat")
-            self.assertEqual((notice["text"], notice["global"], notice["style"]),
-                             ("RegularGuest entered the world", False, "plain"))
             other.send({"type": "join", "realm": HALL})
             other.until("joined")
             other.send({"type": "ping", "nonce": 96})
@@ -1148,6 +1226,56 @@ class ServerProtocol(unittest.TestCase):
         finally:
             other.close()
 
+    def test_mob_frame_notes_shots_and_living_relay(self):
+        self.stop_server()
+        self.extra_env = {"PEBBLE_SYNC_SIM": "1", "PEBBLE_JOIN_NOTICE": "styled"}
+        self.start_server()
+        self.join(HALL)
+        self.wire.until("mob_roles")
+        self.wire.until("clock")
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "OfflineTest2"})
+            other_id = other.until("welcome")["player"]["id"]
+            other.send({"type": "join", "realm": HALL})
+            other.until("joined")
+            other.until("mob_roles")
+            self.wire.until("mob_roles")
+            note = {"note": "hurt", "dmg": 2, "from": [1.0, 2.0, 3.0],
+                    "cause": "skull"}
+            frame = {"t": 5, "town": True, "mobs": "abc",
+                     "notes": [["peer-id", [note]]]}
+            self.wire.send({"type": "mob_frame", "frame": frame})
+            relayed = other.until("mob_frame")
+            self.assertEqual(relayed["frame"],
+                             {"t": 5, "town": True, "mobs": "abc"})
+            self.assertEqual(relayed["notes"], [note])
+            shots = [{"kind": "arrow", "position": [1.0, 2.0, 3.0],
+                      "velocity": [0.0, 1.0, 0.0]}]
+            self.wire.send({"type": "shots", "shots": shots})
+            shot_msg = other.until("shots")
+            self.assertEqual((shot_msg["realm"], shot_msg["by"], shot_msg["shots"]),
+                             (HALL, PLAYER, shots))
+            lives = [{"id": 4, "kind": 0, "kit": 0, "p": [1.0, 2.0, 3.0],
+                      "dungeon": False}]
+            self.wire.send({"type": "living_mobs", "realm": HALL, "lives": lives})
+            self.wire.send({"type": "mob_fell", "realm": HALL, "mob": 4,
+                            "p": [1.0, 2.0, 3.0], "burnt": False,
+                            "killer": other_id})
+            self.wire.send({"type": "ping", "nonce": 211})
+            while True:
+                msg = self.wire.recv()
+                self.assertNotEqual(msg["type"], "error")
+                if msg["type"] == "pong" and msg["nonce"] == 211:
+                    break
+            hit = {"i": 4, "damage": 3, "from": [1.0, 2.0, 3.0],
+                   "knock": 1.0, "by": 0}
+            other.send({"type": "mob_hit", "hit": hit})
+            hit_msg = self.wire.until("mob_hit")
+            self.assertEqual((hit_msg["by"], hit_msg["hit"]), (other_id, hit))
+        finally:
+            other.close()
+
     def test_death_notice_goes_only_to_peers_and_once_until_respawn(self):
         # The dying client prints its own "slain by" line from the kill it
         # simulated, so the server must not echo a styled_chat copy.
@@ -1158,7 +1286,6 @@ class ServerProtocol(unittest.TestCase):
             other.until("welcome")
             other.send({"type": "join", "realm": HALL})
             other.until("joined")
-            self.wire.until("styled_chat")  # "RegularGuest entered the world"
             self.wire.send({"type": "died", "cause": "skeleton"})
             notice = other.until("error")
             self.assertEqual(notice["message"], "Test was slain by skeleton")
@@ -1358,10 +1485,11 @@ class ServerProtocol(unittest.TestCase):
                 self.assertEqual(msg["motions"], [motion])
                 no_movement_before_pong(elsewhere, nonce)
 
-            self.wire.send({"type": "pose", "position": [4.0, 5.0, 6.0], "yaw": 1.0})
+            self.wire.send({"type": "pose", "position": [4.0, 5.0, 6.0], "yaw": -1.25})
             no_movement_before_pong(self.wire, 703)
             self.assertEqual(same.until("poses")["players"],
-                             [{"id": PLAYER, "position": [4.0, 5.0, 6.0], "yaw": 1.0}])
+                             [{"id": PLAYER, "position": [4.0, 5.0, 6.0],
+                               "yaw": (-1.25) % math.tau}])
             no_movement_before_pong(elsewhere, 703)
 
             for motion in (None, True, -1, 2**64, "1"):

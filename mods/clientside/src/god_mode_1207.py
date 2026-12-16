@@ -45,8 +45,14 @@ STUB = bytes.fromhex(
     "a761476f64206d6f646520656e61626c65642ec2a763476f64206d6f64652064697361626c65642ec2a7"
     "614865616c65642e00"
 )
-DAMAGE_OFFSET = 0x110
+DAMAGE_OFFSET = 0x8E       # realm-aware check, then falls into flag check at 0x110
 FLAG_OFFSET = 0x158
+REALM_OFFSET = 0x3BC8      # dword: 1 == Hall (hub)
+REALM_CHECK = bytes.fromhex(
+    "83b9c83b000001"  # cmp dword [rcx+0x3bc8], 1
+    "7579"            # jne stub+0x110 (normal god-mode flag check)
+    "c3"              # ret (auto god mode in the Hall)
+)
 FIXUPS = (
     (0x7A, 0x7B, 0x140038E29),   # non-command text -> original slash/plain path
     (0x7F, 0x80, 0x140038E32),   # empty text -> original formatter / summon hook
@@ -72,6 +78,10 @@ def make_stub(address=STUB_ADDRESS):
     stub = bytearray(STUB)
     for _pos, disp_at, target in FIXUPS:
         struct.pack_into("<i", stub, disp_at, target - (address + disp_at + 4))
+    # Reuse the old unreachable NOP padding at +0x8e for the Hall check.
+    if stub[0x8E:0x8E + len(REALM_CHECK)] != bytes([0x90]) * len(REALM_CHECK):
+        raise ValueError("unexpected damage-hook padding in stub")
+    stub[0x8E:0x8E + len(REALM_CHECK)] = REALM_CHECK
     return bytes(stub)
 
 

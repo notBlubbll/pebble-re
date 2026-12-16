@@ -396,6 +396,28 @@ def full_illumination(source):
     }
 
 
+def pose_motion(source):
+    """Package the always-send-pose_motion branch patch."""
+    from . import pose_motion_1207 as bridge
+
+    if source.count(bridge.POSE_MOTION_BRANCH_ORIGINAL) < 1:
+        raise ValueError("unexpected pose-motion branch bytes")
+    return {
+        "name": "pose-motion",
+        "version": "0.1.0",
+        "target_build": 2026121207,
+        "target_sha256": bridge.SOURCE_SHA256,
+        "description": ("Always emits pose_motion with the packed motion u64 "
+                        "(including head pitch) instead of bare pose packets."),
+        "patches": [{
+            "name": "pose-motion-branch",
+            "va": bridge.POSE_MOTION_BRANCH_VA,
+            "original": bridge.POSE_MOTION_BRANCH_ORIGINAL,
+            "patch": bridge.make_patch(),
+        }],
+    }
+
+
 def tpa_unlocker():
     """Package the Magic Mirror capability gates used by /tpa, /visit and /home.
 
@@ -496,6 +518,7 @@ def default_mods(source):
         god_mode(source),
         speed_command(source),
         slash_prefix(source),
+        pose_motion(source),
         tpa_unlocker(),
         chat_channels(source),
         full_illumination(source),
