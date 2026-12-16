@@ -2,9 +2,11 @@
 
 **Pebble Proxy** (`_re/proxy.py`) is our local official-server proxy. The
 independent-server experiment and the official-server proxy are separate.
-The proxy offers two local-only conveniences: the `/give` item command
-(`/g` alias) and the split `/v` toggle below. Use only with a disposable profile; a copied local
-profile does not isolate an official online account or world.
+The proxy offers local-only commands such as the `/give` item command
+(`/g` alias) and the split `/v` toggle below. The complete clientside, proxy
+and private-server command reference is [`MOD_COMMANDS.md`](../MOD_COMMANDS.md).
+Use only with a disposable profile; a copied local profile does not isolate an
+official online account or world.
 
 ## Cheat commands: `.give`, `.d`, `.s`, `.dupe`
 
@@ -182,17 +184,18 @@ client-side and never reaches the proxy or server; the multiplier resets to 1x
 when the client restarts. Invalid values fall back to the proxy, which replies
 `Use /speed <1-5>.`.
 
-## `.god` damage immunity and `.heal`
+## `.godmode` (alias `.god`) damage immunity and `.heal`
 
 Use the `god-mode.pbmod` client package (see
-[`mods/clientside/README.md`](../mods/clientside/README.md)): `.god` (or
-`/god`) toggles local damage immunity on/off and prints `God mode enabled.` /
-`God mode disabled.`. `.heal` (or `/heal`) sets local health to the computed
-maximum and prints `Healed.`, matching `/heal` but bypassing the dispatcher's
-session gates. While god mode is enabled, the client's local damage function
-`0x1401fe480` returns before applying health loss, knockback or death. Both
-commands are consumed client-side and never reach the proxy or server. The
-toggle resets when the client restarts.
+[`mods/clientside/README.md`](../mods/clientside/README.md)): `.godmode` (or
+`/godmode`, with `.god`/`/god` as aliases) toggles local damage immunity
+on/off and prints `God mode enabled.` / `God mode disabled.`. `.heal` (or
+`/heal`) sets local health to the computed maximum and prints `Healed.`,
+matching `/heal` but bypassing the dispatcher's session gates. While god mode
+is enabled, the client's local damage function `0x1401fe480` returns before
+applying health loss, knockback or death. Both commands are consumed
+client-side and never reach the proxy or server. The toggle resets when the
+client restarts.
 
 ## `.realm [target]` / `.dimension [target]`
 

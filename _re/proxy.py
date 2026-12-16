@@ -2773,7 +2773,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                             "/time set <day|noon|night|midnight|number>, /time add <n>, "
                             "/day, /day-on, /day-off, /night, /fly, /speed <1-5>, "
                             "/c, /creative, /survival, "
-                            "/spectator, /god, /heal, /gold <n>",
+                            "/spectator, /godmode (/god alias), /heal, /gold <n>",
                             "Other: /ignore <user>, /unignore <user>, /clone <player>, "
                             "/reconnect, /help. Vanilla commands: //<command>",
                         )
@@ -2814,7 +2814,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                                  "/setslot <1-13|slot> <item|clear>, "
                                  "/ignore <user>, /unignore <user>, /clone <player>, "
                                  "/reconnect, /c, /creative, /survival, /fly, /speed, "
-                                 "/god, /heal, /spawn, /gold, /help")
+                                 "/godmode (/god alias), /heal, /spawn, /gold, /help")
                         for reply in drop_replies(hint, session.get("player"), realm,
                                                   session.get("look")):
                             data = json.dumps(reply, separators=(",", ":")).encode()

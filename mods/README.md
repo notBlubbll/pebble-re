@@ -11,8 +11,9 @@ we do not own.
 
 There is no automatic mod discovery, no code execution from a package, and no
 memory injection into a running game. Each mod is wired explicitly and
-documented; see [`docs/PROXY.md`](../docs/PROXY.md) and
-[`docs/LOCAL_SERVER.md`](../docs/LOCAL_SERVER.md).
+documented; see [`MOD_COMMANDS.md`](../MOD_COMMANDS.md) for the full command
+reference and [`docs/PROXY.md`](../docs/PROXY.md) /
+[`docs/LOCAL_SERVER.md`](../docs/LOCAL_SERVER.md) for behavior details.
 
 ## Launcher
 

@@ -1,13 +1,13 @@
 """Make `/` the custom-command prefix on the 1207 client.
 
 Hooks the connected chat-submit path at `0x140038e0f` (before the `.tp`,
-`.god`, `.heal`, `.speed` and `.s` dot hooks). The hook replaces the
+`.godmode`/`.god`, `.heal`, `.speed` and `.s` dot hooks). The hook replaces the
 overwritten `mov rdi, [rsp+0xf8]` instruction and then:
 
 - `//<command>` shifts one byte left so the stock slash dispatcher receives
   `/<command>` (vanilla commands stay reachable).
 - `/<command>` rewrites the first byte to `.` and continues through the normal
-  dot-command chain (`.tp`, `.god`, `.heal`, `.speed`, `.s`, proxy commands).
+  dot-command chain (`.tp`, `.godmode`/`.god`, `.heal`, `.speed`, `.s`, proxy commands).
 - `/c` and `/s` (exactly, no arguments) switch the local game mode directly to
   creative/survival via the client's own mode-apply routine `0x140268ce0`.
   `/s <mob ...>` still rewrites to `.s <mob ...>` so mob summoning is unchanged.

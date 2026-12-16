@@ -127,7 +127,7 @@ def tp_command(source):
 
 
 def god_mode(source):
-    """Package the `.god` damage-immunity toggle, `.heal`, and damage hook."""
+    """Package the `.godmode` (alias `.god`) damage-immunity toggle, `.heal`, and damage hook."""
     import pefile
     from . import god_mode_1207 as bridge
 
@@ -147,14 +147,15 @@ def god_mode(source):
     header = data.get_file_offset()
     return {
         "name": "god-mode",
-        "version": "0.2.0",
+        "version": "0.3.0",
         "target_build": 2026121207,
         "target_sha256": bridge.SOURCE_SHA256,
-        "description": ("Adds `.god` (and `/god`) as a local toggle that makes the "
-                        "client's damage function return immediately, preventing "
-                        "health loss and death while enabled, plus `.heal` (and `/heal`) "
-                        "to set local health to max health without dispatcher gates. "
-                        "Both chat lines are consumed locally and print a notice."),
+        "description": ("Adds `.godmode` (and `/godmode`, with `.god`/`/god` as aliases) "
+                        "as a local toggle that makes the client's damage function return "
+                        "immediately, preventing health loss and death while enabled, plus "
+                        "`.heal` (and `/heal`) to set local health to max health without "
+                        "dispatcher gates. Both chat lines are consumed locally and print a "
+                        "notice."),
         "patches": [
             {"name": "map-data-padding", "offset": header + 8,
              "original": struct.pack("<I", old_size),

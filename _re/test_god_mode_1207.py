@@ -1,4 +1,4 @@
-"""Offline tests for the `.god` toggle and damage-immunity hook (1207)."""
+"""Offline tests for the `.godmode`/`.god` toggle and damage-immunity hook (1207)."""
 import struct
 import unittest
 
@@ -108,16 +108,19 @@ class GodModeCodeTests(unittest.TestCase):
             "<i", bytes(machine.mem_read(client + 0xE67C, 4)))[0]
         return observed
 
-    def test_dot_god_toggles_and_consumes_the_chat_line(self):
+    def test_godmode_and_god_alias_toggle_and_consume_the_chat_line(self):
         base = {"max_health_calls": [], "health": 5}
-        on = self._run_chat(b".god")
-        self.assertEqual(on, dict(base, prints=[MSG_ON], end=0x14003E75F, flag=1))
-        off = self._run_chat(b".god", flag=1)
-        self.assertEqual(off, dict(base, prints=[MSG_OFF], end=0x14003E75F, flag=0))
-        upper = self._run_chat(b"/GOD")
-        self.assertEqual(upper, dict(base, prints=[MSG_ON], end=0x14003E75F, flag=1))
-        trailing = self._run_chat(b".god   ")
-        self.assertEqual(trailing, dict(base, prints=[MSG_ON], end=0x14003E75F, flag=1))
+        for text in (b".godmode", b"/godmode", b"/GODMODE", b".GODMODE",
+                     b".godmode   ", b".godmode now", b".god", b"/GOD", b".god   "):
+            with self.subTest(text=text):
+                on = self._run_chat(text)
+                self.assertEqual(on, dict(base, prints=[MSG_ON],
+                                          end=0x14003E75F, flag=1))
+        for text in (b".godmode", b"/GODMODE", b".god", b"/god"):
+            with self.subTest(text=text, flag=1):
+                off = self._run_chat(text, flag=1)
+                self.assertEqual(off, dict(base, prints=[MSG_OFF],
+                                           end=0x14003E75F, flag=0))
 
     def test_dot_heal_sets_max_health_and_consumes_the_chat_line(self):
         base = {"prints": [MSG_HEAL], "end": 0x14003E75F, "flag": 0,
@@ -130,6 +133,9 @@ class GodModeCodeTests(unittest.TestCase):
         cases = {
             b"hello": 0x140038E29,
             b".godfoo": 0x140038E29,
+            b".godmod": 0x140038E29,
+            b".godmodex": 0x140038E29,
+            b".godmodefoo": 0x140038E29,
             b".healx": 0x140038E29,
             b".tp 1 2 3": 0x140038E29,
             b"": 0x140038E32,

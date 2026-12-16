@@ -1018,7 +1018,8 @@ class CheatCommands(unittest.TestCase):
                                  "/go|/goto", "/home", "/realm|/dimension", "/random",
                                  "/time set", "/time add", "/day", "/day-on",
                                  "/day-off", "/night", "/fly",
-                                 "/speed <1-5>", "/creative", "/gold <n>", "/help",
+                                 "/speed <1-5>", "/creative", "/godmode",
+                                 "/god alias", "/gold <n>", "/help",
                                  "//<command>"):
                     self.assertIn(expected, text)
                 self.assertNotIn(".g ", text)

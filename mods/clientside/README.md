@@ -149,7 +149,7 @@ a declarative package, `packages/creative-unlocker.pbmod`, which contains only
 `mod.json`:
 
 ```json
-{"format": "pbmod/1", "name": "creative-unlocker", "version": "1.2.0",
+{"format": "pbmod/1", "name": "creative-unlocker", "version": "1.3.0",
  "target_build": 2026121207, "target_sha256": "8ade...5610",
  "patches": [{"name": "creative-inventory-item-arm", "va": "0x1402f312b",
               "original": "0fb7c5ff...", "patch": "e91b00000090..."}]}
@@ -351,19 +351,20 @@ are treated as mobs, use `.s item jelly` for the item). Other commands,
 including `/friend` and `/unmute`, keep their original paths. Requires the exact
 2026121207 build (`8ade0046...5610`).
 
-## `god-mode.pbmod` - `.god` damage immunity and `.heal`
+## `god-mode.pbmod` - `.godmode` damage immunity (`.god` alias) and `.heal`
 
-Plain `.god` (or `/god`) is a local toggle. The chat hook at `0x140038e24`
-(immediately before the `/` dispatcher and `summon-unlocker`'s dot hook)
-toggles a byte in the `.data` section padding, prints `God mode enabled.` /
-`God mode disabled.` through the local chat printer, and consumes the line so
-the proxy and server never see it. `.heal` (or `/heal`) is also consumed there:
-it calls the max-health routine `0x1400c61d0`, writes the result to
-`client+0xe67c`, and prints `Healed.`, matching the local `/heal` handler while
-bypassing the dispatcher's session gates. The damage function `0x1401fe480` is
-hooked at its entry: while god mode is enabled it returns immediately before the
-prologue (no health loss, knockback, hurt cooldown or death); while disabled it
-replays the three overwritten pushes and resumes at `0x1401fe486`.
+Plain `.godmode` (or `/godmode`) is the main local toggle; `.god` and `/god` are
+accepted aliases. The chat hook at `0x140038e24` (immediately before the `/`
+dispatcher and `summon-unlocker`'s dot hook) toggles a byte in the `.data`
+section padding, prints `God mode enabled.` / `God mode disabled.` through the
+local chat printer, and consumes the line so the proxy and server never see it.
+`.heal` (or `/heal`) is also consumed there: it calls the max-health routine
+`0x1400c61d0`, writes the result to `client+0xe67c`, and prints `Healed.`,
+matching the local `/heal` handler while bypassing the dispatcher's session
+gates. The damage function `0x1401fe480` is hooked at its entry: while god mode
+is enabled it returns immediately before the prologue (no health loss,
+knockback, hurt cooldown or death); while disabled it replays the three
+overwritten pushes and resumes at `0x1401fe486`.
 
 The flag lives in `.data` padding; the section's virtual size is raised to its
 raw size and it is marked executable. This is independent of the `.text` and
@@ -373,7 +374,7 @@ can be combined.
 ## `speed-command.pbmod` - `.speed 1-5` speed stat
 
 `.speed <1-5>` (or `/speed <1-5>`) sets a local speed-stat multiplier from
-1x to 5x. The chat hook at `0x140038e29` (after the `.god`/`.heal` hook and
+1x to 5x. The chat hook at `0x140038e29` (after the `.godmode`/`.god`/`.heal` hook and
 before the `/` dispatcher) parses the level, updates the factor in the `.tls`
 section padding, prints `Speed set.`, and consumes the line. The stat hook at
 `0x14022c999` multiplies the per-tick speed stat store (`client+0xe6c4`, the
@@ -428,7 +429,7 @@ input before the existing dot-command hooks run:
 
 | input | result |
 |---|---|
-| `/foo ...` | first byte rewritten to `.`, then continues through `.tp`/`.god`/`.heal`/`.speed`/`.s` and the proxy dot commands (for example `/d <item>` → `.d`, `/drop <item>` → `.drop`) |
+| `/foo ...` | first byte rewritten to `.`, then continues through `.tp`/`.godmode`/`.god`/`.heal`/`.speed`/`.s` and the proxy dot commands (for example `/d <item>` → `.d`, `/drop <item>` → `.drop`) |
 | `//foo ...` | one leading `/` stripped in place, so the stock slash dispatcher receives the vanilla `/foo ...` command |
 | `/c` | always local creative (calls the client mode-apply routine `0x140268ce0` with creative, and clears the spectator flag `client+0x5ec9`) |
 | `/s` | local survival (same routine, survival flag) |

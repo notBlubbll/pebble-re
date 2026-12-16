@@ -137,6 +137,7 @@ class SlashPrefixCodeTests(unittest.TestCase):
                                (b"/goto Notch", b".goto Notch"),
                                (b"/dimension astra", b".dimension astra"),
                                (b"/id", b".id"), (b"/s pig", b".s pig"),
+                               (b"/godmode", b".godmode"), (b"/god", b".god"),
                                (b"/creative", b".creative"), (b"/", b".")
                                ):
             with self.subTest(text=text):

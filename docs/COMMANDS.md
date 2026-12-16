@@ -14,8 +14,10 @@ stock creative fly toggle, `/gold <n>` sets the client coins field, `/spawn`
 goes to the client's spawn point, `/hub` enters the Hall through `.hub`,
 `/home` joins your Home through `.home`, `/goto <name>` is an alias for `/go`,
 `/realm <name>`/`/dimension <name>` resolve realms like `/go`, `/random` joins
-a random dimension from the cached realm list, and `/help` lists the custom
-commands with `/` prefixes. `/creative` (and
+a random dimension from the cached realm list, `/godmode` (alias `/god`) and
+`/heal` are local clientside commands, and `/help` lists the custom commands
+with `/` prefixes. The complete mod command reference is
+[`../MOD_COMMANDS.md`](../MOD_COMMANDS.md). `/creative` (and
 `/survival`/`/spectator`) are handled by the proxy's local game-mode injection.
 
 **The help describes intended behavior; it does not prove availability, side

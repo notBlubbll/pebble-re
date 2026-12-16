@@ -1,6 +1,6 @@
 """Add `.speed 1-5` speed-stat scaling to the 1207 client.
 
-The chat hook at `0x140038e29` (the `/` check after the `.god`/`.heal` hook and
+The chat hook at `0x140038e29` (the `/` check after the `.godmode`/`.god`/`.heal` hook and
 before the `/` dispatcher and `summon-unlocker` dot hook) recognizes
 `.speed <1-5>` / `/speed <1-5>`, stores the multiplier in a 16-byte vector in
 the `.tls` section padding, prints `Speed set.`, and consumes the line.
