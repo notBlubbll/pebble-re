@@ -1168,6 +1168,7 @@ GROUND_MAX_ITEMS = 2048
 GROUND_MAX_PACKET = 12000
 GROUND_TAKE_CACHE = 512
 VEHICLES = {}
+VEHICLE_SEQ = {}
 
 
 def cheat_notice(c, state, text):
@@ -2995,43 +2996,110 @@ def handle(c, addr):
                 send(c, {"type": "vehicles", "realm": realm,
                          "vehicles": vehicles, "next": None})
             elif t in ("place_vehicle", "move_vehicle", "take_vehicle", "ride_vehicle"):
-                # Carts are simulated by the client that owns them. The server
-                # keeps the placed vehicle for the join snapshot and relays every
-                # frame to the other clients in the realm, never back to the
-                # sender (it already applied the change locally).
+                # Vehicle state is simulated by the clients; the server keeps
+                # the authoritative placement table and emits the official
+                # ServerMessage vehicle shapes (VehiclePlaced / VehicleNews /
+                # VehicleMoved / VehicleRide / VehicleTaken).
                 packet_realm = msg.get("realm") if isinstance(msg.get("realm"), dict) else realm
                 key = realm_key(packet_realm)
-                with lock:
-                    store = VEHICLES.setdefault(key, {})
-                    vehicle = msg.get("vehicle") if isinstance(msg.get("vehicle"), dict) else None
-                    if t == "place_vehicle" and vehicle and vehicle.get("id") is not None:
-                        store[str(vehicle["id"])] = vehicle
-                    elif t == "take_vehicle":
-                        vid = msg.get("id")
-                        if vid is None and vehicle is not None:
-                            vid = vehicle.get("id")
-                        store.pop(str(vid), None)
-                    elif t == "move_vehicle":
-                        if vehicle and vehicle.get("id") is not None:
-                            store[str(vehicle["id"])] = vehicle
-                        elif msg.get("id") is not None and str(msg["id"]) in store:
-                            target = store[str(msg["id"])].setdefault("state", {})
-                            for field in ("p", "yaw", "tilt", "along", "off_rail", "v"):
-                                if field in msg:
-                                    target[field] = msg[field]
-                    elif t == "ride_vehicle" and msg.get("id") is not None:
-                        target = store.get(str(msg["id"]))
-                        if isinstance(target, dict):
-                            if "rider" in msg:
-                                target["rider"] = msg["rider"]
-                            elif "on" in msg:
-                                target["rider"] = state["id"] if msg["on"] else None
-                relayed = dict(msg)
-                relayed["type"] = {"place_vehicle": "vehicle_placed",
-                                   "move_vehicle": "vehicle_moved",
-                                   "take_vehicle": "vehicle_taken",
-                                   "ride_vehicle": "vehicle_ride"}[t]
-                broadcast_realm(packet_realm, relayed, exclude=state["id"])
+                if t == "place_vehicle":
+                    vehicle = msg.get("vehicle")
+                    if (isinstance(vehicle, dict) and vehicle.get("id") is not None
+                            and type(vehicle["id"]) in (int, str)
+                            and isinstance(vehicle.get("state"), dict)
+                            and len(json.dumps(vehicle, separators=(",", ":"))) <= 16384):
+                        vid = vehicle["id"]
+                        with lock:
+                            store = VEHICLES.setdefault(key, {})
+                            store[str(vid)] = vehicle
+                            seq = VEHICLE_SEQ.get(key, 0) + 1
+                            VEHICLE_SEQ[key] = seq
+                        broadcast_realm(packet_realm, {
+                            "type": "vehicle_placed", "realm": packet_realm,
+                            "id": vid, "seq": seq})
+                        broadcast_realm(packet_realm, {
+                            "type": "vehicle_news", "realm": packet_realm,
+                            "vehicles": [vehicle], "gone": []})
+                elif t == "move_vehicle":
+                    vid = msg.get("id")
+                    new_state = msg.get("state") if isinstance(msg.get("state"), dict) else None
+                    if vid is not None:
+                        with lock:
+                            store = VEHICLES.setdefault(key, {})
+                            target = store.get(str(vid))
+                            if isinstance(target, dict):
+                                if new_state is None:
+                                    new_state = dict(target.get("state") or {})
+                                    for field in ("p", "yaw", "tilt", "along", "off_rail", "v"):
+                                        if field in msg:
+                                            new_state[field] = msg[field]
+                                target["state"] = new_state
+                                moved = {"type": "vehicle_moved", "realm": packet_realm,
+                                         "id": vid, "by": state["id"], "state": new_state}
+                            else:
+                                moved = None
+                        if moved is not None and len(json.dumps(moved, separators=(",", ":"))) <= 16384:
+                            broadcast_realm(packet_realm, moved)
+                elif t == "ride_vehicle":
+                    vid = msg.get("id")
+                    on = msg.get("on")
+                    ride_state = msg.get("state") if isinstance(msg.get("state"), dict) else None
+                    if vid is not None:
+                        with lock:
+                            store = VEHICLES.setdefault(key, {})
+                            target = store.get(str(vid))
+                            ok = isinstance(target, dict)
+                            updated = None
+                            if ok:
+                                if ride_state is not None:
+                                    target["state"] = ride_state
+                                if on is True:
+                                    target["rider"] = state["id"]
+                                elif on is False:
+                                    if target.get("rider") in (None, state["id"]):
+                                        target.pop("rider", None)
+                                    else:
+                                        ok = False
+                                else:
+                                    ok = False
+                                if ok:
+                                    updated = target
+                        try:
+                            send(c, {"type": "vehicle_ride", "realm": packet_realm,
+                                     "id": vid, "ok": ok})
+                        except OSError:
+                            pass
+                        if updated is not None:
+                            broadcast_realm(packet_realm, {
+                                "type": "vehicle_news", "realm": packet_realm,
+                                "vehicles": [updated], "gone": []})
+                elif t == "take_vehicle":
+                    vid = msg.get("id")
+                    request = msg.get("request")
+                    if vid is not None:
+                        with lock:
+                            store = VEHICLES.setdefault(key, {})
+                            target = store.pop(str(vid), None)
+                            if isinstance(target, dict):
+                                seq = VEHICLE_SEQ.get(key, 0) + 1
+                                VEHICLE_SEQ[key] = seq
+                                state_obj = target.get("state")
+                                stack = state_obj.get("stack") if isinstance(state_obj, dict) else None
+                                if not isinstance(stack, dict):
+                                    stack = {"id": 0, "n": 0, "data": 0}
+                                taken = {"type": "vehicle_taken", "realm": packet_realm,
+                                         "request": request, "id": vid,
+                                         "stack": stack, "seq": seq}
+                            else:
+                                taken = None
+                        if taken is not None:
+                            broadcast_realm(packet_realm, {
+                                "type": "vehicle_news", "realm": packet_realm,
+                                "vehicles": [], "gone": [vid]})
+                            try:
+                                send(c, taken)
+                            except OSError:
+                                pass
             elif t == "get_ground_items":
                 req_realm = msg.get("realm") if isinstance(msg.get("realm"), dict) else realm
                 send_ground_snapshot(c, req_realm, msg.get("after"))

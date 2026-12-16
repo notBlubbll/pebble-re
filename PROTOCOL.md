@@ -356,6 +356,17 @@ Same-realm PvP hit relay is enabled by default (`PEBBLE_PVP=0` disables it).
 is credited with `player_slain` when the target reports `died`, and hits on a
 dead or cross-realm target are ignored until `respawned`.
 
+Vehicle/boat messages use the client's exact `Vehicle`/`VehicleState` payloads
+and official server shapes: `place_vehicle` (`realm`, `vehicle`) broadcasts
+`vehicle_placed` (`realm`, `id`, `seq`) plus `vehicle_news`
+(`realm`, `vehicles`, `gone`); `move_vehicle` (`realm`, `id`, `state`)
+broadcasts `vehicle_moved` (`realm`, `id`, `by`, `state`); `ride_vehicle`
+(`realm`, `id`, `on`, `state`) answers the requester with `vehicle_ride`
+(`realm`, `id`, `ok`) and broadcasts updated rider state in `vehicle_news`;
+and `take_vehicle` (`realm`, `request`, `id`) removes the vehicle and returns
+`vehicle_taken` (`realm`, `request`, `id`, `stack`, `seq`) plus a
+`vehicle_news` gone update.
+
 Per-realm chest and gravestone state is persisted in
 `STATE/<realm>/chests.json` (cells with slot-indexed item stacks, owner, grave
 flag and box id). The server answers `get_chests` with `grave_owned` followed

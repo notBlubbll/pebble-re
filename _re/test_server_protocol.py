@@ -655,27 +655,59 @@ class ServerProtocol(unittest.TestCase):
         other = Wire(self.port)
         try:
             other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
-            other.until("welcome")
+            other_id = other.until("welcome")["player"]["id"]
             other.send({"type": "join", "realm": HALL})
             other.until("joined")
             vehicle = {"id": 424242,
-                       "state": {"kind": "cart", "p": [1.0, 2.0, 3.0], "yaw": 0.5},
-                       "rider": None, "held": False}
+                       "state": {"kind": "cart",
+                                 "stack": {"id": 315, "n": 1, "data": 0},
+                                 "p": [1.0, 2.0, 3.0], "yaw": 0.5},
+                       "held": False}
             other.send({"type": "place_vehicle", "realm": HALL, "vehicle": vehicle})
-            self.assertEqual(self.wire.until("vehicle_placed")["vehicle"], vehicle)
+            for wire in (self.wire, other):
+                placed = wire.until("vehicle_placed")
+                self.assertEqual((placed["realm"], placed["id"],
+                                  type(placed["seq"])), (HALL, 424242, int))
+                news = wire.until("vehicle_news")
+                self.assertEqual(news["vehicles"], [vehicle])
+                self.assertEqual(news["gone"], [])
             other.send({"type": "get_vehicles", "realm": HALL, "after": None})
             self.assertEqual(other.until("vehicles")["vehicles"], [vehicle])
-            other.send({"type": "ride_vehicle", "realm": HALL, "id": 424242,
-                        "rider": "guest"})
-            self.assertEqual(self.wire.until("vehicle_ride")["id"], 424242)
+            moved_state = dict(vehicle["state"], p=[4.0, 2.0, 5.0], yaw=1.5)
             other.send({"type": "move_vehicle", "realm": HALL, "id": 424242,
-                        "p": [4.0, 2.0, 5.0], "yaw": 1.5})
-            self.assertEqual(self.wire.until("vehicle_moved")["p"], [4.0, 2.0, 5.0])
+                        "state": moved_state})
+            moved = self.wire.until("vehicle_moved")
+            self.assertEqual((moved["realm"], moved["id"], moved["by"], moved["state"]),
+                             (HALL, 424242, other_id, moved_state))
+            self.assertEqual(other.until("vehicle_moved")["state"], moved_state)
+            ride_state = dict(moved_state, p=[6.0, 2.0, 7.0])
+            other.send({"type": "ride_vehicle", "realm": HALL, "id": 424242,
+                        "on": True, "state": ride_state})
+            self.assertEqual(other.until("vehicle_ride"),
+                             {"type": "vehicle_ride", "realm": HALL,
+                              "id": 424242, "ok": True})
+            news = self.wire.until("vehicle_news")
+            self.assertEqual(news["vehicles"][0]["rider"], other_id)
+            self.assertEqual(news["vehicles"][0]["state"], ride_state)
+            other.until("vehicle_news")
+            other.send({"type": "ride_vehicle", "realm": HALL, "id": 424242,
+                        "on": False})
+            self.assertEqual(other.until("vehicle_ride")["ok"], True)
+            news = self.wire.until("vehicle_news")
+            self.assertNotIn("rider", news["vehicles"][0])
+            other.until("vehicle_news")
             other.send({"type": "get_vehicles", "realm": HALL, "after": None})
             stored = other.until("vehicles")["vehicles"][0]
-            self.assertEqual(stored["state"]["p"], [4.0, 2.0, 5.0])
-            other.send({"type": "take_vehicle", "realm": HALL, "id": 424242})
-            self.assertEqual(self.wire.until("vehicle_taken")["id"], 424242)
+            self.assertEqual(stored["state"], ride_state)
+            other.send({"type": "take_vehicle", "realm": HALL, "request": 77,
+                        "id": 424242})
+            news = self.wire.until("vehicle_news")
+            self.assertEqual((news["vehicles"], news["gone"]), ([], [424242]))
+            other.until("vehicle_news")
+            taken = other.until("vehicle_taken")
+            self.assertEqual((taken["realm"], taken["request"], taken["id"],
+                              taken["stack"], type(taken["seq"])),
+                             (HALL, 77, 424242, vehicle["state"]["stack"], int))
             other.send({"type": "get_vehicles", "realm": HALL, "after": None})
             self.assertEqual(other.until("vehicles")["vehicles"], [])
         finally:
