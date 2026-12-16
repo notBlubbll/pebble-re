@@ -3,6 +3,7 @@ import ast
 import base64
 import gzip
 import json
+import os
 from pathlib import Path
 import socket
 import struct
@@ -13,12 +14,14 @@ import unittest
 
 from _re.item_max_stack import MAX_STACK as ITEM_MAX_STACK
 from _re.block_names import lookup as lookup_block_name
+from _re.hub_template import HubTemplate, TemplateError
 
 
 def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               drop_reply="all", drop_upstream=True, drop_plain=False,
               join_notice="error", notice_delay=0.0, ghost=False,
-              reconnect_interval=0.0, paintings_file=None, ignored_file=""):
+              reconnect_interval=0.0, paintings_file=None, ignored_file="",
+              hub_template_file=""):
     path = Path(__file__).with_name("proxy.py")
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     wanted = {"pump", "test_area_cells", "test_area_edits", "parse_cheat_command",
@@ -32,7 +35,9 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               "decode_save_pages",
               "armor_from_outfit", "canonical_slot", "set_inventory_slot", "encode_progress_frames",
               "held_stack_from_save", "grant_extra", "resolve_realm_query",
-              "record_painting",
+              "record_painting", "parse_hub_template_command",
+              "resolve_hub_template_path", "hub_template_load",
+              "hub_template_active",
               "next_drop_id", "drop_replies", "held_item", "item_max_stack"}
     body = [node for node in tree.body
             if (isinstance(node, ast.FunctionDef) and node.name in wanted)
@@ -69,6 +74,10 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                "PENDING_CLONE_SAVES": {},
                "IGNORED_FILE": ignored_file or "", "IGNORED_USERS": set(),
                "lookup_block_name": lookup_block_name,
+               "HubTemplate": HubTemplate, "TemplateError": TemplateError,
+               "HUB_TEMPLATE_FILE": hub_template_file,
+               "HUB_TEMPLATE_LOCK": threading.Lock(),
+               "os": os,
                "ITEM_MAX_STACK": ITEM_MAX_STACK}
     exec(compile(module, str(path), "exec"), context)
     if ignored_file:
@@ -387,6 +396,104 @@ class ProxyRewrites(unittest.TestCase):
             out = read_frame(sock)
             if out.get("type") == kind:
                 return out
+
+    def test_hub_template_commands(self):
+        ctx = load_pump()
+        parse = ctx["parse_hub_template_command"]
+        self.assertEqual(parse("/hub-template"), ("status", ""))
+        self.assertEqual(parse(".hub-template on"), ("on", ""))
+        self.assertEqual(parse(".hub-template new My Hub"), ("new", "My Hub"))
+        self.assertEqual(parse("/hub-template load \"my file.json\""),
+                         ("load", "my file.json"))
+        self.assertEqual(parse(".hub-template copy"), ("snapshot", ""))
+        self.assertEqual(parse(".hub-template bogus"), ("unknown", "bogus"))
+        self.assertIsNone(parse(".hub"))
+
+    def test_hub_template_overrides_hall_snapshot_and_saves_edits(self):
+        from _re import hub_template as ht
+        with tempfile.TemporaryDirectory() as tmp:
+            template_path = Path(tmp) / "hub_template.json"
+            ht.HubTemplate([(10, 64, 20, 4 << 6), (10, 65, 20, 0)],
+                           name="hub", enabled=True, revision=1).save(template_path)
+            ctx = load_pump(inject_operator=False, drop_reply="error",
+                            hub_template_file=str(template_path))
+            session = {}
+            server_tx, client_rx, client_tx, server_rx, socks, workers = self._dual(ctx, session)
+            for sock in (client_rx, server_rx):
+                sock.settimeout(2)
+            try:
+                server_tx.sendall(encode({"type": "joined", "realm": {"kind": "hall"},
+                                          "seed": None, "revision": 10,
+                                          "editable": False}))
+                joined = self._wait_type(client_rx, "joined")
+                self.assertTrue(joined["editable"])
+                client_tx.sendall(encode({"type": "get_block_snapshot",
+                                          "realm": {"kind": "hall"}}))
+                snap = self._wait_type(client_rx, "block_snapshot_cells")
+                self.assertEqual(snap["revision"], 10)
+                self.assertTrue(snap["complete"])
+                cells = ht.decode_cells_base64(snap["cells"])
+                self.assertEqual([cell[:4] for cell in cells],
+                                 [(10, 64, 20, 4 << 6), (10, 65, 20, 0)])
+                request = self._wait_type(server_rx, "get_block_snapshot")
+                self.assertEqual(request["realm"], {"kind": "hall"})
+                official_raw = ht.encode_cells([(99, 64, 99, 1 << 6)])
+                server_tx.sendall(encode({
+                    "type": "block_snapshot_cells", "realm": {"kind": "hall"},
+                    "revision": 10,
+                    "cells": base64.b64encode(official_raw).decode("ascii"),
+                    "complete": True}))
+                server_tx.sendall(encode({
+                    "type": "blocks_changed", "realm": {"kind": "hall"},
+                    "revision": 11, "by": "x",
+                    "edits": [{"position": [1, 2, 3], "state": 0}]}))
+                server_tx.sendall(encode({
+                    "type": "realm_props", "realm": {"kind": "hall"},
+                    "entries": []}))
+                deadline = time.time() + 2
+                while not session.get("hall_upstream_snapshot_raw") and time.time() < deadline:
+                    time.sleep(0.01)
+                self.assertEqual(session.get("hall_upstream_snapshot_raw"), official_raw)
+
+                client_tx.sendall(encode({
+                    "type": "edit_blocks", "realm": {"kind": "hall"},
+                    "edits": [{"position": [10, 65, 20], "state": 5 << 6}]}))
+                changed = self._wait_type(client_rx, "blocks_changed")
+                self.assertEqual(changed["revision"], 11)
+                self.assertEqual(changed["edits"],
+                                 [{"position": [10, 65, 20], "state": 5 << 6}])
+                saved = ht.HubTemplate.load(template_path)
+                self.assertEqual(saved.cells[(10, 65, 20)], 5 << 6)
+                self.assertEqual(saved.revision, 11)
+
+                # Local edits are not forwarded upstream.
+                server_rx.settimeout(0.15)
+                with self.assertRaises((socket.timeout, TimeoutError, OSError)):
+                    read_frame(server_rx)
+
+                client_tx.sendall(encode({"type": "chat", "text": "/hub-template status"}))
+                status = self._wait_type(client_rx, "error")
+                self.assertIn("Hub template: hub [on]", status["message"])
+
+                # Disabling restores the cached official snapshot; enabling
+                # pushes the saved template snapshot again.
+                client_tx.sendall(encode({"type": "chat", "text": "/hub-template off"}))
+                restored = self._wait_type(client_rx, "block_snapshot_cells")
+                self.assertEqual(ht.decode_cells_base64(restored["cells"]),
+                                 [(99, 64, 99, 1 << 6, None)])
+                off_reply = self._wait_type(client_rx, "error")
+                self.assertIn("Hub template off", off_reply["message"])
+                client_tx.sendall(encode({"type": "chat", "text": "/hub-template on"}))
+                pushed = self._wait_type(client_rx, "block_snapshot_cells")
+                pushed_cells = ht.decode_cells_base64(pushed["cells"])
+                self.assertEqual(pushed_cells[0][:4], (10, 64, 20, 4 << 6))
+                on_reply = self._wait_type(client_rx, "error")
+                self.assertIn("Hub template on", on_reply["message"])
+            finally:
+                for sock in socks:
+                    sock.close()
+                for worker in workers:
+                    worker.join(timeout=3)
 
     def test_join_notice_waits_for_the_configured_delay(self):
         ctx = load_pump(notice_delay=0.4, inject_operator=False)

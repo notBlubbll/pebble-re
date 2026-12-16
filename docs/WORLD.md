@@ -241,6 +241,47 @@ worlds` (`offset 0x1f1c49e`), and `src/dims/hub.rs`, `src/dims/discovered.rs` ex
 (`_re/extracted/source_modules.txt:245`, `:242`). `hub` is a `/dim` destination distinct
 from `hall` and `home` (`offset 0x1f1bbf3`).
 
+### World types and Hall visual type
+
+There are three different notions of "world type" in the client:
+
+1. **Terrain presets** — the 300 embedded JSON rows described in section 3
+   (`_re/extracted/embedded_tables.jsonl`), arranged in 30 groups of 10
+   (`Primary Landforms`, `Island Arrangements`, `Pillars and Stone Towers`,
+   `Cavern Networks`, `Volcanic Terrain`, `Elevation and Exposure Biomes`,
+   etc.). The wire `terrain` integer in `welcome`/`joined`/`DimensionInfo`
+   selects the procedural generator parameters; captured values include `6`,
+   `8` and `9`, but the integer-to-row mapping is not proven.
+2. **Dimension pack kinds** — the embedded pack at file offset `0x2189338` in
+   the 1207 build has `kind` values `overworld`, `void` and `sky`, plus visual
+   fields `sky` (solid or gradient colors), `fog`, `fog_distance`, `haze`,
+   `time`, `day_speed`, `form`, `trees`, `structures` and `place`. The eight
+   built-in pack entries are `statue-garden` (overworld), `liminal-statues`
+   (overworld), `tiny-islands` (void), `floating-tree-grid` (void),
+   `bare-woods` (overworld), `grey-city` (void), `sky-stilts` (overworld) and
+   `violet-isles` (sky). A dimension's server-echoed `DimensionInfo.custom`
+   object is one of these entries; the saved `Dim` record also carries knobs
+   such as `hour`, `fog`, `haze`, `gravity`, `flavourset`, `recipe` and
+   `terrain_version`, and the themes are `candy`, `christmas`, `halloween`,
+   `casino`, `jelly`, `cloud`.
+3. **Realm kinds** — `home`, `hall` and `dimension`. The Hall is not a
+   `DimensionInfo`/`Dim` entry: `joined` for `{"kind":"hall"}` carries
+   `seed:null`, no `terrain` field and no `custom` object. Its floor, arches,
+   podium and static portals are hardcoded in the client (see section 5), and
+   the server only supplies an edit overlay plus `realm_props` and
+   `clock`/`blocks_changed` frames.
+
+Consequently, changing a **dimension's** visual type/background is supported by
+the normal protocol through `DimensionInfo.custom` (`kind`, `sky`, `fog`,
+`haze`, `time`, `day_speed`, `fog_distance`, ...). Changing the **Hall's**
+terrain/background type is not exposed by any captured Hall message: there is
+no Hall `custom`/`terrain` field, and the base Hall template is client-side.
+The proxy's local `/hub-template` override (see [`PROXY.md`](PROXY.md)) can
+replace Hall cells and therefore paint a custom hub, and the proxy can still
+override `clock` time/ticks; truly changing Hall's sky/fog/haze rendering would
+require either a client-side patch or experimentally rewriting realm/dimension
+metadata (unverified).
+
 ## 5. Block states and the block wire format
 
 **Cell model.** A block cell is a `position` triple plus one integer `state`

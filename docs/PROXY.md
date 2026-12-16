@@ -30,6 +30,7 @@ for Mintfrost (block 212, data 34; data 50 selects the same variant).
 | `.id` | reports the currently held hotbar item: uses the live `outfit` frame's `held` id (sent on every slot change) to pick the matching stack from the latest complete `save_progress` batch, so a stale saved `sel` cannot report the slot to the left; falls back to `sel` before an outfit frame is seen. Both `.id` and `/id` are accepted. | `Held: Bells (id 209, meta 1, count 3)` / `Held: empty` |
 | `.go <realm name>` | `join` a realm by name: `hall`/`home`, a cached dimension title or `book-…` key (from `dimension_directory`/`dimension_entries`/`realms`), or a known player's realm; sends a normal `join` upstream, so the server still decides. `.goto` and `/goto` are aliases for `.go`/`/go`; `.join` and `/join` are also aliases for `.go`/`/go`; `.hub` (and `/hub`) is an alias for `.go hall`; `.home` (and `/home`) is an alias for `.go home`. | `Joining <title>` / `Unknown realm: <name>` |
 | `.realm [target]` | without an argument: report the current realm/world name (Hall, your home, another player's home, or dimension title + key from the cached dimension directory). With a target: joins it using the same resolver as `.go`/`.goto` (hall, home, cached dimension title/key, or a known player's current realm). `.dimension [target]` and `/dimension [target]` are aliases for `.realm`/`/realm`. | `Realm: Song For Deep Time (book-...)` / `Joining Notch` / `Joining X's realm` |
+| `.hub-template [status\|on\|off\|new [name]\|snapshot [name]\|load <file>\|reload\|save\|clear\|path]` | local editable Hall override template (also `/hub-template` with `slash-prefix.pbmod`). `on`/`off` enable/disable; `new` creates an empty template; `snapshot` copies the latest official Hall snapshot; `load <file>` loads an imported Minecraft map template; `clear` empties cells; `path` shows the file (`PEBBLE_PROXY_HUB_TEMPLATE`, default `_re/hub_template.json`). While on, Hall snapshots use the template, Hall edits are saved locally and acked with local `blocks_changed`, and upstream Hall edits are ignored. | `Hub template: hub [on], 42 cells, bounds ...` / `Hub template off.` / `Loaded hub template ...` |
 | `.time set <day\|noon\|night\|midnight\|number>` / `.time add <n>` / `.day` / `.night` / `.day-on` / `.day-off` | local client clock control: computes the same 24000-tick day/time values as the stock `/time` command (day = 1000, noon = 6000, sunset = 12000, night = 13000, midnight = 18000, dawn = 23000), derives the matching realm `ticks` from the observed time/ticks slope (dimension realms derive rendered time from `ticks`, not the `time` field), sends a `clock` frame to the client and, in follower realms, keeps time/tick offsets over later server clock frames. Day lock (permanent day, resynced every ~0.5 s) is **on by default**; `/day` and `/day-on` set day and enable it, `/day-off` disables it, `/night` sets night and disables it, and `/time set` / `/time add` disable it. `.time` / `/time` alone reports `Day <n>, time <t>.`. With `slash-prefix.pbmod`, `/time`, `/day`, `/night`, `/day-on`, `/day-off` reach these as dot commands. | `Time set to 49000.` / `Added 500 to the time.` / `Day 2, time 6500.` / `Day lock on.` / `Day lock off.` |
 | `.tpa <player>` | resolves the target from the cached roster/friends player list (name, id, or unique prefix) and sends the stock client's `teleport_request {player: <target id>}` upstream. With `slash-prefix.pbmod`, `/tpa <player>` reaches this alias as `.tpa`. | `Teleport request sent to <name>.` / `Unknown player: <name>` |
 | `.tpaccept [player]` / `.tpdeny [player]` | accepts (or locally denies) the most recent incoming `teleport_request`, or a named/id pending requester. Accept sends the stock client's `teleport_accept {player: <requester id>}` upstream; the official protocol has no deny message, so `/tpdeny` clears the pending request locally. With `slash-prefix.pbmod`, `/tpaccept` and `/tpdeny` reach these aliases as `.tpaccept` / `.tpdeny`. | `Accepted teleport request from <name>.` / `Denied teleport request from <name>.` |
@@ -323,6 +324,79 @@ follow.
 
 Both are client-side only: the upstream never receives those cells, so breaking
 or replacing one sends an edit the official server rejects.
+
+## Custom Hall template and Minecraft map import
+
+The proxy can replace the official Hall snapshot with a persistent, locally
+editable template. The template is a JSON file (`pebble-hub-template/1`,
+default `_re/hub_template.json`; override with `PEBBLE_PROXY_HUB_TEMPLATE`).
+It stores explicit cells, including state `0` (air), so cells inside the
+template volume override the client's hardcoded Hall floor/architecture as well
+as the official Hall edit overlay.
+
+```powershell
+python _re/minecraft_import.py "C:\path\to\MinecraftWorld" `
+    --area -64 -64 64 64 --translate 0 0 0 `
+    --out _re/hub_template.json
+```
+
+The importer reads Java Edition Anvil `.mca` region files directly (1.18+
+`sections`/`block_states` and 1.13–1.17 `Level.Sections`), maps common
+Minecraft block names to the 1207 Pebble block catalogue, and writes a template
+with `hide_props: true` by default. Important options:
+
+- `--area X0 Z0 X1 Z1` (Minecraft block rectangle, max exclusive) or
+  `--center X Z --radius R` selects the source area.
+- `--translate DX DY DZ` shifts Minecraft coordinates into Pebble template
+  coordinates; `--center-at X Z` centers the source area on a Pebble x/z
+  instead. Pebble template Y must be `0..127`; use `DY` for modern negative
+  Minecraft Y.
+- `--y-min` / `--y-max` restrict the Minecraft Y range.
+- By default every position in the selected area × Y range is emitted,
+  including air, which clears the base Hall inside that box. `--solid-only`
+  emits only non-air cells (an overlay on top of the base Hall).
+- `--show-props` keeps the upstream Hall `realm_props` (statues, trees, stands);
+  by default they are suppressed while the template is enabled.
+- `--spawn X Y Z` stores optional spawn metadata; `--name` names the template.
+- Unmapped block names use a conservative name heuristic (for example stairs
+  and slabs fall back to their base block, unknown blocks to stone) and are
+  listed in the import summary and `source.unmapped` metadata.
+
+In the game, use the local command `/hub-template` (or `.hub-template`; with
+`slash-prefix.pbmod` the single-slash form reaches the proxy):
+
+| command | effect |
+|---|---|
+| `/hub-template` / `/hub-template status` | report template name, enabled state, cell count, bounds and file path |
+| `/hub-template on` / `off` | enable/disable the override; toggling while in the Hall immediately pushes the template or restores the cached official snapshot |
+| `/hub-template new [name]` | create an empty template and enable it (edit it by breaking/placing blocks in the Hall) |
+| `/hub-template snapshot [name]` | copy the latest captured official Hall snapshot into the template |
+| `/hub-template load <file>` | load an imported template file and make it the active `_re/hub_template.json` |
+| `/hub-template reload` / `save` / `clear` / `path` | reload from disk, rewrite the file, empty all cells, or print the path |
+
+When the template is enabled:
+
+- A client `get_block_snapshot`/`get_blocks` for the Hall is answered with
+  `block_snapshot_cells` pages from the template (1024 cells per page,
+  `complete:false` until the last page). The request is still forwarded
+  upstream so the official snapshot is cached; the upstream snapshot pages are
+  suppressed and not shown.
+- Client `edit_blocks` for the Hall are applied to the template file, bump its
+  revision, and acknowledged to the client as a local `blocks_changed`; they
+  are not forwarded upstream. Breaking a base-Hall block writes state `0` at
+  that coordinate, so the template can carve the hardcoded Hall away over
+  time.
+- Upstream Hall `blocks_changed` / `blocks_rejected` are suppressed while the
+  template is authoritative; upstream Hall `realm_props` are suppressed when
+  `hide_props` is true.
+- `off` restores the cached official Hall snapshot if one was captured, or
+  sends a `get_block_snapshot` request upstream to fetch it.
+
+The client's hardcoded Hall template still exists outside any cells in the
+template file: a small `--area` only replaces that part of the Hall, and
+static Hall portals/architecture outside the cleared box remain unless their
+cells are included as air. The server still owns the real Hall state; this is a
+client-view-only override.
 
 ## `.c` - local creative toggle
 

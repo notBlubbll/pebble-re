@@ -80,7 +80,9 @@ $env:MAXMEM="8G"
 `_re/extract.py`, `_re/anchors.py`, `_re/json_fix.py` re-derive the extracted content
 from the binary. `_re/harvest_offsets.py` re-derives the clientside patch sites,
 client-field offsets and documented string tables for a new build; see
-[`docs/OFFSETS.md`](docs/OFFSETS.md).
+[`docs/OFFSETS.md`](docs/OFFSETS.md). `_re/minecraft_import.py` imports Minecraft
+Java Anvil map areas into a local editable Hall template for the proxy; see
+[`docs/PROXY.md`](docs/PROXY.md).
 
 ## Legal
 

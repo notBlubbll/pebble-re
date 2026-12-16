@@ -79,6 +79,13 @@ except ImportError:  # script run directly from _re/
         from block_names import lookup as lookup_block_name
     except ImportError:  # pragma: no cover
         lookup_block_name = None
+try:
+    from _re.hub_template import HubTemplate, TemplateError
+except ImportError:  # script run directly from _re/
+    try:
+        from hub_template import HubTemplate, TemplateError
+    except ImportError:  # pragma: no cover
+        HubTemplate = TemplateError = None
 DROP_AHEAD = 3.0
 # The cheat replies carry the "pebble" style on the message itself; the sender
 # uses the system id, so the client draws no head.
@@ -101,6 +108,11 @@ HALL_SNAPSHOT = os.environ.get("PEBBLE_PROXY_HALL_SNAPSHOT") == "1"
 # verified: it fired on the first pose after a hall join, which can be
 # before the world finished loading (and could leak into a home join).
 HALL_TEST = os.environ.get("PEBBLE_PROXY_HALL_TEST") == "1"
+# Local editable Hall override template (see _re/hub_template.py and
+# _re/minecraft_import.py). Empty disables the feature (used by unit tests).
+HUB_TEMPLATE_FILE = os.environ.get("PEBBLE_PROXY_HUB_TEMPLATE") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "hub_template.json")
+HUB_TEMPLATE_LOCK = threading.Lock()
 # When the official server kicks or drops the connection while we are in a
 # world, swallow the kick and keep serving the client from cache: answer pings
 # and saves locally and replay the last keepalive frames so it stays in-game.
@@ -1002,6 +1014,63 @@ def held_item(pages, total, preferred_id=None):
     return held_stack_from_save(save, preferred_id)
 
 
+def parse_hub_template_command(text):
+    """Parse `/hub-template` / `.hub-template` subcommands."""
+    if not isinstance(text, str):
+        return None
+    parts = text.strip().split(None, 1)
+    if not parts or parts[0].lower() not in (
+            ".hub-template", "/hub-template", ".hub_template", "/hub_template"):
+        return None
+    if len(parts) == 1 or not parts[1].strip():
+        return ("status", "")
+    sub = parts[1].strip().split(None, 1)
+    action = sub[0].lower()
+    arg = sub[1].strip() if len(sub) > 1 else ""
+    if action in ("copy",):
+        action = "snapshot"
+    if action not in ("status", "on", "off", "new", "snapshot", "load",
+                      "save", "reload", "clear", "path"):
+        return ("unknown", action)
+    if len(arg) >= 2 and arg[0] == arg[-1] and arg[0] in "\"'":
+        arg = arg[1:-1].strip()
+    return (action, arg)
+
+
+def resolve_hub_template_path(arg):
+    """Resolve a template path relative to the repository root."""
+    text = os.path.expanduser(str(arg))
+    if os.path.isabs(text):
+        return text
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(root, text)
+
+
+def hub_template_load(path=None):
+    """Load a HubTemplate file, returning None if it does not exist."""
+    if HubTemplate is None:
+        raise ValueError("hub_template module is unavailable")
+    target = HUB_TEMPLATE_FILE if path is None else path
+    if not target:
+        return None
+    try:
+        return HubTemplate.load_if_exists(target)
+    except Exception as exc:
+        raise ValueError(str(exc)) from exc
+
+
+def hub_template_active(path=None):
+    """Return the enabled HubTemplate, or None when absent/disabled/invalid."""
+    target = HUB_TEMPLATE_FILE if path is None else path
+    if not target:
+        return None
+    try:
+        template = hub_template_load(target)
+    except ValueError:
+        return None
+    return template if template is not None and template.enabled else None
+
+
 def parse_dupe_command(text):
     """Return the repeat count for ".dupe [count]" / "/dupe [count]"."""
     if not isinstance(text, str):
@@ -1151,6 +1220,23 @@ def pump(src, dst, tag, spectator=None, session=None):
         except OSError:
             session["client_gone"] = True
             return False
+
+    def send_packet_to_client(packet):
+        data = json.dumps(packet, separators=(",", ":")).encode()
+        if send_to_client(struct.pack(">I", len(data)) + data):
+            record("S>C", data)
+            return True
+        return False
+
+    def push_hub_template_snapshot(template, realm, revision=None):
+        rev = max(int(session.get("hall_revision") or 0),
+                  int(template.revision or 0)) if revision is None else int(revision)
+        pages = template.snapshot_pages(realm, revision=rev)
+        for page in pages:
+            send_packet_to_client(page)
+        session["hall_template_snapshot_sent"] = True
+        session["hall_template_revision"] = rev
+        return len(pages), rev
 
     upstream_write_lock = session.setdefault("upstream_write_lock", threading.Lock())
 
@@ -1322,6 +1408,55 @@ def pump(src, dst, tag, spectator=None, session=None):
                         m = json.loads(body)
                     except Exception:
                         m = {}
+                    # Local editable Hall template: answer snapshot requests with
+                    # the template (still forwarding the request upstream so the
+                    # official snapshot can be cached for /hub-template off), and
+                    # apply Hall edits to the template instead of upstream.
+                    if (m.get("type") in ("get_block_snapshot", "get_blocks")
+                            and isinstance(m.get("realm"), dict)
+                            and m["realm"].get("kind") == "hall"):
+                        template = hub_template_active()
+                        if template is not None:
+                            revision = max(int(session.get("hall_revision") or 0),
+                                           int(template.revision or 0))
+                            pages = template.snapshot_pages(m["realm"], revision=revision)
+                            session["hall_template_snapshot_sent"] = True
+                            session["hall_template_revision"] = revision
+                            for page in pages:
+                                send_packet_to_client(page)
+                            log(f"hub template: sent {len(pages)} snapshot page(s), "
+                                f"{len(template.cells)} cells, rev {revision}")
+                    if (m.get("type") == "edit_blocks"
+                            and isinstance(m.get("realm"), dict)
+                            and m["realm"].get("kind") == "hall"
+                            and hub_template_active() is not None):
+                        edits = m.get("edits")
+                        try:
+                            if not isinstance(edits, list) or not edits:
+                                raise ValueError("empty edit batch")
+                            with HUB_TEMPLATE_LOCK:
+                                template = hub_template_active()
+                                if template is None:
+                                    raise ValueError("template disabled")
+                                joined_rev = int(session.get("hall_revision") or 0)
+                                if template.revision < joined_rev:
+                                    template.revision = joined_rev
+                                applied = template.apply_edits(edits)
+                                template.save(HUB_TEMPLATE_FILE)
+                            revision = template.revision
+                            session["hall_revision"] = revision
+                            packet = {"type": "blocks_changed",
+                                      "realm": m["realm"],
+                                      "revision": revision,
+                                      "by": (session.get("player") or {}).get("id", ""),
+                                      "edits": applied}
+                            send_packet_to_client(packet)
+                            log(f"hub template edit: {len(applied)} cell(s), rev {revision}")
+                        except Exception as exc:
+                            log(f"hub template edit failed: {exc!r}")
+                            send_packet_to_client({"type": "error",
+                                                   "message": "Could not save hub template edit."})
+                        handled = True
                     if m.get("type") == "clock" and isinstance(m.get("clock"), dict):
                         clock = m["clock"]
                         if isinstance(clock.get("time"), (int, float)):
@@ -1392,7 +1527,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                             session["hall_spawn_yaw"] = float(m.get("yaw") or 0.0)
                             session["hall_pending"] = False
                             if (HALL_TEST and not session.get("hall_edits_sent")
-                                    and (session.get("realm") or {}).get("kind") == "hall"):
+                                    and (session.get("realm") or {}).get("kind") == "hall"
+                                    and hub_template_active() is None):
                                 edits = test_area_edits(session["hall_spawn"],
                                                         session["hall_spawn_yaw"])
                                 realm = session.get("hall_realm") or {"kind": "hall"}
@@ -2040,6 +2176,139 @@ def pump(src, dst, tag, spectator=None, session=None):
                             send_client(src, struct.pack(">I", len(data)) + data)
                             record("S>C", data)
                         handled = True
+                    hub_template_cmd = (parse_hub_template_command(m.get("text"))
+                                        if not handled and m.get("type") in ("chat", "channel_chat")
+                                        else None)
+                    if hub_template_cmd is not None:
+                        action, arg = hub_template_cmd
+                        realm = session.get("realm") or last_realm
+                        in_hall = isinstance(realm, dict) and realm.get("kind") == "hall"
+                        template_path = HUB_TEMPLATE_FILE
+                        reply_text = None
+                        pushed_template = None
+                        try:
+                            if not template_path:
+                                raise ValueError("template file path is empty/disabled")
+                            if action == "status":
+                                template = hub_template_load(template_path)
+                                if template is None:
+                                    reply_text = ("Hub template: none "
+                                                  "(use /hub-template new, snapshot or load <file>).")
+                                else:
+                                    bounds = template.bounds()
+                                    state = "on" if template.enabled else "off"
+                                    reply_text = (f"Hub template: {template.name} [{state}], "
+                                                  f"{len(template.cells)} cells, bounds {bounds}, "
+                                                  f"hide_props={template.hide_props}, file {template_path}")
+                            elif action == "path":
+                                reply_text = f"Hub template file: {template_path}"
+                            elif action == "on":
+                                template = hub_template_load(template_path)
+                                if template is None:
+                                    raise ValueError("no template file; use /hub-template new or load <file>")
+                                template.enabled = True
+                                template.save(template_path)
+                                reply_text = (f"Hub template on: {template.name}, "
+                                              f"{len(template.cells)} cells.")
+                                if in_hall:
+                                    pushed_template = template
+                            elif action == "off":
+                                template = hub_template_load(template_path)
+                                if template is not None:
+                                    template.enabled = False
+                                    template.save(template_path)
+                                reply_text = "Hub template off."
+                                if in_hall:
+                                    frames = session.get("hall_upstream_snapshot_frames") or []
+                                    if frames:
+                                        for frame in frames:
+                                            send_packet_to_client(frame)
+                                        session["hall_template_snapshot_sent"] = False
+                                        reply_text = "Hub template off; restored cached official Hall snapshot."
+                                    else:
+                                        request = {"type": "get_block_snapshot", "realm": realm}
+                                        payload = json.dumps(request, separators=(",", ":")).encode()
+                                        send_upstream(struct.pack(">I", len(payload)) + payload)
+                                        record("P>S", payload)
+                                        reply_text = "Hub template off; requested official Hall snapshot."
+                            elif action == "new":
+                                template = HubTemplate([], name=arg or "hub-template",
+                                                       enabled=True, revision=1, hide_props=True)
+                                template.save(template_path)
+                                reply_text = (f"Created empty hub template {template.name}; "
+                                              "edit it in the Hall and changes save locally.")
+                                if in_hall:
+                                    pushed_template = template
+                            elif action == "snapshot":
+                                raw = session.get("hall_upstream_snapshot_raw")
+                                if not raw:
+                                    raise ValueError("no official Hall snapshot captured yet; join /hub first")
+                                revision = max(1, int(session.get("hall_revision") or 0))
+                                template = HubTemplate.from_snapshot_bytes(
+                                    raw, name=arg or "hub-template", enabled=True,
+                                    revision=revision, hide_props=True,
+                                    source={"kind": "hall-snapshot",
+                                            "revision": revision})
+                                template.save(template_path)
+                                reply_text = (f"Saved Hall snapshot as hub template "
+                                              f"({len(template.cells)} cells).")
+                                if in_hall:
+                                    pushed_template = template
+                            elif action == "load":
+                                if not arg:
+                                    raise ValueError("use /hub-template load <file>")
+                                source_path = resolve_hub_template_path(arg)
+                                template = HubTemplate.load(source_path)
+                                template.enabled = True
+                                template.save(template_path)
+                                reply_text = (f"Loaded hub template {template.name} "
+                                              f"({len(template.cells)} cells).")
+                                if in_hall:
+                                    pushed_template = template
+                            elif action == "reload":
+                                template = hub_template_load(template_path)
+                                if template is None:
+                                    raise ValueError("no template file to reload")
+                                reply_text = (f"Reloaded hub template {template.name} "
+                                              f"({len(template.cells)} cells).")
+                                if in_hall and template.enabled:
+                                    pushed_template = template
+                            elif action == "save":
+                                template = hub_template_load(template_path)
+                                if template is None:
+                                    raise ValueError("no template file to save")
+                                template.save(template_path)
+                                reply_text = f"Saved hub template ({len(template.cells)} cells)."
+                            elif action == "clear":
+                                template = hub_template_load(template_path)
+                                if template is None:
+                                    template = HubTemplate([], name="hub-template")
+                                template.cells.clear()
+                                template.extras.clear()
+                                template.enabled = True
+                                template.revision += 1
+                                template.save(template_path)
+                                reply_text = "Cleared hub template cells."
+                                if in_hall:
+                                    pushed_template = template
+                            else:
+                                reply_text = ("Use /hub-template [status|on|off|new [name]|"
+                                              "snapshot [name]|load <file>|reload|save|clear|path].")
+                            if pushed_template is not None:
+                                pages, rev = push_hub_template_snapshot(pushed_template, realm)
+                                reply_text = (reply_text or "") + \
+                                    f" Pushed {pages} snapshot page(s), rev {rev}."
+                                log(f"hub template {action}: pushed {pages} page(s), "
+                                    f"{len(pushed_template.cells)} cells, rev {rev}")
+                            log(f"hub template command {action} {arg!r}: {reply_text}")
+                        except Exception as exc:
+                            reply_text = f"Hub template error: {exc}"
+                            log(f"hub template command {action} failed: {exc!r}")
+                        for reply in drop_replies(reply_text or "Hub template.",
+                                                  session.get("player"), realm,
+                                                  session.get("look")):
+                            send_packet_to_client(reply)
+                        handled = True
                     go_command = None
                     if (not handled and m.get("type") in ("chat", "channel_chat")
                             and isinstance(m.get("text"), str)):
@@ -2295,7 +2564,9 @@ def pump(src, dst, tag, spectator=None, session=None):
                             "Commands: /g <item> [count], /d|/drop <item> [count], /id, "
                             "/s <mob|id>, /ct, /dupe [count], /setslot <1-13|slot> <item|clear>",
                             "World/player: /go|/goto|/join <realm|player>, /hub, /home, "
-                            "/realm|/dimension [realm|player], /spawn, /tp <x> <y> <z>, "
+                            "/realm|/dimension [realm|player], /hub-template "
+                            "[status|on|off|new|snapshot|load|reload|save|clear|path], "
+                            "/spawn, /tp <x> <y> <z>, "
                             "/tpa <player>, /tpaccept [player], /tpdeny [player], "
                             "/time set <day|noon|night|midnight|number>, /time add <n>, "
                             "/day, /day-on, /day-off, /night, /fly, /speed <1-5>, "
@@ -2334,7 +2605,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                         realm = session.get("realm") or last_realm
                         hint = ("Unknown cheat command: /g /d /drop <item>[:data] [count], "
                                  "/id, /s <mob|id>, /ct, /dupe [count], /go|/goto|/join <realm>, /hub, "
-                                 "/home, /realm|/dimension [realm|player], "
+                                 "/home, /realm|/dimension [realm|player], /hub-template, "
                                  "/tpa <player>, /tpaccept, /tpdeny, "
                                  "/time set|add, /day, /day-on, /day-off, /night, "
                                  "/setslot <1-13|slot> <item|clear>, "
@@ -2524,10 +2795,65 @@ def pump(src, dst, tag, spectator=None, session=None):
                         session["hall_edits_sent"] = False
                         session["hall_realm"] = dict(sm["realm"])
                         session["hall_revision"] = int(sm.get("revision") or 0)
+                        session["hall_template_snapshot_sent"] = False
+                        session["hall_upstream_snapshot_partial"] = []
+                        session["hall_upstream_snapshot_partial_frames"] = []
+                    if (sm.get("type") == "block_snapshot_cells"
+                            and isinstance(sm.get("realm"), dict)
+                            and sm["realm"].get("kind") == "hall"):
+                        try:
+                            raw_cell = base64.b64decode(sm.get("cells") or "", validate=True)
+                        except Exception:
+                            raw_cell = b""
+                        partial = session.setdefault("hall_upstream_snapshot_partial", [])
+                        partial_frames = session.setdefault(
+                            "hall_upstream_snapshot_partial_frames", [])
+                        partial.append(raw_cell)
+                        partial_frames.append(dict(sm))
+                        if sm.get("complete"):
+                            session["hall_upstream_snapshot_raw"] = b"".join(partial)
+                            session["hall_upstream_snapshot_frames"] = list(partial_frames)
+                            session["hall_upstream_snapshot_partial"] = []
+                            session["hall_upstream_snapshot_partial_frames"] = []
+                        template = hub_template_active()
+                        if template is not None:
+                            if not session.get("hall_template_snapshot_sent"):
+                                revision = max(int(session.get("hall_revision") or 0),
+                                               int(template.revision or 0))
+                                session["hall_template_snapshot_sent"] = True
+                                for page in template.snapshot_pages(sm["realm"], revision=revision):
+                                    data = json.dumps(page, separators=(",", ":")).encode()
+                                    send_client(dst, struct.pack(">I", len(data)) + data)
+                                    record("S>C", data)
+                                log(f"hub template: sent snapshot on upstream trigger "
+                                    f"({len(template.cells)} cells)")
+                            handled = True
+                            log(f"hub template: suppressed upstream hall snapshot "
+                                f"(complete={bool(sm.get('complete'))})")
+                    if (sm.get("type") == "blocks_changed"
+                            and isinstance(sm.get("realm"), dict)
+                            and sm["realm"].get("kind") == "hall"
+                            and hub_template_active() is not None):
+                        handled = True
+                        log("hub template: suppressed upstream hall blocks_changed")
+                    if (sm.get("type") == "blocks_rejected"
+                            and isinstance(sm.get("realm"), dict)
+                            and sm["realm"].get("kind") == "hall"
+                            and hub_template_active() is not None):
+                        handled = True
+                        log("hub template: suppressed upstream hall blocks_rejected")
+                    if (sm.get("type") == "realm_props"
+                            and isinstance(sm.get("realm"), dict)
+                            and sm["realm"].get("kind") == "hall"):
+                        template = hub_template_active()
+                        if template is not None and template.hide_props:
+                            handled = True
+                            log("hub template: suppressed upstream hall realm_props")
                     if (HALL_SNAPSHOT
                             and sm.get("type") == "block_snapshot_cells"
                             and isinstance(sm.get("realm"), dict)
                             and sm["realm"].get("kind") == "hall"
+                            and hub_template_active() is None
                             and not session.get("hall_test_injected")):
                         spawn = session.get("hall_spawn") or last_pose
                         yaw = session.get("hall_spawn_yaw", last_yaw)
