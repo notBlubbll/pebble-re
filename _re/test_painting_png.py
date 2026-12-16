@@ -1,9 +1,11 @@
 """Offline tests for painting draft -> PNG rendering (all game sizes)."""
+import base64
 import io
 import json
 import tempfile
 from pathlib import Path
 import unittest
+import zlib
 
 from PIL import Image
 
@@ -57,6 +59,15 @@ class PaintingPngTests(unittest.TestCase):
                 self.assertEqual(image.size, (16, 32))
             with Image.open(pngs[1]) as image:
                 self.assertEqual(image.size, (48, 48))
+
+    def test_compact_zlib_palette_renders_identically(self):
+        draft = synthetic_painting((2, 2), values=(1, 2, 3, 63))
+        compact = dict(draft)
+        compact["palette"] = "zlib:" + base64.b64encode(
+            zlib.compress(bytes(draft["palette"]), 9)).decode("ascii")
+        self.assertEqual(painting_png.painting_to_png(compact),
+                         painting_png.painting_to_png(draft))
+        self.assertEqual(painting_png.painting_pixel_size(compact), (32, 32))
 
     def test_malformed_paintings_are_rejected(self):
         cases = (

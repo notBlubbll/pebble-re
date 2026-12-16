@@ -4,7 +4,7 @@ Run:  python _re/server.py
 Then: $env:PEBBLE_SERVER = "127.0.0.1:28443"; Pebble.exe
 Every frame is logged to _re/captures/server-<ts>.log.
 """
-import socket, json, struct, zlib, threading, datetime, os, secrets, base64, gzip, time, hashlib, re, sqlite3, math, sys, random, bisect
+import socket, json, struct, zlib, binascii, threading, datetime, os, secrets, base64, gzip, time, hashlib, re, sqlite3, math, sys, random, bisect
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from mods.private_server.commands import test_realm as test_realm_mod, v as vanish_mod
@@ -42,6 +42,34 @@ def _valid_painting_id(value):
             and all(type(v) is int and 0 <= v <= 255 for v in value))
 
 
+def _normalize_painting_realm(realm):
+    if not isinstance(realm, dict):
+        return {"kind": "hall"}
+    kind = realm.get("kind")
+    if kind == "hall":
+        return {"kind": "hall"}
+    if kind == "home" and isinstance(realm.get("owner"), str):
+        return {"kind": "home", "owner": realm["owner"]}
+    if kind == "dimension" and isinstance(realm.get("key"), str):
+        return {"kind": "dimension", "key": realm["key"]}
+    return {"kind": "hall"}
+
+
+PAINTING_PALETTE_PREFIX = "zlib:"
+
+
+def _encode_painting_palette(palette):
+    raw = bytes(palette)
+    return PAINTING_PALETTE_PREFIX + base64.b64encode(zlib.compress(raw, 9)).decode("ascii")
+
+
+def _decode_painting_palette(palette):
+    if isinstance(palette, str) and palette.startswith(PAINTING_PALETTE_PREFIX):
+        raw = zlib.decompress(base64.b64decode(palette[len(PAINTING_PALETTE_PREFIX):]))
+        return list(raw)
+    return palette
+
+
 def _valid_painting_draft(draft):
     if not isinstance(draft, dict):
         return False
@@ -72,27 +100,48 @@ def load_paintings():
     seen = set()
     if isinstance(raw, list):
         for p in raw:
-            if (isinstance(p, dict) and _valid_painting_id(p.get("id"))
-                    and isinstance(p.get("author"), str)
-                    and _valid_painting_draft(p.get("draft"))):
-                key = bytes(p["id"]).hex()
-                if key not in seen:
-                    seen.add(key)
-                    out.append({"id": p["id"], "author": p["author"], "draft": p["draft"]})
+            if not (isinstance(p, dict) and _valid_painting_id(p.get("id"))
+                    and isinstance(p.get("author"), str)):
+                continue
+            draft = p.get("draft")
+            if isinstance(draft, dict) and "palette" in draft:
+                try:
+                    palette = _decode_painting_palette(draft["palette"])
+                except (ValueError, TypeError, zlib.error, binascii.Error):
+                    continue
+                if isinstance(palette, list) and palette is not draft["palette"]:
+                    draft = dict(draft)
+                    draft["palette"] = palette
+            if not _valid_painting_draft(draft):
+                continue
+            key = bytes(p["id"]).hex()
+            if key not in seen:
+                seen.add(key)
+                out.append({"id": p["id"], "author": p["author"], "draft": draft,
+                            "realm": _normalize_painting_realm(p.get("realm"))})
     return out
 
 
 PAINTINGS = load_paintings()
+PAINTINGS_BY_ID = {bytes(p["id"]).hex(): p for p in PAINTINGS}
 
 
 def save_paintings():
+    encoded = []
+    for p in PAINTINGS:
+        draft = p["draft"]
+        if isinstance(draft, dict) and isinstance(draft.get("palette"), list):
+            draft = dict(draft)
+            draft["palette"] = _encode_painting_palette(draft["palette"])
+        encoded.append({"id": p["id"], "author": p["author"], "draft": draft,
+                        "realm": _normalize_painting_realm(p.get("realm"))})
     tmp = PAINTINGS_PATH + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(PAINTINGS, f, separators=(",", ":"))
+        json.dump(encoded, f, separators=(",", ":"))
     os.replace(tmp, PAINTINGS_PATH)
 
 
-def make_shared_painting(raw, state):
+def make_shared_painting(raw, state, realm=None):
     if not isinstance(raw, dict):
         return None
     if isinstance(raw.get("draft"), dict):
@@ -109,7 +158,8 @@ def make_shared_painting(raw, state):
         pid = list(os.urandom(16))
     if not _valid_painting_draft(draft):
         return None
-    return {"id": list(pid), "author": author, "draft": draft}
+    return {"id": list(pid), "author": author, "draft": draft,
+            "realm": _normalize_painting_realm(realm if realm is not None else state.get("realm"))}
 # Legacy identity and seed belong to local state, not the public source tree.
 # Missing configuration permits fresh worlds but must not silently regenerate
 # an existing legacy world whose seed is unknown.
@@ -2104,13 +2154,17 @@ def handle(c, addr):
                 else:
                     key = bytes(painting["id"]).hex()
                     with lock:
-                        PAINTINGS[:] = [p for p in PAINTINGS
-                                        if bytes(p["id"]).hex() != key]
+                        previous = PAINTINGS_BY_ID.get(key)
+                        if previous is not None:
+                            PAINTINGS[:] = [p for p in PAINTINGS
+                                            if bytes(p["id"]).hex() != key]
                         PAINTINGS.insert(0, painting)
-                        try:
-                            save_paintings()
-                        except OSError as exc:
-                            log(f"  painting save failed: {exc!r}")
+                        PAINTINGS_BY_ID[key] = painting
+                        if previous != painting:
+                            try:
+                                save_paintings()
+                            except OSError as exc:
+                                log(f"  painting save failed: {exc!r}")
                         recipients = [(ident, peer) for ident, peer in SESSIONS.items()
                                       if peer.get("joined")]
                     packet = {"type": "painting_shared", "painting": painting}

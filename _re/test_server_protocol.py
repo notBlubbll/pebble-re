@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import zlib
 import unittest
 
 from _re.local_auth import GuestLogin, ThreadingHTTPServer
@@ -213,14 +214,31 @@ class ServerProtocol(unittest.TestCase):
         painting = shared["painting"]
         self.assertEqual(painting["author"], "Test")
         self.assertEqual(painting["draft"], draft)
+        self.assertEqual(painting["realm"], HALL)
         self.assertEqual(len(painting["id"]), 16)
         recent = self.wire.until("recent_paintings")
         self.assertEqual(recent["ids"], [painting["id"]])
         saved = json.loads((Path(self.tmp.name) / "paintings.json").read_text(encoding="utf-8"))
-        self.assertEqual(saved, [painting])
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0]["realm"], HALL)
+        self.assertEqual(saved[0]["author"], "Test")
+        self.assertEqual(saved[0]["id"], painting["id"])
+        self.assertTrue(saved[0]["draft"]["palette"].startswith("zlib:"))
+        self.assertEqual(
+            list(zlib.decompress(base64.b64decode(saved[0]["draft"]["palette"][5:]))),
+            draft["palette"])
         self.wire.send({"type": "get_paintings"})
         self.assertEqual(self.wire.until("painting_shared")["painting"], painting)
         self.assertEqual(self.wire.until("recent_paintings")["ids"], [painting["id"]])
+        self.join(DIM)
+        draft2 = {"dimensions": [1, 1], "title": "Dimension Painting",
+                  "palette": [4, 5, 6]}
+        self.wire.send({"type": "publish_painting", "painting": draft2})
+        shared2 = self.wire.until("painting_shared")
+        self.assertEqual(shared2["painting"]["realm"], DIM)
+        self.wire.until("recent_paintings")
+        saved = json.loads((Path(self.tmp.name) / "paintings.json").read_text(encoding="utf-8"))
+        self.assertEqual([p["realm"] for p in saved], [DIM, HALL])
 
     def test_creative_stack_is_ignored_without_an_error(self):
         # The grant is not persisted, but the client must not get an error toast

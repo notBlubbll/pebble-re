@@ -315,7 +315,8 @@ Every upstream `painting_shared` frame is persisted (deduplicated by its
 including the draft title, dimensions, palette and optional photo. The frame is
 still forwarded to the client normally. On startup the proxy reloads known ids
 from that file so repeated pushes do not duplicate records. The custom server
-stores its own published paintings in `STATE/paintings.json` and serves them on
+stores its own published paintings in `STATE/paintings.json` (with the
+publishing `realm` and compact `zlib:` palettes) and serves them on
 `get_paintings` / broadcasts `painting_shared` on `publish_painting`.
 
 ## First-join welcome

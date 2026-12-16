@@ -23,7 +23,10 @@ live, and the server persists it to that file.
 Published player paintings (`publish_painting`) are stored newest-first in
 `STATE/paintings.json`, broadcast as `painting_shared` to joined clients, and
 returned (all stored records plus the newest 9 ids in `recent_paintings`) when a
-client sends `get_paintings`. Render any painting draft to PNG for moderation
+client sends `get_paintings`. Each record carries the publishing realm as
+`realm` (for example `{"kind":"hall"}` or `{"kind":"dimension","key":"..."}`),
+and palettes are written compactly as `"zlib:<base64>"` (decoded transparently
+on load and by the PNG renderer). Render any painting draft to PNG for moderation
 with `python -m _re.painting_png STATE/paintings.json OUTDIR` (all game sizes
 `1x1` through `3x3` and any server-accepted `1..16` cell grid; 16x16 pixels per
 cell; built-in 64-colour palette from `assets/textures/fx/palette.png`).

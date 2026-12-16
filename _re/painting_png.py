@@ -23,10 +23,12 @@ CLI (renders all records in a server paintings.json):
 from __future__ import annotations
 
 import argparse
+import base64
 import io
 import json
 from pathlib import Path
 import re
+import zlib
 
 try:
     from PIL import Image
@@ -97,6 +99,17 @@ def extract_draft(painting):
     return painting
 
 
+def _decode_palette(palette):
+    """Decode compact on-disk palettes ("zlib:<base64>") back to index lists."""
+    if isinstance(palette, str) and palette.startswith("zlib:"):
+        try:
+            raw = zlib.decompress(base64.b64decode(palette[5:]))
+        except (ValueError, TypeError, zlib.error) as exc:
+            raise PaintingError(f"invalid compressed palette: {exc}") from exc
+        return list(raw)
+    return palette
+
+
 def painting_pixel_size(painting):
     """Return (width, height) in pixels for any valid painting size."""
     draft = extract_draft(painting)
@@ -108,7 +121,7 @@ def painting_pixel_size(painting):
     if not (1 <= cells_w <= MAX_CELLS and 1 <= cells_h <= MAX_CELLS):
         raise PaintingError(
             f"dimensions must be 1..{MAX_CELLS} cells each (got {cells_w}x{cells_h})")
-    palette = draft.get("palette")
+    palette = _decode_palette(draft.get("palette"))
     expected = cells_w * cells_h * CELL_PIXELS * CELL_PIXELS
     if not isinstance(palette, list) or len(palette) != expected:
         raise PaintingError(
@@ -127,7 +140,7 @@ def painting_to_image(painting, *, palette=None, scale=1):
     if type(scale) is not int or scale < 1:
         raise PaintingError("scale must be a positive integer")
     colors = load_palette(palette)
-    data = [colors[index] for index in draft["palette"]]
+    data = [colors[index] for index in _decode_palette(draft["palette"])]
     image = Image.new("RGB", (width, height))
     image.putdata(data)
     if scale != 1:
