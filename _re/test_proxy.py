@@ -54,6 +54,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                "RECONNECT_INTERVAL": reconnect_interval,
                "INJECT_SUPPORTER": inject_supporter,
                "DAY_LOCK_INTERVAL": 0.5,
+               "DIMENSION_LOOKUP_REQUEST_BASE": 1_000_000,
                "FORCED_MODE": "creative", "record": lambda *_: None, "log": lambda *_: None,
                "DROP_UPSTREAM": drop_upstream, "DROP_REPLY": drop_reply,
                "DROP_REPLY_MODES": ("styled", "error", "self"),
@@ -1571,8 +1572,73 @@ class CheatCommands(unittest.TestCase):
                 self.assertEqual(replies, home_replies)
         _, upstream, replies = self.run_pump(
             [{"type": "chat", "text": ".go nope"}], session=session, drop_reply="cheats")
-        self.assertEqual(upstream, [])
-        self.assertEqual(replies[0]["text"], "Unknown realm: nope")
+        self.assertEqual(len(upstream), 1)
+        self.assertEqual(upstream[0]["type"], "lookup_dimensions")
+        self.assertEqual(upstream[0]["names"], ["nope"])
+        self.assertEqual(replies, [])
+
+    def test_realm_and_goto_lookup_uncached_dimensions_on_demand(self):
+        cases = (
+            (".realm Balls", "Joining Balls", True),
+            ("/goto Balls", "Joining Balls", True),
+            (".realm Nobody", "Unknown player: Nobody", False),
+            (".goto Nobody", "Unknown realm: Nobody", False),
+        )
+        for command, expected, found in cases:
+            with self.subTest(command=command):
+                session = {
+                    "player": {"id": "a" * 32, "name": "Me"},
+                    "realm": {"kind": "hall"},
+                }
+                ctx, upstream, replies = self.run_pump(
+                    [{"type": "chat", "text": command}], session=session,
+                    drop_reply="cheats")
+                self.assertEqual(replies, [])
+                self.assertEqual(len(upstream), 1)
+                lookup = upstream[0]
+                self.assertEqual(lookup["type"], "lookup_dimensions")
+                self.assertEqual(lookup["names"],
+                                 [command.split(None, 1)[1].casefold()])
+                request_id = lookup["request"]
+                self.assertGreaterEqual(request_id, 1_000_000)
+                self.assertIn(request_id, session["pending_dimension_lookups"])
+                up_send, up_recv = socket.socketpair()
+                sender, src = socket.socketpair()
+                dst, receiver = socket.socketpair()
+                for sock in (up_send, up_recv, sender, src, dst, receiver):
+                    sock.settimeout(3)
+                session["upstream_sock"] = up_send
+                session.pop("client_gone", None)
+                worker = threading.Thread(target=ctx["pump"],
+                                          args=(src, dst, "S>C", None, session))
+                worker.start()
+                try:
+                    dims = ([{"key": "book-b3e62f6926d3864f", "title": "Balls",
+                              "seed": 7, "terrain": 8}] if found else [])
+                    sender.sendall(encode({
+                        "type": "dimension_entries", "request": request_id,
+                        "dimensions": dims}))
+                    sender.shutdown(socket.SHUT_WR)
+                    worker.join(timeout=3)
+                    self.assertFalse(worker.is_alive())
+                    joins = read_all(up_recv)
+                    if found:
+                        self.assertEqual(joins, [{"type": "join", "realm": {
+                            "kind": "dimension",
+                            "key": "book-b3e62f6926d3864f"}}])
+                        self.assertEqual(session["dimensions"][
+                            "book-b3e62f6926d3864f"]["title"], "Balls")
+                        self.assertEqual(session["dimension_seeds"][
+                            "book-b3e62f6926d3864f"], {"seed": 7, "terrain": 8})
+                    else:
+                        self.assertEqual(joins, [])
+                    client_frames = read_all(receiver)
+                    self.assertEqual([f["text"] for f in client_frames], [expected])
+                    self.assertEqual(read_all(sender), [])
+                    self.assertEqual(session["pending_dimension_lookups"], {})
+                finally:
+                    for sock in (up_send, up_recv, sender, src, dst, receiver):
+                        sock.close()
 
     def test_dimension_directory_populates_go_cache(self):
         ctx = load_pump()
@@ -1908,8 +1974,10 @@ class CheatCommands(unittest.TestCase):
                 _, upstream, replies = self.run_pump(
                     [{"type": "chat", "text": command}], session=session,
                     drop_reply="cheats")
-                self.assertEqual(upstream, [])
-                self.assertEqual(replies[0]["text"], "Unknown player: nobody")
+                self.assertEqual(len(upstream), 1)
+                self.assertEqual(upstream[0]["type"], "lookup_dimensions")
+                self.assertEqual(upstream[0]["names"], ["nobody"])
+                self.assertEqual(replies, [])
 
     def test_time_and_day_commands_update_local_clock(self):
         clock = {"time": 50000.0, "sky": 0, "left": 100.0,

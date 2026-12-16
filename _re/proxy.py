@@ -47,6 +47,9 @@ TRANSPARENT = os.environ.get("PEBBLE_PROXY_TRANSPARENT") == "1"
 INJECT_OPERATOR = os.environ.get("PEBBLE_PROXY_OPERATOR", "1") != "0"
 INJECT_SUPPORTER = os.environ.get("PEBBLE_PROXY_SUPPORTER") == "1"
 DAY_LOCK_INTERVAL = 0.5
+# Synthetic `lookup_dimensions` request ids start above the range the client
+# uses for its own lookup requests, so responses cannot be confused.
+DIMENSION_LOOKUP_REQUEST_BASE = 1_000_000
 SPLIT_SPECTATOR = os.environ.get("PEBBLE_PROXY_SPLIT_SPECTATOR") == "1"
 # Join/leave notice shape: "styled" (the '>>' line), "supporter" (experiment) or
 # "off" (forward the server's join_leave untouched).
@@ -1295,6 +1298,29 @@ def pump(src, dst, tag, spectator=None, session=None):
     if tag == "C>S":
         session["ct_send"] = send_upstream
 
+    def request_dimension_lookup(query, command_kind):
+        """Ask the server for an uncached dimension title and join on reply."""
+        pending = session.setdefault("pending_dimension_lookups", {})
+        now = time.monotonic()
+        for stale_id, stale in list(pending.items()):
+            if (isinstance(stale, dict)
+                    and now - float(stale.get("at") or 0.0) > 30.0):
+                pending.pop(stale_id, None)
+        request_id = int(session.get("next_dimension_lookup_request")
+                         or DIMENSION_LOOKUP_REQUEST_BASE)
+        session["next_dimension_lookup_request"] = request_id + 1
+        pending[request_id] = {"query": query, "command": command_kind,
+                               "at": now}
+        lookup = {"type": "lookup_dimensions", "request": request_id,
+                  "names": [query.casefold()]}
+        payload = json.dumps(lookup, separators=(",", ":")).encode()
+        if not send_upstream(struct.pack(">I", len(payload)) + payload):
+            pending.pop(request_id, None)
+            return None
+        record("P>S", payload)
+        log(f"dimension lookup {request_id}: {query!r} for {command_kind}")
+        return request_id
+
     def enter_ghost(reason):
         if not session.get("ghost"):
             session["ghost"] = True
@@ -2375,6 +2401,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                         realm = session.get("realm") or last_realm
                         target_realm = None
                         label = None
+                        text = None
                         if not go_command:
                             text = "Use .go <realm name>"
                         else:
@@ -2382,7 +2409,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 session, go_command)
                         if target_realm is None:
                             if go_command:
-                                text = f"Unknown realm: {go_command}"
+                                if request_dimension_lookup(go_command, "go") is None:
+                                    text = f"Unknown realm: {go_command}"
                         else:
                             join = {"type": "join", "realm": target_realm}
                             upstream = json.dumps(join, separators=(",", ":")).encode()
@@ -2390,12 +2418,13 @@ def pump(src, dst, tag, spectator=None, session=None):
                             record("P>S", upstream)
                             text = f"Joining {label}"
                             log(f".go {go_command!r} -> join {target_realm} ({label})")
-                        for reply in drop_replies(text, session.get("player"), realm,
-                                                  session.get("look")):
-                            data = json.dumps(reply, separators=(",", ":")).encode()
-                            send_client(src, struct.pack(">I", len(data)) + data)
-                            record("S>C", data)
-                            log(f"cheat reply {reply['type']}: {text}")
+                        if text is not None:
+                            for reply in drop_replies(text, session.get("player"), realm,
+                                                      session.get("look")):
+                                data = json.dumps(reply, separators=(",", ":")).encode()
+                                send_client(src, struct.pack(">I", len(data)) + data)
+                                record("S>C", data)
+                                log(f"cheat reply {reply['type']}: {text}")
                         handled = True
                     realm_command = None
                     if (not handled and m.get("type") in ("chat", "channel_chat")
@@ -2410,6 +2439,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 realm_command = realm_command[1:-1].strip()
                     if realm_command is not None:
                         realm = session.get("realm") or last_realm
+                        text = None
                         if not realm_command:
                             text = realm_info_text(realm, session.get("player"),
                                                    session.get("dimensions"),
@@ -2418,7 +2448,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                             target_realm, label, kind = resolve_realm_query(
                                 session, realm_command)
                             if target_realm is None:
-                                text = f"Unknown player: {realm_command}"
+                                if request_dimension_lookup(realm_command, "realm") is None:
+                                    text = f"Unknown player: {realm_command}"
                             else:
                                 join = {"type": "join", "realm": target_realm}
                                 upstream = json.dumps(join, separators=(",", ":")).encode()
@@ -2429,12 +2460,13 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 else:
                                     text = f"Joining {label}"
                                 log(f".realm {label} -> join {target_realm}")
-                        for reply in drop_replies(text, session.get("player"), realm,
-                                                  session.get("look")):
-                            data = json.dumps(reply, separators=(",", ":")).encode()
-                            send_client(src, struct.pack(">I", len(data)) + data)
-                            record("S>C", data)
-                            log(f"cheat reply {reply['type']}: {text}")
+                        if text is not None:
+                            for reply in drop_replies(text, session.get("player"), realm,
+                                                      session.get("look")):
+                                data = json.dumps(reply, separators=(",", ":")).encode()
+                                send_client(src, struct.pack(">I", len(data)) + data)
+                                record("S>C", data)
+                                log(f"cheat reply {reply['type']}: {text}")
                         handled = True
                     ignore_cmd = (parse_ignore_command(m.get("text"))
                                   if not handled and m.get("type") in ("chat", "channel_chat")
@@ -2745,6 +2777,41 @@ def pump(src, dst, tag, spectator=None, session=None):
                         for key in sm["dimensions"]:
                             if isinstance(key, str) and key not in dims:
                                 dims[key] = {"key": key, "title": ""}
+                    if sm.get("type") == "dimension_entries":
+                        pending_lookups = session.get("pending_dimension_lookups")
+                        request_id = sm.get("request")
+                        if (isinstance(pending_lookups, dict)
+                                and type(request_id) is int):
+                            lookup = pending_lookups.pop(request_id, None)
+                            if isinstance(lookup, dict):
+                                handled = True
+                                query = lookup.get("query")
+                                command_kind = lookup.get("command") or "realm"
+                                target_realm, label, kind = resolve_realm_query(
+                                    session, query)
+                                if target_realm is None:
+                                    if command_kind == "go":
+                                        text = f"Unknown realm: {query}"
+                                    else:
+                                        text = f"Unknown player: {query}"
+                                else:
+                                    join = {"type": "join", "realm": target_realm}
+                                    upstream = json.dumps(
+                                        join, separators=(",", ":")).encode()
+                                    send_upstream(struct.pack(">I", len(upstream)) + upstream)
+                                    record("P>S", upstream)
+                                    if command_kind == "realm" and kind == "player":
+                                        text = f"Joining {label}'s realm"
+                                    else:
+                                        text = f"Joining {label}"
+                                    log(f".{command_kind} {query!r} -> join "
+                                        f"{target_realm} ({label})")
+                                realm = session.get("realm") or last_realm
+                                for reply in drop_replies(
+                                        text, session.get("player"), realm,
+                                        session.get("look")):
+                                    send_packet_to_client(reply)
+                                    log(f"cheat reply {reply['type']}: {text}")
                     if sm.get("type") in ("roster", "friends", "friends_page") \
                             and isinstance(sm.get("players"), list):
                         known = session.setdefault("players_by_name", {})
