@@ -13,9 +13,12 @@ never forwarded. They are plain text on purpose - the stock client eats every
 unknown `/` token before it reaches the proxy, so the dot forms are the only ones
 that arrive. `/g`, `/d`, `/drop` and `/s` still work for clients that forward them.
 
-`<item>` accepts `<id>`, `<id>:<data>`, or a known item name from
-`_re/item_names.py`. The data suffix selects a block/item variant, for example
-`.g 212:34` for Mintfrost (block 212, data 34; data 50 selects the same variant).
+`<item>` accepts `<id>`, `<id>:<data>`, a known item name from
+`_re/item_names.py`, or a namespaced shop grant such as `cape:snowfall`,
+`cosmetic:elf_boots`, or `item:christmas_tree` (case-insensitive; mapped like
+the client's own grant parser, with `cape:snowfall` producing item 297 with
+`mat: 3`). The data suffix selects a block/item variant, for example `.g 212:34`
+for Mintfrost (block 212, data 34; data 50 selects the same variant).
 
 | command | what goes upstream | reply |
 |---|---|---|

@@ -240,10 +240,45 @@ def parse_tp_command(text, origin):
     return tuple(out)
 
 
+# Namespaced shop grants (client parser at 0x1411ce270). Each entry maps to
+# (item_id, data, extra stack fields, display-name override).
+GRANT_SPECS = {
+    "cape:snowfall": (297, 0, {"mat": 3}, "Snowfall Cape"),
+    "cosmetic:santa_hat": (632, 0, {}, None),
+    "cosmetic:reindeer_antlers": (633, 0, {}, None),
+    "cosmetic:christmas_jumper": (634, 0, {}, None),
+    "cosmetic:elf_boots": (635, 0, {}, None),
+    "cosmetic:candy_cane_pickaxe": (636, 0, {}, None),
+    "cosmetic:snow_body": (642, 0, {}, None),
+    "cosmetic:snow_boots": (643, 0, {}, None),
+    "cosmetic:snow_head": (641, 0, {}, None),
+    "cosmetic:snowman_hat": (639, 0, {}, None),
+    "cosmetic:snowman_scarf": (640, 0, {}, None),
+    "cosmetic:wizard_hat": (638, 0, {}, None),
+    "item:candy_cane": (215, 0, {}, None),
+    "item:christmas_bed": (644, 0, {}, None),
+    "item:christmas_tree": (645, 0, {}, None),
+    "item:present": (229, 0, {}, None),
+}
+
+
+def grant_extra(token):
+    """Return the extra stack fields/name override for a namespaced grant."""
+    if not isinstance(token, str):
+        return {}, None
+    spec = GRANT_SPECS.get(token.casefold())
+    if spec is None:
+        return {}, None
+    return dict(spec[2]), spec[3]
+
+
 def parse_item_spec(token):
-    """Return (item_id, data) for '<id>[:<data>]' or a known item name."""
+    """Return (item_id, data) for '<id>[:<data>]', a name, or a grant token."""
     if not isinstance(token, str) or not token:
         return None
+    grant = GRANT_SPECS.get(token.casefold())
+    if grant is not None:
+        return grant[0], grant[1]
     item_part, sep, data_part = token.partition(":")
     if sep:
         try:
@@ -447,7 +482,7 @@ def encode_progress_frames(save, chunk_size=7500):
 
 
 def parse_cheat_command(text):
-    """Return (action, item_id, count, data) for .g / .d cheat commands."""
+    """Return (action, item_id, count, data, extra) for .g / .d commands."""
     if not isinstance(text, str):
         return None
     parts = text.strip().split()
@@ -474,7 +509,8 @@ def parse_cheat_command(text):
     item, data = spec
     if not (1 <= count <= DROP_MAX_COUNT):
         return None
-    return action, item, count, data
+    extra, _label = grant_extra(parts[1])
+    return action, item, count, data, extra
 
 
 def parse_summon_command(text, origin):
@@ -608,16 +644,22 @@ def parse_ct_command(text, origin=None):
     return ("start", item_id, count, data, interval, spot)
 
 
-def make_stack(item_id, count, data=0):
-    """Build a SavedStack-like dict, keeping nonzero data metadata."""
+def make_stack(item_id, count, data=0, extra=None):
+    """Build a SavedStack-like dict, keeping nonzero data and extra metadata."""
     stack = {"id": item_id, "n": count}
     if data:
         stack["data"] = data
+    if isinstance(extra, dict):
+        for key, value in extra.items():
+            if key not in ("id", "n") and value is not None:
+                stack[key] = value
     return stack
 
 
-def item_label(item_id, data=0):
+def item_label(item_id, data=0, extra=None):
     """Display name for an item/block id (+ optional data) from our tables."""
+    if item_id == 297 and isinstance(extra, dict) and extra.get("mat") == 3:
+        return "Snowfall Cape"
     name = DROP_NAMES.get(item_id)
     if name is not None:
         return name
@@ -1264,12 +1306,12 @@ def pump(src, dst, tag, spectator=None, session=None):
                     cheat = (parse_cheat_command(m.get("text"))
                              if not handled and m.get("type") in ("chat", "channel_chat") else None)
                     if cheat is not None:
-                        action, item_id, count, item_data = cheat
-                        name = item_label(item_id, item_data)
+                        action, item_id, count, item_data, item_extra = cheat
+                        name = item_label(item_id, item_data, item_extra)
                         realm = session.get("realm") or last_realm
                         if action == "give":
                             refused_ids = session.get("give_refused_ids") or set()
-                            if (item_data != 0
+                            if (item_data != 0 or bool(item_extra)
                                     or (item_id < 256 and item_id not in LIVE_CREATIVE_IDS)
                                     or item_id in refused_ids):
                                 # The client whitelist is only a local gate: the
@@ -1282,7 +1324,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                                     max_stack = item_max_stack(item_id)
                                     count = min(count, max_stack)
                                     item = {"id": next_drop_id(),
-                                            "stack": make_stack(item_id, count, item_data),
+                                            "stack": make_stack(item_id, count, item_data,
+                                                                item_extra),
                                             "p": list(last_pose), "v": [0.0, 0.0, 0.0],
                                             "delay": 1.6, "held": True}
                                     if max_stack > 1:
@@ -1311,6 +1354,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                                                   if now - entry.get("at", 0.0) <= 5.0]
                                     pending.append({
                                         "item": item_id, "count": count, "data": item_data,
+                                        "extra": dict(item_extra) if item_extra else {},
                                         "realm": dict(realm) if isinstance(realm, dict) else realm,
                                         "pose": list(last_pose), "at": now,
                                         "player": dict(session.get("player") or {}),
@@ -1329,7 +1373,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 max_stack = item_max_stack(item_id)
                                 count = min(count, max_stack)
                                 item = {"id": next_drop_id(),
-                                        "stack": make_stack(item_id, count, item_data),
+                                        "stack": make_stack(item_id, count, item_data,
+                                                            item_extra),
                                         "p": spot, "v": [0.0, 0.0, 0.0],
                                         "delay": 1.6, "held": True}
                                 if max_stack > 1:
@@ -2286,8 +2331,9 @@ def pump(src, dst, tag, spectator=None, session=None):
                             pending_give = pending_gives.pop(0)
                             item_id = pending_give.get("item")
                             item_data = pending_give.get("data", 0)
+                            item_extra = pending_give.get("extra") or {}
                             count = pending_give.get("count", 1)
-                            name = item_label(item_id, item_data)
+                            name = item_label(item_id, item_data, item_extra)
                             realm = pending_give.get("realm") or session.get("realm") or last_realm
                             pose = list(pending_give.get("pose") or [0.0, 0.0, 0.0])
                             refused_ids = session.setdefault("give_refused_ids", set())
@@ -2297,7 +2343,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                             count = min(count, max_stack)
                             if DROP_UPSTREAM:
                                 item = {"id": next_drop_id(),
-                                        "stack": make_stack(item_id, count, item_data),
+                                        "stack": make_stack(item_id, count, item_data,
+                                                            item_extra),
                                         "p": pose, "v": [0.0, 0.0, 0.0],
                                         "delay": 1.6, "held": True}
                                 if max_stack > 1:

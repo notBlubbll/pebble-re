@@ -28,11 +28,14 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               "parse_ignore_command", "is_ignored_chat", "parse_block_spot",
               "decode_save_pages",
               "armor_from_outfit", "canonical_slot", "set_inventory_slot", "encode_progress_frames",
-              "held_stack_from_save",
+              "held_stack_from_save", "grant_extra",
               "record_painting",
               "next_drop_id", "drop_replies", "held_item", "item_max_stack"}
     body = [node for node in tree.body
-            if isinstance(node, ast.FunctionDef) and node.name in wanted]
+            if (isinstance(node, ast.FunctionDef) and node.name in wanted)
+            or (isinstance(node, ast.Assign)
+                and any(isinstance(target, ast.Name) and target.id == "GRANT_SPECS"
+                        for target in node.targets))]
     module = ast.fix_missing_locations(ast.Module(body=body, type_ignores=[]))
     context = {"json": json, "struct": struct, "socket": socket, "time": time,
                "math": __import__("math"),
@@ -993,6 +996,28 @@ class CheatCommands(unittest.TestCase):
         self.assertEqual(drop["item"]["max"], 64)
         self.assertEqual(replies[0]["text"],
                          "Dropped 1 Mintfrost at your feet (give refused)")
+
+    def test_namespaced_shop_grants_work_as_item_specs(self):
+        messages = [{"type": "pose_motion", "position": [3.0, 64.0, 4.0],
+                     "yaw": 1.0, "motion": 1},
+                    {"type": "chat", "text": "/g cape:Snowfall"}]
+        _, upstream, replies = self.run_pump(messages, drop_reply="cheats")
+        drop = upstream[-1]
+        self.assertEqual(drop["type"], "throw_ground_item")
+        self.assertEqual(drop["item"]["stack"], {"id": 297, "n": 1, "mat": 3})
+        self.assertEqual(replies[0]["text"],
+                         "Dropped 1 Snowfall Cape at your feet (give refused)")
+        _, upstream, _ = self.run_pump(
+            [{"type": "chat", "text": "/g cosmetic:elf_boots"}], drop_reply="cheats")
+        self.assertEqual(upstream[-1], {"type": "creative_stack", "item": 635, "count": 1})
+        for command, item_id in (("/d item:christmas_tree", 645),
+                                 ("/g item:present", 229)):
+            with self.subTest(command=command):
+                _, upstream, replies = self.run_pump(
+                    [{"type": "chat", "text": command}], drop_reply="cheats")
+                self.assertEqual(upstream[-1]["type"], "throw_ground_item")
+                self.assertEqual(upstream[-1]["item"]["stack"]["id"], item_id)
+                self.assertIn("Dropped 1", replies[0]["text"])
 
     def test_drop_keeps_item_data(self):
         messages = [{"type": "pose_motion", "position": [1.0, 64.0, 2.0],
