@@ -1578,6 +1578,32 @@ class ServerProtocol(unittest.TestCase):
         notice = self.wire.until("styled_chat")
         self.assertIn("Time set to 1000", notice["text"])
 
+    def test_dot_realm_and_realms_commands(self):
+        self.join(HALL)
+        self.wire.send({"type": "channel_chat", "text": ".realm", "global": True})
+        self.assertEqual(self.wire.until("styled_chat")["text"], "Realm: the Hall")
+        self.wire.send({"type": "channel_chat", "text": ".realm nope", "global": True})
+        self.assertEqual(self.wire.until("styled_chat")["text"], "Unknown realm: nope")
+        self.wire.send({"type": "channel_chat", "text": ".realms Test", "global": True})
+        self.assertEqual(self.wire.until("realms")["dimensions"], [DIM["key"]])
+        directory = self.wire.until("dimension_directory")
+        self.assertEqual(directory["dimensions"][0]["key"], DIM["key"])
+        header = self.wire.until("styled_chat")
+        self.assertIn("Realms matching 'test'", header["text"])
+        notice = self.wire.until("styled_chat")
+        self.assertIn("Test realm", notice["text"])
+        self.assertTrue(notice["text"].startswith("- "), notice["text"])
+        self.wire.send({"type": "channel_chat", "text": ".realm Test realm", "global": True})
+        joined = self.wire.until("joined")
+        self.assertEqual(joined["realm"], DIM)
+        self.assertEqual(self.wire.until("styled_chat")["text"], "Joining Test realm")
+        self.wire.send({"type": "channel_chat", "text": ".realm", "global": True})
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         f"Realm: Test realm ({DIM['key']})")
+        self.wire.send({"type": "channel_chat", "text": ".dimension hall", "global": True})
+        self.assertEqual(self.wire.until("joined")["realm"], HALL)
+        self.assertEqual(self.wire.until("styled_chat")["text"], "Joining Hall")
+
     def test_reference_worlds_shop_and_leaderboard(self):
         self.wire.send({"type": "list_realms"})
         self.assertEqual(self.wire.until("realms")["dimensions"], [DIM["key"]])

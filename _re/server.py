@@ -4,7 +4,7 @@ Run:  python _re/server.py
 Then: $env:PEBBLE_SERVER = "127.0.0.1:28443"; Pebble.exe
 Every frame is logged to _re/captures/server-<ts>.log.
 """
-import socket, json, struct, zlib, threading, datetime, os, secrets, base64, gzip, time, hashlib, re, sqlite3, math, sys
+import socket, json, struct, zlib, threading, datetime, os, secrets, base64, gzip, time, hashlib, re, sqlite3, math, sys, random
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from mods.private_server.commands import test_realm as test_realm_mod, v as vanish_mod
@@ -847,10 +847,128 @@ def spawn_ground_item(c, state, item_id, count):
     cheat_notice(c, state, f"dropped {count} item {item_id} at your feet")
 
 
+def realm_catalog():
+    """Return the dimension entries the local server exposes to the client."""
+    keys = list(dict.fromkeys(FEATURED_DIMENSIONS +
+                [key[10:] for key in REALMS if key.startswith("dimension:")]))[:64]
+    return [dimension_info({"kind": "dimension", "key": key}) for key in keys]
+
+
+def send_realm_list(c):
+    dimensions = realm_catalog()
+    send(c, {"type": "realms", "dimensions": [d["key"] for d in dimensions]})
+    send(c, {"type": "dimension_directory", "dimensions": dimensions})
+
+
+def realm_info_text(state):
+    realm = state.get("realm") or {"kind": "hall"}
+    kind = realm.get("kind")
+    if kind == "hall":
+        return "Realm: the Hall"
+    if kind == "home":
+        owner = realm.get("owner")
+        if owner == state.get("id"):
+            return "Realm: your home"
+        with lock:
+            peer = SESSIONS.get(owner) if isinstance(owner, str) else None
+        if peer and peer.get("name"):
+            return f"Realm: {peer['name']}'s home"
+        if isinstance(owner, str) and owner:
+            return f"Realm: home of {owner}"
+        return "Realm: home"
+    if kind == "dimension":
+        key = realm.get("key")
+        info = REFERENCE_DIMENSIONS.get(key, {}) if isinstance(key, str) else {}
+        title = info.get("title")
+        if title and isinstance(key, str) and key:
+            return f"Realm: {title} ({key})"
+        if isinstance(key, str) and key:
+            return f"Realm: dimension {key}"
+        return "Realm: dimension"
+    if isinstance(kind, str) and kind:
+        return f"Realm: {kind}"
+    return "Realm: unknown"
+
+
+def resolve_local_realm(state, query):
+    """Resolve `.realm`/`.dimension` argument to (realm, label, kind)."""
+    if not isinstance(query, str) or not query:
+        return None, None, None
+    key_cf = query.casefold()
+    if key_cf in ("hall", "the hall", "hallway"):
+        return {"kind": "hall"}, "Hall", "hall"
+    if key_cf in ("home", "my home"):
+        return {"kind": "home", "owner": state["id"]}, "Home", "home"
+    dimensions = dict(REFERENCE_DIMENSIONS)
+    for key in REALMS:
+        if key.startswith("dimension:"):
+            dim_key = key[10:]
+            dimensions.setdefault(dim_key, {"key": dim_key, "title": dim_key})
+    match = None
+    if query in dimensions:
+        match = dimensions[query]
+    else:
+        exact = [d for d in dimensions.values()
+                 if isinstance(d, dict)
+                 and ((d.get("key") or "").casefold() == key_cf
+                      or (d.get("title") or "").casefold() == key_cf)]
+        if len(exact) == 1:
+            match = exact[0]
+        else:
+            prefix = {d["key"]: d for d in dimensions.values()
+                      if isinstance(d, dict) and d.get("key")
+                      and ((d.get("key", "").casefold().startswith(key_cf))
+                           or (d.get("title") or "").casefold().startswith(key_cf))}
+            if len(prefix) == 1:
+                match = next(iter(prefix.values()))
+    if match is not None:
+        return ({"kind": "dimension", "key": match["key"]},
+                match.get("title") or match["key"], "dimension")
+    with lock:
+        peers = [peer for peer in SESSIONS.values()
+                 if peer.get("joined") and isinstance(peer.get("name"), str)]
+    target = next((peer for peer in peers
+                   if peer["name"].casefold() == key_cf), None)
+    if target is None:
+        matches = [peer for peer in peers if peer["name"].casefold().startswith(key_cf)]
+        if len(matches) == 1:
+            target = matches[0]
+    if target is not None and isinstance(target.get("realm"), dict):
+        return dict(target["realm"]), target["name"], "player"
+    return None, None, None
+
+
+def realm_list_lines(query=""):
+    dimensions = realm_catalog()
+    by_title = {}
+    for entry in dimensions:
+        title = (entry.get("title") or entry.get("key") or "").casefold()
+        by_title[title] = by_title.get(title, 0) + 1
+    lines = ["- Hall", "- Your home"]
+    for entry in dimensions:
+        title = entry.get("title") or entry.get("key")
+        key = entry.get("key")
+        if key and by_title.get(title.casefold(), 0) > 1:
+            lines.append(f"- {title} ({key})")
+        elif title:
+            lines.append(f"- {title}")
+    query = query.casefold()
+    if query:
+        lines = [line for line in lines if query in line.casefold()]
+        if not lines:
+            return [f"No realms matching: {query}"]
+        return [f"Realms matching '{query}':"] + lines
+    return ["Realms (Hall, home, and generated dimensions):"] + lines
+
+
 def dot_command(c, state, text):
     """Local cheat commands. A dot-prefixed line never reaches world chat."""
     parts = text.split()
     head = parts[0].lower() if parts else ""
+    raw = text.strip().split(None, 1)
+    arg_text = raw[1].strip() if len(raw) == 2 else ""
+    if arg_text[:1] in ("'", '"') and len(arg_text) >= 2 and arg_text[-1] == arg_text[0]:
+        arg_text = arg_text[1:-1].strip()
     if head == ".c" and len(parts) == 1:
         current = state.get("mode", "creative")
         set_player_mode(c, state, "survival" if current == "creative" else "creative")
@@ -867,6 +985,36 @@ def dot_command(c, state, text):
     elif parse_time_command(text) is not None:
         action, value = parse_time_command(text)
         handle_time_command(c, state, action, value)
+    elif head in (".realm", ".dimension"):
+        if not arg_text or arg_text.casefold() == "list":
+            if arg_text.casefold() == "list":
+                send_realm_list(c)
+                for line in realm_list_lines():
+                    cheat_notice(c, state, line)
+            else:
+                cheat_notice(c, state, realm_info_text(state))
+        elif arg_text.casefold() == "random":
+            dimensions = realm_catalog()
+            current = (state.get("realm") or {}).get("key")
+            candidates = [d for d in dimensions if d.get("key") != current] or dimensions
+            if not candidates:
+                cheat_notice(c, state, "No realms in the realm list yet.")
+            else:
+                entry = random.choice(candidates)
+                join_realm(c, state, {"kind": "dimension", "key": entry["key"]})
+                cheat_notice(c, state, f"Joining {entry.get('title') or entry['key']}")
+        else:
+            target, label, kind = resolve_local_realm(state, arg_text)
+            if target is None:
+                cheat_notice(c, state, f"Unknown realm: {arg_text}")
+            else:
+                join_realm(c, state, target)
+                suffix = "'s realm" if kind == "player" else ""
+                cheat_notice(c, state, f"Joining {label}{suffix}")
+    elif head == ".realms":
+        send_realm_list(c)
+        for line in realm_list_lines(arg_text):
+            cheat_notice(c, state, line)
     elif head == ".hub" and len(parts) == 1:
         join_realm(c, state, {"kind": "hall"})
     elif head in (".d", ".drop") and len(parts) in (2, 3):
@@ -1552,11 +1700,7 @@ def handle(c, addr):
                 send(c, {"type": "recent_paintings",
                          "ids": [p["id"] for p in snapshot[:9]]})
             elif t == "list_realms":
-                keys = list(dict.fromkeys(FEATURED_DIMENSIONS +
-                            [key[10:] for key in REALMS if key.startswith("dimension:")]))[:64]
-                dimensions = [dimension_info({"kind": "dimension", "key": key}) for key in keys]
-                send(c, {"type": "realms", "dimensions": [d["key"] for d in dimensions]})
-                send(c, {"type": "dimension_directory", "dimensions": dimensions})
+                send_realm_list(c)
             elif t == "lookup_dimensions":
                 dimensions = [dimension_info({"kind": "dimension", "key": key})
                               for key in msg.get("names", []) if isinstance(key, str)]
