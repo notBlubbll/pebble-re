@@ -58,6 +58,16 @@ NOTICE_DELAY = float(os.environ.get("PEBBLE_PROXY_NOTICE_DELAY", "30"))
 VANISH_RETURN_MODE = os.environ.get("PEBBLE_PROXY_VANISH_RETURN_MODE", "")
 PRIVATE_UPSTREAM = os.environ.get("PEBBLE_PROXY_PRIVATE_UPSTREAM", "")
 DROP_UPSTREAM = os.environ.get("PEBBLE_PROXY_DROP_UPSTREAM", "1") != "0"
+# Owner warning: poll the public website online list and warn locally when the
+# configured account name (default "pebble") appears in it.
+OWNER_WARNING_ENABLED = os.environ.get("PEBBLE_PROXY_OWNER_WARNING", "1") != "0"
+OWNER_WARNING_URL = os.environ.get(
+    "PEBBLE_PROXY_OWNER_WARNING_URL", "https://pebbleworlds.com/api/online")
+OWNER_WARNING_INTERVAL = float(
+    os.environ.get("PEBBLE_PROXY_OWNER_WARNING_INTERVAL", "300"))
+OWNER_WARNING_TIMEOUT = float(
+    os.environ.get("PEBBLE_PROXY_OWNER_WARNING_TIMEOUT", "10"))
+OWNER_WARNING_NAME = os.environ.get("PEBBLE_PROXY_OWNER_NAME", "pebble")
 
 # "/give <item> [count]" (alias "/g") and "/drop <item> [count]" are
 # proxy-local commands.
@@ -1185,6 +1195,84 @@ def record(direction, body):
         }) + "\n")
 
 
+def fetch_online_json(url=None, timeout=None):
+    """Fetch the public website /api/online JSON document."""
+    import urllib.request
+    target = url or OWNER_WARNING_URL
+    if timeout is None:
+        timeout = OWNER_WARNING_TIMEOUT
+    request = urllib.request.Request(
+        target, headers={"User-Agent": "pebble-re-proxy/1"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        raw = response.read(1024 * 1024)
+    return json.loads(raw.decode("utf-8"))
+
+
+def owner_online_names(payload, owner="pebble"):
+    """Return online names matching `owner` (case-insensitive) in /api/online."""
+    online = payload.get("online") if isinstance(payload, dict) else None
+    if not isinstance(online, list):
+        return []
+    target = str(owner).casefold()
+    matches = []
+    for entry in online:
+        name = entry.get("name") if isinstance(entry, dict) else entry
+        if isinstance(name, str) and name.casefold() == target:
+            matches.append(name)
+    return matches
+
+
+def owner_warning_packet(payload, owner="pebble"):
+    """Build the local client warning packet when the owner is online."""
+    names = owner_online_names(payload, owner)
+    if not names:
+        return None
+    return {"type": "error",
+            "message": f"Owner warning: {names[0]} is online!"}
+
+
+def send_local_packet(session, client_sock, packet):
+    """Send a proxy-generated S>C frame to the client under the write lock."""
+    data = json.dumps(packet, separators=(",", ":")).encode()
+    frame = struct.pack(">I", len(data)) + data
+    sock = (session.get("client_out") if isinstance(session, dict) else None) or client_sock
+    write_lock = (session.setdefault("client_write_lock", threading.Lock())
+                  if isinstance(session, dict) else threading.Lock())
+    try:
+        with write_lock:
+            sock.sendall(frame)
+    except OSError:
+        if isinstance(session, dict):
+            session["client_gone"] = True
+        return False
+    record("S>C", data)
+    return True
+
+
+def start_owner_warning_poller(session, client_sock):
+    """Poll /api/online in the background and warn locally when owner is on."""
+    if not OWNER_WARNING_ENABLED or OWNER_WARNING_INTERVAL <= 0:
+        return None
+    stop = session.setdefault("owner_warning_stop", threading.Event())
+
+    def loop():
+        while not stop.is_set() and not session.get("client_gone"):
+            try:
+                payload = fetch_online_json()
+                packet = owner_warning_packet(payload, OWNER_WARNING_NAME)
+                if packet is not None and send_local_packet(session, client_sock, packet):
+                    log(f"owner warning: {packet['message']}")
+            except Exception as exc:
+                log(f"owner warning poll failed: {exc!r}")
+            if stop.wait(OWNER_WARNING_INTERVAL):
+                break
+
+    thread = threading.Thread(target=loop, daemon=True,
+                              name="pebble-owner-warning")
+    thread.start()
+    return thread
+
+
 def pump(src, dst, tag, spectator=None, session=None):
     global FORCED_MODE
     buf = b""
@@ -1196,11 +1284,14 @@ def pump(src, dst, tag, spectator=None, session=None):
     last_realm = {"kind": "hall"}
     session = {} if session is None else session
 
+    client_write_lock = session.setdefault("client_write_lock", threading.Lock())
+
     def send_client(sock, data):
-        if spectator is None:
-            sock.sendall(data)
-        else:
-            spectator.send_client(sock, data)
+        with client_write_lock:
+            if spectator is None:
+                sock.sendall(data)
+            else:
+                spectator.send_client(sock, data)
 
     # In the C>S pump the client socket is src; in the S>C pump it is dst.
     client_sock = src if tag == "C>S" else dst
@@ -3471,10 +3562,16 @@ def handle(c, a):
                    "day_lock": True}
         t1 = threading.Thread(target=pump, args=(c, up, "C>S", spectator, session), daemon=True)
         t2 = threading.Thread(target=pump, args=(up, c, "S>C", spectator, session), daemon=True)
-        t1.start(); t2.start(); t1.join(); t2.join()
+        t1.start(); t2.start()
+        if not TRANSPARENT:
+            start_owner_warning_poller(session, c)
+        t1.join(); t2.join()
     except Exception as e:
         log(f"handle error {e!r}")
     finally:
+        stop = session.get("owner_warning_stop")
+        if stop is not None:
+            stop.set()
         for s in (c, up, session.get("upstream_sock")):
             try:
                 if s: s.close()

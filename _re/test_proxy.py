@@ -38,7 +38,9 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               "record_painting", "parse_hub_template_command",
               "resolve_hub_template_path", "hub_template_load",
               "hub_template_active", "current_seed_text",
-              "next_drop_id", "drop_replies", "held_item", "item_max_stack"}
+              "next_drop_id", "drop_replies", "held_item", "item_max_stack",
+              "fetch_online_json", "owner_online_names", "owner_warning_packet",
+              "send_local_packet", "start_owner_warning_poller"}
     body = [node for node in tree.body
             if (isinstance(node, ast.FunctionDef) and node.name in wanted)
             or (isinstance(node, ast.Assign)
@@ -55,6 +57,11 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                "INJECT_SUPPORTER": inject_supporter,
                "DAY_LOCK_INTERVAL": 0.5,
                "DIMENSION_LOOKUP_REQUEST_BASE": 1_000_000,
+               "OWNER_WARNING_ENABLED": True,
+               "OWNER_WARNING_URL": "https://pebbleworlds.com/api/online",
+               "OWNER_WARNING_INTERVAL": 300.0,
+               "OWNER_WARNING_TIMEOUT": 10.0,
+               "OWNER_WARNING_NAME": "pebble",
                "random": __import__("random"),
                "FORCED_MODE": "creative", "record": lambda *_: None, "log": lambda *_: None,
                "DROP_UPSTREAM": drop_upstream, "DROP_REPLY": drop_reply,
@@ -1671,6 +1678,43 @@ class CheatCommands(unittest.TestCase):
                     self.assertEqual(upstream,
                                      [] if expected_join is None else [expected_join])
                     self.assertEqual(replies[0]["text"], expected_text)
+
+    def test_owner_warning_poller_sends_local_warning_when_pebble_online(self):
+        ctx = load_pump()
+        self.assertEqual(ctx["owner_online_names"](
+            {"online": [{"name": "Pebble", "style": "plain"},
+                        {"name": "other", "style": "plain"}]}, "pebble"),
+            ["Pebble"])
+        self.assertEqual(ctx["owner_online_names"](
+            {"online": [{"name": "other"}]}, "pebble"), [])
+        self.assertIsNone(ctx["owner_warning_packet"]({"online": []}))
+        self.assertEqual(ctx["owner_warning_packet"](
+            {"online": [{"name": "pebble", "style": "plain"}]}),
+            {"type": "error", "message": "Owner warning: pebble is online!"})
+        self.assertIsNone(ctx["owner_warning_packet"]({"bad": "shape"}))
+
+        ctx["OWNER_WARNING_INTERVAL"] = 0.05
+        ctx["fetch_online_json"] = lambda: {
+            "online": [{"name": "Pebble", "style": "plain"},
+                       {"name": "other", "style": "plain"}]}
+        session = {}
+        sender, receiver = socket.socketpair()
+        for sock in (sender, receiver):
+            sock.settimeout(3)
+        session["client_out"] = sender
+        try:
+            thread = ctx["start_owner_warning_poller"](session, sender)
+            self.assertIsNotNone(thread)
+            self.assertEqual(read_frame(receiver), {
+                "type": "error",
+                "message": "Owner warning: Pebble is online!"})
+            session["client_gone"] = True
+            session["owner_warning_stop"].set()
+            thread.join(timeout=2)
+            self.assertFalse(thread.is_alive())
+        finally:
+            sender.close()
+            receiver.close()
 
     def test_dimension_directory_populates_go_cache(self):
         ctx = load_pump()

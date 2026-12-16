@@ -34,6 +34,7 @@ which is plain text. The emulator is incomplete and not production-ready.
 
 - [`client/README.md`](client/README.md) — minimal GUI test client: controls, console
   commands, server modes, protocol coverage, Hall geometry and official test results
+- [`API.md`](API.md) - Pebble website `/api/` endpoints used by the client and proxy
 - [`docs/OFFSETS.md`](docs/OFFSETS.md) - client offset derivation and re-harvesting after updates
 - [`docs/BLOCKS.md`](docs/BLOCKS.md) - exploratory, bounded block-state reconstruction
 - [`docs/ITEMS.md`](docs/ITEMS.md) — statically decoded item records and limits

@@ -289,6 +289,20 @@ forces an immediate upstream reconnect from inside the proxy; it replies
 If a second `.reconnect` is sent while a reconnect handshake is in flight, the
 proxy restarts the attempt immediately.
 
+## Owner online warning
+
+While a non-transparent proxy connection is open, the proxy polls
+`https://pebbleworlds.com/api/online` immediately and then every 5 minutes
+(`PEBBLE_PROXY_OWNER_WARNING_INTERVAL=300`). When an `online[].name` matches the
+watched account name case-insensitively (default `pebble`), it sends a
+local-only `{"type":"error","message":"Owner warning: pebble is online!"}` frame
+to the client. Nothing is sent upstream, and poll failures are logged and
+ignored. Configure with `PEBBLE_PROXY_OWNER_WARNING=0` (disable),
+`PEBBLE_PROXY_OWNER_WARNING_URL`, `PEBBLE_PROXY_OWNER_WARNING_INTERVAL`,
+`PEBBLE_PROXY_OWNER_WARNING_TIMEOUT` (default `10` s) and
+`PEBBLE_PROXY_OWNER_NAME`. The website endpoint is documented in
+[`API.md`](../API.md).
+
 ## Painting recording
 
 Every upstream `painting_shared` frame is persisted (deduplicated by its
