@@ -30,14 +30,18 @@ IMAGE_BASE = 0x140000000
 HOOK = 0x14006957B
 ORIGINAL = bytes.fromhex("0f8580040000")
 STUB_ADDRESS = 0x1424BD610
+SEND = 0x1411A1A70
+SUMMON_SYNC_NONCE = 0x53594E43          # ping nonce read by the local server
+SUMMON_SYNC_HELPER = 0x1426EF5CD        # .rsrc spare after slash-prefix WE_STUB
 STUB = bytes.fromhex(
-    "813f2f73756d752e66817f046d6f7526807f066e75204889f1488b9424880100004883c2104d8d47ff4531c9e88f7bba"
-    "fde91bf1bafde9b6c3bafd"
+    "813f2f73756d753366817f046d6f752b807f066e75254889f1e800000000488b9424880100004883c2104d8d47ff4531c9e8"
+    "8f7bbafde91bf1bafde9b6c3bafd"
 )
 FIXUPS = (
-    (44, 45, 0x1400651D0),
-    (49, 50, 0x14006C761),
-    (54, 55, 0x140069A01),
+    (0x19, 0x1A, SUMMON_SYNC_HELPER),
+    (49, 50, 0x1400651D0),
+    (54, 55, 0x14006C761),
+    (59, 60, 0x140069A01),
 )
 
 # Connected plain-chat hook: replicate `mov rcx,rbx; mov rdx,rdi;
@@ -54,25 +58,44 @@ DOT_STUB = bytes.fromhex(
     "7343418a003c2074043c09750549ffc0ebeb4c89d148c1e1044c89040c4d89c34d39c87310418a00"
     "3c2074093c09740549ffc0ebeb4c89c04c29d84889440c0841ffc2ebb244899424f00000004585d2"
     "0f84b40000004c8b04244c8b4c24084c8d15cb0000004983f901724a4983f909774431c031c9410f"
-    "b6140883ea3083fa0977336bc00a01d0ffc14c39c972e783f8227776488d15960000000fb60402c1"
+    "b6140883ea3083fa0977336bc00a01d0ffc14c39c972e783f8227776488d159b0000000fb60402c1"
     "e004498b1402498b4c02084889142448894c2408eb544531db4183fb237334498b42084c39c87522"
     "498b1231c9418a04083c4172063c5a770204203a040a750a48ffc14c39c972e5eb204983c21041ff"
-    "c3ebc64881c4000100004889d94889fae82b1893fee993b6b7fd488b8c24680100004889e2448b84"
-    "24f00000004531c9e80b7abafd4881c400010000e98e0fb8fd0b0a0d0c0e0f101108121314151718"
-    "191a1b1c1d1e1f22202116000102030405060709"
+    "c3ebc64881c4000100004889d94889fae82b1893fee993b6b7fd488b8c2468010000e8000000004889"
+    "e2448b8424f00000004531c9e80b7abafd4881c400010000e98e0fb8fd0b0a0d0c0e0f101108121314"
+    "151718191a1b1c1d1e1f22202116000102030405060709"
 )
 DOT_FIXUPS = (
     (0xAF, 0xB2, 0x141F366B0),   # lea r10, [rip + T1 table]
     (0x150, 0x151, 0x140DEEFD0),
     (0x155, 0x156, 0x140038E3D),
-    (0x170, 0x171, 0x1400651D0),
-    (0x17C, 0x17D, 0x14003E75F),
+    (0x162, 0x163, SUMMON_SYNC_HELPER),
+    (0x175, 0x176, 0x1400651D0),
+    (0x181, 0x182, 0x14003E75F),
 )
 
 
 def relative(opcode, at, target):
     size = len(opcode) + 4
     return opcode + struct.pack("<i", target - (at + size))
+
+
+def make_sync_helper(address=SUMMON_SYNC_HELPER):
+    """Return a tiny helper: rcx=client -> send ping nonce via v.send.
+
+    Lives in the .rsrc spare bytes appended to slash-prefix's WE_STUB, which
+    already maps that section executable. Preserves rcx so callers can call
+    the summon handler right after.
+    """
+    code = bytearray(b"\x51")                      # push rcx (client)
+    code += bytes.fromhex("488d8980060000")          # lea rcx, [rcx+0x680]
+    code += b"\x68" + struct.pack("<I", SUMMON_SYNC_NONCE)  # push nonce
+    code += bytes.fromhex("6a48")                    # push 0x48 (ping variant)
+    code += bytes.fromhex("4889e2")                  # mov rdx, rsp
+    code += relative(b"\xe8", address + len(code), SEND)
+    code += bytes.fromhex("4883c410")                # add rsp, 0x10
+    code += bytes.fromhex("59c3")                    # pop rcx; ret
+    return bytes(code)
 
 
 def make_stub(address=STUB_ADDRESS):

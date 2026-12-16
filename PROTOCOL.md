@@ -98,8 +98,25 @@ contain account credentials and personal game data; do not publish it.
   `players` and `motions` arrays. The official stream included the sender and
   normalized yaw modulo 2π. The local server relays that shape to the sender
   and peers in the same realm; older `pose` messages still use `poses`.
-  Official periodic batching is not reproduced. The local relay has isolated
-  wire tests but has not yet been tested between real clients.
+  The local server relays a batched `poses_moving` snapshot of all visible
+  realm players with parallel `motions` and wraps yaw modulo 2π; bare `pose`
+  frames use normalized yaw too. Verified between real clients.
+
+### v4 record ping/pong nonces
+
+The client sends many internal "v4 record" requests as `ping` nonces: the
+nonce is 8 big-endian bytes consisting of an ASCII `PB...` tag plus a version
+byte. The official server answers those with a `pong` whose nonce is the
+request nonce **+ 1** (next version), which makes the client apply the record.
+Examples observed: `PBGRND\0\x03` → `PBGRND\0\x04` (ground ledger ready),
+`PBGRWH\0\x03` → `PBGRWH\0\x04`, `PBGRRW\0\x01` → `PBGRRW\0\x02`,
+`PBMOTN\0\x03` → `PBMOTN\0\x04` (enables `pose_motion`), `PBMOBS\0\x03` →
+`PBMOBS\0\x04` (and the 05→06, 07→08, 09→0a, 0b→0c variants; enables shared
+mob frames), `PBCHST\0\x03` → `PBCHST\0\x04` (channel-chat latch).
+Echo-only records observed are `PBHEAR\0\x01`, `PBPCLK\0\x01`,
+`PBTEST\0\x03`, and `PBMUSE\0\x01` (no pong); non-PB and even-version
+nonces are echoed unchanged. Without the +1 replies the client never sends
+`get_ground_items`, never runs ground pickup, and never sends `mob_frame`.
 
 ### Ground items: observed drop and pickup packets
 
@@ -298,8 +315,9 @@ operator flag and `pebble` name style are independent of the gold supporter cape
 the `pebble` overhead style without granting operator permissions.
 Every player can change their own game mode through `set_game_mode` or the
 forwarded `/gamemode` aliases; this does not grant operator status or let them
-change another player's mode. Client-side restrictions and in-game behavior
-still need verification. Other admin permissions have not been comprehensively
+change another player's mode. The server does not send `game_mode` on realm
+join, so joining never enforces a mode on the client. Client-side restrictions
+and in-game behavior still need verification. Other admin permissions have not been comprehensively
 implemented. Guest mode has no identity proof, so
 do not treat its allowlist as secure. Password-protected local account mode is
 documented in `docs/LOGIN.md`; fresh sign-in succeeded in a 2026121207 client.
@@ -307,8 +325,11 @@ documented in `docs/LOGIN.md`; fresh sign-in succeeded in a 2026121207 client.
 `PEBBLE_SYNC_SIM=1` enables experimental, in-memory, per-realm clock and mob
 frame relaying. The first joined client is the authority; the server hands
 authority to another same-realm player when necessary, relays captured clock
-and mob-frame shapes to peers and sends peer mob hits to the authority. Mob
-frame notes are not decoded and are omitted. This does not sync independent
+and mob-frame shapes to peers and sends peer mob hits to the authority. A
+client that runs its local `/summon`/`.s` handler sends a `ping` with nonce
+`0x53594e43`; the server treats it as a request to make that sender the
+realm's mob authority so its newly spawned mob is included in the next
+`mob_frame`. Mob frame notes are not decoded and are omitted. This does not sync independent
 server processes, persist clocks/mobs across restarts, or implement all mob
 events. Death reports produce a server chat notice; exact official death-notice
 semantics remain unverified. These mechanisms have wire tests but require

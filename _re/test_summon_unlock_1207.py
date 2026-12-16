@@ -47,9 +47,13 @@ class SummonBridgeCodeTests(unittest.TestCase):
         machine = Uc(UC_ARCH_X86, UC_MODE_64)
         for address, size in ((stub & ~0xfff, 0x2000), (0x140065000, 0xC000),
                               (client, 0x10000), (stack - 0x1000, 0x4000),
-                              (strings, 0x2000)):
+                              (strings, 0x2000),
+                              (bridge.SUMMON_SYNC_HELPER & ~0xfff, 0x2000),
+                              (bridge.SEND & ~0xfff, 0x2000)):
             machine.mem_map(address, size)
         machine.mem_write(stub, bridge.make_stub(stub))
+        machine.mem_write(bridge.SUMMON_SYNC_HELPER,
+                          bridge.make_sync_helper(bridge.SUMMON_SYNC_HELPER))
         machine.mem_write(strings, command)
         tokens_data = [(strings, len(command))]
         # The remaining slices only need distinct pointers and lengths; the
@@ -65,10 +69,18 @@ class SummonBridgeCodeTests(unittest.TestCase):
         machine.reg_write(UC_X86_REG_RSI, client)
         machine.reg_write(UC_X86_REG_R15, token_count)
         machine.reg_write(UC_X86_REG_RSP, stack)
-        observed = {"calls": []}
+        observed = {"calls": [], "sends": []}
 
         def on_instruction(uc, address, size, userdata):
-            if address == 0x1400651D0:
+            if address == bridge.SEND:
+                event = uc.reg_read(UC_X86_REG_RDX)
+                observed["sends"].append((uc.reg_read(UC_X86_REG_RCX),
+                                          bytes(uc.mem_read(event, 16))))
+                rsp = uc.reg_read(UC_X86_REG_RSP)
+                ret = struct.unpack("<Q", uc.mem_read(rsp, 8))[0]
+                uc.reg_write(UC_X86_REG_RSP, rsp + 8)
+                uc.reg_write(UC_X86_REG_RIP, ret)
+            elif address == 0x1400651D0:
                 rdx = uc.reg_read(UC_X86_REG_RDX)
                 argc = uc.reg_read(UC_X86_REG_R8)
                 got = []
@@ -94,6 +106,8 @@ class SummonBridgeCodeTests(unittest.TestCase):
     def test_summon_calls_the_local_handler_with_the_argument_slices(self):
         result = self.run_stub(b"/summon")
         self.assertEqual(result["end"], 0x14006C761)
+        self.assertEqual(result["sends"], [
+            (0x30000680, struct.pack("<QQ", 0x48, bridge.SUMMON_SYNC_NONCE))])
         self.assertEqual(len(result["calls"]), 1)
         client, argc, r9, tokens = result["calls"][0]
         self.assertEqual(client, 0x30000000)
@@ -105,7 +119,8 @@ class SummonBridgeCodeTests(unittest.TestCase):
         for command in (b"/friend", b"/unmute", b"/friends", b"/summo"):
             with self.subTest(command=command):
                 result = self.run_stub(command)
-                self.assertEqual(result, {"calls": [], "end": 0x140069A01})
+                self.assertEqual(result, {"calls": [], "sends": [],
+                                          "end": 0x140069A01})
 
 
 MOB_NAMES = (
@@ -128,9 +143,13 @@ class DotSummonBridgeCodeTests(unittest.TestCase):
                               (0x140DEE000, 0x2000), (0x140038000, 0x2000),
                               (0x14003E000, 0x2000), (client, 0x10000),
                               (stack - 0x1000, 0x4000), (input_ptr, 0x4000),
-                              (table, 0x2000)):
+                              (table, 0x2000),
+                              (bridge.SUMMON_SYNC_HELPER & ~0xfff, 0x2000),
+                              (bridge.SEND & ~0xfff, 0x2000)):
             machine.mem_map(address, size)
         machine.mem_write(stub, bridge.make_dot_stub(stub))
+        machine.mem_write(bridge.SUMMON_SYNC_HELPER,
+                          bridge.make_sync_helper(bridge.SUMMON_SYNC_HELPER))
         machine.mem_write(input_ptr, text)
         entries = []
         for index, name in enumerate(MOB_NAMES):
@@ -142,10 +161,18 @@ class DotSummonBridgeCodeTests(unittest.TestCase):
         machine.reg_write(UC_X86_REG_RBX, input_ptr)
         machine.reg_write(UC_X86_REG_RDI, len(text))
         machine.reg_write(UC_X86_REG_RSP, stack)
-        observed = {"summon": [], "fallback": 0, "end": None}
+        observed = {"summon": [], "fallback": 0, "end": None, "sends": []}
 
         def on_instruction(uc, address, size, userdata):
-            if address == 0x1400651D0:
+            if address == bridge.SEND:
+                event = uc.reg_read(UC_X86_REG_RDX)
+                observed["sends"].append((uc.reg_read(UC_X86_REG_RCX),
+                                          bytes(uc.mem_read(event, 16))))
+                rsp = uc.reg_read(UC_X86_REG_RSP)
+                ret = struct.unpack("<Q", uc.mem_read(rsp, 8))[0]
+                uc.reg_write(UC_X86_REG_RSP, rsp + 8)
+                uc.reg_write(UC_X86_REG_RIP, ret)
+            elif address == 0x1400651D0:
                 rdx = uc.reg_read(UC_X86_REG_RDX)
                 argc = uc.reg_read(UC_X86_REG_R8)
                 got = []
@@ -187,6 +214,8 @@ class DotSummonBridgeCodeTests(unittest.TestCase):
                 self.assertEqual(result["end"], 0x14003E75F)
                 self.assertEqual(result["fallback"], 0)
                 self.assertEqual(len(result["summon"]), 1)
+                self.assertEqual(result["sends"], [
+                    (0x30000680, struct.pack("<QQ", 0x48, bridge.SUMMON_SYNC_NONCE))])
                 client, argc, tokens = result["summon"][0]
                 self.assertEqual(client, 0x30000000)
                 self.assertEqual(argc, len(expected))
@@ -225,6 +254,7 @@ class DotSummonBridgeCodeTests(unittest.TestCase):
                 self.assertEqual(result["end"], 0x140038E3D)
                 self.assertEqual(result["fallback"], 1)
                 self.assertEqual(result["summon"], [])
+                self.assertEqual(result["sends"], [])
 
 
 if __name__ == "__main__":

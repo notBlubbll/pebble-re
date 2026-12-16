@@ -682,7 +682,7 @@ def broadcast_roster():
                         "realm": s.get("realm") or {"kind": "hall"}}
                        for s in SESSIONS.values() if vanish_mod.visible_to(s, viewer, PRIVATE_VANISH)]
             styles = [{"id": p["id"],
-                       "style": name_style(SESSIONS[p["id"]]) if p["id"] == ident else "gold"}
+                       "style": "pebble" if p["id"] == ident else "gold"}
                       for p in players]
             try:
                 send(CLIENTS[ident], {"type": "roster", "players": players})
@@ -726,6 +726,30 @@ def is_admin(state):
 
 def name_style(state):
     return "pebble" if is_admin(state) or state.get("name", "").casefold() in PEBBLE_STYLE_NAMES else "gold"
+
+# Client v4 record requests are encoded as ping nonces: ASCII "PB..." tag
+# bytes with an odd version byte in the low byte. The official server answers
+# with the next version (nonce + 1), which is what makes the client apply the
+# record (ground flags, mob sync, motion, chat channel latch, ...). A few
+# records are plain echoes / have no versioned reply.
+PB_ECHO_NONCES = {
+    0x5042484541520001,  # PBHEAR\0\x01 keepalive
+    0x504250434C4B0001,  # PBPCLK\0\x01
+    0x5042544553540003,  # PBTEST\0\x03
+    0x50424D5553450001,  # PBMUSE\0\x01
+}
+# Client `.s`/`/summon` sends this ping nonce after its local summon handler
+# runs, so a follower can take over mob-sim authority with its new mob.
+SUMMON_SYNC_NONCE = 0x53594E43  # "SYNC" ASCII
+
+
+def pong_nonce(nonce):
+    if (type(nonce) is int and 0 <= nonce < 2**64 and nonce & 1
+            and nonce not in PB_ECHO_NONCES
+            and nonce.to_bytes(8, "big").startswith(b"PB")):
+        return nonce + 1
+    return nonce
+
 
 def normalized_yaw(value):
     try:
@@ -793,6 +817,8 @@ def set_player_mode(c, state, mode, view=None):
         save_player(state["id"], p)
         state["mode"] = mode
         send(c, {"type": "game_mode", "mode": view or mode})
+        if (previous == "spectator") != (mode == "spectator"):
+            refresh_sim(state.get("realm"))
         if PRIVATE_VANISH and (previous == "spectator") != (mode == "spectator"):
             broadcast_roster()
             if mode != "spectator":
@@ -1594,6 +1620,86 @@ def dot_command(c, state, text):
         set_spawn_here(c, state)
     elif head == ".tp":
         teleport_player(c, state, parse_tp_position(parts, state))
+    elif head == ".tpa":
+        if not arg_text:
+            cheat_notice(c, state, "Use /tpa <player>")
+        else:
+            wanted = arg_text.lstrip("@").casefold()
+            with lock:
+                peers = [peer for peer in SESSIONS.values()
+                         if peer.get("joined") and isinstance(peer.get("name"), str)]
+            target = next((peer for peer in peers
+                           if peer["name"].casefold() == wanted), None)
+            if target is None:
+                matches = [peer for peer in peers
+                           if peer["name"].casefold().startswith(wanted)]
+                if len(matches) == 1:
+                    target = matches[0]
+            if target is None:
+                cheat_notice(c, state, f"No online player named {arg_text}.")
+            elif target["id"] == state["id"]:
+                cheat_notice(c, state, "You cannot teleport to yourself.")
+            elif request_teleport(c, state, target["id"]):
+                cheat_notice(c, state, f"Teleport request sent to {target['name']}.")
+    elif head in (".tpaccept", ".tpyes"):
+        requester_id = None
+        if arg_text:
+            wanted = arg_text.lstrip("@").casefold()
+            with lock:
+                peers = [peer for peer in SESSIONS.values()
+                         if peer.get("joined") and isinstance(peer.get("name"), str)]
+            target = next((peer for peer in peers
+                           if peer["name"].casefold() == wanted), None)
+            if target is None:
+                matches = [peer for peer in peers
+                           if peer["name"].casefold().startswith(wanted)]
+                if len(matches) == 1:
+                    target = matches[0]
+            if target is not None:
+                requester_id = target["id"]
+        else:
+            now = time.monotonic()
+            with lock:
+                pending = [(expiry, req) for (req, dest), expiry in TELEPORT_REQUESTS.items()
+                           if dest == state["id"] and expiry > now]
+            if pending:
+                requester_id = max(pending)[1]
+        if requester_id is None:
+            cheat_notice(c, state, "No pending teleport request.")
+        else:
+            accept_teleport(c, state, requester_id)
+    elif head in (".tpdeny", ".tpno"):
+        requester_id = None
+        with lock:
+            now = time.monotonic()
+            if arg_text:
+                wanted = arg_text.lstrip("@").casefold()
+                for (req, dest), expiry in list(TELEPORT_REQUESTS.items()):
+                    if dest != state["id"] or expiry <= now:
+                        continue
+                    peer = SESSIONS.get(req)
+                    if (peer and isinstance(peer.get("name"), str)
+                            and peer["name"].casefold().startswith(wanted)):
+                        requester_id = req
+                        break
+            else:
+                pending = [(expiry, req) for (req, dest), expiry in TELEPORT_REQUESTS.items()
+                           if dest == state["id"] and expiry > now]
+                if pending:
+                    requester_id = max(pending)[1]
+            if requester_id is not None:
+                TELEPORT_REQUESTS.pop((requester_id, state["id"]), None)
+        if requester_id is None:
+            cheat_notice(c, state, "No pending teleport request.")
+        else:
+            requester = SESSIONS.get(requester_id)
+            if requester is not None:
+                try:
+                    send(CLIENTS[requester_id], {"type": "error",
+                                                 "message": f"{state['name']} denied the teleport request."})
+                except (OSError, KeyError):
+                    pass
+            cheat_notice(c, state, "Teleport request denied.")
     elif head == ".speed":
         if not is_admin(state):
             cheat_notice(c, state, "Speed is admin-only.")
@@ -1827,7 +1933,18 @@ def announce_death(state, cause):
                     except (OSError, KeyError):
                         pass
 
-def refresh_sim(realm):
+def player_mode(state):
+    mode = state.get("mode")
+    if isinstance(mode, str) and mode:
+        return mode
+    if state.get("id"):
+        mode = load_player(state["id"]).get("mode", "creative")
+        if isinstance(mode, str) and mode:
+            return mode
+    return "creative"
+
+
+def refresh_sim(realm, prefer=None):
     """Assign one local simulation authority per realm; never cross realms."""
     if not SYNC_SIM or not realm:
         return
@@ -1837,8 +1954,14 @@ def refresh_sim(realm):
         peers = [ident for ident, peer in SESSIONS.items()
                  if peer.get("joined") and peer.get("realm") == realm and ident in CLIENTS]
         previous = sim["leader"]
-        if previous not in peers:
-            sim["leader"] = peers[0] if peers else None
+        # Spectator clients do not simulate mobs; prefer a non-spectator peer
+        # as authority (earliest-connected wins among equals). `prefer` lets a
+        # follower that just spawned a mob locally take over simulation.
+        active = [ident for ident in peers if player_mode(SESSIONS[ident]) != "spectator"]
+        if prefer and prefer in active:
+            sim["leader"] = prefer
+        else:
+            sim["leader"] = (active or peers)[0] if peers else None
         leader = sim["leader"]
         for ident in peers:
             try:
@@ -1849,6 +1972,18 @@ def refresh_sim(realm):
                                          "lead": ident == leader, "clock": sim["clock"], "snap": True})
             except (OSError, KeyError):
                 pass
+
+def promote_sim_authority(state):
+    """Make a follower that spawned a mob locally the realm's authority."""
+    realm = state.get("realm")
+    if not SYNC_SIM or not state.get("joined") or not realm or not state.get("id"):
+        return
+    with lock:
+        sim = SIM_REALMS.setdefault(realm_key(realm), {"leader": None, "clock": None})
+        if sim.get("leader") == state["id"]:
+            return
+    refresh_sim(realm, prefer=state["id"])
+
 
 def finite_number(value):
     if type(value) not in (int, float):
@@ -1946,6 +2081,8 @@ def store_living_mobs(state, msg):
     with lock:
         sim = SIM_REALMS.setdefault(realm_key(realm),
                                     {"leader": None, "clock": None})
+        if sim.get("living_by") != state["id"]:
+            log(f"living_mobs from {state.get('name')} ({len(lives)} lives)")
         sim["living"] = lives
         sim["living_by"] = state["id"]
 
@@ -2156,17 +2293,19 @@ def request_teleport(c, state, target_id):
         target = SESSIONS.get(target_id) if isinstance(target_id, str) else None
         if not target or target_id == state["id"] or not target.get("joined") or not state.get("joined"):
             send(c, {"type": "error", "message": "Teleport target is unavailable."})
-            return
+            return False
         key = (state["id"], target_id)
         if key in TELEPORT_REQUESTS:
             send(c, {"type": "error", "message": "there is already a pending teleport request"})
-            return
+            return False
         TELEPORT_REQUESTS[key] = now + 60
         try:
             send(CLIENTS[target_id], {"type": "teleport_request", "from": player_info(state)})
         except (OSError, KeyError):
             TELEPORT_REQUESTS.pop(key, None)
             send(c, {"type": "error", "message": "Teleport target is unavailable."})
+            return False
+        return True
 
 def accept_teleport(c, state, requester_id):
     with lock:
@@ -2257,7 +2396,7 @@ def handle(c, addr):
                     refresh_friend_presence(ident)
                     broadcast_roster()
                     send(c, {"type": "poses", "players": []})
-                    send(c, {"type": "name_styles", "players": [{"id": state["id"], "style": name_style(state)}]})
+                    send(c, {"type": "name_styles", "players": [{"id": state["id"], "style": "pebble"}]})
                     send(c, {"type": "wearing", "players": [{"id": state["id"], "cape": "gold"}]})
                     send_outfit_snapshot(c, state)
                     send(c, {"type": "operator", "op": is_admin(state)})
@@ -2310,12 +2449,17 @@ def handle(c, addr):
                 # these back (an echo makes the client see a duplicate portal).
                 log(f"  portal event {t} id={msg.get('id') or (msg.get('portal') or {}).get('id')}")
             elif t == "ping":
-                if PRIVATE_VANISH and vanish_mod.is_toggle_ping(msg):
+                nonce = msg.get("nonce")
+                if nonce == SUMMON_SYNC_NONCE:
+                    # A follower ran a local /summon; let its local mob state win.
+                    promote_sim_authority(state)
+                    send(c, {"type": "pong", "nonce": pong_nonce(nonce)})
+                elif PRIVATE_VANISH and vanish_mod.is_toggle_ping(msg):
                     # /v is a server-side spectator request: keep the client in
                     # creative, or it drops its own camera into spectator.
                     set_player_mode(c, state, vanish_mod.toggle_mode(state), view="creative")
                 else:
-                    send(c, {"type": "pong", "nonce": msg.get("nonce")})
+                    send(c, {"type": "pong", "nonce": pong_nonce(nonce)})
             elif t in ("get_block_snapshot", "get_blocks"):
                 r = msg.get("realm") or realm
                 send_snapshot(c, r)
@@ -3097,9 +3241,8 @@ def join_realm(c, state, r):
                      "terrain": ent["terrain"], "revision": ent["revision"],
                      "editable": True})
         send(c, {"type": "operator", "op": is_admin(state)})
-        send(c, {"type": "game_mode",
-                 "mode": vanish_mod.view_mode(state, PRIVATE_VANISH)
-                         or load_player(state["id"]).get("mode", "creative")})
+        # Joining a world must not enforce a game mode; the client keeps its
+        # own current mode unless an explicit /gamemode arrives.
         maybe_send_day_clock(c, state, force=True)
         send_outfit_snapshot(c, state)
         relay_outfit(state)

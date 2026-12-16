@@ -57,9 +57,11 @@ remaining argument slices. Numeric ids are 0-25 = the client mob-kind values
 `24 gazer`, `25 bat`), then `26 pig`, `27 skeleton`, `28 red_skeleton`,
 `29 goblin`, `30 mage`, `31 trader`, `32 frog`, `33 snowman`,
 `34 sneak_chest`; out-of-range numeric tokens print the `/summon` usage.
-The command is consumed locally and never reaches the proxy or server (in
+The command is consumed locally and never reaches the proxy as chat (in
 home/dimensions the client's `living_mobs` report still carries the spawned
-mob upstream; the Hall has no mob simulation). It accepts the same options as
+mob upstream; the Hall has no mob simulation). The local summon stub also
+sends a `ping` nonce `0x53594e43` to the server so a non-authority client can
+take over mob-simulation authority for its newly spawned mob. It accepts the same options as
 `/summon` (`[x y z]`, sizes, `facing`, `sword`, `shield`, `bow`, etc.).
 `.s item <item> ...`, specs such as `.s 212:34 3`, and unknown/other names fall
 through to the proxy's item-entity fallback above; because the item catalogue

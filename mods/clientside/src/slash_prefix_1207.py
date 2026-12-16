@@ -47,6 +47,11 @@ import struct
 
 import pefile
 
+try:
+    from . import summon_unlock_1207 as _summon
+except ImportError:  # direct script execution
+    import summon_unlock_1207 as _summon
+
 SOURCE_SHA256 = "8ade0046db32508823d699e5fdaf936ad945e6850a4a7be91f7b71146d535610"
 IMAGE_BASE = 0x140000000
 HOOK = 0x140038E0F
@@ -148,11 +153,15 @@ def make_helper(spawn=DEFAULT_HALL_SPAWN):
     return bytes(helper)
 RSRC_SECTION = b".rsrc"
 WE_STUB_ADDRESS = 0x1426EF580                     # .rsrc VA + old virtual size
-WE_STUB = bytes.fromhex(
+WE_STUB_BASE = bytes.fromhex(
     "4883ff04722a8b030d202020203d2f73657474264883ff0575163d2f706f73750f0fb643"
     "040c202c313c017703c6032e488b442468e95d9894fd4883ff0474ed8a43043c2074e6"
     "3c0974e2ebe3"
 )
+SUMMON_SYNC_HELPER_ADDRESS = WE_STUB_ADDRESS + len(WE_STUB_BASE)
+if SUMMON_SYNC_HELPER_ADDRESS != _summon.SUMMON_SYNC_HELPER:
+    raise ValueError("unexpected summon sync helper address")
+WE_STUB = WE_STUB_BASE + _summon.make_sync_helper(SUMMON_SYNC_HELPER_ADDRESS)
 SPAWN_STUB = bytes.fromhex(
     "4c8b442468f2410f1080dcea0000f3410f1088e4ea0000410f138028e60000f3410f1188"
     "30e60000410f138034e60000f3410f11883ce600000f57c9410f1108498db88000000031"
