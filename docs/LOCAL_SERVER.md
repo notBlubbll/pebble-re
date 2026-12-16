@@ -14,7 +14,10 @@ outside its configured save root; complete isolation is not established.
 Published player paintings (`publish_painting`) are stored newest-first in
 `STATE/paintings.json`, broadcast as `painting_shared` to joined clients, and
 returned (all stored records plus the newest 9 ids in `recent_paintings`) when a
-client sends `get_paintings`.
+client sends `get_paintings`. Render any painting draft to PNG for moderation
+with `python -m _re.painting_png STATE/paintings.json OUTDIR` (all game sizes
+`1x1` through `3x3` and any server-accepted `1..16` cell grid; 16x16 pixels per
+cell; built-in 64-colour palette from `assets/textures/fx/palette.png`).
 
 ## Geometry and isolated tests
 
