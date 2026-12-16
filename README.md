@@ -34,7 +34,8 @@ which is plain text. The emulator is incomplete and not production-ready.
 
 - [`client/README.md`](client/README.md) — minimal GUI test client: controls, console
   commands, server modes, protocol coverage, Hall geometry and official test results
-- [`docs/BLOCKS.md`](docs/BLOCKS.md) — exploratory, bounded block-state reconstruction
+- [`docs/OFFSETS.md`](docs/OFFSETS.md) - client offset derivation and re-harvesting after updates
+- [`docs/BLOCKS.md`](docs/BLOCKS.md) - exploratory, bounded block-state reconstruction
 - [`docs/ITEMS.md`](docs/ITEMS.md) — statically decoded item records and limits
 - [`docs/ENTITIES.md`](docs/ENTITIES.md) — distinct creature-name, death-cause and
   model-key tables, with evidence limits
@@ -77,7 +78,9 @@ $env:MAXMEM="8G"
 ```
 
 `_re/extract.py`, `_re/anchors.py`, `_re/json_fix.py` re-derive the extracted content
-from the binary.
+from the binary. `_re/harvest_offsets.py` re-derives the clientside patch sites,
+client-field offsets and documented string tables for a new build; see
+[`docs/OFFSETS.md`](docs/OFFSETS.md).
 
 ## Legal
 
