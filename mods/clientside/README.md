@@ -423,7 +423,7 @@ input before the existing dot-command hooks run:
 | `/hub` | generic rewrite to `.hub`; the proxy maps `.hub` to the normal Hall `join` (the local server also handles `.hub` directly) |
 | `/home` | generic rewrite to `.home`; the proxy maps `.home` to `.go home` (a normal `join` of your own Home realm) |
 | `/join` | generic rewrite to `.join`; the proxy treats `.join` as an alias for `.go`/`.goto` |
-| `/time`, `/day`, `/night` | generic rewrite to `.time`, `.day`, `.night`; the proxy applies them as local client clock commands (keeps an offset over server clock frames) |
+| `/time`, `/day`, `/day-on`, `/day-off`, `/night` | generic rewrite to `.time`, `.day`, `.day-on`, `.day-off`, `.night`; the proxy applies them as local client clock commands. Day lock is on by default; `/day-off` disables it and `/day-on` (or `/day`) re-enables it |
 | `/tpa`, `/tpaccept`, `/tpdeny` | generic rewrite to `.tpa`, `.tpaccept`, `.tpdeny`; the proxy translates them to the stock `teleport_request` / `teleport_accept` messages (deny is local because the official protocol has no deny message) |
 | other text | unchanged |
 

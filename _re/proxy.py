@@ -45,6 +45,7 @@ FORCED_MODE = "creative"
 TRANSPARENT = os.environ.get("PEBBLE_PROXY_TRANSPARENT") == "1"
 INJECT_OPERATOR = os.environ.get("PEBBLE_PROXY_OPERATOR", "1") != "0"
 INJECT_SUPPORTER = os.environ.get("PEBBLE_PROXY_SUPPORTER") == "1"
+DAY_LOCK_INTERVAL = 0.5
 SPLIT_SPECTATOR = os.environ.get("PEBBLE_PROXY_SPLIT_SPECTATOR") == "1"
 # Join/leave notice shape: "styled" (the '>>' line), "supporter" (experiment) or
 # "off" (forward the server's join_leave untouched).
@@ -291,10 +292,14 @@ def parse_time_command(text):
     if not parts:
         return None
     head = parts[0].lower()
+    if head in (".day-on", "/day-on"):
+        return ("day_on", 1000.0) if len(parts) == 1 else None
+    if head in (".day-off", "/day-off"):
+        return ("day_off", None) if len(parts) == 1 else None
     if head in (".day", "/day"):
-        return ("set", 1000.0) if len(parts) == 1 else None
+        return ("day", 1000.0) if len(parts) == 1 else None
     if head in (".night", "/night"):
-        return ("set", 13000.0) if len(parts) == 1 else None
+        return ("night", 13000.0) if len(parts) == 1 else None
     if head not in (".time", "/time"):
         return None
     if len(parts) == 1:
@@ -347,8 +352,8 @@ def update_clock_sample(session, clock):
         return
     time_value = float(time_value)
     if type(ticks_value) is int:
-        prev_time = session.get("clock_time")
-        prev_ticks = session.get("clock_ticks")
+        prev_time = session.get("clock_sample_time")
+        prev_ticks = session.get("clock_sample_ticks")
         if (isinstance(prev_time, (int, float)) and type(prev_ticks) is int):
             dt = time_value - float(prev_time)
             dk = ticks_value - prev_ticks
@@ -356,7 +361,9 @@ def update_clock_sample(session, clock):
                 slope = dt / dk
                 if 0.0001 < slope < 100.0:
                     session["clock_slope"] = slope
+        session["clock_sample_ticks"] = ticks_value
         session["clock_ticks"] = ticks_value
+    session["clock_sample_time"] = time_value
     session["clock_time"] = time_value
 
 
@@ -372,6 +379,12 @@ def clock_ticks_for_time(session, target_time):
     else:
         ticks = float(target_time) / slope
     return max(0, int(round(ticks)))
+
+
+def day_target_time(current_time):
+    """Return the current day's daytime timestamp (same day count, 1000)."""
+    day = math.floor(float(current_time) / 24000.0)
+    return float(day) * 24000.0 + 1000.0
 
 
 def select_pending_teleport(session, query=None):
@@ -1314,6 +1327,13 @@ def pump(src, dst, tag, spectator=None, session=None):
                         if isinstance(clock.get("time"), (int, float)):
                             session["clock"] = dict(clock)
                             update_clock_sample(session, clock)
+                            if (session.get("day_lock")
+                                    and not isinstance(session.get("day_lock_target_time"),
+                                                       (int, float))):
+                                target_time = day_target_time(clock["time"])
+                                session["day_lock_target_time"] = target_time
+                                session["day_lock_target_ticks"] = clock_ticks_for_time(
+                                    session, target_time)
                     if m.get("type") == "hello":
                         session["hello"] = dict(m)
                     elif m.get("type") == "join" and isinstance(m.get("realm"), dict):
@@ -1928,16 +1948,54 @@ def pump(src, dst, tag, spectator=None, session=None):
                             day = math.floor(current / 24000.0)
                             tod = current - day * 24000.0
                             text = f"Day {int(day)}, time {format_clock_value(tod)}."
+                        elif action == "day_off":
+                            session["day_lock"] = False
+                            session.pop("day_lock_target_time", None)
+                            session.pop("day_lock_target_ticks", None)
+                            current_ticks = session.get("clock_ticks")
+                            if not isinstance(current_ticks, int):
+                                current_ticks = clock_ticks_for_time(session, current)
+                            raw = session.get("server_clock_time")
+                            raw_ticks = session.get("server_clock_ticks")
+                            if (not session.get("clock_lead")
+                                    and isinstance(raw, (int, float))
+                                    and isinstance(raw_ticks, int)):
+                                session["clock_offset"] = current - float(raw)
+                                session["clock_tick_offset"] = int(current_ticks) - int(raw_ticks)
+                            elif session.get("clock_lead"):
+                                session["clock_offset"] = 0.0
+                                session["clock_tick_offset"] = 0
+                            text = "Day lock off."
+                            log(f"time command day_off: current={current:.2f} "
+                                f"ticks={current_ticks}")
                         else:
-                            if action == "set":
+                            if action in ("day", "day_on"):
+                                target = day_target_time(current)
+                                text = (f"Time set to {format_clock_value(target)}."
+                                        if action == "day" else "Day lock on.")
+                                session["day_lock"] = True
+                            elif action == "night":
+                                day = math.floor(current / 24000.0)
+                                target = day * 24000.0 + 13000.0
+                                text = f"Time set to {format_clock_value(target)}."
+                                session["day_lock"] = False
+                            elif action == "set":
                                 day = math.floor(current / 24000.0)
                                 target = day * 24000.0 + (value % 24000.0)
                                 text = f"Time set to {format_clock_value(target)}."
+                                session["day_lock"] = False
                             else:
                                 delta = min(24000000.0, max(0.0, value))
                                 target = current + delta
                                 text = f"Added {format_clock_value(delta)} to the time."
+                                session["day_lock"] = False
+                            if action not in ("day", "day_on"):
+                                session.pop("day_lock_target_time", None)
+                                session.pop("day_lock_target_ticks", None)
                             target_ticks = clock_ticks_for_time(session, target)
+                            if action in ("day", "day_on"):
+                                session["day_lock_target_time"] = target
+                                session["day_lock_target_ticks"] = target_ticks
                             raw = session.get("server_clock_time")
                             if not isinstance(raw, (int, float)):
                                 raw = current - float(session.get("clock_offset") or 0.0)
@@ -1971,9 +2029,11 @@ def pump(src, dst, tag, spectator=None, session=None):
                             data = json.dumps(packet, separators=(",", ":")).encode()
                             send_client(src, struct.pack(">I", len(data)) + data)
                             record("S>C", data)
+                            session["day_lock_last_sent"] = time.monotonic()
                             log(f"time command {action}: target={target:.2f} "
                                 f"ticks={target_ticks} "
-                                f"offset={session['clock_offset']:+.2f}")
+                                f"offset={session['clock_offset']:+.2f} "
+                                f"day_lock={bool(session.get('day_lock'))}")
                         for reply in drop_replies(text, session.get("player"), realm,
                                                   session.get("look")):
                             data = json.dumps(reply, separators=(",", ":")).encode()
@@ -2238,7 +2298,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                             "/realm|/dimension [realm|player], /spawn, /tp <x> <y> <z>, "
                             "/tpa <player>, /tpaccept [player], /tpdeny [player], "
                             "/time set <day|noon|night|midnight|number>, /time add <n>, "
-                            "/day, /night, /fly, /speed <1-5>, /c, /creative, /survival, "
+                            "/day, /day-on, /day-off, /night, /fly, /speed <1-5>, "
+                            "/c, /creative, /survival, "
                             "/spectator, /god, /heal, /gold <n>",
                             "Other: /ignore <user>, /unignore <user>, /clone <player>, "
                             "/reconnect, /help. Vanilla commands: //<command>",
@@ -2275,7 +2336,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                                  "/id, /s <mob|id>, /ct, /dupe [count], /go|/goto|/join <realm>, /hub, "
                                  "/home, /realm|/dimension [realm|player], "
                                  "/tpa <player>, /tpaccept, /tpdeny, "
-                                 "/time set|add, /day, /night, "
+                                 "/time set|add, /day, /day-on, /day-off, /night, "
                                  "/setslot <1-13|slot> <item|clear>, "
                                  "/ignore <user>, /unignore <user>, /clone <player>, "
                                  "/reconnect, /c, /creative, /survival, /fly, /speed, "
@@ -2388,33 +2449,62 @@ def pump(src, dst, tag, spectator=None, session=None):
                             if (isinstance(entry, dict) and isinstance(entry.get("id"), str)
                                     and isinstance(entry.get("outfit"), dict)):
                                 outfits[entry["id"]] = entry["outfit"]
+                    if sm.get("type") == "clock":
+                        session["clock_realm"] = sm.get("realm")
+                        session["clock_lead"] = bool(sm.get("lead"))
                     if sm.get("type") == "clock" and isinstance(sm.get("clock"), dict):
-                        clock = dict(sm["clock"])
-                        raw_time = clock.get("time")
-                        raw_ticks = clock.get("ticks")
+                        raw_clock = dict(sm["clock"])
+                        raw_time = raw_clock.get("time")
+                        raw_ticks = raw_clock.get("ticks")
                         if isinstance(raw_time, (int, float)):
                             session["server_clock_time"] = float(raw_time)
                         if type(raw_ticks) is int:
                             session["server_clock_ticks"] = raw_ticks
-                        offset = float(session.get("clock_offset") or 0.0)
-                        tick_offset = session.get("clock_tick_offset") or 0
+                        update_clock_sample(session, raw_clock)
+                        clock = raw_clock
                         changed = False
-                        if isinstance(raw_time, (int, float)) and offset:
-                            clock["time"] = float(raw_time) + offset
+                        if (session.get("day_lock") and isinstance(raw_time, (int, float))
+                                and type(raw_ticks) is int):
+                            target_time = session.get("day_lock_target_time")
+                            if not isinstance(target_time, (int, float)):
+                                target_time = day_target_time(raw_time)
+                                session["day_lock_target_time"] = target_time
+                            target_ticks = clock_ticks_for_time(session, target_time)
+                            clock = dict(raw_clock)
+                            clock["time"] = float(target_time)
+                            clock["ticks"] = target_ticks
+                            session["day_lock_target_ticks"] = target_ticks
+                            if not session.get("clock_lead"):
+                                session["clock_offset"] = float(target_time) - float(raw_time)
+                                session["clock_tick_offset"] = target_ticks - raw_ticks
                             changed = True
-                        if type(raw_ticks) is int and tick_offset:
-                            clock["ticks"] = raw_ticks + int(tick_offset)
-                            changed = True
+                            session["day_lock_last_sent"] = time.monotonic()
+                        else:
+                            offset = float(session.get("clock_offset") or 0.0)
+                            tick_offset = session.get("clock_tick_offset") or 0
+                            if isinstance(raw_time, (int, float)) and offset:
+                                clock = dict(raw_clock)
+                                clock["time"] = float(raw_time) + offset
+                                changed = True
+                            if type(raw_ticks) is int and tick_offset:
+                                if not changed:
+                                    clock = dict(raw_clock)
+                                clock["ticks"] = raw_ticks + int(tick_offset)
+                                changed = True
                         if changed:
                             sm["clock"] = clock
                             body = json.dumps(sm, separators=(",", ":")).encode()
                             frame = struct.pack(">I", len(body)) + body
-                            log(f"rewrite clock by offset time={offset:+.1f} "
-                                f"ticks={tick_offset:+d}: {raw_time} -> {clock.get('time')}")
+                            log(f"rewrite clock: {raw_time} -> {clock.get('time')} "
+                                f"ticks {raw_ticks} -> {clock.get('ticks')} "
+                                f"day_lock={bool(session.get('day_lock'))}")
                         session["clock"] = dict(clock)
+                        if isinstance(clock.get("time"), (int, float)):
+                            session["clock_time"] = float(clock["time"])
+                        if type(clock.get("ticks")) is int:
+                            session["clock_ticks"] = clock["ticks"]
                         session["clock_realm"] = sm.get("realm")
                         session["clock_lead"] = bool(sm.get("lead"))
-                        update_clock_sample(session, clock)
                     if sm.get("type") == "pong" and type(sm.get("nonce")) is int:
                         pending = session.get("pending_pings") or []
                         if sm["nonce"] in pending:
@@ -2623,6 +2713,12 @@ def pump(src, dst, tag, spectator=None, session=None):
                         session["clock_tick_offset"] = 0
                         session["clock_slope"] = None
                         session["clock_ticks"] = None
+                        session["clock_sample_time"] = None
+                        session["clock_sample_ticks"] = None
+                        if session.get("day_lock"):
+                            session.pop("day_lock_target_time", None)
+                            session.pop("day_lock_target_ticks", None)
+                            session["day_lock_last_sent"] = None
                         session["ingame"] = True
                         session["joined_at"] = None
                         session["notice_open"] = False
@@ -2791,6 +2887,36 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 send_client(dst, struct.pack(">I", len(cosmetic)) + cosmetic)
                                 record("S>C", cosmetic)
                             log("inject local supporter appearance")
+                    if (not TRANSPARENT and tag == "S>C"
+                            and session.get("day_lock") and session.get("ingame")
+                            and isinstance(session.get("day_lock_target_time"), (int, float))
+                            and isinstance(session.get("clock_realm"), dict)):
+                        now = time.monotonic()
+                        last_sent = session.get("day_lock_last_sent")
+                        if (not isinstance(last_sent, (int, float))
+                                or now - last_sent >= DAY_LOCK_INTERVAL):
+                            target_time = float(session["day_lock_target_time"])
+                            target_ticks = clock_ticks_for_time(session, target_time)
+                            clock = dict(session.get("clock") or {
+                                "time": target_time, "sky": 0, "left": 0.0,
+                                "spell": False, "spell_left": 0.0})
+                            clock["time"] = target_time
+                            clock["ticks"] = target_ticks
+                            session["day_lock_target_ticks"] = target_ticks
+                            packet = {
+                                "type": "clock",
+                                "realm": session.get("clock_realm"),
+                                "lead": bool(session.get("clock_lead", False)),
+                                "clock": clock,
+                                "snap": True,
+                            }
+                            data = json.dumps(packet, separators=(",", ":")).encode()
+                            send_client(dst, struct.pack(">I", len(data)) + data)
+                            record("S>C", data)
+                            session["clock"] = clock
+                            session["clock_time"] = target_time
+                            session["clock_ticks"] = target_ticks
+                            session["day_lock_last_sent"] = now
                     if (session.get("ghost") and not session.get("reconnecting")
                             and tag == "S>C"):
                         session["reconnecting"] = False
@@ -2844,7 +2970,8 @@ def handle(c, a):
             log(f"upstream {up.version()} {up.cipher()[0]}")
         up.settimeout(None)
         spectator = SpectatorToggle(VANISH_RETURN_MODE or None) if SPLIT_SPECTATOR and not TRANSPARENT else None
-        session = {"upstream_sock": up, "reconnect_upstream": connect_upstream}
+        session = {"upstream_sock": up, "reconnect_upstream": connect_upstream,
+                   "day_lock": True}
         t1 = threading.Thread(target=pump, args=(c, up, "C>S", spectator, session), daemon=True)
         t2 = threading.Thread(target=pump, args=(up, c, "S>C", spectator, session), daemon=True)
         t1.start(); t2.start(); t1.join(); t2.join()

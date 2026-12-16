@@ -26,7 +26,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               "parse_ct_command", "make_stack", "item_label", "join_leave_text",
               "parse_tpa_command", "resolve_player_query", "select_pending_teleport",
               "parse_time_command", "format_clock_value",
-              "update_clock_sample", "clock_ticks_for_time",
+              "update_clock_sample", "clock_ticks_for_time", "day_target_time",
               "realm_info_text", "load_ignored_users", "save_ignored_users",
               "parse_ignore_command", "is_ignored_chat", "parse_block_spot",
               "decode_save_pages",
@@ -48,6 +48,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                "GHOST_KEEPALIVE": ghost, "GHOST_INTERVAL": 0.02,
                "RECONNECT_INTERVAL": reconnect_interval,
                "INJECT_SUPPORTER": inject_supporter,
+               "DAY_LOCK_INTERVAL": 0.5,
                "FORCED_MODE": "creative", "record": lambda *_: None, "log": lambda *_: None,
                "DROP_UPSTREAM": drop_upstream, "DROP_REPLY": drop_reply,
                "DROP_REPLY_MODES": ("styled", "error", "self"),
@@ -890,7 +891,8 @@ class CheatCommands(unittest.TestCase):
                 text = "\n".join(reply["text"] for reply in replies)
                 for expected in ("/g <item>", "/d|/drop", "/id", "/s <mob|id>",
                                  "/go|/goto", "/home", "/realm|/dimension",
-                                 "/time set", "/time add", "/day", "/night", "/fly",
+                                 "/time set", "/time add", "/day", "/day-on",
+                                 "/day-off", "/night", "/fly",
                                  "/speed <1-5>", "/creative", "/gold <n>", "/help",
                                  "//<command>"):
                     self.assertIn(expected, text)
@@ -1912,6 +1914,167 @@ class CheatCommands(unittest.TestCase):
         finally:
             for sock in (sender, src, dst, receiver):
                 sock.close()
+
+    def test_day_lock_commands_toggle_forever_day(self):
+        clock = {"time": 17079.666666666664, "ticks": 50339, "sky": 0,
+                 "left": 3883.1313, "spell": True, "spell_left": 112.0035}
+        session = {
+            "realm": {"kind": "dimension", "key": "book-x"},
+            "player": {"id": "a" * 32, "name": "Me"},
+            "clock": dict(clock), "clock_time": clock["time"],
+            "clock_ticks": clock["ticks"], "clock_slope": 1.0 / 3.0,
+            "clock_lead": True, "day_lock": True,
+            "clock_realm": {"kind": "dimension", "key": "book-x"},
+        }
+        _, upstream, replies = self.run_pump(
+            [{"type": "chat", "text": "/day-off"}], session=session,
+            drop_reply="cheats")
+        self.assertEqual(upstream, [])
+        self.assertFalse(session["day_lock"])
+        self.assertIn("Day lock off.",
+                      [r.get("text") for r in replies if r.get("type") == "styled_chat"])
+        _, _, replies = self.run_pump(
+            [{"type": "chat", "text": "/day-on"}], session=session,
+            drop_reply="cheats")
+        clocks = [r for r in replies if r.get("type") == "clock"]
+        self.assertEqual(len(clocks), 1)
+        self.assertEqual(clocks[0]["clock"]["time"], 1000.0)
+        self.assertEqual(clocks[0]["clock"]["ticks"], 2100)
+        self.assertTrue(session["day_lock"])
+        self.assertEqual(session["day_lock_target_time"], 1000.0)
+        self.assertIn("Day lock on.",
+                      [r.get("text") for r in replies if r.get("type") == "styled_chat"])
+        _, _, replies = self.run_pump(
+            [{"type": "chat", "text": "/night"}], session=session,
+            drop_reply="cheats")
+        clocks = [r for r in replies if r.get("type") == "clock"]
+        self.assertEqual(len(clocks), 1)
+        self.assertEqual(clocks[0]["clock"]["time"], 13000.0)
+        self.assertEqual(clocks[0]["clock"]["ticks"], 38100)
+        self.assertFalse(session["day_lock"])
+        _, _, replies = self.run_pump(
+            [{"type": "chat", "text": "/day"}], session=session,
+            drop_reply="cheats")
+        clocks = [r for r in replies if r.get("type") == "clock"]
+        self.assertEqual(len(clocks), 1)
+        self.assertEqual(clocks[0]["clock"]["time"], 1000.0)
+        self.assertEqual(clocks[0]["clock"]["ticks"], 2100)
+        self.assertTrue(session["day_lock"])
+        self.assertIn("Time set to 1000.",
+                      [r.get("text") for r in replies if r.get("type") == "styled_chat"])
+        _, _, replies = self.run_pump(
+            [{"type": "chat", "text": "/time set noon"}], session=session,
+            drop_reply="cheats")
+        self.assertFalse(session["day_lock"])
+        clocks = [r for r in replies if r.get("type") == "clock"]
+        self.assertEqual(clocks[0]["clock"]["time"], 6000.0)
+        self.assertEqual(clocks[0]["clock"]["ticks"], 17100)
+
+    def test_day_lock_default_rewrites_join_clock_to_day(self):
+        ctx = load_pump(inject_operator=False)
+        session = {"day_lock": True, "ingame": True, "clock_lead": True,
+                   "clock_slope": 1.0 / 3.0,
+                   "clock_realm": {"kind": "dimension", "key": "book-x"}}
+        sender, src = socket.socketpair()
+        dst, receiver = socket.socketpair()
+        for sock in (sender, src, dst, receiver):
+            sock.settimeout(3)
+        worker = threading.Thread(target=ctx["pump"], args=(src, dst, "S>C", None, session))
+        worker.start()
+        try:
+            sender.sendall(encode({"type": "clock",
+                                   "realm": {"kind": "dimension", "key": "book-x"},
+                                   "lead": True, "snap": True,
+                                   "clock": {"time": 17120.0, "ticks": 50460, "sky": 0,
+                                             "left": 10.0, "spell": False,
+                                             "spell_left": 0.0}}))
+            sender.shutdown(socket.SHUT_WR)
+            worker.join(timeout=3)
+            self.assertFalse(worker.is_alive())
+            out = read_frame(receiver)
+            self.assertEqual(out["type"], "clock")
+            self.assertEqual(out["clock"]["time"], 1000.0)
+            self.assertEqual(out["clock"]["ticks"], 2100)
+            self.assertTrue(out["snap"])
+            self.assertEqual(session["day_lock_target_time"], 1000.0)
+            self.assertEqual(session["day_lock_target_ticks"], 2100)
+            self.assertEqual(session["clock_time"], 1000.0)
+            self.assertEqual(session["clock_ticks"], 2100)
+            self.assertEqual(session["clock_sample_time"], 17120.0)
+            self.assertEqual(session["clock_sample_ticks"], 50460)
+        finally:
+            for sock in (sender, src, dst, receiver):
+                sock.close()
+
+    def test_day_lock_periodically_resyncs_clock(self):
+        ctx = load_pump(inject_operator=False)
+        session = {
+            "day_lock": True, "ingame": True, "clock_lead": True,
+            "clock_slope": 1.0 / 3.0, "clock_time": 1000.0, "clock_ticks": 2100,
+            "day_lock_target_time": 1000.0, "day_lock_target_ticks": 2100,
+            "day_lock_last_sent": 0.0,
+            "clock_realm": {"kind": "dimension", "key": "book-x"},
+            "clock": {"time": 1000.0, "ticks": 2100, "sky": 0,
+                      "left": 10.0, "spell": False, "spell_left": 0.0},
+        }
+        sender, src = socket.socketpair()
+        dst, receiver = socket.socketpair()
+        for sock in (sender, src, dst, receiver):
+            sock.settimeout(3)
+        worker = threading.Thread(target=ctx["pump"], args=(src, dst, "S>C", None, session))
+        worker.start()
+        try:
+            sender.sendall(encode({"type": "poses_moving", "players": [],
+                                   "motions": []}))
+            sender.shutdown(socket.SHUT_WR)
+            worker.join(timeout=3)
+            self.assertFalse(worker.is_alive())
+            first = read_frame(receiver)
+            second = read_frame(receiver)
+            self.assertEqual(first["type"], "poses_moving")
+            self.assertEqual(second["type"], "clock")
+            self.assertEqual(second["clock"]["time"], 1000.0)
+            self.assertEqual(second["clock"]["ticks"], 2100)
+            self.assertTrue(second["snap"])
+            self.assertGreater(session["day_lock_last_sent"], 0.0)
+        finally:
+            for sock in (sender, src, dst, receiver):
+                sock.close()
+
+    def test_day_lock_handles_home_clock_null_and_client_time(self):
+        ctx = load_pump(inject_operator=False)
+        session = {"day_lock": True, "ingame": True}
+        sender, src = socket.socketpair()
+        dst, receiver = socket.socketpair()
+        for sock in (sender, src, dst, receiver):
+            sock.settimeout(3)
+        worker = threading.Thread(target=ctx["pump"], args=(src, dst, "S>C", None, session))
+        worker.start()
+        try:
+            sender.sendall(encode({"type": "clock",
+                                   "realm": {"kind": "home", "owner": "a" * 32},
+                                   "lead": True, "clock": None, "snap": True}))
+            sender.shutdown(socket.SHUT_WR)
+            worker.join(timeout=3)
+            self.assertFalse(worker.is_alive())
+            out = read_frame(receiver)
+            self.assertEqual(out["clock"], None)
+            self.assertEqual(session["clock_realm"],
+                             {"kind": "home", "owner": "a" * 32})
+            self.assertTrue(session["clock_lead"])
+        finally:
+            for sock in (sender, src, dst, receiver):
+                sock.close()
+        session = {"day_lock": True, "clock_realm": {"kind": "home", "owner": "a" * 32},
+                   "clock_lead": True}
+        _, _, replies = self.run_pump(
+            [{"type": "clock", "clock": {"time": 217000.0, "sky": 0,
+                                         "left": 10.0, "spell": False,
+                                         "spell_left": 0.0}}],
+            session=session, drop_reply="cheats")
+        self.assertEqual(replies, [])
+        self.assertEqual(session["clock_time"], 217000.0)
+        self.assertEqual(session["day_lock_target_time"], 217000.0)
 
     def test_server_clock_frames_follow_local_time_offset(self):
         ctx = load_pump(inject_operator=False)
