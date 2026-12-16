@@ -28,7 +28,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               "parse_ignore_command", "is_ignored_chat", "parse_block_spot",
               "decode_save_pages",
               "armor_from_outfit", "canonical_slot", "set_inventory_slot", "encode_progress_frames",
-              "held_stack_from_save", "grant_extra",
+              "held_stack_from_save", "grant_extra", "resolve_realm_query",
               "record_painting",
               "next_drop_id", "drop_replies", "held_item", "item_max_stack"}
     body = [node for node in tree.body
@@ -852,8 +852,9 @@ class CheatCommands(unittest.TestCase):
                 self.assertEqual(upstream, [])
                 text = "\n".join(reply["text"] for reply in replies)
                 for expected in ("/g <item>", "/d|/drop", "/id", "/s <mob|id>",
-                                 "/home", "/realm|/dimension", "/fly", "/speed <1-5>",
-                                 "/creative", "/gold <n>", "/help", "//<command>"):
+                                 "/go|/goto", "/home", "/realm|/dimension", "/fly",
+                                 "/speed <1-5>", "/creative", "/gold <n>", "/help",
+                                 "//<command>"):
                     self.assertIn(expected, text)
                 self.assertNotIn(".g ", text)
                 self.assertNotIn(".help", text)
@@ -1361,15 +1362,29 @@ class CheatCommands(unittest.TestCase):
                                            "title": "Song For Deep Time"},
                 "book-b3e62fd13e4ad48b": {"key": "book-b3e62fd13e4ad48b",
                                            "title": "chudland"},
+                "book-b3e62f80d5207709": {"key": "book-b3e62f80d5207709",
+                                           "title": "Notch"},
             },
             "player": {"id": "a" * 32, "name": "Me"},
         }
-        _, upstream, replies = self.run_pump(
-            [{"type": "chat", "text": '.go "Song For Deep Time"'}],
-            session=session, drop_reply="cheats")
-        self.assertEqual(upstream, [{"type": "join", "realm": {
-            "kind": "dimension", "key": "book-b3e62ff39abc2657"}}])
-        self.assertEqual(replies[0]["text"], "Joining Song For Deep Time")
+        for command in ('.go "Song For Deep Time"', '.goto "Song For Deep Time"',
+                        '/goto "Song For Deep Time"', '.realm "Song For Deep Time"',
+                        '/realm "Song For Deep Time"', '.dimension "Song For Deep Time"'):
+            with self.subTest(command=command):
+                _, upstream, replies = self.run_pump(
+                    [{"type": "chat", "text": command}],
+                    session=session, drop_reply="cheats")
+                self.assertEqual(upstream, [{"type": "join", "realm": {
+                    "kind": "dimension", "key": "book-b3e62ff39abc2657"}}])
+                self.assertEqual(replies[0]["text"], "Joining Song For Deep Time")
+        for command in (".realm notch", "/realm notch", ".goto Notch", "/goto Notch"):
+            with self.subTest(command=command):
+                _, upstream, replies = self.run_pump(
+                    [{"type": "chat", "text": command}],
+                    session=session, drop_reply="cheats")
+                self.assertEqual(upstream, [{"type": "join", "realm": {
+                    "kind": "dimension", "key": "book-b3e62f80d5207709"}}])
+                self.assertEqual(replies[0]["text"], "Joining Notch")
         _, upstream, replies = self.run_pump(
             [{"type": "chat", "text": ".go chud"}], session=session, drop_reply="cheats")
         self.assertEqual(upstream, [{"type": "join", "realm": {
@@ -1722,6 +1737,14 @@ class CheatCommands(unittest.TestCase):
                 self.assertEqual(upstream, [{"type": "join",
                                              "realm": {"kind": "home", "owner": "b" * 32}}])
                 self.assertEqual(replies[0]["text"], "Joining AstraFortuna's realm")
+        for command in (".goto astra", "/goto astra"):
+            with self.subTest(command=command):
+                _, upstream, replies = self.run_pump(
+                    [{"type": "chat", "text": command}], session=session,
+                    drop_reply="cheats")
+                self.assertEqual(upstream, [{"type": "join",
+                                             "realm": {"kind": "home", "owner": "b" * 32}}])
+                self.assertEqual(replies[0]["text"], "Joining AstraFortuna")
         for command in (".realm nobody", "/dimension nobody"):
             with self.subTest(command=command):
                 _, upstream, replies = self.run_pump(
