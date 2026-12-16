@@ -892,6 +892,24 @@ def realm_info_text(state):
     return "Realm: unknown"
 
 
+def current_seed_text(state):
+    """Human-readable current realm seed for `.seed` / `/seed`."""
+    realm = state.get("realm") or {"kind": "hall"}
+    if realm.get("kind") == "hall":
+        return "Seed: none (the Hall has no seed)."
+    with lock:
+        ent = REALMS.get(realm_key(realm))
+        seed = ent.get("seed") if isinstance(ent, dict) else None
+    if seed is None:
+        try:
+            seed = new_realm(realm).get("seed")
+        except (OSError, ValueError):
+            seed = None
+    if seed is None:
+        return "Seed: unknown (no seed received yet)."
+    return f"Seed: {seed}"
+
+
 def resolve_local_realm(state, query):
     """Resolve `.realm`/`.dimension` argument to (realm, label, kind)."""
     if not isinstance(query, str) or not query:
@@ -987,6 +1005,8 @@ def dot_command(c, state, text):
     elif parse_time_command(text) is not None:
         action, value = parse_time_command(text)
         handle_time_command(c, state, action, value)
+    elif head == ".seed" and len(parts) == 1:
+        cheat_notice(c, state, current_seed_text(state))
     elif head in (".realm", ".dimension"):
         if not arg_text or arg_text.casefold() == "list":
             if arg_text.casefold() == "list":
@@ -1855,6 +1875,8 @@ def handle(c, addr):
                 chat_text = msg.get("text")
                 if isinstance(chat_text, str) and chat_text.strip().startswith("."):
                     dot_command(c, state, chat_text.strip())
+                elif (isinstance(chat_text, str) and chat_text.strip().lower() == "/seed"):
+                    cheat_notice(c, state, current_seed_text(state))
                 elif (isinstance(chat_text, str) and chat_text.strip().startswith("/")
                       and parse_time_command("." + chat_text.strip()[1:]) is not None):
                     action, value = parse_time_command("." + chat_text.strip()[1:])
@@ -1880,6 +1902,8 @@ def handle(c, addr):
                     elif cmd in ("time", "day", "night", "day-on", "day-off"):
                         action, value = parse_time_command("." + text[1:].strip())
                         handle_time_command(c, state, action, value)
+                    elif cmd == "seed" and len(parts) == 1:
+                        cheat_notice(c, state, current_seed_text(state))
                     elif cmd in ("gamemode", "gm", "creative", "survival", "spectator"):
                         choice = cmd if cmd in MODES else (parts[1].lower() if len(parts) > 1 else "")
                         mode = {"0": "survival", "survival": "survival", "1": "creative",

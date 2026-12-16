@@ -1601,6 +1601,26 @@ class ServerProtocol(unittest.TestCase):
         notice = self.wire.until("styled_chat")
         self.assertIn("Time set to 1000", notice["text"])
 
+    def test_seed_command_reports_current_realm_seed(self):
+        self.join(HALL)
+        self.wire.send({"type": "channel_chat", "text": ".seed", "global": True})
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Seed: none (the Hall has no seed).")
+        self.wire.send({"type": "channel_chat", "text": ".realm Test realm", "global": True})
+        self.wire.until("joined")
+        self.wire.until("styled_chat")
+        self.wire.send({"type": "channel_chat", "text": ".seed", "global": True})
+        self.assertEqual(self.wire.until("styled_chat")["text"], "Seed: 42")
+        self.wire.send({"type": "channel_chat", "text": "/seed", "global": True})
+        self.assertEqual(self.wire.until("styled_chat")["text"], "Seed: 42")
+        self.wire.send({"type": "chat", "text": "/seed"})
+        self.assertEqual(self.wire.until("styled_chat")["text"], "Seed: 42")
+        self.wire.send({"type": "channel_chat", "text": ".home", "global": True})
+        self.wire.until("joined")
+        self.wire.until("styled_chat")
+        self.wire.send({"type": "channel_chat", "text": ".seed", "global": True})
+        self.assertEqual(self.wire.until("styled_chat")["text"], "Seed: 42")
+
     def test_dot_realm_and_realms_commands(self):
         self.join(HALL)
         self.wire.send({"type": "channel_chat", "text": ".realm", "global": True})

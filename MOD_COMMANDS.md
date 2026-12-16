@@ -338,6 +338,7 @@ These are implemented by `_re/server.py` with optional policies in
 | `.day`, `.day-on`, `.day-off`, `.night` | emulator dot command | Day/night helpers mirroring the proxy: `.day`/`.day-on` enable day lock at 1000, `.night` sets 13000 and disables it, `.day-off` disables it. |
 | `.hub` | emulator dot command | Join the Hall. |
 | `.realm`, `.dimension` | emulator dot command | Report the current realm (Hall, your home, or dimension title + key). |
+| `.seed`, `/seed` | emulator dot command | Report the current realm seed: `Seed: <n>` for home/dimension realms, `Seed: none (the Hall has no seed).` for Hall. `/seed` reaches this after slash-prefix rewriting or via the local `/seed` chat path. |
 | `.realm <name\|key>`, `.dimension <name\|key>` | emulator dot command | Join the Hall/home, a dimension by title/key/unique prefix, or an online player's realm. `.realm list` also lists realms; `.realm random` joins a random dimension. |
 | `.go <realm>`, `.goto <realm>`, `.join <realm>` | emulator dot command | Same resolver/join path as `.realm <name\|key>`; `/go`, `/goto`, `/join` reach these after slash-prefix rewriting. |
 | `.home` | emulator dot command | Join your own Home realm. |
@@ -351,9 +352,9 @@ These are implemented by `_re/server.py` with optional policies in
 | `.tests` / `.test` | emulator dot command | Send the notice-test battery. |
 
 The emulator also handles server-side `/gamemode`, `/gm`, `/creative`,
-`/survival`, `/spectator`, `/tp <x> <y> <z>`, `/op`, `/home`, `/visit <player>`
-and `/go <player>` on its chat path; these are local-emulator conveniences, not
-official-server mods.
+`/survival`, `/spectator`, `/seed`, `/tp <x> <y> <z>`, `/op`, `/home`,
+`/visit <player>` and `/go <player>` on its chat path; these are
+local-emulator conveniences, not official-server mods.
 
 ## 5. Mod index
 
