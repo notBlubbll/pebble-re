@@ -31,7 +31,11 @@ The client's Hall world is 128x128x127: Hall snapshot cells must stay within
 x/z `0..127` and y `1..127`, sorted by x/y/z, and avoid block id 9 (bedrock)
 and block ids >= 304, which reset the client connection. The server decodes
 ordinary and extended snapshots, merges persisted edits, re-sorts them, and
-pages at 1024 cells so each frame stays under the 16 KiB cap. Day lock is on by default (`PEBBLE_DAY_LOCK=0` disables it); `.time`/`.day`/`.night` dot
+pages at 1024 cells so each frame stays under the 16 KiB cap (larger pages
+such as 1500/1700 cells make the client reset the connection). Prepared
+snapshot pages are cached per realm revision, and the decoded Hall base is
+cached once per server process, so only the first join after a restart/edit
+pays snapshot build time. Day lock is on by default (`PEBBLE_DAY_LOCK=0` disables it); `.time`/`.day`/`.night` dot
 commands are available locally. `PEBBLE_ADMIN_USERS` (default `test` in
 `start_local.ps1`) controls the operator/admin flag; admin-only commands include
 `/speed` and WorldEdit (`//pos1`, `//pos2`, `//set <block>`, saved to the realm

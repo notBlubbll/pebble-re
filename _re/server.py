@@ -472,24 +472,31 @@ def log(m):
     with lock, open(LOG, "a", encoding="utf-8") as f:
         f.write(f"{datetime.datetime.now():%H:%M:%S.%f}"[:-3] + f" {m}\n")
 
-def log_frame(direction, obj, size):
+def log_frame(direction, obj, size, body=None):
     # Capture enough protocol detail for debugging without recording login or
     # reconnect credentials. The real proxy has its own private capture policy.
-    if obj.get("type") in ("hello", "welcome"):
+    if obj.get("type") in ("hello", "welcome") or (
+            obj.get("type") == "switch_test_realm" and "data" in obj):
         obj = dict(obj)
-        for key in ("invite", "reconnect", "token", "ticket", "password"):
-            if obj.get(key) is not None:
-                obj[key] = "<redacted>"
-    if obj.get("type") == "switch_test_realm" and "data" in obj:
-        # Switch pages contain a private player snapshot, even when rejected.
-        obj = dict(obj, data="<redacted>")
-    log(f"{direction} {size}: {json.dumps(obj, separators=(',', ':'))[:300]}")
+        if obj.get("type") in ("hello", "welcome"):
+            for key in ("invite", "reconnect", "token", "ticket", "password"):
+                if obj.get(key) is not None:
+                    obj[key] = "<redacted>"
+        if obj.get("type") == "switch_test_realm" and "data" in obj:
+            # Switch pages contain a private player snapshot, even when rejected.
+            obj["data"] = "<redacted>"
+        text = json.dumps(obj, separators=(",", ":"))
+    elif body is not None:
+        text = body.decode("utf-8", "replace")
+    else:
+        text = json.dumps(obj, separators=(",", ":"))
+    log(f"{direction} {size}: {text[:300]}")
 
 def send(sock, obj):
     body = json.dumps(obj, separators=(",", ":")).encode()
     with lock:
         sock.sendall(struct.pack(">I", len(body)) + body)
-        log_frame("S>C", obj, len(body))
+        log_frame("S>C", obj, len(body), body)
 
 def recv_frames(sock):
     buf = b""
@@ -2353,42 +2360,76 @@ def encode_snapshot_cells(cells):
             raw += struct.pack("<H", extra)
     return bytes(raw)
 
-def send_snapshot(c, r):
-    with lock:
-        ent = REALMS.setdefault(realm_key(r), new_realm(r))
-        revision = ent["revision"]
-        if r.get("kind") == "hall":
-            raw = base64.b64decode(ent["cells"])
-            edit_map = {}
-            for key, value in load_edits(realm_key(r)).items():
-                edit_map[tuple(int(v) for v in key.split(","))] = value
-            try:
-                cells = decode_snapshot_cells(raw)
-            except ValueError:
-                cells = None
-            if cells is None:
-                # Keep malformed/legacy fixture bytes byte-for-byte.
-                chunks = [raw]
-                if edit_map:
-                    edits = [{"position": list(pos), "state": state}
-                             for pos, state in sorted(edit_map.items())]
-                    chunks += [b"".join(encode_cell(e) for e in edits[i:i + 1024])
-                               for i in range(0, len(edits), 1024)]
-            elif not edit_map and len(raw) % 7 != 0:
-                # Official extended-cell Hall snapshot: preserve bytes unchanged.
-                chunks = [raw]
-            else:
+SNAPSHOT_CACHE = {}
+HALL_BASE_CACHE = {}
+# 1024 ordinary cells = 7,168 raw bytes -> 9,558 base64 chars; the complete
+# JSON frame stays comfortably below the client's 16 KiB frame cap.
+SNAPSHOT_PAGE_CELLS = 1024
+
+
+def _hall_base():
+    cached = HALL_BASE_CACHE.get("hall")
+    if cached is not None:
+        return cached
+    raw = base64.b64decode(HALL_CELLS)
+    try:
+        cells = decode_snapshot_cells(raw)
+    except ValueError:
+        cells = None
+    ordered = sorted(cells.items()) if cells is not None else None
+    result = (raw, cells is not None, ordered, len(raw) % 7)
+    HALL_BASE_CACHE["hall"] = result
+    return result
+
+
+def _build_snapshot_chunks(r, revision):
+    key = realm_key(r)
+    if r.get("kind") == "hall":
+        raw, decodable, base_ordered, raw_mod = _hall_base()
+        edit_map = {}
+        for pos_key, value in load_edits(key).items():
+            edit_map[tuple(int(v) for v in pos_key.split(","))] = value
+        if not decodable:
+            # Keep malformed/legacy fixture bytes byte-for-byte.
+            chunks = [raw]
+            if edit_map:
+                edits = [{"position": list(pos), "state": state}
+                         for pos, state in sorted(edit_map.items())]
+                chunks += [b"".join(encode_cell(e) for e in edits[i:i + SNAPSHOT_PAGE_CELLS])
+                           for i in range(0, len(edits), SNAPSHOT_PAGE_CELLS)]
+        elif not edit_map and raw_mod != 0:
+            # Official extended-cell Hall snapshot: preserve bytes unchanged.
+            chunks = [raw]
+        else:
+            if edit_map:
+                cells = dict(base_ordered)
                 for pos, state in edit_map.items():
                     cells[pos] = (state, None)
-                # The client requires snapshot cells sorted by x/y/z and a page
-                # (ordinary or extended) must stay below the 16 KiB frame cap.
                 ordered = sorted(cells.items())
-                chunks = [encode_snapshot_cells(ordered[i:i + 1024])
-                          for i in range(0, len(ordered), 1024)] or [b""]
+            else:
+                ordered = base_ordered
+            # The client requires snapshot cells sorted by x/y/z and a page
+            # must stay below the 16 KiB frame cap.
+            chunks = [encode_snapshot_cells(ordered[i:i + SNAPSHOT_PAGE_CELLS])
+                      for i in range(0, len(ordered), SNAPSHOT_PAGE_CELLS)] or [b""]
+    else:
+        edits = snapshot_edits(r)
+        chunks = [b"".join(encode_cell(e) for e in edits[i:i + SNAPSHOT_PAGE_CELLS])
+                  for i in range(0, len(edits), SNAPSHOT_PAGE_CELLS)] or [b""]
+    return chunks
+
+
+def send_snapshot(c, r):
+    key = realm_key(r)
+    with lock:
+        ent = REALMS.setdefault(key, new_realm(r))
+        revision = ent["revision"]
+        cached = SNAPSHOT_CACHE.get(key)
+        if cached is not None and cached[0] == revision:
+            chunks = cached[1]
         else:
-            edits = snapshot_edits(r)
-            chunks = [b"".join(encode_cell(e) for e in edits[i:i + 1500])
-                      for i in range(0, len(edits), 1500)] or [b""]
+            chunks = _build_snapshot_chunks(r, revision)
+            SNAPSHOT_CACHE[key] = (revision, chunks)
         # Send the whole snapshot under the connection lock so peer broadcasts
         # (poses/outfits/clock) cannot interleave frames between snapshot pages;
         # the real client resets on interleaved large multi-page snapshots.
