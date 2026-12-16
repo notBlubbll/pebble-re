@@ -337,6 +337,43 @@ def parse_time_command(text):
     return ("error", usage_set)
 
 
+def update_clock_sample(session, clock):
+    """Record the latest clock time/ticks and estimate the realm's ticks->time slope."""
+    if not isinstance(clock, dict):
+        return
+    time_value = clock.get("time")
+    ticks_value = clock.get("ticks")
+    if not isinstance(time_value, (int, float)):
+        return
+    time_value = float(time_value)
+    if type(ticks_value) is int:
+        prev_time = session.get("clock_time")
+        prev_ticks = session.get("clock_ticks")
+        if (isinstance(prev_time, (int, float)) and type(prev_ticks) is int):
+            dt = time_value - float(prev_time)
+            dk = ticks_value - prev_ticks
+            if dk != 0 and abs(dt) > 1e-6:
+                slope = dt / dk
+                if 0.0001 < slope < 100.0:
+                    session["clock_slope"] = slope
+        session["clock_ticks"] = ticks_value
+    session["clock_time"] = time_value
+
+
+def clock_ticks_for_time(session, target_time):
+    """Convert an absolute world time to the client's realm tick counter."""
+    slope = session.get("clock_slope")
+    if not isinstance(slope, (int, float)) or not (0.0001 < slope < 100.0):
+        slope = 1.0 / 3.0
+    base_time = session.get("clock_time")
+    base_ticks = session.get("clock_ticks")
+    if isinstance(base_time, (int, float)) and type(base_ticks) is int:
+        ticks = base_ticks + (float(target_time) - float(base_time)) / slope
+    else:
+        ticks = float(target_time) / slope
+    return max(0, int(round(ticks)))
+
+
 def select_pending_teleport(session, query=None):
     """Return (requester_id, from_entry) for a pending incoming /tpa."""
     pending = session.get("teleport_requests")
@@ -1276,7 +1313,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                         clock = m["clock"]
                         if isinstance(clock.get("time"), (int, float)):
                             session["clock"] = dict(clock)
-                            session["clock_time"] = float(clock["time"])
+                            update_clock_sample(session, clock)
                     if m.get("type") == "hello":
                         session["hello"] = dict(m)
                     elif m.get("type") == "join" and isinstance(m.get("realm"), dict):
@@ -1900,15 +1937,29 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 delta = min(24000000.0, max(0.0, value))
                                 target = current + delta
                                 text = f"Added {format_clock_value(delta)} to the time."
+                            target_ticks = clock_ticks_for_time(session, target)
                             raw = session.get("server_clock_time")
                             if not isinstance(raw, (int, float)):
                                 raw = current - float(session.get("clock_offset") or 0.0)
-                            session["clock_offset"] = target - float(raw)
+                            raw_ticks = session.get("server_clock_ticks")
+                            if not isinstance(raw_ticks, int):
+                                base_ticks = session.get("clock_ticks")
+                                raw_ticks = base_ticks if isinstance(base_ticks, int) else 0
+                            if session.get("clock_lead"):
+                                # Leader realms send their own clock upstream; keep
+                                # server-frame rewrites off to avoid double-shifting.
+                                session["clock_offset"] = 0.0
+                                session["clock_tick_offset"] = 0
+                            else:
+                                session["clock_offset"] = target - float(raw)
+                                session["clock_tick_offset"] = target_ticks - int(raw_ticks)
                             session["clock_time"] = target
+                            session["clock_ticks"] = target_ticks
                             clock = dict(session.get("clock") or {
                                 "time": target, "sky": 0, "left": 0.0,
                                 "spell": False, "spell_left": 0.0})
                             clock["time"] = target
+                            clock["ticks"] = target_ticks
                             session["clock"] = clock
                             packet = {
                                 "type": "clock",
@@ -1921,6 +1972,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                             send_client(src, struct.pack(">I", len(data)) + data)
                             record("S>C", data)
                             log(f"time command {action}: target={target:.2f} "
+                                f"ticks={target_ticks} "
                                 f"offset={session['clock_offset']:+.2f}")
                         for reply in drop_replies(text, session.get("player"), realm,
                                                   session.get("look")):
@@ -2339,20 +2391,30 @@ def pump(src, dst, tag, spectator=None, session=None):
                     if sm.get("type") == "clock" and isinstance(sm.get("clock"), dict):
                         clock = dict(sm["clock"])
                         raw_time = clock.get("time")
+                        raw_ticks = clock.get("ticks")
                         if isinstance(raw_time, (int, float)):
                             session["server_clock_time"] = float(raw_time)
-                            offset = float(session.get("clock_offset") or 0.0)
-                            if offset:
-                                clock["time"] = float(raw_time) + offset
-                                sm["clock"] = clock
-                                body = json.dumps(sm, separators=(",", ":")).encode()
-                                frame = struct.pack(">I", len(body)) + body
-                                log(f"rewrite clock by offset {offset:+.1f}: "
-                                    f"{raw_time} -> {clock['time']}")
-                            session["clock"] = dict(clock)
-                            session["clock_time"] = float(clock["time"])
-                            session["clock_realm"] = sm.get("realm")
-                            session["clock_lead"] = bool(sm.get("lead"))
+                        if type(raw_ticks) is int:
+                            session["server_clock_ticks"] = raw_ticks
+                        offset = float(session.get("clock_offset") or 0.0)
+                        tick_offset = session.get("clock_tick_offset") or 0
+                        changed = False
+                        if isinstance(raw_time, (int, float)) and offset:
+                            clock["time"] = float(raw_time) + offset
+                            changed = True
+                        if type(raw_ticks) is int and tick_offset:
+                            clock["ticks"] = raw_ticks + int(tick_offset)
+                            changed = True
+                        if changed:
+                            sm["clock"] = clock
+                            body = json.dumps(sm, separators=(",", ":")).encode()
+                            frame = struct.pack(">I", len(body)) + body
+                            log(f"rewrite clock by offset time={offset:+.1f} "
+                                f"ticks={tick_offset:+d}: {raw_time} -> {clock.get('time')}")
+                        session["clock"] = dict(clock)
+                        session["clock_realm"] = sm.get("realm")
+                        session["clock_lead"] = bool(sm.get("lead"))
+                        update_clock_sample(session, clock)
                     if sm.get("type") == "pong" and type(sm.get("nonce")) is int:
                         pending = session.get("pending_pings") or []
                         if sm["nonce"] in pending:
@@ -2558,6 +2620,9 @@ def pump(src, dst, tag, spectator=None, session=None):
                     if sm.get("type") == "joined" and isinstance(sm.get("realm"), dict):
                         session["realm"] = sm["realm"]
                         session["clock_offset"] = 0.0
+                        session["clock_tick_offset"] = 0
+                        session["clock_slope"] = None
+                        session["clock_ticks"] = None
                         session["ingame"] = True
                         session["joined_at"] = None
                         session["notice_open"] = False
