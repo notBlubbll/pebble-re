@@ -453,8 +453,9 @@ text. With the `slash-prefix` clientside mod, single-slash input is
 rewritten to the dot path (`/give`, `/g`, `/go`, `/goto`, `/ct`, `/realm`, `/dimension`,
 `/hub`, ... reach the proxy; `/c` and `/s` force local creative/survival client-side, `/s <mob>`
 still summons, `/fly` runs the stock creative fly toggle, `/gold <n>` sets the
-client coins field, `/hub` enters the Hall and `/home` joins your own Home via
-`.home`, and `/spawn` teleports to the client's spawn point). Use
+client coins field, `/hub` moves to the Hall spawn point and enters the Hall,
+`/home` joins your own Home via `.home`, `/spawn` teleports to the Hall spawn
+point in the Hall, and `/setspawn` / `/spawnpoint` update that Hall spawn). Use
 `//` for real vanilla slash commands. `/help` (or `.help`) prints the custom
 command list with `/` prefixes; the proxy also accepts `.creative`,
 `.survival`, `.spectator`, `.gamemode`/`.gm`, and `.speed` fallback forms.

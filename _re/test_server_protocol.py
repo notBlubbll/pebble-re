@@ -1646,6 +1646,46 @@ class ServerProtocol(unittest.TestCase):
         self.assertTrue(dim_path.is_file())
         self.assertIn("7,8,9", json.loads(dim_path.read_text(encoding="utf-8"))["edits"])
 
+    def test_pos_and_tp_commands_work_on_chat_and_channel_chat(self):
+        self.join(HALL)
+        self.wire.send({"type": "pose", "position": [10.5, 65.0, 20.25], "yaw": 0})
+        self.wire.send({"type": "channel_chat", "text": "/pos", "global": True})
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Position: 10.500, 65.000, 20.250")
+        self.wire.send({"type": "channel_chat", "text": ".pos", "global": True})
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Position: 10.500, 65.000, 20.250")
+        self.wire.send({"type": "channel_chat", "text": "/tp 20 70 30", "global": True})
+        self.assertEqual(self.wire.until("teleported")["target"], [20.0, 70.0, 30.0])
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Teleported to 20.000, 70.000, 30.000.")
+        self.wire.send({"type": "chat", "text": "/pos"})
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Position: 20.000, 70.000, 30.000")
+        self.wire.send({"type": "chat", "text": "/tp ~ ~1 ~-2"})
+        self.assertEqual(self.wire.until("teleported")["target"], [20.0, 71.0, 28.0])
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Teleported to 20.000, 71.000, 28.000.")
+        self.wire.send({"type": "chat", "text": "/tp bad"})
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Use /tp <x> <y> <z> (~ for here)")
+
+    def test_setspawn_saves_realm_spawn_and_confirms(self):
+        self.join(HALL)
+        self.wire.send({"type": "pose", "position": [70.7053, 65.0, 64.4698], "yaw": 0})
+        self.wire.send({"type": "channel_chat", "text": ".setSpawn", "global": True})
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Hall spawn set to 70.705, 65.000, 64.470.")
+        path = Path(self.tmp.name) / "hall" / "spawn.json"
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")),
+                         {"position": [70.7053, 65.0, 64.4698]})
+        self.wire.send({"type": "chat", "text": "/spawnpoint"})
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Hall spawn set to 70.705, 65.000, 64.470.")
+        self.wire.send({"type": "channel_chat", "text": "/setspawn", "global": True})
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Hall spawn set to 70.705, 65.000, 64.470.")
+
     def test_speed_fallback_notice(self):
         self.join(HALL)
         self.wire.send({"type": "channel_chat", "text": ".speed 2", "global": True})

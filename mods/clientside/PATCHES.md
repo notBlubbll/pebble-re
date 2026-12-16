@@ -220,8 +220,9 @@ position; the client then streams its new pose upstream as normal movement.
 | stub | `0x141e802f0` (padding) | prefix check, 3-token splitter, call `0x140077e20` |
 | chat-submit hook | `0x140038e17` | replaces the `/` first-char branch (`83 b8 c8 39 00 00 ff 0f 84 6d 29 00 00`) |
 
-`v-trigger` uses the separate `.pdata` padding (stub at `0x142544a48`)
-so it can be combined with `tp-command` in one patched client. The launcher's
+`v-trigger` uses the separate `.reloc` padding (stub at `0x142705f98`)
+so it can be combined with `tp-command` and `slash-prefix` in one patched
+client. The launcher's
 built-in Python mod set applies every shipped mod together;
 `mods\launch.cmd --dry-run` verifies the complete set.
 
@@ -357,8 +358,9 @@ input before the existing dot-command hooks run:
 | `/cc`, `/cls` | exact aliases that call the stock slash dispatcher with `/clearchat` directly (no buffer rewrite/free issues) |
 | `/gold <n>` | parses a decimal amount, writes it to the client coins field `client+0x70c0`, and prints `Gold set.` |
 | `/summon ...` | rewritten to `.s ...` so the local summon handler stays reachable through the existing `.s` hook |
-| `/spawn` | reads the client's stored spawn point at `client+0xeadc` and applies the same position/state reset as the client coordinate teleport (`0x140077e20`), then prints `Respawned.` |
-| `/hub` | generic rewrite to `.hub`; the proxy maps `.hub` to the normal Hall `join` (the local server also handles `.hub` directly) |
+| `/spawn` | applies the same position/state reset as the client coordinate teleport (`0x140077e20`) and prints `Respawned.`. In the Hall (`client+0x3bc8 == 1`) it uses the configured Hall spawn point; elsewhere it uses the client's stored spawn point at `client+0xeadc` |
+| `/setspawn`, `/spawnpoint` | copies the current position to `client+0xeadc` and the configured Hall spawn point, then continues as `.setspawn` / `.spawnpoint` so the local server persists it and prints the confirmation |
+| `/hub` | copies the configured Hall spawn point to the client spawn point and position, then rewrites to `.hub`; the proxy maps `.hub` to the normal Hall `join` (the local server also handles `.hub` directly), so `/hub` enters the Hall at the Hall spawn |
 | `/home` | generic rewrite to `.home`; the proxy maps `.home` to `.go home` (a normal `join` of your own Home realm) |
 | `/join` | generic rewrite to `.join`; the proxy treats `.join` as an alias for `.go`/`.goto` |
 | `/time`, `/day`, `/day-on`, `/day-off`, `/night` | generic rewrite to `.time`, `.day`, `.day-on`, `.day-off`, `.night`; the proxy applies them as local client clock commands. Day lock is on by default; `/day-off` disables it and `/day-on` (or `/day`) re-enables it |
@@ -371,11 +373,22 @@ working (the latter through `summon-unlocker`'s dispatcher hook). Plain `.c`
 still toggles through the proxy, while `/c` is deterministic creative.
 
 The main stub lives in the unused `.xdata` padding at `0x1426d8e64`; the
-`/spawn`, `/gold`, and `/cc`/`/cls` helper live in the unused `.idata` padding
-at `0x1426df25c`, `0x1426df340`, and `0x1426df3a6`. Both section virtual sizes
-are raised to their raw sizes and marked executable. The hook only uses the `.xdata`/`.idata`
-padding and the single instruction at `0x140038e0f`, so it combines with every
-other shipped mod.
+`/spawn`, `/gold`, and `/cc`/`/cls` helpers live in the unused `.idata` padding
+at `0x1426df25c`, `0x1426df340`, and `0x1426df3a6`. The `/setspawn` /
+`/spawnpoint` / `/hub` dispatcher, the realm-aware `/spawn` wrapper, the
+per-tick pending `/hub` teleport, and the mutable Hall spawn coordinates live
+in the unused `.pdata` padding at `0x142544a48` (spawn data at `0x142544bec`,
+pending countdown at `0x142544bf8`). The per-tick hook replaces
+`mov rcx, [rsi+0xe2c0]` at `0x14022c9a1` (right after `speed-command`'s stat
+hook) and, once a `/hub` join has settled in the Hall, writes the Hall spawn
+position/previous-position and zero velocity before resuming at `0x14022c9a8`.
+Section virtual sizes are raised to their raw sizes; code sections are marked
+executable and `.pdata` is also marked writable so `/setspawn` can update the
+Hall spawn point. The Hall spawn default is loaded from
+`_re/state/hall/spawn.json` when available (built-in default
+`70.7053, 65.0, 64.4698`). The hook only uses the `.xdata`/`.idata`/`.rsrc`/
+`.pdata` padding and the instructions at `0x140038e0f` / `0x14022c9a1`, so it
+combines with every other shipped mod (`v-trigger` moved to `.reloc`).
 
 ## `chat-channels` - channel-aware chat sending
 
@@ -408,6 +421,7 @@ executed and no section headers change; it combines with all other mods.
 A stock 1207 client consumes `/v` in its length-2 slash arm before any server
 sees it. The `v-trigger` mod packages the bridge that emits the reserved ping
 nonce `0x504256414E495348` (which the proxy/emulator treat as a private vanish
-toggle). It uses the `.pdata` padding, so it combines with the other mods; the
-trigger path is still experimental/unverified in a real client. See
+toggle). It uses the `.reloc` padding (stub at `0x142705f98`), so it combines
+with the other mods; the trigger path is still experimental/unverified in a
+real client. See
 [`docs/PROXY.md`](../../docs/PROXY.md) for the server-side `/v` behavior.

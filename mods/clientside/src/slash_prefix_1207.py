@@ -19,18 +19,29 @@ overwritten `mov rdi, [rsp+0xf8]` instruction and then:
   (`client+0x70c0`), printing `Gold set.` locally.
 - `/spawn` teleports to the client's stored spawn point (`client+0xeadc`) by
   writing the position/velocity state the client's coordinate teleport uses.
+  In the Hall (`client+0x3bc8 == 1`) the configured Hall spawn point is used
+  instead, so `/spawn` always returns to the Hall spawn.
+- `/setspawn` and `/spawnpoint` copy the current position to the client spawn
+  point and to the configured Hall spawn point, then continue as `.setspawn` /
+  `.spawnpoint` so the local server persists it and prints the confirmation.
 - `/summon <...>` is rewritten to `.s <...>` so `/summon` keeps reaching the
   client's local summon handler through the existing dot hook.
-- `/hub` simply becomes `.hub`; the proxy maps `.hub` to the normal Hall join.
+- `/hub` updates the client spawn point and position to the configured Hall
+  spawn point, then becomes `.hub`; the proxy maps `.hub` to the normal Hall
+  join, so entering the Hall through `/hub` lands on the Hall spawn.
 
 The main stub lives in the unused `.xdata` section padding; the `/spawn`,
 `/gold`, and `/cc`/`/cls` helper live in the unused `.idata` section padding.
-Both sections'
-virtual sizes are raised to their raw sizes and they are marked executable.
+The spawn/hub command dispatcher and spawn wrapper live in the unused `.pdata`
+section padding. Those sections' virtual sizes are raised to their raw sizes;
+the code sections are marked executable (the `.pdata` helper/data also needs
+write access because `/setspawn` updates the Hall spawn point at runtime).
 Exact 2026121207 build only (SHA-256 8ade...).
 """
 import argparse
 import hashlib
+import json
+import math
 from pathlib import Path
 import struct
 
@@ -44,8 +55,28 @@ XDATA_SECTION = b".xdata"
 IDATA_SECTION = b".idata"
 STUB_ADDRESS = 0x1426D8E64                     # .xdata VA + old virtual size
 SPAWN_STUB_ADDRESS = 0x1426DF25C               # .idata VA + old virtual size
+HELPER_ADDRESS = 0x142544A48                   # .pdata VA + old virtual size
+HELPER_SPAWN_WRAPPER_OFFSET = 0xDB             # `/spawn` realm-aware wrapper
+HELPER_TICK_OFFSET = 0x110                     # per-tick pending `/hub` teleport
+HELPER_HALL_SPAWN_OFFSET = 0x1A4               # mutable x,y,z float triple
+HELPER_PENDING_OFFSET = 0x1B0                  # pending `/hub` countdown word
+HELPER_SIZE = 0x1B2
+TICK_HOOK = 0x14022C9A1
+TICK_ORIGINAL = bytes.fromhex("488b8ec0e20000")  # mov rcx, [rsi+0xe2c0]
+TICK_RESUME = 0x14022C9A8
+DEFAULT_HALL_SPAWN = (70.7053, 65.0, 64.4698)
+HALL_SPAWN_PATH = (Path(__file__).resolve().parents[3] / "_re" / "state"
+                   / "hall" / "spawn.json")
 
-STUB = bytes.fromhex(
+
+def _jmp(at, target, size=5):
+    jump = b"\xe9" + struct.pack("<i", target - (at + 5))
+    if len(jump) < size:
+        jump += b"\x90" * (size - len(jump))
+    return jump
+
+
+_STUB_RAW = bytes.fromhex(
     "488bbc24f80000004885ff742b803b2f75264883ff02721d807b012f75244889fa48ffca"
     "4889d1488d73014889dff3a44889d7eb03c6032ee9df660100e971ff95fd4883ff02753b"
     "0fb7030d20200000663d2f63740b663d2f73740ce90e010000ba01000000eb0231d2488b"
@@ -59,6 +90,61 @@ STUB = bytes.fromhex(
     "89d7e9c9feffffeb069090909090904883ff0a75138b030d202020203d2f636c657505e9"
     "a8feffffe9ad630000"
 )
+
+
+def _patched_stub():
+    stub = bytearray(_STUB_RAW)
+    # `/spawn` dispatch -> realm-aware wrapper in the .pdata helper.
+    off = 0x103
+    if stub[off] != 0xE9:
+        raise ValueError("unexpected /spawn dispatch in slash-prefix stub")
+    stub[off:off + 5] = _jmp(0x1426D8F67, HELPER_ADDRESS + HELPER_SPAWN_WRAPPER_OFFSET)
+    # Before `/clearchat`, route unknown commands to the spawn/hub helper.
+    off = 0x16F
+    if bytes(stub[off:off + 8]) != bytes.fromhex("eb06909090909090"):
+        raise ValueError("unexpected clearchat jump in slash-prefix stub")
+    stub[off:off + 8] = _jmp(0x1426D8FD3, HELPER_ADDRESS, 8)
+    return bytes(stub)
+
+
+STUB = _patched_stub()
+
+HELPER_TEMPLATE = bytes.fromhex(
+    "4883ff0974154883ff0b74374883ff040f84a2000000e9784519008b030d202020203d2f73657475ed8b43040d202020"
+    "203d7370617775de8a43080c203c6e75d5eb358b030d202020203d2f73706175c58b43040d202020203d776e706f75b6"
+    "0fb743080d20200000663d696e75a78a430a0c203c74759e4c8b442468f2410f108028e60000f3410f108830e6000041"
+    "0f1380dcea0000f3410f1188e4ea0000f20f1105fc000000f30f110dfc000000c6032ee99c4319008b030d202020203d"
+    "2f6875620f854cffffff66c705dd000000ffffc6032ee9794319004c8b4424684183b8c83b0000017521f20f1005b200"
+    "0000f30f100db2000000410f1380dcea0000f3410f1188e4ea0000e904a7190066833d9800000000747b83bec83b0000"
+    "017572488b8628e60000483b057300000075178b8630e600003b056d000000750966ff0d68000000eb4b66c7055d0000"
+    "000000f20f100549000000f30f100d490000000f138628e60000f30f118e30e600000f138634e60000f30f118e3ce600"
+    "000f57c00f138640e60000c78648e6000000000000488b8ec0e20000e9bf7dcefd9090901d698d42000082428af08042"
+    "0000"
+)
+
+
+def load_hall_spawn():
+    """Read the persisted Hall spawn point, falling back to the baked default."""
+    try:
+        with open(HALL_SPAWN_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+        position = data.get("position") if isinstance(data, dict) else None
+        if isinstance(position, list) and len(position) == 3:
+            values = tuple(float(v) for v in position)
+            if all(math.isfinite(v) for v in values):
+                return values
+    except (OSError, ValueError, TypeError):
+        pass
+    return DEFAULT_HALL_SPAWN
+
+
+def make_helper(spawn=DEFAULT_HALL_SPAWN):
+    values = tuple(float(v) for v in spawn)
+    if len(values) != 3 or not all(math.isfinite(v) for v in values):
+        raise ValueError("invalid Hall spawn point")
+    helper = bytearray(HELPER_TEMPLATE)
+    struct.pack_into("<3f", helper, HELPER_HALL_SPAWN_OFFSET, *values)
+    return bytes(helper)
 RSRC_SECTION = b".rsrc"
 WE_STUB_ADDRESS = 0x1426EF580                     # .rsrc VA + old virtual size
 WE_STUB = bytes.fromhex(
@@ -115,6 +201,10 @@ def make_we_stub():
     return WE_STUB
 
 
+def make_tick_jump(address=HELPER_ADDRESS):
+    return _jmp(TICK_HOOK, address + HELPER_TICK_OFFSET, len(TICK_ORIGINAL))
+
+
 def make_hook_jump(address=STUB_ADDRESS):
     jump = relative(b"\xe9", HOOK, address)
     return jump + b"\x90" * (len(ORIGINAL) - len(jump))
@@ -137,18 +227,24 @@ def patch_image(source):
     xdata = _section(pe, XDATA_SECTION)
     idata = _section(pe, IDATA_SECTION)
     rsrc = _section(pe, RSRC_SECTION)
+    pdata = _section(pe, b".pdata")
     xcave = xdata.PointerToRawData + xdata.Misc_VirtualSize
     icave = idata.PointerToRawData + idata.Misc_VirtualSize
     rcave = rsrc.PointerToRawData + rsrc.Misc_VirtualSize
+    pcave = pdata.PointerToRawData + pdata.Misc_VirtualSize
     xspare = xdata.SizeOfRawData - xdata.Misc_VirtualSize
     ispare = idata.SizeOfRawData - idata.Misc_VirtualSize
     rspare = rsrc.SizeOfRawData - rsrc.Misc_VirtualSize
+    pspare = pdata.SizeOfRawData - pdata.Misc_VirtualSize
+    helper = make_helper(load_hall_spawn())
     if IMAGE_BASE + xdata.VirtualAddress + xdata.Misc_VirtualSize != STUB_ADDRESS:
         raise ValueError("unexpected .xdata padding address")
     if IMAGE_BASE + idata.VirtualAddress + idata.Misc_VirtualSize != SPAWN_STUB_ADDRESS:
         raise ValueError("unexpected .idata padding address")
     if IMAGE_BASE + rsrc.VirtualAddress + rsrc.Misc_VirtualSize != WE_STUB_ADDRESS:
         raise ValueError("unexpected .rsrc padding address")
+    if IMAGE_BASE + pdata.VirtualAddress + pdata.Misc_VirtualSize != HELPER_ADDRESS:
+        raise ValueError("unexpected .pdata padding address")
     if len(STUB) > xspare or source[xcave:xcave + xspare] != bytes(xspare):
         raise ValueError("expected empty .xdata padding is unavailable")
     if (len(SPAWN_STUB) + len(GOLD_STUB) + len(CLEAR_STUB) > ispare
@@ -156,13 +252,18 @@ def patch_image(source):
         raise ValueError("expected empty .idata padding is unavailable")
     if len(WE_STUB) > rspare or source[rcave:rcave + rspare] != bytes(rspare):
         raise ValueError("expected empty .rsrc padding is unavailable")
+    if len(helper) > pspare or source[pcave:pcave + pspare] != bytes(pspare):
+        raise ValueError("expected empty .pdata padding is unavailable")
     if GOLD_STUB_ADDRESS != SPAWN_STUB_ADDRESS + len(SPAWN_STUB):
         raise ValueError("unexpected gold stub address")
     if CLEAR_STUB_ADDRESS != GOLD_STUB_ADDRESS + len(GOLD_STUB):
         raise ValueError("unexpected clear stub address")
     hook = pe.get_offset_from_rva(HOOK - IMAGE_BASE)
+    tick = pe.get_offset_from_rva(TICK_HOOK - IMAGE_BASE)
     if source[hook:hook + len(ORIGINAL)] != ORIGINAL:
         raise ValueError("unexpected original hook instructions")
+    if source[tick:tick + len(TICK_ORIGINAL)] != TICK_ORIGINAL:
+        raise ValueError("unexpected original tick hook instructions")
     result = bytearray(source)
     result[xcave:xcave + len(STUB)] = STUB
     result[icave:icave + len(SPAWN_STUB)] = SPAWN_STUB
@@ -171,12 +272,17 @@ def patch_image(source):
     clear_at = gold_at + len(GOLD_STUB)
     result[clear_at:clear_at + len(CLEAR_STUB)] = CLEAR_STUB
     result[rcave:rcave + len(WE_STUB)] = WE_STUB
-    for section in (xdata, idata, rsrc):
+    result[pcave:pcave + len(helper)] = helper
+    for section in (xdata, idata, rsrc, pdata):
         header = section.get_file_offset()
         struct.pack_into("<I", result, header + 8, section.SizeOfRawData)
         chars = struct.unpack_from("<I", result, header + 0x24)[0]
-        struct.pack_into("<I", result, header + 0x24, chars | 0x20000000)
+        extra = 0x20000000
+        if section is pdata:
+            extra |= 0x80000000
+        struct.pack_into("<I", result, header + 0x24, chars | extra)
     result[hook:hook + len(ORIGINAL)] = make_hook_jump()
+    result[tick:tick + len(TICK_ORIGINAL)] = make_tick_jump(HELPER_ADDRESS)
     return bytes(result)
 
 

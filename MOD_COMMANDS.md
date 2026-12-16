@@ -200,7 +200,7 @@ item. Ordinary item giving/dropping uses `/give`, `/d`, `/drop`, or `.g`/`.d`.
 
 ### Slash-prefix direct commands
 
-**Mod:** `slash-prefix` (0.3.0)
+**Mod:** `slash-prefix` (0.4.0)
 
 | Command | Behavior |
 |---|---|
@@ -209,7 +209,9 @@ item. Ordinary item giving/dropping uses `/give`, `/d`, `/drop`, or `.g`/`.d`.
 | `/s <mob ...>` | Falls through to `.s <mob ...>` and summons locally (see `summon-unlocker`). |
 | `/fly` | Left as stock `/fly`: runs the stock creative fly handler (`client+0xee11` gate; toggles `client+0xe6e1`; prints `Flying.` / `Landed.`). |
 | `/gold <n>` | Parses a non-negative decimal amount, writes the client coins field (`client+0x70c0`), and prints `Gold set.`. Local only. |
-| `/spawn` | Teleports to the client's stored spawn point (`client+0xeadc`), resets position/velocity state like the coordinate teleport, and prints `Respawned.`. |
+| `/spawn` | Teleports to the Hall spawn point when in the Hall, otherwise to the client's stored spawn point (`client+0xeadc`), resets position/velocity state like the coordinate teleport, and prints `Respawned.`. |
+| `/setspawn`, `/spawnpoint` | Set the Hall spawn point to your current position (also updates the client spawn point), then forward `.setspawn`/`.spawnpoint` to the local server to persist it and confirm in chat. |
+| `/hub` | Arm a per-tick Hall-spawn teleport (after the realm join settles) and join the Hall, so `/hub` arrives at the Hall spawn directly. |
 | `/clearchat` | Left as stock `/clearchat`; the stock client clears the chat window. |
 | `/cc`, `/cls` | Exact aliases (no arguments) that call the stock slash dispatcher with `/clearchat` directly. |
 
@@ -253,7 +255,7 @@ profile.
 
 ### Experimental `/v`
 
-**Mod:** `v-trigger` (0.2.0) + opt-in proxy/emulator support.
+**Mod:** `v-trigger` (0.3.0) + opt-in proxy/emulator support.
 
 - `/v` asks for server spectator mode while the proxy keeps the local client in
   creative; a second `/v` asks to return to a chosen mode. This is an
@@ -343,7 +345,10 @@ These are implemented by `_re/server.py` with optional policies in
 | `.gamemode <0\|1\|2\|survival\|creative\|spectator>`, `.gm ...`, `.creative`, `.survival`, `.spectator` | emulator dot command | Set local player mode after slash-prefix rewriting (for example `/gamemode 2` becomes `.gamemode 2`). |
 | `.time [query]`, `.time set <day\|morning\|noon\|sunset\|evening\|night\|midnight\|dawn\|sunrise\|number>`, `.time add <number>`, `.time <day\|noon\|night\|...>` | emulator dot command | Set/query the local clock and send a matching `clock` frame. Day lock (`time=1000`, resynced every 0.5 s) is on by default; set `PEBBLE_DAY_LOCK=0` to disable. |
 | `.day`, `.day-on`, `.day-off`, `.night` | emulator dot command | Day/night helpers mirroring the proxy: `.day`/`.day-on` enable day lock at 1000, `.night` sets 13000 and disables it, `.day-off` disables it. |
-| `.hub` | emulator dot command | Join the Hall. |
+| `.hub` | emulator dot command | Join the Hall. With `slash-prefix`, `/hub` first moves the client to the Hall spawn point. |
+| `.pos` | emulator dot command | Report the player's current coordinates (`Position: x, y, z`) in chat; `/pos` reaches it after slash-prefix rewriting. |
+| `.tp <x> <y> <z>` | emulator dot command | Teleport with absolute or `~` relative coordinates and print `Teleported to x, y, z.`; `/tp` reaches it after slash-prefix rewriting (the `tp-command` client mod also teleports locally with the stock message). |
+| `.setspawn`, `.spawnpoint` | emulator dot command | Save the current position as the current realm's spawn (`STATE/<realm>/spawn.json`, e.g. `STATE/hall/spawn.json`) and print `Hall spawn set to x, y, z.`; `/setspawn`/`/spawnpoint` reach it after slash-prefix rewriting. |
 | `//pos1`, `//pos2` | emulator dot command (admin-only) | Set WorldEdit corner 1/2 to the block under your current pose (`floor(x/y/z)`). The client slash-prefix mod rewrites these to `.pos1`/`.pos2`; the server also accepts raw `//` chat. Both corners must be set in the current realm. |
 | `//set <block>` | emulator dot command (admin-only) | Fill the inclusive cuboid between `//pos1` and `//pos2` with a block. `<block>` accepts names (`stone`, `oak_planks`, `crystal_block`, `poppy`, `minecraft:glass`), packed numeric states (`64`), or `id:data` (`1:0`). Hall bounds are x/z `0..127`, y `1..127`; Hall rejects bedrock (id 9) and ids >=304. Max volume 262144 blocks. Edits are saved and broadcast in `blocks_changed` batches. |
 | `.speed` | emulator fallback | Replies `Speed is admin-only.` for non-admins, `Use /speed <1-5>.` for invalid values, or notes that speed is applied client-side. |
@@ -362,9 +367,9 @@ These are implemented by `_re/server.py` with optional policies in
 | `.tests` / `.test` | emulator dot command | Send the notice-test battery. |
 
 The emulator also handles server-side `/gamemode`, `/gm`, `/creative`,
-`/survival`, `/spectator`, `/seed`, `/tp <x> <y> <z>`, `/op`, `/home`,
-`/visit <player>` and `/go <player>` on its chat path; these are
-local-emulator conveniences, not official-server mods.
+`/survival`, `/spectator`, `/seed`, `/pos`, `/tp <x> <y> <z>`, `/setspawn`,
+`/spawnpoint`, `/op`, `/home`, `/visit <player>` and `/go <player>` on its chat
+path; these are local-emulator conveniences, not official-server mods.
 
 ## 5. Mod index
 
@@ -373,12 +378,12 @@ local-emulator conveniences, not official-server mods.
 | `creative-unlocker` | 1.3.0 | Removes local command/creative-inventory gates; unlocks `/tp`, `/op`, `/deop`, `/kick`, `/ban`, `/unban`, `/day`, `/night`, `/time`, `/weather`, `/visit`, give-arm items. |
 | `tpa-unlocker` | 1.1.0 | Bypasses Magic Mirror gates for `/tpa`, `/visit`, `/home`, friends panel. |
 | `test-realm` | 0.1.0 | Optional `/test` owner-gate bypass (unverified). |
-| `v-trigger` | 0.2.0 | Experimental `/v` proxy/emulator spectator trigger. |
+| `v-trigger` | 0.3.0 | Experimental `/v` proxy/emulator spectator trigger. |
 | `tp-command` | 0.1.0 | `.tp` / `/tp` coordinate teleport. |
 | `summon-unlocker` | 0.2.2 | `/summon` in connected sessions and `.s <mob|id>` local summoning. |
 | `god-mode` | 0.3.0 | `.godmode` (alias `.god`) damage immunity and `.heal`. |
 | `speed-command` | 0.2.0 | `.speed <1-5>` admin-only speed multiplier; automatic 2x in Hall and 1x outside. |
-| `slash-prefix` | 0.3.0 | Single-`/` custom command prefix, `//` vanilla escape (with `//pos1`/`//pos2`/`//set` routed to `.pos1`/`.pos2`/`.set`), `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/clearchat`, `/cc`, `/cls`, `/summon` routing. |
+| `slash-prefix` | 0.4.0 | Single-`/` custom command prefix, `//` vanilla escape (with `//pos1`/`//pos2`/`//set` routed to `.pos1`/`.pos2`/`.set`), `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/setspawn`/`/spawnpoint`, `/hub` Hall-spawn routing, `/clearchat`, `/cc`, `/cls`, `/summon` routing. |
 | `chat-channels` | 0.1.0 | Forces channel-aware chat sending (`channel_chat` with Global/World/Friends flags) instead of untagged `chat`. |
 | `full-illumination` | 0.1.0 | Patches the embedded terrain shader light curve to full illumination only in the Hall (void sky + sky-light subtraction); Home and normal dimensions keep the original curve (no commands). |
 

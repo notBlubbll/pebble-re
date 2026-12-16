@@ -45,28 +45,29 @@ def test_realm():
 def v_trigger(source):
     """Package the /v trigger bridge as offset+VA patches.
 
-    The bridge writes a stub into the .pdata padding (not .text, which
-    tp-command already uses) and raises that section's VirtualSize plus marks
-    it executable, which a VA-based patch cannot express.
+    The bridge writes a stub into the .reloc padding (not .text, which
+    tp-command already uses, and not .pdata, which slash-prefix uses for its
+    spawn/hub helper) and raises that section's VirtualSize plus marks it
+    executable, which a VA-based patch cannot express.
     """
     import pefile
     from ...mitm.commands import v_bridge_1207 as bridge
 
     pe = pefile.PE(data=bytes(source), fast_load=True)
-    pdata = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".pdata")
-    stub_address = bridge.IMAGE_BASE + pdata.VirtualAddress + pdata.Misc_VirtualSize
+    reloc = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".reloc")
+    stub_address = bridge.IMAGE_BASE + reloc.VirtualAddress + reloc.Misc_VirtualSize
     stub = bridge.make_stub(stub_address)
-    cave = pdata.PointerToRawData + pdata.Misc_VirtualSize
-    spare = pdata.SizeOfRawData - pdata.Misc_VirtualSize
+    cave = reloc.PointerToRawData + reloc.Misc_VirtualSize
+    spare = reloc.SizeOfRawData - reloc.Misc_VirtualSize
     if len(stub) > spare:
-        raise ValueError("stub does not fit the .pdata section padding")
+        raise ValueError("stub does not fit the .reloc section padding")
     if source[cave:cave + spare] != bytes(spare):
-        raise ValueError("expected empty .pdata padding is unavailable")
-    header = pdata.get_file_offset()
+        raise ValueError("expected empty .reloc padding is unavailable")
+    header = reloc.get_file_offset()
     hook = bridge.relative(b"\xe9", bridge.HOOK, stub_address)
     return {
         "name": "v-trigger",
-        "version": "0.2.0",
+        "version": "0.3.0",
         "target_build": 2026121207,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Turns the literal /v token into the reserved ping nonce that the "
@@ -74,12 +75,12 @@ def v_trigger(source):
                         "consumes /v before any server sees it, so this is the only way to "
                         "send it."),
         "patches": [
-            {"name": "map-pdata-padding", "offset": header + 8,
-             "original": struct.pack("<I", pdata.Misc_VirtualSize),
-             "patch": struct.pack("<I", pdata.SizeOfRawData)},
-            {"name": "pdata-executable", "offset": header + 0x24,
-             "original": struct.pack("<I", pdata.Characteristics),
-             "patch": struct.pack("<I", pdata.Characteristics | 0x20000000)},
+            {"name": "map-reloc-padding", "offset": header + 8,
+             "original": struct.pack("<I", reloc.Misc_VirtualSize),
+             "patch": struct.pack("<I", reloc.SizeOfRawData)},
+            {"name": "reloc-executable", "offset": header + 0x24,
+             "original": struct.pack("<I", reloc.Characteristics),
+             "patch": struct.pack("<I", reloc.Characteristics | 0x20000000)},
             {"name": "stub", "offset": cave,
              "original": source[cave:cave + len(stub)],
              "patch": stub},
@@ -229,7 +230,7 @@ def speed_command(source):
 
 
 def slash_prefix(source):
-    """Package the `/` custom-command prefix hook and `/spawn` handler."""
+    """Package the `/` custom-command prefix hook, `/spawn` and Hall spawn helper."""
     import pefile
     from . import slash_prefix_1207 as bridge
 
@@ -237,17 +238,21 @@ def slash_prefix(source):
     xdata = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".xdata")
     idata = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".idata")
     rsrc = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".rsrc")
+    pdata = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".pdata")
     xcave = xdata.PointerToRawData + xdata.Misc_VirtualSize
     icave = idata.PointerToRawData + idata.Misc_VirtualSize
     rcave = rsrc.PointerToRawData + rsrc.Misc_VirtualSize
+    pcave = pdata.PointerToRawData + pdata.Misc_VirtualSize
     xspare = xdata.SizeOfRawData - xdata.Misc_VirtualSize
     ispare = idata.SizeOfRawData - idata.Misc_VirtualSize
+    rspare = rsrc.SizeOfRawData - rsrc.Misc_VirtualSize
+    pspare = pdata.SizeOfRawData - pdata.Misc_VirtualSize
     stub = bridge.make_stub()
     spawn_stub = bridge.make_spawn_stub()
     gold_stub = bridge.make_gold_stub()
     clear_stub = bridge.make_clear_stub()
     we_stub = bridge.make_we_stub()
-    rspare = rsrc.SizeOfRawData - rsrc.Misc_VirtualSize
+    helper = bridge.make_helper(bridge.load_hall_spawn())
     if len(stub) > xspare:
         raise ValueError("slash-prefix stub does not fit .xdata padding")
     if len(spawn_stub) + len(gold_stub) + len(clear_stub) > ispare:
@@ -256,12 +261,18 @@ def slash_prefix(source):
         raise ValueError("unexpected .rsrc padding address")
     if len(we_stub) > rspare:
         raise ValueError("slash-prefix worldedit stub does not fit .rsrc padding")
+    if bridge.IMAGE_BASE + pdata.VirtualAddress + pdata.Misc_VirtualSize != bridge.HELPER_ADDRESS:
+        raise ValueError("unexpected .pdata padding address")
+    if len(helper) > pspare:
+        raise ValueError("slash-prefix spawn helper does not fit .pdata padding")
     if source[xcave:xcave + xspare] != bytes(xspare):
         raise ValueError("expected empty .xdata padding is unavailable")
     if source[icave:icave + ispare] != bytes(ispare):
         raise ValueError("expected empty .idata padding is unavailable")
     if source[rcave:rcave + rspare] != bytes(rspare):
         raise ValueError("expected empty .rsrc padding is unavailable")
+    if source[pcave:pcave + pspare] != bytes(pspare):
+        raise ValueError("expected empty .pdata padding is unavailable")
     gold_at = icave + len(spawn_stub)
     if (bridge.IMAGE_BASE + idata.VirtualAddress + idata.Misc_VirtualSize
             + len(spawn_stub) != bridge.GOLD_STUB_ADDRESS):
@@ -272,7 +283,7 @@ def slash_prefix(source):
         raise ValueError("unexpected clear stub address")
     return {
         "name": "slash-prefix",
-        "version": "0.3.0",
+        "version": "0.4.0",
         "target_build": 2026121207,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Makes single `/` a custom-command prefix: `/foo` becomes "
@@ -281,8 +292,10 @@ def slash_prefix(source):
                         "summoning), `/fly` runs the stock creative fly toggle, "
                         "`/clearchat` clears chat and `/cc`/`/cls` alias it, "
                         "`/gold <n>` sets the client's coins, `/spawn` teleports to "
-                        "the client's spawn point, `/summon` is forwarded to `.s`, "
-                        "and `/hub` becomes `.hub` for the proxy's Hall join."),
+                        "the Hall spawn point in the Hall, `/setspawn` and "
+                        "`/spawnpoint` update it, `/summon` is forwarded to `.s`, "
+                        "and `/hub` moves to the Hall spawn point and becomes `.hub` "
+                        "for the proxy's Hall join."),
         "patches": [
             {"name": "map-xdata-padding", "offset": xdata.get_file_offset() + 8,
              "original": struct.pack("<I", xdata.Misc_VirtualSize),
@@ -317,6 +330,18 @@ def slash_prefix(source):
             {"name": "worldedit-stub", "offset": rcave,
              "original": source[rcave:rcave + len(we_stub)],
              "patch": we_stub},
+            {"name": "map-pdata-padding", "offset": pdata.get_file_offset() + 8,
+             "original": struct.pack("<I", pdata.Misc_VirtualSize),
+             "patch": struct.pack("<I", pdata.SizeOfRawData)},
+            {"name": "pdata-executable", "offset": pdata.get_file_offset() + 0x24,
+             "original": struct.pack("<I", pdata.Characteristics),
+             "patch": struct.pack("<I", pdata.Characteristics | 0x20000000 | 0x80000000)},
+            {"name": "spawn-helper", "offset": pcave,
+             "original": source[pcave:pcave + len(helper)],
+             "patch": helper},
+            {"name": "tick-hook", "va": bridge.TICK_HOOK,
+             "original": bridge.TICK_ORIGINAL,
+             "patch": bridge.make_tick_jump()},
             {"name": "hook", "va": bridge.HOOK,
              "original": bridge.ORIGINAL,
              "patch": bridge.make_hook_jump()},

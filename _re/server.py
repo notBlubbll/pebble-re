@@ -436,6 +436,33 @@ def save_edits(key, ed, revision):
     os.replace(tmp, path)
 
 
+def spawn_path(key):
+    return os.path.join(realm_state_dir(key), "spawn.json")
+
+
+def load_realm_spawn(key):
+    try:
+        with open(spawn_path(key), encoding="utf-8") as f:
+            data = json.load(f)
+        pos = data.get("position") if isinstance(data, dict) else None
+        if (isinstance(pos, list) and len(pos) == 3
+                and all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                        and math.isfinite(v) for v in pos)):
+            return [float(v) for v in pos]
+    except (OSError, ValueError, TypeError):
+        pass
+    return None
+
+
+def save_realm_spawn(key, pos):
+    path = spawn_path(key)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"position": [float(v) for v in pos]}, f)
+    os.replace(tmp, path)
+
+
 def migrate_realm_folders():
     """Move legacy flat edits-*.json files into STATE/<realm>/edits.json."""
     try:
@@ -1218,6 +1245,76 @@ def realm_list_lines(query=""):
     return ["Realms (Hall, home, and generated dimensions):"] + lines
 
 
+def _format_position(pos):
+    return f"{float(pos[0]):.3f}, {float(pos[1]):.3f}, {float(pos[2]):.3f}"
+
+
+def parse_tp_position(parts, state):
+    """Parse `/tp <x> <y> <z>` with `~` relative coordinates."""
+    if len(parts) < 4:
+        return None
+    base = state.get("pos")
+    if not (isinstance(base, list) and len(base) == 3
+            and all(isinstance(v, (int, float)) and math.isfinite(v) for v in base)):
+        base = [0.0, 64.0, 0.0]
+    result = []
+    for index in range(3):
+        token = parts[index + 1].strip()
+        if not token:
+            return None
+        try:
+            if token.startswith("~"):
+                rest = token[1:]
+                value = float(base[index]) + (float(rest) if rest else 0.0)
+            else:
+                value = float(token)
+        except (TypeError, ValueError):
+            return None
+        if not math.isfinite(value):
+            return None
+        result.append(value)
+    return result
+
+
+def teleport_player(c, state, pos):
+    if not (isinstance(pos, list) and len(pos) == 3
+            and all(isinstance(v, (int, float)) and math.isfinite(v) for v in pos)):
+        cheat_notice(c, state, "Use /tp <x> <y> <z> (~ for here)")
+        return False
+    pos = [float(v) for v in pos]
+    state["pos"] = pos
+    send(c, {"type": "teleported", "target": pos})
+    broadcast_pose(state)
+    cheat_notice(c, state, f"Teleported to {_format_position(pos)}.")
+    return True
+
+
+def position_text(state):
+    pos = state.get("pos")
+    if not (isinstance(pos, list) and len(pos) == 3
+            and all(isinstance(v, (int, float)) and math.isfinite(v) for v in pos)):
+        return "Position is not available yet."
+    return f"Position: {_format_position(pos)}"
+
+
+def set_spawn_here(c, state):
+    pos = state.get("pos")
+    if not (isinstance(pos, list) and len(pos) == 3
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                    and math.isfinite(v) for v in pos)):
+        cheat_notice(c, state, "Position is not available yet.")
+        return
+    key = realm_key(state.get("realm") or {"kind": "hall"})
+    try:
+        with lock:
+            save_realm_spawn(key, pos)
+    except OSError:
+        cheat_notice(c, state, "Could not save spawn point.")
+        return
+    label = "Hall spawn" if key == "hall" else "Spawn point"
+    cheat_notice(c, state, f"{label} set to {_format_position(pos)}.")
+
+
 def dot_command(c, state, text):
     """Local cheat commands. A dot-prefixed line never reaches world chat."""
     parts = text.split()
@@ -1244,6 +1341,12 @@ def dot_command(c, state, text):
         handle_time_command(c, state, action, value)
     elif head == ".seed" and len(parts) == 1:
         cheat_notice(c, state, current_seed_text(state))
+    elif head == ".pos" and len(parts) == 1:
+        cheat_notice(c, state, position_text(state))
+    elif head in (".setspawn", ".spawnpoint") and len(parts) == 1:
+        set_spawn_here(c, state)
+    elif head == ".tp":
+        teleport_player(c, state, parse_tp_position(parts, state))
     elif head == ".speed":
         if not is_admin(state):
             cheat_notice(c, state, "Speed is admin-only.")
@@ -2130,10 +2233,21 @@ def handle(c, addr):
                     dot_command(c, state, chat_text.strip())
                 elif (isinstance(chat_text, str) and chat_text.strip().lower() == "/seed"):
                     cheat_notice(c, state, current_seed_text(state))
-                elif (isinstance(chat_text, str) and chat_text.strip().startswith("/")
-                      and parse_time_command("." + chat_text.strip()[1:]) is not None):
-                    action, value = parse_time_command("." + chat_text.strip()[1:])
-                    handle_time_command(c, state, action, value)
+                elif (isinstance(chat_text, str) and chat_text.strip().startswith("/")):
+                    slash_text = chat_text.strip()
+                    slash_parts = slash_text[1:].split()
+                    slash_cmd = slash_parts[0].lower() if slash_parts else ""
+                    if slash_cmd == "pos" and len(slash_parts) == 1:
+                        cheat_notice(c, state, position_text(state))
+                    elif slash_cmd in ("setspawn", "spawnpoint") and len(slash_parts) == 1:
+                        set_spawn_here(c, state)
+                    elif slash_cmd == "tp":
+                        teleport_player(c, state, parse_tp_position(slash_parts, state))
+                    elif parse_time_command("." + slash_text[1:]) is not None:
+                        action, value = parse_time_command("." + slash_text[1:])
+                        handle_time_command(c, state, action, value)
+                    else:
+                        channel_chat(c, state, msg, discord_explicit=True)
                 else:
                     channel_chat(c, state, msg, discord_explicit=True)
             elif t == "chat":
@@ -2161,6 +2275,12 @@ def handle(c, addr):
                         handle_time_command(c, state, action, value)
                     elif cmd == "seed" and len(parts) == 1:
                         cheat_notice(c, state, current_seed_text(state))
+                    elif cmd == "pos" and len(parts) == 1:
+                        cheat_notice(c, state, position_text(state))
+                    elif cmd in ("setspawn", "spawnpoint") and len(parts) == 1:
+                        set_spawn_here(c, state)
+                    elif cmd == "tp":
+                        teleport_player(c, state, parse_tp_position(parts, state))
                     elif cmd in ("gamemode", "gm", "creative", "survival", "spectator"):
                         choice = cmd if cmd in MODES else (parts[1].lower() if len(parts) > 1 else "")
                         mode = {"0": "survival", "survival": "survival", "1": "creative",
@@ -2172,13 +2292,6 @@ def handle(c, addr):
                             send(c, {"type": "error", "message": "Use /gamemode survival, creative, or spectator."})
                     elif cmd == "v" and len(parts) == 1 and PRIVATE_VANISH:
                         set_player_mode(c, state, vanish_mod.toggle_mode(state), view="creative")
-                    elif cmd == "tp" and len(parts) >= 4:
-                        try:
-                            pos = [float(parts[1]), float(parts[2]), float(parts[3])]
-                        except ValueError:
-                            pos = None
-                        if pos:
-                            send(c, {"type": "teleported", "target": pos})
                     elif cmd == "op":
                         send(c, {"type": "operator", "op": is_admin(state)})
                     elif cmd == "hall":
