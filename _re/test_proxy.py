@@ -1981,37 +1981,6 @@ class CheatCommands(unittest.TestCase):
             for sock in (sender, src, dst, receiver):
                 sock.close()
 
-    def test_roster_injects_100_fake_players_for_online_list(self):
-        ctx = load_pump()
-        session = {}
-        sender, src = socket.socketpair()
-        dst, receiver = socket.socketpair()
-        for sock in (sender, src, dst, receiver):
-            sock.settimeout(3)
-        worker = threading.Thread(target=ctx["pump"], args=(src, dst, "S>C", None, session))
-        worker.start()
-        try:
-            sender.sendall(encode({"type": "roster", "players": [
-                {"id": "c" * 32, "name": "Cobson", "realm": {"kind": "hall"}}]}))
-            sender.shutdown(socket.SHUT_WR)
-            worker.join(timeout=3)
-            self.assertFalse(worker.is_alive())
-            roster = read_frame(receiver)
-            self.assertEqual(roster["type"], "roster")
-            players = roster["players"]
-            self.assertEqual(len(players), 101)
-            self.assertEqual(players[0]["name"], "Cobson")
-            self.assertEqual([p["name"] for p in players[1:]],
-                             [f"test-{i}" for i in range(1, 101)])
-            self.assertEqual(len({p["id"] for p in players}), 101)
-            self.assertTrue(all(len(p["id"]) == 32 for p in players))
-            self.assertEqual(players[1]["realm"], {"kind": "hall"})
-            # Display-only: fake players are not added to the player lookup cache.
-            self.assertNotIn("test-1", session["players_by_name"])
-        finally:
-            for sock in (sender, src, dst, receiver):
-                sock.close()
-
     def test_roster_and_friends_populate_realm_targets(self):
         ctx = load_pump()
         session = {}

@@ -2317,22 +2317,6 @@ def pump(src, dst, tag, spectator=None, session=None):
                                          "realm": player.get("realm")}
                                 known[player["name"].casefold()] = entry
                                 known[player["id"].casefold()] = entry
-                    if sm.get("type") == "roster" and isinstance(sm.get("players"), list):
-                        players = sm["players"]
-                        existing = {player.get("name", "").casefold()
-                                    for player in players if isinstance(player, dict)}
-                        for index in range(1, 101):
-                            name = f"test-{index}"
-                            if name in existing:
-                                continue
-                            players.append({
-                                "id": f"fa4e{index:028x}",
-                                "name": name,
-                                "realm": {"kind": "hall"},
-                            })
-                        body = json.dumps(sm, separators=(",", ":")).encode()
-                        frame = struct.pack(">I", len(body)) + body
-                        log(f"inject fake roster players: 100 (total {len(players)})")
                     if sm.get("type") == "teleport_request" and isinstance(sm.get("from"), dict):
                         sender = sm["from"]
                         if isinstance(sender.get("id"), str):

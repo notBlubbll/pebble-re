@@ -290,13 +290,6 @@ from that file so repeated pushes do not duplicate records. The custom server
 stores its own published paintings in `STATE/paintings.json` and serves them on
 `get_paintings` / broadcasts `painting_shared` on `publish_painting`.
 
-## Fake online-list players
-
-Every server `roster` frame sent to the client is padded with 100 display-only
-players named `test-1` through `test-100` (all listed in the Hall) so the
-in-game online list can be tested with a large population. They are not added
-to the proxy's player lookup cache and do not appear in poses/outfits or chat.
-
 ## First-join welcome
 
 When the server announces a player's first join (`join_leave` with `joined: true`
