@@ -1,56 +1,59 @@
 # Pebble mod commands
 
-Complete command reference for the clientside `.pbmod` packages, the local
-proxy, and the private-server mods in this repository.
+Complete command reference for the clientside mods, the local proxy, and the
+private-server mods in this repository.
 
 ## 1. Quick start
 
-### Clientside packages (`.pbmod`)
+### Clientside mods (built-in Python memory patches)
 
 ```powershell
-# List every shipped package and patch
-mods\pbmod.cmd
+# List every built-in mod and patch (64 patches from 10 mods)
+mods\launch.cmd
 
-# Verify every package against the installed 2026121207 Pebble.exe
-mods\pbmod.cmd --dry-run
+# Verify against the installed 2026121207 Pebble.exe (writes nothing)
+mods\launch.cmd --dry-run
 
-# Launch with all shipped packages (memory-patched suspended child, default)
-mods\pbmod.cmd --launch --saves D:\tmp\pebble-saves
+# Launch the local emulator + mods (services must already be running)
+mods\launch.cmd --launch --local
 
-# Launch with the local proxy or local emulator settings
-mods\pbmod.cmd --launch --saves D:\tmp\pebble-saves `
-    --server 127.0.0.1:28443 --server-name "Pebble proxy" `
-    --web-url https://pebbleworlds.com
+# Launch through the local proxy or against the official server
+mods\launch.cmd --launch --proxy
+mods\launch.cmd --launch
 
-# On-disk patched copy instead of memory patching
-mods\pbmod.cmd --launch --copy --saves D:\tmp\pebble-saves
+# Optional: on-disk patched copy instead of memory patching
+mods\launch.cmd --launch --copy
 ```
 
-- Default package set: every `*.pbmod` in `mods/clientside/packages/`
-  (including the optional/unverified `test-realm.pbmod`). To choose packages
-  explicitly, pass `--mod FILE.pbmod` one or more times; passing `--mod`
-  disables the default `--mods-dir`.
-- The installed game is not modified. `--copy` writes a cached
-  `<first-mod>-<hash>.exe`; memory mode patches only the suspended child.
+- Default mod set: all 10 built-in Python mods in
+  `mods/clientside/src/` (including `test-realm`). No `.pbmod` files are needed;
+  `.pbmod` is an optional export format via `--mod FILE.pbmod` /
+  `--mods-dir DIR` or `python -m mods.clientside.src.build_pbmod --out <dir>`.
+- The installed game is not modified by default. Memory mode patches only the
+  suspended child; `--copy` is the optional on-disk mode that writes a cached
+  `<first-mod>-<hash>.exe`.
 - `PEBBLE_HANDED_OFF=1` is set automatically so the updater does not silently
   hand off to an unpatched installed build.
-- All shipped packages target build `2026121207` and its exact SHA-256. A
+- All built-in mods target build `2026121207` and its exact SHA-256. A
   different build is refused. See [`docs/OFFSETS.md`](docs/OFFSETS.md) for
-  re-harvesting after a client update.
+  re-harvesting after a client update, and
+  [`mods/clientside/LAUNCHING.md`](mods/clientside/LAUNCHING.md) for all launch
+  recipes (and [`mods/clientside/LLM.md`](mods/clientside/LLM.md) for agent
+  instructions).
 
 ### Slash prefix: `/` versus `//`
 
-With `slash-prefix.pbmod` installed:
+With the `slash-prefix` mod loaded:
 
 - Single `/` is the **custom command prefix**. `/foo` is rewritten to `.foo`
   and runs through the dot-command hooks/client mods and then the proxy.
 - Double `//` reaches the stock client's vanilla slash dispatcher. Use
   `//give`, `//tp`, `//summon`, `//realm`, etc. for the stock built-in handlers.
-- Some commands are handled directly by `slash-prefix.pbmod` (`/c`, `/s`,
+- Some commands are handled directly by `slash-prefix` (`/c`, `/s`,
   `/fly`, `/gold`, `/spawn`, `/clearchat`, `/cc`, `/cls`) and do not reach the
   proxy.
 - Plain dot commands (`.godmode`, `.speed`, `.give`, ...) still work without
-  `slash-prefix.pbmod` for commands that the stock client forwards as plain
+  `slash-prefix` for commands that the stock client forwards as plain
   chat. Unknown single-slash commands are normally eaten by the stock client.
 
 ### Proxy and local server
@@ -58,11 +61,11 @@ With `slash-prefix.pbmod` installed:
 ```powershell
 # Official-server proxy: listens on 127.0.0.1:28443 -> pebbleworlds.com:28443
 python _re/proxy.py
-$env:PEBBLE_SERVER = '127.0.0.1:28443'
-# start the client (or pass --server 127.0.0.1:28443 to mods\pbmod.cmd)
+mods\launch.cmd --launch --proxy
 
-# Private local emulator
+# Private local emulator (or: powershell -File _re\start_local.ps1 -NoGame)
 python _re/server.py
+mods\launch.cmd --launch --local
 ```
 
 Proxy and emulator both default to port `28443`; do not run them on the same
@@ -71,13 +74,13 @@ grant server permissions. Use disposable profiles/saves when testing.
 
 ## 2. Clientside mod commands
 
-These are implemented by packages in `mods/clientside/packages/`. All are local
-client-side changes; the server still owns permissions, inventory validation,
-world state, and damage it chooses to send.
+These are implemented by the built-in mods in `mods/clientside/src/`. All are
+local client-side changes; the server still owns permissions, inventory
+validation, world state, and damage it chooses to send.
 
 ### `.godmode` damage immunity (`/god` alias) and `.heal`
 
-**Package:** `god-mode.pbmod` (0.3.0)
+**Mod:** `god-mode` (0.3.0)
 
 | Command | Aliases | Effect |
 |---|---|---|
@@ -90,12 +93,12 @@ world state, and damage it chooses to send.
 - The god-mode flag resets to off when the client restarts.
 - God mode does not make the server believe you are invulnerable; it only
   suppresses the client's local damage path.
-- `god-mode.pbmod` combines with all other shipped packages (it uses `.data`
+- `god-mode` combines with all other shipped mods (it uses `.data`
   section padding).
 
 ### `.speed <1-5>`
 
-**Package:** `speed-command.pbmod` (0.2.0)
+**Mod:** `speed-command` (0.2.0)
 
 ```text
 /speed 1       # 1x (default)
@@ -113,7 +116,7 @@ world state, and damage it chooses to send.
 
 ### `.tp <x> <y> <z>` coordinate teleport
 
-**Package:** `tp-command.pbmod` (0.1.0)
+**Mod:** `tp-command` (0.1.0)
 
 ```text
 /tp 100 70 -40
@@ -128,13 +131,13 @@ world state, and damage it chooses to send.
   routine); the client then streams its new pose upstream like normal movement.
 - Requires exactly three coordinate tokens. Malformed forms are left to the
   normal chat path; the proxy replies `Use .tp <x> <y> <z> (~ for here)`.
-- Without `tp-command.pbmod`, the proxy can parse `.tp` and reply, but the
+- Without `tp-command`, the proxy can parse `.tp` and reply, but the
   stock client ignores its own id in pose frames, so the proxy alone does not
   reliably move the player.
 
 ### `/summon` and `.s <mob|id>` client-side summoning
 
-**Package:** `summon-unlocker.pbmod` (0.2.2)
+**Mod:** `summon-unlocker` (0.2.2)
 
 ```text
 /summon pig
@@ -190,13 +193,13 @@ item. Ordinary item giving/dropping uses `/give`, `/d`, `/drop`, or `.g`/`.d`.
 
 ### Slash-prefix direct commands
 
-**Package:** `slash-prefix.pbmod` (0.3.0)
+**Mod:** `slash-prefix` (0.3.0)
 
 | Command | Behavior |
 |---|---|
 | `/c` | Force local creative mode (client mode-apply routine; clears spectator flag). |
 | `/s` | Force local survival mode. |
-| `/s <mob ...>` | Falls through to `.s <mob ...>` and summons locally (see `summon-unlocker.pbmod`). |
+| `/s <mob ...>` | Falls through to `.s <mob ...>` and summons locally (see `summon-unlocker`). |
 | `/fly` | Left as stock `/fly`: runs the stock creative fly handler (`client+0xee11` gate; toggles `client+0xe6e1`; prints `Flying.` / `Landed.`). |
 | `/gold <n>` | Parses a non-negative decimal amount, writes the client coins field (`client+0x70c0`), and prints `Gold set.`. Local only. |
 | `/spawn` | Teleports to the client's stored spawn point (`client+0xeadc`), resets position/velocity state like the coordinate teleport, and prints `Respawned.`. |
@@ -208,9 +211,9 @@ All other single-slash input is rewritten to the dot path: `/give` -> `.give`,
 `//<command>` strips one leading slash and reaches the stock vanilla dispatcher.
 `/summon ...` is rewritten to `.s ...`.
 
-### Creative / gate unlock packages
+### Creative / gate unlock mods
 
-**Package:** `creative-unlocker.pbmod` (1.3.0)
+**Mod:** `creative-unlocker` (1.3.0)
 
 Removes specific client-side gates; it does **not** grant server permissions:
 
@@ -225,7 +228,7 @@ Removes specific client-side gates; it does **not** grant server permissions:
 
 `/give` itself is already ungated in 1207 and needs no patch.
 
-**Package:** `tpa-unlocker.pbmod` (1.1.0)
+**Mod:** `tpa-unlocker` (1.1.0)
 
 Bypasses the Magic Mirror capability gates for `/tpa`, the `/tpa` send helper,
 the `/visit` helper, `/home`, and the friends panel. The requests still go to
@@ -233,7 +236,7 @@ the server and still require acceptance (`/tpaccept`). The local emulator can
 also inject Magic Mirror item 500 for stock clients (`PEBBLE_GUEST_MIRROR=0`
 disables it).
 
-**Package:** `test-realm.pbmod` (0.1.0, opt-in/unverified)
+**Mod:** `test-realm` (0.1.0, opt-in/unverified)
 
 Skips the `/test` owner gate so the client runs its local test-realm scenario
 instead of printing `The private test realm is only available to the server
@@ -243,7 +246,7 @@ profile.
 
 ### Experimental `/v`
 
-**Package:** `v-trigger.pbmod` (0.2.0) + opt-in proxy/emulator support.
+**Mod:** `v-trigger` (0.2.0) + opt-in proxy/emulator support.
 
 - `/v` asks for server spectator mode while the proxy keeps the local client in
   creative; a second `/v` asks to return to a chosen mode. This is an
@@ -251,7 +254,7 @@ profile.
   the opt-in proxy (`PEBBLE_PROXY_SPLIT_SPECTATOR=1`,
   `PEBBLE_PROXY_VANISH_RETURN_MODE=survival|creative`) or emulator
   (`PEBBLE_MOD_PRIVATE_VANISH=1`).
-- With `slash-prefix.pbmod` installed, `/v` is rewritten to `.v`; use `//v` to
+- With `slash-prefix` installed, `/v` is rewritten to `.v`; use `//v` to
   reach the stock dispatcher/v-trigger hook, or use `/gamemode 2`, which also
   toggles the opt-in proxy experiment.
 - See [`docs/PROXY.md`](docs/PROXY.md) for the full caveats and setup.
@@ -259,7 +262,7 @@ profile.
 ## 3. Proxy commands (`_re/proxy.py`)
 
 The proxy consumes these locally and never forwards the chat line upstream.
-With `slash-prefix.pbmod`, the `/...` forms shown below reach the proxy as the
+With `slash-prefix`, the `/...` forms shown below reach the proxy as the
 corresponding `.` form. Plain `.` forms are always accepted when the line
 reaches the proxy.
 
@@ -269,7 +272,7 @@ reaches the proxy.
 |---|---|---|
 | Give item | `.give <item> [count]`, `/give`, `.g`, `/g` | `/give` is the main form; `/g` is its alias. Sends `creative_stack` for the 26 live-creative ids; otherwise (or if the server refuses) drops the item at your feet. `<item>` accepts id, `id:data`, known item/block names, or namespaced grants such as `cape:snowfall`, `cosmetic:elf_boots`, `item:christmas_tree`. Reply: `Gave 1 Stone` / `Dropped ... (give refused)`. |
 | Drop item | `.d <item> [count]`, `/d`, `.drop`, `/drop` | Sends `throw_ground_item` three blocks ahead; count clamped to max stack. Reply: `Dropped 1 Stone`. |
-| Summon item entity | `.s [item] <item> [count] [x y z]`, `/s`, `/summon`, `.summon` | Proxy fallback for item entities only (mob names/ids are client-side with `summon-unlocker.pbmod`). Sends server-visible `throw_ground_item`; coordinates are block-centered (`x+0.5, y+0.1, z+0.5`; `~` relative). Reply: `Dropped 3 x Minecart`. |
+| Summon item entity | `.s [item] <item> [count] [x y z]`, `/s`, `/summon`, `.summon` | Proxy fallback for item entities only (mob names/ids are client-side with `summon-unlocker`). Sends server-visible `throw_ground_item`; coordinates are block-centered (`x+0.5, y+0.1, z+0.5`; `~` relative). Reply: `Dropped 3 x Minecart`. |
 | Ground-item loop | `.ct [item[:data] [count] [interval] [x y z]]`, `.ct on`, `.ct off`, `.ct stop` | Toggles/restarts a repeating burst of `throw_ground_item` frames (default 1 item every 100 ms). Hidden from this client's ground-item frames; hidden ids persist in `_re/captures/ct_ids.txt`. Reply: `.ct: ... (client-side hidden)` / `.ct: stopped`. |
 | Duplicate held item | `.dupe [count]`, `/dupe [count]` | Sends `throw_ground_item` copies of the selected saved stack at your feet. Reply: `Duped 1 Stone`. |
 | Held item info | `.id`, `/id` | Reports the live selected held item using the latest outfit/held id and save data. Reply: `Held: ...` / `Held: empty`. |
@@ -296,7 +299,7 @@ reaches the proxy.
 | Local clock | `.time [query]`, `/time`, `.time set <day\|morning\|noon\|sunset\|evening\|night\|midnight\|dawn\|sunrise\|number>`, `.time add <number>` | Sets/queries the client clock; day lock is on by default. `.time` alone reports `Day <n>, time <t>.`. |
 | Day/night helpers | `.day`, `/day`, `.day-on`, `/day-on`, `.day-off`, `/day-off`, `.night`, `/night` | `.day`/`.day-on` set day (1000) and enable the 0.5 s day lock; `.day-off` disables it; `.night` sets night (13000) and disables the lock. |
 | Local game mode | `.c` | Plain dot toggle between local creative and survival (`Game mode set to Creative.` / `... Survival.`). |
-| Set local mode | `/creative`, `/survival`, `/spectator`, `.creative`, `.survival`, `.spectator`, `/gamemode <0\|1\|2\|name>`, `/gm ...`, `.gamemode ...`, `.gm ...` | Injects a local `game_mode` frame for the client view. `/c` and `/s` (bare) are handled client-side by `slash-prefix.pbmod`. |
+| Set local mode | `/creative`, `/survival`, `/spectator`, `.creative`, `.survival`, `.spectator`, `/gamemode <0\|1\|2\|name>`, `/gm ...`, `.gamemode ...`, `.gm ...` | Injects a local `game_mode` frame for the client view. `/c` and `/s` (bare) are handled client-side by `slash-prefix`. |
 | Reconnect | `.reconnect`, `/reconnect`, `.rc` | Forces an immediate upstream proxy reconnect; replies `Reconnecting...`. |
 | Ignore chat | `.ignore [list\|remove <user>\|<user>]`, `/ignore ...`, `.unignore <user>`, `/unignore <user>` | Persists ignored usernames in `mods/ignored-users.json`; incoming chat text from them is shown as `<blocked>`. |
 | Help | `.help`, `/help` | Prints the proxy's custom command list. |
@@ -306,13 +309,13 @@ reaches the proxy.
 - Anything starting with `.` is fail-closed: unknown dot commands are swallowed
   and answered with `Unknown cheat command: ...`, never forwarded to chat.
 - `.tp <x> <y> <z>` is parsed by the proxy as a fallback, but actual local
-  teleport movement comes from `tp-command.pbmod`; see the client-side section.
-- `.speed` is handled by `speed-command.pbmod` when valid; invalid values fall
+  teleport movement comes from `tp-command`; see the client-side section.
+- `.speed` is handled by `speed-command` when valid; invalid values fall
   back to the proxy's `Use /speed <1-5>.` hint.
 - `/gold`, `/spawn`, `/clearchat`, `/cc`, `/cls`, `/fly` are handled by
-  `slash-prefix.pbmod`/the stock client, not by the proxy. Use the `/` forms
+  `slash-prefix`/the stock client, not by the proxy. Use the `/` forms
   shown in the clientside section.
-- `/godmode` / `/god` and `/heal` are handled by `god-mode.pbmod` before the
+- `/godmode` / `/god` and `/heal` are handled by `god-mode` before the
   proxy sees them.
 - The proxy also has opt-in background behavior with no command: owner online
   warning polling `/api/online` every 5 minutes (see [`docs/PROXY.md`](docs/PROXY.md)).
@@ -327,7 +330,7 @@ These are implemented by `_re/server.py` with optional policies in
 
 | Command / trigger | Enablement | Behavior |
 |---|---|---|
-| `/v` or reserved ping nonce | `PEBBLE_MOD_PRIVATE_VANISH=1` | Toggles private vanish/spectator mode: the server keeps the player in spectator and hides them from roster/pose/outfit broadcasts while telling their client to render creative. Not guaranteed complete invisibility. Can be sent as chat `/v` by a custom client or as the ping nonce from `v_bridge_1207.py`/`v-trigger.pbmod`. |
+| `/v` or reserved ping nonce | `PEBBLE_MOD_PRIVATE_VANISH=1` | Toggles private vanish/spectator mode: the server keeps the player in spectator and hides them from roster/pose/outfit broadcasts while telling their client to render creative. Not guaranteed complete invisibility. Can be sent as chat `/v` by a custom client or as the ping nonce from `v_bridge_1207.py`/`v-trigger`. |
 | `/test` / `switch_test_realm` | `PEBBLE_MOD_TEST_REALM=1` | Accepts test-realm snapshot page batches and sends `test_realm_changing` after the last page so the client runs its local `/test` scenario. Default is fail-closed and rejects with `test_realm_rejected`. This is not a hosted test world; the client owns/restores the realm state. |
 | `.c` | emulator dot command | Toggle local player mode between creative and survival on the emulator. |
 | `.gamemode <0\|1\|2\|survival\|creative\|spectator>`, `.gm ...`, `.creative`, `.survival`, `.spectator` | emulator dot command | Set local player mode after slash-prefix rewriting (for example `/gamemode 2` becomes `.gamemode 2`). |
@@ -344,21 +347,22 @@ The emulator also handles server-side `/gamemode`, `/gm`, `/creative`,
 and `/go <player>` on its chat path; these are local-emulator conveniences, not
 official-server mods.
 
-## 5. Package index
+## 5. Mod index
 
-| Package | Version | Main purpose / commands |
+| Mod | Version | Main purpose / commands |
 |---|---|---|
-| `creative-unlocker.pbmod` | 1.3.0 | Removes local command/creative-inventory gates; unlocks `/tp`, `/op`, `/deop`, `/kick`, `/ban`, `/unban`, `/day`, `/night`, `/time`, `/weather`, `/visit`, give-arm items. |
-| `tpa-unlocker.pbmod` | 1.1.0 | Bypasses Magic Mirror gates for `/tpa`, `/visit`, `/home`, friends panel. |
-| `test-realm.pbmod` | 0.1.0 | Optional `/test` owner-gate bypass (unverified). |
-| `v-trigger.pbmod` | 0.2.0 | Experimental `/v` proxy/emulator spectator trigger. |
-| `tp-command.pbmod` | 0.1.0 | `.tp` / `/tp` coordinate teleport. |
-| `summon-unlocker.pbmod` | 0.2.2 | `/summon` in connected sessions and `.s <mob|id>` local summoning. |
-| `god-mode.pbmod` | 0.3.0 | `.godmode` (alias `.god`) damage immunity and `.heal`. |
-| `speed-command.pbmod` | 0.2.0 | `.speed <1-5>` speed-stat multiplier. |
-| `slash-prefix.pbmod` | 0.3.0 | Single-`/` custom command prefix, `//` vanilla escape, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/clearchat`, `/cc`, `/cls`, `/summon` routing. |
-| `full-illumination.pbmod` | 0.1.0 | Patches the embedded terrain shader light curve to full illumination (fixes the Hall's dark dimension lighting; no commands). |
+| `creative-unlocker` | 1.3.0 | Removes local command/creative-inventory gates; unlocks `/tp`, `/op`, `/deop`, `/kick`, `/ban`, `/unban`, `/day`, `/night`, `/time`, `/weather`, `/visit`, give-arm items. |
+| `tpa-unlocker` | 1.1.0 | Bypasses Magic Mirror gates for `/tpa`, `/visit`, `/home`, friends panel. |
+| `test-realm` | 0.1.0 | Optional `/test` owner-gate bypass (unverified). |
+| `v-trigger` | 0.2.0 | Experimental `/v` proxy/emulator spectator trigger. |
+| `tp-command` | 0.1.0 | `.tp` / `/tp` coordinate teleport. |
+| `summon-unlocker` | 0.2.2 | `/summon` in connected sessions and `.s <mob|id>` local summoning. |
+| `god-mode` | 0.3.0 | `.godmode` (alias `.god`) damage immunity and `.heal`. |
+| `speed-command` | 0.2.0 | `.speed <1-5>` speed-stat multiplier. |
+| `slash-prefix` | 0.3.0 | Single-`/` custom command prefix, `//` vanilla escape, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/clearchat`, `/cc`, `/cls`, `/summon` routing. |
+| `full-illumination` | 0.1.0 | Patches the embedded terrain shader light curve to full illumination (fixes the Hall's dark dimension lighting; no commands). |
 
-See [`mods/clientside/README.md`](mods/clientside/README.md) for patch
-addresses and implementation details, [`docs/PROXY.md`](docs/PROXY.md) for proxy
-behavior, and [`docs/LOCAL_SERVER.md`](docs/LOCAL_SERVER.md) for the emulator.
+See [`mods/clientside/README.md`](mods/clientside/README.md) for the docs hub,
+[`mods/clientside/PATCHES.md`](mods/clientside/PATCHES.md) for patch addresses
+and implementation details, [`docs/PROXY.md`](docs/PROXY.md) for proxy behavior,
+and [`docs/LOCAL_SERVER.md`](docs/LOCAL_SERVER.md) for the emulator.

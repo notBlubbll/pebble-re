@@ -1,6 +1,7 @@
 <# Launch the newest installed Pebble build through an already-running proxy. #>
-param([string]$GameExe = '', [int]$ProxyPort = 28443, [string]$ProfilePath = '')
+param([string]$GameExe = '', [int]$ProxyPort = 28443, [string]$ProfilePath = '', [switch]$NoMods)
 $ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
 if (-not $GameExe) {
     $updates = Join-Path $env:APPDATA 'Pebble\updates'
     $GameExe = Get-ChildItem -LiteralPath $updates -Directory |
@@ -24,6 +25,7 @@ foreach ($name in $names) { $previous[$name] = [Environment]::GetEnvironmentVari
 try {
     $env:PEBBLE_SERVER = "127.0.0.1:$ProxyPort"
     $env:PEBBLE_WEB_URL = 'https://pebbleworlds.com'
+    $profile = $null
     if ($ProfilePath) {
         $profile = [System.IO.Path]::GetFullPath($ProfilePath)
         New-Item -ItemType Directory -Path $profile -Force | Out-Null
@@ -32,8 +34,19 @@ try {
         [Environment]::SetEnvironmentVariable('PEBBLE_SAVES', $null, 'Process')
     }
     $env:PEBBLE_GPU = 'dx12'
-    $game = Start-Process -FilePath $GameExe -WorkingDirectory (Split-Path -Parent $GameExe) -PassThru
-    "Proxied game PID $($game.Id); executable: $GameExe; proxy: $ProxyPort; GPU backend: dx12"
+    if ($NoMods) {
+        $game = Start-Process -FilePath $GameExe -WorkingDirectory (Split-Path -Parent $GameExe) -PassThru
+        "Proxied game PID $($game.Id) (no mods); executable: $GameExe; proxy: $ProxyPort"
+    } else {
+        $launcherArgs = @('-m', 'mods.clientside.src.launcher', '--launch',
+            '--game', "`"$GameExe`"",
+            '--server', "127.0.0.1:$ProxyPort",
+            '--server-name', 'Pebble proxy',
+            '--web-url', 'https://pebbleworlds.com')
+        if ($profile) { $launcherArgs += @('--saves', "`"$profile`"") }
+        $game = Start-Process python -ArgumentList $launcherArgs -WorkingDirectory $root -WindowStyle Hidden -PassThru
+        "Proxied client launcher PID $($game.Id) (mods memory-patched); executable: $GameExe; proxy: $ProxyPort"
+    }
     'The proxy records private session data. The website remains the official website.'
 } finally {
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process') }

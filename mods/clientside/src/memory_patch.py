@@ -1,6 +1,6 @@
-"""Apply `.pbmod` patches to a suspended Windows process's memory.
+"""Apply clientside mod patches to a suspended Windows process's memory.
 
-The same declarative patch manifests used for the on-disk copy patcher are
+The patch definitions (built-in Python mods or optional `.pbmod` manifests) are
 applied to the already-mapped image of a freshly created, suspended process:
 the image base is read from the child's PEB (ASLR-safe), every patch's original
 bytes are asserted against the live mapping, the affected pages are made

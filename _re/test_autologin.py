@@ -72,7 +72,7 @@ class LauncherWiring(unittest.TestCase):
                                                                 "target_sha256": "0" * 64,
                                                                 "patches": []}), \
              patch("mods.clientside.src.autologin.main") as auto:
-            self.assertEqual(launcher.main(["--mod", "m.pbmod", "--launch"]), 0)
+            self.assertEqual(launcher.main(["--mod", "m.pbmod", "--launch", "--copy"]), 0)
             popen.assert_called_once()
             auto.assert_not_called()
             fake.wait.assert_called_once()
@@ -88,7 +88,7 @@ class LauncherWiring(unittest.TestCase):
                                                                 "target_sha256": "0" * 64,
                                                                 "patches": []}), \
              patch("mods.clientside.src.autologin.main") as auto:
-            launcher.main(["--mod", "m.pbmod", "--launch", "--autologin"])
+            launcher.main(["--mod", "m.pbmod", "--launch", "--copy", "--autologin"])
             for _ in range(100):
                 if auto.called:
                     break

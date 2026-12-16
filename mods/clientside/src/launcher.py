@@ -1,14 +1,16 @@
-"""Apply `.pbmod` packages to Pebble and optionally start it.
+"""Launch Pebble with the built-in Python clientside patches.
 
 The installed game file is only ever read. `--launch` defaults to memory mode:
-it starts a pristine Pebble suspended, applies the same `.pbmod` manifests to
-that child's mapped image with ASLR-safe RVAs, and resumes it. `--copy` keeps
-the older on-disk mode, writing `<first-mod>-<modset hash>.exe` into a cache
-directory and reusing it only when the cached hash matches.
+it starts a pristine Pebble suspended, applies the built-in Python patch
+definitions to that child's mapped image with ASLR-safe RVAs, and resumes it.
+`--copy` is the optional on-disk mode: it writes `<first-mod>-<modset hash>.exe`
+into a cache directory and reuses it only when the cached hash matches.
+Custom `.pbmod` manifests can still be supplied with `--mod` / `--mods-dir`.
 
     python -m mods.clientside.src.launcher --list
     python -m mods.clientside.src.launcher --dry-run
-    python -m mods.clientside.src.launcher --launch --saves D:\\tmp\\saves
+    python -m mods.clientside.src.launcher --launch --local
+    python -m mods.clientside.src.launcher --launch --proxy
     python -m mods.clientside.src.launcher --launch --copy
 
 No file on disk is modified in memory mode and no code is injected from another
@@ -26,6 +28,7 @@ from . import memory_patch, pbmod
 DEFAULT_ASSETS = Path(os.environ.get("APPDATA", "")) / "Pebble" / "updates" / "2026121207" / "Pebble" / "assets"
 DEFAULT_GAME = Path(os.environ.get("APPDATA", "")) / "Pebble" / "updates" / "2026121207" / "Pebble" / "Pebble.exe"
 DEFAULT_CACHE = Path(os.environ.get("TEMP", ".")) / "opencode" / "pbmod-cache"
+REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 def discover(explicit, directory):
@@ -35,6 +38,15 @@ def discover(explicit, directory):
     if not paths:
         raise SystemExit("No mods: pass --mod FILE or --mods-dir DIR")
     return paths
+
+
+def load_mods(args, source):
+    if args.mod or args.mods_dir:
+        return [pbmod.load(p) for p in discover(args.mod, args.mods_dir)]
+    if source is None:
+        raise SystemExit(f"Game executable not found: {args.game}")
+    from . import build_pbmod
+    return build_pbmod.default_mods(source)
 
 
 def build(game, mods, cache):
@@ -66,20 +78,26 @@ def main(argv=None):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--game", type=Path, default=DEFAULT_GAME,
                         help=f"unmodified 2026121207 Pebble.exe (default: {DEFAULT_GAME})")
-    parser.add_argument("--mod", action="append", default=[], metavar="FILE.pbmod")
-    parser.add_argument("--mods-dir", type=Path, default=None, help="apply every *.pbmod in a directory")
+    parser.add_argument("--mod", action="append", default=[], metavar="FILE.pbmod",
+                        help="optional .pbmod package (repeatable); default: built-in Python mods")
+    parser.add_argument("--mods-dir", type=Path, default=None,
+                        help="optional directory of *.pbmod packages instead of built-in mods")
     parser.add_argument("--cache", type=Path, default=DEFAULT_CACHE)
     parser.add_argument("--saves", type=Path, default=None, help="PEBBLE_SAVES for the launched copy")
     parser.add_argument("--assets", type=Path, default=DEFAULT_ASSETS)
     parser.add_argument("--server", default=None, help="PEBBLE_SERVER, e.g. 127.0.0.1:28444")
     parser.add_argument("--server-name", default=None, help="PEBBLE_SERVER_NAME shown on the title screen")
     parser.add_argument("--web-url", default=None, help="PEBBLE_WEB_URL for the login endpoint")
+    parser.add_argument("--local", action="store_true",
+                        help="preset: local emulator 127.0.0.1:28444 + web 28081 + _re/local-profile saves")
+    parser.add_argument("--proxy", action="store_true",
+                        help="preset: local proxy 127.0.0.1:28443 + official website")
     parser.add_argument("--launch", action="store_true", help="start the patched client")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--memory", action="store_true",
                       help="patch the suspended process's memory (default for --launch)")
     mode.add_argument("--copy", action="store_true",
-                      help="force the on-disk patched-copy mode instead of memory patches")
+                      help="optional on-disk patched-copy mode instead of memory patches")
     parser.add_argument("--autologin", action="store_true",
                         help="press Play on the main menu after starting the game")
     parser.add_argument("--autologin-presses", type=int, default=4,
@@ -89,8 +107,21 @@ def main(argv=None):
     parser.add_argument("--dry-run", action="store_true", help="verify everything, write nothing")
     parser.add_argument("--list", action="store_true", help="show the patches in each mod")
     args = parser.parse_args(argv)
-
-    mods = [pbmod.load(p) for p in discover(args.mod, args.mods_dir)]
+    if args.local and args.proxy:
+        parser.error("choose either --local or --proxy")
+    if args.local:
+        args.server = args.server or "127.0.0.1:28444"
+        args.server_name = args.server_name or "Pebble custom"
+        args.web_url = args.web_url or "http://127.0.0.1:28081"
+        args.saves = args.saves or (REPO_ROOT / "_re" / "local-profile")
+    if args.proxy:
+        args.server = args.server or "127.0.0.1:28443"
+        args.server_name = args.server_name or "Pebble proxy"
+        args.web_url = args.web_url or "https://pebbleworlds.com"
+    if not (args.launch or args.copy or args.list or args.dry_run):
+        args.list = True
+    source = args.game.read_bytes() if args.game.is_file() else None
+    mods = load_mods(args, source)
     if args.list:
         for mod in mods:
             print(f"{mod['name']} {mod['version']}  target build {mod['target_build']}")
@@ -104,21 +135,26 @@ def main(argv=None):
         return 0
 
     if args.dry_run:
-        patched, report = pbmod.apply_mods(args.game.read_bytes(), mods)
+        if source is None:
+            raise SystemExit(f"Game executable not found: {args.game}")
+        _patched, report = pbmod.apply_mods(source, mods)
         print(f"Verified {len(report)} patches from {len(mods)} mod(s) against {args.game}")
         print("Nothing written; no game process started.")
         return 0
 
-    use_memory = not args.copy
     target = args.game
     report = []
-    if not (args.launch and use_memory):
+    if args.copy:
+        if source is None:
+            raise SystemExit(f"Game executable not found: {args.game}")
         target, report, reused = build(args.game, mods, args.cache)
         print(f"{'Reused' if reused else 'Created'} {target} ({len(report)} patches, "
               f"{sum(len(p['patch']) for m in mods for p in m['patches'])} bytes changed)")
-    if not args.launch:
-        return 0
+        if not args.launch:
+            return 0
 
+    if args.launch and args.saves:
+        Path(args.saves).mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
     env["PEBBLE_ASSETS"] = str(args.assets)
     env["PEBBLE_HANDED_OFF"] = "1"  # keep the updater from handing off to the installed build
@@ -136,18 +172,22 @@ def main(argv=None):
         startup = subprocess.STARTUPINFO()
         startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         startup.wShowWindow = 1  # SW_SHOWNORMAL
-    if args.launch and use_memory:
+    if args.launch and not args.copy:
         if os.name != "nt":
             raise SystemExit("memory patching is Windows-only; use --copy")
-        _patched, report = pbmod.apply_mods(args.game.read_bytes(), mods)
+        if source is None:
+            raise SystemExit(f"Game executable not found: {args.game}")
+        _patched, report = pbmod.apply_mods(source, mods)
         game = memory_patch.launch_patched(
             args.game, mods, env, cwd=args.game.parent, startupinfo=startup)
         print(f"Started {args.game.name} pid {game.pid} "
               f"(memory: {len(report)} patches from {len(mods)} mod(s))")
-    else:
+    elif args.launch:
         game = subprocess.Popen([str(target)], cwd=str(target.parent), env=env,
                                 startupinfo=startup)
         print(f"Started {target.name} pid {game.pid}")
+    else:
+        return 0
     if args.autologin:
         # The menu has no skip flag, so drive the window we just started. Targeting
         # the pid matters: several clients can run and all are titled "Pebble".

@@ -32,6 +32,11 @@ which is plain text. The emulator is incomplete and not production-ready.
 
 ## Docs
 
+- [`mods/clientside/README.md`](mods/clientside/README.md) - clientside mods overview, built-in Python patches and docs index
+- [`mods/clientside/LAUNCHING.md`](mods/clientside/LAUNCHING.md) - simple manual launch recipes (local server, proxy, official, optional `--copy`)
+- [`mods/clientside/LLM.md`](mods/clientside/LLM.md) - copy-paste instructions/checklist for LLM agents launching the game with mods
+- [`mods/clientside/PATCHES.md`](mods/clientside/PATCHES.md) - per-mod patch addresses and technical details
+- [`mods/clientside/PACKAGES.md`](mods/clientside/PACKAGES.md) - optional `.pbmod` export format and optional on-disk exe patching
 - [`client/README.md`](client/README.md) — minimal GUI test client: controls, console
   commands, server modes, protocol coverage, Hall geometry and official test results
 - [`API.md`](API.md) - Pebble website `/api/` endpoints used by the client and proxy
@@ -45,7 +50,7 @@ which is plain text. The emulator is incomplete and not production-ready.
   names and the observed title-only inventory
 - [`docs/LOCAL_SERVER.md`](docs/LOCAL_SERVER.md) — experimental emulator, private
   state, limitations and isolated tests
-- [`docs/PROXY.md`](docs/PROXY.md) — opt-in, client-view-only ground-item filter
+- [`docs/PROXY.md`](docs/PROXY.md) - local official-server proxy, cheat commands, Hub template and time control
 - [`docs/MINECRAFT_LOOK.md`](docs/MINECRAFT_LOOK.md) — generate a private,
   reversible Minecraft-style Pebble asset override (assets are not included)
 - [`docs/CHAT_RESEARCH.md`](docs/CHAT_RESEARCH.md) — channel, capability and
@@ -66,6 +71,17 @@ GL, `glam`, `image`, `fontdue`, `rodio`/`cpal`/`symphonia`, `ureq`/`native-tls`
 `PEBBLE_GPU`, `WGPU_BACKEND` or `%APPDATA%\Pebble\gpu.txt`
 (`use`/`trying`/`bad`/`build`), resolved by the matcher at `0x140ab7de0` to the enum
 table at `0x213b2d0`.
+
+## Launch with mods (quick)
+
+```powershell
+mods\launch.cmd --dry-run          # verify installed 2026121207 build
+mods\launch.cmd --launch --local   # local emulator + mods (memory patched)
+mods\launch.cmd --launch --proxy   # local proxy + mods
+```
+
+See [`mods/clientside/LAUNCHING.md`](mods/clientside/LAUNCHING.md) for manual
+recipes and [`mods/clientside/LLM.md`](mods/clientside/LLM.md) for LLM agents.
 
 ## Reproduce
 

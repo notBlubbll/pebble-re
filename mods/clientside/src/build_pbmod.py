@@ -1,6 +1,9 @@
-"""Package the working clientside patches as `.pbmod` files.
+"""Build the clientside patch definitions and optionally export `.pbmod` files.
 
-    python -m mods.clientside.src.build_pbmod --out mods/clientside/packages
+The launcher uses `default_mods(source)` directly in memory; `.pbmod` files are
+an optional portable export format:
+
+    python -m mods.clientside.src.build_pbmod --out <dir>
 """
 import argparse
 from pathlib import Path
@@ -415,26 +418,33 @@ def summon_unlocker(source):
     }
 
 
+def default_mods(source):
+    """Return every built-in clientside mod for the 2026121207 executable."""
+    return [
+        creative_unlocker(),
+        test_realm(),
+        v_trigger(source),
+        tp_command(source),
+        summon_unlocker(source),
+        god_mode(source),
+        speed_command(source),
+        slash_prefix(source),
+        tpa_unlocker(),
+        full_illumination(source),
+    ]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path(__file__).resolve().parent.parent / "packages")
     parser.add_argument("--game", type=Path, default=None,
-                        help="pristine 2026121207 Pebble.exe, needed for the /v trigger package")
+                        help="pristine 2026121207 Pebble.exe")
     args = parser.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
-    mods = [creative_unlocker(), test_realm(), tpa_unlocker()]
     game = args.game or Path(os.environ.get("APPDATA", "")) / "Pebble" / "updates" / "2026121207" / "Pebble" / "Pebble.exe"
-    if game.is_file():
-        source = game.read_bytes()
-        mods.append(v_trigger(source))
-        mods.append(tp_command(source))
-        mods.append(summon_unlocker(source))
-        mods.append(god_mode(source))
-        mods.append(speed_command(source))
-        mods.append(slash_prefix(source))
-        mods.append(full_illumination(source))
-    else:
-        print(f"Skipping v-trigger/tp-command/summon-unlocker/god-mode/speed-command/slash-prefix: {game} not found")
+    if not game.is_file():
+        raise SystemExit(f"Game executable not found: {game}")
+    mods = default_mods(game.read_bytes())
     for mod in mods:
         target = args.out / f"{mod['name']}.pbmod"
         if target.exists():

@@ -367,7 +367,7 @@ cells; block id 212 data 32 (poppy) is a safe flower state. The local
 `minecraft_import.py --fit-hall` option resamples a larger Minecraft map into
 this 128x128x127 Hall box, sorts cells, clears the base Hall box y=60..90 and
 remaps those unsafe states. The Hall's dark lighting is a client-side
-dimension effect independent of `/time`; `full-illumination.pbmod` patches
+dimension effect independent of `/time`; the `full-illumination` mod patches
 the embedded terrain WGSL light curve to full brightness.
 
 Gzip does appear elsewhere in the pipeline: `progress` page `data` is base64 gzip

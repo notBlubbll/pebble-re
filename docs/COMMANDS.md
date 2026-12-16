@@ -7,7 +7,7 @@ extracted from the installed 1207 client (SHA256
 The repository-root executable is the older 1206 build. Addresses below are 1207
 image-base virtual addresses.
 
-With the clientside `slash-prefix.pbmod` package, single `/` is the custom
+With the clientside `slash-prefix` mod, single `/` is the custom
 command prefix (`//` reaches the built-in vanilla commands below): `/c` and
 `/s` force local creative/survival, `/s <mob>` still summons, `/fly` runs the
 stock creative fly toggle, `/gold <n>` sets the client coins field, `/spawn`

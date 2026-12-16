@@ -9,8 +9,8 @@ repository-root `Pebble.exe` is the older 1206 build; do not reuse its values.
 
 ASLR is enabled (`DYNAMIC_BASE`), so a runtime patch must use the RVA/VA with
 the loaded image base or RIP-relative addressing inside injected stubs. The
-`.pbmod` launcher applies patches by RVA and verifies original bytes, so the
-hardcoded addresses below must be regenerated when the executable changes.
+launcher applies patches by RVA and verifies original bytes, so the hardcoded
+addresses below must be regenerated when the executable changes.
 
 ## Quick start after an update
 
@@ -43,12 +43,13 @@ The JSON report includes:
 1. Update `SOURCE_SHA256` in the patchers that still target 1207:
    `mods/clientside/src/unlock_1207.py`, `tp_bridge_1207.py`,
    `god_mode_1207.py`, `speed_1207.py`, `summon_unlock_1207.py`,
-   `slash_prefix_1207.py`, and `mods/mitm/commands/v_bridge_1207.py`.
+   `slash_prefix_1207.py`, `full_illumination_1207.py`, and
+   `mods/mitm/commands/v_bridge_1207.py`.
    `build_pbmod.py` reads the hashes from those modules. Also update the
    `target_build` integer in `build_pbmod.py` (use the new update directory
    name) and any hash-pinned tests.
 2. Replace every VA/field offset from the report using the mod mapping below.
-   `cave.<section>` gives each package's stub base; `gold-stub` and
+   `cave.<section>` gives each mod's stub base; `gold-stub` and
    `clear-stub` in `slash_prefix_1207.py` are `cave.idata + len(SPAWN_STUB)` and
    `+ len(GOLD_STUB)` (currently `0x1426df340` and `0x1426df3a6`). Confirm the
    spare bytes still fit and remain zero before relying on a cave.
@@ -60,10 +61,11 @@ The JSON report includes:
    `speed_1207.py` embeds `field.speed_stat` in its stat hook. The stubs also
    contain baked relative call/jump displacements to the target anchors, so
    rebuild or patch those displacements whenever any target VA changes.
-4. Re-run the patcher/package verification, rebuild packages into a fresh
-   directory (`build_pbmod.py` refuses to overwrite existing `.pbmod` files),
-   and run the tests. `mods\pbmod.cmd --dry-run` verifies every package against
-   the installed build before launching.
+4. Re-run verification and tests. The launcher reads the Python mod definitions
+   directly, so no `.pbmod` rebuild is needed; `mods\launch.cmd --dry-run`
+   verifies every built-in mod against the installed build before launching.
+   If you also export optional packages, write them to a fresh directory
+   (`build_pbmod.py` refuses to overwrite existing `.pbmod` files).
 
 ## How the offsets were derived
 

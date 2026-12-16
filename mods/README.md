@@ -5,26 +5,31 @@ we do not own.
 
 | folder | what it is | runs where |
 |---|---|---|
-| [`clientside`](clientside/) | `.pbmod` packages plus the patcher that built them. Patches a **copy** of `Pebble.exe`. | your machine, on the game file |
-| [`mitm`](mitm/commands/) | opt-in behaviour in `_re/proxy.py`, the TLS proxy on `127.0.0.1:28443`. | your machine, between client and server |
-| [`private_server`](private_server/commands/) | policies inside our emulator `_re/server.py`. | the emulator you host |
+| [`clientside`](clientside/) | built-in Python patches applied to the suspended client's memory by default; optional `.pbmod` export and optional `--copy` exe patching | your machine, on the game process |
+| [`mitm`](mitm/commands/) | opt-in behaviour in `_re/proxy.py`, the TLS proxy on `127.0.0.1:28443` | your machine, between client and server |
+| [`private_server`](private_server/commands/) | policies inside our emulator `_re/server.py` | the emulator you host |
 
-There is no automatic mod discovery, no code execution from a package, and no
-memory injection into a running game. Each mod is wired explicitly and
-documented; see [`MOD_COMMANDS.md`](../MOD_COMMANDS.md) for the full command
-reference and [`docs/PROXY.md`](../docs/PROXY.md) /
-[`docs/LOCAL_SERVER.md`](../docs/LOCAL_SERVER.md) for behavior details.
+## Launch with mods
 
-## Launcher
+From the repository root:
 
 ```powershell
-mods\pbmod.cmd                 # list the shipped package and its patches
-mods\pbmod.cmd --dry-run       # verify against the installed build, write nothing
-mods\pbmod.cmd --launch --saves D:\tmp\saves --server 127.0.0.1:28444
+mods\launch.cmd --dry-run          # verify the installed 2026121207 build
+mods\launch.cmd --launch --local   # local emulator + mods (memory patched)
+mods\launch.cmd --launch --proxy   # local proxy + mods
+mods\launch.cmd --launch           # official server + mods
 ```
 
-A `.pbmod` is a ZIP carrying only `mod.json`: a target build hash and
-same-length byte patches. Loading it cannot execute anything.
+`mods\launch.cmd` uses the built-in Python mods directly in memory; no `.pbmod`
+files are required and the installed executable is not modified. `--copy` is
+the optional on-disk patched-exe mode.
+
+See [`clientside/README.md`](clientside/README.md) for the docs hub,
+[`clientside/LAUNCHING.md`](clientside/LAUNCHING.md) for manual recipes,
+[`clientside/LLM.md`](clientside/LLM.md) for agent instructions,
+[`MOD_COMMANDS.md`](../MOD_COMMANDS.md) for the command reference, and
+[`docs/PROXY.md`](../docs/PROXY.md) / [`docs/LOCAL_SERVER.md`](../docs/LOCAL_SERVER.md)
+for proxy and emulator behavior.
 
 ## Scope
 

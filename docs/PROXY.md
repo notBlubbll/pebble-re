@@ -14,7 +14,7 @@ All are proxy-local chat commands: the frame is consumed at the proxy and
 never forwarded. They are plain text on purpose - the stock client eats every
 unknown `/` token before it reaches the proxy, so the dot forms are the only ones
 that arrive. `/give`, `/g`, `/d`, `/drop` and `/s` still work for clients that
-forward them; with `slash-prefix.pbmod`, `/give` (the main form) and `/g` (its
+forward them; with `slash-prefix`, `/give` (the main form) and `/g` (its
 alias) reach the proxy as `.give` / `.g`.
 
 `<item>` accepts `<id>`, `<id>:<data>`, a known item name from
@@ -27,24 +27,24 @@ the client's own grant parser, with `cape:snowfall` producing item 297 with
 | command | what goes upstream | reply |
 |---|---|---|
 | `.give <item> [count]` / `.g <item> [count]` | `creative_stack {item, count}` - into your inventory; `/give` is the main form and `/g` is its alias. Falls back to a drop at your feet when the server would refuse the id or a nonzero data suffix is given (creative_stack has no data field) | `Gave 1 Stone` / `Dropped 1 item 212:34 at your feet (give refused)` |
-| `.d <item> [count]` / `.drop <item> [count]` | `throw_ground_item` three blocks in front of you; count is clamped to the item's max stack (64/16/99/1), `data` is kept and `max` is sent like the client's `/summon item`. With `slash-prefix.pbmod`, `/d` and `/drop` reach these aliases; `.drop` is accepted too. | `Dropped 1 Stone` |
+| `.d <item> [count]` / `.drop <item> [count]` | `throw_ground_item` three blocks in front of you; count is clamped to the item's max stack (64/16/99/1), `data` is kept and `max` is sent like the client's `/summon item`. With `slash-prefix`, `/d` and `/drop` reach these aliases; `.drop` is accepted too. | `Dropped 1 Stone` |
 | `.s [item] <item> [count] [x y z]` | proxy fallback for item entities only (use `.give`/`.g`/`.d` for ordinary items): server-visible mirror of the client's `/summon item`: `throw_ground_item` with `max`/`data`; a count larger than one stack is split into multiple stack-sized ground entities (for example `.s minecart 3` sends three `n=1` Minecarts); optional coordinates are block coordinates centered at `x+0.5, y+0.1, z+0.5` (`~` is relative to the last pose); without coordinates it drops three blocks ahead. Mob names and numeric mob ids are handled client-side (see the `.s <mob|id>` note below). | `Dropped 3 x Minecart` |
 | `.ct [item[:data] [count] [interval] [x y z]]` | toggles a repeating burst of `throw_ground_item` frames: default 1 item every 100 ms (or `count` / `interval`), each stack `n=1`; item defaults to the held item (fallback `1` Stone). Optional block coordinates `x y z` (centered at `x+0.5, y+0.1, z+0.5`; `~` is relative to the last pose) spawn there instead of at the player; `.ct <item> x y z` and `.ct <item> <count> <interval> x y z` also work. The proxy adds every generated ground id to `CT_IDS` and filters those ids out of `ground_dropped`, `ground_news` and `ground_items` for this client, so they exist server-side but stay invisible client-side. `.ct stop` / `.ct off` stops the loop and joins its worker (existing items remain hidden). | `.ct: 1 x Stone every 0.1s at (10.5, 20.1, 30.5) (client-side hidden)` |
 | `.dupe [count]` | `throw_ground_item` copies of the held stack, `count` times, at your feet | `Duped 1 Stone` |
 | `.id` | reports the currently held hotbar item: uses the live `outfit` frame's `held` id (sent on every slot change) to pick the matching stack from the latest complete `save_progress` batch, so a stale saved `sel` cannot report the slot to the left; falls back to `sel` before an outfit frame is seen. Both `.id` and `/id` are accepted. | `Held: Bells (id 209, meta 1, count 3)` / `Held: empty` |
 | `.go <realm name>` | `join` a realm by name: `hall`/`home`, a cached dimension title or `book-…` key (from `dimension_directory`/`dimension_entries`/`realms`), or a known player's realm; sends a normal `join` upstream, so the server still decides. If the target is not cached, it first sends `lookup_dimensions {request, names:[<target>]}` and joins the dimension returned in `dimension_entries` (like the stock client's `/realm`). `.goto` and `/goto` are aliases for `.go`/`/go`; `.join` and `/join` are also aliases for `.go`/`/go`; `.hub` (and `/hub`) is an alias for `.go hall`; `.home` (and `/home`) is an alias for `.go home`. | `Joining <title>` / `Unknown realm: <name>` |
 | `.realm [target]` | without an argument: report the current realm/world name (Hall, your home, another player's home, or dimension title + key from the cached dimension directory). With a target: joins it using the same resolver as `.go`/`.goto` (hall, home, cached dimension title/key, or a known player's current realm), falling back to an on-demand `lookup_dimensions` request for uncached dimension titles. `.dimension [target]` and `/dimension [target]` are aliases for `.realm`/`/realm`. | `Realm: Song For Deep Time (book-...)` / `Joining Notch` / `Joining X's realm` |
-| `.random` / `/random` | picks a random dimension from the cached `realms` / `dimension_directory` list (the `list_realms` list from `//realms`) and joins it like `.realm <title>`. Excludes the current dimension when another one is available. With `slash-prefix.pbmod`, `/random` reaches the proxy as `.random`. | `Joining <title>` / `No realms in the realm list yet.` |
-| `.hub-template [status\|on\|off\|new [name]\|snapshot [name]\|load <file>\|reload\|save\|clear\|path]` | local editable Hall override template (also `/hub-template` with `slash-prefix.pbmod`). `on`/`off` enable/disable; `new` creates an empty template; `snapshot` copies the latest official Hall snapshot; `load <file>` loads an imported Minecraft map template; `clear` empties cells; `path` shows the file (`PEBBLE_PROXY_HUB_TEMPLATE`, default `_re/hub_template.json`). While on, Hall snapshots use the template, Hall edits are saved locally and acked with local `blocks_changed`, and upstream Hall edits are ignored. | `Hub template: hub [on], 42 cells, bounds ...` / `Hub template off.` / `Loaded hub template ...` |
-| `.seed` / `/seed` | report the current realm's world seed in chat from the last `joined` frame (with `welcome.home_seed` for home and cached `dimension_directory`/`dimension_entries`/`dimension_added` seed metadata as fallbacks). The Hall has no seed and reports that. With `slash-prefix.pbmod`, `/seed` reaches the proxy as `.seed`. | `Seed: 42` / `Seed: none (the Hall has no seed).` / `Seed: unknown (no seed received yet).` |
-| `.time set <day\|noon\|night\|midnight\|number>` / `.time add <n>` / `.day` / `.night` / `.day-on` / `.day-off` | local client clock control: computes the same 24000-tick day/time values as the stock `/time` command (day = 1000, noon = 6000, sunset = 12000, night = 13000, midnight = 18000, dawn = 23000), derives the matching realm `ticks` from the observed time/ticks slope (dimension realms derive rendered time from `ticks`, not the `time` field), sends a `clock` frame to the client and, in follower realms, keeps time/tick offsets over later server clock frames. Day lock (permanent day, resynced every ~0.5 s) is **on by default**; `/day` and `/day-on` set day and enable it, `/day-off` disables it, `/night` sets night and disables it, and `/time set` / `/time add` disable it. `.time` / `/time` alone reports `Day <n>, time <t>.`. With `slash-prefix.pbmod`, `/time`, `/day`, `/night`, `/day-on`, `/day-off` reach these as dot commands. | `Time set to 49000.` / `Added 500 to the time.` / `Day 2, time 6500.` / `Day lock on.` / `Day lock off.` |
-| `.tpa <player>` | resolves the target from the cached roster/friends player list (name, id, or unique prefix) and sends the stock client's `teleport_request {player: <target id>}` upstream. With `slash-prefix.pbmod`, `/tpa <player>` reaches this alias as `.tpa`. | `Teleport request sent to <name>.` / `Unknown player: <name>` |
-| `.tpaccept [player]` / `.tpdeny [player]` | accepts (or locally denies) the most recent incoming `teleport_request`, or a named/id pending requester. Accept sends the stock client's `teleport_accept {player: <requester id>}` upstream; the official protocol has no deny message, so `/tpdeny` clears the pending request locally. With `slash-prefix.pbmod`, `/tpaccept` and `/tpdeny` reach these aliases as `.tpaccept` / `.tpdeny`. | `Accepted teleport request from <name>.` / `Denied teleport request from <name>.` |
+| `.random` / `/random` | picks a random dimension from the cached `realms` / `dimension_directory` list (the `list_realms` list from `//realms`) and joins it like `.realm <title>`. Excludes the current dimension when another one is available. With `slash-prefix`, `/random` reaches the proxy as `.random`. | `Joining <title>` / `No realms in the realm list yet.` |
+| `.hub-template [status\|on\|off\|new [name]\|snapshot [name]\|load <file>\|reload\|save\|clear\|path]` | local editable Hall override template (also `/hub-template` with `slash-prefix`). `on`/`off` enable/disable; `new` creates an empty template; `snapshot` copies the latest official Hall snapshot; `load <file>` loads an imported Minecraft map template; `clear` empties cells; `path` shows the file (`PEBBLE_PROXY_HUB_TEMPLATE`, default `_re/hub_template.json`). While on, Hall snapshots use the template, Hall edits are saved locally and acked with local `blocks_changed`, and upstream Hall edits are ignored. | `Hub template: hub [on], 42 cells, bounds ...` / `Hub template off.` / `Loaded hub template ...` |
+| `.seed` / `/seed` | report the current realm's world seed in chat from the last `joined` frame (with `welcome.home_seed` for home and cached `dimension_directory`/`dimension_entries`/`dimension_added` seed metadata as fallbacks). The Hall has no seed and reports that. With `slash-prefix`, `/seed` reaches the proxy as `.seed`. | `Seed: 42` / `Seed: none (the Hall has no seed).` / `Seed: unknown (no seed received yet).` |
+| `.time set <day\|noon\|night\|midnight\|number>` / `.time add <n>` / `.day` / `.night` / `.day-on` / `.day-off` | local client clock control: computes the same 24000-tick day/time values as the stock `/time` command (day = 1000, noon = 6000, sunset = 12000, night = 13000, midnight = 18000, dawn = 23000), derives the matching realm `ticks` from the observed time/ticks slope (dimension realms derive rendered time from `ticks`, not the `time` field), sends a `clock` frame to the client and, in follower realms, keeps time/tick offsets over later server clock frames. Day lock (permanent day, resynced every ~0.5 s) is **on by default**; `/day` and `/day-on` set day and enable it, `/day-off` disables it, `/night` sets night and disables it, and `/time set` / `/time add` disable it. `.time` / `/time` alone reports `Day <n>, time <t>.`. With `slash-prefix`, `/time`, `/day`, `/night`, `/day-on`, `/day-off` reach these as dot commands. | `Time set to 49000.` / `Added 500 to the time.` / `Day 2, time 6500.` / `Day lock on.` / `Day lock off.` |
+| `.tpa <player>` | resolves the target from the cached roster/friends player list (name, id, or unique prefix) and sends the stock client's `teleport_request {player: <target id>}` upstream. With `slash-prefix`, `/tpa <player>` reaches this alias as `.tpa`. | `Teleport request sent to <name>.` / `Unknown player: <name>` |
+| `.tpaccept [player]` / `.tpdeny [player]` | accepts (or locally denies) the most recent incoming `teleport_request`, or a named/id pending requester. Accept sends the stock client's `teleport_accept {player: <requester id>}` upstream; the official protocol has no deny message, so `/tpdeny` clears the pending request locally. With `slash-prefix`, `/tpaccept` and `/tpdeny` reach these aliases as `.tpaccept` / `.tpdeny`. | `Accepted teleport request from <name>.` / `Denied teleport request from <name>.` |
 | `.ignore <user>` / `.unignore <user>` | add/remove a username (case-insensitive, also matching sender id when present) in `mods/ignored-users.json` (override with `PEBBLE_PROXY_IGNORED`). Incoming `styled_chat` / `supporter_chat` frames from an ignored user keep their sender line but their text is replaced with `<blocked>`. `.ignore` or `.ignore list` lists the stored names; `.ignore remove <user>` and `.ignore off <user>` are aliases for `.unignore <user>`. | `Ignoring Mememaid (chat text will show as <blocked>)` / `Ignored users: mememaid` |
 | `.clone <player>` | copies the target player's last seen `outfits` armor (all four slots, including `mat`/`trim`/`data` and empty slots) into your `inventory.armor` in your latest complete `save_progress` save, queues that save, and briefly reconnects the local client so its next login `progress` batch carries the cloned armor. Requires an `outfits` entry for the target (stand near/in front of them so the server has sent their outfit). | `Cloning Mememaid's armor (reconnecting...)` |
 | `.setslot <slot> <item\|clear>` | sets one equipment slot in your latest complete `save_progress` save to a single item stack, queues that save, and reconnects the local client so the next login `progress` batch carries it (the same mechanism as `.clone`). Slots: `1`/`head`/`helmet`, `2`/`chest`/`body`/`chestplate`, `3`/`legs`/`leggings`, `4`/`feet`/`boots` (`inventory.armor[0..3]`), `5`/`hand`/`held` (selected `inventory.main` slot), and `6`/`ring`, `7`/`shield`, `8`/`cape`, `9`/`lantern`, `10`/`backpack`, `11`/`quiver`, `12`/`cart`, `13`/`pouch`. `<item>` accepts an id, `id:data`, or known item/block name; `clear` empties the slot. Both `.setslot` and `/setslot` are accepted. | `Set head slot to Cobblestone (2) (reconnecting...)` / `Cleared head slot (reconnecting...)` |
 
-`.s <mob|id> ...` is **client-side**, not a proxy command: `summon-unlocker.pbmod`
+`.s <mob|id> ...` is **client-side**, not a proxy command: `summon-unlocker`
 (>= 0.2.2) hooks the connected plain-chat path at `0x140038e32` and, when the
 first argument matches the client's own 35-name summon table or is a numeric
 mob id, calls the local `/summon` handler `0x1400651d0` directly with the
@@ -166,7 +166,7 @@ with a server message. The proxy still parses `.tp x y z` (and `~` relative
 tokens), consumes the chat line, logs the target and answers with the local
 reply, but that alone does not move the player.
 
-Use the `tp-command.pbmod` client package (see
+Use the `tp-command` client mod (see
 [`mods/clientside/README.md`](../mods/clientside/README.md)): it hooks the chat
 submit path at `0x140038e17` and routes `.tp x y z` / `/tp x y z` directly into
 the client's local coordinate-teleport routine `0x140077e20` with no
@@ -175,7 +175,7 @@ its new `pose_motion` upstream like normal movement.
 
 ## `.speed 1-5` speed stat
 
-Use the `speed-command.pbmod` client package (see
+Use the `speed-command` client mod (see
 [`mods/clientside/README.md`](../mods/clientside/README.md)): `.speed <1-5>`
 (or `/speed <1-5>`) scales the local speed stat (`client+0xe6c4`, the same stat
 Boots of Swiftness raises to 125%) by 1x-5x and prints `Speed set.`. The
@@ -186,7 +186,7 @@ when the client restarts. Invalid values fall back to the proxy, which replies
 
 ## `.godmode` (alias `.god`) damage immunity and `.heal`
 
-Use the `god-mode.pbmod` client package (see
+Use the `god-mode` client mod (see
 [`mods/clientside/README.md`](../mods/clientside/README.md)): `.godmode` (or
 `/godmode`, with `.god`/`/god` as aliases) toggles local damage immunity
 on/off and prints `God mode enabled.` / `God mode disabled.`. `.heal` (or
@@ -399,7 +399,7 @@ with `hide_props: true` by default. Important options:
   listed in the import summary and `source.unmapped` metadata.
 
 In the game, use the local command `/hub-template` (or `.hub-template`; with
-`slash-prefix.pbmod` the single-slash form reaches the proxy):
+`slash-prefix` the single-slash form reaches the proxy):
 
 | command | effect |
 |---|---|
@@ -449,7 +449,7 @@ second switches back.
 
 A slash command cannot do this from a stock client: every unknown `/` token is
 eaten by the dispatcher before the proxy sees it, which is why this is plain
-text. With the `slash-prefix.pbmod` clientside package, single-slash input is
+text. With the `slash-prefix` clientside mod, single-slash input is
 rewritten to the dot path (`/give`, `/g`, `/go`, `/goto`, `/ct`, `/realm`, `/dimension`,
 `/hub`, ... reach the proxy; `/c` and `/s` force local creative/survival client-side, `/s <mob>`
 still summons, `/fly` runs the stock creative fly toggle, `/gold <n>` sets the
@@ -522,8 +522,10 @@ python -m unittest _re.test_spectator_toggle _re.test_v_bridge_1207 _re.test_pro
 
 ## Client-side command unlocks (mods/clientside)
 
-`mods/clientside/unlock_1207.py` builds a separate patched copy of the exact
-2026121207 executable. It removes specific **client-side** gates:
+The built-in `mods/clientside` mods patch the exact 2026121207 executable in
+memory by default (see [`mods/clientside/LAUNCHING.md`](../mods/clientside/LAUNCHING.md)).
+In particular `unlock_1207.py` / the `creative-unlocker` mod removes specific
+**client-side** gates:
 
 - the operator command block entry (`/tp`, `/op`, `/deop`, `/kick`, `/ban`, `/unban`)
 - the `/day`, `/night` creative check and the `/time`, `/weather` mode and
@@ -543,7 +545,8 @@ unverified local realm switch.
 
 Honest limits: the patched gates can run without the state they normally
 expect, so an inventory or save inconsistency, or a crash, is possible.
-Launch the patched copy with an isolated `PEBBLE_SAVES` root and
-`PEBBLE_HANDED_OFF=1`, otherwise the updater may hand off to the installed
-build and silently discard the patch. See `mods/clientside/README.md` for the
-per-site address evidence and the tests.
+Launch with an isolated `PEBBLE_SAVES` root (the launcher sets
+`PEBBLE_HANDED_OFF=1` automatically; `--copy` also needs it so the updater
+cannot hand off to the installed build). See
+[`mods/clientside/PATCHES.md`](../mods/clientside/PATCHES.md) for the per-site
+address evidence and the tests.

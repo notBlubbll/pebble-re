@@ -15,11 +15,15 @@ The client uses separate settings for the game socket and the website:
 
 Setting `PEBBLE_SERVER` alone does **not** redirect website authentication. The
 real-server proxy intentionally uses the official website; the local server must
-set both addresses to loopback. `_re/start_local.ps1` configures these separately.
-It keeps a precautionary backup of the real account files and requires an explicit
-`-AllowSharedProfile` before launching the client. To run only the services, use
-`_re/start_local.ps1 -NoGame`; use different ports from the real-server proxy.
-`PEBBLE_STATE_DIR` can separately redirect emulator-side progress and edits.
+set both addresses to loopback. `_re/start_local.ps1` configures these separately
+and launches the client through the modded memory-patch launcher by default (use
+`-NoMods` for a raw client). It keeps a precautionary backup of the real account
+files and requires an explicit `-AllowSharedProfile` before launching the client.
+To run only the services, use `_re/start_local.ps1 -NoGame`; use different ports
+from the real-server proxy. `PEBBLE_STATE_DIR` can separately redirect
+emulator-side progress and edits. See
+[`mods/clientside/LAUNCHING.md`](../mods/clientside/LAUNCHING.md) for manual
+launch commands.
 
 The password UI sends `POST /api/game-login` with `username`, `password`, and
 optionally the `install` ID. The endpoint in `_re/local_auth.py` listens only on

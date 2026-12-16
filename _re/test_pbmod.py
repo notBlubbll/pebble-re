@@ -127,15 +127,14 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
             self.assertEqual(patched[off:off + len(bytes.fromhex(expected))].hex(),
                              expected)
 
-    def test_all_shipped_packages_apply_together(self):
-        packages = sorted((Path(__file__).resolve().parent.parent /
-                           "mods" / "clientside" / "packages").glob("*.pbmod"))
-        mods = [pbmod.load(p) for p in packages]
+    def test_all_builtin_mods_apply_together(self):
+        mods = build_pbmod.default_mods(self.source)
         self.assertEqual({m["name"] for m in mods}, {
             "creative-unlocker", "test-realm", "v-trigger", "tp-command",
             "summon-unlocker", "god-mode", "speed-command", "tpa-unlocker",
             "slash-prefix", "full-illumination"})
         combined, report = pbmod.apply_mods(self.source, mods)
+        self.assertEqual(len(report), 64)
         self.assertEqual(len(report), sum(len(m["patches"]) for m in mods))
         # /v stub must not overlap tp-command's .text padding.
         self.assertNotEqual(combined, self.source)
@@ -300,10 +299,8 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         self.assertEqual(launcher.main(["--mod", str(packaged), "--list"]), 0)
         self.assertFalse(cache.exists())
 
-    def test_memory_patch_plan_matches_file_patcher_for_every_package(self):
-        packages = sorted((Path(__file__).resolve().parent.parent /
-                           "mods" / "clientside" / "packages").glob("*.pbmod"))
-        mods = [pbmod.load(p) for p in packages]
+    def test_memory_patch_plan_matches_file_patcher_for_every_builtin_mod(self):
+        mods = build_pbmod.default_mods(self.source)
         expected, report = pbmod.apply_mods(self.source, mods)
         plan = memory_patch.memory_patch_plan(self.source, mods)
         self.assertEqual(len(plan), len(report))
@@ -354,6 +351,45 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
             launch.assert_not_called()
             popen.assert_called_once()
             self.assertTrue(any(cache.glob("*.exe")))
+
+    def test_launcher_uses_builtin_python_mods_without_packages(self):
+        cache = self.dir / "cache"
+        fake = mock.Mock(pid=4242)
+        fake.wait.return_value = 0
+        with mock.patch.object(memory_patch, "launch_patched", return_value=fake) as launch, \
+                mock.patch.object(launcher.subprocess, "Popen", return_value=fake) as popen:
+            self.assertEqual(launcher.main(["--game", str(INSTALLED), "--launch",
+                                            "--cache", str(cache)]), 0)
+            launch.assert_called_once()
+            popen.assert_not_called()
+            mods = launch.call_args.args[1]
+            self.assertEqual(len(mods), 10)
+            self.assertEqual(sum(len(m["patches"]) for m in mods), 64)
+            self.assertFalse(cache.exists())
+        with mock.patch.object(launcher.subprocess, "Popen", return_value=fake) as popen:
+            self.assertEqual(launcher.main(["--game", str(INSTALLED), "--copy",
+                                            "--cache", str(cache)]), 0)
+            popen.assert_not_called()
+            self.assertTrue(any(cache.glob("*.exe")))
+
+    def test_local_and_proxy_presets_fill_launch_environment(self):
+        fake = mock.Mock(pid=4242)
+        fake.wait.return_value = 0
+        with mock.patch.object(memory_patch, "launch_patched", return_value=fake) as launch:
+            self.assertEqual(launcher.main(["--game", str(INSTALLED), "--launch",
+                                            "--local"]), 0)
+            env = launch.call_args.args[2]
+            self.assertEqual(env["PEBBLE_SERVER"], "127.0.0.1:28444")
+            self.assertEqual(env["PEBBLE_SERVER_NAME"], "Pebble custom")
+            self.assertEqual(env["PEBBLE_WEB_URL"], "http://127.0.0.1:28081")
+            self.assertTrue(env["PEBBLE_SAVES"].endswith("local-profile"))
+        with mock.patch.object(memory_patch, "launch_patched", return_value=fake) as launch:
+            self.assertEqual(launcher.main(["--game", str(INSTALLED), "--launch",
+                                            "--proxy"]), 0)
+            env = launch.call_args.args[2]
+            self.assertEqual(env["PEBBLE_SERVER"], "127.0.0.1:28443")
+            self.assertEqual(env["PEBBLE_SERVER_NAME"], "Pebble proxy")
+            self.assertEqual(env["PEBBLE_WEB_URL"], "https://pebbleworlds.com")
 
     def _packaged(self):
         target = self.dir / f"p{len(list(self.dir.iterdir()))}.pbmod"

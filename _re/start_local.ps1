@@ -13,12 +13,22 @@ param(
     [switch]$NoGame,
     [switch]$GameOnly,
     [switch]$AllowSharedProfile,
-    [switch]$GuestMode
+    [switch]$GuestMode,
+    [switch]$NoMods
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $GameExe) {
-    $GameExe = Join-Path $env:APPDATA 'Pebble\updates\2026121206\Pebble\Pebble.exe'
+    $updates = Join-Path $env:APPDATA 'Pebble\updates'
+    if (Test-Path -LiteralPath $updates -PathType Container) {
+        $GameExe = Get-ChildItem -LiteralPath $updates -Directory |
+            Where-Object { $_.Name -match '^\d+$' } |
+            Sort-Object Name -Descending |
+            ForEach-Object { Join-Path $_.FullName 'Pebble\Pebble.exe' } |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+            Select-Object -First 1
+    }
+    if (-not $GameExe) { $GameExe = Join-Path $env:APPDATA 'Pebble\updates\2026121207\Pebble\Pebble.exe' }
 }
 if (-not $NoGame -and -not (Test-Path -LiteralPath $GameExe -PathType Leaf)) { throw "Game executable not found: $GameExe" }
 if ($GamePort -eq $WebPort -or $GamePort -lt 1 -or $GamePort -gt 65535 -or $WebPort -lt 1 -or $WebPort -gt 65535) {
@@ -47,7 +57,7 @@ if (Test-Path -LiteralPath $accounts -PathType Container) {
 $profile = if ($ProfilePath) { [System.IO.Path]::GetFullPath($ProfilePath) } else { Join-Path $root '_re\local-profile' }
 New-Item -ItemType Directory -Path $profile -Force | Out-Null
 
-$names = @('PEBBLE_PORT', 'PEBBLE_SERVER', 'PEBBLE_SERVER_NAME', 'PEBBLE_WEB_URL', 'PEBBLE_BROWSER_LOGIN', 'PEBBLE_SAVES', 'PEBBLE_GPU', 'PEBBLE_ACCOUNT_DB', 'PEBBLE_ADMIN_USERS')
+$names = @('PEBBLE_PORT', 'PEBBLE_SERVER', 'PEBBLE_SERVER_NAME', 'PEBBLE_WEB_URL', 'PEBBLE_BROWSER_LOGIN', 'PEBBLE_SAVES', 'PEBBLE_GPU', 'PEBBLE_ACCOUNT_DB', 'PEBBLE_ADMIN_USERS', 'PEBBLE_HALL_CELLS')
 $previous = @{}
 foreach ($name in $names) { $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 try {
@@ -58,6 +68,10 @@ try {
     $env:PEBBLE_BROWSER_LOGIN = '0'
     $env:PEBBLE_SAVES = $profile
     $env:PEBBLE_GPU = 'dx12'
+    $fitHall = Join-Path $PSScriptRoot 'state\hall_cells_hub_terraform_fit.txt'
+    if (-not $env:PEBBLE_HALL_CELLS -and (Test-Path -LiteralPath $fitHall -PathType Leaf)) {
+        $env:PEBBLE_HALL_CELLS = $fitHall
+    }
     if (-not $GameOnly) {
         if (-not $env:PEBBLE_ADMIN_USERS) { $env:PEBBLE_ADMIN_USERS = 'OfflineTest,OfflineTest2' }
         if ($GuestMode) { $env:PEBBLE_ACCOUNT_DB = '' }
@@ -75,8 +89,19 @@ try {
     }
     if (-not $NoGame) {
         Write-Warning 'Profile isolation is unverified. Use only synthetic credentials, never your official password.'
-        $game = Start-Process -FilePath $GameExe -WorkingDirectory (Split-Path -Parent $GameExe) -PassThru
-        "Game PID $($game.Id)"
+        if ($NoMods) {
+            $game = Start-Process -FilePath $GameExe -WorkingDirectory (Split-Path -Parent $GameExe) -PassThru
+            "Game PID $($game.Id) (no mods)"
+        } else {
+            $launcherArgs = @('-m', 'mods.clientside.src.launcher', '--launch',
+                '--game', "`"$GameExe`"",
+                '--server', "127.0.0.1:$GamePort",
+                '--server-name', 'Pebble custom',
+                '--web-url', "http://127.0.0.1:$WebPort",
+                '--saves', "`"$profile`"")
+            $game = Start-Process python -ArgumentList $launcherArgs -WorkingDirectory $root -WindowStyle Hidden -PassThru
+            "Client launcher PID $($game.Id) (mods memory-patched)"
+        }
     }
     "Local game: $env:PEBBLE_SERVER; local website: $env:PEBBLE_WEB_URL"
     "Client save root: $env:PEBBLE_SAVES (not yet verified in-game)"
