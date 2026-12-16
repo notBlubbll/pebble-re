@@ -898,6 +898,38 @@ def realm_info_text(realm, player=None, dimensions=None, known=None):
     return "Realm: unknown"
 
 
+def current_seed_text(session):
+    """Human-readable current world seed for `/seed`."""
+    if not isinstance(session, dict):
+        return "Seed: unknown (not in a world)."
+    realm = session.get("realm")
+    if not isinstance(realm, dict):
+        return "Seed: unknown (not in a world)."
+    kind = realm.get("kind")
+    if kind == "hall":
+        return "Seed: none (the Hall has no seed)."
+    seed = session.get("world_seed")
+    terrain = session.get("world_terrain")
+    if kind == "home":
+        if seed is None:
+            seed = session.get("home_seed")
+        if terrain is None:
+            terrain = session.get("home_terrain")
+    elif kind == "dimension":
+        key = realm.get("key")
+        info = None
+        if isinstance(key, str):
+            info = (session.get("dimension_seeds") or {}).get(key)
+        if isinstance(info, dict):
+            if seed is None:
+                seed = info.get("seed")
+            if terrain is None:
+                terrain = info.get("terrain")
+    if seed is None:
+        return "Seed: unknown (no seed received yet)."
+    return f"Seed: {seed}"
+
+
 def resolve_realm_query(session, query):
     """Resolve a .go/.goto/.realm argument to (realm, label, kind).
 
@@ -2176,6 +2208,17 @@ def pump(src, dst, tag, spectator=None, session=None):
                             send_client(src, struct.pack(">I", len(data)) + data)
                             record("S>C", data)
                         handled = True
+                    seed_cmd = (not handled and m.get("type") in ("chat", "channel_chat")
+                                and isinstance(m.get("text"), str)
+                                and m["text"].strip().lower() in (".seed", "/seed"))
+                    if seed_cmd:
+                        realm = session.get("realm") or last_realm
+                        text = current_seed_text(session)
+                        for reply in drop_replies(text, session.get("player"), realm,
+                                                  session.get("look")):
+                            send_packet_to_client(reply)
+                        log(f"seed command: {text}")
+                        handled = True
                     hub_template_cmd = (parse_hub_template_command(m.get("text"))
                                         if not handled and m.get("type") in ("chat", "channel_chat")
                                         else None)
@@ -2564,7 +2607,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                             "Commands: /g <item> [count], /d|/drop <item> [count], /id, "
                             "/s <mob|id>, /ct, /dupe [count], /setslot <1-13|slot> <item|clear>",
                             "World/player: /go|/goto|/join <realm|player>, /hub, /home, "
-                            "/realm|/dimension [realm|player], /hub-template "
+                            "/realm|/dimension [realm|player], /seed, /hub-template "
                             "[status|on|off|new|snapshot|load|reload|save|clear|path], "
                             "/spawn, /tp <x> <y> <z>, "
                             "/tpa <player>, /tpaccept [player], /tpdeny [player], "
@@ -2605,7 +2648,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                         realm = session.get("realm") or last_realm
                         hint = ("Unknown cheat command: /g /d /drop <item>[:data] [count], "
                                  "/id, /s <mob|id>, /ct, /dupe [count], /go|/goto|/join <realm>, /hub, "
-                                 "/home, /realm|/dimension [realm|player], /hub-template, "
+                                 "/home, /realm|/dimension [realm|player], /seed, /hub-template, "
                                  "/tpa <player>, /tpaccept, /tpdeny, "
                                  "/time set|add, /day, /day-on, /day-off, /night, "
                                  "/setslot <1-13|slot> <item|clear>, "
@@ -2679,6 +2722,10 @@ def pump(src, dst, tag, spectator=None, session=None):
                             if isinstance(entry, dict) and isinstance(entry.get("key"), str):
                                 title = entry.get("title") if isinstance(entry.get("title"), str) else ""
                                 dims[entry["key"]] = {"key": entry["key"], "title": title}
+                                if entry.get("seed") is not None:
+                                    session.setdefault("dimension_seeds", {})[entry["key"]] = {
+                                        "seed": entry.get("seed"),
+                                        "terrain": entry.get("terrain")}
                     elif sm.get("type") == "dimension_added" \
                             and isinstance(sm.get("dimension"), dict):
                         entry = sm["dimension"]
@@ -2686,6 +2733,10 @@ def pump(src, dst, tag, spectator=None, session=None):
                             title = entry.get("title") if isinstance(entry.get("title"), str) else ""
                             session.setdefault("dimensions", {})[entry["key"]] = {
                                 "key": entry["key"], "title": title}
+                            if entry.get("seed") is not None:
+                                session.setdefault("dimension_seeds", {})[entry["key"]] = {
+                                    "seed": entry.get("seed"),
+                                    "terrain": entry.get("terrain")}
                     elif sm.get("type") == "realms" and isinstance(sm.get("dimensions"), list):
                         dims = session.setdefault("dimensions", {})
                         for key in sm["dimensions"]:
@@ -2994,6 +3045,10 @@ def pump(src, dst, tag, spectator=None, session=None):
                                              "name": sm["player"].get("name", "")}
                         if isinstance(sm["player"].get("realm"), dict):
                             session["realm"] = sm["player"]["realm"]
+                        if sm.get("home_seed") is not None:
+                            session["home_seed"] = sm.get("home_seed")
+                        if isinstance(sm.get("home_terrain"), int):
+                            session["home_terrain"] = sm["home_terrain"]
                         if isinstance(sm.get("reconnect"), str):
                             session["reconnect_token"] = sm["reconnect"]
                         if session.get("reconnecting"):
@@ -3035,6 +3090,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 pass
                     if sm.get("type") == "joined" and isinstance(sm.get("realm"), dict):
                         session["realm"] = sm["realm"]
+                        session["world_seed"] = sm.get("seed")
+                        session["world_terrain"] = sm.get("terrain")
                         session["clock_offset"] = 0.0
                         session["clock_tick_offset"] = 0
                         session["clock_slope"] = None

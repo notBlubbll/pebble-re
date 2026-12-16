@@ -37,7 +37,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               "held_stack_from_save", "grant_extra", "resolve_realm_query",
               "record_painting", "parse_hub_template_command",
               "resolve_hub_template_path", "hub_template_load",
-              "hub_template_active",
+              "hub_template_active", "current_seed_text",
               "next_drop_id", "drop_replies", "held_item", "item_max_stack"}
     body = [node for node in tree.body
             if (isinstance(node, ast.FunctionDef) and node.name in wanted)
@@ -2300,6 +2300,65 @@ class CheatCommands(unittest.TestCase):
                         drop_reply="cheats")
                     self.assertEqual(upstream, [])
                     self.assertEqual(replies[0]["text"], expected)
+
+    def test_seed_command_reports_current_world_seed(self):
+        cases = (
+            ({"realm": {"kind": "hall"}}, "Seed: none (the Hall has no seed)."),
+            ({"realm": {"kind": "home", "owner": "a" * 32},
+              "world_seed": 12345}, "Seed: 12345"),
+            ({"realm": {"kind": "home", "owner": "a" * 32},
+              "home_seed": 42}, "Seed: 42"),
+            ({"realm": {"kind": "dimension", "key": "book-x"},
+              "world_seed": 777}, "Seed: 777"),
+            ({"realm": {"kind": "dimension", "key": "book-x"},
+              "dimension_seeds": {"book-x": {"seed": 888, "terrain": 9}}},
+             "Seed: 888"),
+            ({"realm": {"kind": "dimension", "key": "book-x"}},
+             "Seed: unknown (no seed received yet)."),
+            ({}, "Seed: unknown (not in a world)."),
+        )
+        for session, expected in cases:
+            for command in (".seed", "/seed", " /SEED "):
+                with self.subTest(expected=expected, command=command):
+                    _, upstream, replies = self.run_pump(
+                        [{"type": "chat", "text": command}], session=session,
+                        drop_reply="cheats")
+                    self.assertEqual(upstream, [])
+                    self.assertEqual(replies[0]["text"], expected)
+
+    def test_welcome_joined_and_dimension_frames_store_seed(self):
+        ctx = load_pump(inject_operator=False)
+        session = {}
+        sender, src = socket.socketpair()
+        dst, receiver = socket.socketpair()
+        for sock in (sender, src, dst, receiver):
+            sock.settimeout(3)
+        worker = threading.Thread(target=ctx["pump"],
+                                  args=(src, dst, "S>C", None, session))
+        worker.start()
+        try:
+            sender.sendall(encode({
+                "type": "welcome", "player": {"id": "a" * 32, "name": "Me"},
+                "home_seed": 42, "home_terrain": 8}))
+            sender.sendall(encode({
+                "type": "joined", "realm": {"kind": "home", "owner": "a" * 32},
+                "seed": 99, "terrain": 8, "revision": 1, "editable": True}))
+            sender.sendall(encode({
+                "type": "dimension_directory", "dimensions": [
+                    {"key": "book-x", "title": "X", "seed": 123, "terrain": 9}]}))
+            sender.shutdown(socket.SHUT_WR)
+            worker.join(timeout=3)
+            self.assertFalse(worker.is_alive())
+            read_all(receiver)
+            self.assertEqual(session["home_seed"], 42)
+            self.assertEqual(session["home_terrain"], 8)
+            self.assertEqual(session["world_seed"], 99)
+            self.assertEqual(session["world_terrain"], 8)
+            self.assertEqual(session["dimension_seeds"]["book-x"],
+                             {"seed": 123, "terrain": 9})
+        finally:
+            for sock in (sender, src, dst, receiver):
+                sock.close()
 
     def test_dimension_added_populates_realm_title_cache(self):
         ctx = load_pump()
