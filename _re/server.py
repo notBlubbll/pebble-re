@@ -2179,9 +2179,13 @@ def send_snapshot(c, r):
             edits = snapshot_edits(r)
             chunks = [b"".join(encode_cell(e) for e in edits[i:i + 1500])
                       for i in range(0, len(edits), 1500)] or [b""]
-    for i, chunk in enumerate(chunks):
-        send(c, {"type": "block_snapshot_cells", "realm": r, "revision": revision,
-                 "cells": base64.b64encode(chunk).decode("ascii"), "complete": i == len(chunks) - 1})
+        # Send the whole snapshot under the connection lock so peer broadcasts
+        # (poses/outfits/clock) cannot interleave frames between snapshot pages;
+        # the real client resets on interleaved large multi-page snapshots.
+        for i, chunk in enumerate(chunks):
+            send(c, {"type": "block_snapshot_cells", "realm": r, "revision": revision,
+                     "cells": base64.b64encode(chunk).decode("ascii"),
+                     "complete": i == len(chunks) - 1})
 
 def join_realm(c, state, r):
     with lock:
