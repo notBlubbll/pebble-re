@@ -14,7 +14,7 @@ mods\launch.cmd --dry-run
 Expected:
 
 ```text
-Verified 65 patches from 11 mod(s) against C:\Users\<you>\AppData\Roaming\Pebble\updates\2026121207\Pebble\Pebble.exe
+Verified 68 patches from 11 mod(s) against C:\Users\<you>\AppData\Roaming\Pebble\updates\2026121207\Pebble\Pebble.exe
 Nothing written; no game process started.
 ```
 
@@ -53,7 +53,7 @@ Manual server-only form, if you prefer setting the environment yourself:
 ```powershell
 $env:PEBBLE_PORT = '28444'
 $env:PEBBLE_ACCOUNT_DB = ''          # guest mode; any name works
-$env:PEBBLE_ADMIN_USERS = 'OfflineTest,OfflineTest2'
+$env:PEBBLE_ADMIN_USERS = 'test'
 $env:PEBBLE_HALL_CELLS = (Join-Path (Get-Location) '_re\state\hall_cells_hub_terraform_fit.txt')
 python _re\server.py
 ```
@@ -144,4 +144,4 @@ cache files with different contents are never overwritten. The launcher sets
 - **Title screen stays open**: press Play (or use `--autologin`); for local
   server use the local-profile login.
 - **No mods appear to work**: run `mods\launch.cmd --dry-run` and check the
-  launch line says `memory: 65 patches from 11 mod(s)`.
+  launch line says `memory: 68 patches from 11 mod(s)`.

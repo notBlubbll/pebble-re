@@ -14,7 +14,7 @@ mods. Run commands from the repository root in PowerShell.
    python -m mods.clientside.src.launcher --dry-run
    ```
 
-   Expected: `Verified 65 patches from 11 mod(s) against ...\2026121207\Pebble\Pebble.exe`.
+   Expected: `Verified 68 patches from 11 mod(s) against ...\2026121207\Pebble\Pebble.exe`.
    If it fails, check the installed executable path/hash (`8ade0046...5610`);
    do not patch the repo-root `Pebble.exe` (that is the older 1206 build).
 
@@ -57,7 +57,7 @@ mods. Run commands from the repository root in PowerShell.
        Select-Object -Last 5
    ```
 
-   The modded launch line prints `memory: 65 patches from 11 mod(s)`. The game
+   The modded launch line prints `memory: 68 patches from 11 mod(s)`. The game
    process is named `Pebble`; its window title may be `Loading Pebble.` briefly,
    then `Pebble`.
 
@@ -78,7 +78,7 @@ mods. Run commands from the repository root in PowerShell.
 ## Local-server environment notes
 
 - Guest mode: `PEBBLE_ACCOUNT_DB=''` (any login name accepted). Admin names:
-  `PEBBLE_ADMIN_USERS='OfflineTest,OfflineTest2'`.
+  `PEBBLE_ADMIN_USERS='test'` (admin/operator flag gates `/speed` and server WorldEdit).
 - Fitted Hall snapshot: `PEBBLE_HALL_CELLS=<repo>\_re\state\hall_cells_hub_terraform_fit.txt`.
   `_re\start_local.ps1` selects it automatically when the file exists.
 - Do not point a modded launch at the user's real account/saves unless asked;

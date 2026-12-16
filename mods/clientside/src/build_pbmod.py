@@ -236,22 +236,32 @@ def slash_prefix(source):
     pe = pefile.PE(data=bytes(source), fast_load=True)
     xdata = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".xdata")
     idata = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".idata")
+    rsrc = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".rsrc")
     xcave = xdata.PointerToRawData + xdata.Misc_VirtualSize
     icave = idata.PointerToRawData + idata.Misc_VirtualSize
+    rcave = rsrc.PointerToRawData + rsrc.Misc_VirtualSize
     xspare = xdata.SizeOfRawData - xdata.Misc_VirtualSize
     ispare = idata.SizeOfRawData - idata.Misc_VirtualSize
     stub = bridge.make_stub()
     spawn_stub = bridge.make_spawn_stub()
     gold_stub = bridge.make_gold_stub()
     clear_stub = bridge.make_clear_stub()
+    we_stub = bridge.make_we_stub()
+    rspare = rsrc.SizeOfRawData - rsrc.Misc_VirtualSize
     if len(stub) > xspare:
         raise ValueError("slash-prefix stub does not fit .xdata padding")
     if len(spawn_stub) + len(gold_stub) + len(clear_stub) > ispare:
         raise ValueError("slash-prefix spawn/gold/clear stubs do not fit .idata padding")
+    if bridge.IMAGE_BASE + rsrc.VirtualAddress + rsrc.Misc_VirtualSize != bridge.WE_STUB_ADDRESS:
+        raise ValueError("unexpected .rsrc padding address")
+    if len(we_stub) > rspare:
+        raise ValueError("slash-prefix worldedit stub does not fit .rsrc padding")
     if source[xcave:xcave + xspare] != bytes(xspare):
         raise ValueError("expected empty .xdata padding is unavailable")
     if source[icave:icave + ispare] != bytes(ispare):
         raise ValueError("expected empty .idata padding is unavailable")
+    if source[rcave:rcave + rspare] != bytes(rspare):
+        raise ValueError("expected empty .rsrc padding is unavailable")
     gold_at = icave + len(spawn_stub)
     if (bridge.IMAGE_BASE + idata.VirtualAddress + idata.Misc_VirtualSize
             + len(spawn_stub) != bridge.GOLD_STUB_ADDRESS):
@@ -298,6 +308,15 @@ def slash_prefix(source):
             {"name": "clear-stub", "offset": clear_at,
              "original": source[clear_at:clear_at + len(clear_stub)],
              "patch": clear_stub},
+            {"name": "map-rsrc-padding", "offset": rsrc.get_file_offset() + 8,
+             "original": struct.pack("<I", rsrc.Misc_VirtualSize),
+             "patch": struct.pack("<I", rsrc.SizeOfRawData)},
+            {"name": "rsrc-executable", "offset": rsrc.get_file_offset() + 0x24,
+             "original": struct.pack("<I", rsrc.Characteristics),
+             "patch": struct.pack("<I", rsrc.Characteristics | 0x20000000)},
+            {"name": "worldedit-stub", "offset": rcave,
+             "original": source[rcave:rcave + len(we_stub)],
+             "patch": we_stub},
             {"name": "hook", "va": bridge.HOOK,
              "original": bridge.ORIGINAL,
              "patch": bridge.make_hook_jump()},

@@ -283,17 +283,22 @@ raw size and it is marked executable. This is independent of the `.text` and
 `.rdata` caves used by `tp-command` and `summon-unlocker`, so all four mods
 can be combined.
 
-## `speed-command` - `.speed 1-5` speed stat
+## `speed-command` - `.speed 1-5` speed stat and automatic Hall speed
 
 `.speed <1-5>` (or `/speed <1-5>`) sets a local speed-stat multiplier from
 1x to 5x. The chat hook at `0x140038e29` (after the `.godmode`/`.god`/`.heal` hook and
-before the `/` dispatcher) parses the level, updates the factor in the `.tls`
-section padding, prints `Speed set.`, and consumes the line. The stat hook at
+before the `/` dispatcher) parses the level, checks the admin operator flag at
+`client+0x5ec8` (non-admins fall through to the local server's
+`Speed is admin-only.` reply), updates the factor in the `.tls` section
+padding, prints `Speed set.`, and consumes the line. The stat hook at
 `0x14022c999` multiplies the per-tick speed stat store (`client+0xe6c4`, the
 same stat Boots of Swiftness raises by `+0.25` to 125%) by that factor, so the
 Equipment screen percentage and actual walking scale together and the
 recompute cannot overwrite the value. Invalid values keep the normal chat path.
-The multiplier resets to 1x when the client restarts.
+The stat hook also watches the current-realm discriminant at `client+0x3bc8`
+(1 = Hall): entering the Hall sets 2x for everyone, leaving the Hall restores
+1x, and an admin's manual value persists until the next realm change. The
+multiplier resets to 1x when the client restarts.
 
 ## `tpa-unlocker` - Magic Mirror gates for `/tpa`, `/visit`, `/home`
 
@@ -343,6 +348,7 @@ input before the existing dot-command hooks run:
 |---|---|
 | `/foo ...` | first byte rewritten to `.`, then continues through `.tp`/`.godmode`/`.god`/`.heal`/`.speed`/`.s` and the proxy dot commands (for example `/d <item>` → `.d`, `/drop <item>` → `.drop`) |
 | `//foo ...` | one leading `/` stripped in place, so the stock slash dispatcher receives the vanilla `/foo ...` command |
+| `//pos1`, `//pos2`, `//set <block>` | rewritten to `.pos1`, `.pos2`, `.set <block>` so the local server's WorldEdit dot commands run (a small `.rsrc` padding stub does the rewrite; other `//` commands stay vanilla) |
 | `/c` | always local creative (calls the client mode-apply routine `0x140268ce0` with creative, and clears the spectator flag `client+0x5ec9`) |
 | `/s` | local survival (same routine, survival flag) |
 | `/s <mob ...>` | falls through the generic rewrite to `.s <mob ...>`, so the existing summon hook still spawns the mob |

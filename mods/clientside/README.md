@@ -15,7 +15,7 @@ and resumes it. The installed executable is never modified.
 Run from the repository root in PowerShell or cmd:
 
 ```powershell
-# list the 11 built-in mods and their 65 patches
+# list the 11 built-in mods and their 68 patches
 mods\launch.cmd
 
 # verify patches against the installed 2026121207 build (writes nothing)
@@ -58,7 +58,7 @@ The default launch loads all 11 mods from Python definitions in `src/`:
 | `tp-command` | `.tp` / `/tp` coordinate teleport |
 | `summon-unlocker` | `/summon` in connected sessions + `.s <mob>` |
 | `god-mode` | `.godmode` / `.god` damage immunity + `.heal` |
-| `speed-command` | `.speed <1-5>` speed multiplier |
+| `speed-command` | Admin-only `.speed <1-5>` speed multiplier; auto 2x in Hall / 1x outside |
 | `slash-prefix` | single `/` custom-command prefix, `//` vanilla escape, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/clearchat`, `/cc`, `/cls`, `/summon`, `/hub` routing |
 | `chat-channels` | forces the channel-aware send branch so Global/World/Friends selections send `channel_chat` with flags instead of untagged `chat` |
 | `full-illumination` | full terrain illumination (fixes the Hall's dark dimension lighting) |

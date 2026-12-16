@@ -11,11 +11,15 @@ from mods.private_server.commands import test_realm as test_realm_mod, v as vani
 
 try:
     from . import accounts, admin_api, discord_webhook, friends
+    from .block_names import RANGES as BLOCK_RANGES, lookup as lookup_block_name
+    from .minecraft_import import _MC_BLOCKS
 except ImportError:
     import accounts
     import admin_api
     import discord_webhook
     import friends
+    from block_names import RANGES as BLOCK_RANGES, lookup as lookup_block_name
+    from minecraft_import import _MC_BLOCKS
 
 CAP = os.environ.get("PEBBLE_CAPTURE_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "captures")
 os.makedirs(CAP, exist_ok=True)
@@ -910,6 +914,168 @@ def current_seed_text(state):
     return f"Seed: {seed}"
 
 
+WORLDEDIT_MAX_VOLUME = 262144
+
+
+def _normalize_block_key(name):
+    name = name.strip().casefold()
+    if ":" in name:
+        name = name.split(":", 1)[1]
+    return re.sub(r"[^a-z0-9]+", "_", name).strip("_")
+
+
+def _build_block_states():
+    states = {}
+    for block_id in sorted(BLOCK_RANGES):
+        for lo, _hi, display in BLOCK_RANGES[block_id]:
+            key = _normalize_block_key(display)
+            if key:
+                state = (block_id << 6) | lo
+                states.setdefault(key, state)
+                states.setdefault(key.replace("_", ""), state)
+    for name, (block_id, data) in _MC_BLOCKS.items():
+        key = _normalize_block_key(name)
+        if key:
+            state = (block_id << 6) | data
+            states.setdefault(key, state)
+            states.setdefault(key.replace("_", ""), state)
+    states.update({
+        "grass": 4 << 6,
+        "cobble": 2 << 6,
+        "planks": 6 << 6,
+        "log": 7 << 6,
+        "crystal": 184 << 6,
+        "crystal_block": 184 << 6,
+        "wool": 96 << 6,
+    })
+    return states
+
+
+BLOCK_STATE_NAMES = _build_block_states()
+
+
+def parse_block_state(text):
+    """Resolve a WorldEdit block argument to a packed Pebble state."""
+    if not isinstance(text, str):
+        return None
+    raw = text.strip()
+    if not raw:
+        return None
+    if re.fullmatch(r"\d+", raw):
+        value = int(raw)
+        return value if 0 <= value <= 65535 else None
+    if re.fullmatch(r"\d+:\d+", raw):
+        block_id, data = (int(part) for part in raw.split(":"))
+        if 0 <= block_id < 1024 and 0 <= data < 64:
+            return (block_id << 6) | data
+        return None
+    if re.fullmatch(r"0[xX][0-9a-fA-F]+", raw):
+        value = int(raw, 16)
+        return value if 0 <= value <= 65535 else None
+    key = _normalize_block_key(raw)
+    if not key:
+        return None
+    return BLOCK_STATE_NAMES.get(key)
+
+
+def parse_double_slash_command(text):
+    """Map `//pos1`, `//pos2` and `//set ...` onto the local dot-command path."""
+    if not isinstance(text, str):
+        return None
+    stripped = text.strip()
+    if not stripped.startswith("//"):
+        return None
+    body = stripped[2:]
+    head = body.split(None, 1)[0].casefold() if body.split(None, 1) else ""
+    if head in ("pos1", "pos2", "set"):
+        return "." + body
+    return None
+
+
+def worldedit_bounds(realm):
+    if (realm or {}).get("kind") == "hall":
+        return (0, 127, 1, 127, 0, 127)
+    return (0, 65535, 0, 255, 0, 65535)
+
+
+def worldedit_select(c, state, slot):
+    if not is_admin(state):
+        cheat_notice(c, state, "WorldEdit is admin-only.")
+        return
+    pos = state.get("pos")
+    if not (isinstance(pos, list) and len(pos) == 3):
+        cheat_notice(c, state, "Position is not available yet.")
+        return
+    try:
+        values = [float(v) for v in pos]
+    except (TypeError, ValueError):
+        cheat_notice(c, state, "Position is not available yet.")
+        return
+    if not all(math.isfinite(v) for v in values):
+        cheat_notice(c, state, "Position is not available yet.")
+        return
+    block = [math.floor(v) for v in values]
+    state[f"we_pos{slot}"] = block
+    state["we_realm"] = realm_key(state.get("realm") or {"kind": "hall"})
+    cheat_notice(c, state, f"Position {slot} set to ({block[0]}, {block[1]}, {block[2]}).")
+
+
+def worldedit_set(c, state, arg_text):
+    if not is_admin(state):
+        cheat_notice(c, state, "WorldEdit is admin-only.")
+        return
+    if not arg_text:
+        cheat_notice(c, state, "Use //set <block>.")
+        return
+    block_state = parse_block_state(arg_text)
+    if block_state is None:
+        cheat_notice(c, state, f"Unknown block: {arg_text}")
+        return
+    realm = state.get("realm") or {"kind": "hall"}
+    key = realm_key(realm)
+    pos1, pos2 = state.get("we_pos1"), state.get("we_pos2")
+    if not (isinstance(pos1, list) and len(pos1) == 3
+            and isinstance(pos2, list) and len(pos2) == 3
+            and state.get("we_realm") == key):
+        cheat_notice(c, state, "Set both positions in this realm first with //pos1 and //pos2.")
+        return
+    block_id, data = block_state >> 6, block_state & 63
+    if realm.get("kind") == "hall" and (block_id == 9 or block_id >= 304):
+        cheat_notice(c, state, f"Block id {block_id} is not allowed in the Hall "
+                               f"(bedrock/ids >=304 reset the client).")
+        return
+    xmin, xmax, ymin, ymax, zmin, zmax = worldedit_bounds(realm)
+    lo = [max(min(pos1[0], pos2[0]), xmin), max(min(pos1[1], pos2[1]), ymin),
+          max(min(pos1[2], pos2[2]), zmin)]
+    hi = [min(max(pos1[0], pos2[0]), xmax), min(max(pos1[1], pos2[1]), ymax),
+          min(max(pos1[2], pos2[2]), zmax)]
+    if lo[0] > hi[0] or lo[1] > hi[1] or lo[2] > hi[2]:
+        cheat_notice(c, state, "Selection is outside this realm.")
+        return
+    volume = (hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * (hi[2] - lo[2] + 1)
+    if volume > WORLDEDIT_MAX_VOLUME:
+        cheat_notice(c, state, f"Selection too large: {volume} blocks "
+                               f"(max {WORLDEDIT_MAX_VOLUME}).")
+        return
+    edits = [{"position": [x, y, z], "state": block_state}
+             for x in range(lo[0], hi[0] + 1)
+             for y in range(lo[1], hi[1] + 1)
+             for z in range(lo[2], hi[2] + 1)]
+    with lock:
+        ent = REALMS.setdefault(key, new_realm(realm))
+        ed = load_edits(key)
+        for edit in edits:
+            ed[",".join(str(v) for v in edit["position"])] = block_state
+        revision = ent["revision"] + 1
+        save_edits(key, ed, revision)
+        ent["revision"] = revision
+    for i in range(0, len(edits), 160):
+        broadcast({"type": "blocks_changed", "realm": realm, "revision": revision,
+                   "by": state["id"], "edits": edits[i:i + 160]})
+    label = lookup_block_name(block_id, data) or arg_text
+    cheat_notice(c, state, f"Set {len(edits)} block(s) to {label} ({block_state}).")
+
+
 def resolve_local_realm(state, query):
     """Resolve `.realm`/`.dimension` argument to (realm, label, kind)."""
     if not isinstance(query, str) or not query:
@@ -1007,6 +1173,19 @@ def dot_command(c, state, text):
         handle_time_command(c, state, action, value)
     elif head == ".seed" and len(parts) == 1:
         cheat_notice(c, state, current_seed_text(state))
+    elif head == ".speed":
+        if not is_admin(state):
+            cheat_notice(c, state, "Speed is admin-only.")
+        elif len(parts) != 2 or parts[1] not in ("1", "2", "3", "4", "5"):
+            cheat_notice(c, state, "Use /speed <1-5>.")
+        else:
+            cheat_notice(c, state, "Speed is handled by the clientside mod.")
+    elif head == ".pos1" and len(parts) == 1:
+        worldedit_select(c, state, 1)
+    elif head == ".pos2" and len(parts) == 1:
+        worldedit_select(c, state, 2)
+    elif head == ".set":
+        worldedit_set(c, state, arg_text)
     elif head in (".realm", ".dimension"):
         if not arg_text or arg_text.casefold() == "list":
             if arg_text.casefold() == "list":
@@ -1873,7 +2052,10 @@ def handle(c, addr):
                          "about": "Local dimension: " + info["title"], "by": "Local server"})
             elif t == "channel_chat":
                 chat_text = msg.get("text")
-                if isinstance(chat_text, str) and chat_text.strip().startswith("."):
+                double_slash = parse_double_slash_command(chat_text)
+                if double_slash is not None:
+                    dot_command(c, state, double_slash)
+                elif isinstance(chat_text, str) and chat_text.strip().startswith("."):
                     dot_command(c, state, chat_text.strip())
                 elif (isinstance(chat_text, str) and chat_text.strip().lower() == "/seed"):
                     cheat_notice(c, state, current_seed_text(state))
@@ -1885,6 +2067,10 @@ def handle(c, addr):
                     channel_chat(c, state, msg, discord_explicit=True)
             elif t == "chat":
                 text = msg.get("text") or ""
+                double_slash = parse_double_slash_command(text)
+                if double_slash is not None:
+                    dot_command(c, state, double_slash)
+                    continue
                 if text.strip().startswith("."):
                     dot_command(c, state, text.strip())
                     continue

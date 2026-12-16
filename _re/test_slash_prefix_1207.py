@@ -26,13 +26,16 @@ class SlashPrefixValidationTests(unittest.TestCase):
         self.assertEqual(bridge.SPAWN_STUB_ADDRESS, 0x1426DF25C)
         self.assertEqual(bridge.GOLD_STUB_ADDRESS, 0x1426DF340)
         self.assertEqual(bridge.CLEAR_STUB_ADDRESS, 0x1426DF3A6)
+        self.assertEqual(bridge.WE_STUB_ADDRESS, 0x1426EF580)
         self.assertLessEqual(len(bridge.make_stub()), 0x19C)
         self.assertLessEqual(len(bridge.make_spawn_stub()) + len(bridge.make_gold_stub())
                              + len(bridge.make_clear_stub()), 0x1A4)
+        self.assertLessEqual(len(bridge.make_we_stub()), 0x80)
         self.assertEqual(bridge.make_stub(), bridge.STUB)
         self.assertEqual(bridge.make_spawn_stub(), bridge.SPAWN_STUB)
         self.assertEqual(bridge.make_gold_stub(), bridge.GOLD_STUB)
         self.assertEqual(bridge.make_clear_stub(), bridge.CLEAR_STUB)
+        self.assertEqual(bridge.make_we_stub(), bridge.WE_STUB)
 
     def test_hook_jump_lands_on_the_main_stub(self):
         hook = bridge.make_hook_jump()
@@ -49,6 +52,7 @@ class SlashPrefixCodeTests(unittest.TestCase):
         machine = Uc(UC_ARCH_X86, UC_MODE_64)
         for address, size in (
                 (0x1426D8000, 0x2000), (0x1426DF000, 0x2000),
+                (0x1426EF000, 0x2000),
                 (0x30000000, 0x10000), (0x40000000, 0x4000),
                 (0x50000000, 0x1000),
                 (0x140038000, 0x2000), (0x14003E000, 0x2000),
@@ -59,6 +63,7 @@ class SlashPrefixCodeTests(unittest.TestCase):
         machine.mem_write(bridge.SPAWN_STUB_ADDRESS, bridge.make_spawn_stub())
         machine.mem_write(bridge.GOLD_STUB_ADDRESS, bridge.make_gold_stub())
         machine.mem_write(bridge.CLEAR_STUB_ADDRESS, bridge.make_clear_stub())
+        machine.mem_write(bridge.WE_STUB_ADDRESS, bridge.make_we_stub())
         machine.mem_write(0x142218338, b"/clearchat\0")
         return machine
 
@@ -150,7 +155,20 @@ class SlashPrefixCodeTests(unittest.TestCase):
 
     def test_double_slash_strips_one_slash_for_vanilla(self):
         for text, expected in ((b"//foo", b"/foo"), (b"//tp 1 2 3", b"/tp 1 2 3"),
-                               (b"//", b"/")):
+                               (b"//setblock 1 2 3 stone", b"/setblock 1 2 3 stone"),
+                               (b"//pos10", b"/pos10"), (b"//", b"/")):
+            with self.subTest(text=text):
+                got = self._run_chat(text)
+                self.assertEqual(got["end"], 0x140038E17)
+                self.assertEqual(got["text"][:len(expected)], expected)
+                self.assertEqual(got["rdi"], len(expected))
+                self.assertEqual(got["rbx"], got["input"])
+
+    def test_double_slash_worldedit_commands_go_to_dot_path(self):
+        for text, expected in ((b"//pos1", b".pos1"), (b"//pos2", b".pos2"),
+                               (b"//POS1", b".POS1"), (b"//set stone", b".set stone"),
+                               (b"//SET Oak_Planks", b".SET Oak_Planks"),
+                               (b"//set", b".set")):
             with self.subTest(text=text):
                 got = self._run_chat(text)
                 self.assertEqual(got["end"], 0x140038E17)

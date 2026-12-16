@@ -8,7 +8,7 @@ private-server mods in this repository.
 ### Clientside mods (built-in Python memory patches)
 
 ```powershell
-# List every built-in mod and patch (65 patches from 11 mods)
+# List every built-in mod and patch (68 patches from 11 mods)
 mods\launch.cmd
 
 # Verify against the installed 2026121207 Pebble.exe (writes nothing)
@@ -109,9 +109,16 @@ validation, world state, and damage it chooses to send.
 - Sets a local multiplier from 1x to 5x on the per-tick speed stat
   (`client+0xe6c4`, the same stat Boots of Swiftness raises by `+0.25` to
   125%). The Equipment speed readout and walking speed scale together.
-- Prints `Speed set.` and consumes the line client-side.
+- **Admin-only:** valid `.speed <1-5>` / `/speed <1-5>` checks the server
+  `operator` flag (`client+0x5ec8`; local server `PEBBLE_ADMIN_USERS`, default
+  `test`). Non-admins fall through to the local server, which replies
+  `Speed is admin-only.`.
+- **Automatic Hall speed:** entering the Hall sets 2x for everyone; leaving
+  the Hall for Home or a dimension restores 1x. A manual admin `.speed N`
+  overrides until the next realm change.
+- Prints `Speed set.` and consumes the line client-side when accepted.
 - Invalid values (`.speed`, `.speed 0`, `.speed 6`, `.speed 9`) fall through
-  to the proxy, which replies `Use /speed <1-5>.`.
+  to the proxy/server, which replies `Use /speed <1-5>.`.
 - The multiplier resets to 1x when the client restarts.
 
 ### `.tp <x> <y> <z>` coordinate teleport
@@ -337,6 +344,9 @@ These are implemented by `_re/server.py` with optional policies in
 | `.time [query]`, `.time set <day\|morning\|noon\|sunset\|evening\|night\|midnight\|dawn\|sunrise\|number>`, `.time add <number>`, `.time <day\|noon\|night\|...>` | emulator dot command | Set/query the local clock and send a matching `clock` frame. Day lock (`time=1000`, resynced every 0.5 s) is on by default; set `PEBBLE_DAY_LOCK=0` to disable. |
 | `.day`, `.day-on`, `.day-off`, `.night` | emulator dot command | Day/night helpers mirroring the proxy: `.day`/`.day-on` enable day lock at 1000, `.night` sets 13000 and disables it, `.day-off` disables it. |
 | `.hub` | emulator dot command | Join the Hall. |
+| `//pos1`, `//pos2` | emulator dot command (admin-only) | Set WorldEdit corner 1/2 to the block under your current pose (`floor(x/y/z)`). The client slash-prefix mod rewrites these to `.pos1`/`.pos2`; the server also accepts raw `//` chat. Both corners must be set in the current realm. |
+| `//set <block>` | emulator dot command (admin-only) | Fill the inclusive cuboid between `//pos1` and `//pos2` with a block. `<block>` accepts names (`stone`, `oak_planks`, `crystal_block`, `poppy`, `minecraft:glass`), packed numeric states (`64`), or `id:data` (`1:0`). Hall bounds are x/z `0..127`, y `1..127`; Hall rejects bedrock (id 9) and ids >=304. Max volume 262144 blocks. Edits are saved and broadcast in `blocks_changed` batches. |
+| `.speed` | emulator fallback | Replies `Speed is admin-only.` for non-admins, `Use /speed <1-5>.` for invalid values, or notes that speed is applied client-side. |
 | `.realm`, `.dimension` | emulator dot command | Report the current realm (Hall, your home, or dimension title + key). |
 | `.seed`, `/seed` | emulator dot command | Report the current realm seed: `Seed: <n>` for home/dimension realms, `Seed: none (the Hall has no seed).` for Hall. `/seed` reaches this after slash-prefix rewriting or via the local `/seed` chat path. |
 | `.realm <name\|key>`, `.dimension <name\|key>` | emulator dot command | Join the Hall/home, a dimension by title/key/unique prefix, or an online player's realm. `.realm list` also lists realms; `.realm random` joins a random dimension. |
@@ -367,8 +377,8 @@ local-emulator conveniences, not official-server mods.
 | `tp-command` | 0.1.0 | `.tp` / `/tp` coordinate teleport. |
 | `summon-unlocker` | 0.2.2 | `/summon` in connected sessions and `.s <mob|id>` local summoning. |
 | `god-mode` | 0.3.0 | `.godmode` (alias `.god`) damage immunity and `.heal`. |
-| `speed-command` | 0.2.0 | `.speed <1-5>` speed-stat multiplier. |
-| `slash-prefix` | 0.3.0 | Single-`/` custom command prefix, `//` vanilla escape, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/clearchat`, `/cc`, `/cls`, `/summon` routing. |
+| `speed-command` | 0.2.0 | `.speed <1-5>` admin-only speed multiplier; automatic 2x in Hall and 1x outside. |
+| `slash-prefix` | 0.3.0 | Single-`/` custom command prefix, `//` vanilla escape (with `//pos1`/`//pos2`/`//set` routed to `.pos1`/`.pos2`/`.set`), `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/clearchat`, `/cc`, `/cls`, `/summon` routing. |
 | `chat-channels` | 0.1.0 | Forces channel-aware chat sending (`channel_chat` with Global/World/Friends flags) instead of untagged `chat`. |
 | `full-illumination` | 0.1.0 | Patches the embedded terrain shader light curve to full illumination (fixes the Hall's dark dimension lighting; no commands). |
 

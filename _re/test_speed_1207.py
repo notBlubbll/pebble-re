@@ -26,7 +26,7 @@ class SpeedValidationTests(unittest.TestCase):
         self.assertEqual(len(bridge.make_stub()), len(bridge.STUB))
         self.assertEqual(bridge.make_stub(), bridge.STUB)
         for pos, disp_at, target in bridge.FIXUPS:
-            self.assertIn(bridge.STUB[pos], (0xE8, 0xE9, 0x0F))
+            self.assertIn(bridge.STUB[pos], (0xE8, 0xE9, 0x0F, 0x3B, 0x89, 0xF3))
             got = (bridge.STUB_ADDRESS + disp_at + 4
                    + struct.unpack_from("<i", bridge.STUB, disp_at)[0])
             self.assertEqual(got, target)
@@ -61,11 +61,12 @@ class SpeedCodeTests(unittest.TestCase):
         machine.mem_write(bridge.STUB_ADDRESS, bridge.make_stub())
         return machine
 
-    def _run_chat(self, text):
+    def _run_chat(self, text, admin=True):
         machine = self._machine()
         stub = bridge.STUB_ADDRESS
         client, input_ptr, stack = 0x30000000, 0x50000000, 0x40001000
         machine.mem_write(input_ptr, text)
+        machine.mem_write(client + 0x5EC8, bytes([1 if admin else 0]))
         machine.mem_write(stack + 0x68, struct.pack("<Q", client))
         machine.reg_write(UC_X86_REG_RBX, input_ptr)
         machine.reg_write(UC_X86_REG_RDI, len(text))
@@ -116,16 +117,27 @@ class SpeedCodeTests(unittest.TestCase):
                 result = self._run_chat(text)
                 self.assertEqual(result, {"prints": [], "end": end, "speed": 1.0})
 
-    def test_stat_hook_multiplies_the_client_speed_stat_before_storing(self):
+    def test_non_admin_speed_command_falls_through(self):
+        for text, end in ((b".speed 2", 0x140038E32),
+                          (b"/speed 2", 0x14003B7A3)):
+            with self.subTest(text=text):
+                result = self._run_chat(text, admin=False)
+                self.assertEqual(result, {"prints": [], "end": end, "speed": 1.0})
+
+    def _run_stat(self, realm, factor=1.0, xmm1=1.0, last_realm=None):
         machine = self._machine()
         stub = bridge.STUB_ADDRESS
         client = 0x30000000
+        machine.mem_write(client + 0x3bc8, struct.pack("<I", realm))
         machine.mem_write(client + 0xe6c4, struct.pack("<f", 1.0))
         machine.mem_write(stub + bridge.SPEED_VEC_OFFSET,
-                          struct.pack("<ffff", 2.0, 2.0, 1.0, 1.0))
+                          struct.pack("<ffff", factor, factor, 1.0, 1.0))
+        if last_realm is not None:
+            machine.mem_write(stub + bridge.LAST_REALM_OFFSET,
+                              struct.pack("<I", last_realm))
         machine.reg_write(UC_X86_REG_RSI, client)
         machine.reg_write(UC_X86_REG_XMM1,
-                          int.from_bytes(struct.pack("<f", 1.25) + b"\0" * 12, "little"))
+                          int.from_bytes(struct.pack("<f", xmm1) + b"\0" * 12, "little"))
         observed = {"end": None}
 
         def on_instruction(uc, address, size, userdata):
@@ -138,7 +150,35 @@ class SpeedCodeTests(unittest.TestCase):
         self.assertEqual(observed["end"], bridge.STAT_RESUME)
         stored = struct.unpack(
             "<f", bytes(machine.mem_read(client + 0xe6c4, 4)))[0]
-        self.assertAlmostEqual(stored, 2.5, places=5)
+        new_factor = struct.unpack(
+            "<f", bytes(machine.mem_read(stub + bridge.SPEED_VEC_OFFSET, 4)))[0]
+        last = struct.unpack(
+            "<I", bytes(machine.mem_read(stub + bridge.LAST_REALM_OFFSET, 4)))[0]
+        return stored, new_factor, last
+
+    def test_stat_hook_auto_applies_2x_in_hall_and_restores_1x_outside(self):
+        stored, factor, last = self._run_stat(realm=1, factor=1.0, xmm1=1.0,
+                                              last_realm=0xFFFFFFFF)
+        self.assertAlmostEqual(stored, 2.0, places=5)
+        self.assertAlmostEqual(factor, 2.0, places=5)
+        self.assertEqual(last, 1)
+        stored, factor, last = self._run_stat(realm=0, factor=2.0, xmm1=1.0,
+                                              last_realm=1)
+        self.assertAlmostEqual(stored, 1.0, places=5)
+        self.assertAlmostEqual(factor, 1.0, places=5)
+        self.assertEqual(last, 0)
+
+    def test_stat_hook_multiplies_and_keeps_manual_factor_until_realm_change(self):
+        stored, factor, last = self._run_stat(realm=1, factor=3.0, xmm1=1.25,
+                                              last_realm=1)
+        self.assertAlmostEqual(stored, 3.75, places=5)
+        self.assertAlmostEqual(factor, 3.0, places=5)
+        self.assertEqual(last, 1)
+        stored, factor, last = self._run_stat(realm=1, factor=2.0, xmm1=1.0,
+                                              last_realm=0)
+        self.assertAlmostEqual(stored, 2.0, places=5)
+        self.assertAlmostEqual(factor, 2.0, places=5)
+        self.assertEqual(last, 1)
 
 
 if __name__ == "__main__":

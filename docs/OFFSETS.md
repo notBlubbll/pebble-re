@@ -257,10 +257,12 @@ wildcarded displacement) and reads the displacement:
 | creative/operator mode | `0x5ec8` | operator/day/time gates at `0x140068b9a`, `0x140068e7f`, `0x140068eb2` |
 | operator record latch | `0x5ecb` | creative gate compare at `0x1402f311e` |
 | operator flag | `0x5eca` | `cmp byte [rdx+0x5eca],0` at `0x140068ba6` |
+| operator/admin level | `0x5ec8` | `operator` wire value (PBOPER arm); live `op:true` sets it; speed-command checks it for admin-only `/speed` |
+| operator/admin level | `0x5ec8` | `operator` wire value (PBOPER arm); live server `op:true` sets it; speed-command checks it for admin-only `/speed` |
 | test owner | `0x3790` | `cmp byte [rcx+0x3790],0` at `0x14014c86c` |
 | time permission | `0x3878` | `cmp byte [rax+0x3878],1` at `0x140068ec0` |
 | Magic Mirror capability | `0x3bc0` | `/tpa`, `/visit`, friends-panel gates above |
-| home mirror state | `0x3bc8` | `cmp dword [rsi+0x3bc8],1` at `0x140069d61` |
+| home mirror state / realm discriminant | `0x3bc8` | `cmp dword [rsi+0x3bc8],1` at `0x140069d61`; live diff shows 1 in Hall, 0 in Home (speed-command uses 1=Hall) |
 | fly capability | `0xee11` | `/fly` handler at `0x14006e3b3` |
 | fly toggle | `0xe6e1` | `/fly` handler at `0x14006e3c3` / `0x14006e3cf` |
 | spectator flag | `0x5ec9` | `sete byte [rcx+0x5ec9]` at `0x1402aa738` |

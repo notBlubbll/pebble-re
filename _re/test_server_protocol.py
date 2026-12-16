@@ -1621,6 +1621,45 @@ class ServerProtocol(unittest.TestCase):
         self.wire.send({"type": "channel_chat", "text": ".seed", "global": True})
         self.assertEqual(self.wire.until("styled_chat")["text"], "Seed: 42")
 
+    def test_speed_fallback_notice(self):
+        self.join(HALL)
+        self.wire.send({"type": "channel_chat", "text": ".speed 2", "global": True})
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Speed is handled by the clientside mod.")
+        self.wire.send({"type": "channel_chat", "text": ".speed 9", "global": True})
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Use /speed <1-5>.")
+
+    def test_worldedit_pos_and_set_commands(self):
+        self.join(HALL)
+        self.wire.send({"type": "pose", "position": [1.2, 2.8, 3.1], "yaw": 0})
+        self.wire.send({"type": "channel_chat", "text": "//pos1", "global": True})
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Position 1 set to (1, 2, 3).")
+        self.wire.send({"type": "pose", "position": [2.9, 3.2, 4.1], "yaw": 0})
+        self.wire.send({"type": "channel_chat", "text": ".pos2", "global": True})
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Position 2 set to (2, 3, 4).")
+        self.wire.send({"type": "channel_chat", "text": "//set stone", "global": True})
+        changed = self.wire.until("blocks_changed")
+        self.assertEqual(changed["realm"], HALL)
+        self.assertEqual(len(changed["edits"]), 8)
+        self.assertEqual({tuple(e["position"]) for e in changed["edits"]},
+                         {(x, y, z) for x in (1, 2) for y in (2, 3) for z in (3, 4)})
+        self.assertTrue(all(e["state"] == 64 for e in changed["edits"]))
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Set 8 block(s) to Stone (64).")
+        self.wire.send({"type": "channel_chat", "text": "//set poppy", "global": True})
+        changed = self.wire.until("blocks_changed")
+        self.assertTrue(all(e["state"] == 13600 for e in changed["edits"]))
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Set 8 block(s) to Poppy (13600).")
+        self.wire.send({"type": "channel_chat", "text": "//set bedrock", "global": True})
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Block id 9 is not allowed in the Hall (bedrock/ids >=304 reset the client).")
+        self.wire.send({"type": "chat", "text": "//set nope"})
+        self.assertEqual(self.wire.until("styled_chat")["text"], "Unknown block: nope")
+
     def test_dot_realm_and_realms_commands(self):
         self.join(HALL)
         self.wire.send({"type": "channel_chat", "text": ".realm", "global": True})

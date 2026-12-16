@@ -73,7 +73,7 @@ try {
         $env:PEBBLE_HALL_CELLS = $fitHall
     }
     if (-not $GameOnly) {
-        if (-not $env:PEBBLE_ADMIN_USERS) { $env:PEBBLE_ADMIN_USERS = 'OfflineTest,OfflineTest2' }
+        if (-not $env:PEBBLE_ADMIN_USERS) { $env:PEBBLE_ADMIN_USERS = 'test' }
         if ($GuestMode) { $env:PEBBLE_ACCOUNT_DB = '' }
         elseif (-not $env:PEBBLE_ACCOUNT_DB) {
             $stateRoot = if ($env:PEBBLE_STATE_DIR) { $env:PEBBLE_STATE_DIR } else { Join-Path $PSScriptRoot 'state' }
