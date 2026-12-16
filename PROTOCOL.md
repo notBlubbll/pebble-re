@@ -279,6 +279,14 @@ and presentation semantics have not been established from this single-client
 capture. The local synthetic server-connect announcement is generated after a
 successful first `hello` and reaches existing peers; it is not sent back to
 the player causing it. No separate world-entry notice is sent on realm changes.
+The local server holds presence notices until the recipient has sent its first
+pose after `joined` and then a `PEBBLE_JOIN_NOTICE_DELAY` window (default 30 s)
+has elapsed; notices during that window are queued. By default the notice is
+sent as an `error` message whose text begins with control bytes `0x01 0x02`,
+a one-byte color code (default `7`, lightgray; override with
+`PEBBLE_JOIN_NOTICE_COLOR`), and the text. The clientside `chat-notice` mod
+intercepts that marker in the client error arm and prints the line locally via
+the chat printer (the same path as `/godmode`) instead of showing a red error.
 The local policies are covered by wire tests but still need a multi-client
 rendering test.
 The official recording's `styled_chat` messages include a packed `look` for the

@@ -43,27 +43,19 @@ def test_realm():
 
 
 def v_trigger(source):
-    """Package the /v trigger bridge as offset+VA patches.
-
-    The bridge writes a stub into the .reloc padding (not .text, which
-    tp-command already uses, and not .pdata, which slash-prefix uses for its
-    spawn/hub helper) and raises that section's VirtualSize plus marks it
-    executable, which a VA-based patch cannot express.
-    """
+    """Package the /v trigger bridge in PE header slack."""
     import pefile
     from ...mitm.commands import v_bridge_1207 as bridge
 
     pe = pefile.PE(data=bytes(source), fast_load=True)
-    reloc = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".reloc")
-    stub_address = bridge.IMAGE_BASE + reloc.VirtualAddress + reloc.Misc_VirtualSize
+    cave = bridge.STUB_OFFSET
+    spare = pe.OPTIONAL_HEADER.SizeOfHeaders - cave
+    stub_address = bridge.IMAGE_BASE + cave
     stub = bridge.make_stub(stub_address)
-    cave = reloc.PointerToRawData + reloc.Misc_VirtualSize
-    spare = reloc.SizeOfRawData - reloc.Misc_VirtualSize
     if len(stub) > spare:
-        raise ValueError("stub does not fit the .reloc section padding")
+        raise ValueError("stub does not fit the PE-header padding")
     if source[cave:cave + spare] != bytes(spare):
-        raise ValueError("expected empty .reloc padding is unavailable")
-    header = reloc.get_file_offset()
+        raise ValueError("expected empty PE-header padding is unavailable")
     hook = bridge.relative(b"\xe9", bridge.HOOK, stub_address)
     return {
         "name": "v-trigger",
@@ -75,12 +67,6 @@ def v_trigger(source):
                         "consumes /v before any server sees it, so this is the only way to "
                         "send it."),
         "patches": [
-            {"name": "map-reloc-padding", "offset": header + 8,
-             "original": struct.pack("<I", reloc.Misc_VirtualSize),
-             "patch": struct.pack("<I", reloc.SizeOfRawData)},
-            {"name": "reloc-executable", "offset": header + 0x24,
-             "original": struct.pack("<I", reloc.Characteristics),
-             "patch": struct.pack("<I", reloc.Characteristics | 0x20000000)},
             {"name": "stub", "offset": cave,
              "original": source[cave:cave + len(stub)],
              "patch": stub},
@@ -396,6 +382,50 @@ def full_illumination(source):
     }
 
 
+def chat_notice(source):
+    """Package the local colored chat-notice injection hook."""
+    import pefile
+    from . import chat_notice_1207 as bridge
+
+    pe = pefile.PE(data=bytes(source), fast_load=True)
+    reloc = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".reloc")
+    old_size = reloc.Misc_VirtualSize
+    spare = reloc.SizeOfRawData - old_size
+    cave = reloc.PointerToRawData + old_size
+    stub_address = bridge.IMAGE_BASE + reloc.VirtualAddress + old_size
+    if stub_address != bridge.STUB_ADDRESS:
+        raise ValueError("unexpected reloc padding address")
+    stub = bridge.make_stub(stub_address)
+    if len(stub) > spare:
+        raise ValueError("chat-notice stub does not fit reloc padding")
+    if source[cave:cave + spare] != bytes(spare):
+        raise ValueError("expected empty reloc padding is unavailable")
+    header = reloc.get_file_offset()
+    return {
+        "name": "chat-notice",
+        "version": "0.1.0",
+        "target_build": 2026121207,
+        "target_sha256": bridge.SOURCE_SHA256,
+        "description": ("Intercepts marked error messages from the local server and "
+                        "prints them through the client's local chat printer with the "
+                        "requested color code instead of showing a red error."),
+        "patches": [
+            {"name": "map-reloc-padding", "offset": header + 8,
+             "original": struct.pack("<I", reloc.Misc_VirtualSize),
+             "patch": struct.pack("<I", reloc.SizeOfRawData)},
+            {"name": "reloc-executable", "offset": header + 0x24,
+             "original": struct.pack("<I", reloc.Characteristics),
+             "patch": struct.pack("<I", reloc.Characteristics | 0x20000000)},
+            {"name": "stub", "offset": cave,
+             "original": source[cave:cave + len(stub)],
+             "patch": stub},
+            {"name": "hook", "va": bridge.HOOK,
+             "original": bridge.ORIGINAL,
+             "patch": bridge.make_hook_jump(stub_address)},
+        ],
+    }
+
+
 def pose_motion(source):
     """Package the always-send-pose_motion branch patch."""
     from . import pose_motion_1207 as bridge
@@ -521,6 +551,7 @@ def default_mods(source):
         pose_motion(source),
         tpa_unlocker(),
         chat_channels(source),
+        chat_notice(source),
         full_illumination(source),
     ]
 

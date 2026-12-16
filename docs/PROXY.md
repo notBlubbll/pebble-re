@@ -256,9 +256,13 @@ with `PEBBLE_JOIN_NOTICE` (`error` default, `styled` fallback).
 
 Both sides hold presence notices for 30 seconds after the local client joins:
 `PEBBLE_PROXY_NOTICE_DELAY` on the proxy and `PEBBLE_JOIN_NOTICE_DELAY` on the
-emulator (seconds, `0` disables). A notice that arrives during the wait is
-queued and sent when it expires; the emulator also cancels a queued join notice
-if the player disconnects before it fires.
+emulator (seconds, `0` disables). The emulator arms the window after the
+client's first pose following `joined`, queues notices that arrive during the
+wait, and flushes them when it opens. The emulator default notice shape is now
+`lightgray` (an `error` carrier marked for the clientside `chat-notice` mod,
+which injects it locally through the chat printer with color code `7`);
+`PEBBLE_JOIN_NOTICE_COLOR` changes the color code, and `error`/`styled` remain
+available as fallback shapes.
 
 On the proxy a kick or leave (`leaving`/`moderated`, or the client sending
 `leaving` to return to the title) stops the timer and clears the in-game flag,

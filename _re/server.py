@@ -206,7 +206,10 @@ DAY_LOCK_INTERVAL = 0.5
 PVP_ENABLED = os.environ.get("PEBBLE_PVP") == "1"
 PRIVATE_VANISH = os.environ.get("PEBBLE_MOD_PRIVATE_VANISH") == "1"
 TEST_REALM = os.environ.get("PEBBLE_MOD_TEST_REALM") == "1"
-JOIN_NOTICE = os.environ.get("PEBBLE_JOIN_NOTICE", "error").strip().lower()
+JOIN_NOTICE = os.environ.get("PEBBLE_JOIN_NOTICE", "lightgray").strip().lower()
+JOIN_NOTICE_COLOR = os.environ.get("PEBBLE_JOIN_NOTICE_COLOR", "7").strip().lower()
+if len(JOIN_NOTICE_COLOR) != 1 or JOIN_NOTICE_COLOR not in "0123456789abcdef":
+    JOIN_NOTICE_COLOR = "7"
 JOIN_NOTICE_DELAY = float(os.environ.get("PEBBLE_JOIN_NOTICE_DELAY", "30"))
 if not math.isfinite(JOIN_NOTICE_DELAY) or not 0 <= JOIN_NOTICE_DELAY <= 600:
     raise ValueError("invalid join notice delay")
@@ -825,60 +828,120 @@ def set_player_mode(c, state, mode, view=None):
                 relay_outfit(state)
                 broadcast_pose(state)
 
-JOIN_TIMERS = {}
+def _cancel_notice_timer(state):
+    timer = state.get("notice_timer")
+    if timer is not None:
+        timer.cancel()
+    state["notice_timer"] = None
 
 
-def _send_join_notice(state, notice):
-    JOIN_TIMERS.pop(state.get("id"), None)
-    if not state.get("joined"):
-        return
-    if joined:
-        timer = threading.Timer(JOIN_NOTICE_DELAY, _send_join_notice,
-                                args=(state, notice))
-        timer.daemon = True
-        previous = JOIN_TIMERS.pop(state.get("id"), None)
-        if previous is not None:
-            previous.cancel()
-        JOIN_TIMERS[state.get("id")] = timer
-        timer.start()
-        return
-    pending = JOIN_TIMERS.pop(state.get("id"), None)
-    if pending is not None:
-        pending.cancel()
+def reset_notice_window(state):
+    """Wait for the client's first pose after joined before opening notices.
+
+    Mirrors the proxy's notice window: a client still on the loading screen is
+    not ready to receive presence lines, and after its first pose there is a
+    JOIN_NOTICE_DELAY grace period during which notices are queued.
+    """
+    _cancel_notice_timer(state)
+    state["awaiting_pose"] = True
+    state["notice_ready"] = False
+    state["notice_open"] = False
+    state["notice_queue"] = []
+
+
+def flush_notice_queue(state):
     with lock:
-        for ident, peer in list(SESSIONS.items()):
-            if ident != state["id"] and peer.get("joined"):
-                try:
-                    send(CLIENTS[ident], notice)
-                except (OSError, KeyError):
-                    pass
+        state["notice_timer"] = None
+        if not state.get("joined"):
+            return
+        state["notice_open"] = True
+        pending = state.get("notice_queue") or []
+        state["notice_queue"] = []
+        c = CLIENTS.get(state.get("id"))
+    if c is not None:
+        for notice in pending:
+            try:
+                send(c, notice)
+            except OSError:
+                break
+
+
+def arm_notice_window(state):
+    with lock:
+        if not state.get("joined") or not state.get("awaiting_pose"):
+            return
+        state["awaiting_pose"] = False
+        state["notice_ready"] = True
+        _cancel_notice_timer(state)
+        if JOIN_NOTICE_DELAY > 0:
+            state["notice_open"] = False
+            timer = threading.Timer(JOIN_NOTICE_DELAY, flush_notice_queue,
+                                    args=(state,))
+            timer.daemon = True
+            state["notice_timer"] = timer
+            timer.start()
+            return
+        state["notice_open"] = True
+    flush_notice_queue(state)
+
+
+def deliver_notice(peer, notice):
+    with lock:
+        if not peer.get("joined"):
+            return
+        if not peer.get("notice_ready"):
+            return
+        if not peer.get("notice_open"):
+            queue = peer.setdefault("notice_queue", [])
+            if len(queue) < 64:
+                queue.append(notice)
+            return
+        c = CLIENTS.get(peer.get("id"))
+    if c is not None:
+        try:
+            send(c, notice)
+        except OSError:
+            pass
+
+
+def notice_packet(text):
+    if JOIN_NOTICE == "styled":
+        return {"type": "styled_chat",
+                "from": {"id": "f" * 32, "name": "", "realm": {"kind": "hall"}},
+                "text": text, "global": True, "style": "plain"}
+    if JOIN_NOTICE in ("green", "success"):
+        color = "a"
+    elif JOIN_NOTICE in ("lightgray", "gray", "grey", "local", "mod", "custom"):
+        color = JOIN_NOTICE_COLOR
+    else:
+        return {"type": "error", "message": text}
+    # Control-byte marker consumed by the clientside chat-notice mod, which
+    # prints the text through the local chat printer with this color code.
+    return {"type": "error", "message": "\x01\x02" + color + text}
 
 
 def announce_connection(state, joined):
-    """Presence notice for the clients already in the world.
+    """Presence notice for clients already in the world.
 
-    styled: the '>>' senderless line (default).
-    error:  the client prints error.message as plain chat - no head, no '>>',
-            no sender column at all. Proven in-game in session-20261214-215135:
-            the client rendered it and kept the session. Only ever sent to
-            already-joined clients, never to the player who is joining."""
+    Notices are held until the recipient has sent its first pose and the
+    per-client notice window is open, so they never land on the login/loading
+    screen. Shapes: lightgray/green/local (clientside chat-notice mod with
+    color code), error (plain red error), styled (senderless >> line)."""
     if vanish_mod.hidden(state, PRIVATE_VANISH):
         return
     text = f"{state['name']} {'joined' if joined else 'left'} the world"
-    if JOIN_NOTICE == "error":
-        notice = {"type": "error", "message": text}
+    if JOIN_NOTICE in ("join_leave", "native"):
+        notice = {"type": "join_leave", "name": state["name"],
+                  "joined": bool(joined),
+                  "realm": state.get("realm") if isinstance(state.get("realm"), dict)
+                           else {"kind": "hall"}}
     else:
-        notice = {"type": "styled_chat",
-                  "from": {"id": "f" * 32, "name": "", "realm": {"kind": "hall"}},
-                  "text": text, "global": True, "style": "plain"}
-
+        notice = notice_packet(text)
     with lock:
-        for ident, peer in list(SESSIONS.items()):
-            if ident != state["id"] and peer.get("joined"):
-                try:
-                    send(CLIENTS[ident], notice)
-                except (OSError, KeyError):
-                    pass
+        targets = [peer for ident, peer in SESSIONS.items()
+                   if ident != state["id"] and peer.get("joined")]
+    for peer in targets:
+        deliver_notice(peer, notice)
 
 GROUND_ITEMS = {}
 GROUND_META = {}
@@ -2439,6 +2502,8 @@ def handle(c, addr):
                 if isinstance(pos, list) and len(pos) == 3:
                     state["pos"] = pos
                     state["yaw"] = msg.get("yaw", 0.0)
+                    if state.get("awaiting_pose"):
+                        arm_notice_window(state)
                     broadcast_pose(state, motion)
                     maybe_send_day_clock(c, state)
             elif t == "portal_lead":
@@ -3018,6 +3083,8 @@ def handle(c, addr):
     finally:
         with lock:
             if CLIENTS.get(state["id"]) is c:
+                _cancel_notice_timer(state)
+                state["notice_queue"] = []
                 CLIENTS.pop(state["id"], None)
                 SESSIONS.pop(state["id"], None)
                 refresh_friend_presence(state["id"])
@@ -3233,6 +3300,7 @@ def join_realm(c, state, r):
             state["pos"] = None
         broadcast_roster()
         ent = REALMS.setdefault(realm_key(r), new_realm(r))
+        reset_notice_window(state)
         if r.get("kind") == "hall":
             send(c, {"type": "joined", "realm": r, "seed": None,
                      "revision": ent["revision"], "editable": True})

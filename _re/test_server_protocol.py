@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import zlib
 import unittest
 
@@ -44,6 +45,7 @@ class Wire:
     def __init__(self, port):
         self.sock = socket.create_connection(("127.0.0.1", port), timeout=3)
         self.sock.settimeout(3)
+        self.pending = []
 
     def send(self, obj):
         data = json.dumps(obj, separators=(",", ":")).encode()
@@ -64,10 +66,21 @@ class Wire:
         return json.loads(self.exact(n))
 
     def until(self, name):
+        for index, msg in enumerate(self.pending):
+            if msg["type"] == name:
+                del self.pending[:index]
+                return self.pending.pop(0)
+        self.pending.clear()
         while True:
             msg = self.recv()
             if msg["type"] == name:
                 return msg
+    def wait_pong(self, nonce):
+        while True:
+            msg = self.recv()
+            if msg["type"] == "pong" and msg.get("nonce") == nonce:
+                return
+            self.pending.append(msg)
 
     def close(self):
         self.sock.close()
@@ -136,7 +149,13 @@ class ServerProtocol(unittest.TestCase):
 
     def join(self, realm):
         self.wire.send({"type": "join", "realm": realm})
-        return self.wire.until("joined")
+        msg = self.wire.until("joined")
+        # First pose arms the per-client notice window (delay is 0 in tests);
+        # wait for its pong so the next connection cannot race this pose.
+        self.wire.send({"type": "pose", "position": [0.0, 64.0, 0.0], "yaw": 0.0})
+        self.wire.send({"type": "ping", "nonce": 0x4A4F494E})
+        self.wire.wait_pong(0x4A4F494E)
+        return msg
 
     def snapshot(self, realm):
         self.wire.send({"type": "get_block_snapshot", "realm": realm})
@@ -544,15 +563,17 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual((notice["from"]["name"], notice["text"], notice["style"], notice["global"]),
                          ("", "RegularGuest left the world", "plain", True))
 
-    def test_join_notice_defaults_to_the_plain_error_shape(self):
-        # error.message is the client's only headless, senderless chat line.
+    def test_join_notice_defaults_to_the_local_colored_injection_marker(self):
+        # The clientside chat-notice mod intercepts this marker and prints the
+        # line locally with color code 7 (lightgray).
         self.join(HALL)
         other = Wire(self.port)
         try:
             other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
             other.until("welcome")
             notice = self.wire.until("error")
-            self.assertEqual(notice["message"], "RegularGuest joined the world")
+            self.assertEqual(notice["message"],
+                             "" + "7" + "RegularGuest joined the world")
             self.wire.send({"type": "ping", "nonce": 94})
             while True:
                 msg = self.wire.recv()
@@ -561,7 +582,34 @@ class ServerProtocol(unittest.TestCase):
                     break
         finally:
             other.close()
-        self.assertEqual(self.wire.until("error")["message"], "RegularGuest left the world")
+        self.assertEqual(self.wire.until("error")["message"],
+                         "" + "7" + "RegularGuest left the world")
+
+    def test_join_notice_color_override_and_delay_window(self):
+        self.stop_server()
+        self.extra_env = {"PEBBLE_JOIN_NOTICE": "lightgray",
+                          "PEBBLE_JOIN_NOTICE_COLOR": "a",
+                          "PEBBLE_JOIN_NOTICE_DELAY": "0.3"}
+        self.start_server()
+        self.join(HALL)
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+            other.until("welcome")
+            # The notice is queued during the 0.3s window; a ping pong sent now
+            # arrives before it.
+            self.wire.send({"type": "ping", "nonce": 71})
+            while True:
+                msg = self.wire.recv()
+                self.assertNotEqual(msg.get("type"), "error")
+                if msg.get("type") == "pong" and msg.get("nonce") == 71:
+                    break
+            time.sleep(0.4)
+            notice = self.wire.until("error")
+            self.assertEqual(notice["message"],
+                             "" + "a" + "RegularGuest joined the world")
+        finally:
+            other.close()
 
     def test_vehicle_frames_relay_to_peers_and_serve_the_snapshot(self):
         self.join(HALL)

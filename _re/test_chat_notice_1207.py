@@ -1,0 +1,111 @@
+"""Offline tests for the clientside colored chat-notice injection hook."""
+import struct
+import unittest
+
+from mods.clientside.src import chat_notice_1207 as bridge
+
+try:
+    from unicorn import Uc, UC_ARCH_X86, UC_MODE_64, UC_HOOK_CODE
+    from unicorn.x86_const import (UC_X86_REG_RAX, UC_X86_REG_RCX, UC_X86_REG_RDX,
+                                   UC_X86_REG_R8, UC_X86_REG_RSP, UC_X86_REG_RIP,
+                                   UC_X86_REG_RSI, UC_X86_REG_RDI)
+except ImportError:
+    Uc = None
+
+
+class ChatNoticeValidationTests(unittest.TestCase):
+    def test_wrong_build_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "exact supported"):
+            bridge.patch_image(b"not a Pebble executable")
+
+    def test_stub_fits_reloc_padding_and_fixups_round_trip(self):
+        stub = bridge.make_stub()
+        self.assertLessEqual(len(stub), 104)
+        self.assertEqual(bridge.STUB_ADDRESS, 0x142705F98)
+        self.assertEqual(len(bridge.make_hook_jump()), len(bridge.ORIGINAL))
+        self.assertEqual(bridge.HOOK + 5 + struct.unpack_from(
+            "<i", bridge.make_hook_jump(), 1)[0], bridge.STUB_ADDRESS)
+
+
+@unittest.skipIf(Uc is None, "unicorn package not installed")
+class ChatNoticeCodeTests(unittest.TestCase):
+    def run_stub(self, message):
+        stub = bridge.STUB_ADDRESS
+        client, stack = 0x30000000, 0x40001000
+        msg = 0x50000000
+        machine = Uc(UC_ARCH_X86, UC_MODE_64)
+        for address, size in ((stub & ~0xfff, 0x2000), (client, 0x10000),
+                              (stack - 0x1000, 0x4000), (msg, 0x1000),
+                              (bridge.PRINTER & ~0xfff, 0x2000),
+                              (bridge.DEALLOC & ~0xfff, 0x2000),
+                              (bridge.NEXT_MESSAGE & ~0xfff, 0x2000),
+                              (bridge.RESUME & ~0xfff, 0x2000)):
+            machine.mem_map(address, size)
+        machine.mem_write(stub, bridge.make_stub(stub))
+        machine.mem_write(msg, message)
+        machine.mem_write(stack + 0x70, struct.pack("<Q", client))
+        machine.mem_write(stack + 0x238, struct.pack("<Q", 0x100))  # cap
+        machine.mem_write(stack + 0x240, struct.pack("<Q", msg))    # ptr
+        machine.mem_write(stack + 0x248, struct.pack("<Q", len(message)))  # len
+        machine.mem_write(stack + 0xF8, struct.pack("<Q", 0x7777))
+        machine.reg_write(UC_X86_REG_RSP, stack)
+        machine.reg_write(UC_X86_REG_RSI, 0x1111111111111111)
+        machine.reg_write(UC_X86_REG_RDI, 0x2222222222222222)
+        observed = {"prints": [], "frees": []}
+
+        def on_instruction(uc, address, size, userdata):
+            if address == bridge.DEALLOC:
+                observed["frees"].append((uc.reg_read(UC_X86_REG_RCX),
+                                          uc.reg_read(UC_X86_REG_RDX),
+                                          uc.reg_read(UC_X86_REG_R8)))
+                rsp = uc.reg_read(UC_X86_REG_RSP)
+                ret = struct.unpack("<Q", uc.mem_read(rsp, 8))[0]
+                uc.reg_write(UC_X86_REG_RSP, rsp + 8)
+                uc.reg_write(UC_X86_REG_RIP, ret)
+            elif address == bridge.PRINTER:
+                rdx = uc.reg_read(UC_X86_REG_RDX)
+                r8 = uc.reg_read(UC_X86_REG_R8)
+                observed["prints"].append(
+                    (uc.reg_read(UC_X86_REG_RCX),
+                     bytes(uc.mem_read(rdx, r8))))
+                rsp = uc.reg_read(UC_X86_REG_RSP)
+                ret = struct.unpack("<Q", uc.mem_read(rsp, 8))[0]
+                uc.reg_write(UC_X86_REG_RSP, rsp + 8)
+                uc.reg_write(UC_X86_REG_RIP, ret)
+            elif address in (bridge.NEXT_MESSAGE, bridge.RESUME):
+                observed["end"] = address
+                observed["rax"] = uc.reg_read(UC_X86_REG_RAX)
+                observed["rsp"] = uc.reg_read(UC_X86_REG_RSP)
+                observed["rsi"] = uc.reg_read(UC_X86_REG_RSI)
+                observed["rdi"] = uc.reg_read(UC_X86_REG_RDI)
+                uc.emu_stop()
+
+        machine.hook_add(UC_HOOK_CODE, on_instruction)
+        machine.emu_start(stub, 0, count=200)
+        return observed
+
+    def test_marked_message_prints_colored_local_chat_line(self):
+        result = self.run_stub(b"\x01\x02" + b"7" + b"Alice joined the world")
+        self.assertEqual(result["end"], bridge.NEXT_MESSAGE)
+        self.assertEqual(result["prints"], [
+            (0x30000000, b"\xc2\xa77Alice joined the world")])
+        self.assertEqual(result["frees"], [(0x50000000, 0x100, 1)])
+        self.assertEqual(result["rsp"], 0x40001000)
+        self.assertEqual(result["rsi"], 0x1111111111111111)
+        self.assertEqual(result["rdi"], 0x2222222222222222)
+
+    def test_green_color_code_is_forwarded(self):
+        result = self.run_stub(b"\x01\x02" + b"a" + b"Bob left the world")
+        self.assertEqual(result["prints"], [
+            (0x30000000, b"\xc2\xa7aBob left the world")])
+
+    def test_unmarked_error_falls_back_to_original_handler(self):
+        result = self.run_stub(b"plain error")
+        self.assertEqual(result["end"], bridge.RESUME)
+        self.assertEqual(result["prints"], [])
+        self.assertEqual(result["rax"], 0x7777)
+        self.assertEqual(result["rsp"], 0x40001000)
+
+
+if __name__ == "__main__":
+    unittest.main()
