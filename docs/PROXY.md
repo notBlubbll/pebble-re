@@ -254,11 +254,11 @@ senderless `>>` line, `supporter` for the unverified `supporter_chat` shape, and
 `off` to forward the server's `join_leave` untouched. The emulator mirrors this
 with `PEBBLE_JOIN_NOTICE` (`error` default, `styled` fallback).
 
-Both sides hold presence notices for 30 seconds after the local client joins:
-`PEBBLE_PROXY_NOTICE_DELAY` on the proxy and `PEBBLE_JOIN_NOTICE_DELAY` on the
-emulator (seconds, `0` disables). The emulator arms the window after the
-client's first pose following `joined`, queues notices that arrive during the
-wait, and flushes them when it opens. The emulator default notice shape is now
+The proxy holds presence notices for 30 seconds after the local client joins
+(`PEBBLE_PROXY_NOTICE_DELAY`); the emulator uses `PEBBLE_JOIN_NOTICE_DELAY`
+(default 3 seconds, `0` disables). The emulator arms the window after the
+client's first pose following `joined`, queues notices that arrive before that
+pose or during the wait, and flushes them when the window opens. The emulator default notice shape is now
 `lightgray` (an `error` carrier marked for the clientside `chat-notice` mod,
 which injects it locally through the chat printer with color code `7`);
 `PEBBLE_JOIN_NOTICE_COLOR` changes the color code, and `error`/`styled` remain

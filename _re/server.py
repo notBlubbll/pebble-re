@@ -210,10 +210,10 @@ JOIN_NOTICE = os.environ.get("PEBBLE_JOIN_NOTICE", "lightgray").strip().lower()
 JOIN_NOTICE_COLOR = os.environ.get("PEBBLE_JOIN_NOTICE_COLOR", "7").strip().lower()
 if len(JOIN_NOTICE_COLOR) != 1 or JOIN_NOTICE_COLOR not in "0123456789abcdef":
     JOIN_NOTICE_COLOR = "7"
-JOIN_NOTICE_DELAY = float(os.environ.get("PEBBLE_JOIN_NOTICE_DELAY", "30"))
+JOIN_NOTICE_DELAY = float(os.environ.get("PEBBLE_JOIN_NOTICE_DELAY", "3"))
 if not math.isfinite(JOIN_NOTICE_DELAY) or not 0 <= JOIN_NOTICE_DELAY <= 600:
     raise ValueError("invalid join notice delay")
-NOTICE_GRACE = float(os.environ.get("PEBBLE_NOTICE_GRACE_SECONDS", "30"))
+NOTICE_GRACE = float(os.environ.get("PEBBLE_NOTICE_GRACE_SECONDS", "5"))
 if not math.isfinite(NOTICE_GRACE) or not 0 <= NOTICE_GRACE <= 600:
     raise ValueError("invalid server leave notice delay")
 ACCOUNT_DB = os.environ.get("PEBBLE_ACCOUNT_DB")
@@ -1110,9 +1110,7 @@ def deliver_notice(peer, notice):
     with lock:
         if not peer.get("joined"):
             return
-        if not peer.get("notice_ready"):
-            return
-        if not peer.get("notice_open"):
+        if not peer.get("notice_ready") or not peer.get("notice_open"):
             queue = peer.setdefault("notice_queue", [])
             if len(queue) < 64:
                 queue.append(notice)
