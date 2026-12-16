@@ -394,11 +394,14 @@ friends; `.global`, `.world`, `.friends` dot commands and `/global`, `/world`,
 The Hall's dark dimension lighting ignores the normal `/time` clock. This
 mod patches the embedded terrain WGSL text in `.rdata` at
 `0x1421d47a0` (file offset `0x21d23a0`): the 161-byte `fn curve` function is
-replaced in place (same length, 96 spaces before the closing brace) with
-`return vec3<f32>(1.0);`. Every terrain/entity light level then maps to full
-brightness in the Hall and all other realms, while face shading and corner AO
-remain unchanged. No code is executed and no section headers change; it
-combines with all other mods.
+replaced in place (same length, spaces before the closing brace) with a
+conditional curve that returns `vec3<f32>(1.0)` only when
+`g.extra.y < -0.5 && g.fog.z > 5.0` (the Hall's void sky and sky-light
+subtraction; observed Hall Globals: `extra.y=-1`, `fog.z=11`), and otherwise
+uses the original formula (rewritten algebraically as
+`l/(60.0-3.0*l)*0.95+0.05`). Home and normal dimensions therefore keep normal
+lighting, while face shading and corner AO remain unchanged. No code is
+executed and no section headers change; it combines with all other mods.
 
 ## `v-trigger` - experimental `/v` trigger
 

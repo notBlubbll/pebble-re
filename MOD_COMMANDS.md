@@ -380,7 +380,7 @@ local-emulator conveniences, not official-server mods.
 | `speed-command` | 0.2.0 | `.speed <1-5>` admin-only speed multiplier; automatic 2x in Hall and 1x outside. |
 | `slash-prefix` | 0.3.0 | Single-`/` custom command prefix, `//` vanilla escape (with `//pos1`/`//pos2`/`//set` routed to `.pos1`/`.pos2`/`.set`), `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/clearchat`, `/cc`, `/cls`, `/summon` routing. |
 | `chat-channels` | 0.1.0 | Forces channel-aware chat sending (`channel_chat` with Global/World/Friends flags) instead of untagged `chat`. |
-| `full-illumination` | 0.1.0 | Patches the embedded terrain shader light curve to full illumination (fixes the Hall's dark dimension lighting; no commands). |
+| `full-illumination` | 0.1.0 | Patches the embedded terrain shader light curve to full illumination only in the Hall (void sky + sky-light subtraction); Home and normal dimensions keep the original curve (no commands). |
 
 See [`mods/clientside/README.md`](mods/clientside/README.md) for the docs hub,
 [`mods/clientside/PATCHES.md`](mods/clientside/PATCHES.md) for patch addresses

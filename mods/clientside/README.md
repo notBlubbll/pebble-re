@@ -61,7 +61,7 @@ The default launch loads all 11 mods from Python definitions in `src/`:
 | `speed-command` | Admin-only `.speed <1-5>` speed multiplier; auto 2x in Hall / 1x outside |
 | `slash-prefix` | single `/` custom-command prefix, `//` vanilla escape, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/clearchat`, `/cc`, `/cls`, `/summon`, `/hub` routing |
 | `chat-channels` | forces the channel-aware send branch so Global/World/Friends selections send `channel_chat` with flags instead of untagged `chat` |
-| `full-illumination` | full terrain illumination (fixes the Hall's dark dimension lighting) |
+| `full-illumination` | Hall-only full terrain illumination (fixes the Hall's dark dimension lighting; Home/normal dimensions keep their curve) |
 
 ## Layout
 

@@ -1,11 +1,12 @@
-"""Full terrain illumination for the 2026121207 client (shader text patch).
+"""Hall-only full terrain illumination for the 2026121207 client (shader text patch).
 
-The Hall dimension renders with a dark fixed sky/lighting and ignores the
-normal `/time` clock for its block light. The terrain WGSL shader's `curve`
-function maps a 0..15 light level to a 0.05..1.0 brightness; replacing its
-body with `return vec3<f32>(1.0);` makes every terrain/entity light level
-contribute full brightness. Face shading and corner AO are unchanged, so the
-world stays readable and fully illuminated in the Hall and every other realm.
+The Hall dimension renders with a dark fixed void sky/lighting: its Globals
+uniform has `g.extra.y = -1` (void sky) and `g.fog.z = 11` (sky light taken
+away), while normal realms use their own sky/light values. The terrain WGSL
+shader's `curve` function maps a 0..15 light level to a 0.05..1.0 brightness;
+the replacement returns full brightness only when `g.extra.y < -0.5` and
+`g.fog.z > 5.0` (the Hall), and keeps the original curve elsewhere (Home and
+normal dimensions). Face shading and corner AO are unchanged.
 
 The patch edits the embedded WGSL text in `.rdata` in place with the same
 byte length (161 bytes), so no section headers or offsets move. Exact
@@ -21,10 +22,14 @@ CURVE_ORIGINAL = (
     b"    return (1.0 - x) / (x * 3.0 + 1.0) * 0.95 + 0.05;\n"
     b"}"
 )
+_CURVE_BODY = (
+    b"fn curve(l:vec3<f32>)->vec3<f32>{\n"
+    b"if(g.extra.y < -0.5 && g.fog.z > 5.0){return vec3<f32>(1.0);}\n"
+    b"return l/(60.0-3.0*l)*0.95+0.05;\n"
+)
 CURVE_REPLACEMENT = (
-    b"fn curve(l: vec3<f32>) -> vec3<f32> {\n"
-    b"    return vec3<f32>(1.0);"
-    + b" " * 96
+    _CURVE_BODY
+    + b" " * (len(CURVE_ORIGINAL) - len(_CURVE_BODY) - 1)
     + b"}"
 )
 assert len(CURVE_REPLACEMENT) == len(CURVE_ORIGINAL)

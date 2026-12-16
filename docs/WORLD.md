@@ -368,7 +368,9 @@ cells; block id 212 data 32 (poppy) is a safe flower state. The local
 this 128x128x127 Hall box, sorts cells, clears the base Hall box y=60..90 and
 remaps those unsafe states. The Hall's dark lighting is a client-side
 dimension effect independent of `/time`; the `full-illumination` mod patches
-the embedded terrain WGSL light curve to full brightness.
+the embedded terrain WGSL light curve to full brightness only for the Hall
+(`g.extra.y < -0.5 && g.fog.z > 5.0`), leaving Home/normal dimensions on the
+original curve.
 
 Gzip does appear elsewhere in the pipeline: `progress` page `data` is base64 gzip
 (`_re/get_progress_pages.py:24`), and saved blocks are written as `world.bin.gz`

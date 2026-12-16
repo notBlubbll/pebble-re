@@ -358,9 +358,9 @@ def full_illumination(source):
         "version": "0.1.0",
         "target_build": 2026121207,
         "target_sha256": bridge.SOURCE_SHA256,
-        "description": ("Patches the embedded terrain WGSL light curve so every block "
-                        "receives full illumination (0.05..1.0 -> 1.0). The Hall's dark "
-                        "dimension lighting no longer leaves the world in shadow; face "
+        "description": ("Patches the embedded terrain WGSL light curve so blocks in the "
+                        "Hall (void sky + sky-light-taken-away) receive full illumination; "
+                        "Home and normal dimensions keep the original light curve. Face "
                         "shading and corner AO stay intact."),
         "patches": [{
             "name": "shader-light-curve",
