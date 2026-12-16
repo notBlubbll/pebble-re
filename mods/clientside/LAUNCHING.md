@@ -14,7 +14,7 @@ mods\launch.cmd --dry-run
 Expected:
 
 ```text
-Verified 64 patches from 10 mod(s) against C:\Users\<you>\AppData\Roaming\Pebble\updates\2026121207\Pebble\Pebble.exe
+Verified 65 patches from 11 mod(s) against C:\Users\<you>\AppData\Roaming\Pebble\updates\2026121207\Pebble\Pebble.exe
 Nothing written; no game process started.
 ```
 
@@ -144,4 +144,4 @@ cache files with different contents are never overwritten. The launcher sets
 - **Title screen stays open**: press Play (or use `--autologin`); for local
   server use the local-profile login.
 - **No mods appear to work**: run `mods\launch.cmd --dry-run` and check the
-  launch line says `memory: 64 patches from 10 mod(s)`.
+  launch line says `memory: 65 patches from 11 mod(s)`.

@@ -37,6 +37,13 @@ not earlier builds. A fresh-process isolated runtime trace would be needed to
 identify the producer; an asynchronous queue can prevent a consumer breakpoint
 from retaining the original producer's call stack.
 
+**Local-server fix.** The clientside `chat-channels` mod NOPs the branch at
+`0x14003fd76` (`je 0x140041902`) so the client always takes the
+channel-aware `channel_chat` path and sends its Global/World/Friends flags.
+The local server also accepts untagged `chat` as current-realm World chat by
+default, and supports `.global` / `.world` / `.friends` explicit channel
+commands (with the usual `/global`, `/world`, `/friends` slash forms).
+
 ## Portraits and notices
 
 Static analysis of the 1207 chat renderer at `0x140db9110` found direct-head,

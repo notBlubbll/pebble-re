@@ -371,6 +371,18 @@ are raised to their raw sizes and marked executable. The hook only uses the `.xd
 padding and the single instruction at `0x140038e0f`, so it combines with every
 other shipped mod.
 
+## `chat-channels` - channel-aware chat sending
+
+The client checks a per-process latch at `app+0x6215` before choosing between
+untagged `chat` and channel-aware `channel_chat`; the latch is normally set by
+the internal `PBCHST` v4 record whose wire producer is unknown. This mod NOPs
+the branch at `0x14003fd76` (`je 0x140041902`, bytes `0f 84 86 1b 00 00` ->
+`90 90 90 90 90 90`) so the client always takes the `channel_chat` path and
+sends the selected Global/World/Friends flags. The local server then routes
+global to everyone, world to the same realm, and friends-only to accepted
+friends; `.global`, `.world`, `.friends` dot commands and `/global`, `/world`,
+`/friends` slash forms are also supported.
+
 ## `full-illumination` - full terrain illumination
 
 The Hall's dark dimension lighting ignores the normal `/time` clock. This

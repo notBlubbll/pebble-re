@@ -8,7 +8,7 @@ private-server mods in this repository.
 ### Clientside mods (built-in Python memory patches)
 
 ```powershell
-# List every built-in mod and patch (64 patches from 10 mods)
+# List every built-in mod and patch (65 patches from 11 mods)
 mods\launch.cmd
 
 # Verify against the installed 2026121207 Pebble.exe (writes nothing)
@@ -25,7 +25,7 @@ mods\launch.cmd --launch
 mods\launch.cmd --launch --copy
 ```
 
-- Default mod set: all 10 built-in Python mods in
+- Default mod set: all 11 built-in Python mods in
   `mods/clientside/src/` (including `test-realm`). No `.pbmod` files are needed;
   `.pbmod` is an optional export format via `--mod FILE.pbmod` /
   `--mods-dir DIR` or `python -m mods.clientside.src.build_pbmod --out <dir>`.
@@ -344,6 +344,7 @@ These are implemented by `_re/server.py` with optional policies in
 | `.visit <player>` | emulator dot command | Join an online player's Home realm by exact name or unique prefix; `/visit` reaches this after slash-prefix rewriting. |
 | `.random` | emulator dot command | Join a random generated dimension (excluding the current one when possible). |
 | `.realms [filter]` | emulator dot command | Refresh the client realm list (`realms` + `dimension_directory`) and print one `- ` bullet per realm in chat: Hall, your home, then every generated dimension (title, or title + key when duplicate titles exist). Optional filter shows only matching lines. `/realms` reaches this after slash-prefix rewriting. |
+| `.global <message>`, `.world <message>`, `.friends <message>` | emulator dot command | Send chat explicitly on Global, current-realm World, or Friends-only channel via `channel_chat`; `/global`, `/world`, `/friends` reach these after slash-prefix rewriting. Untagged `chat` defaults to current-realm World (`PEBBLE_UNTAGGED_CHAT=global` broadcasts globally; `error` restores the old rejection). |
 | `.d <item> [count]`, `.drop ...` | emulator dot command | Spawn a ground item (id/count form; emulator item support is limited). |
 | `.g`, `.dupe` | emulator dot command | Print a notice that inventory grants need the proxy; the local server can only drop items. |
 | `.heads` / `.head` | emulator dot command | Send the head-test notice battery. |
@@ -367,6 +368,7 @@ official-server mods.
 | `god-mode` | 0.3.0 | `.godmode` (alias `.god`) damage immunity and `.heal`. |
 | `speed-command` | 0.2.0 | `.speed <1-5>` speed-stat multiplier. |
 | `slash-prefix` | 0.3.0 | Single-`/` custom command prefix, `//` vanilla escape, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/clearchat`, `/cc`, `/cls`, `/summon` routing. |
+| `chat-channels` | 0.1.0 | Forces channel-aware chat sending (`channel_chat` with Global/World/Friends flags) instead of untagged `chat`. |
 | `full-illumination` | 0.1.0 | Patches the embedded terrain shader light curve to full illumination (fixes the Hall's dark dimension lighting; no commands). |
 
 See [`mods/clientside/README.md`](mods/clientside/README.md) for the docs hub,

@@ -59,4 +59,4 @@ discard the patch. `--copy` is the only mode that writes an `.exe`.
   verifies original bytes against the live image before writing;
 - the memory patch plan reproduces the on-disk patch result byte for byte;
 - `PEBBLE_HANDED_OFF=1` is set for the launched client;
-- built-in Python mods apply together (64 patches from 10 mods).
+- built-in Python mods apply together (65 patches from 11 mods).

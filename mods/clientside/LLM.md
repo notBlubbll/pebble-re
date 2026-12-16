@@ -14,7 +14,7 @@ mods. Run commands from the repository root in PowerShell.
    python -m mods.clientside.src.launcher --dry-run
    ```
 
-   Expected: `Verified 64 patches from 10 mod(s) against ...\2026121207\Pebble\Pebble.exe`.
+   Expected: `Verified 65 patches from 11 mod(s) against ...\2026121207\Pebble\Pebble.exe`.
    If it fails, check the installed executable path/hash (`8ade0046...5610`);
    do not patch the repo-root `Pebble.exe` (that is the older 1206 build).
 
@@ -57,7 +57,7 @@ mods. Run commands from the repository root in PowerShell.
        Select-Object -Last 5
    ```
 
-   The modded launch line prints `memory: 64 patches from 10 mod(s)`. The game
+   The modded launch line prints `memory: 65 patches from 11 mod(s)`. The game
    process is named `Pebble`; its window title may be `Loading Pebble.` briefly,
    then `Pebble`.
 

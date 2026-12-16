@@ -135,7 +135,9 @@ GUEST_MIRROR = os.environ.get("PEBBLE_GUEST_MIRROR", "1") == "1"
 # welcome.mirror is advertised for protocol compatibility, but it does not set
 # the client's /tpa capability byte.
 SERVER_MIRROR = os.environ.get("PEBBLE_SERVER_MIRROR", "1") == "1"
-UNTAGGED_CHAT_GLOBAL = os.environ.get("PEBBLE_UNTAGGED_CHAT") == "global"
+UNTAGGED_CHAT_MODE = os.environ.get("PEBBLE_UNTAGGED_CHAT", "world").strip().lower()
+if UNTAGGED_CHAT_MODE not in ("world", "global", "error"):
+    UNTAGGED_CHAT_MODE = "world"
 NOTICE_TEST = os.environ.get("PEBBLE_NOTICE_TEST") == "1"
 SYNC_SIM = os.environ.get("PEBBLE_SYNC_SIM") == "1"
 DAY_LOCK_DEFAULT = os.environ.get("PEBBLE_DAY_LOCK", "1") != "0"
@@ -1061,6 +1063,14 @@ def dot_command(c, state, text):
             entry = random.choice(candidates)
             join_realm(c, state, {"kind": "dimension", "key": entry["key"]})
             cheat_notice(c, state, f"Joining {entry.get('title') or entry['key']}")
+    elif head in (".global", ".world", ".friends"):
+        if not arg_text:
+            cheat_notice(c, state, f"Use {head} <message>")
+        else:
+            channel_chat(c, state, {"text": arg_text,
+                                    "global": head == ".global",
+                                    "friends": head == ".friends"},
+                         discord_explicit=head == ".global")
     elif head == ".hub" and len(parts) == 1:
         join_realm(c, state, {"kind": "hall"})
     elif head in (".d", ".drop") and len(parts) in (2, 3):
@@ -1905,12 +1915,11 @@ def handle(c, addr):
                             join_realm(c, state, {"kind": "home", "owner": target_id})
                     continue
                 if text.strip():
-                    if UNTAGGED_CHAT_GLOBAL:
-                        # Explicit local opt-in only: the selector is not present
-                        # on the wire, so even private intent may be broadcast.
-                        channel_chat(c, state, {"text": text, "global": True})
-                    else:
+                    if UNTAGGED_CHAT_MODE == "error":
                         send(c, {"type": "error", "message": "Chat channel unavailable; message not sent."})
+                    else:
+                        channel_chat(c, state, {"text": text,
+                                                "global": UNTAGGED_CHAT_MODE == "global"})
             elif t == "set_game_mode":
                 m = msg.get("mode")
                 if type(m) is int:

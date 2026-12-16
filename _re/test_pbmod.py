@@ -132,9 +132,9 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         self.assertEqual({m["name"] for m in mods}, {
             "creative-unlocker", "test-realm", "v-trigger", "tp-command",
             "summon-unlocker", "god-mode", "speed-command", "tpa-unlocker",
-            "slash-prefix", "full-illumination"})
+            "slash-prefix", "chat-channels", "full-illumination"})
         combined, report = pbmod.apply_mods(self.source, mods)
-        self.assertEqual(len(report), 64)
+        self.assertEqual(len(report), 65)
         self.assertEqual(len(report), sum(len(m["patches"]) for m in mods))
         # /v stub must not overlap tp-command's .text padding.
         self.assertNotEqual(combined, self.source)
@@ -163,6 +163,21 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         self.assertEqual([name for _, name, _ in report],
                          ["map-rdata-padding", "rdata-executable", "stub",
                           "dot-stub", "hook", "dot-hook"])
+
+    def test_chat_channels_package_forces_channel_chat_branch(self):
+        from mods.clientside.src import chat_channels_1207 as bridge
+        target = self.dir / "chat-channels.pbmod"
+        pbmod.write(target, build_pbmod.chat_channels(self.source))
+        mod = pbmod.load(target)
+        self.assertEqual([p["name"] for p in mod["patches"]],
+                         ["channel-chat-send-branch"])
+        patched, report = pbmod.apply_mods(self.source, [mod])
+        self.assertEqual(patched, bridge.patch_image(self.source))
+        self.assertEqual(len(report), 1)
+        off = self.source.find(bridge.CHAT_BRANCH_ORIGINAL)
+        self.assertNotEqual(off, -1)
+        self.assertEqual(patched[off:off + len(bridge.CHAT_BRANCH_ORIGINAL)],
+                         bridge.CHAT_BRANCH_PATCH)
 
     def test_full_illumination_package_patches_the_embedded_shader(self):
         from mods.clientside.src import full_illumination_1207 as bridge
@@ -304,7 +319,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         expected, report = pbmod.apply_mods(self.source, mods)
         plan = memory_patch.memory_patch_plan(self.source, mods)
         self.assertEqual(len(plan), len(report))
-        self.assertEqual(len(plan), 64)
+        self.assertEqual(len(plan), 65)
         # Every mapped RVA must hit the same file bytes the on-disk patcher
         # validates, and writing the plan through the PE section map must
         # reproduce the on-disk result byte for byte.
@@ -363,8 +378,8 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
             launch.assert_called_once()
             popen.assert_not_called()
             mods = launch.call_args.args[1]
-            self.assertEqual(len(mods), 10)
-            self.assertEqual(sum(len(m["patches"]) for m in mods), 64)
+            self.assertEqual(len(mods), 11)
+            self.assertEqual(sum(len(m["patches"]) for m in mods), 65)
             self.assertFalse(cache.exists())
         with mock.patch.object(launcher.subprocess, "Popen", return_value=fake) as popen:
             self.assertEqual(launcher.main(["--game", str(INSTALLED), "--copy",

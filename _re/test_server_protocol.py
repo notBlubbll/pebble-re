@@ -675,8 +675,15 @@ class ServerProtocol(unittest.TestCase):
             self.assertEqual(other.until("styled_chat")["text"], "explicit global")
             self.wire.send({"type": "chat", "text": "/world explicit world"})
             self.assertEqual(self.wire.until("styled_chat")["text"], "explicit world")
-            self.wire.send({"type": "chat", "text": "untagged private intent"})
-            self.assertIn("message not sent", self.wire.until("error")["message"])
+            self.wire.send({"type": "chat", "text": "untagged world chat"})
+            own_world = self.wire.until("styled_chat")
+            self.assertEqual((own_world["text"], own_world["global"]),
+                             ("untagged world chat", False))
+            self.wire.send({"type": "channel_chat", "text": ".world dot world chat",
+                            "global": True})
+            own_dot = self.wire.until("styled_chat")
+            self.assertEqual((own_dot["text"], own_dot["global"]),
+                             ("dot world chat", False))
             self.wire.send({"type": "channel_chat", "text": "hall only", "global": False, "look": 123})
             self.assertFalse(self.wire.until("styled_chat")["global"])
             other.send({"type": "ping", "nonce": 81})
@@ -704,6 +711,22 @@ class ServerProtocol(unittest.TestCase):
                     break
         finally:
             other.close()
+
+    def test_dot_channel_commands_route_world_global_and_friends(self):
+        self.join(HALL)
+        self.wire.send({"type": "channel_chat", "text": ".world dot world",
+                        "global": True})
+        own = self.wire.until("styled_chat")
+        self.assertEqual((own["text"], own["global"]), ("dot world", False))
+        self.wire.send({"type": "channel_chat", "text": ".global dot global",
+                        "global": False})
+        own = self.wire.until("styled_chat")
+        self.assertEqual((own["text"], own["global"]), ("dot global", True))
+        self.wire.send({"type": "channel_chat", "text": ".friends dot friends",
+                        "global": True})
+        own = self.wire.until("styled_chat")
+        self.assertEqual((own["text"], own["global"], own.get("friends")),
+                         ("dot friends", False, True))
 
     def test_untagged_chat_global_requires_explicit_opt_in(self):
         self.stop_server()

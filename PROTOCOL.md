@@ -201,13 +201,15 @@ client as unavailable and did not reach the server, so this is not a verified
 in-game workaround. Friends-only command messages follow the same accepted-friend
 restrictions as tagged chat.
 
-For local testing only, `PEBBLE_UNTAGGED_CHAT=global` opts into broadcasting
-all untagged ordinary messages globally. **The sender's selector is not on
-those packets:** messages intended for world or friends may be broadcast to
-everyone. Do not use the fallback when privacy matters. Explicitly tagged
-friends-only messages are restricted to accepted friends; the default for
-untagged messages remains fail-closed. This setting does not repair the client
-channel selector.
+Untagged ordinary `chat` is accepted by the local server as **current-realm
+World** chat by default. `PEBBLE_UNTAGGED_CHAT=global` opts into broadcasting
+all untagged ordinary messages globally; `PEBBLE_UNTAGGED_CHAT=error` restores
+the old fail-closed rejection. **The sender's selector is not on those
+packets:** with the global fallback, messages intended for world or friends may
+be broadcast to everyone. The clientside `chat-channels` mod forces the
+client's channel-aware send branch so Global/World/Friends selections arrive as
+`channel_chat` with their flags; `.global`, `.world`, `.friends` (and the slash
+forms) are also handled explicitly by the local server.
 
 The optional one-way Discord webhook forwards explicitly global chat only;
 untagged fallback, world and friends-only messages are never forwarded. Private

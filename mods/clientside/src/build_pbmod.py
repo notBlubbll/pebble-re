@@ -305,6 +305,29 @@ def slash_prefix(source):
     }
 
 
+def chat_channels(source):
+    """Package the channel-aware chat send branch patch."""
+    from . import chat_channels_1207 as bridge
+
+    if source.count(bridge.CHAT_BRANCH_ORIGINAL) < 1:
+        raise ValueError("unexpected chat send branch bytes")
+    return {
+        "name": "chat-channels",
+        "version": "0.1.0",
+        "target_build": 2026121207,
+        "target_sha256": bridge.SOURCE_SHA256,
+        "description": ("Forces the client's channel-aware chat send branch so "
+                        "Global/World/Friends selections are sent as channel_chat "
+                        "with their global/friends flags instead of untagged chat."),
+        "patches": [{
+            "name": "channel-chat-send-branch",
+            "va": bridge.CHAT_BRANCH_VA,
+            "original": bridge.CHAT_BRANCH_ORIGINAL,
+            "patch": bridge.make_patch(),
+        }],
+    }
+
+
 def full_illumination(source):
     """Package the embedded terrain shader full-illumination patch."""
     from . import full_illumination_1207 as bridge
@@ -430,6 +453,7 @@ def default_mods(source):
         speed_command(source),
         slash_prefix(source),
         tpa_unlocker(),
+        chat_channels(source),
         full_illumination(source),
     ]
 
