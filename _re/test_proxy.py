@@ -25,6 +25,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               "parse_dupe_command", "parse_item_spec", "parse_summon_command",
               "parse_ct_command", "make_stack", "item_label", "join_leave_text",
               "parse_tpa_command", "resolve_player_query", "select_pending_teleport",
+              "parse_time_command", "format_clock_value",
               "realm_info_text", "load_ignored_users", "save_ignored_users",
               "parse_ignore_command", "is_ignored_chat", "parse_block_spot",
               "decode_save_pages",
@@ -887,7 +888,8 @@ class CheatCommands(unittest.TestCase):
                 self.assertEqual(upstream, [])
                 text = "\n".join(reply["text"] for reply in replies)
                 for expected in ("/g <item>", "/d|/drop", "/id", "/s <mob|id>",
-                                 "/go|/goto", "/home", "/realm|/dimension", "/fly",
+                                 "/go|/goto", "/home", "/realm|/dimension",
+                                 "/time set", "/time add", "/day", "/night", "/fly",
                                  "/speed <1-5>", "/creative", "/gold <n>", "/help",
                                  "//<command>"):
                     self.assertIn(expected, text)
@@ -1789,6 +1791,83 @@ class CheatCommands(unittest.TestCase):
                     drop_reply="cheats")
                 self.assertEqual(upstream, [])
                 self.assertEqual(replies[0]["text"], "Unknown player: nobody")
+
+    def test_time_and_day_commands_update_local_clock(self):
+        clock = {"time": 50000.0, "sky": 0, "left": 100.0,
+                 "spell": True, "spell_left": 50.0}
+        session = {
+            "realm": {"kind": "dimension", "key": "book-x"},
+            "player": {"id": "a" * 32, "name": "Me"},
+            "clock": dict(clock), "clock_time": 50000.0,
+            "server_clock_time": 50000.0,
+            "clock_realm": {"kind": "dimension", "key": "book-x"},
+        }
+        _, upstream, replies = self.run_pump(
+            [{"type": "chat", "text": "/day"}], session=session, drop_reply="cheats")
+        self.assertEqual(upstream, [])
+        clocks = [r for r in replies if r.get("type") == "clock"]
+        self.assertEqual(len(clocks), 1)
+        self.assertEqual(clocks[0]["clock"]["time"], 49000.0)
+        self.assertTrue(clocks[0]["snap"])
+        self.assertIn("Time set to 49000.",
+                      [r.get("text") for r in replies if r.get("type") == "styled_chat"])
+        self.assertEqual(session["clock_offset"], -1000.0)
+        _, _, replies = self.run_pump(
+            [{"type": "chat", "text": ".time set noon"}], session=session,
+            drop_reply="cheats")
+        clocks = [r for r in replies if r.get("type") == "clock"]
+        self.assertEqual(clocks[0]["clock"]["time"], 54000.0)
+        self.assertIn("Time set to 54000.",
+                      [r.get("text") for r in replies if r.get("type") == "styled_chat"])
+        _, _, replies = self.run_pump(
+            [{"type": "chat", "text": "/time add 500"}], session=session,
+            drop_reply="cheats")
+        clocks = [r for r in replies if r.get("type") == "clock"]
+        self.assertEqual(clocks[0]["clock"]["time"], 54500.0)
+        self.assertIn("Added 500 to the time.",
+                      [r.get("text") for r in replies if r.get("type") == "styled_chat"])
+        _, _, replies = self.run_pump(
+            [{"type": "chat", "text": "/time"}], session=session, drop_reply="cheats")
+        self.assertEqual([r for r in replies if r.get("type") == "clock"], [])
+        self.assertIn("Day 2, time 6500.",
+                      [r.get("text") for r in replies if r.get("type") == "styled_chat"])
+        _, _, replies = self.run_pump(
+            [{"type": "chat", "text": "/time set nope"}], session=session,
+            drop_reply="cheats")
+        self.assertIn("Usage: /time set <day|noon|night|midnight|number>",
+                      [r.get("text") for r in replies if r.get("type") == "styled_chat"])
+        # /night is the night shortcut too.
+        _, _, replies = self.run_pump(
+            [{"type": "chat", "text": "/night"}], session=session, drop_reply="cheats")
+        clocks = [r for r in replies if r.get("type") == "clock"]
+        self.assertEqual(clocks[0]["clock"]["time"], 61000.0)
+
+    def test_server_clock_frames_follow_local_time_offset(self):
+        ctx = load_pump(inject_operator=False)
+        session = {"clock_offset": 5000.0, "realm": {"kind": "dimension", "key": "book-x"}}
+        sender, src = socket.socketpair()
+        dst, receiver = socket.socketpair()
+        for sock in (sender, src, dst, receiver):
+            sock.settimeout(3)
+        worker = threading.Thread(target=ctx["pump"], args=(src, dst, "S>C", None, session))
+        worker.start()
+        try:
+            sender.sendall(encode({"type": "clock",
+                                   "realm": {"kind": "dimension", "key": "book-x"},
+                                   "lead": False, "snap": False,
+                                   "clock": {"time": 10000.0, "sky": 0, "left": 10.0,
+                                             "spell": False, "spell_left": 0.0}}))
+            sender.shutdown(socket.SHUT_WR)
+            worker.join(timeout=3)
+            self.assertFalse(worker.is_alive())
+            out = read_frame(receiver)
+            self.assertEqual(out["type"], "clock")
+            self.assertEqual(out["clock"]["time"], 15000.0)
+            self.assertEqual(session["server_clock_time"], 10000.0)
+            self.assertEqual(session["clock_time"], 15000.0)
+        finally:
+            for sock in (sender, src, dst, receiver):
+                sock.close()
 
     def test_tpa_sends_vanilla_teleport_request(self):
         target_id = "d" * 32

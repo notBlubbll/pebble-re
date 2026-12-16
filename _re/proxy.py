@@ -276,6 +276,67 @@ def resolve_player_query(session, query):
     return target if isinstance(target, dict) and isinstance(target.get("id"), str) else None
 
 
+def format_clock_value(value):
+    """Format a clock number without a trailing .0."""
+    if isinstance(value, (int, float)) and float(value).is_integer():
+        return str(int(value))
+    return f"{float(value):.3f}".rstrip("0").rstrip(".")
+
+
+def parse_time_command(text):
+    """Parse `.time` / `.day` / `.night` commands."""
+    if not isinstance(text, str):
+        return None
+    parts = text.strip().split()
+    if not parts:
+        return None
+    head = parts[0].lower()
+    if head in (".day", "/day"):
+        return ("set", 1000.0) if len(parts) == 1 else None
+    if head in (".night", "/night"):
+        return ("set", 13000.0) if len(parts) == 1 else None
+    if head not in (".time", "/time"):
+        return None
+    if len(parts) == 1:
+        return ("query", None)
+    sub = parts[1].lower()
+    if sub == "query" and len(parts) == 2:
+        return ("query", None)
+    usage_set = "Usage: /time set <day|noon|night|midnight|number>"
+    if sub == "set":
+        if len(parts) != 3:
+            return ("error", usage_set)
+        names = {
+            "day": 1000.0, "morning": 1000.0,
+            "noon": 6000.0,
+            "sunset": 12000.0, "evening": 12000.0,
+            "night": 13000.0,
+            "midnight": 18000.0,
+            "dawn": 23000.0, "sunrise": 23000.0,
+        }
+        token = parts[2].lower()
+        if token in names:
+            return ("set", names[token])
+        try:
+            value = float(token)
+        except ValueError:
+            return ("error", usage_set)
+        if not math.isfinite(value):
+            return ("error", usage_set)
+        return ("set", value)
+    if sub == "add":
+        if len(parts) != 3:
+            return ("error", "Usage: /time add <number>")
+        try:
+            value = float(parts[2])
+        except ValueError:
+            return ("error", "Usage: /time add <number>")
+        if not math.isfinite(value):
+            return ("error", "Usage: /time add <number>")
+        return ("add", value)
+    return ("error", usage_set)
+
+
 def select_pending_teleport(session, query=None):
     """Return (requester_id, from_entry) for a pending incoming /tpa."""
     pending = session.get("teleport_requests")
@@ -1211,6 +1272,11 @@ def pump(src, dst, tag, spectator=None, session=None):
                         m = json.loads(body)
                     except Exception:
                         m = {}
+                    if m.get("type") == "clock" and isinstance(m.get("clock"), dict):
+                        clock = m["clock"]
+                        if isinstance(clock.get("time"), (int, float)):
+                            session["clock"] = dict(clock)
+                            session["clock_time"] = float(clock["time"])
                     if m.get("type") == "hello":
                         session["hello"] = dict(m)
                     elif m.get("type") == "join" and isinstance(m.get("realm"), dict):
@@ -1808,6 +1874,60 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 send_client(src, struct.pack(">I", len(data)) + data)
                                 record("S>C", data)
                         handled = True
+                    time_cmd = (parse_time_command(m.get("text"))
+                                if not handled and m.get("type") in ("chat", "channel_chat")
+                                else None)
+                    if time_cmd is not None:
+                        action, value = time_cmd
+                        realm = session.get("realm") or last_realm
+                        current = session.get("clock_time")
+                        if not isinstance(current, (int, float)):
+                            current = (session.get("server_clock_time", 0.0)
+                                       + float(session.get("clock_offset") or 0.0))
+                        current = float(current)
+                        if action == "error":
+                            text = value
+                        elif action == "query":
+                            day = math.floor(current / 24000.0)
+                            tod = current - day * 24000.0
+                            text = f"Day {int(day)}, time {format_clock_value(tod)}."
+                        else:
+                            if action == "set":
+                                day = math.floor(current / 24000.0)
+                                target = day * 24000.0 + (value % 24000.0)
+                                text = f"Time set to {format_clock_value(target)}."
+                            else:
+                                delta = min(24000000.0, max(0.0, value))
+                                target = current + delta
+                                text = f"Added {format_clock_value(delta)} to the time."
+                            raw = session.get("server_clock_time")
+                            if not isinstance(raw, (int, float)):
+                                raw = current - float(session.get("clock_offset") or 0.0)
+                            session["clock_offset"] = target - float(raw)
+                            session["clock_time"] = target
+                            clock = dict(session.get("clock") or {
+                                "time": target, "sky": 0, "left": 0.0,
+                                "spell": False, "spell_left": 0.0})
+                            clock["time"] = target
+                            session["clock"] = clock
+                            packet = {
+                                "type": "clock",
+                                "realm": session.get("clock_realm") or realm,
+                                "lead": bool(session.get("clock_lead", False)),
+                                "clock": clock,
+                                "snap": True,
+                            }
+                            data = json.dumps(packet, separators=(",", ":")).encode()
+                            send_client(src, struct.pack(">I", len(data)) + data)
+                            record("S>C", data)
+                            log(f"time command {action}: target={target:.2f} "
+                                f"offset={session['clock_offset']:+.2f}")
+                        for reply in drop_replies(text, session.get("player"), realm,
+                                                  session.get("look")):
+                            data = json.dumps(reply, separators=(",", ":")).encode()
+                            send_client(src, struct.pack(">I", len(data)) + data)
+                            record("S>C", data)
+                        handled = True
                     go_command = None
                     if (not handled and m.get("type") in ("chat", "channel_chat")
                             and isinstance(m.get("text"), str)):
@@ -2065,8 +2185,9 @@ def pump(src, dst, tag, spectator=None, session=None):
                             "World/player: /go|/goto|/join <realm|player>, /hub, /home, "
                             "/realm|/dimension [realm|player], /spawn, /tp <x> <y> <z>, "
                             "/tpa <player>, /tpaccept [player], /tpdeny [player], "
-                            "/fly, /speed <1-5>, /c, /creative, /survival, /spectator, "
-                            "/god, /heal, /gold <n>",
+                            "/time set <day|noon|night|midnight|number>, /time add <n>, "
+                            "/day, /night, /fly, /speed <1-5>, /c, /creative, /survival, "
+                            "/spectator, /god, /heal, /gold <n>",
                             "Other: /ignore <user>, /unignore <user>, /clone <player>, "
                             "/reconnect, /help. Vanilla commands: //<command>",
                         )
@@ -2102,6 +2223,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                                  "/id, /s <mob|id>, /ct, /dupe [count], /go|/goto|/join <realm>, /hub, "
                                  "/home, /realm|/dimension [realm|player], "
                                  "/tpa <player>, /tpaccept, /tpdeny, "
+                                 "/time set|add, /day, /night, "
                                  "/setslot <1-13|slot> <item|clear>, "
                                  "/ignore <user>, /unignore <user>, /clone <player>, "
                                  "/reconnect, /c, /creative, /survival, /fly, /speed, "
@@ -2230,6 +2352,23 @@ def pump(src, dst, tag, spectator=None, session=None):
                             if (isinstance(entry, dict) and isinstance(entry.get("id"), str)
                                     and isinstance(entry.get("outfit"), dict)):
                                 outfits[entry["id"]] = entry["outfit"]
+                    if sm.get("type") == "clock" and isinstance(sm.get("clock"), dict):
+                        clock = dict(sm["clock"])
+                        raw_time = clock.get("time")
+                        if isinstance(raw_time, (int, float)):
+                            session["server_clock_time"] = float(raw_time)
+                            offset = float(session.get("clock_offset") or 0.0)
+                            if offset:
+                                clock["time"] = float(raw_time) + offset
+                                sm["clock"] = clock
+                                body = json.dumps(sm, separators=(",", ":")).encode()
+                                frame = struct.pack(">I", len(body)) + body
+                                log(f"rewrite clock by offset {offset:+.1f}: "
+                                    f"{raw_time} -> {clock['time']}")
+                            session["clock"] = dict(clock)
+                            session["clock_time"] = float(clock["time"])
+                            session["clock_realm"] = sm.get("realm")
+                            session["clock_lead"] = bool(sm.get("lead"))
                     if sm.get("type") == "pong" and type(sm.get("nonce")) is int:
                         pending = session.get("pending_pings") or []
                         if sm["nonce"] in pending:
@@ -2434,6 +2573,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 pass
                     if sm.get("type") == "joined" and isinstance(sm.get("realm"), dict):
                         session["realm"] = sm["realm"]
+                        session["clock_offset"] = 0.0
                         session["ingame"] = True
                         session["joined_at"] = None
                         session["notice_open"] = False
