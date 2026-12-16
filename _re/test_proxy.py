@@ -55,6 +55,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                "INJECT_SUPPORTER": inject_supporter,
                "DAY_LOCK_INTERVAL": 0.5,
                "DIMENSION_LOOKUP_REQUEST_BASE": 1_000_000,
+               "random": __import__("random"),
                "FORCED_MODE": "creative", "record": lambda *_: None, "log": lambda *_: None,
                "DROP_UPSTREAM": drop_upstream, "DROP_REPLY": drop_reply,
                "DROP_REPLY_MODES": ("styled", "error", "self"),
@@ -1007,7 +1008,7 @@ class CheatCommands(unittest.TestCase):
                 self.assertEqual(upstream, [])
                 text = "\n".join(reply["text"] for reply in replies)
                 for expected in ("/give <item>", "/g alias", "/d|/drop", "/id", "/s <mob|id>",
-                                 "/go|/goto", "/home", "/realm|/dimension",
+                                 "/go|/goto", "/home", "/realm|/dimension", "/random",
                                  "/time set", "/time add", "/day", "/day-on",
                                  "/day-off", "/night", "/fly",
                                  "/speed <1-5>", "/creative", "/gold <n>", "/help",
@@ -1640,6 +1641,37 @@ class CheatCommands(unittest.TestCase):
                     for sock in (up_send, up_recv, sender, src, dst, receiver):
                         sock.close()
 
+    def test_random_command_joins_a_realm_from_the_realms_list(self):
+        cases = (
+            ({"realm": {"kind": "hall"},
+              "realm_list": ["book-a"],
+              "dimensions": {"book-a": {"key": "book-a", "title": "Alpha"}}},
+             {"type": "join", "realm": {"kind": "dimension", "key": "book-a"}},
+             "Joining Alpha"),
+            ({"realm": {"kind": "dimension", "key": "book-a"},
+              "realm_list": ["book-a", "book-b"],
+              "dimensions": {"book-a": {"key": "book-a", "title": "Alpha"},
+                             "book-b": {"key": "book-b", "title": "Beta"}}},
+             {"type": "join", "realm": {"kind": "dimension", "key": "book-b"}},
+             "Joining Beta"),
+            ({"realm": {"kind": "hall"},
+              "realm_list": ["book-c"],
+              "dimensions": {}},
+             {"type": "join", "realm": {"kind": "dimension", "key": "book-c"}},
+             "Joining book-c"),
+            ({"realm": {"kind": "hall"}, "realm_list": []},
+             None, "No realms in the realm list yet."),
+        )
+        for session, expected_join, expected_text in cases:
+            for command in (".random", "/random"):
+                with self.subTest(command=command, expected=expected_text):
+                    _, upstream, replies = self.run_pump(
+                        [{"type": "chat", "text": command}],
+                        session=dict(session), drop_reply="cheats")
+                    self.assertEqual(upstream,
+                                     [] if expected_join is None else [expected_join])
+                    self.assertEqual(replies[0]["text"], expected_text)
+
     def test_dimension_directory_populates_go_cache(self):
         ctx = load_pump()
         session = {}
@@ -1658,6 +1690,7 @@ class CheatCommands(unittest.TestCase):
             self.assertFalse(worker.is_alive())
             self.assertEqual(session["dimensions"]["book-abc"]["title"], "Test Realm")
             self.assertIn("book-xyz", session["dimensions"])
+            self.assertEqual(session["realm_list"], ["book-xyz"])
         finally:
             for sock in (sender, src, dst, receiver):
                 sock.close()

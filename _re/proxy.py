@@ -29,7 +29,7 @@ PEBBLE_PROXY_SPLIT_SPECTATOR=1 opts into requesting real server spectator mode.
 The optional return mode is survival or creative; otherwise the proxy requires
 an observed server mode. The optional private upstream must be loopback.
 """
-import socket, ssl, struct, threading, datetime, os, base64, json, sys, time, math, zlib, gzip
+import socket, ssl, struct, threading, datetime, os, base64, json, sys, time, math, zlib, gzip, random
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from mods.mitm.commands.v import SpectatorToggle, private_endpoint, TRIGGER_NONCE
@@ -2468,6 +2468,40 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 record("S>C", data)
                                 log(f"cheat reply {reply['type']}: {text}")
                         handled = True
+                    random_cmd = (not handled and m.get("type") in ("chat", "channel_chat")
+                                  and isinstance(m.get("text"), str)
+                                  and m["text"].strip().lower() in (".random", "/random"))
+                    if random_cmd:
+                        realm = session.get("realm") or last_realm
+                        keys = [key for key in (session.get("realm_list") or [])
+                                if isinstance(key, str) and key]
+                        current_key = (realm.get("key")
+                                       if isinstance(realm, dict)
+                                       and realm.get("kind") == "dimension" else None)
+                        candidates = [key for key in keys if key != current_key] or keys
+                        if not candidates:
+                            text = "No realms in the realm list yet."
+                        else:
+                            key = random.choice(candidates)
+                            dims = session.get("dimensions") or {}
+                            entry = dims.get(key) if isinstance(dims, dict) else None
+                            label = (entry.get("title")
+                                     if isinstance(entry, dict) and entry.get("title")
+                                     else key)
+                            target_realm = {"kind": "dimension", "key": key}
+                            join = {"type": "join", "realm": target_realm}
+                            upstream = json.dumps(join, separators=(",", ":")).encode()
+                            send_upstream(struct.pack(">I", len(upstream)) + upstream)
+                            record("P>S", upstream)
+                            text = f"Joining {label}"
+                            log(f".random picked {key} ({label}) -> join {target_realm}")
+                        for reply in drop_replies(text, session.get("player"), realm,
+                                                  session.get("look")):
+                            data = json.dumps(reply, separators=(",", ":")).encode()
+                            send_client(src, struct.pack(">I", len(data)) + data)
+                            record("S>C", data)
+                            log(f"cheat reply {reply['type']}: {text}")
+                        handled = True
                     ignore_cmd = (parse_ignore_command(m.get("text"))
                                   if not handled and m.get("type") in ("chat", "channel_chat")
                                   else None)
@@ -2641,7 +2675,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                             "Commands: /give <item> [count] (/g alias), /d|/drop <item> [count], /id, "
                             "/s <mob|id>, /ct, /dupe [count], /setslot <1-13|slot> <item|clear>",
                             "World/player: /go|/goto|/join <realm|player>, /hub, /home, "
-                            "/realm|/dimension [realm|player], /seed, /hub-template "
+                            "/realm|/dimension [realm|player], /random, /seed, /hub-template "
                             "[status|on|off|new|snapshot|load|reload|save|clear|path], "
                             "/spawn, /tp <x> <y> <z>, "
                             "/tpa <player>, /tpaccept [player], /tpdeny [player], "
@@ -2683,7 +2717,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                         hint = ("Unknown cheat command: /give <item>[:data] [count] (/g alias), "
                                  "/d /drop <item>[:data] [count], "
                                  "/id, /s <mob|id>, /ct, /dupe [count], /go|/goto|/join <realm>, /hub, "
-                                 "/home, /realm|/dimension [realm|player], /seed, /hub-template, "
+                                 "/home, /realm|/dimension [realm|player], /random, /seed, /hub-template, "
                                  "/tpa <player>, /tpaccept, /tpdeny, "
                                  "/time set|add, /day, /day-on, /day-off, /night, "
                                  "/setslot <1-13|slot> <item|clear>, "
@@ -2753,6 +2787,13 @@ def pump(src, dst, tag, spectator=None, session=None):
                     if sm.get("type") in ("dimension_directory", "dimension_entries") \
                             and isinstance(sm.get("dimensions"), list):
                         dims = session.setdefault("dimensions", {})
+                        if sm.get("type") == "dimension_directory":
+                            keys = [entry.get("key") for entry in sm["dimensions"]
+                                    if isinstance(entry, dict)
+                                    and isinstance(entry.get("key"), str)
+                                    and entry.get("key")]
+                            if not session.get("realm_list"):
+                                session["realm_list"] = keys
                         for entry in sm["dimensions"]:
                             if isinstance(entry, dict) and isinstance(entry.get("key"), str):
                                 title = entry.get("title") if isinstance(entry.get("title"), str) else ""
@@ -2774,8 +2815,11 @@ def pump(src, dst, tag, spectator=None, session=None):
                                     "terrain": entry.get("terrain")}
                     elif sm.get("type") == "realms" and isinstance(sm.get("dimensions"), list):
                         dims = session.setdefault("dimensions", {})
-                        for key in sm["dimensions"]:
-                            if isinstance(key, str) and key not in dims:
+                        session["realm_list"] = [
+                            key for key in sm["dimensions"]
+                            if isinstance(key, str) and key]
+                        for key in session["realm_list"]:
+                            if key not in dims:
                                 dims[key] = {"key": key, "title": ""}
                     if sm.get("type") == "dimension_entries":
                         pending_lookups = session.get("pending_dimension_lookups")
