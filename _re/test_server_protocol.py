@@ -1604,6 +1604,29 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(self.wire.until("joined")["realm"], HALL)
         self.assertEqual(self.wire.until("styled_chat")["text"], "Joining Hall")
 
+    def test_dot_go_goto_join_visit_home_and_random(self):
+        self.join(HALL)
+        for command in (".go Test realm", ".goto Test realm", ".join Test realm"):
+            with self.subTest(command=command):
+                self.wire.send({"type": "channel_chat", "text": command, "global": True})
+                self.assertEqual(self.wire.until("joined")["realm"], DIM)
+                self.assertEqual(self.wire.until("styled_chat")["text"],
+                                 "Joining Test realm")
+        self.wire.send({"type": "channel_chat", "text": ".home", "global": True})
+        self.assertEqual(self.wire.until("joined")["realm"], HOME)
+        self.assertEqual(self.wire.until("styled_chat")["text"], "Joining Home")
+        self.wire.send({"type": "channel_chat", "text": ".visit Test", "global": True})
+        self.assertEqual(self.wire.until("styled_chat")["text"], "That is your own Home.")
+        self.wire.send({"type": "channel_chat", "text": ".visit Nobody", "global": True})
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "No online player named Nobody.")
+        self.wire.send({"type": "channel_chat", "text": ".random", "global": True})
+        joined = self.wire.until("joined")
+        self.assertEqual(joined["realm"]["kind"], "dimension")
+        self.assertEqual(self.wire.until("styled_chat")["text"], "Joining Test realm")
+        self.wire.send({"type": "channel_chat", "text": ".go nope", "global": True})
+        self.assertEqual(self.wire.until("styled_chat")["text"], "Unknown realm: nope")
+
     def test_reference_worlds_shop_and_leaderboard(self):
         self.wire.send({"type": "list_realms"})
         self.assertEqual(self.wire.until("realms")["dimensions"], [DIM["key"]])

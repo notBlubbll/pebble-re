@@ -339,6 +339,10 @@ These are implemented by `_re/server.py` with optional policies in
 | `.hub` | emulator dot command | Join the Hall. |
 | `.realm`, `.dimension` | emulator dot command | Report the current realm (Hall, your home, or dimension title + key). |
 | `.realm <name\|key>`, `.dimension <name\|key>` | emulator dot command | Join the Hall/home, a dimension by title/key/unique prefix, or an online player's realm. `.realm list` also lists realms; `.realm random` joins a random dimension. |
+| `.go <realm>`, `.goto <realm>`, `.join <realm>` | emulator dot command | Same resolver/join path as `.realm <name\|key>`; `/go`, `/goto`, `/join` reach these after slash-prefix rewriting. |
+| `.home` | emulator dot command | Join your own Home realm. |
+| `.visit <player>` | emulator dot command | Join an online player's Home realm by exact name or unique prefix; `/visit` reaches this after slash-prefix rewriting. |
+| `.random` | emulator dot command | Join a random generated dimension (excluding the current one when possible). |
 | `.realms [filter]` | emulator dot command | Refresh the client realm list (`realms` + `dimension_directory`) and print one `- ` bullet per realm in chat: Hall, your home, then every generated dimension (title, or title + key when duplicate titles exist). Optional filter shows only matching lines. `/realms` reaches this after slash-prefix rewriting. |
 | `.d <item> [count]`, `.drop ...` | emulator dot command | Spawn a ground item (id/count form; emulator item support is limited). |
 | `.g`, `.dupe` | emulator dot command | Print a notice that inventory grants need the proxy; the local server can only drop items. |

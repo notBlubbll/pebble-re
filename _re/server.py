@@ -1015,6 +1015,52 @@ def dot_command(c, state, text):
         send_realm_list(c)
         for line in realm_list_lines(arg_text):
             cheat_notice(c, state, line)
+    elif head in (".go", ".goto", ".join"):
+        if not arg_text:
+            cheat_notice(c, state, "Use /go <realm name>")
+        else:
+            target, label, kind = resolve_local_realm(state, arg_text)
+            if target is None:
+                cheat_notice(c, state, f"Unknown realm: {arg_text}")
+            else:
+                join_realm(c, state, target)
+                suffix = "'s realm" if kind == "player" else ""
+                cheat_notice(c, state, f"Joining {label}{suffix}")
+    elif head == ".home" and len(parts) == 1:
+        join_realm(c, state, {"kind": "home", "owner": state["id"]})
+        cheat_notice(c, state, "Joining Home")
+    elif head == ".visit":
+        if not arg_text:
+            cheat_notice(c, state, "Use /visit <player>")
+        else:
+            wanted = arg_text.lstrip("@").casefold()
+            with lock:
+                peers = [peer for peer in SESSIONS.values()
+                         if peer.get("joined") and isinstance(peer.get("name"), str)]
+            target = next((peer for peer in peers
+                           if peer["name"].casefold() == wanted), None)
+            if target is None:
+                matches = [peer for peer in peers
+                           if peer["name"].casefold().startswith(wanted)]
+                if len(matches) == 1:
+                    target = matches[0]
+            if target is None:
+                cheat_notice(c, state, f"No online player named {arg_text}.")
+            elif target["id"] == state["id"]:
+                cheat_notice(c, state, "That is your own Home.")
+            else:
+                join_realm(c, state, {"kind": "home", "owner": target["id"]})
+                cheat_notice(c, state, f"Joining {target['name']}'s home")
+    elif head == ".random" and len(parts) == 1:
+        dimensions = realm_catalog()
+        current = (state.get("realm") or {}).get("key")
+        candidates = [d for d in dimensions if d.get("key") != current] or dimensions
+        if not candidates:
+            cheat_notice(c, state, "No realms in the realm list yet.")
+        else:
+            entry = random.choice(candidates)
+            join_realm(c, state, {"kind": "dimension", "key": entry["key"]})
+            cheat_notice(c, state, f"Joining {entry.get('title') or entry['key']}")
     elif head == ".hub" and len(parts) == 1:
         join_realm(c, state, {"kind": "hall"})
     elif head in (".d", ".drop") and len(parts) in (2, 3):
