@@ -522,6 +522,227 @@ def save_realm_spawn(key, pos):
     os.replace(tmp, path)
 
 
+CHEST_BLOCK_IDS = {35, 37, 110, 237, 255}
+GRAVESTONE_BLOCK_ID = 237
+
+
+def chests_path(key):
+    return os.path.join(realm_state_dir(key), "chests.json")
+
+
+def pos_key(pos):
+    return ",".join(str(int(v)) for v in pos)
+
+
+def parse_pos_key(key):
+    return tuple(int(v) for v in key.split(","))
+
+
+def _clean_chest_pos(value):
+    if (not isinstance(value, list) or len(value) != 3
+            or any(type(v) is not int for v in value)):
+        raise ValueError("invalid chest position")
+    x, y, z = value
+    if not (0 <= x <= 65535 and 0 <= z <= 65535 and 0 <= y <= 255):
+        raise ValueError("chest position out of range")
+    return [x, y, z]
+
+
+def _clean_chest_items(items):
+    if not isinstance(items, list) or len(items) > 128:
+        raise ValueError("invalid chest items")
+    out = []
+    seen = set()
+    for raw in items:
+        if not isinstance(raw, dict):
+            raise ValueError("invalid chest item")
+        slot = raw.get("slot")
+        iid = raw.get("id")
+        count = raw.get("n")
+        if type(slot) is not int or not 0 <= slot <= 255 or slot in seen:
+            raise ValueError("invalid chest slot")
+        if type(iid) is not int or not 0 <= iid <= 65535:
+            raise ValueError("invalid chest item id")
+        if type(count) is not int or not 1 <= count <= 65535:
+            raise ValueError("invalid chest item count")
+        item = {"slot": slot, "id": iid, "n": count}
+        if "data" in raw:
+            data = raw["data"]
+            if type(data) is not int or not 0 <= data < 2**32:
+                raise ValueError("invalid chest item data")
+            item["data"] = data
+        seen.add(slot)
+        out.append(item)
+    out.sort(key=lambda item: item["slot"])
+    return out
+
+
+def _clean_chest_data(raw):
+    cells = {}
+    raw_cells = raw.get("cells") if isinstance(raw, dict) and isinstance(raw.get("cells"), dict) else {}
+    for key, value in raw_cells.items():
+        if not isinstance(value, dict):
+            continue
+        try:
+            pos = _clean_chest_pos([int(v) for v in str(key).split(",")])
+            items = _clean_chest_items(value.get("items") or [])
+        except (ValueError, TypeError):
+            continue
+        pkey = pos_key(pos)
+        owner = value.get("owner") if isinstance(value.get("owner"), str) else None
+        box = value.get("box") if isinstance(value.get("box"), str) else pkey
+        cells[pkey] = {"items": items, "owner": owner, "grave": bool(value.get("grave")),
+                       "box": box, "open": bool(value.get("open"))}
+    revision = raw.get("revision", 0) if isinstance(raw, dict) else 0
+    if type(revision) is not int or revision < 0:
+        revision = 0
+    return {"revision": revision, "cells": cells}
+
+
+def load_chest_data(key):
+    try:
+        with open(chests_path(key), encoding="utf-8") as f:
+            return _clean_chest_data(json.load(f))
+    except (OSError, ValueError, TypeError):
+        return {"revision": 0, "cells": {}}
+
+
+def save_chest_data(key, data):
+    path = chests_path(key)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"revision": data.get("revision", 0), "cells": data["cells"]}, f)
+    os.replace(tmp, path)
+
+
+def chest_entries_wire(cells, only_keys=None):
+    entries = []
+    for pkey in sorted(cells, key=parse_pos_key):
+        if only_keys is not None and pkey not in only_keys:
+            continue
+        cell = cells[pkey]
+        entries.append({"position": list(parse_pos_key(pkey)),
+                        "filled": bool(cell.get("items")),
+                        "open": bool(cell.get("open", False))})
+    return entries
+
+
+def owned_grave_cells(r, key, ident, cells=None):
+    if cells is None:
+        cells = load_chest_data(key)["cells"]
+    out = []
+    for pkey, cell in cells.items():
+        if cell.get("owner") != ident or not cell.get("grave"):
+            continue
+        pos = parse_pos_key(pkey)
+        state = current_block_state(r, pos)
+        if isinstance(state, int) and (state >> 6) == GRAVESTONE_BLOCK_ID:
+            out.append(list(pos))
+    out.sort()
+    return out
+
+
+def send_grave_owned(ident, r, key):
+    if not ident:
+        return
+    with lock:
+        peer = SESSIONS.get(ident)
+        peer_sock = CLIENTS.get(ident)
+        if (not peer or not peer_sock or not peer.get("joined")
+                or peer.get("realm") != r):
+            return
+        try:
+            send(peer_sock, {"type": "grave_owned", "realm": r,
+                             "cells": owned_grave_cells(r, key, ident)})
+        except OSError:
+            pass
+
+
+def backfill_graves_from_progress():
+    """Seed missing gravestone edits and chest cells from saved progress files."""
+    try:
+        names = sorted(os.listdir(STATE))
+    except OSError:
+        return
+    for name in names:
+        if not (name.startswith("progress-") and name.endswith(".json")):
+            continue
+        ident = name[len("progress-"):-len(".json")]
+        if not re.fullmatch(r"[0-9a-f]{32}", ident):
+            continue
+        try:
+            pages = load_progress(ident)
+            if not pages:
+                continue
+            blob = b"".join(base64.b64decode(page["data"], validate=True) for page in pages)
+            decoder = zlib.decompressobj(31)
+            raw = decoder.decompress(blob, 64 * 1024 * 1024 + 1)
+            if len(raw) > 64 * 1024 * 1024 or not decoder.eof:
+                continue
+            progress = json.loads(raw)
+        except (OSError, ValueError, KeyError, TypeError, zlib.error):
+            continue
+        graves = progress.get("graves") if isinstance(progress, dict) else None
+        if not isinstance(graves, list):
+            continue
+        inv = progress.get("inventory") if isinstance(progress, dict) else None
+        containers = inv.get("containers") if isinstance(inv, dict) else None
+        for grave in graves:
+            if not isinstance(grave, dict):
+                continue
+            r = grave.get("realm")
+            if not isinstance(r, dict) or r.get("kind") not in ("hall", "home", "dimension"):
+                continue
+            try:
+                top = _clean_chest_pos(grave.get("position"))
+            except (ValueError, TypeError):
+                continue
+            grave_state = grave.get("state")
+            if type(grave_state) is not int or not 0 <= grave_state <= 65535:
+                continue
+            key = realm_key(r)
+            top_key = pos_key(top)
+            ed = load_edits(key)
+            if ed.get(top_key) in (None, 0):
+                ed[top_key] = grave_state
+                save_edits(key, ed, load_revision(key) + 1)
+            data = load_chest_data(key)
+            cells = data["cells"]
+            box = f"grave:{ident}:{top_key}"
+            changed = False
+            if top_key not in cells:
+                items = []
+                box_id = grave.get("box_id")
+                container = None
+                if isinstance(containers, dict) and box_id is not None:
+                    container = containers.get(str(box_id))
+                if isinstance(container, list):
+                    for index, stack in enumerate(container):
+                        if (not isinstance(stack, dict)
+                                or type(stack.get("id")) is not int or stack["id"] <= 0
+                                or type(stack.get("n")) is not int or stack["n"] <= 0):
+                            continue
+                        item = {"slot": index, "id": stack["id"], "n": stack["n"]}
+                        data_val = stack.get("data")
+                        if type(data_val) is int and data_val != 0:
+                            item["data"] = data_val
+                        items.append(item)
+                cells[top_key] = {"items": items, "owner": ident, "grave": True,
+                                  "box": box, "open": False}
+                changed = True
+            bottom = [top[0], top[1] - 1, top[2]]
+            if bottom[1] >= 0:
+                bottom_key = pos_key(bottom)
+                if bottom_key not in cells:
+                    cells[bottom_key] = {"items": [], "owner": ident, "grave": True,
+                                         "box": box, "open": False}
+                    changed = True
+            if changed:
+                data["revision"] = int(data.get("revision", 0)) + 1
+                save_chest_data(key, data)
+
+
 def migrate_realm_folders():
     """Move legacy flat edits-*.json files into STATE/<realm>/edits.json."""
     try:
@@ -2021,16 +2242,25 @@ def refresh_sim(realm, prefer=None):
         # as authority (earliest-connected wins among equals). `prefer` lets a
         # follower that just spawned a mob locally take over simulation.
         active = [ident for ident in peers if player_mode(SESSIONS[ident]) != "spectator"]
-        if prefer and prefer in active:
+        pool = active or peers
+        if prefer and prefer in pool:
             sim["leader"] = prefer
+        elif previous in pool:
+            sim["leader"] = previous
+        elif previous is None:
+            sim["leader"] = pool[0] if pool else None
         else:
-            sim["leader"] = (active or peers)[0] if peers else None
+            # The old authority left this realm, disconnected or became a
+            # spectator: pick a random remaining active peer as the new leader.
+            sim["leader"] = random.choice(pool) if pool else None
         leader = sim["leader"]
+        peers.sort()
+        changed = previous != leader
         for ident in peers:
             try:
                 send(CLIENTS[ident], {"type": "mob_roles", "realm": realm,
                                      "authority": leader, "peers": peers})
-                if (ident == leader and previous != leader) or (ident != leader and sim["clock"] is not None):
+                if changed or ident != leader:
                     send(CLIENTS[ident], {"type": "clock", "realm": realm,
                                          "lead": ident == leader, "clock": sim["clock"], "snap": True})
             except (OSError, KeyError):
@@ -2541,7 +2771,219 @@ def handle(c, addr):
             elif t == "get_signs":
                 send(c, {"type": "signs", "realm": realm, "revision": 0, "entries": [], "next": None})
             elif t == "get_chests":
-                send(c, {"type": "chests", "realm": realm, "entries": [], "next": None})
+                r = msg.get("realm") if isinstance(msg.get("realm"), dict) else realm
+                if r != state.get("realm"):
+                    r = realm
+                key = realm_key(r)
+                with lock:
+                    data = load_chest_data(key)
+                    cells = data["cells"]
+                    send(c, {"type": "grave_owned", "realm": r,
+                             "cells": owned_grave_cells(r, key, state["id"], cells)})
+                    send(c, {"type": "chests", "realm": r,
+                             "entries": chest_entries_wire(cells), "next": None})
+            elif t == "open_chest":
+                r = msg.get("realm") if isinstance(msg.get("realm"), dict) else realm
+                if r != state.get("realm"):
+                    r = realm
+                request = msg.get("request")
+                try:
+                    if type(request) is not int:
+                        raise ValueError("invalid chest request")
+                    raw_cells = msg.get("cells")
+                    if not isinstance(raw_cells, list) or not 1 <= len(raw_cells) <= 32:
+                        raise ValueError("invalid chest cells")
+                    unique = {}
+                    for p in raw_cells:
+                        pos = _clean_chest_pos(p)
+                        unique[pos_key(pos)] = pos
+                    cells_list = [unique[k] for k in sorted(unique, key=parse_pos_key)]
+                except (ValueError, TypeError):
+                    log(f"  invalid open_chest: {json.dumps(msg, separators=(',', ':'))[:160]}")
+                    continue
+                key = realm_key(r)
+                with lock:
+                    data = load_chest_data(key)
+                    stores = []
+                    for pos in cells_list:
+                        cell = data["cells"].get(pos_key(pos))
+                        stores.append({"position": pos,
+                                       "items": list(cell["items"]) if cell else None})
+                    state["chest_open"] = {"request": request, "realm": r,
+                                           "cells": [pos_key(pos) for pos in cells_list],
+                                           "parts": {}}
+                    send(c, {"type": "chest_opened", "realm": r,
+                             "request": request, "stores": stores})
+            elif t == "chest_part":
+                r = msg.get("realm") if isinstance(msg.get("realm"), dict) else realm
+                request = msg.get("request")
+                store = msg.get("store")
+                session = state.get("chest_open")
+                if (isinstance(session, dict) and session.get("request") == request
+                        and session.get("realm") == r and isinstance(store, dict)):
+                    try:
+                        pos = _clean_chest_pos(store.get("position"))
+                        items = _clean_chest_items(store.get("items") or [])
+                    except (ValueError, TypeError):
+                        continue
+                    pkey = pos_key(pos)
+                    if pkey in session.get("cells", []):
+                        session.setdefault("parts", {})[pkey] = items
+            elif t == "close_chest":
+                r = msg.get("realm") if isinstance(msg.get("realm"), dict) else realm
+                request = msg.get("request")
+                changed = msg.get("changed")
+                session = state.pop("chest_open", None)
+                if not (isinstance(session, dict) and session.get("request") == request
+                        and session.get("realm") == r):
+                    continue
+                if changed is not True:
+                    continue
+                key = realm_key(r)
+                with lock:
+                    data = load_chest_data(key)
+                    cells = data["cells"]
+                    box = f"{state['id']}:{secrets.token_hex(6)}"
+                    touched = []
+                    for pkey in session.get("cells", []):
+                        existing = cells.get(pkey)
+                        part = session.get("parts", {}).get(pkey)
+                        if existing is None:
+                            cells[pkey] = {"items": part if part is not None else [],
+                                           "owner": state["id"], "grave": True,
+                                           "box": box, "open": False}
+                        else:
+                            if part is not None:
+                                existing["items"] = part
+                            if existing.get("owner") is None:
+                                existing["owner"] = state["id"]
+                            if existing.get("box") is None:
+                                existing["box"] = box
+                            existing["open"] = False
+                        touched.append(pkey)
+                    data["revision"] = int(data.get("revision", 0)) + 1
+                    save_chest_data(key, data)
+                    entries = chest_entries_wire(cells, set(touched))
+                    send(c, {"type": "chest_prepared", "realm": r, "request": request})
+                    broadcast_realm(r, {"type": "chests_changed", "realm": r, "entries": entries})
+                    send(c, {"type": "chest_committed", "realm": r, "request": request})
+            elif t == "open_live_chest":
+                r = msg.get("realm") if isinstance(msg.get("realm"), dict) else realm
+                if r != state.get("realm"):
+                    r = realm
+                request = msg.get("request")
+                try:
+                    if type(request) is not int:
+                        raise ValueError("invalid chest request")
+                    raw_cells = msg.get("cells")
+                    if not isinstance(raw_cells, list) or not 1 <= len(raw_cells) <= 32:
+                        raise ValueError("invalid chest cells")
+                    unique = {}
+                    for p in raw_cells:
+                        pos = _clean_chest_pos(p)
+                        unique[pos_key(pos)] = pos
+                    cells_list = [unique[k] for k in sorted(unique, key=parse_pos_key)]
+                except (ValueError, TypeError):
+                    log(f"  invalid open_live_chest: {json.dumps(msg, separators=(',', ':'))[:160]}")
+                    continue
+                key = realm_key(r)
+                with lock:
+                    data = load_chest_data(key)
+                    cells = data["cells"]
+                    stores = []
+                    changed_entries = []
+                    dirty = False
+                    for pos in cells_list:
+                        pkey = pos_key(pos)
+                        cell = cells.get(pkey)
+                        if cell is None:
+                            cell = {"items": [], "owner": None, "grave": False,
+                                    "box": f"chest:{pkey}", "open": True}
+                            cells[pkey] = cell
+                            dirty = True
+                        elif not cell.get("open"):
+                            cell["open"] = True
+                            dirty = True
+                        stores.append({"position": pos, "items": list(cell["items"])})
+                        changed_entries.append({"position": pos,
+                                                "filled": bool(cell["items"]), "open": True})
+                    if dirty:
+                        data["revision"] = int(data.get("revision", 0)) + 1
+                        save_chest_data(key, data)
+                    state["live_chest"] = {"request": request, "realm": r, "key": key,
+                                           "cells": [pos_key(pos) for pos in cells_list]}
+                    send(c, {"type": "chest_opened", "realm": r,
+                             "request": request, "stores": stores})
+                    if dirty:
+                        broadcast_realm(r, {"type": "chests_changed", "realm": r,
+                                            "entries": changed_entries})
+            elif t == "edit_chest":
+                r = msg.get("realm") if isinstance(msg.get("realm"), dict) else realm
+                if r != state.get("realm"):
+                    r = realm
+                edit = msg.get("edit")
+                slot = msg.get("slot")
+                try:
+                    if type(edit) is not int or type(slot) is not int or not 0 <= slot <= 255:
+                        raise ValueError("invalid chest edit")
+                    pos = _clean_chest_pos(msg.get("position"))
+                except (ValueError, TypeError):
+                    continue
+                key = realm_key(r)
+                with lock:
+                    data = load_chest_data(key)
+                    cells = data["cells"]
+                    pkey = pos_key(pos)
+                    cell = cells.get(pkey)
+                    if cell is None:
+                        cell = {"items": [], "owner": None, "grave": False,
+                                "box": f"chest:{pkey}", "open": False}
+                        cells[pkey] = cell
+                    before_filled = bool(cell["items"])
+                    by_slot = {item["slot"]: item for item in cell["items"]}
+                    item = msg.get("item")
+                    if (isinstance(item, dict) and type(item.get("id")) is int
+                            and item["id"] > 0 and type(item.get("n")) is int and item["n"] > 0):
+                        try:
+                            norm = _clean_chest_items([dict(item, slot=slot)])
+                        except (ValueError, TypeError):
+                            norm = None
+                        if norm is not None:
+                            by_slot[slot] = norm[0]
+                    else:
+                        by_slot.pop(slot, None)
+                    cell["items"] = [by_slot[k] for k in sorted(by_slot)]
+                    data["revision"] = int(data.get("revision", 0)) + 1
+                    save_chest_data(key, data)
+                    filled = bool(cell["items"])
+                    entry = {"position": pos, "filled": filled,
+                             "open": bool(cell.get("open"))}
+                send(c, {"type": "chest_edited", "realm": r, "edit": edit, "kept": True})
+                if filled != before_filled:
+                    broadcast_realm(r, {"type": "chests_changed", "realm": r,
+                                        "entries": [entry]}, exclude=state["id"])
+            elif t == "shut_live_chest":
+                r = msg.get("realm") if isinstance(msg.get("realm"), dict) else realm
+                session = state.pop("live_chest", None)
+                if not (isinstance(session, dict) and session.get("realm") == r):
+                    continue
+                key = session.get("key") or realm_key(r)
+                with lock:
+                    data = load_chest_data(key)
+                    cells = data["cells"]
+                    entries = []
+                    for pkey in session.get("cells", []):
+                        cell = cells.get(pkey)
+                        if cell and cell.get("open"):
+                            cell["open"] = False
+                            entries.append({"position": list(parse_pos_key(pkey)),
+                                            "filled": bool(cell["items"]), "open": False})
+                    if entries:
+                        data["revision"] = int(data.get("revision", 0)) + 1
+                        save_chest_data(key, data)
+                if entries:
+                    broadcast_realm(r, {"type": "chests_changed", "realm": r,
+                                        "entries": entries})
             elif t == "get_furnaces":
                 send(c, {"type": "furnaces", "realm": realm, "furnaces": []})
             elif t == "get_vehicles":
@@ -3016,7 +3458,9 @@ def handle(c, addr):
                                 broken.append((pos, prev))
                             prev_shape = ((prev & 63) >> 3) if isinstance(prev, int) else 0
                             new_shape = (new_state & 63) >> 3
-                            if prev_shape != 0 and new_shape == 0:
+                            if (prev_shape != 0 and new_shape == 0 and new_state != 0
+                                    and isinstance(prev, int)
+                                    and (prev >> 6) != GRAVESTONE_BLOCK_ID):
                                 above = (pos[0], pos[1] + 1, pos[2])
                                 if ((r.get("kind") == "hall" and 1 <= above[1] <= 127)
                                         or (r.get("kind") != "hall" and 0 <= above[1] <= 255)):
@@ -3027,7 +3471,7 @@ def handle(c, addr):
                                         continue
                             corrected.append(edit)
                         for edit in corrected:
-                            ed[",".join(str(v) for v in edit["position"])] = edit["state"]
+                            ed[pos_key(edit["position"])] = edit["state"]
                         revision = ent["revision"] + 1
                         save_edits(key, ed, revision)
                         ent["revision"] = revision
@@ -3037,6 +3481,55 @@ def handle(c, addr):
                             broadcast_realm(r, {"type": "block_damage", "realm": r,
                                                 "at": bpos, "state": bstate,
                                                 "damage": 1.0, "breaker": state["id"]})
+                        # Keep the per-realm chest ledger in step with gravestone
+                        # and chest block edits, and notify grave owners.
+                        chest_data = load_chest_data(key)
+                        chest_cells = chest_data["cells"]
+                        chest_dirty = False
+                        removed_boxes = set()
+                        removed_entries = []
+                        affected_owners = set()
+                        for edit in corrected:
+                            pos = list(edit["position"])
+                            pkey = pos_key(pos)
+                            block_id = edit["state"] >> 6
+                            cell = chest_cells.get(pkey)
+                            if cell is not None and block_id not in CHEST_BLOCK_IDS:
+                                removed_boxes.add(cell.get("box") or pkey)
+                            if block_id == GRAVESTONE_BLOCK_ID:
+                                if cell is not None:
+                                    if cell.get("owner"):
+                                        affected_owners.add(cell["owner"])
+                                    if not cell.get("grave"):
+                                        cell["grave"] = True
+                                        chest_dirty = True
+                                else:
+                                    below = chest_cells.get(pos_key([pos[0], pos[1] - 1, pos[2]]))
+                                    if below is not None and below.get("grave") and below.get("owner"):
+                                        chest_cells[pkey] = {
+                                            "items": [], "owner": below["owner"], "grave": True,
+                                            "box": below.get("box") or pkey, "open": False}
+                                        affected_owners.add(below["owner"])
+                                        chest_dirty = True
+                        if removed_boxes:
+                            for pkey in list(chest_cells):
+                                cell = chest_cells[pkey]
+                                if (cell.get("box") or pkey) in removed_boxes:
+                                    if cell.get("owner"):
+                                        affected_owners.add(cell["owner"])
+                                    removed_entries.append({
+                                        "position": list(parse_pos_key(pkey)),
+                                        "filled": False, "open": False})
+                                    del chest_cells[pkey]
+                                    chest_dirty = True
+                        if chest_dirty:
+                            chest_data["revision"] = int(chest_data.get("revision", 0)) + 1
+                            save_chest_data(key, chest_data)
+                        if removed_entries:
+                            broadcast_realm(r, {"type": "chests_changed", "realm": r,
+                                                "entries": removed_entries})
+                        for owner in affected_owners:
+                            send_grave_owned(owner, r, key)
                 except (ValueError, KeyError, TypeError, struct.error, OSError) as exc:
                     log(f"block edit rejected: {exc!r}")
                     send(c, {"type": "error", "message": "Could not save block edits"})
@@ -3319,6 +3812,7 @@ def join_realm(c, state, r):
             refresh_sim(previous)
         refresh_sim(r)
 
+backfill_graves_from_progress()
 open(LOG, "w").close()
 DISCORD_WEBHOOK = discord_webhook.load(os.path.join(STATE, "discord-webhook.json"), log)
 srv = socket.socket()
