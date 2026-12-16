@@ -9,9 +9,10 @@ Set PEBBLE_PROXY_SUPPORTER=1 to give the local client a gold name/cape view.
 Set PEBBLE_PROXY_PORT to choose a different loopback listener port.
 Plain chat ".c" toggles the local view between creative and survival; it is
 never forwarded, because the stock client eats every unknown slash command.
-Cheat chat: ".g <item> [count]" asks the server for a creative_stack, ".d"
-drops the item three blocks ahead, ".s <mob|id>" is spawned client-side by the
-summon hook (item entities like ".s item <item>" fall back to the proxy),
+Cheat chat: ".give <item> [count]" (alias ".g") asks the server for a
+creative_stack, ".d" drops the item three blocks ahead, ".s <mob|id>" is
+spawned client-side by the summon hook (item entities like ".s item <item>"
+fall back to the proxy),
 ".ct [item[:data] [count]
 [interval]]" spawns 1 synthetic ground item every 100 ms (or the given
 count/interval) while filtering their server echoes from this client, and
@@ -55,7 +56,8 @@ VANISH_RETURN_MODE = os.environ.get("PEBBLE_PROXY_VANISH_RETURN_MODE", "")
 PRIVATE_UPSTREAM = os.environ.get("PEBBLE_PROXY_PRIVATE_UPSTREAM", "")
 DROP_UPSTREAM = os.environ.get("PEBBLE_PROXY_DROP_UPSTREAM", "1") != "0"
 
-# "/g <item> [count]" and "/drop <item> [count]" are proxy-local commands.
+# "/give <item> [count]" (alias "/g") and "/drop <item> [count]" are
+# proxy-local commands.
 DROP_MAX_ITEM = 65535
 DROP_MAX_COUNT = 64
 # Names come from the reverse-engineered catalogue in docs/ITEMS.md; the
@@ -126,7 +128,7 @@ PENDING_CLONE_SAVES = {}
 _drop_counter = [0]
 
 
-GIVE_HEADS = (".g", "/g", "g")          # creative_stack: straight to inventory
+GIVE_HEADS = (".give", "/give", ".g", "/g", "give", "g")  # /give main, /g alias
 DROP_HEADS = (".d", ".drop", "/d", "/drop", "d", "drop")  # drop_ground_item: into the world
 SUMMON_HEADS = (".s", "/s", ".summon", "/summon")  # /summon item mirror, server-side
 # `.ct`: spawn N synthetic ground items every interval, kept server-side but
@@ -667,7 +669,7 @@ def encode_progress_frames(save, chunk_size=7500):
 
 
 def parse_cheat_command(text):
-    """Return (action, item_id, count, data, extra) for .g / .d commands."""
+    """Return (action, item_id, count, data, extra) for .give/.g and .d commands."""
     if not isinstance(text, str):
         return None
     parts = text.strip().split()
@@ -2604,7 +2606,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                     if help_cmd:
                         realm = session.get("realm") or last_realm
                         lines = (
-                            "Commands: /g <item> [count], /d|/drop <item> [count], /id, "
+                            "Commands: /give <item> [count] (/g alias), /d|/drop <item> [count], /id, "
                             "/s <mob|id>, /ct, /dupe [count], /setslot <1-13|slot> <item|clear>",
                             "World/player: /go|/goto|/join <realm|player>, /hub, /home, "
                             "/realm|/dimension [realm|player], /seed, /hub-template "
@@ -2646,7 +2648,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                             and isinstance(m.get("text"), str)
                             and m["text"].strip().startswith(".")):
                         realm = session.get("realm") or last_realm
-                        hint = ("Unknown cheat command: /g /d /drop <item>[:data] [count], "
+                        hint = ("Unknown cheat command: /give <item>[:data] [count] (/g alias), "
+                                 "/d /drop <item>[:data] [count], "
                                  "/id, /s <mob|id>, /ct, /dupe [count], /go|/goto|/join <realm>, /hub, "
                                  "/home, /realm|/dimension [realm|player], /seed, /hub-template, "
                                  "/tpa <player>, /tpaccept, /tpdeny, "

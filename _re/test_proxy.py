@@ -65,7 +65,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                "LIVE_CREATIVE_IDS": frozenset({1,2,3,4,5,6,7,8,10,35,36,41,42,45,
                                               50,55,56,57,89,91,96,105,106,107,108,206}),
                "base64": base64, "gzip": gzip,
-               "GIVE_HEADS": (".g", "/g", "g"),
+               "GIVE_HEADS": (".give", "/give", ".g", "/g", "give", "g"),
                "DROP_HEADS": (".d", ".drop", "/d", "/drop", "d", "drop"),
                "SUMMON_HEADS": (".s", "/s", ".summon", "/summon"),
                "CT_COUNT": 1, "CT_INTERVAL": 0.1, "CT_IDS": set(),
@@ -935,16 +935,21 @@ class CheatCommands(unittest.TestCase):
         self.assertEqual(replies[0]["text"], "Dropped 1 Stone")
 
     def test_dot_g_requests_an_inventory_stack(self):
-        _, upstream, replies = self.run_pump([{"type": "chat", "text": ".g 1"}],
-                                             drop_reply="cheats")
-        self.assertEqual(upstream, [{"type": "creative_stack", "item": 1, "count": 1}])
-        self.assertEqual(replies[0]["text"], "Gave 1 Stone")
+        for command in (".give 1", "/give 1", ".g 1", "/g 1"):
+            with self.subTest(command=command):
+                _, upstream, replies = self.run_pump(
+                    [{"type": "chat", "text": command}], drop_reply="cheats")
+                self.assertEqual(upstream, [{"type": "creative_stack", "item": 1, "count": 1}])
+                self.assertEqual(replies[0]["text"], "Gave 1 Stone")
 
     def test_dot_g_count_and_name(self):
-        _, upstream, replies = self.run_pump([{"type": "chat", "text": ".g 256 5"}],
-                                             drop_reply="cheats")
-        self.assertEqual(upstream[-1], {"type": "creative_stack", "item": 256, "count": 5})
-        self.assertEqual(replies[0]["text"], "Gave 5 Stick")
+        for command in (".give 256 5", "/give 256 5", ".g 256 5", "/g 256 5"):
+            with self.subTest(command=command):
+                _, upstream, replies = self.run_pump(
+                    [{"type": "chat", "text": command}], drop_reply="cheats")
+                self.assertEqual(upstream[-1],
+                                 {"type": "creative_stack", "item": 256, "count": 5})
+                self.assertEqual(replies[0]["text"], "Gave 5 Stick")
 
     def test_yaw_turns_the_drop_direction(self):
         messages = [{"type": "pose_motion", "position": [0.0, 64.0, 0.0],
@@ -967,10 +972,12 @@ class CheatCommands(unittest.TestCase):
         self.assertEqual(upstream[-1], {"type": "creative_stack", "item": 1, "count": 1})
 
     def test_slash_forms_still_work_for_forwarding_clients(self):
-        _, upstream, replies = self.run_pump([{"type": "chat", "text": "/g 1"}],
-                                             drop_reply="cheats")
-        self.assertEqual([m["type"] for m in upstream], ["creative_stack"])
-        self.assertEqual(replies[0]["text"], "Gave 1 Stone")
+        for command in ("/give 1", "/g 1", ".give 1", ".g 1"):
+            with self.subTest(command=command):
+                _, upstream, replies = self.run_pump(
+                    [{"type": "chat", "text": command}], drop_reply="cheats")
+                self.assertEqual([m["type"] for m in upstream], ["creative_stack"])
+                self.assertEqual(replies[0]["text"], "Gave 1 Stone")
         for command in ("/drop 1", "/d 1", ".drop 1", ".d 1"):
             with self.subTest(command=command):
                 _, upstream, replies = self.run_pump(
@@ -986,7 +993,9 @@ class CheatCommands(unittest.TestCase):
                 self.assertEqual(upstream, [])
                 self.assertEqual(replies[0]["from"]["name"], "CHEATS")
                 self.assertIn("Unknown cheat command", replies[0]["text"])
-                self.assertIn("/g /d /drop", replies[0]["text"])
+                self.assertIn("/give", replies[0]["text"])
+                self.assertIn("/g alias", replies[0]["text"])
+                self.assertIn("/d /drop", replies[0]["text"])
                 self.assertNotIn(".g/.d", replies[0]["text"])
 
     def test_help_lists_slash_prefixed_commands(self):
@@ -996,7 +1005,7 @@ class CheatCommands(unittest.TestCase):
                     [{"type": "chat", "text": command}], drop_reply="cheats")
                 self.assertEqual(upstream, [])
                 text = "\n".join(reply["text"] for reply in replies)
-                for expected in ("/g <item>", "/d|/drop", "/id", "/s <mob|id>",
+                for expected in ("/give <item>", "/g alias", "/d|/drop", "/id", "/s <mob|id>",
                                  "/go|/goto", "/home", "/realm|/dimension",
                                  "/time set", "/time add", "/day", "/day-on",
                                  "/day-off", "/night", "/fly",

@@ -2,29 +2,31 @@
 
 **Pebble Proxy** (`_re/proxy.py`) is our local official-server proxy. The
 independent-server experiment and the official-server proxy are separate.
-The proxy offers two local-only conveniences: the `/g` drop command and the
-split `/v` toggle below. Use only with a disposable profile; a copied local
+The proxy offers two local-only conveniences: the `/give` item command
+(`/g` alias) and the split `/v` toggle below. Use only with a disposable profile; a copied local
 profile does not isolate an official online account or world.
 
-## Cheat commands: `.g`, `.d`, `.s`, `.dupe`
+## Cheat commands: `.give`, `.d`, `.s`, `.dupe`
 
 All are proxy-local chat commands: the frame is consumed at the proxy and
 never forwarded. They are plain text on purpose - the stock client eats every
 unknown `/` token before it reaches the proxy, so the dot forms are the only ones
-that arrive. `/g`, `/d`, `/drop` and `/s` still work for clients that forward them.
+that arrive. `/give`, `/g`, `/d`, `/drop` and `/s` still work for clients that
+forward them; with `slash-prefix.pbmod`, `/give` (the main form) and `/g` (its
+alias) reach the proxy as `.give` / `.g`.
 
 `<item>` accepts `<id>`, `<id>:<data>`, a known item name from
 `_re/item_names.py`, or a namespaced shop grant such as `cape:snowfall`,
 `cosmetic:elf_boots`, or `item:christmas_tree` (case-insensitive; mapped like
 the client's own grant parser, with `cape:snowfall` producing item 297 with
-`mat: 3`). The data suffix selects a block/item variant, for example `.g 212:34`
-for Mintfrost (block 212, data 34; data 50 selects the same variant).
+`mat: 3`). The data suffix selects a block/item variant, for example `.give 212:34`
+(or `.g 212:34`) for Mintfrost (block 212, data 34; data 50 selects the same variant).
 
 | command | what goes upstream | reply |
 |---|---|---|
-| `.g <item> [count]` | `creative_stack {item, count}` - into your inventory; falls back to a drop at your feet when the server would refuse the id or a nonzero data suffix is given (creative_stack has no data field) | `Gave 1 Stone` / `Dropped 1 item 212:34 at your feet (give refused)` |
+| `.give <item> [count]` / `.g <item> [count]` | `creative_stack {item, count}` - into your inventory; `/give` is the main form and `/g` is its alias. Falls back to a drop at your feet when the server would refuse the id or a nonzero data suffix is given (creative_stack has no data field) | `Gave 1 Stone` / `Dropped 1 item 212:34 at your feet (give refused)` |
 | `.d <item> [count]` / `.drop <item> [count]` | `throw_ground_item` three blocks in front of you; count is clamped to the item's max stack (64/16/99/1), `data` is kept and `max` is sent like the client's `/summon item`. With `slash-prefix.pbmod`, `/d` and `/drop` reach these aliases; `.drop` is accepted too. | `Dropped 1 Stone` |
-| `.s [item] <item> [count] [x y z]` | proxy fallback for item entities only (use `.g`/`.d` for ordinary items): server-visible mirror of the client's `/summon item`: `throw_ground_item` with `max`/`data`; a count larger than one stack is split into multiple stack-sized ground entities (for example `.s minecart 3` sends three `n=1` Minecarts); optional coordinates are block coordinates centered at `x+0.5, y+0.1, z+0.5` (`~` is relative to the last pose); without coordinates it drops three blocks ahead. Mob names and numeric mob ids are handled client-side (see the `.s <mob|id>` note below). | `Dropped 3 x Minecart` |
+| `.s [item] <item> [count] [x y z]` | proxy fallback for item entities only (use `.give`/`.g`/`.d` for ordinary items): server-visible mirror of the client's `/summon item`: `throw_ground_item` with `max`/`data`; a count larger than one stack is split into multiple stack-sized ground entities (for example `.s minecart 3` sends three `n=1` Minecarts); optional coordinates are block coordinates centered at `x+0.5, y+0.1, z+0.5` (`~` is relative to the last pose); without coordinates it drops three blocks ahead. Mob names and numeric mob ids are handled client-side (see the `.s <mob|id>` note below). | `Dropped 3 x Minecart` |
 | `.ct [item[:data] [count] [interval] [x y z]]` | toggles a repeating burst of `throw_ground_item` frames: default 1 item every 100 ms (or `count` / `interval`), each stack `n=1`; item defaults to the held item (fallback `1` Stone). Optional block coordinates `x y z` (centered at `x+0.5, y+0.1, z+0.5`; `~` is relative to the last pose) spawn there instead of at the player; `.ct <item> x y z` and `.ct <item> <count> <interval> x y z` also work. The proxy adds every generated ground id to `CT_IDS` and filters those ids out of `ground_dropped`, `ground_news` and `ground_items` for this client, so they exist server-side but stay invisible client-side. `.ct stop` / `.ct off` stops the loop and joins its worker (existing items remain hidden). | `.ct: 1 x Stone every 0.1s at (10.5, 20.1, 30.5) (client-side hidden)` |
 | `.dupe [count]` | `throw_ground_item` copies of the held stack, `count` times, at your feet | `Duped 1 Stone` |
 | `.id` | reports the currently held hotbar item: uses the live `outfit` frame's `held` id (sent on every slot change) to pick the matching stack from the latest complete `save_progress` batch, so a stale saved `sel` cannot report the slot to the left; falls back to `sel` before an outfit frame is seen. Both `.id` and `/id` are accepted. | `Held: Bells (id 209, meta 1, count 3)` / `Held: empty` |
@@ -59,8 +61,8 @@ mob upstream; the Hall has no mob simulation). It accepts the same options as
 `.s item <item> ...`, specs such as `.s 212:34 3`, and unknown/other names fall
 through to the proxy's item-entity fallback above; because the item catalogue
 also has `jelly`, `fire_jelly` and `water_jelly`, those three names are treated
-as mobs locally - use `.s item jelly` for the item. `.g`/`.d` remain the item
-commands.
+as mobs locally - use `.s item jelly` for the item. `.give`/`.g`/`.d` remain
+the item commands.
 
 `.clone` and `.setslot` use the latest complete `save_progress` batch from your
 client. `.clone` takes the target armor from the `outfits` cache populated from
@@ -125,17 +127,17 @@ Mintfrost, `200` -> White Stone Bricks). Ids neither table covers print
 `item <id>`. The `1 -> Stone` material id is the operator mapping and is marked
 as such in `item_names.py`.
 
-`.g` tries `creative_stack` only for ids in the 1207 client's 26-id live
-creative whitelist (`1-8, 10, 35, 36, 41, 42, 45, 50, 55-57, 89, 91, 96,
-105-108, 206`) with no data suffix. The official server has its own availability
-check and can still refuse one of those ids with "That stack is unavailable in
-live creative mode." (for example item `3`). When that error answers a synthetic
-`.g` request, the proxy suppresses the error, sends a `throw_ground_item` at the
-player's feet, replies `Dropped N <item> at your feet (give refused)`, and
-remembers the refused id for the rest of the connection so later `.g` calls for
-it drop directly. Ids outside the client whitelist and data-bearing stacks drop
-at the feet without asking the server. `.d` uses the same drop path directly,
-three blocks ahead.
+`.give` (and its alias `.g`) tries `creative_stack` only for ids in the 1207
+client's 26-id live creative whitelist (`1-8, 10, 35, 36, 41, 42, 45, 50,
+55-57, 89, 91, 96, 105-108, 206`) with no data suffix. The official server has
+its own availability check and can still refuse one of those ids with "That
+stack is unavailable in live creative mode." (for example item `3`). When that
+error answers a synthetic `.give`/`.g` request, the proxy suppresses the error,
+sends a `throw_ground_item` at the player's feet, replies `Dropped N <item> at
+your feet (give refused)`, and remembers the refused id for the rest of the
+connection so later `.give`/`.g` calls for it drop directly. Ids outside the
+client whitelist and data-bearing stacks drop at the feet without asking the
+server. `.d` uses the same drop path directly, three blocks ahead.
 
 Anything starting with `.` is **fail-closed**: even a line that does not parse
 (`.d dirt 10`, `.nope`) is swallowed at the proxy and answered with
@@ -415,7 +417,7 @@ second switches back.
 A slash command cannot do this from a stock client: every unknown `/` token is
 eaten by the dispatcher before the proxy sees it, which is why this is plain
 text. With the `slash-prefix.pbmod` clientside package, single-slash input is
-rewritten to the dot path (`/go`, `/goto`, `/g`, `/ct`, `/realm`, `/dimension`,
+rewritten to the dot path (`/give`, `/g`, `/go`, `/goto`, `/ct`, `/realm`, `/dimension`,
 `/hub`, ... reach the proxy; `/c` and `/s` force local creative/survival client-side, `/s <mob>`
 still summons, `/fly` runs the stock creative fly toggle, `/gold <n>` sets the
 client coins field, `/hub` enters the Hall and `/home` joins your own Home via
