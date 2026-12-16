@@ -1621,6 +1621,31 @@ class ServerProtocol(unittest.TestCase):
         self.wire.send({"type": "channel_chat", "text": ".seed", "global": True})
         self.assertEqual(self.wire.until("styled_chat")["text"], "Seed: 42")
 
+    def test_realm_edits_are_stored_in_per_realm_folders(self):
+        self.join(HALL)
+        self.wire.send({"type": "edit_blocks", "realm": HALL, "edits": [
+            {"position": [1, 2, 3], "state": 64}]})
+        self.wire.until("blocks_changed")
+        hall_path = Path(self.tmp.name) / "hall" / "edits.json"
+        self.assertTrue(hall_path.is_file())
+        self.assertIn("1,2,3", json.loads(hall_path.read_text(encoding="utf-8"))["edits"])
+
+        self.join(HOME)
+        self.wire.send({"type": "edit_blocks", "realm": HOME, "edits": [
+            {"position": [4, 5, 6], "state": 64}]})
+        self.wire.until("blocks_changed")
+        home_path = Path(self.tmp.name) / f"home_{PLAYER}" / "edits.json"
+        self.assertTrue(home_path.is_file())
+        self.assertIn("4,5,6", json.loads(home_path.read_text(encoding="utf-8"))["edits"])
+
+        self.join(DIM)
+        self.wire.send({"type": "edit_blocks", "realm": DIM, "edits": [
+            {"position": [7, 8, 9], "state": 64}]})
+        self.wire.until("blocks_changed")
+        dim_path = Path(self.tmp.name) / f"realm_{DIM['key']}" / "edits.json"
+        self.assertTrue(dim_path.is_file())
+        self.assertIn("7,8,9", json.loads(dim_path.read_text(encoding="utf-8"))["edits"])
+
     def test_speed_fallback_notice(self):
         self.join(HALL)
         self.wire.send({"type": "channel_chat", "text": ".speed 2", "global": True})

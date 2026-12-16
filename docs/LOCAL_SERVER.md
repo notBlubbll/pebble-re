@@ -11,6 +11,10 @@ Client and server state, captured packets, login tokens, webhook configuration,
 and real player appearances must remain private. The client can make writes
 outside its configured save root; complete isolation is not established.
 
+Realm saves live in one folder per realm under `STATE`: `STATE/hall/edits.json`,
+`STATE/home_<owner>/edits.json`, and `STATE/realm_<dimension-key>/edits.json`
+(legacy flat `STATE/edits-*.json` files are migrated automatically on startup).
+
 Published player paintings (`publish_painting`) are stored newest-first in
 `STATE/paintings.json`, broadcast as `painting_shared` to joined clients, and
 returned (all stored records plus the newest 9 ids in `recent_paintings`) when a

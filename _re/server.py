@@ -329,10 +329,12 @@ def home_seed(ident):
         if type(seed) is not int or not 0 <= seed < 2**64:
             # Existing profiles were created with the old global seed. Preserve
             # that terrain, rather than silently regenerating their worlds.
+            home_key = "home:" + ident
             legacy = ((ident == FIXED and LEGACY_HOME_SEED is not None)
                       or os.path.isfile(progress_path(ident))
                       or os.path.isfile(player_path(ident))
-                      or os.path.isfile(edits_path("home:" + ident)))
+                      or os.path.isfile(edits_path(home_key))
+                      or os.path.isfile(legacy_edits_path(home_key)))
             if legacy and LEGACY_HOME_SEED is None:
                 raise ValueError("legacy home seed unavailable; configure PEBBLE_LEGACY_CONFIG")
             seed = LEGACY_HOME_SEED if legacy else secrets.randbits(64)
@@ -374,12 +376,44 @@ def leaderboard_rows(state, standing):
                          "online": ident in CLIENTS, "standing": score, "look": 0})
         return sorted(rows, key=lambda row: (-row["standing"]["worth"], row["name"]))
 
+def _safe_realm_name(value):
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", str(value)).strip("_") or "realm"
+
+
+def realm_dir_name(key):
+    """Folder name under STATE for a realm key (hall, home:<owner>, dimension:<key>)."""
+    if key == "hall":
+        return "hall"
+    if key.startswith("home:"):
+        return "home_" + _safe_realm_name(key[5:])
+    if key.startswith("dimension:"):
+        return "realm_" + _safe_realm_name(key[10:])
+    return "realm_" + _safe_realm_name(key)
+
+
+def realm_state_dir(key):
+    return os.path.join(STATE, realm_dir_name(key))
+
+
 def edits_path(key):
+    return os.path.join(realm_state_dir(key), "edits.json")
+
+
+def legacy_edits_path(key):
     return os.path.join(STATE, "edits-" + key.replace(":", "_").replace("/", "_") + ".json")
+
+
+def _edits_source_path(key):
+    path = edits_path(key)
+    if os.path.isfile(path):
+        return path
+    legacy = legacy_edits_path(key)
+    return legacy if os.path.isfile(legacy) else path
+
 
 def load_edits(key):
     try:
-        with open(edits_path(key), encoding="utf-8") as f:
+        with open(_edits_source_path(key), encoding="utf-8") as f:
             data = json.load(f)
         return data.get("edits", {}) if "edits" in data and "revision" in data else data
     except FileNotFoundError:
@@ -387,17 +421,47 @@ def load_edits(key):
 
 def load_revision(key):
     try:
-        with open(edits_path(key), encoding="utf-8") as f:
+        with open(_edits_source_path(key), encoding="utf-8") as f:
             data = json.load(f)
         return data.get("revision", 0) if "edits" in data else 0
     except FileNotFoundError:
         return 0
 
 def save_edits(key, ed, revision):
-    tmp = edits_path(key) + ".tmp"
+    path = edits_path(key)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump({"revision": revision, "edits": ed}, f)
-    os.replace(tmp, edits_path(key))
+    os.replace(tmp, path)
+
+
+def migrate_realm_folders():
+    """Move legacy flat edits-*.json files into STATE/<realm>/edits.json."""
+    try:
+        names = os.listdir(STATE)
+    except OSError:
+        return
+    for name in names:
+        if not (name.startswith("edits-") and name.endswith(".json")):
+            continue
+        raw = name[len("edits-"):-len(".json")]
+        if raw == "hall":
+            key = "hall"
+        elif raw.startswith("home_"):
+            key = "home:" + raw[5:]
+        elif raw.startswith("dimension_"):
+            key = "dimension:" + raw[10:]
+        else:
+            continue
+        source = os.path.join(STATE, name)
+        target = edits_path(key)
+        if os.path.isfile(source) and not os.path.isfile(target):
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            os.replace(source, target)
+
+
+migrate_realm_folders()
 
 
 def progress_path(ident):
