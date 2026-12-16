@@ -1627,6 +1627,22 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(self.wire.until("joined")["realm"], HALL)
         self.assertEqual(self.wire.until("styled_chat")["text"], "Joining Hall")
 
+    def test_day_and_time_slash_commands_via_chat_and_channel_chat(self):
+        self.join(HALL)
+        self.assertEqual(self.wire.until("clock")["clock"]["time"], 1000.0)
+        self.wire.send({"type": "chat", "text": "/day"})
+        clock = self.wire.until("clock")
+        self.assertEqual(clock["clock"]["time"], 1000.0)
+        self.assertIn("Time set to 1000", self.wire.until("styled_chat")["text"])
+        self.wire.send({"type": "channel_chat", "text": "/night", "global": True})
+        clock = self.wire.until("clock")
+        self.assertEqual(clock["clock"]["time"], 13000.0)
+        self.assertIn("Time set to 13000", self.wire.until("styled_chat")["text"])
+        self.wire.send({"type": "channel_chat", "text": ".day-on", "global": True})
+        clock = self.wire.until("clock")
+        self.assertEqual(clock["clock"]["time"], 1000.0)
+        self.assertEqual(self.wire.until("styled_chat")["text"], "Day lock on.")
+
     def test_dot_go_goto_join_visit_home_and_random(self):
         self.join(HALL)
         for command in (".go Test realm", ".goto Test realm", ".join Test realm"):

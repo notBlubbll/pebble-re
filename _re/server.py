@@ -1855,6 +1855,10 @@ def handle(c, addr):
                 chat_text = msg.get("text")
                 if isinstance(chat_text, str) and chat_text.strip().startswith("."):
                     dot_command(c, state, chat_text.strip())
+                elif (isinstance(chat_text, str) and chat_text.strip().startswith("/")
+                      and parse_time_command("." + chat_text.strip()[1:]) is not None):
+                    action, value = parse_time_command("." + chat_text.strip()[1:])
+                    handle_time_command(c, state, action, value)
                 else:
                     channel_chat(c, state, msg, discord_explicit=True)
             elif t == "chat":
@@ -1873,6 +1877,9 @@ def handle(c, addr):
                                                 "global": cmd == "global",
                                                 "friends": cmd == "friends"},
                                      discord_explicit=cmd == "global")
+                    elif cmd in ("time", "day", "night", "day-on", "day-off"):
+                        action, value = parse_time_command("." + text[1:].strip())
+                        handle_time_command(c, state, action, value)
                     elif cmd in ("gamemode", "gm", "creative", "survival", "spectator"):
                         choice = cmd if cmd in MODES else (parts[1].lower() if len(parts) > 1 else "")
                         mode = {"0": "survival", "survival": "survival", "1": "creative",
