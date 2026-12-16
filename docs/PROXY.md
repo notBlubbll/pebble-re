@@ -26,7 +26,7 @@ that arrive. `/g`, `/d`, `/drop` and `/s` still work for clients that forward th
 | `.dupe [count]` | `throw_ground_item` copies of the held stack, `count` times, at your feet | `Duped 1 Stone` |
 | `.id` | reports the currently held hotbar item: uses the live `outfit` frame's `held` id (sent on every slot change) to pick the matching stack from the latest complete `save_progress` batch, so a stale saved `sel` cannot report the slot to the left; falls back to `sel` before an outfit frame is seen. Both `.id` and `/id` are accepted. | `Held: Bells (id 209, meta 1, count 3)` / `Held: empty` |
 | `.go <realm name>` | `join` a realm by name: `hall`/`home`, a cached dimension title or `book-…` key (from `dimension_directory`/`dimension_entries`/`realms`), or a known player's realm; sends a normal `join` upstream, so the server still decides. `.hub` (and `/hub`) is an alias for `.go hall`; `.home` (and `/home`) is an alias for `.go home`. | `Joining <title>` / `Unknown realm: <name>` |
-| `.realm [player]` | without an argument: report the current realm/world name (Hall, your home, another player's home, or dimension title + key from the cached dimension directory). With `<player>`: `join` that player's current realm from the roster/friends cache | `Realm: Song For Deep Time (book-...)` / `Joining X's realm` |
+| `.realm [player]` | without an argument: report the current realm/world name (Hall, your home, another player's home, or dimension title + key from the cached dimension directory). With `<player>`: `join` that player's current realm from the roster/friends cache. `.dimension [player]` and `/dimension [player]` are aliases for `.realm`/`/realm`. | `Realm: Song For Deep Time (book-...)` / `Joining X's realm` |
 | `.ignore <user>` / `.unignore <user>` | add/remove a username (case-insensitive, also matching sender id when present) in `mods/ignored-users.json` (override with `PEBBLE_PROXY_IGNORED`). Incoming `styled_chat` / `supporter_chat` frames from an ignored user keep their sender line but their text is replaced with `<blocked>`. `.ignore` or `.ignore list` lists the stored names; `.ignore remove <user>` and `.ignore off <user>` are aliases for `.unignore <user>`. | `Ignoring Mememaid (chat text will show as <blocked>)` / `Ignored users: mememaid` |
 | `.clone <player>` | copies the target player's last seen `outfits` armor (all four slots, including `mat`/`trim`/`data` and empty slots) into your `inventory.armor` in your latest complete `save_progress` save, queues that save, and briefly reconnects the local client so its next login `progress` batch carries the cloned armor. Requires an `outfits` entry for the target (stand near/in front of them so the server has sent their outfit). | `Cloning Mememaid's armor (reconnecting...)` |
 | `.setslot <slot> <item\|clear>` | sets one equipment slot in your latest complete `save_progress` save to a single item stack, queues that save, and reconnects the local client so the next login `progress` batch carries it (the same mechanism as `.clone`). Slots: `1`/`head`/`helmet`, `2`/`chest`/`body`/`chestplate`, `3`/`legs`/`leggings`, `4`/`feet`/`boots` (`inventory.armor[0..3]`), `5`/`hand`/`held` (selected `inventory.main` slot), and `6`/`ring`, `7`/`shield`, `8`/`cape`, `9`/`lantern`, `10`/`backpack`, `11`/`quiver`, `12`/`cart`, `13`/`pouch`. `<item>` accepts an id, `id:data`, or known item/block name; `clear` empties the slot. Both `.setslot` and `/setslot` are accepted. | `Set head slot to Cobblestone (2) (reconnecting...)` / `Cleared head slot (reconnecting...)` |
@@ -183,9 +183,10 @@ session gates. While god mode is enabled, the client's local damage function
 commands are consumed client-side and never reach the proxy or server. The
 toggle resets when the client restarts.
 
-## `.realm [player]`
+## `.realm [player]` / `.dimension [player]`
 
-Without arguments, `.realm` tells you where you currently are: `Realm: the
+Without arguments, `.realm` (or its alias `.dimension`, also accepted as
+`/realm` and `/dimension`) tells you where you currently are: `Realm: the
 Hall`, `Realm: your home`, `Realm: <name>'s home`, or `Realm: <dimension title>
 (<key>)` using the cached `dimension_directory` / `dimension_entries` /
 `dimension_added` metadata (falling back to `Realm: dimension <key>`).
@@ -326,8 +327,8 @@ second switches back.
 A slash command cannot do this from a stock client: every unknown `/` token is
 eaten by the dispatcher before the proxy sees it, which is why this is plain
 text. With the `slash-prefix.pbmod` clientside package, single-slash input is
-rewritten to the dot path (`/go`, `/g`, `/ct`, `/realm`, `/hub`, ... reach the
-proxy; `/c` and `/s` force local creative/survival client-side, `/s <mob>`
+rewritten to the dot path (`/go`, `/g`, `/ct`, `/realm`, `/dimension`, `/hub`,
+... reach the proxy; `/c` and `/s` force local creative/survival client-side, `/s <mob>`
 still summons, `/fly` runs the stock creative fly toggle, `/gold <n>` sets the
 client coins field, `/hub` enters the Hall and `/home` joins your own Home via
 `.home`, and `/spawn` teleports to the client's spawn point). Use

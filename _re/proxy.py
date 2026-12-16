@@ -1689,7 +1689,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                     if (not handled and m.get("type") in ("chat", "channel_chat")
                             and isinstance(m.get("text"), str)):
                         realm_parts = m["text"].strip().split(None, 1)
-                        if realm_parts and realm_parts[0].lower() in (".realm", "/realm"):
+                        if realm_parts and realm_parts[0].lower() in (
+                                ".realm", "/realm", ".dimension", "/dimension"):
                             realm_command = realm_parts[1].strip() if len(realm_parts) == 2 else ""
                     if realm_command is not None:
                         realm = session.get("realm") or last_realm
@@ -1894,9 +1895,9 @@ def pump(src, dst, tag, spectator=None, session=None):
                         lines = (
                             "Commands: /g <item> [count], /d|/drop <item> [count], /id, "
                             "/s <mob|id>, /ct, /dupe [count], /setslot <1-13|slot> <item|clear>",
-                            "World/player: /go <realm>, /hub, /home, /realm [player], /spawn, "
-                            "/tp <x> <y> <z>, /fly, /speed <1-5>, /c, /creative, /survival, "
-                            "/spectator, /god, /heal, /gold <n>",
+                            "World/player: /go <realm>, /hub, /home, /realm|/dimension [player], "
+                            "/spawn, /tp <x> <y> <z>, /fly, /speed <1-5>, /c, /creative, "
+                            "/survival, /spectator, /god, /heal, /gold <n>",
                             "Other: /ignore <user>, /unignore <user>, /clone <player>, "
                             "/reconnect, /help. Vanilla commands: //<command>",
                         )
@@ -1930,7 +1931,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                         realm = session.get("realm") or last_realm
                         hint = ("Unknown cheat command: /g /d /drop <item>[:data] [count], "
                                 "/id, /s <mob|id>, /ct, /dupe [count], /go <realm>, /hub, /home, "
-                                "/realm [player], /setslot <1-13|slot> <item|clear>, "
+                                "/realm|/dimension [player], /setslot <1-13|slot> <item|clear>, "
                                 "/ignore <user>, /unignore <user>, /clone <player>, "
                                 "/reconnect, /c, /creative, /survival, /fly, /speed, "
                                 "/god, /heal, /spawn, /gold, /help")

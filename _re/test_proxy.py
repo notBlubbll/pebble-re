@@ -849,8 +849,8 @@ class CheatCommands(unittest.TestCase):
                 self.assertEqual(upstream, [])
                 text = "\n".join(reply["text"] for reply in replies)
                 for expected in ("/g <item>", "/d|/drop", "/id", "/s <mob|id>",
-                                 "/home", "/fly", "/speed <1-5>", "/creative", "/gold <n>",
-                                 "/help", "//<command>"):
+                                 "/home", "/realm|/dimension", "/fly", "/speed <1-5>",
+                                 "/creative", "/gold <n>", "/help", "//<command>"):
                     self.assertIn(expected, text)
                 self.assertNotIn(".g ", text)
                 self.assertNotIn(".help", text)
@@ -1688,15 +1688,22 @@ class CheatCommands(unittest.TestCase):
             "b" * 32: {"id": "b" * 32, "name": "AstraFortuna",
                        "realm": {"kind": "home", "owner": "b" * 32}},
         }}
-        _, upstream, replies = self.run_pump(
-            [{"type": "chat", "text": ".realm astra"}], session=session, drop_reply="cheats")
-        self.assertEqual(upstream, [{"type": "join",
-                                     "realm": {"kind": "home", "owner": "b" * 32}}])
-        self.assertEqual(replies[0]["text"], "Joining AstraFortuna's realm")
-        _, upstream, replies = self.run_pump(
-            [{"type": "chat", "text": ".realm nobody"}], session=session, drop_reply="cheats")
-        self.assertEqual(upstream, [])
-        self.assertEqual(replies[0]["text"], "Unknown player: nobody")
+        for command in (".realm astra", "/realm astra",
+                        ".dimension astra", "/dimension astra"):
+            with self.subTest(command=command):
+                _, upstream, replies = self.run_pump(
+                    [{"type": "chat", "text": command}], session=session,
+                    drop_reply="cheats")
+                self.assertEqual(upstream, [{"type": "join",
+                                             "realm": {"kind": "home", "owner": "b" * 32}}])
+                self.assertEqual(replies[0]["text"], "Joining AstraFortuna's realm")
+        for command in (".realm nobody", "/dimension nobody"):
+            with self.subTest(command=command):
+                _, upstream, replies = self.run_pump(
+                    [{"type": "chat", "text": command}], session=session,
+                    drop_reply="cheats")
+                self.assertEqual(upstream, [])
+                self.assertEqual(replies[0]["text"], "Unknown player: nobody")
 
     def test_realm_command_without_arguments_reports_current_world(self):
         cases = (
@@ -1714,11 +1721,13 @@ class CheatCommands(unittest.TestCase):
              "Realm: dimension book-unknown"),
         )
         for session, expected in cases:
-            with self.subTest(expected=expected):
-                _, upstream, replies = self.run_pump(
-                    [{"type": "chat", "text": ".realm"}], session=session, drop_reply="cheats")
-                self.assertEqual(upstream, [])
-                self.assertEqual(replies[0]["text"], expected)
+            for command in (".realm", "/realm", ".dimension", "/dimension"):
+                with self.subTest(expected=expected, command=command):
+                    _, upstream, replies = self.run_pump(
+                        [{"type": "chat", "text": command}], session=session,
+                        drop_reply="cheats")
+                    self.assertEqual(upstream, [])
+                    self.assertEqual(replies[0]["text"], expected)
 
     def test_dimension_added_populates_realm_title_cache(self):
         ctx = load_pump()

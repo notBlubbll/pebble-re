@@ -119,6 +119,7 @@ class SlashPrefixCodeTests(unittest.TestCase):
         for text, expected in ((b"/foo", b".foo"), (b"/tp 1 2 3", b".tp 1 2 3"),
                                (b"/speed 2", b".speed 2"), (b"/hub", b".hub"),
                                (b"/home", b".home"),
+                               (b"/dimension astra", b".dimension astra"),
                                (b"/id", b".id"), (b"/s pig", b".s pig"),
                                (b"/creative", b".creative"), (b"/", b".")
                                ):
