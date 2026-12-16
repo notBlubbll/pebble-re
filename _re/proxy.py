@@ -1817,9 +1817,10 @@ def pump(src, dst, tag, spectator=None, session=None):
                             go_command = "hall"
                         elif low_go in (".home", "/home"):
                             go_command = "home"
-                        elif low_go in (".go", "/go", ".goto", "/goto"):
+                        elif low_go in (".go", "/go", ".goto", "/goto", ".join", "/join"):
                             go_command = ""
-                        elif low_go.startswith((".go ", "/go ", ".goto ", "/goto ")):
+                        elif low_go.startswith((".go ", "/go ", ".goto ", "/goto ",
+                                                 ".join ", "/join ")):
                             go_command = raw_go.split(None, 1)[1].strip()
                             if (len(go_command) >= 2 and go_command[0] == go_command[-1]
                                     and go_command[0] in "\"'"):
@@ -2061,7 +2062,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                         lines = (
                             "Commands: /g <item> [count], /d|/drop <item> [count], /id, "
                             "/s <mob|id>, /ct, /dupe [count], /setslot <1-13|slot> <item|clear>",
-                            "World/player: /go|/goto <realm|player>, /hub, /home, "
+                            "World/player: /go|/goto|/join <realm|player>, /hub, /home, "
                             "/realm|/dimension [realm|player], /spawn, /tp <x> <y> <z>, "
                             "/tpa <player>, /tpaccept [player], /tpdeny [player], "
                             "/fly, /speed <1-5>, /c, /creative, /survival, /spectator, "
@@ -2098,7 +2099,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                             and m["text"].strip().startswith(".")):
                         realm = session.get("realm") or last_realm
                         hint = ("Unknown cheat command: /g /d /drop <item>[:data] [count], "
-                                "/id, /s <mob|id>, /ct, /dupe [count], /go|/goto <realm>, /hub, "
+                                 "/id, /s <mob|id>, /ct, /dupe [count], /go|/goto|/join <realm>, /hub, "
                                  "/home, /realm|/dimension [realm|player], "
                                  "/tpa <player>, /tpaccept, /tpdeny, "
                                  "/setslot <1-13|slot> <item|clear>, "

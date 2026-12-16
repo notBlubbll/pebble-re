@@ -1369,7 +1369,8 @@ class CheatCommands(unittest.TestCase):
             "player": {"id": "a" * 32, "name": "Me"},
         }
         for command in ('.go "Song For Deep Time"', '.goto "Song For Deep Time"',
-                        '/goto "Song For Deep Time"', '.realm "Song For Deep Time"',
+                        '/goto "Song For Deep Time"', '.join "Song For Deep Time"',
+                        '/join "Song For Deep Time"', '.realm "Song For Deep Time"',
                         '/realm "Song For Deep Time"', '.dimension "Song For Deep Time"'):
             with self.subTest(command=command):
                 _, upstream, replies = self.run_pump(
@@ -1378,7 +1379,8 @@ class CheatCommands(unittest.TestCase):
                 self.assertEqual(upstream, [{"type": "join", "realm": {
                     "kind": "dimension", "key": "book-b3e62ff39abc2657"}}])
                 self.assertEqual(replies[0]["text"], "Joining Song For Deep Time")
-        for command in (".realm notch", "/realm notch", ".goto Notch", "/goto Notch"):
+        for command in (".realm notch", "/realm notch", ".goto Notch", "/goto Notch",
+                        ".join Notch", "/join Notch"):
             with self.subTest(command=command):
                 _, upstream, replies = self.run_pump(
                     [{"type": "chat", "text": command}],
