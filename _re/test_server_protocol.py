@@ -1442,6 +1442,51 @@ class ServerProtocol(unittest.TestCase):
         finally:
             other.close()
 
+    def test_pvp_hits_relay_immediately_with_hit_payload_and_death_credit(self):
+        self.join(HALL)
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "OfflineTest2"})
+            other_id = other.until("welcome")["player"]["id"]
+            other.send({"type": "join", "realm": HALL})
+            other.until("joined")
+            other.send({"type": "pose", "position": [5.0, 64.0, 5.0], "yaw": 0.0})
+            hit = {"damage": 3, "from": [1.25, 2.5, 3.75], "ranged": True, "effect": 7}
+            self.wire.send({"type": "player_hit", "target": other_id, "hit": hit})
+            hurt = other.until("player_hurt")
+            self.assertEqual(hurt, {"type": "player_hurt", "realm": HALL,
+                                    "by": PLAYER, "hit": hit})
+            # Rapid follow-up hits are relayed too (no 0.5s throttle).
+            second = {"damage": 6, "from": [4.0, 5.0, 6.0]}
+            self.wire.send({"type": "player_hit", "target": other_id, "hit": second})
+            self.assertEqual(other.until("player_hurt")["hit"], second)
+            # The relay preserves the attacker-reported origin, not the pose.
+            other.send({"type": "player_hit", "target": PLAYER,
+                        "hit": {"damage": 2, "from": [9.0, 8.0, 7.0]}})
+            back = self.wire.until("player_hurt")
+            self.assertEqual((back["by"], back["hit"]),
+                             (other_id, {"damage": 2, "from": [9.0, 8.0, 7.0]}))
+            # Death credits the last attacker and rejects hits while dead.
+            other.send({"type": "died", "cause": "player"})
+            slain = self.wire.until("player_slain")
+            self.assertEqual((slain["victim"], slain["by"]), (other_id, PLAYER))
+            self.wire.send({"type": "player_hit", "target": other_id,
+                            "hit": {"damage": 1, "from": [1.0, 2.0, 3.0]}})
+            self.wire.send({"type": "ping", "nonce": 311})
+            while True:
+                msg = self.wire.recv()
+                self.assertNotEqual(msg.get("type"), "player_hurt")
+                if msg.get("type") == "pong" and msg.get("nonce") == 311:
+                    break
+            other.send({"type": "respawned"})
+            other.send({"type": "ping", "nonce": 312})
+            other.until("pong")
+            self.wire.send({"type": "player_hit", "target": other_id,
+                            "hit": {"damage": 1, "from": [1.0, 2.0, 3.0]}})
+            self.assertEqual(other.until("player_hurt")["hit"]["damage"], 1)
+        finally:
+            other.close()
+
     def test_death_notice_goes_only_to_peers_and_once_until_respawn(self):
         # The dying client prints its own "slain by" line from the kill it
         # simulated, so the server must not echo a styled_chat copy.

@@ -349,6 +349,13 @@ produce a server chat notice; exact official death-notice semantics remain
 unverified. These mechanisms have wire tests but require real-client
 verification and are not authoritative against untrusted clients.
 
+Same-realm PvP hit relay is enabled by default (`PEBBLE_PVP=0` disables it).
+`player_hit` is relayed immediately as `player_hurt` to the target with
+`realm`, `by`, and the validated `hit` payload (`damage`, `from`, optional
+`ranged` and `effect`), with no fixed per-attacker cooldown. The last attacker
+is credited with `player_slain` when the target reports `died`, and hits on a
+dead or cross-realm target are ignored until `respawned`.
+
 Per-realm chest and gravestone state is persisted in
 `STATE/<realm>/chests.json` (cells with slot-indexed item stacks, owner, grave
 flag and box id). The server answers `get_chests` with `grave_owned` followed
