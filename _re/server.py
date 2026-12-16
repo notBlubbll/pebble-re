@@ -203,7 +203,7 @@ SYNC_SIM = os.environ.get("PEBBLE_SYNC_SIM", "1") != "0"
 DAY_LOCK_DEFAULT = os.environ.get("PEBBLE_DAY_LOCK", "1") != "0"
 DAY_TIME = 1000.0
 DAY_LOCK_INTERVAL = 0.5
-PVP_ENABLED = os.environ.get("PEBBLE_PVP") == "1"
+PVP_ENABLED = os.environ.get("PEBBLE_PVP", "1") != "0"
 PRIVATE_VANISH = os.environ.get("PEBBLE_MOD_PRIVATE_VANISH") == "1"
 TEST_REALM = os.environ.get("PEBBLE_MOD_TEST_REALM") == "1"
 JOIN_NOTICE = os.environ.get("PEBBLE_JOIN_NOTICE", "lightgray").strip().lower()
@@ -2396,32 +2396,38 @@ def relay_mob_hit(state, hit):
                 pass
 
 def relay_player_hit(state, target_id, hit):
-    """Experimental same-realm relay; not authoritative combat validation."""
+    """Same-realm PvP hit relay; client remains the damage authority."""
     if not PVP_ENABLED or not state.get("joined") or state.get("dead"):
         return
-    pos = state.get("pos")
-    if (not isinstance(target_id, str) or not isinstance(hit, dict)
-            or type(hit.get("damage")) is not int or not 1 <= hit["damage"] <= 100
-            or not isinstance(pos, list) or len(pos) != 3 or not all(finite_number(v) for v in pos)):
+    if not isinstance(target_id, str) or not isinstance(hit, dict):
         return
-    ranged = hit.get("ranged")
-    if ranged is not None and type(ranged) is not bool:
+    damage = hit.get("damage")
+    origin = hit.get("from")
+    if (type(damage) is not int or not 1 <= damage <= 100
+            or not isinstance(origin, list) or len(origin) != 3
+            or not all(finite_number(v) for v in origin)
+            or len(json.dumps(hit)) > 2048):
         return
+    clean_hit = {"damage": damage, "from": [float(v) for v in origin]}
+    if "ranged" in hit:
+        if type(hit["ranged"]) is not bool:
+            return
+        clean_hit["ranged"] = hit["ranged"]
+    if "effect" in hit:
+        effect = hit["effect"]
+        if type(effect) is not int or not 0 <= effect < 2**32:
+            return
+        clean_hit["effect"] = effect
     with lock:
         target = SESSIONS.get(target_id)
-        now = time.monotonic()
         if (not target or target_id == state["id"] or not target.get("joined") or target.get("dead")
-                or target.get("realm") != state.get("realm") or now - state.get("last_pvp", 0) < 0.5):
+                or target.get("realm") != state.get("realm")):
             return
-        clean_hit = {"damage": hit["damage"], "from": pos}
-        if ranged is not None:
-            clean_hit["ranged"] = ranged
         try:
             send(CLIENTS[target_id], {"type": "player_hurt", "realm": target["realm"],
                                       "by": state["id"], "hit": clean_hit})
             # Remember who hit this player so a following death can be credited.
             target["last_attacker"] = state["id"]
-            state["last_pvp"] = now
         except (OSError, KeyError):
             pass
 
