@@ -256,10 +256,10 @@ use `pebble` style for the sender and `gold` (supporter) style for other
 recipients. These presentation changes need real-client verification.
 The per-viewer `name_styles` roster similarly marks other players `gold`, while
 the viewer's own overhead style follows the configured name style.
-Server leave notices wait 30 seconds by default; reconnecting during that window
-cancels the leave and suppresses a duplicate server-join notice. Realm changes
-send no extra world-entry notice (the server-connect `joined the world` line
-already covers joining).
+Server leave notices wait 5 seconds by default (`PEBBLE_NOTICE_GRACE_SECONDS`);
+reconnecting during that window cancels the leave and suppresses a duplicate
+server-join notice. Realm changes send no extra world-entry notice (the
+server-connect `joined the world` line already covers joining).
 Server notices are local-server policies, not verified official logic.
 
 In a transparent 1207 capture, the client connected with `hello` and received
@@ -280,8 +280,9 @@ capture. The local synthetic server-connect announcement is generated after a
 successful first `hello` and reaches existing peers; it is not sent back to
 the player causing it. No separate world-entry notice is sent on realm changes.
 The local server holds presence notices until the recipient has sent its first
-pose after `joined` and then a `PEBBLE_JOIN_NOTICE_DELAY` window (default 30 s)
-has elapsed; notices during that window are queued. By default the notice is
+pose after `joined` and then a `PEBBLE_JOIN_NOTICE_DELAY` window (default 3 s)
+has elapsed; notices arriving before the first pose or during that window are
+queued and flushed together when the window opens. By default the notice is
 sent as an `error` message whose text begins with control bytes `0x01 0x02`,
 a one-byte color code (default `7`, lightgray; override with
 `PEBBLE_JOIN_NOTICE_COLOR`), and the text. The clientside `chat-notice` mod

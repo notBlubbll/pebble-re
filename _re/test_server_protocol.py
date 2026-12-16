@@ -611,6 +611,45 @@ class ServerProtocol(unittest.TestCase):
         finally:
             other.close()
 
+    def test_notice_arriving_before_first_pose_is_queued(self):
+        self.stop_server()
+        self.extra_env = {"PEBBLE_JOIN_NOTICE": "styled",
+                          "PEBBLE_JOIN_NOTICE_DELAY": "0.3"}
+        self.start_server()
+        self.join(HALL)
+        time.sleep(0.4)
+        other = Wire(self.port)
+        third = None
+        try:
+            other.send({"type": "hello", "version": 4, "name": "OfflineTest2"})
+            other.until("welcome")
+            other.send({"type": "join", "realm": HALL})
+            other.until("joined")
+            self.wire.until("styled_chat")  # OfflineTest2 joined
+            third = Wire(self.port)
+            third.send({"type": "hello", "version": 4, "name": "OfflineTest3"})
+            third.until("welcome")
+            other.send({"type": "ping", "nonce": 501})
+            while True:
+                msg = other.recv()
+                self.assertNotEqual(msg.get("type"), "styled_chat")
+                if msg.get("type") == "pong" and msg.get("nonce") == 501:
+                    break
+            other.send({"type": "pose", "position": [0.0, 64.0, 0.0], "yaw": 0.0})
+            other.send({"type": "ping", "nonce": 502})
+            while True:
+                msg = other.recv()
+                self.assertNotEqual(msg.get("type"), "styled_chat")
+                if msg.get("type") == "pong" and msg.get("nonce") == 502:
+                    break
+            time.sleep(0.4)
+            self.assertEqual(other.until("styled_chat")["text"],
+                             "OfflineTest3 joined the world")
+        finally:
+            if third is not None:
+                third.close()
+            other.close()
+
     def test_vehicle_frames_relay_to_peers_and_serve_the_snapshot(self):
         self.join(HALL)
         other = Wire(self.port)
