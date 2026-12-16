@@ -1686,6 +1686,23 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(self.wire.until("styled_chat")["text"],
                          "Hall spawn set to 70.705, 65.000, 64.470.")
 
+    def test_placing_block_on_halfblock_targets_cell_above(self):
+        self.join(HALL)
+        self.wire.send({"type": "edit_blocks", "realm": HALL, "edits": [
+            {"position": [2, 65, 3], "state": 528}]})
+        changed = self.wire.until("blocks_changed")
+        self.assertEqual(changed["edits"], [{"position": [2, 65, 3], "state": 528}])
+        self.wire.send({"type": "edit_blocks", "realm": HALL, "edits": [
+            {"position": [2, 65, 3], "state": 512}]})
+        changed = self.wire.until("blocks_changed")
+        self.assertEqual(changed["edits"], [
+            {"position": [2, 65, 3], "state": 528},
+            {"position": [2, 66, 3], "state": 512}])
+        path = Path(self.tmp.name) / "hall" / "edits.json"
+        saved = json.loads(path.read_text(encoding="utf-8"))["edits"]
+        self.assertEqual(saved["2,65,3"], 528)
+        self.assertEqual(saved["2,66,3"], 512)
+
     def test_speed_fallback_notice(self):
         self.join(HALL)
         self.wire.send({"type": "channel_chat", "text": ".speed 2", "global": True})

@@ -4,7 +4,7 @@ Run:  python _re/server.py
 Then: $env:PEBBLE_SERVER = "127.0.0.1:28443"; Pebble.exe
 Every frame is logged to _re/captures/server-<ts>.log.
 """
-import socket, json, struct, zlib, threading, datetime, os, secrets, base64, gzip, time, hashlib, re, sqlite3, math, sys, random
+import socket, json, struct, zlib, threading, datetime, os, secrets, base64, gzip, time, hashlib, re, sqlite3, math, sys, random, bisect
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from mods.private_server.commands import test_realm as test_realm_mod, v as vanish_mod
@@ -2390,13 +2390,30 @@ def handle(c, addr):
                     with lock:
                         ent = REALMS.setdefault(key, new_realm(r))
                         ed = load_edits(key)
+                        corrected = []
                         for edit in edits:
+                            pos = list(edit["position"])
+                            new_state = edit["state"]
+                            prev = current_block_state(r, tuple(pos))
+                            prev_shape = ((prev & 63) >> 3) if isinstance(prev, int) else 0
+                            new_shape = (new_state & 63) >> 3
+                            if prev_shape != 0 and new_shape == 0:
+                                above = (pos[0], pos[1] + 1, pos[2])
+                                if ((r.get("kind") == "hall" and 1 <= above[1] <= 127)
+                                        or (r.get("kind") != "hall" and 0 <= above[1] <= 255)):
+                                    above_state = current_block_state(r, above)
+                                    if above_state in (None, 0):
+                                        corrected.append({"position": pos, "state": prev})
+                                        corrected.append({"position": list(above), "state": new_state})
+                                        continue
+                            corrected.append(edit)
+                        for edit in corrected:
                             ed[",".join(str(v) for v in edit["position"])] = edit["state"]
                         revision = ent["revision"] + 1
                         save_edits(key, ed, revision)
                         ent["revision"] = revision
                         broadcast({"type": "blocks_changed", "realm": r, "revision": revision,
-                                   "by": state["id"], "edits": edits})
+                                   "by": state["id"], "edits": corrected})
                 except (ValueError, KeyError, TypeError, struct.error, OSError) as exc:
                     log(f"block edit rejected: {exc!r}")
                     send(c, {"type": "error", "message": "Could not save block edits"})
@@ -2490,6 +2507,23 @@ def encode_cell(edit):
         raise ValueError("block edit out of range")
     # Captured ordinary cells: x:u16, z:u16, y:u8, state:u16 (little endian).
     return struct.pack("<HHBH", x, z, y, state)
+
+def current_block_state(r, pos):
+    """Return the current packed block state at pos, or None if unknown."""
+    key = realm_key(r)
+    k = ",".join(str(int(v)) for v in pos)
+    ed = load_edits(key)
+    if k in ed:
+        return ed[k]
+    if (r or {}).get("kind") == "hall":
+        _raw, decodable, ordered, _raw_mod = _hall_base()
+        if decodable:
+            i = bisect.bisect_left(ordered, tuple(pos), key=lambda item: item[0])
+            if i < len(ordered) and ordered[i][0] == tuple(pos):
+                return ordered[i][1][0]
+            return 0
+    return None
+
 
 def snapshot_edits(r):
     ent = REALMS.setdefault(realm_key(r), new_realm(r))
