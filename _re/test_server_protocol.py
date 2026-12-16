@@ -1981,6 +1981,173 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(self.wire.until("styled_chat")["text"],
                          "Hall spawn set to 70.705, 65.000, 64.470.")
 
+    def test_chest_grave_creation_sync_and_mining(self):
+        self.join(HOME)
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "OfflineTest2"})
+            other.until("welcome")
+            other.send({"type": "join", "realm": HOME})
+            other.until("joined")
+            top = [10, 65, 10]
+            bottom = [10, 64, 10]
+            self.wire.send({"type": "open_chest", "realm": HOME, "request": 123,
+                            "cells": [top, bottom]})
+            opened = self.wire.until("chest_opened")
+            self.assertEqual(opened["request"], 123)
+            self.assertEqual(opened["stores"], [
+                {"position": bottom, "items": None},
+                {"position": top, "items": None}])
+            items = [{"slot": 0, "id": 3, "n": 3}]
+            self.wire.send({"type": "chest_part", "realm": HOME, "request": 123,
+                            "store": {"position": top, "items": items}})
+            self.wire.send({"type": "chest_part", "realm": HOME, "request": 123,
+                            "store": {"position": bottom, "items": []}})
+            self.wire.send({"type": "close_chest", "realm": HOME, "request": 123,
+                            "changed": True})
+            self.assertEqual(self.wire.until("chest_prepared")["request"], 123)
+            changed = self.wire.until("chests_changed")
+            self.assertEqual(changed["entries"], [
+                {"position": bottom, "filled": False, "open": False},
+                {"position": top, "filled": True, "open": False}])
+            self.assertEqual(other.until("chests_changed")["entries"],
+                             changed["entries"])
+            self.assertEqual(self.wire.until("chest_committed")["request"], 123)
+            grave_state = 237 * 64 + 15
+            self.wire.send({"type": "edit_blocks", "realm": HOME, "edits": [
+                {"position": top, "state": grave_state}]})
+            blocks = self.wire.until("blocks_changed")
+            self.assertEqual(blocks["edits"], [{"position": top, "state": grave_state}])
+            self.assertEqual(self.wire.until("grave_owned")["cells"], [top])
+            self.assertEqual(other.until("blocks_changed")["edits"],
+                             [{"position": top, "state": grave_state}])
+            self.wire.send({"type": "get_chests", "realm": HOME, "after": None})
+            self.assertEqual(self.wire.until("grave_owned")["cells"], [top])
+            snapshot = self.wire.until("chests")
+            self.assertEqual(snapshot["entries"], changed["entries"])
+            self.assertIsNone(snapshot["next"])
+            # Breaking the gravestone (data 15 has shape bits) must not be
+            # mistaken for placing a full block on a halfblock.
+            self.wire.send({"type": "edit_blocks", "realm": HOME, "edits": [
+                {"position": top, "state": 0}]})
+            blocks = self.wire.until("blocks_changed")
+            self.assertEqual(blocks["edits"], [{"position": top, "state": 0}])
+            self.assertEqual(other.until("blocks_changed")["edits"],
+                             [{"position": top, "state": 0}])
+            removed = self.wire.until("chests_changed")
+            self.assertEqual({tuple(e["position"]) for e in removed["entries"]},
+                             {tuple(top), tuple(bottom)})
+            self.assertTrue(all(not e["filled"] and not e["open"]
+                                for e in removed["entries"]))
+            self.assertEqual(other.until("chests_changed")["entries"], removed["entries"])
+            self.assertEqual(self.wire.until("grave_owned")["cells"], [])
+            chests = json.loads((Path(self.tmp.name) / ("home_" + PLAYER) / "chests.json")
+                                .read_text(encoding="utf-8"))
+            self.assertEqual(chests["cells"], {})
+        finally:
+            other.close()
+
+    def test_live_chest_open_edit_and_shut(self):
+        self.join(HOME)
+        pos = [2, 65, 2]
+        self.wire.send({"type": "open_live_chest", "realm": HOME,
+                        "request": 55, "cells": [pos]})
+        opened = self.wire.until("chest_opened")
+        self.assertEqual(opened["stores"], [{"position": pos, "items": []}])
+        self.wire.send({"type": "edit_chest", "realm": HOME, "game": 1,
+                        "edit": 1, "position": pos, "slot": 0, "expected": 0,
+                        "item": {"slot": 0, "id": 5, "n": 10}})
+        self.assertEqual(self.wire.until("chest_edited"),
+                         {"type": "chest_edited", "realm": HOME, "edit": 1, "kept": True})
+        self.wire.send({"type": "shut_live_chest", "realm": HOME, "request": 55})
+        shut = self.wire.until("chests_changed")
+        self.assertEqual(shut["entries"],
+                         [{"position": pos, "filled": True, "open": False}])
+        self.wire.send({"type": "get_chests", "realm": HOME, "after": None})
+        self.wire.until("grave_owned")
+        self.assertEqual(self.wire.until("chests")["entries"], shut["entries"])
+        self.wire.send({"type": "edit_chest", "realm": HOME, "game": 1,
+                        "edit": 2, "position": pos, "slot": 0, "expected": 1,
+                        "item": {"slot": 0}})
+        self.wire.until("chest_edited")
+        self.wire.send({"type": "get_chests", "realm": HOME, "after": None})
+        self.wire.until("grave_owned")
+        self.assertEqual(self.wire.until("chests")["entries"],
+                         [{"position": pos, "filled": False, "open": False}])
+
+    def test_backfill_existing_grave_from_progress(self):
+        self.stop_server()
+        progress = {
+            "graves": [{"realm": HOME, "position": [5, 65, 5],
+                        "state": 237 * 64 + 13, "box_id": 1}],
+            "inventory": {"containers": {"1": [
+                {"id": 8, "n": 64, "data": 0},
+                {"id": 0, "n": 0, "data": 0},
+                {"id": 355, "n": 1, "data": 7}]}}}
+        blob = gzip.compress(json.dumps(progress).encode("utf-8"))
+        pages = [{"type": "progress", "index": 0, "total": 1,
+                  "data": base64.b64encode(blob).decode("ascii")}]
+        (Path(self.tmp.name) / ("progress-" + PLAYER + ".json")).write_text(
+            json.dumps(pages), encoding="utf-8")
+        self.start_server()
+        self.join(HOME)
+        top, bottom = [5, 65, 5], [5, 64, 5]
+        self.wire.send({"type": "get_chests", "realm": HOME, "after": None})
+        self.assertEqual(self.wire.until("grave_owned")["cells"], [top])
+        self.assertEqual(self.wire.until("chests")["entries"], [
+            {"position": bottom, "filled": False, "open": False},
+            {"position": top, "filled": True, "open": False}])
+        revision, raw = self.snapshot(HOME)
+        cells = dict(((x, y, z), state) for x, z, y, state in
+                     struct.iter_unpack("<HHBH", raw))
+        self.assertEqual(cells.get((5, 65, 5)), 237 * 64 + 13)
+        self.wire.send({"type": "open_chest", "realm": HOME, "request": 9,
+                        "cells": [top, bottom]})
+        opened = self.wire.until("chest_opened")
+        self.assertEqual(opened["stores"], [
+            {"position": bottom, "items": []},
+            {"position": top, "items": [
+                {"slot": 0, "id": 8, "n": 64},
+                {"slot": 2, "id": 355, "n": 1, "data": 7}]}])
+
+    def test_random_remaining_authority_on_leader_leave(self):
+        self.stop_server()
+        self.extra_env = {"PEBBLE_SYNC_SIM": "1", "PEBBLE_JOIN_NOTICE": "styled"}
+        self.start_server()
+        self.join(HALL)
+        self.assertEqual(self.wire.until("mob_roles")["authority"], PLAYER)
+        self.wire.until("clock")
+        peers = []
+        try:
+            peer_ids = []
+            for name in ("OfflineTest2", "OfflineTest3"):
+                w = Wire(self.port)
+                peers.append((w, name))
+                w.send({"type": "hello", "version": 4, "name": name})
+                ident = w.until("welcome")["player"]["id"]
+                peer_ids.append(ident)
+                w.send({"type": "join", "realm": HALL})
+                w.until("joined")
+                roles = w.until("mob_roles")
+                self.assertEqual(roles["authority"], PLAYER)
+                self.assertEqual(roles["peers"], sorted(roles["peers"]))
+            remaining = sorted(peer_ids)
+            self.join(HOME)
+            seen = []
+            for w, _name in peers:
+                while True:
+                    roles = w.until("mob_roles")
+                    if roles["authority"] != PLAYER:
+                        break
+                seen.append(roles["authority"])
+                self.assertEqual(roles["peers"], sorted(roles["peers"]))
+                self.assertEqual(roles["peers"], remaining)
+            self.assertTrue(all(a in remaining for a in seen), seen)
+            self.assertEqual(len(set(seen)), 1)
+        finally:
+            for w, _name in peers:
+                w.close()
+
     def test_placing_block_on_halfblock_targets_cell_above(self):
         self.join(HALL)
         self.wire.send({"type": "edit_blocks", "realm": HALL, "edits": [

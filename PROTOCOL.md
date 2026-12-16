@@ -331,17 +331,37 @@ do not treat its allowlist as secure. Password-protected local account mode is
 documented in `docs/LOGIN.md`; fresh sign-in succeeded in a 2026121207 client.
 
 `PEBBLE_SYNC_SIM=1` enables experimental, in-memory, per-realm clock and mob
-frame relaying. The first joined client is the authority; the server hands
-authority to another same-realm player when necessary, relays captured clock
-and mob-frame shapes to peers and sends peer mob hits to the authority. A
-client that runs its local `/summon`/`.s` handler sends a `ping` with nonce
-`0x53594e43`; the server treats it as a request to make that sender the
-realm's mob authority so its newly spawned mob is included in the next
-`mob_frame`. Mob frame notes are not decoded and are omitted. This does not sync independent
-server processes, persist clocks/mobs across restarts, or implement all mob
-events. Death reports produce a server chat notice; exact official death-notice
-semantics remain unverified. These mechanisms have wire tests but require
-real-client verification and are not authoritative against untrusted clients.
+frame relaying. The first joined client is the authority; while it remains an
+active (non-spectator) peer it keeps authority, and when it leaves the realm,
+disconnects, or becomes a spectator the server picks a random remaining active
+peer as the new authority. Peer id lists are sorted like the official server.
+Every authority change sends a `clock` snapshot with the new `lead` flag to
+all peers, and new followers receive one as well, so clients switch simulation
+and frame ingestion cleanly. The server relays captured clock and mob-frame
+shapes to peers and sends peer mob hits to the authority. A client that runs its
+local `/summon`/`.s` handler sends a `ping` with nonce `0x53594e43`; the
+server treats it as a request to make that sender the realm's mob authority so
+its newly spawned mob is included in the next `mob_frame`. Mob frame notes are
+not decoded and are omitted. This does not sync independent server processes,
+persist clocks/mobs across restarts, or implement all mob events. Death reports
+produce a server chat notice; exact official death-notice semantics remain
+unverified. These mechanisms have wire tests but require real-client
+verification and are not authoritative against untrusted clients.
+
+Per-realm chest and gravestone state is persisted in
+`STATE/<realm>/chests.json` (cells with slot-indexed item stacks, owner, grave
+flag and box id). The server answers `get_chests` with `grave_owned` followed
+by `chests`, handles `open_chest` / `chest_part` / `close_chest` for grave
+creation (`chest_opened` → `chest_prepared` → `chests_changed` →
+`chest_committed`), and supports `open_live_chest`, `edit_chest`,
+`shut_live_chest` and `chests_changed` for ordinary chests. Gravestone block
+edits broadcast `blocks_changed` to both players, notify the owner with
+`grave_owned`, and breaking a gravestone removes its whole box and broadcasts
+`chests_changed`. On startup the server backfills missing gravestone edits
+and chest cells from saved progress `graves` and `inventory.containers`. The
+halfblock placement correction only applies when placing a non-zero block onto
+a non-gravestone shape cell, so breaking gravestones and other shaped blocks
+removes them instead of moving the break one cell up.
 
 Hallway block editing is enabled in the server code. On reload, the original
 unparsed snapshot is followed by additional pages containing saved ordinary
