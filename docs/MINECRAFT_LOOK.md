@@ -43,6 +43,13 @@ those include animation frames and repeated connected-glass variants. Many
 Pebble-specific blocks, models, UI elements, effects and sounds retain their
 original appearance. This is not a full Minecraft conversion.
 
+## Tracked Pebble-to-MC pack
+
+The user-supplied `PebbletoMCTexturePack.zip` is tracked under
+`texturepacks/` and can be merged directly over the installed Pebble assets
+(including fonts, models, UI and sounds) with `python _re/apply_texturepack.py`;
+see `texturepacks/README.md`. Restart Pebble after applying or restoring.
+
 ## Start, or go back
 
 The launcher sets `PEBBLE_ASSETS` for the new process only and leaves the
