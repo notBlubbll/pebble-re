@@ -28,6 +28,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               "parse_ignore_command", "is_ignored_chat", "parse_block_spot",
               "decode_save_pages",
               "armor_from_outfit", "canonical_slot", "set_inventory_slot", "encode_progress_frames",
+              "held_stack_from_save",
               "record_painting",
               "next_drop_id", "drop_replies", "held_item", "item_max_stack"}
     body = [node for node in tree.body
@@ -1305,6 +1306,28 @@ class CheatCommands(unittest.TestCase):
         _, _, replies = self.run_pump([{"type": "chat", "text": ".id"}],
                                       drop_reply="cheats")
         self.assertEqual(replies[0]["text"], "No complete save data received yet.")
+
+    def test_id_prefers_live_outfit_held_id_over_stale_save_selection(self):
+        main = [
+            {"id": 1, "n": 1, "data": 0},
+            {"id": 256, "n": 1, "data": 0},
+            {"id": 315, "n": 1, "data": 0},
+        ]
+        save = {"inventory": {"main": main, "sel": 1}}
+        blob = gzip.compress(json.dumps(save).encode())
+        page = {"type": "save_progress", "index": 0, "total": 1,
+                "data": base64.b64encode(blob).decode()}
+        outfit = {"type": "outfit",
+                  "outfit": {"held": {"id": 315}, "armor": [], "look": 1}}
+        _, _, replies = self.run_pump(
+            [page, outfit, {"type": "chat", "text": "/id"}], drop_reply="cheats")
+        self.assertEqual(replies[0]["text"],
+                         "Held: Minecart (id 315, meta 0, count 1)")
+        empty_outfit = {"type": "outfit",
+                        "outfit": {"held": {}, "armor": [], "look": 1}}
+        _, _, replies = self.run_pump(
+            [page, empty_outfit, {"type": "chat", "text": "/id"}], drop_reply="cheats")
+        self.assertEqual(replies[0]["text"], "Held: empty")
 
     def test_go_joins_cached_dimension_by_title_and_key(self):
         session = {

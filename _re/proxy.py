@@ -693,7 +693,38 @@ def join_leave_text(message, own_id=None):
     return f"{name} {verb} {where}"
 
 
-def held_item(pages, total):
+def held_stack_from_save(save, preferred_id=None):
+    """Return the held stack from a decoded save, preferring the live outfit id.
+
+    save_progress only arrives periodically and its `sel` can lag a hotbar
+    scroll, while the client sends an `outfit` frame with the live held id on
+    every selection change. When preferred_id is known, match that id in the
+    main inventory; otherwise fall back to the saved selected slot.
+    """
+    inventory = save.get("inventory") if isinstance(save, dict) else None
+    main = inventory.get("main") if isinstance(inventory, dict) else None
+    if not isinstance(main, list):
+        return None
+    selected = inventory.get("sel")
+    if isinstance(preferred_id, int):
+        if preferred_id <= 0:
+            return None
+        order = [i for i, slot in enumerate(main)
+                 if isinstance(slot, dict) and slot.get("id") == preferred_id]
+        if not order and isinstance(selected, int) and 0 <= selected < len(main):
+            order = [selected]
+    else:
+        order = ([selected] if isinstance(selected, int) and 0 <= selected < len(main)
+                 else [])
+    order += [i for i in range(len(main)) if i not in order]
+    for index in order:
+        slot = main[index]
+        if isinstance(slot, dict) and isinstance(slot.get("id"), int) and slot.get("id") > 0:
+            return slot
+    return None
+
+
+def held_item(pages, total, preferred_id=None):
     """Return the selected inventory slot from a complete save_progress batch.
 
     The client publishes its whole save (gzipped JSON) on every save; the batch
@@ -706,18 +737,7 @@ def held_item(pages, total):
         save = json.loads(zlib.decompress(blob, 31))
     except (KeyError, ValueError, zlib.error, json.JSONDecodeError):
         return None
-    inventory = save.get("inventory") if isinstance(save, dict) else None
-    main = inventory.get("main") if isinstance(inventory, dict) else None
-    if not isinstance(main, list):
-        return None
-    selected = inventory.get("sel")
-    order = ([selected] if isinstance(selected, int) and 0 <= selected < len(main) else [])
-    order += [i for i in range(len(main)) if i not in order]
-    for index in order:
-        slot = main[index]
-        if isinstance(slot, dict) and isinstance(slot.get("id"), int) and slot.get("id") > 0:
-            return slot
-    return None
+    return held_stack_from_save(save, preferred_id)
 
 
 def parse_dupe_command(text):
@@ -1124,6 +1144,13 @@ def pump(src, dst, tag, spectator=None, session=None):
                         leave_world()
                     if m.get("type") == "publish_head_look" and type(m.get("look")) is int:
                         session["look"] = m["look"]
+                    if m.get("type") == "outfit":
+                        outfit = m.get("outfit")
+                        held = outfit.get("held") if isinstance(outfit, dict) else None
+                        if isinstance(held, dict) and isinstance(held.get("id"), int):
+                            session["held_outfit_id"] = held["id"]
+                        else:
+                            session["held_outfit_id"] = 0
                     if m.get("type") == "save_progress":
                         idx, total = m.get("index"), m.get("total")
                         if (isinstance(idx, int) and isinstance(total, int)
@@ -1140,7 +1167,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                             if m.get("type") in ("chat", "channel_chat") else None)
                     if dupe is not None:
                         realm = session.get("realm") or last_realm
-                        held = held_item(save_pages, save_total)
+                        held = held_item(save_pages, save_total,
+                                         session.get("held_outfit_id"))
                         if held is not None:
                             item_id = held.get("id")
                             count = held.get("n") if type(held.get("n")) is int else 1
@@ -1209,12 +1237,9 @@ def pump(src, dst, tag, spectator=None, session=None):
                         realm = session.get("realm") or last_realm
                         save = decode_save_pages(save_pages, save_total)
                         inventory = save.get("inventory") if isinstance(save, dict) else None
-                        main = inventory.get("main") if isinstance(inventory, dict) else None
-                        selected = inventory.get("sel") if isinstance(inventory, dict) else None
-                        slot = None
-                        if (isinstance(main, list) and isinstance(selected, int)
-                                and 0 <= selected < len(main)):
-                            slot = main[selected]
+                        slot = (held_stack_from_save(save, session.get("held_outfit_id"))
+                                if save is not None and isinstance(inventory, dict)
+                                else None)
                         if save is None or not isinstance(inventory, dict):
                             text = "No complete save data received yet."
                         elif (not isinstance(slot, dict)
@@ -1388,7 +1413,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                             if ct[0] == "start":
                                 _, ct_item, ct_count, ct_data, ct_interval, ct_spot = ct
                             else:
-                                held = held_item(save_pages, save_total)
+                                held = held_item(save_pages, save_total,
+                                                 session.get("held_outfit_id"))
                                 if (isinstance(held, dict)
                                         and isinstance(held.get("id"), int)
                                         and held.get("id") > 0):
