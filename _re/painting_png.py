@@ -161,6 +161,20 @@ def painting_to_png(painting, path=None, *, palette=None, scale=1):
     return data
 
 
+def painting_to_fitted_png(painting, size=512, *, palette=None):
+    """Return a nearest-neighbour upscaled PNG whose longest side is size."""
+    image = painting_to_image(painting, palette=palette)
+    width, height = image.size
+    if width >= height:
+        target = (size, max(1, round(height * size / width)))
+    else:
+        target = (max(1, round(width * size / height)), size)
+    image = image.resize(target, Image.NEAREST)
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
 def _safe_name(text, limit=48):
     cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", str(text or "painting")).strip("_")
     return (cleaned or "painting")[:limit]
