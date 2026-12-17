@@ -3815,11 +3815,32 @@ HALL_BASE_CACHE = {}
 SNAPSHOT_PAGE_CELLS = 1024
 
 
+def _hall_raw():
+    cached = HALL_BASE_CACHE.get("raw")
+    if cached is not None and cached[0] == HALL_CELLS:
+        return cached[1], cached[2]
+    raw = base64.b64decode(HALL_CELLS)
+    fast = len(raw) % 7 == 0
+    if fast:
+        prev = None
+        for x, z, y, state in struct.iter_unpack("<HHBH", raw):
+            if y & 0x80:
+                fast = False
+                break
+            pos = (x, y, z)
+            if prev is not None and pos <= prev:
+                fast = False
+                break
+            prev = pos
+    HALL_BASE_CACHE["raw"] = (HALL_CELLS, raw, fast)
+    return raw, fast
+
+
 def _hall_base():
     cached = HALL_BASE_CACHE.get("hall")
     if cached is not None:
         return cached
-    raw = base64.b64decode(HALL_CELLS)
+    raw, _fast = _hall_raw()
     try:
         cells = decode_snapshot_cells(raw)
     except ValueError:
@@ -3830,36 +3851,75 @@ def _hall_base():
     return result
 
 
+def _build_hall_fast_chunks(raw, edit_map):
+    count = len(raw) // 7
+    if not edit_map:
+        return [raw[i * 7:min(count, i + SNAPSHOT_PAGE_CELLS) * 7]
+                for i in range(0, count, SNAPSHOT_PAGE_CELLS)] or [b""]
+    items = sorted(edit_map.items())
+    out = bytearray()
+    base_idx = 0
+    for pos, state in items:
+        lo, hi = 0, count
+        while lo < hi:
+            mid = (lo + hi) // 2
+            x, z, y, _state = struct.unpack_from("<HHBH", raw, mid * 7)
+            if (x, y, z) < pos:
+                lo = mid + 1
+            else:
+                hi = mid
+        idx = lo
+        if idx > base_idx:
+            out += raw[base_idx * 7:idx * 7]
+            base_idx = idx
+        replaced = False
+        if idx < count:
+            x, z, y, _state = struct.unpack_from("<HHBH", raw, idx * 7)
+            if (x, y, z) == pos:
+                out += struct.pack("<HHBH", pos[0], pos[2], pos[1], state)
+                base_idx = idx + 1
+                replaced = True
+        if not replaced:
+            out += struct.pack("<HHBH", pos[0], pos[2], pos[1], state)
+    out += raw[base_idx * 7:]
+    step = SNAPSHOT_PAGE_CELLS * 7
+    return [bytes(out[i:i + step]) for i in range(0, len(out), step)] or [b""]
+
+
 def _build_snapshot_chunks(r, revision):
     key = realm_key(r)
     if r.get("kind") == "hall":
-        raw, decodable, base_ordered, raw_mod = _hall_base()
         edit_map = {}
         for pos_key, value in load_edits(key).items():
             edit_map[tuple(int(v) for v in pos_key.split(","))] = value
-        if not decodable:
-            # Keep malformed/legacy fixture bytes byte-for-byte.
-            chunks = [raw]
-            if edit_map:
-                edits = [{"position": list(pos), "state": state}
-                         for pos, state in sorted(edit_map.items())]
-                chunks += [b"".join(encode_cell(e) for e in edits[i:i + SNAPSHOT_PAGE_CELLS])
-                           for i in range(0, len(edits), SNAPSHOT_PAGE_CELLS)]
-        elif not edit_map and raw_mod != 0:
-            # Official extended-cell Hall snapshot: preserve bytes unchanged.
-            chunks = [raw]
+        raw, fast = _hall_raw()
+        if fast:
+            chunks = _build_hall_fast_chunks(raw, edit_map)
         else:
-            if edit_map:
-                cells = dict(base_ordered)
-                for pos, state in edit_map.items():
-                    cells[pos] = (state, None)
-                ordered = sorted(cells.items())
+            raw, decodable, base_ordered, raw_mod = _hall_base()
+            if not decodable:
+                # Keep malformed/legacy fixture bytes byte-for-byte.
+                chunks = [raw]
+                if edit_map:
+                    edits = [{"position": list(pos), "state": state}
+                             for pos, state in sorted(edit_map.items())]
+                    chunks += [b"".join(encode_cell(e) for e in edits[i:i + SNAPSHOT_PAGE_CELLS])
+                               for i in range(0, len(edits), SNAPSHOT_PAGE_CELLS)]
+            elif not edit_map and raw_mod != 0:
+                # Official extended-cell Hall snapshot: preserve bytes unchanged.
+                chunks = [raw]
             else:
-                ordered = base_ordered
-            # The client requires snapshot cells sorted by x/y/z and a page
-            # must stay below the 16 KiB frame cap.
-            chunks = [encode_snapshot_cells(ordered[i:i + SNAPSHOT_PAGE_CELLS])
-                      for i in range(0, len(ordered), SNAPSHOT_PAGE_CELLS)] or [b""]
+                if edit_map:
+                    cells = dict(base_ordered)
+                    for pos, state in edit_map.items():
+                        cells[pos] = (state, None)
+                    ordered = sorted(cells.items())
+                else:
+                    ordered = base_ordered
+                # The client requires snapshot cells sorted by x/y/z and a page
+                # must stay below the 16 KiB frame cap.
+                chunks = [encode_snapshot_cells(ordered[i:i + SNAPSHOT_PAGE_CELLS])
+                          for i in range(0, len(ordered), SNAPSHOT_PAGE_CELLS)] or [b""]
     else:
         edits = snapshot_edits(r)
         chunks = [b"".join(encode_cell(e) for e in edits[i:i + SNAPSHOT_PAGE_CELLS])
