@@ -564,7 +564,9 @@ Catalogue ranges:
   `0x14238E967`). The 1602 mob-kind names are recovered from the getter at
   `0x140C79D10` (27-entry jump table at `0x14258EDDC`, kinds `0..26`; see
   `docs/ENTITIES.md`). The `summon-1602` mod adds `.s <mob>`/`/summon` for
-  those kinds using spawn routine `0x140CD6670`; there is no snowman mob kind.
+  those kinds using spawn routine `0x140CD6670`; there is no snowman mob kind
+  (1602 snowmen are 0x90-byte snowfolk records in the client vector at
+  `0x10A58`; see `docs/ENTITIES.md`).
 
 ## Special hooks
 
@@ -623,6 +625,13 @@ fn curve(l: vec3<f32>) -> vec3<f32> {
   handles marker `0x01 0x03`, checks `client+0x8570 == 1`, calls the snowman
   handler at `0x14262E500`, and continues at `0x14033E290`; for other errors it
   replays `mov rax,[rsp+0x1C0]` and resumes at `0x140341AA9`.
+- Snowman handler `0x14262E500` (138 bytes): computes player feet
+  `[client+0x14550] + (3, 0, 3)`, calls the snowfolk record helper
+  `0x1400DAD00(client, &pos)`, then patches the appended `0x90`-byte record
+  (`[client+0x10A60] + index*0x90`) to kind `1` at `+0x8C`, variant `0` at
+  `+0x8D`, and state `0` at `+0x88`. `0x1400DAD00` normally writes goblin
+  kind 3 / variant 5; it grows the vector via `0x140B182A0`. Live-verified in
+  the Hall (snowman appears, client survives).
 
 ## Anchor reference
 

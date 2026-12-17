@@ -129,8 +129,11 @@ following server-side mechanisms:
 - **Hall snowman marker:** when a real client (`client_info`) is in the Hall,
   the server sends the `\x01\x03snowman` notice to one client; the 1602
   `chat-notice` helper consumes it and calls its snowman handler only when
-  `client+0x8570 == 1`. 1602 has no snowman mob kind, so the handler is
-  currently a `ret` placeholder (the marker is consumed without spawning).
+  `client+0x8570 == 1`. 1602 has no snowman mob kind; the handler calls the
+  snowfolk record helper `0x1400DAD00(client, &pos)` and rewrites the new
+  `0x90`-byte record in the vector at `client+0x10A58` to snowman kind 1 /
+  variant 0 at the player's feet plus 3 blocks east/south. Live-verified in
+  the Hall: the snowman NPC appears and the client survives.
 - Pose/`poses_moving` relay: **keep**. Both `pose` and `pose_motion` still
   exist in 1602 and head pitch travels in `motion`. The clientside
   `pose_motion` NOP mod is now **redundant** once the server sends the +1 reply.

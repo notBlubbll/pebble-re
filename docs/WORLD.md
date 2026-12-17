@@ -484,7 +484,9 @@ The 1207 36-entry summon-completion table is absent in 1602, but the 27 current
 monster mob kinds `0..26` are recovered from the mob-kind name getter at
 `0x140C79D10` (jump table `0x14258EDDC`; see `docs/ENTITIES.md`). There is no
 snowman mob kind in that enum: `snowman` is model key 11 and a separate
-snowfolk entity (`snowmen`/`snowman_rooms` fields). The 1602 reports do not
+snowfolk entity (`snowmen`/`snowman_rooms` fields; runtime 0x90-byte records
+in the client vector at `0x10A58`, kind `+0x8C`, variant `+0x8D`, position
+`+0x78`). The 1602 reports do not
 establish any new dimension or dimension-pack entry; §4 remains the dimension
 reference.
 

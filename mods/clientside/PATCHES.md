@@ -26,11 +26,11 @@ clientside mods on **Pebble build 2026121602**.
 | `tp-command` | 0.2.0 | 2 | `.reloc` tail `0x142B8E800`, 252 B |
 | `god-mode` | 0.4.0 | 3 | `.reloc` tail `0x142B8E910`, 412 B |
 | `speed-command` | 0.2.0 | 5 | `.tls` `0x142B66010`, 417 B |
-| `slash-prefix` | 0.5.0 | 14 | `.xdata` `0x142B5E640`; `.idata` `0x142B6525C`; `.rsrc` `0x142B75580`; `.reloc` tail `0x142B8EB00` / `0x142B8EC60` |
+| `slash-prefix` | 0.5.1 | 14 | `.xdata` `0x142B5E640`; `.idata` `0x142B6525C`; `.rsrc` `0x142B75580`; `.reloc` tail `0x142B8EB00` / `0x142B8EC60` |
 | `pose-motion` | 0.1.0 | 1 | none |
 | `tpa-unlocker` | 1.2.0 | 6 | none |
 | `chat-channels` | 0.1.0 | 1 | none |
-| `chat-notice` | 0.2.0 | 6 | `.reloc` `0x142B8E794`, 106 B; `.rdata` helper `0x14262E440`, snowman `0x14262E500` |
+| `chat-notice` | 0.2.1 | 6 | `.reloc` `0x142B8E794`, 106 B; `.rdata` helper `0x14262E440`, snowman `0x14262E500` |
 | `styled-chat-format` | 0.1.0 | 4 | `.rdata` `0x14262DF00`, 544 B |
 | `summon-1602` | 0.1.0 | 3 | `.rdata` `0x14262E120`, 432 B; table `0x14262E300`, 304 B |
 | `full-illumination` | 0.1.0 | 1 | none (in-place text patch) |
@@ -220,18 +220,19 @@ when the client restarts.
 
 ## `slash-prefix` - `/` as the custom-command prefix
 
-Version 0.5.0, 14 patches. The main 403-byte stub is in `.xdata` padding at
+Version 0.5.1, 14 patches. The main 411-byte stub is in `.xdata` padding at
 `0x142B5E640`; the other stubs are in `.idata` (`0x142B6525C`, `0x142B65359`),
 `.rsrc` (`0x142B75580`) and the `.reloc` mapped zero tail (`0x142B8EB00`,
 `0x142B8EC60`). Section virtual sizes are raised to raw sizes and the code
-sections are marked executable. The hook at `0x14003FB58` rewrites the line
-before the dot-command hooks (tp, god-mode, speed) run.
+sections are marked executable. The hook at `0x14003FB58` replaces
+`mov rdi,[rsp+0x680]`; the main stub starts with that displaced load and
+rewrites the line before the dot-command hooks (tp, god-mode, speed) run.
 
 | patch | location | original | replacement |
 |---|---|---|---|
 | `map-xdata-padding` | file offset `0x230` | `40 B6 1B 00` (`0x1BB640`) | `00 B8 1B 00` (`0x1BB800`) |
 | `xdata-executable` | file offset `0x24C` | `40 00 00 40` | `40 00 00 60` (`\|= 0x20000000`) |
-| `stub` | `0x142B5E640` | 403 zero bytes | 403-byte main stub |
+| `stub` | `0x142B5E640` | 411 zero bytes | 411-byte main stub |
 | `map-idata-padding` | file offset `0x280` | `5C 52 00 00` (`0x525C`) | `00 54 00 00` (`0x5400`) |
 | `idata-executable` | file offset `0x29C` | `40 00 00 40` | `40 00 00 60` |
 | `spawn-stub` | `0x142B6525C` | 253 zero bytes | `/spawn` stub |
@@ -366,10 +367,10 @@ accepted friends. No cave bytes.
 
 ## `chat-notice` - colored local server notices and snowman marker
 
-Version 0.2.0, 6 patches. The 106-byte stub is in `.reloc` padding at
+Version 0.2.1, 6 patches. The 106-byte stub is in `.reloc` padding at
 `0x142B8E794` (`0x6C` = 108 bytes available). A 77-byte helper lives in the
-`.rdata` zero run at `0x14262E440` and the snowman handler placeholder at
-`0x14262E500` (1 byte, `ret`).
+`.rdata` zero run at `0x14262E440` and the 138-byte snowman handler at
+`0x14262E500`.
 
 | patch | location | original | replacement |
 |---|---|---|---|
@@ -377,7 +378,7 @@ Version 0.2.0, 6 patches. The 106-byte stub is in `.reloc` padding at
 | `reloc-executable` | file offset `0x314` | `40 00 00 42` | `40 00 00 62` (`\|= 0x20000000`) |
 | `stub` | file offset `0x2B87F94` (VA `0x142B8E794`) | 106 zero bytes | 106-byte stub |
 | `helper` | `0x14262E440` | 77 zero bytes | 77-byte helper |
-| `snowman-handler` | `0x14262E500` | 1 zero byte | `C3` (`ret`) |
+| `snowman-handler` | `0x14262E500` | 138 zero bytes | 138-byte snowman handler |
 | `hook` | `0x140341AA1` | `48 8B 84 24 C0 01 00 00` | `E9 EE CC 84 02 90 90 90` |
 
 The hook is the Error-message arm of the server-message dispatcher (Error
@@ -393,8 +394,15 @@ handles the `01 03` snowman marker by calling the snowman handler only when
 otherwise it replays the original instruction and resumes at `0x140341AA9`.
 The `0x14033E290` continuation (not `0x14033E27D`) matters because the latter
 re-polls the message queue mid-iteration and corrupts it. The arm is only
-reached on the `[client+0x8028]==0` dispatch path. The 1602 client has no
-snowman mob kind, so the snowman handler is currently a `ret` placeholder.
+reached on the `[client+0x8028]==0` dispatch path. 1602 has no snowman mob
+kind: the handler calls the 1602 snowfolk record helper `0x1400DAD00(client,
+&pos)` to append a `0x90`-byte record to the vector at `client+0x10A58`
+(cap/ptr/len `+0x10A58/+0x10A60/+0x10A68`), then rewrites the new record to
+snowman kind `1` (`+0x8C`), variant `0` (`+0x8D`) and state `0` (`+0x88`).
+The position is the player's feet position at `client+0x14550` plus 3 blocks
+east and south. `0x1400DAD00` normally creates goblin kind 3 / variant 5
+records; the snowman model is selected by kind/variant and rendered from the
+model key `snowman` (index 11).
 
 ## `styled-chat-format` - colored `Name >> Text` styled chat
 
@@ -484,12 +492,12 @@ region used below is zero-filled. File-backed caves:
 | region | cave VA | spare | user | stub size | left |
 |---|---|---|---:|---:|---:|
 | PE headers | `0x140000318` | `0xE8` (232) | `v-trigger` | 102 | `0x82` |
-| `.xdata` | `0x142B5E640` | `0x1C0` (448) | `slash-prefix` main | 403 | `0x2D` |
+| `.xdata` | `0x142B5E640` | `0x1C0` (448) | `slash-prefix` main | 411 | `0x25` |
 | `.idata` | `0x142B6525C` | `0x1A4` (420) | `slash-prefix` spawn + gold | 253 + 100 | `0x43` |
 | `.tls` | `0x142B66010` | `0x1F0` (496) | `speed-command` | 417 | `0x4F` |
 | `.rsrc` | `0x142B75580` | `0x80` (128) | `slash-prefix` WorldEdit | 92 | `0x24` |
 | `.reloc` | `0x142B8E794` | `0x6C` (108) | `chat-notice` | 106 | `0x02` |
-| `.rdata` zero run | `0x14262DF00` | `0x720` (1824) | `styled-chat-format` / `summon-1602` / `chat-notice` | 544 + 432 + 304 + 77 + 1 | `0x1D2` |
+| `.rdata` zero run | `0x14262DF00` | `0x720` (1824) | `styled-chat-format` / `summon-1602` / `chat-notice` | 544 + 432 + 304 + 77 + 138 | `0x149` |
 
 Mapped zero tail of `.reloc` (RVA `0x2B8E800`..`0x2B8F000`, `0x800` bytes,
 memory-only):

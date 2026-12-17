@@ -10,10 +10,15 @@ errors execute the original handler unchanged.
 A second marker `0x01 0x03` is handled by a helper in the same `.rdata` zero
 cave: when the client realm discriminant `client+0x8570` is 1 (Hall), it calls
 the local snowman spawn handler at 0x14262e500 with rcx=client. Outside the
-Hall the marker is consumed without spawning. The main stub lives in the
-unused `.reloc` padding at 0x142b8e794 (106 of 108 bytes); the helper and
-snowman handler live in the `.rdata` zero run at 0x14262e440 / 0x14262e500
-(executable via styled-chat-format; memory mode maps the patched page RWX).
+Hall the marker is consumed without spawning. The handler calls the 1602
+snowfolk record helper 0x1400dad00(client, &pos) to append a 0x90-byte record
+to the snowman/trader vector at client+0x10a58 (cap/ptr/len
++0x10a58/+0x10a60/+0x10a68), then rewrites the new record as snowman kind 1,
+variant 0 (0x1400dad00 otherwise creates goblin kind 3, variant 5). The main
+stub lives in the unused `.reloc` padding at 0x142b8e794 (106 of 108 bytes);
+the helper and snowman handler live in the `.rdata` zero run at
+0x14262e440 / 0x14262e500 (executable via styled-chat-format; memory mode maps
+the patched page RWX).
 Exact 2026121602 build only (SHA-256 ddda...23bd).
 """
 import hashlib
@@ -45,8 +50,17 @@ HELPER = bytes.fromhex(
     "6641813a01037538488b4c247083b970850000017505e8a5000000488b9424580200004885d27413488b8c246002000041b8"
     "01000000e8a59614ffe910fed0fd488b8424c0010000e91c36d1fd"
 )
-# rcx = client. Placeholder replaced once the 1602 snowman spawn call is wired.
-SNOWMAN = bytes.fromhex("c3")
+# rcx = client. Spawns a snowman NPC 3 blocks east/south of the player:
+# calls 0x1400dad00(client, &pos) to append a 0x90-byte record to the snowfolk
+# vector at client+0x10a58, then patches the new record to kind 1 (snowman),
+# variant 0, state 0. 1602 has no snowman monster mob kind (see
+# docs/ENTITIES.md); snowmen are 0x90-byte snowfolk records rendered from the
+# snowman model key.
+SNOWMAN = bytes.fromhex(
+    "4989ca4883ec384c89542430b800004040660f6ec8f3410f108250450100f30f58c1f30f11442420f3410f108254450100f3"
+    "0f11442424f3410f108258450100f30f58c1f30f11442428488d5424204c89d1e8a9c7aafd4c8b542430498b8a600a0100"
+    "4869c0900000004801c1c6818c00000001c6818d00000000c78188000000000000004883c438c3"
+)
 
 
 def relative(opcode, at, target):

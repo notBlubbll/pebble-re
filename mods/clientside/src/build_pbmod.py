@@ -224,7 +224,7 @@ def slash_prefix(source):
         raise ValueError("unexpected spawn helper size")
     return {
         "name": "slash-prefix",
-        "version": "0.5.0",
+        "version": "0.5.1",
         "target_build": 2026121602,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Makes single `/` a custom-command prefix: `/foo` becomes "
@@ -397,13 +397,13 @@ def chat_notice(source):
     header = reloc.get_file_offset()
     return {
         "name": "chat-notice",
-        "version": "0.2.0",
+        "version": "0.2.1",
         "target_build": 2026121602,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Intercepts marked error messages from the local server and "
                         "prints them through the client's local chat printer with the "
                         "requested color code instead of showing a red error; a second "
-                        "marker summons the Hall snowman through the local summon handler."),
+                        "marker appends a snowfolk record and spawns the Hall snowman."),
         "patches": [
             {"name": "map-reloc-padding", "offset": header + 8,
              "original": struct.pack("<I", reloc.Misc_VirtualSize),

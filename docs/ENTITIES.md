@@ -306,11 +306,22 @@ refer to the tables above.
 | `mawkin` | `src/mawkin.rs`; `mob/mawkin_fur`; `cuddly_snarl`, `cuddly_chew` strings | none found | not listed | entity module; model UNKNOWN |
 | `paintling` | `src/dimmobs/paintling.rs`; 1602 mob kind **26** | none found | not listed | 1602 mob kind; dimension mob; live behaviour unverified |
 | `kin` | `src/dimmobs/kin.rs` | none found | not listed | dimension mob; not in the 1602 0..26 mob-kind enum; status UNKNOWN |
-| `snowfolk` / `snowman` | `src/snowfolk.rs` source-path records; snow sounds; `snowman.bbmodel`; `snowmen`/`snowman_rooms` progress fields | `snowman` (index 11) | not listed | separate snowfolk/NPC system, **not** a 1602 mob kind; the 1207 snowman was mob kind 33 |
+| `snowfolk` / `snowman` | `src/snowfolk.rs` source-path records; snow sounds; `snowman.bbmodel`; `snowmen`/`snowman_rooms` progress fields; 0x90-byte runtime records in client vector `+0x10A58`/`+0x10A60`/`+0x10A68` (kind `+0x8C`, variant `+0x8D`, position `+0x78`, yaw `+0x84`, state `+0x88`); record helper `0x1400DAD00` | `snowman` (index 11) | not listed | separate snowfolk/NPC system, **not** a 1602 mob kind; the 1207 snowman was mob kind 33 |
 | `crusher` | model key 32; `crusher.bbmodel`; block token `crusher` | index 32 | not listed | block/prop model |
 | `copper_pipe` | model key 33; `copper_pipe.bbmodel`; block token | index 33 | not listed | block model |
 | `stone_furnace` | model key 35; `stone_furnace.bbmodel` | index 35 | not listed | block model |
 | `held_fishing_rod`, `fishing_bobber` | model keys 60/61; `src/fishing.rs`; `assets/fishing/` | indices 60/61 | not listed | new fishing content |
+
+1602 snowmen are not monster mobs: each is a 0x90-byte snowfolk record in
+the client vector at `client+0x10A58` (cap/ptr/len
+`+0x10A58/+0x10A60/+0x10A68`). Fields observed live: `+0x78` position (three
+floats), `+0x84` yaw, `+0x88` state (0 for snowmen), `+0x8C` kind (`1` =
+snowman; `2` = other snowfolk), `+0x8D` variant (`0..4` for snowmen),
+`+0x70` position hash, and three Vecs at `+0x18`/`+0x30`/`+0x48` (room
+points / trade items). `0x1400DAD00(client, &pos)` appends a record (goblin
+kind 3, variant 5 by default) and grows the vector via `0x140B182A0`; the
+chat-notice snowman handler calls it and patches the new record to kind 1 /
+variant 0 / state 0. Live-verified in Home and Hall.
 
 A model key, death-cause label or source-module string is not proof that an
 entity is spawnable, has a stable ID, or behaves as its name suggests. The
