@@ -168,8 +168,9 @@ def notify_painting_discord(painting):
     except (TypeError, ValueError, IndexError):
         size = "?"
     filename = "painting-" + bytes(painting["id"]).hex()[:12] + ".png"
+    thread_name = title or f"Untitled painting by {author}"
     webhook.submit_image(f"**{author}** published {label} ({size})",
-                         filename, png)
+                         filename, png, thread_name=thread_name)
 
 
 def make_shared_painting(raw, state, realm=None):

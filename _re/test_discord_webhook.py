@@ -89,10 +89,11 @@ class DiscordWebhookTests(unittest.TestCase):
                           side_effect=lambda url, payload, files=None: sent.append((url, payload, files))):
             bridge.submit("Alice", "hello")
             bridge.submit_notice("**Bob** joined the world")
-            bridge.submit_image("art", "painting.png", b"png")
+            bridge.submit_image("art", "painting.png", b"png", thread_name="  My   Art  ")
             bridge.queue.join()
         self.assertEqual([entry[0] for entry in sent], [chat, chat, paintings])
         self.assertEqual(sent[1][1]["content"], "**Bob** joined the world")
+        self.assertEqual(sent[2][1]["thread_name"], "My Art")
         self.assertEqual(sent[2][2], [("painting.png", b"png", "image/png")])
         logs = []
         with tempfile.TemporaryDirectory() as tmp:
@@ -175,6 +176,7 @@ class DiscordWebhookTests(unittest.TestCase):
                 payload = records[0]["payload"]
                 self.assertEqual(payload["allowed_mentions"], {"parse": []})
                 self.assertIn('**WebhookTest** published "Webhook Art" (16x16)', payload["content"])
+                self.assertEqual(payload["thread_name"], "Webhook Art")
                 files = records[0]["files"]
                 self.assertEqual(len(files), 1)
                 self.assertTrue(files[0]["filename"].startswith("painting-"))
