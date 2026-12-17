@@ -257,15 +257,19 @@ in the plain style, e.g. `Alice has left the server`. A targeted test of an
 empty-name `styled_chat` notice was reported visible in a real 1207 client;
 join/leave delivery and exact presentation still need real-client verification.
 Repeated hello packets do not repeat the join notice. Local-server chat lines
-are sent as `error` packets carrying the same `\x01\x02<color><text>` control
-marker used by join notices; the clientside `chat-notice` mod prints them
-through the local chat printer with custom colors. The viewer's own line is
-`§e<name> §8>> §e<text>` (yellow name/text, darkgray separator); other players'
-lines are `§7<name> §8>> §f<text>` (lightgray name, darkgray separator, white
-text). This no longer uses the client `pebble`/`gold` chat styles. The
-per-viewer `name_styles` roster still marks the viewer `pebble` and others
-`gold`, and `broadcast_roster` sends the complete per-viewer style and gold-cape
-lists in one pass. These presentation changes need real-client verification.
+are sent as native `styled_chat` packets with the speaker's `look`, so the
+client draws the real head portrait (or the global globe icon when no look is
+known). The server uses `style: "gold"` for the viewer's own echo and
+`style: "plain"` for other players as a self/other discriminator for the
+clientside `styled-chat-format` mod, which rewrites the entry's from-name and
+text to `§e<name> §8>> §e<text>` (yellow name/text, darkgray separator) for the
+viewer's own line and `§7<name> §8>> §f<text>` (lightgray name, darkgray
+separator, white text) for other players while preserving the portrait. This
+no longer uses the client `pebble`/`gold` chat styles. The per-viewer
+`name_styles` roster still marks the viewer `pebble` and others `gold`, and
+`broadcast_roster` sends the complete per-viewer style and gold-cape lists in
+one pass. Both clients were verified with the real head portrait and the custom
+colors.
 Server leave notices wait 5 seconds by default (`PEBBLE_NOTICE_GRACE_SECONDS`);
 reconnecting during that window cancels the leave and suppresses a duplicate
 server-join notice. Realm changes send no extra world-entry notice (the
@@ -306,8 +310,9 @@ speaker. The local server saves a player's own reported `look` from
 then includes it in their chat, including after reconnects and restarts. It also
 relays valid live `outfit` updates and sends known outfits to newly connected
 players. `get_player_head_look` returns a separately persisted explicitly
-published head look, or `null` when none is known; whether this affects chat
-portraits is unverified. It never copies an appearance from the official capture
+published head look, or `null` when none is known; the `look` field on
+`styled_chat` was verified to render the real head portrait in the chat line
+(the global globe icon is used when it is absent). It never copies an appearance from the official capture
 or another account. If the client has never sent a look, the server cannot determine the
 correct portrait: the local client has sometimes sent only untagged `chat` and
 no appearance update. Client analysis found an internal capability latch that
@@ -356,8 +361,9 @@ its newly spawned mob is included in the next `mob_frame`. When a real client
 (`client_info` received) joins the Hall and sends its first Hall pose, the
 server sends `error` text `\x01\x03snowman` to one client; the clientside
 `chat-notice` mod's second marker calls the local summon handler with
-`snowman` (mob 33). Only one spawn is requested while the Hall stays occupied;
-the flag resets once the Hall is empty. Mob frame notes are not decoded and are
+`snowman` (mob 33), but only when the client realm discriminant
+(`client+0x3bc8`) is `1` (the actual Hall/hub). Only one spawn is requested
+while the Hall stays occupied; the flag resets once the Hall is empty. Mob frame notes are not decoded and are
 omitted. This does not sync independent server processes,
 persist clocks/mobs across restarts, or implement all mob events. Death reports
 produce a server chat notice; exact official death-notice semantics remain

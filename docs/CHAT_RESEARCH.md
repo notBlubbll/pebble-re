@@ -47,12 +47,27 @@ commands (with the usual `/global`, `/world`, `/friends` slash forms).
 ## Portraits and notices
 
 Static analysis of the 1207 chat renderer at `0x140db9110` found direct-head,
-channel-icon and separate cached/badge paths. The client parses an optional
-`look` field in `styled_chat`, but the path used for an ordinary chat portrait
-and the producer of the cached head value remain unverified. The server relays
-only a player's own reported appearance; it does not copy appearances from
-captures. Supplying a made-up look would not be a valid fix.
+channel-icon and separate cached/badge paths. A `styled_chat` entry carries an
+optional `look` at entry offset `+0x30` (present flag) / `+0x34` (packed look).
+The layout builder (`0x14018d0d0`) copies that look and the sender name into the
+rendered layout item; the draw function (`0x140db9110`) draws the real head
+portrait when a look is present and the channel icon (globe for global) when it
+is absent. Live tests with the local server's native `styled_chat` confirmed
+both the real head portrait and the globe fallback.
 
+The renderer expects styled entries to keep the native `Name » Text` layout
+until the layout builder strips the prefix. The clientside `styled-chat-format`
+mod therefore rewrites both the entry's from-name String (`entry+0x18/+0x20/+0x28`)
+and the entry text String (`entry+0x00/+0x08/+0x10`), sets `entry+0x38 = 1` so
+the builder uses the from-name-only prefix with a space separator, and patches
+the text color-code gate at `0x14109bbf8` so section-sign colors are parsed in
+styled entries. Own lines use `style: "gold"` (`entry+0x39 == 1`) and become
+`§eName §8>> §eText`; other players use `style: "plain"` and become
+`§7Name §8>> §fText`. Two live clients verified the real head portrait and both
+color schemes.
+
+The server relays only a player's own reported appearance; it does not copy
+appearances from captures. Supplying a made-up look would not be a valid fix.
 In one transparent session, none of 22,805 outfit entries received with the
 self ID known referred to that self ID, including 22,229 entries after the
 client sent its own outfit. This is a limited observation, not proof for other

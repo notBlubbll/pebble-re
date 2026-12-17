@@ -425,3 +425,43 @@ toggle). It uses the `.reloc` padding (stub at `0x142705f98`), so it combines
 with the other mods; the trigger path is still experimental/unverified in a
 real client. See
 [`docs/PROXY.md`](../../docs/PROXY.md) for the server-side `/v` behavior.
+
+## `styled-chat-format` - colored `Name >> Text` styled chat
+
+The native `styled_chat` handler (`0x1402689a0`) formats each entry as
+`Name ? Text` and appends a 0xb8-byte chat entry. This mod hooks right
+after the entry memcpy at `0x140268bb6` (`lea rdx, [r12+1]`, bytes
+`49 8d 54 24 01`) and replaces it with a jump to a stub in unused `.rdata`
+zero space at `0x14221b490` (made executable by `summon-unlocker`). The stub
+finds the native separator, splits the sender name and message body, allocates
+new strings, and rewrites:
+
+- entry from-name String (`+0x18` cap, `+0x20` ptr, `+0x28` len) to
+  `?eName` for the viewer's own line (`entry+0x39 == 1`) or `?7Name`
+  for others;
+- entry text String (`+0x00` cap, `+0x08` ptr, `+0x10` len) to
+  `?eName?8>> ?eText` / `?7Name?8>> ?fText`
+  (with no space between the name and `?8`, because the renderer adds one);
+- `entry+0x38 = 1`, selecting the from-name-only prefix path and the
+  space-separated message path in the chat renderer;
+- the old text and from-name buffers are freed with the Rust deallocator.
+
+A second patch NOPs the six-byte `je` at `0x14109bbf8`
+(`0f 84 b2 00 00 00` -> `90` x6) in the text draw routine `0x14109b730`, which
+forces section-sign color parsing for styled chat text and sender names. The
+server sends `style: "gold"` for the viewer's own echo and `"plain"` for other
+players as the self/other discriminator; the look field is left intact so the
+client draws the real head portrait (or the globe fallback). Live-tested on
+two clients.
+
+## `chat-notice` - presence notices, snowman marker and local chat
+
+The main stub lives in `.reloc` padding at `0x142705f98` (104 bytes available),
+hooked into the `error` message arm at `0x1402a56c9` (original
+`48 8b 84 24 f8 00 00 00`). Marker `0x01 0x02 <color> <text>` is rewritten in
+place to UTF-8 `?<color><text>` and printed through the local chat
+printer `0x14021c670`. The small helper in PE-header slack at `0x140000380`
+handles marker `0x01 0x03` by calling the local summon handler `0x1400651d0`
+with the single argument `snowman` (mob 33), but only when
+`client+0x3bc8 == 1` (the actual Hall/hub). Outside the Hall the marker is
+consumed without summoning.

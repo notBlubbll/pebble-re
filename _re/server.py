@@ -2744,12 +2744,19 @@ def channel_chat(c, state, msg, discord_explicit=False):
             allowed = ident in recipients if friends else (globally or peer.get("realm") == state.get("realm"))
             if peer.get("joined") and allowed:
                 try:
-                    if ident == state["id"]:
-                        line = f"§e{state['name']} §8>> §e{text}"
-                    else:
-                        line = f"§7{state['name']} §8>> §f{text}"
-                    send(CLIENTS[ident], {"type": "error",
-                                          "message": "f" + line})
+                    # Send the normal styled_chat message so the client renders
+                    # its real look/head portrait in front.  The style field is
+                    # also a viewer discriminator for the styled-chat-format mod
+                    # (gold=own line, plain=other player); the mod rewrites the
+                    # entry text to the custom colored Name >> Text format.
+                    packet = {"type": "styled_chat", "from": player_info(state),
+                              "text": text, "global": globally,
+                              "style": "gold" if ident == state["id"] else "plain"}
+                    if friends:
+                        packet["friends"] = True
+                    if look is not None:
+                        packet["look"] = look
+                    send(CLIENTS[ident], packet)
                 except (OSError, KeyError):
                     pass
     # Never forward ambiguous fallback chat, world chat, or friends chat.

@@ -169,10 +169,13 @@ class ServerProtocol(unittest.TestCase):
                 return msg["revision"], data
 
     def chat_line(self, wire):
-        msg = wire.until("error")
-        self.assertEqual(msg["type"], "error")
-        self.assertTrue(msg["message"].startswith("\x01\x02f"), msg)
-        return msg["message"][3:]
+        msg = wire.until("styled_chat")
+        self.assertEqual(msg["type"], "styled_chat")
+        self.assertIn("from", msg)
+        style = msg.get("style")
+        if style == "gold":
+            return f"\u00a7e{msg['from']['name']} \u00a78>> \u00a7e{msg['text']}"
+        return f"\u00a77{msg['from']['name']} \u00a78>> \u00a7f{msg['text']}"
 
     def progress(self):
         self.wire.send({"type": "get_progress"})

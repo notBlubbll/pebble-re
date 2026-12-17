@@ -43,7 +43,8 @@ The JSON report includes:
 1. Update `SOURCE_SHA256` in the patchers that still target 1207:
    `mods/clientside/src/unlock_1207.py`, `tp_bridge_1207.py`,
    `god_mode_1207.py`, `speed_1207.py`, `summon_unlock_1207.py`,
-   `slash_prefix_1207.py`, `full_illumination_1207.py`, and
+   `slash_prefix_1207.py`, `full_illumination_1207.py`,
+   `chat_notice_1207.py`, `styled_chat_1207.py`, and
    `mods/mitm/commands/v_bridge_1207.py`.
    `build_pbmod.py` reads the hashes from those modules. Also update the
    `target_build` integer in `build_pbmod.py` (use the new update directory
@@ -485,15 +486,35 @@ all 112 anchors below matched the installed 2026121207 build.
 
 ### Local chat notice mod (1207)
 
-- `chat_notice_1207.py`: stub in `.reloc` padding at `0x142705f98` (101 of
-  104 bytes; mapped executable by the mod), hook at `0x1402a56c9` (the `error`
+- `chat_notice_1207.py`: stub in `.reloc` padding at `0x142705f98` (104 bytes
+  available; mapped executable by the mod), hook at `0x1402a56c9` (the `error`
   message arm of the server-message dispatcher, original
   `48 8b 84 24 f8 00 00 00`), local chat printer `0x14021c670`, dealloc
   `0x1413541b0`, next message loop `0x14029f640`. Marker
   `0x01 0x02 <color> <text>` is rewritten in place to UTF-8 section-sign +
   `<color><text>` and printed locally. A helper in PE-header slack at
   `0x140000380` handles marker `0x01 0x03` by calling the local summon handler
-  `0x1400651d0` with the single argument `snowman`.
+  `0x1400651d0` with the single argument `snowman`, after checking the realm
+  discriminant at `client+0x3bc8 == 1` (Hall/hub); outside the Hall it only
+  consumes the marker.
 - `v_bridge_1207.py` `/v` stub moved to PE header slack at `0x140000318` so
   `.reloc` padding is available for `chat-notice`. Memory-patch mode maps the
   header page executable; `--copy` mode only needs it for `/v`.
+
+### Styled chat format mod (1207)
+
+- `styled_chat_1207.py`: stub in zero `.rdata` space at `0x14221b490`
+  (executable via `summon-unlocker`), hook at `0x140268bb6` (after the styled
+  chat entry memcpy, original `49 8d 54 24 01` = `lea rdx,[r12+1]`), resume
+  `0x140268bbb`, Rust allocator `0x1413541a0`, dealloc `0x1413541b0`.
+  Entry layout: text String cap/ptr/len at `+0x00/+0x08/+0x10`, from-name
+  String at `+0x18/+0x20/+0x28`, look flag/value at `+0x30/+0x34`, style at
+  `+0x39`, friends/prefix selector at `+0x38`. The hook rewrites both Strings,
+  sets `+0x38 = 1`, and frees the old buffers.
+- `0x14109bbf8`: six-byte `je` in `0x14109b730` (`0f 84 b2 00 00 00`) that
+  gates section-sign color parsing; NOPed to `90` x6 by `styled-chat-format`.
+- Chat renderer offsets used during verification: layout builder
+  `0x14018d0d0` (prefix strip at `0x14018dffd`/`0x14018e034`), draw function
+  `0x140db9110`, portrait draw helper `0x140cfc960`, from-name draw
+  `0x140cfe360`, separator `0x140cfbd30` / separator string `0x141fb6ad0`,
+  text draw `0x14109b730`.
