@@ -2858,8 +2858,6 @@ def handle(c, addr):
                     refresh_friend_presence(ident)
                     broadcast_roster()
                     send(c, {"type": "poses", "players": []})
-                    send(c, {"type": "name_styles", "players": [{"id": state["id"], "style": "pebble"}]})
-                    send(c, {"type": "wearing", "players": [{"id": state["id"], "cape": "gold"}]})
                     send_outfit_snapshot(c, state)
                     send(c, {"type": "operator", "op": is_admin(state)})
                     if first_hello and not pending:

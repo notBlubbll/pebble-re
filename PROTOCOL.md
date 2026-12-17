@@ -257,10 +257,12 @@ in the plain style, e.g. `Alice has left the server`. A targeted test of an
 empty-name `styled_chat` notice was reported visible in a real 1207 client;
 join/leave delivery and exact presentation still need real-client verification.
 Repeated hello packets do not repeat the join notice. Chat messages
-use `pebble` style for the sender and `gold` (supporter) style for other
-recipients. These presentation changes need real-client verification.
-The per-viewer `name_styles` roster similarly marks other players `gold`, while
-the viewer's own overhead style follows the configured name style.
+use `pebble` (orange) style for the sender's own view and `gold` (yellow) for
+other recipients without requiring a supporter role. These presentation changes
+need real-client verification. The per-viewer `name_styles` roster uses the same
+mapping for the online list and overhead names: the viewer is `pebble` (orange)
+and every other player is `gold` (yellow); `broadcast_roster` sends the complete
+per-viewer style and gold-cape lists in one pass.
 Server leave notices wait 5 seconds by default (`PEBBLE_NOTICE_GRACE_SECONDS`);
 reconnecting during that window cancels the leave and suppresses a duplicate
 server-join notice. Realm changes send no extra world-entry notice (the
