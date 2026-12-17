@@ -1173,7 +1173,11 @@ def announce_connection(state, joined):
     color code), error (plain red error), styled (senderless >> line)."""
     if vanish_mod.hidden(state, PRIVATE_VANISH):
         return
-    text = f"{state['name']} {'joined' if joined else 'left'} the world"
+    action = "joined" if joined else "left"
+    text = f"{state['name']} {action} the world"
+    webhook = globals().get("DISCORD_WEBHOOK")
+    if webhook:
+        webhook.submit_notice(f"**{state['name']}** {action} the world")
     if JOIN_NOTICE in ("join_leave", "native"):
         notice = {"type": "join_leave", "name": state["name"],
                   "joined": bool(joined),

@@ -79,6 +79,32 @@ class DiscordWebhookTests(unittest.TestCase):
             bridge.queue.join()
         self.assertEqual(sent, [])
 
+    def test_chat_and_painting_urls_are_routed_separately(self):
+        chat = "https://discord.com/api/webhooks/111/chat-token"
+        paintings = "https://discord.com/api/webhooks/222/paint-token"
+        sent = []
+        bridge = discord_webhook.DiscordWebhook(URL, lambda _: None,
+                                                chat_url=chat, paintings_url=paintings)
+        with patch.object(discord_webhook, "post",
+                          side_effect=lambda url, payload, files=None: sent.append((url, payload, files))):
+            bridge.submit("Alice", "hello")
+            bridge.submit_notice("**Bob** joined the world")
+            bridge.submit_image("art", "painting.png", b"png")
+            bridge.queue.join()
+        self.assertEqual([entry[0] for entry in sent], [chat, chat, paintings])
+        self.assertEqual(sent[1][1]["content"], "**Bob** joined the world")
+        self.assertEqual(sent[2][2], [("painting.png", b"png", "image/png")])
+        logs = []
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "discord-webhook.json"
+            path.write_text(json.dumps({"enabled": True, "url": URL,
+                                        "chat_url": chat, "paintings_url": paintings}), encoding="utf-8")
+            bridge = discord_webhook.load(path, logs.append)
+            self.assertEqual((bridge.chat_url, bridge.paintings_url), (chat, paintings))
+            path.write_text(json.dumps({"enabled": True, "url": URL,
+                                        "chat_url": "http://discord.com/api/webhooks/1/x"}), encoding="utf-8")
+            self.assertIsNone(discord_webhook.load(path, logs.append))
+
     def test_message_content_mentions_and_length(self):
         sent = []
         bridge = discord_webhook.DiscordWebhook(URL, lambda _: None)
@@ -141,9 +167,10 @@ class DiscordWebhookTests(unittest.TestCase):
                     if sink.exists():
                         records = [json.loads(line) for line in
                                    sink.read_text(encoding="utf-8").splitlines() if line.strip()]
-                        if records:
+                        if any(r.get("files") for r in records):
                             break
                     time.sleep(.01)
+                records = [r for r in records if r.get("files")]
                 self.assertEqual(len(records), 1)
                 payload = records[0]["payload"]
                 self.assertEqual(payload["allowed_mentions"], {"parse": []})
@@ -171,7 +198,8 @@ class DiscordWebhookTests(unittest.TestCase):
                 port = sock.getsockname()[1]
             env = dict(os.environ, PEBBLE_PORT=str(port), PEBBLE_STATE_DIR=tmp,
                        PEBBLE_CAPTURE_DIR=tmp, PEBBLE_REFERENCE_CAPTURE="", PEBBLE_ACCOUNT_DB="",
-                       PEBBLE_UNTAGGED_CHAT="global", PEBBLE_ADMIN_API_PORT="", PEBBLE_DISCORD_TEST_SINK=str(sink))
+                       PEBBLE_UNTAGGED_CHAT="global", PEBBLE_ADMIN_API_PORT="",
+                       PEBBLE_NOTICE_GRACE_SECONDS="0.1", PEBBLE_DISCORD_TEST_SINK=str(sink))
             env.update(synthetic_server_environment(tmp))
             # Replace the delivery function in the subprocess before starting the
             # actual server; no test can reach Discord or the user's webhook.
@@ -219,16 +247,28 @@ class DiscordWebhookTests(unittest.TestCase):
                 while time.monotonic() < deadline:
                     if sink.exists():
                         lines = sink.read_text(encoding="utf-8").splitlines()
-                        if len(lines) >= 2:
+                        if len(lines) >= 3:
                             break
                     time.sleep(.01)
                 # This ping ensures all in-game frames have been handled before
                 # checking the intercepted output.
                 wire.send({"type": "ping", "nonce": 500})
                 wire.until("pong")
+                wire.close()
+                wire = None
+                deadline = time.monotonic() + 4
+                while time.monotonic() < deadline:
+                    if sink.exists():
+                        lines = sink.read_text(encoding="utf-8").splitlines()
+                        if len(lines) >= 4:
+                            break
+                    time.sleep(.01)
                 payloads = [json.loads(line) for line in lines]
                 self.assertEqual([p["content"] for p in payloads],
-                                 ["**WebhookTest**: tagged public", "**WebhookTest**: explicit public"])
+                                 ["**WebhookTest** joined the world",
+                                  "**WebhookTest**: tagged public",
+                                  "**WebhookTest**: explicit public",
+                                  "**WebhookTest** left the world"])
                 self.assertTrue(all(p["allowed_mentions"] == {"parse": []} for p in payloads))
             finally:
                 if wire:
