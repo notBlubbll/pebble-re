@@ -561,7 +561,10 @@ Catalogue ranges:
 - **summon**: no 36-entry name table exists. The 1207 `table.summon`
   (0x141F366B0) and duplicate (0x14221A9C8) are gone; `/summon` does not occur
   in the file (the only `summon` text is the gear description at
-  `0x14238E967`), and no local mob-spawn command remains.
+  `0x14238E967`). The 1602 mob-kind names are recovered from the getter at
+  `0x140C79D10` (27-entry jump table at `0x14258EDDC`, kinds `0..26`; see
+  `docs/ENTITIES.md`). The `summon-1602` mod adds `.s <mob>`/`/summon` for
+  those kinds using spawn routine `0x140CD6670`; there is no snowman mob kind.
 
 ## Special hooks
 

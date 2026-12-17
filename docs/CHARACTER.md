@@ -109,6 +109,12 @@ strings and `settings.json` literal (§1).
 `PlayerSave` has no `character`/`look` member (`_re/FINDINGS.md`,
 `docs/SAVES.md`); appearance is global, not per-world.
 
+Live 1602 observation: switching accounts with **Switch account** overwrote the
+active `account-<64hex>.json` with the newly selected name/token; older
+`account-*.json` files remained on disk but were not offered as a selector.
+The remembered-login file is therefore effectively one active account per save
+root.
+
 ---
 
 ## 2. The packed `look` integer

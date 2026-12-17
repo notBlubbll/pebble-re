@@ -97,9 +97,12 @@ Field list and order come from the serde field-name runs in the binary. In 1602 
 runs start `graphicschunksfov…` at VA `0x14237D1D0` (file offset `0x237B9D0`) and
 `0x142657C78` (file offset `0x2656478`); the first contains `clouds` and also
 `keybinds`, `hide_chat`, `hide_paintings`, `hide_signs` and
-`skip_multiplayer_notice` (types and values are UNKNOWN - no 1602 `settings.json` was
-captured), while the second has no `clouds` but continues into the `character`
-sub-fields. The historical 1207 runs were at file offsets `0x1f37315` and `0x21534eb`.
+`skip_multiplayer_notice`, while the second has no `clouds` but continues into
+the `character` sub-fields. A live 1602 `settings.json` was captured in the
+local test profile: `skip_multiplayer_notice` is a JSON boolean; setting it to
+`true` makes the client skip the multiplayer notice, and the live file was
+written with the same field layout and CRLF formatting as earlier builds. The
+historical 1207 runs were at file offsets `0x1f37315` and `0x21534eb`.
 Types and values below are from the live 2026-12-13 file; `default` is **not recovered**
 from the binary - the live file is a user profile, not a defaults dump.
 

@@ -35,7 +35,7 @@ the client's own grant parser, with `cape:snowfall` producing item 297 with
 |---|---|---|
 | `.give <item> [count]` / `.g <item> [count]` | `creative_stack {item, count}` - into your inventory; `/give` is the main form and `/g` is its alias. Falls back to a drop at your feet when the server would refuse the id or a nonzero data suffix is given (creative_stack has no data field) | `Gave 1 Stone` / `Dropped 1 item 212:34 at your feet (give refused)` |
 | `.d <item> [count]` / `.drop <item> [count]` | `throw_ground_item` three blocks in front of you; count is clamped to the item's max stack (64/16/99/1), `data` is kept and `max` is sent like the 1207 client's `/summon item`. With `slash-prefix`, `/d` and `/drop` reach these aliases; `.drop` is accepted too. | `Dropped 1 Stone` |
-| `.s [item] <item> [count] [x y z]` | proxy fallback for item entities only (use `.give`/`.g`/`.d` for ordinary items): server-visible mirror of the 1207 client's `/summon item`: `throw_ground_item` with `max`/`data`; a count larger than one stack is split into multiple stack-sized ground entities (for example `.s minecart 3` sends three `n=1` Minecarts); optional coordinates are block coordinates centered at `x+0.5, y+0.1, z+0.5` (`~` is relative to the last pose); without coordinates it drops three blocks ahead. In 1602 mob names are no longer intercepted client-side (see the `.s <mob|id>` note below); only item entities are handled here. | `Dropped 3 x Minecart` |
+| `.s [item] <item> [count] [x y z]` | proxy fallback for item entities only (use `.give`/`.g`/`.d` for ordinary items): server-visible mirror of the 1207 client's `/summon item`: `throw_ground_item` with `max`/`data`; a count larger than one stack is split into multiple stack-sized ground entities (for example `.s minecart 3` sends three `n=1` Minecarts); optional coordinates are block coordinates centered at `x+0.5, y+0.1, z+0.5` (`~` is relative to the last pose); without coordinates it drops three blocks ahead. In 1602, known mob names and numeric kinds `0..26` are intercepted locally by `summon-1602` (see the `.s <mob|id>` note below); `.s item ...` and other non-mob tokens reach the proxy. | `Dropped 3 x Minecart` |
 | `.ct [item[:data] [count] [interval] [x y z]]` | toggles a repeating burst of `throw_ground_item` frames: default 1 item every 100 ms (or `count` / `interval`), each stack `n=1`; item defaults to the held item (fallback `1` Stone). Optional block coordinates `x y z` (centered at `x+0.5, y+0.1, z+0.5`; `~` is relative to the last pose) spawn there instead of at the player; `.ct <item> x y z` and `.ct <item> <count> <interval> x y z` also work. The proxy adds every generated ground id to `CT_IDS` and filters those ids out of `ground_dropped`, `ground_news` and `ground_items` for this client, so they exist server-side but stay invisible client-side. `.ct stop` / `.ct off` stops the loop and joins its worker (existing items remain hidden). | `.ct: 1 x Stone every 0.1s at (10.5, 20.1, 30.5) (client-side hidden)` |
 | `.dupe [count]` | `throw_ground_item` copies of the held stack, `count` times, at your feet | `Duped 1 Stone` |
 | `.id` | reports the currently held hotbar item: uses the live `outfit` frame's `held` id (sent on every slot change) to pick the matching stack from the latest complete `save_progress` batch, so a stale saved `sel` cannot report the slot to the left; falls back to `sel` before an outfit frame is seen. Both `.id` and `/id` are accepted. | `Held: Bells (id 209, meta 1, count 3)` / `Held: empty` |
@@ -51,27 +51,23 @@ the client's own grant parser, with `cape:snowfall` producing item 297 with
 | `.clone <player>` | copies the target player's last seen `outfits` armor (all four slots, including `mat`/`trim`/`data` and empty slots) into your `inventory.armor` in your latest complete `save_progress` save, queues that save, and briefly reconnects the local client so its next login `progress` batch carries the cloned armor. Requires an `outfits` entry for the target (stand near/in front of them so the server has sent their outfit). | `Cloning Mememaid's armor (reconnecting...)` |
 | `.setslot <slot> <item\|clear>` | sets one equipment slot in your latest complete `save_progress` save to a single item stack, queues that save, and reconnects the local client so the next login `progress` batch carries it (the same mechanism as `.clone`). Slots: `1`/`head`/`helmet`, `2`/`chest`/`body`/`chestplate`, `3`/`legs`/`leggings`, `4`/`feet`/`boots` (`inventory.armor[0..3]`), `5`/`hand`/`held` (selected `inventory.main` slot), and `6`/`ring`, `7`/`shield`, `8`/`cape`, `9`/`lantern`, `10`/`backpack`, `11`/`quiver`, `12`/`cart`, `13`/`pouch`. `<item>` accepts an id, `id:data`, or known item/block name; `clear` empties the slot. Both `.setslot` and `/setslot` are accepted. | `Set head slot to Cobblestone (2) (reconnecting...)` / `Cleared head slot (reconnecting...)` |
 
-`.s <mob|id> ...` was **client-side in 1207**, not a proxy command:
-`summon-unlocker` hooked the connected plain-chat path (`0x140038e32`) and,
-when the first argument matched the client's own 35-name summon table or a
-numeric mob id, called the local `/summon` handler (`0x1400651d0`) directly.
-The 35-name table, the 0-34 numeric mapping (`0-25` client mob kinds, then
-`26 pig` ... `34 sneak_chest`) and the `ping` nonce `0x53594E43` mob-authority
-helper are 1207-only history: the 1602 client has no `/summon` literal, no
-36-entry completion table and no local spawn handler, and the 1602
-`summon-unlocker` is not shipped. The 1602 sites the 1207 mod used
-(`0x14003fb7c`, resume `0x14003fb87`; dispatcher branch `0x14006d98f`) no
-longer lead to a local spawner.
+`.s <mob|id> ...` is **client-side in 1602** too, via the
+`summon-1602` mod: it hooks the connected chat path at `0x14003fb7c`
+(resume `0x14003fb82`), matches the 27 known 1602 mob names or decimal kinds
+`0..26`, calls the 1602 spawn routine `0x140cd6670`, and sends the
+`ping` nonce `0x53594E43` so the local server promotes this client to mob
+authority. The 1602 client itself has no `/summon` literal, no 36-entry
+completion table and no native spawn command; `summon-1602` supplies the
+local behaviour.
 
-In 1602 `.s <mob>` therefore reaches the proxy like any other dot line: if
-the first token parses as an item spec, the item-entity mirror above runs;
-otherwise the proxy's fail-closed handler answers with its
-`Unknown cheat command` hint and nothing is forwarded. `jelly`, `fire_jelly`
-and `water_jelly` are ordinary item names now, with no local mob special
-case. With `slash-prefix`, `/summon <...>` becomes `.s <...>`, so
-`/summon item <item> ...` still reaches the proxy mirror while
-`/summon pig` does not spawn a mob. `.give`/`.g`/`.d` remain the item
-commands.
+In 1602 `.s <mob>` is therefore consumed locally when the first token matches
+a known mob name or `0..26`; `.s item <item> ...` (and other non-mob tokens)
+falls through to the proxy and the item-entity mirror above. Because mob names
+are matched first, `.s jelly` summons a jelly mob; use `.s item jelly` to
+drop the item. With `slash-prefix`, `/summon <...>` becomes `.s <...>`, so
+`/summon item <item> ...` reaches the proxy mirror while `/summon potling`
+spawns a mob. The 1207 `summon-unlocker` name/id tables are historical and not
+used by 1602. `.give`/`.g`/`.d` remain the item commands.
 
 `.clone` and `.setslot` use the latest complete `save_progress` batch from your
 client. `.clone` takes the target armor from the `outfits` cache populated from
@@ -501,8 +497,9 @@ A slash command cannot do this from a stock client: every unknown `/` token is
 eaten by the dispatcher before the proxy sees it, which is why this is plain
 text. With the `slash-prefix` clientside mod, single-slash input is
 rewritten to the dot path (`/give`, `/g`, `/go`, `/goto`, `/ct`, `/realm`, `/dimension`,
-`/hub`, ... reach the proxy; `/c` and `/s` force local creative/survival client-side, `/s <mob>`
-no longer summons in 1602 and falls through to the proxy; `/fly` is a local
+`/hub`, ... reach the proxy; `/c` and `/s` force local creative/survival client-side, `/s <mob>` reaches
+`summon-1602` for known 1602 mob names/kinds `0..26` (other tokens reach the
+proxy); `/fly` is a local
 toggle of `client+0x1460B` when `client+0x14DF5` is set; `/gold <n>` writes
 `client+0x12F68`; `/hub` arms the Hall-spawn snap and joins the Hall via
 `.hub`; `/home` joins your own Home via `.home`; `/spawn` teleports to the

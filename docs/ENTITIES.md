@@ -7,22 +7,59 @@ bytes, image base `0x140000000`). Decodes from the previous installed build
 `2026121207` (SHA256
 `8ADE0046DB32508823D699E5FDAF936AD945E6850A4A7BE91F7B71146D535610`) are kept
 below and labelled where 1602 has not been re-verified.
-No creature spawning, combat, multiplayer behaviour or visual appearance was
-verified in the game. The tables below are different namespaces: table order
-alone does not establish a mob type ID, and a similar name in another list is
-not proof of an alias or relationship.
+No creature combat, multiplayer behaviour or visual appearance was verified in
+the game. The 1602 `summon-1602` mod calls the local spawn routine for the
+27 known 1602 mob kinds, but full in-game visual verification is still pending.
+The tables below are different namespaces: table order alone does not establish
+a mob type ID, and a similar name in another list is not proof of an alias or
+relationship.
 
-## Summon completion names
+## Summon names
 
-**1602 status: the 1207 summon completion table was removed or restructured.**
-A full-section scan of the 1602 image found no corresponding 36-entry table and
-no aligned `(pointer, length)` run containing the 1207 member set. The literal
-`/summon` does not occur in the file, and there is no `summ` immediate in
-`.text`. The 1207 name strings survive in concatenated pools (for example
-around VA `0x1425A1E35`), so spawnable mobs were not necessarily removed - only
-this documented table representation is gone. **The 1602 spawn-name set is
-UNKNOWN.** Commands may have been restructured along with the 1207 help table,
-which is also absent in 1602.
+**1602 status: the 1207 36-entry summon completion table and `/summon` command
+are gone.** The 1602 client has no built-in `/summon` arm, completion table or
+local spawn handler; the 27 mob-kind names are still recoverable from the
+kind-name getter and concatenated name pool. The new clientside `summon-1602`
+mod intercepts `.s <mob>` (and `/summon <mob>` after `slash-prefix` rewrites
+it) for those 27 known 1602 mob kinds `0..26` and decimal ids `0..26`,
+spawning through `0x140CD6670` and sending the `SUMMON_SYNC` ping. Anything
+else, notably `.s item ...`, falls through to the proxy's summon-item mirror.
+The 1602 names are:
+
+<!-- ENTITY-TABLE:summon1602 -->
+```text
+0 sneak_bomb
+1 sneak_stone
+2 sneak_redshell
+3 sneak_greenshell
+4 jelly
+5 fire_jelly
+6 water_jelly
+7 gold_jelly
+8 sneak sneak_chest
+9 ghost
+10 lava_monster
+11 skull
+12 fire_bat
+13 potted_bitebloom
+14 bitebloom
+15 potling
+16 angler
+17 angler_pup
+18 flying_fish
+19 peeper
+20 bounder
+21 thornback
+22 lurker
+23 spiderling
+24 gazer
+25 bat
+26 paintling
+```
+
+There is no snowman, frog, villager or trader entry in this 1602 mob-kind
+enum. `snowman` exists separately as model key 11 and in the snowfolk system
+(see the 1602 mobs section).
 
 The following 1207 decode is preserved as historical:
 
@@ -42,30 +79,42 @@ pot_snapper snapper potling angler angler_pup flying_fish peeper bounder
 thornback spiderling gazer lurker item
 ```
 
-The `.s <id>` client hook maps numeric ids as follows: `0`-`25` are the
-client mob-kind values in the next section (`0 sneak_bomb` ... `25 bat`), then
-`26 pig`, `27 skeleton`, `28 red_skeleton`, `29 goblin`, `30 mage`, `31 trader`,
-`32 frog`, `33 snowman`, `34 sneak_chest`. Names still work too, and `item` is
-not a mob id (use `.g`/`.d` for items).
+The 1207 `.s <id>` client hook mapped numeric ids as follows: `0`-`25`
+were the client mob-kind values (`0 sneak_bomb` ... `25 bat`), then
+`26 pig`, `27 skeleton`, `28 red_skeleton`, `29 goblin`, `30 mage`,
+`31 trader`, `32 frog`, `33 snowman`, `34 sneak_chest`. That mapping is
+historical; 1602's `summon-1602` accepts only `0..26` from the table above.
 
 ## Client mob-kind values
 
-The following are **internal 1207 client spawn-parser values**, not completion
-table positions, live instance IDs, or proven network/save IDs. The `/summon`
-path calls the name matcher at `0x140ef8af0`, rejects `0xff` from that matcher,
-and passes a successful result to the spawn routine at `0x140f6cf40`. That
-routine passes the value to a constructor at `0x140f1bc60`; the constructor
-contains a store of its low byte at output offset `+0x2d8`
-(`0x140f1bffc`). The parser and constructor use have been traced statically;
-actual game execution and serialization remain unverified.
-These parser addresses and values were verified only for the 1207 build. In
-1602 the summon completion table is gone and the parser has not been
-re-located or re-emulated, so whether these mappings still hold is **UNKNOWN**.
+### 1602 current build
 
-The mappings below were checked by emulating the matcher's machine code with
-synthetic, already-lowercased ASCII inputs and an isolated stack, beginning
-after its lowercase helper and stopping before cleanup. They cover only the
-36 completion names above, not every name the parser may accept:
+The 1602 mob-kind name getter is `0x140C79D10`: it reads the kind byte at
+`record+0x318` (special-casing kind 8 with `[record+0xA8] != 0` as
+`sneak_chest`) and dispatches through a 27-entry jump table at
+`0x14258EDDC` (kinds `0..26`). Kinds `15..26` use length/pointer arrays at
+`0x1425ADB48`/`0x1425ADB58`. The 1602 spawn routine `0x140CD6670` takes the
+kind in `r8d`, stores its low byte at `record+0x318`, and pushes the new
+`0x320`-byte record into the mob Vec at `client+0x400` (cap/ptr/len
+`client+0x410/+0x418/+0x420`). There is no upper-bound check for kinds above
+26, but the name getter's jump table has no valid entries past 26.
+
+The 1602 kind values are the table under "Summon names" above
+(`0 sneak_bomb` ... `26 paintling`).
+
+### 1207 historical parser
+
+The following are **internal 1207 client spawn-parser values**, not completion
+table positions, live instance IDs, or proven network/save IDs. The 1207
+`/summon` path called the name matcher at `0x140ef8af0`, rejected `0xff` from
+that matcher, and passed a successful result to the spawn routine at
+`0x140f6cf40`. That routine passed the value to a constructor at
+`0x140f1bc60`, which stored its low byte at output offset `+0x2d8`
+(`0x140f1bffc`).
+
+The mappings below were checked by emulating the 1207 matcher's machine code
+with synthetic, already-lowercased ASCII inputs and an isolated stack. They
+cover only the 1207 completion names, not every name the parser may accept:
 
 <!-- ENTITY-KIND-PARSER -->
 ```text
@@ -255,9 +304,9 @@ refer to the tables above.
 | `deer` | model key index 3; `deer.bbmodel`; `src/deer.rs`; `deer_*` sounds | index 3 | not listed | **new** |
 | `deer_doe`, `deer_buck` | name pools at VA `0x14268631c` and near `0x14259fc85` | - | not listed | variant names; no separate model files |
 | `mawkin` | `src/mawkin.rs`; `mob/mawkin_fur`; `cuddly_snarl`, `cuddly_chew` strings | none found | not listed | entity module; model UNKNOWN |
-| `paintling` | `src/dimmobs/paintling.rs`; name at VA `0x1425a1f12` | none found | not listed | dimension mob; status UNKNOWN |
-| `kin` | `src/dimmobs/kin.rs` | none found | not listed | dimension mob; status UNKNOWN |
-| `snowfolk` | `src/snowfolk.rs` source-path records; snow sounds | `snowman` (also in 1207) | not listed | may be the existing snowman/villager system; not proven new |
+| `paintling` | `src/dimmobs/paintling.rs`; 1602 mob kind **26** | none found | not listed | 1602 mob kind; dimension mob; live behaviour unverified |
+| `kin` | `src/dimmobs/kin.rs` | none found | not listed | dimension mob; not in the 1602 0..26 mob-kind enum; status UNKNOWN |
+| `snowfolk` / `snowman` | `src/snowfolk.rs` source-path records; snow sounds; `snowman.bbmodel`; `snowmen`/`snowman_rooms` progress fields | `snowman` (index 11) | not listed | separate snowfolk/NPC system, **not** a 1602 mob kind; the 1207 snowman was mob kind 33 |
 | `crusher` | model key 32; `crusher.bbmodel`; block token `crusher` | index 32 | not listed | block/prop model |
 | `copper_pipe` | model key 33; `copper_pipe.bbmodel`; block token | index 33 | not listed | block model |
 | `stone_furnace` | model key 35; `stone_furnace.bbmodel` | index 35 | not listed | block model |

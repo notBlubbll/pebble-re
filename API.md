@@ -57,11 +57,13 @@ surrounding updater literals run from `0x2511079` (`website answered `) to
 `0x2511240` (`the download is bigger than it should be`). The manifest schema
 literals are still present in `.rdata`: `Latest`/`platforms` at `0x237d530`
 and `Release`/`url`/`sha256`/`size` at `0x237d550`, matching the
-`platforms` -> `build`/`url`/`sha256`/`size` shape above. The manifest that
-currently advertises build 2026121602 was **not** fetched (no live network
-call was made for this update), so its exact JSON, per-platform archive
-sizes and SHA-256 values are UNKNOWN; the block above is the last observed
-manifest and must not be assumed current.
+`platforms` -> `build`/`url`/`sha256`/`size` shape above. The live endpoint was not fetched during this update, but the recorded
+2026121602 manifest in [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) lists
+`windows-x64` build `2026121602`, size `362624045`, SHA-256
+`84C76970DBFE02B45906E79D14A4324E394FD16C4E6CE5EF6446E35208B040095`;
+the `macos-arm64` archive/size/SHA-256 for 2026121602 remain UNKNOWN. The
+block above is the last observed full JSON (2026121207) and must not be assumed
+current.
 
 The client treats a bad or malformed response as `update_offered` /
 `the website's update details are invalid`. It downloads the archive beside

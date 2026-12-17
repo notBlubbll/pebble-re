@@ -113,10 +113,13 @@ the updater block.) The server can also push `update_required`
 ### `gpu.txt` — backend pinning and the build gate
 
 `gpu.txt` is built from the config dir and read back by `gpu_txt_read`
-(`0x140b0ea10` in 2026121203,
-`_re/decompiled/gpu_txt_read__140b0ea10.c:43`; function address not re-resolved
-for 2026121602) and parsed by `gpu_txt_parse_directives` (`0x140b0e270` in
-2026121203). The literal `gpu.txt` is at `0x256B110`, next to `HOME`,
+(`0x140bf3280` in 2026121602; `0x140b0ea10` in 2026121203,
+`_re/decompiled/gpu_txt_read__140b0ea10.c:43`) and parsed by
+`gpu_txt_parse_directives` (`0x140bf2ae0` in 2026121602; `0x140b0e270` in
+2026121203; see `docs/BACKENDS.md`). On the no-GPU Windows VM, 1602 `use dx12`
+selects WARP and can hang ~250 s before crashing; `use vulkan` with Mesa
+lavapipe works (see `docs/NO_GPU.md`). The literal `gpu.txt` is at
+`0x256B110`, next to `HOME`,
 `USER` and `startup.txt`. The parser's directive prefixes are `&str` slices
 with length prefixes in `.rdata` at `0x2563E61`:
 

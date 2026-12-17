@@ -10,10 +10,12 @@ bytes, SHA-256
 image base `0x140000000`. The 1207 built-in help string table is gone in this
 build; `/help` is implemented with short inline fragments in the dispatcher at
 `0x14006CF30` (the `/help` comparison is at `0x14006D821`, printing at
-`0x14006DFD8`). The 1207 `/summon` completion table is also gone, and the
-literal `/summon` does not occur anywhere in the image (documented in the 1602
-analysis reports). The 13-entry multiplayer name table still exists at
-`0x1425119F8`, with the same 13 names in the same order.
+`0x14006DFD8`). The 1207 `/summon` completion table and command are also gone, and the
+literal `/summon` does not occur anywhere in the image. The 27 known 1602 mob
+kinds `0..26` are recovered from the mob-kind name getter at `0x140C79D10`
+(see `docs/ENTITIES.md`), and the clientside `summon-1602` mod implements
+`/summon <mob>` through the `.s <mob>` hook. The 13-entry multiplayer name
+table still exists at `0x1425119F8`, with the same 13 names in the same order.
 
 **Historical reference build (2026121207)**: the extracted help text and the
 command-restriction audit below came from the installed 1207 client (SHA256
@@ -48,14 +50,15 @@ game-mode injection.
 
 **1602 dispatcher:** the installed 2026121602 client has no `/heal`, `/fly`,
 `/spawnpoint`, `/speed` or `/summon` command arm (no command literal and no
-handler; see the 1602 analysis reports). Their functions are supplied by
-clientside mods: `slash-prefix` (`/c`, `/s`, `/fly`, `/gold`, `/spawn`,
-`/setspawn`, `/spawnpoint`, `/hub`, `/summon`->`.s`, `/clearchat`, `/cc`,
-`/cls`), `god-mode` (`.godmode`/`.god`/`.heal`), `speed-command`
-(`.speed 1-5`, admin creative gate, 2x in the Hall), `tp-command`
-(`.tp`/`/tp` coordinates) and the proxy (the `.s item` mirror still works).
-The 1207 `summon-unlocker` is not shipped for 1602: there is no local spawn
-handler, so `.s <mob>` no longer spawns a mob locally.
+native handler). Their functions are supplied by clientside mods:
+`slash-prefix` (`/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/setspawn`,
+`/spawnpoint`, `/hub`, `/summon`->`.s`, `/clearchat`, `/cc`, `/cls`),
+`god-mode` (`.godmode`/`.god`/`.heal`), `speed-command` (`.speed 1-5`,
+admin creative gate, 2x in the Hall), `tp-command` (`.tp`/`/tp`
+coordinates), `summon-1602` (`.s <mob>` for 27 known 1602 mob kinds) and the
+proxy (the `.s item` mirror still works for item specs). The obsolete 1207
+`summon-unlocker` is not shipped; `summon-1602` handles known mob names and
+decimal kinds `0..26`, while `.s item ...` falls through to the proxy.
 
 **The help describes intended behavior; it does not prove availability, side
 effects, server authorization, or safety in a particular session.** Some
@@ -343,7 +346,8 @@ at `0x14006D532`, `0x14006D562`, `0x14006D56D`; `/visit` mirror gate
 `0x1406C4600`, which matches `.creative-test:`); `/home` mirror gate
 `0x14006E1F7`; `/time set` permission gate `0x1400E4984` inside
 `0x1400E4610..0x1400E4DA0`; the 1207 summon hook's 1602 branch
-`0x14006D98F`; common return `0x14006ECD5`. The 1602 dispatcher uses length-indexed jump tables, which is
+`0x14006D98F` (superseded by `summon-1602`'s connected-chat hook
+`0x14003FB7C`); common return `0x14006ECD5`. The 1602 dispatcher uses length-indexed jump tables, which is
 why it is much smaller than 1207 (`0x2281` vs `0xB72D` bytes). Some 1207
 handler anchors do not exist in 1602: the dispatcher has no `/heal`, `/fly`,
 `/spawnpoint`, `/speed` or `/summon` arm, so those functions now come from

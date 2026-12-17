@@ -121,7 +121,9 @@ include `conveyor`, `magnet`, `iron_block`, `assembly_table`, `steam_battery`,
 `pressure_plate`, `magnetic_fuse`, `gold_block`, `copper_pipe`, `copper_operator`
 and `crusher`, while `jelly_red`/`jelly_green` now display as Liquid Jelly /
 Bouncy Jelly. The 1207 summon completion table is no longer present (no
-`/summon` literal remains in the file).
+`/summon` literal remains in the file); the 27 current mob kinds `0..26` are
+still recoverable from the kind-name getter `0x140C79D10`, and `summon-1602`
+implements `/summon <mob>` through `.s <mob>`.
 
 ## Client and server split
 
@@ -170,12 +172,15 @@ TLS when the address carries `tls://`.
 - **Decompiled bodies** — only backend selection (`_re/decompiled/*.c`) has been
   lifted; the renderer bring-up is readable, the game logic is not
   (`_re/FINDINGS.md:7-17`).
-- **1602 spawn names** — the 1207 summon completion table is absent from 1602,
-  so the current spawn-name set is unknown.
+- **1602 spawn names** — the 1207 36-entry summon table is gone, but the 27
+  monster mob kinds `0..26` are known from the kind-name getter
+  `0x140C79D10` (see `docs/ENTITIES.md`). `snowman`, `frog`, villagers and
+  `goblin_trader` are not in that mob-kind enum; `snowman` is model key 11 and
+  belongs to the separate snowfolk system (`snowmen`/`snowman_rooms` fields).
 - **1602 mob models** — `dwarf` has no `dwarf.bbmodel` (`src/models/dwarf.rs`
   builds it from parts), and models for `mawkin`, `paintling` and `kin` were not
-  found. Whether `snowfolk` is new or the existing snowman/villager system is
-  unknown.
+  found; `paintling` is mob kind 26. Whether `snowfolk` is new or the existing
+  snowman/villager system is not proven.
 - **1602 block removals versus renames** — several 1207 block tokens are absent
   from the 1602 name pool, but a rename and a removal look identical without a
   complete 1207 catalogue.

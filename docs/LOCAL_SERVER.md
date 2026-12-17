@@ -100,9 +100,19 @@ existing world's ID or seed merely to match this example.
 
 ## Build 2026121602 review
 
-Static review of the installed 2026121602 client (`Pebble.exe`, SHA-256
-`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`) keeps the
+Static review plus live local-server smoke tests of the installed 2026121602
+client (`Pebble.exe`, SHA-256
+`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`) keep the
 following server-side mechanisms:
+
+- **Custom server greeting:** enabled by default (`PEBBLE_SERVER_GREETING=0`
+  disables). On a player's first realm join the server queues a darkblue
+  `Enjoy your time here :)` notice; first-time players also receive
+  `Welcome to our server!`. Colors use the clientside `chat-notice` marker
+  (`\x01\x02` + color code, default `1` darkblue; override with
+  `PEBBLE_GREETING_COLOR`). New-player detection checks for existing player,
+  progress or home-edit files before the welcome writes one. The notices wait
+  in the per-client notice window until the first pose + `PEBBLE_JOIN_NOTICE_DELAY`.
 
 - `pong_nonce`: **keep**. The client still sends the v3 `PB...` record requests
   and applies the v4 replies, so odd `PB...` ping nonces must still get
@@ -111,11 +121,16 @@ following server-side mechanisms:
 - `PEBBLE_SYNC_SIM`: **keep**. The 2026121602 client still speaks
   `mob_frame`, `mob_roles`, `living_mobs`, `clock` and `shots`; this is a
   multi-client emulation feature, not a client workaround.
-- `SUMMON_SYNC_NONCE`: **keep the server-side nonce** for multi-client or
-  custom helpers; it is our own extension and single-client use is a no-op. The
-  default clientside summon helper is **removed** for 1602 because 1602 has no
-  `/summon` command or local mob spawner; `.s item ...` still reaches the
-  proxy's summon-item mirror.
+- `SUMMON_SYNC_NONCE`: **keep the server-side nonce**. The 1602
+  `summon-1602` clientside mod handles `/summon <mob>` / `.s <mob>` for the
+  27 known 1602 mob kinds `0..26`, spawns locally through `0x140CD6670` and
+  sends this ping so the server promotes the sender to realm mob authority.
+  `.s item ...` still reaches the proxy's summon-item mirror.
+- **Hall snowman marker:** when a real client (`client_info`) is in the Hall,
+  the server sends the `\x01\x03snowman` notice to one client; the 1602
+  `chat-notice` helper consumes it and calls its snowman handler only when
+  `client+0x8570 == 1`. 1602 has no snowman mob kind, so the handler is
+  currently a `ret` placeholder (the marker is consumed without spawning).
 - Pose/`poses_moving` relay: **keep**. Both `pose` and `pose_motion` still
   exist in 1602 and head pitch travels in `motion`. The clientside
   `pose_motion` NOP mod is now **redundant** once the server sends the +1 reply.

@@ -479,9 +479,14 @@ death-cause table (VA `0x14255FCD0`, file offset `0x255E4D0`, 43 entries) adds
 The binary also contains `src/models/dwarf.rs` and `dwarf_talk_1..5` sounds, but no
 `dwarf.bbmodel` was found, so the dwarf model is **UNKNOWN**. `src/mawkin.rs`,
 `src/dimmobs/paintling.rs` and `src/dimmobs/kin.rs` exist with no model key found;
-their models and status are **UNKNOWN**. The 1207 summon-completion table is absent
-in 1602, so the new spawn-name set is **UNKNOWN**. The 1602 reports do not establish
-any new dimension or dimension-pack entry; §4 remains the dimension reference.
+`paintling` is 1602 mob kind 26, while `mawkin` and `kin` remain **UNKNOWN**.
+The 1207 36-entry summon-completion table is absent in 1602, but the 27 current
+monster mob kinds `0..26` are recovered from the mob-kind name getter at
+`0x140C79D10` (jump table `0x14258EDDC`; see `docs/ENTITIES.md`). There is no
+snowman mob kind in that enum: `snowman` is model key 11 and a separate
+snowfolk entity (`snowmen`/`snowman_rooms` fields). The 1602 reports do not
+establish any new dimension or dimension-pack entry; §4 remains the dimension
+reference.
 
 ## 7. Client-side vs server-side
 

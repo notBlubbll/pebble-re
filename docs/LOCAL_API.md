@@ -11,8 +11,12 @@ are recorded in the private game-server capture logs.
 
 Current installed client: build `2026121602` (`Pebble.exe`, 45,645,824 bytes,
 image base `0x140000000`, SHA-256
-`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`). The 1207
-observations below are historical and have not been re-verified on 1602.
+`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`). The 1602
+client has been run live against the local server; the clientside `chat-notice`
+mod now renders the local server's marked `error` notices/greetings locally
+(`\x01\x02<color><text>`), and `styled-chat-format` rewrites native
+`styled_chat` lines with gold/plain styles. Other 1207 observations below
+remain historical unless noted.
 
 - `GET /v1/status`: names of currently joined local players.
 - `POST /v1/chat`: JSON `{ "text": "...", "kind": "notice" }` sends the
@@ -21,8 +25,8 @@ observations below are historical and have not been re-verified on 1602.
 - `kind: "chat"`: send a global chat message with an empty synthetic sender
   name. Optional `style` is `plain` (default), `gold`, or `pebble`; other colors
   have not been established. The user reported targeted empty-name style tests
-  visible in the then-installed 1207 client; exact color and punctuation remain
-  unverified, including on the current 1602 client. The
+  visible in the then-installed 1207 client; exact color and punctuation of
+  arbitrary API chat styles remain unverified on 1602. The
   `from` field remains present, so this is not senderless.
 - `kind: "senderless"`: test a `styled_chat` packet with `from` omitted. A
   `player` name is required to limit this unverified experiment to one client.

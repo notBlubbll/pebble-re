@@ -21,7 +21,7 @@ were originally derived from.
 Run from the repository root in PowerShell or cmd:
 
 ```powershell
-# list the 12 built-in mods and their 64 patches
+# list the 14 built-in mods and their 73 patches
 mods\launch.cmd
 
 # verify patches against the installed 2026121602 build (writes nothing)
@@ -72,7 +72,7 @@ and `--saves` override these paths.
 
 ## Built-in mods
 
-The default launch loads all 12 mods (64 patches) from Python definitions in
+The default launch loads all 14 mods (73 patches) from Python definitions in
 `src/`:
 
 | mod | patches | what it adds |
@@ -87,18 +87,26 @@ The default launch loads all 12 mods (64 patches) from Python definitions in
 | `pose-motion` | 1 | always sends `pose_motion` with the packed motion u64 (including head pitch) |
 | `tpa-unlocker` | 6 | Magic Mirror gates for `/tpa`, the `/visit` helper, `/home` and the friends panel |
 | `chat-channels` | 1 | forces the channel-aware send branch so Global/World/Friends selections send `channel_chat` with flags |
-| `chat-notice` | 4 | prints marked local-server error messages as colored local chat notices |
+| `chat-notice` | 6 | prints marked local-server error messages/greetings as colored local chat notices; handles the snowman marker |
+| `styled-chat-format` | 4 | rewrites native `styled_chat` entries to colored `Name >> Text` with portraits; marks `.rdata` executable |
+| `summon-1602` | 3 | client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26` plus `SUMMON_SYNC` ping |
 | `full-illumination` | 1 | Hall-only full terrain illumination (Home/normal dimensions keep their light curve) |
 
 ## What changed in 2026121602
 
 - **Retarget**: the shipped patchers, constants and section caves now target
   2026121602; the `*_1207.py` filenames were kept to avoid churn.
-- **`summon-unlocker` removed from the default set**: 1602 removed the
-  `/summon` command, its 36-name table and the local spawn handler the mod
-  hooked. `/summon ...` is still rewritten to `.s ...` by `slash-prefix`, so
-  `.s item ...` reaches the proxy's summon-item mirror; there is no local mob
-  spawn in 1602.
+- **`summon-unlocker` replaced by `summon-1602`**: 1602 removed the native
+  `/summon` command, its 36-name table and native spawn handler. `slash-prefix`
+  still rewrites `/summon ...` to `.s ...`; `summon-1602` handles known 1602
+  mob names and decimal kinds `0..26` locally, while `.s item ...` reaches the
+  proxy's summon-item mirror.
+- **New 1602 mods**: `styled-chat-format` (colored styled chat with portraits;
+  marks `.rdata` executable), `summon-1602`, and the updated `chat-notice`
+  0.2.0 (colored server notices/greetings, snowman marker helper, fixed
+  message-loop continuation `0x14033E290`). The server also ships default
+  darkblue greeting notices (`Enjoy your time here :)` and first-time
+  `Welcome to our server!`).
 - **`creative-unlocker`**: the rewritten creative-inventory give path
   (`0x1403B70E0`) has the same 14-branch local-state gate cluster, all NOPed,
   plus the two hard-denied ids (MINECART 314, WIZARD_HAT 637). 1602 range-checks

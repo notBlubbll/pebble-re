@@ -116,7 +116,7 @@ mods\launch.cmd --copy                  # build only; print path
 mods\launch.cmd --launch --copy         # build/run the cached copy
 ```
 
-For the default set the build line is `Created|Reused <path> (64 patches,
+For the default set the build line is `Created|Reused <path> (73 patches,
 3602 bytes changed)`.
 
 The copy is cached as
@@ -134,7 +134,7 @@ The offline suite never starts a game. It covers:
 - manifest validation (minimal package accepted; extra files, bad format/name/
   hash/patch, non-ZIP and bad JSON rejected);
 - every built-in package reproduces its Python patcher byte for byte;
-- all 12 built-in mods apply together: 64 patches, the file grows by `0x800`,
+- all 14 built-in mods apply together: 73 patches, the file grows by `0x800`,
   and the `--copy` header ends at VirtualSize/raw size `0x19000`, marked
   executable and writable;
 - tail mods combine without overlap;

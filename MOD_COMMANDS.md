@@ -16,7 +16,7 @@ private-server mods in this repository.
 ### Clientside mods (built-in Python memory patches)
 
 ```powershell
-# List every built-in mod and patch (64 patches from 12 mods)
+# List every built-in mod and patch (73 patches from 14 mods)
 mods\launch.cmd
 
 # Verify against the installed 2026121602 Pebble.exe (writes nothing)
@@ -33,11 +33,11 @@ mods\launch.cmd --launch
 mods\launch.cmd --launch --copy
 ```
 
-- Default mod set: all 12 built-in Python mods in `mods/clientside/src/`
-  (including `test-realm`). `summon-unlocker` is not enabled: 1602 has no
-  `/summon` command, completion table or local summon handler. No `.pbmod`
-  files are needed; `.pbmod` is an optional export format via
-  `--mod FILE.pbmod` / `--mods-dir DIR` or
+- Default mod set: all 14 built-in Python mods in `mods/clientside/src/`
+  (including `test-realm`, `styled-chat-format` and `summon-1602`). The 1207
+  `summon-unlocker` is not enabled; `summon-1602` supplies 1602 `/summon <mob>`
+  for the 27 known 1602 mob kinds. No `.pbmod` files are needed; `.pbmod` is
+  an optional export format via `--mod FILE.pbmod` / `--mods-dir DIR` or
   `python -m mods.clientside.src.build_pbmod --out <dir>`.
 - The installed game is not modified by default. Memory mode patches only the
   suspended child; `--copy` is the optional on-disk mode that writes a cached
@@ -172,35 +172,42 @@ validation, world state, and damage it chooses to send.
   `0xE628` / `0xE634` / `0xE640`); the cleared state block is still `+0x80`
   for length `0x348`.
 
-### `/summon` and `.s` (proxy item mirror)
+### `/summon` and `.s` (1602 mobs + proxy item mirror)
 
-**Default 1602 behaviour:** `/summon <...>` is rewritten by `slash-prefix` to
-`.s <...>`, and the proxy mirrors **item** entities only.
+**Default 1602 behaviour:** `slash-prefix` rewrites `/summon <...>` to
+`.s <...>`. The `summon-1602` mod handles `.s <mob>` for the 27 known 1602
+mob names/kinds `0..26` and spawns locally; `.s item <item> ...` (and any
+other non-mob token) falls through to the proxy's item-entity mirror.
 
 ```text
+/summon potling          # summon-1602 spawns mob kind 15
+/summon 16               # decimal kind 16 = angler
+.s jelly                 # mob name match: summons kind 4 jelly
+.s item jelly 3          # proxy item mirror: drops 3 jelly items
 /summon item jelly 3
-/summon jelly 3          # reaches the proxy as .s jelly
-.s item jelly 3
 .s 212:34 3 10 70 20
 ```
 
-- 1602 has **no** `/summon` command, **no** 36-entry summon completion table
-  and **no** local mob-spawn handler. The literal `/summon` does not occur in
-  the image (only a gear-effect description mentions "summon"), and the 1207
-  handler's strings, table and code signatures are absent. `summon-unlocker`
-  is therefore no longer a default built-in.
-- `.s [item] <item> [count] [x y z]` (also `/s`, `.summon`, `/summon` after
-  rewriting) is the proxy's item-entity mirror. It sends a server-visible
-  `throw_ground_item`; coordinates are block-centered (`x+0.5, y+0.1,
-  z+0.5`; `~` relative). Reply: `Dropped 3 x Minecart`.
-- `.s <mob>` no longer spawns locally in 1602. The proxy only recognizes an
-  item spec, so a mob token falls through to the proxy's unknown-dot-command
-  reply. Item names win over mob names: `.s jelly` now drops the jelly item.
+- 1602 has **no built-in** `/summon` command, no 36-entry completion table and
+  no native local spawn handler; the literal `/summon` does not occur in the
+  image (only a gear-effect description mentions "summon"). The 1602
+  `summon-1602` mod hooks the connected chat path at `0x14003FB7C` and calls
+  the 1602 mob spawn routine `0x140CD6670` for the 27 known kinds (list in
+  [`docs/ENTITIES.md`](docs/ENTITIES.md)). It sends the `SUMMON_SYNC` ping so
+  the server promotes this client to mob authority. The 1207
+  `summon-unlocker` is obsolete and not loaded.
+- `.s item <item> [count] [x y z]` (also `/s item ...`, `.summon item ...`,
+  `/summon item ...` after rewriting) is the proxy's item-entity mirror. It
+  sends a server-visible `throw_ground_item`; coordinates are block-centered
+  (`x+0.5, y+0.1, z+0.5`; `~` relative). Reply: `Dropped 3 x Minecart`.
+- Because mob names are matched first, `.s jelly` summons a jelly mob; use
+  `.s item jelly` to drop the jelly item. Decimal kinds `0..26` also match
+  mobs; use `.s item <id>` for numeric item specs.
 - **Historical 1207 baseline:** `summon-unlocker` 0.2.2 hooked the
   connected-session `/summon` path and the dot-chat path, matched the
   36-entry table at `0x141F366B0` and could spawn mobs client-side. That
-  implementation is 1207-pinned and is not part of the 1602 default set; the
-  old mob name/id lists do not apply to 1602.
+  implementation is 1207-pinned and not part of the 1602 default set; the
+  1207 mob name/id lists do not apply to 1602.
 
 ### Slash-prefix direct commands
 
@@ -210,7 +217,7 @@ validation, world state, and damage it chooses to send.
 |---|---|
 | `/c` | Force local creative mode via the client mode-apply routine `0x14031E5D0` (clears the spectator byte `0xB551`). |
 | `/s` | Force local survival mode via `0x14031E5D0` (also clears the spectator byte `0xB551`). |
-| `/s <mob ...>` | Falls through to `.s <mob ...>`; in 1602 this no longer summons locally (see the summon section). |
+| `/s <mob ...>` | Falls through to `.s <mob ...>`; in 1602 `summon-1602` summons known mob names/kinds `0..26` locally (see the summon section). |
 | `/fly` | Toggle local flying when the fly capability `client+0x14DF5` is set. Toggles `client+0x1460B` and prints `Flying.` / `Landed.`; prints `You can't fly here.` when the capability is clear. Stock `/fly` is gone in 1602. |
 | `/gold <n>` | Parse a non-negative decimal amount, write the client coins field `client+0x12F68`, and print `Gold set.`. Local only. |
 | `/spawn` | In the Hall (`client+0x8570 == 1`) copy the Hall spawn into the canonical spawn `client+0x1474C`/`0x14754` and the respawn copy `0x14404`/`0x1440C`; otherwise use the canonical spawn. Reset position/previous/velocity state and print `Respawned.`. |
@@ -346,7 +353,7 @@ reaches the proxy.
 |---|---|---|
 | Give item | `.give <item> [count]`, `/give`, `.g`, `/g` | `/give` is the main form; `/g` is its alias. Sends `creative_stack` for the 26 live-creative ids; otherwise (or if the server refuses) drops the item at your feet. `<item>` accepts id, `id:data`, known item/block names, or namespaced grants such as `cape:snowfall`, `cosmetic:elf_boots`, `item:christmas_tree`. Reply: `Gave 1 Stone` / `Dropped ... (give refused)`. |
 | Drop item | `.d <item> [count]`, `/d`, `.drop`, `/drop` | Sends `throw_ground_item` three blocks ahead; count clamped to max stack. Reply: `Dropped 1 Stone`. |
-| Summon item entity | `.s [item] <item> [count] [x y z]`, `/s`, `/summon`, `.summon` | Proxy item-entity mirror (accepted when the line reaches the proxy). Sends server-visible `throw_ground_item`; coordinates are block-centered (`x+0.5, y+0.1, z+0.5`; `~` relative). Reply: `Dropped 3 x Minecart`. Mob tokens are not handled in 1602 (no local summon handler). |
+| Summon item entity | `.s [item] <item> [count] [x y z]`, `/s`, `/summon`, `.summon` | Proxy item-entity mirror (accepted when the line reaches the proxy). Sends server-visible `throw_ground_item`; coordinates are block-centered (`x+0.5, y+0.1, z+0.5`; `~` relative). Reply: `Dropped 3 x Minecart`. Mob names/ids `0..26` are handled locally by `summon-1602`; use `item` for item specs. |
 | Ground-item loop | `.ct [item[:data] [count] [interval] [x y z]]`, `.ct on`, `.ct off`, `.ct stop` | Toggles/restarts a repeating burst of `throw_ground_item` frames (default 1 item every 100 ms). Hidden from this client's ground-item frames; hidden ids persist in `_re/captures/ct_ids.txt`. Reply: `.ct: ... (client-side hidden)` / `.ct: stopped`. |
 | Duplicate held item | `.dupe [count]`, `/dupe [count]` | Sends `throw_ground_item` copies of the selected saved stack at your feet. Reply: `Duped 1 Stone`. |
 | Held item info | `.id`, `/id` | Reports the live selected held item using the latest outfit/held id and save data. Reply: `Held: ...` / `Held: empty`. |
@@ -471,12 +478,14 @@ path; these are local-emulator conveniences, not official-server mods.
 | `slash-prefix` | 0.5.0 | 14 | Single-`/` custom prefix, `//` vanilla escape, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/setspawn`/`/spawnpoint`, `/hub`, `/clearchat`, `/cc`, `/cls`, `/summon` routing, WorldEdit `//` routing. |
 | `pose-motion` | 0.1.0 | 1 | Always sends `pose_motion` with the packed motion u64 (head pitch). |
 | `chat-channels` | 0.1.0 | 1 | Forces channel-aware chat sending (`channel_chat` with Global/World/Friends flags) instead of untagged `chat`. |
-| `chat-notice` | 0.1.0 | 4 | Prints marked local-server notices through the chat printer with their requested color. |
+| `chat-notice` | 0.2.0 | 6 | Prints marked local-server notices/greetings through the chat printer with their requested color; handles the snowman marker. |
+| `styled-chat-format` | 0.1.0 | 4 | Rewrites native `styled_chat` entries to colored `Name >> Text` with portraits; marks `.rdata` executable and enables section-sign colors. |
+| `summon-1602` | 0.1.0 | 3 | Client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26`, plus `SUMMON_SYNC` ping. |
 | `full-illumination` | 0.1.0 | 1 | Hall-only full terrain illumination (embedded WGSL curve); Home and normal dimensions keep the original curve. |
 
-Default total: **64 patches from 12 mods**. `summon-unlocker` 0.2.2 (6
-patches if exported) is **not** in the default set: its source is still
-1207-pinned, and 1602 has no `/summon` command, table or local handler.
+Default total: **73 patches from 14 mods**. The obsolete 1207 `summon-unlocker`
+(6 patches if exported) is not in the default set and is replaced by
+`summon-1602`.
 
 See [`mods/clientside/README.md`](mods/clientside/README.md) for the docs hub,
 [`mods/clientside/PATCHES.md`](mods/clientside/PATCHES.md) for patch details,
@@ -489,9 +498,10 @@ Target: `D:\Users\Administrator\AppData\Local\Programs\Pebble\Pebble.exe`,
 build `2026121602`, SHA-256
 `ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`,
 45,645,824 bytes, image base `0x140000000`. Values are static (PE parsing,
-`.pdata`, Capstone, byte/string scans); the game was not run and the official
-server was not contacted. The 1207 binary was not available, so 1207 values
-are the documented baseline.
+`.pdata`, Capstone, byte/string scans), with live local-server verification of
+the 1602 client for login/join, chat-notice greetings and server sync; the
+official server was not contacted. The 1207 values are the documented
+historical baseline.
 
 ### Dispatcher and chat path
 
@@ -509,8 +519,8 @@ are the documented baseline.
 | chat.tp_offline | 0x14003B791 | **0x140041696** |
 | chat.god_hook | 0x140038E24 | **0x14003FB6D** |
 | chat.speed_hook | 0x140038E29 | **0x14003FB72** |
-| chat.summon_dot_hook | 0x140038E32 | **0x14003FB7C** |
-| chat.summon_dot_resume | 0x140038E3D | **0x14003FB87** |
+| chat.summon_dot_hook | 0x140038E32 | **0x14003FB7C** (summon-1602, 6 bytes) |
+| chat.summon_dot_resume | 0x140038E3D | **0x14003FB82** (no-match resume) |
 | chat.slash_target | 0x14003B7A3 | **0x1400416A9** |
 | chat.formatter | 0x140DEEFD0 | **0x14071B1A0** |
 | chat.epilogue | 0x14003E75F | **0x140046DB7** |
@@ -525,7 +535,8 @@ generic fallback at `0x14006EC8A` prints `Unknown command: /<cmd>.` through
 the printer at `0x1402C37B0`. 1602 chat hook original bytes:
 `48 8B BC 24 80 06 00 00` (slash), `83 B8 28 83 00 00 FF 0F 84 29 1B 00 00`
 (tp), `48 85 FF 74 0A` (god), `41 80 3F 2F 0F 84 2D 1B 00 00` (speed),
-`4C 89 F9 48 89 FA E8 19 B6 6D 00` (summon dot).
+`4C 89 F9 48 89 FA` (summon dot hook, 6 bytes; the following call is the
+formatter).
 
 ### Mod feature anchors
 
@@ -535,6 +546,9 @@ the printer at `0x1402C37B0`. 1602 chat hook original bytes:
 | hub.tick_hook / resume | - | **0x1402D92B9 / 0x1402D92C1** |
 | heal.max_health | 0x1400C61D0 | **0x1400CF400** |
 | chat_notice.hook / resume | 0x1402A56C9 / 0x1402A56D1 | **0x140341AA1 / 0x140341AA9** |
+| chat_notice.continuation | 0x14029F640 | **0x14033E290** (not 0x14033E27D) |
+| styled_chat.hook / resume | 0x140268BB6 / 0x140268BBB | **0x14031E4A6 / 0x14031E4AB** |
+| styled_chat.color_gate | 0x14109BBF8 | **0x140B90578** |
 | chat_channels.branch | 0x14003FD76 | **0x140047CFD** |
 | pose_motion.branch | 0x1402F376D | **0x1403B786D** |
 | full_illumination.curve | 0x1421D47A0 | **0x1425F6FAB** |
@@ -570,14 +584,15 @@ the printer at `0x1402C37B0`. 1602 chat hook original bytes:
 | model_keys | 0x1421BDC78, 161 | **0x1425A6F58, 159** |
 | mob_rules | 0x141FA4C60, 9 | **0x142532C70, 9** (unchanged) |
 | help | 0x141F394B0, 78 | **UNKNOWN / gone** (now inline literals in the dispatcher) |
-| summon completion | 0x141F366B0, 36 | **UNKNOWN / gone** (no 1602 table found) |
+| summon completion | 0x141F366B0, 36 | **gone** (1602 mob-kind names recovered from getter 0x140C79D10; 27 kinds 0..26) |
 
 `/help` is now implemented with inline literals in the dispatcher
 (`0x14006CF30`, compare `0x14006D821`, print `0x14006DFD8`, printer
 `0x1402C37B0`, operator lines from `0x1403B6FD0`). The literal `/summon` does
 not occur in the 1602 image; `summon` appears only in a gear-effect
-description, so the 1207 mob names/ids are not a 1602 table. The 1602
-spawn-name set is UNKNOWN.
+description. The 1602 mob-kind names are recovered from the getter at
+`0x140C79D10` (27 kinds `0..26`, listed in `docs/ENTITIES.md`); the 1207
+completion names are not a 1602 table.
 
 ### Stock commands absent in 1602, and their mod replacements
 
@@ -591,7 +606,7 @@ handlers may exist in another form, but the mods provide the local behaviour:
 | `/fly` | absent | `slash-prefix`: capability `0x14DF5`, toggle `0x1460B` |
 | `/spawnpoint` | absent | `slash-prefix`: spawn `0x1474C`/`0x14754`, respawn copy `0x14404`/`0x1440C` |
 | `/speed` | absent | `speed-command`: admin gate `0xB550`, stat `0x145EC` |
-| `/summon` | absent | `slash-prefix` rewrites to `.s`; proxy item mirror only |
+| `/summon` | absent | `slash-prefix` rewrites to `.s`; `summon-1602` spawns known mobs, `.s item` uses proxy mirror |
 
 ### Caveats
 

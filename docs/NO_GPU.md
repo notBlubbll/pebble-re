@@ -104,6 +104,15 @@ compile time varies between runs. Do not close the window while it is
 marked Not Responding during this first compile; the title screen appears
 once it finishes.
 
+## If DX12 was selected and the client hangs at "Loading Pebble…"
+
+A failed probe can write `bad dx12`, `bad vulkan`, `bad software` or
+`trying dx12` lines into the save root's `gpu.txt`. On this VM the default
+DX12/WARP path can sit on `Loading Pebble…` for ~250 s and then crash; rewrite
+`gpu.txt` with `build 2026121602` and `use vulkan` (no `bad vulkan` line)
+before relaunching. The first frame takes ~30-40 s on lavapipe; do not close it
+while it compiles.
+
 ## Reverting
 
 ```powershell

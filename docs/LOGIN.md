@@ -73,7 +73,18 @@ network trace was made to prove the absence of every possible external request.
 Build `2026121207` also connected to the local server with separate test save
 roots; each root has its own account file with `name` and `token` fields. This
 does not prove isolation of every possible client write or network request.
-Both observations predate the installed build `2026121602`.
+
+Build `2026121602` has now been run live against the local loopback server:
+guest-mode sign-in with `femboix` and `femboi` both succeeded (separate player
+ids and home seeds), and **Switch account** worked by signing in with the second
+username. The client overwrote its active `account-<digest>.json` with the newly
+selected name/token, so the menu's remembered login is effectively one active
+account at a time; older account files in the same save root are left behind but
+not offered as a selector. Local test profiles remain Git-ignored.
+
+The save-root `settings.json` also contains `skip_multiplayer_notice` (boolean);
+the local test profile was set to `true` and the client then skipped the
+multiplayer notice. The checked “Remember me” flow writes the account file.
 
 ## Earlier binary research
 
@@ -86,9 +97,11 @@ to the newer builds.
 
 The installed build is `2026121602` (`D:\Users\Administrator\AppData\Local\Programs\Pebble\Pebble.exe`,
 SHA-256 `ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`,
-45,645,824 bytes, image base `0x140000000`). This revision verified it statically only;
-the game was not run. The address tables elsewhere in this document were not re-derived
-for it.
+45,645,824 bytes, image base `0x140000000`). It has now been run live with the
+modded launcher against the local server: password/guest sign-in, account
+switching, `hello`/`welcome`, Hall/Home joins, progress saves and the
+chat-notice greeting all worked. The older address tables elsewhere in this
+document were not re-derived for 1602 and remain historical.
 
 Verified changes relevant to the command/chat path (from the 2026121602 analysis reports):
 
@@ -105,13 +118,15 @@ contiguous patterns no longer match, and the 1207 string
 `That command is unavailable in this session.` is absent from 1602 (the generic
 fallback now prints `Unknown command: /<cmd>.`).
 
-**UNKNOWN for 2026121602:** the sign-in, account-persistence, device-login and
-multiplayer-client addresses in this document (`/api/game-login`, `/api/device/*`,
-`account-*.json`, `hello`/`welcome` handling) have not been re-derived from a 1602
-report. They remain historical 1207-era addresses and must not be assumed to apply
-to 1602. Client struct fields did move substantially between builds (the verified
-connection-state example above), so login-related field offsets should also be
-re-derived rather than reused. No new login offsets are claimed here.
+**UNKNOWN addresses for 2026121602:** the sign-in, account-persistence,
+device-login and multiplayer-client addresses in this document
+(`/api/game-login`, `/api/device/*`, `account-*.json`, `hello`/`welcome`
+handling) have not been re-derived from a 1602 report. They remain historical
+1207-era addresses and must not be assumed to apply to 1602, although the
+observable login/account behavior above is verified live. Client struct fields
+did move substantially between builds (the verified connection-state example
+above), so login-related field offsets should also be re-derived rather than
+reused. No new login offsets are claimed here.
 
 ## Method (and a caveat)
 

@@ -58,21 +58,24 @@ verified static deltas from the 2026121602 offset reports; docs that still cite
   `deer` have models and sounds; the `dwarf` model is UNKNOWN (assembled from
   parts, no `dwarf.bbmodel`).
 - **Commands**: the 1207 `/help` and `/summon` string tables are **gone** in
-  1602. `/help` is now inline literals in the dispatcher, and the spawn-name set
-  behind `/summon` is UNKNOWN (the literal `/summon` no longer occurs). The
-  13-entry multiplayer command table is unchanged.
+  1602. `/help` is now inline literals in the dispatcher. The 1602 client has no
+  built-in `/summon` command, but the clientside `summon-1602` mod supplies it
+  through `.s <mob>` for the 27 known 1602 mob kinds `0..26` (see
+  [`docs/ENTITIES.md`](docs/ENTITIES.md)); there is no snowman mob kind in
+  1602. The 13-entry multiplayer command table is unchanged.
 - **Offsets**: re-derived 1602 anchors include item registry init
   `0x140BDE4A0`, block constructor `0x140814980`, dispatcher `0x14006CF30`,
   item-name pool `0x1425689C8`, death-cause table `0x14255FCD0` and model-key
   table `0x1425A6F58`. See [`docs/OFFSETS.md`](docs/OFFSETS.md) for the
-  re-harvest procedure; its address map is still the 2026121207 one, while
-  `_re/harvest_offsets.py` now carries the 1602 reference values.
+  re-harvest procedure and 1602 anchor reference (the older address map is kept
+  as the 1207 historical baseline); `_re/harvest_offsets.py` carries the 1602
+  reference values.
 
 ## Docs
 
 Docs below are updated for `2026121602` where the facts are verified; the 1602
-deltas are summarised above, and `docs/OFFSETS.md` still uses the 1207 address
-map.
+deltas are summarised above, and `docs/OFFSETS.md` includes the 1602 anchor
+reference plus the 1207 historical baseline.
 
 - [`mods/clientside/README.md`](mods/clientside/README.md) - clientside mods overview, built-in Python patches and docs index
 - [`mods/clientside/LAUNCHING.md`](mods/clientside/LAUNCHING.md) - simple manual launch recipes (local server, proxy, official, optional `--copy`)
@@ -96,7 +99,7 @@ map.
 - [`docs/MINECRAFT_LOOK.md`](docs/MINECRAFT_LOOK.md) — generate a private,
   reversible Minecraft-style Pebble asset override (assets are not included)
 - [`docs/CHAT_RESEARCH.md`](docs/CHAT_RESEARCH.md) — channel, capability and
-  portrait observations for build 2026121207 (historical)
+  portrait observations, updated with 1602 addresses and historical 1207 notes
 - [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) — packaging, self-updater, `gpu.txt`
   build gate, website/Ko-fi funnel, telemetry and the server advertisement file
 - [`docs/NO_GPU.md`](docs/NO_GPU.md) — run Pebble on a Windows VM with no GPU using
@@ -113,26 +116,30 @@ Not Bevy/Unity/Godot/Unreal. A custom in-house Rust engine over **wgpu 30.0.2**
 GL, `glam`, `image`, `fontdue`, `rodio`/`cpal`/`symphonia`, `ureq`/`native-tls`
 (SChannel). Backends `dx12|vulkan|metal|gl|software` are selected from
 `PEBBLE_GPU`, `WGPU_BACKEND` or `%APPDATA%\Pebble\gpu.txt`
-(`use`/`trying`/`bad`/`build`), resolved by the matcher at `0x140ab7de0` to the enum
-table at `0x213b2d0` (2026121207 addresses; the 1602 equivalents are UNKNOWN).
+(`use`/`trying`/`bad`/`build`), resolved by the matcher at `0x140b69f50` to the enum
+table at `0x142589840` in 2026121602 (1207: `0x140ab7de0` / `0x213b2d0`; see
+`docs/BACKENDS.md`). On a no-GPU Windows VM, `use dx12` selects WARP and can
+hang/crash; `use vulkan` with Mesa lavapipe works (`docs/NO_GPU.md`).
 
 ## Launch with mods (quick)
 
 ```powershell
-mods\launch.cmd                   # list the 12 built-in mods and their 64 patches
+mods\launch.cmd                   # list the 14 built-in mods and their 73 patches
 mods\launch.cmd --dry-run          # verify every patch against the installed 2026121602 build
 mods\launch.cmd --launch --local   # local emulator + mods (memory patched)
 mods\launch.cmd --launch --proxy   # local proxy + mods
 ```
 
-The built-in Python mods now target `2026121602` (12 mods, 64 patches) and
+The built-in Python mods now target `2026121602` (14 mods, 73 patches) and
 `--dry-run` verifies every patch against the installed executable. The launcher
 defaults to `%APPDATA%\Pebble\updates\2026121602\Pebble\Pebble.exe` when that
 self-updated copy exists, otherwise
 `%LOCALAPPDATA%\Programs\Pebble\Pebble.exe` (`--game PATH` overrides it). The
-1207 `summon-unlocker` is omitted from the set: the 1602 client removed
-`/summon`, its mob table and its local spawn handler, and `slash-prefix` still
-forwards `/summon ...` to `.s ...` for the proxy's summon-item mirror. See
+obsolete 1207 `summon-unlocker` is replaced by `summon-1602`, which handles
+`/summon <mob>` (through `slash-prefix`'s `.s <mob>` rewrite) for the 27 known
+1602 mob kinds; `.s item ...` still falls through to the proxy's summon-item
+mirror. The 1602 set also includes `styled-chat-format` and the fixed
+`chat-notice` mod used by the custom server's colored greetings/notices. See
 [`mods/clientside/LAUNCHING.md`](mods/clientside/LAUNCHING.md) for manual
 recipes and [`mods/clientside/LLM.md`](mods/clientside/LLM.md) for LLM agents.
 
@@ -153,8 +160,8 @@ from the binary. `_re/harvest_offsets.py` re-derives the clientside patch sites,
 client-field offsets and documented string tables for a new build; it now
 carries the `2026121602` reference map (`--verify-1602`, with `--verify-1207`
 kept as an alias) and resolves every anchor against the installed build.
-[`docs/OFFSETS.md`](docs/OFFSETS.md) still documents the procedure around the
-2026121207 address map.
+[`docs/OFFSETS.md`](docs/OFFSETS.md) documents the 1602 anchor reference and the
+historical 1207 address map.
 `_re/minecraft_import.py` imports Minecraft
 Java Anvil map areas into a local editable Hall template for the proxy; see
 [`docs/PROXY.md`](docs/PROXY.md).

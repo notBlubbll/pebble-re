@@ -143,8 +143,9 @@ Chat-related patches:
   `0x140046DB7` as the command epilogue. It rewrites `/<cmd>` to `.<cmd>`,
   `//<cmd>` to the stock slash form, and handles `/c`, `/s`, `/fly`, `/gold`,
   `/spawn`, `/setspawn`, `/spawnpoint`, `/cc`, `/cls` and `/hub`; `/clearchat`
-  stays with the stock handler. `/summon ...` is only rewritten to `.s ...`;
-  the 1602 client has no local summon handler.
+  stays with the stock handler. `/summon ...` is rewritten to `.s ...`, where
+  `summon-1602` handles known 1602 mob names/kinds `0..26`; other tokens
+  (notably `.s item ...`) fall through to the proxy's item mirror.
 - `chat-channels` NOPs `0x140047CFD` so the `channel_chat` path is always taken
   (latch `client+0xB982`).
 - `pose-motion` NOPs the pose-builder branch at `0x1403B786D`

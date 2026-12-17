@@ -17,7 +17,7 @@ launcher checks `%APPDATA%\Pebble\updates\2026121602\Pebble` first, then
 `Pebble.exe` and `assets`):
 
 ```powershell
-mods\launch.cmd                    # list the 12 built-in mods and their 64 patches
+mods\launch.cmd                    # list the 14 built-in mods and their 73 patches
 mods\launch.cmd --dry-run           # verify the patches against the installed build
 mods\launch.cmd --launch --local    # local emulator + mods (memory patched)
 mods\launch.cmd --launch --proxy    # local proxy + mods
@@ -27,7 +27,7 @@ mods\launch.cmd --launch           # official server + mods
 `--dry-run` is expected to print:
 
 ```text
-Verified 64 patches from 12 mod(s) against D:\Users\Administrator\AppData\Local\Programs\Pebble\Pebble.exe
+Verified 73 patches from 14 mod(s) against D:\Users\Administrator\AppData\Local\Programs\Pebble\Pebble.exe
 Nothing written; no game process started.
 ```
 
@@ -39,7 +39,7 @@ files are required and the installed executable is not modified. `--copy` is
 the optional on-disk patched-exe mode. `mods\pbmod.cmd` remains a compatibility
 alias, and the root `launch.cmd` forwards to `mods\launch.cmd`.
 
-## Built-in mods (12 mods, 64 patches)
+## Built-in mods (14 mods, 73 patches)
 
 | mod | patches | what it adds |
 |---|---:|---|
@@ -53,19 +53,21 @@ alias, and the root `launch.cmd` forwards to `mods\launch.cmd`.
 | `pose-motion` | 1 | always send packed `pose_motion` |
 | `tpa-unlocker` | 6 | Magic Mirror gates for `/tpa`, `/visit`, `/home`, friends panel |
 | `chat-channels` | 1 | channel-aware chat send |
-| `chat-notice` | 4 | colored local-server notices |
+| `chat-notice` | 6 | colored local-server notices/greetings and snowman marker handling |
+| `styled-chat-format` | 4 | colored `Name >> Text` styled chat with portraits; marks `.rdata` executable |
+| `summon-1602` | 3 | client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26` |
 | `full-illumination` | 1 | Hall terrain illumination curve |
 
-`summon-unlocker` is obsolete for 2026121602: the client removed `/summon`, its
-36-entry mob-name table and the local spawn handler, so the mod is not in the
-default set. `/summon ...` is still rewritten to `.s ...` by `slash-prefix`,
-and `.s item ...` reaches the proxy's summon-item mirror.
+The 1207 `summon-unlocker` is obsolete for 2026121602 and is not in the default
+set; `summon-1602` replaces it. `/summon <mob>` is rewritten to `.s <mob>` by
+`slash-prefix` and handled locally for known 1602 mob names/kinds, while
+`.s item ...` reaches the proxy's summon-item mirror.
 
 ## Tests
 
 ```powershell
 mods\launch.cmd --dry-run
-python -m unittest _re.test_harvest_offsets _re.test_pbmod _re.test_clientside_unlock_1207 _re.test_god_mode_1207 _re.test_speed_1207 _re.test_slash_prefix_1207 _re.test_tp_bridge_1207 _re.test_v_bridge_1207 _re.test_chat_notice_1207 _re.test_test_realm
+python -m unittest _re.test_harvest_offsets _re.test_pbmod _re.test_clientside_unlock_1207 _re.test_god_mode_1207 _re.test_speed_1207 _re.test_slash_prefix_1207 _re.test_tp_bridge_1207 _re.test_v_bridge_1207 _re.test_chat_notice_1207 _re.test_test_realm _re.test_server_protocol
 ```
 
 `_re/test_harvest_offsets.py` verifies the offset harvester against the

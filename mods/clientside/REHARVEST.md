@@ -198,9 +198,12 @@ Only four string tables are harvested in 1602:
 The 1207 **help** table (78 pairs) and **summon** table (36 names) no longer
 exist in 1602, and their predicates were removed from the harvester. `/help` is
 printed from inline literals in the dispatcher (`0x14006DFD8`, plus the operator
-lines at `0x1403B6FD0`), and the `/summon` command and its local handler are
-gone entirely. `table.item_names` is a marker for the packed item name/token
-pool at `0x1425689C8`, not a table.
+lines at `0x1403B6FD0`). The native `/summon` command and handler are gone, but
+the 27 current monster mob kinds `0..26` are recovered from the mob-kind name
+getter `0x140C79D10` (jump table `0x14258EDDC`); the `summon-1602` mod supplies
+`/summon <mob>` through `.s <mob>` using spawn routine `0x140CD6670`.
+`table.item_names` is a marker for the packed item name/token pool at
+`0x1425689C8`, not a table.
 
 ## Creative inventory rewrite
 
@@ -233,7 +236,9 @@ There is no 1602 equivalent of the old item-arm/whitelist patch; the
    historical notes), then restore the `EXPECTED_1207 = EXPECTED_1602` alias.
 4. Propagate to the mods: `SOURCE_SHA256`, every VA and field offset, including
    offsets embedded in stub byte arrays and baked relative call/jump
-   displacements.
+   displacements (`summon_1602.py`, `styled_chat_1207.py` and `chat_notice_1207.py`
+   are part of the default set; `chat-notice` resumes at `0x14033E290`, not the
+   loop-top poll `0x14033E27D`).
 5. Re-run `python _re/test_harvest_offsets.py`, the mod tests, and
    `mods\launch.cmd --dry-run`.
 
