@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from mods.private_server.commands import test_realm as test_realm_mod, v as vanish_mod
 
 try:
-    from . import accounts, admin_api, discord_webhook, friends, painting_png
+    from . import accounts, admin_api, discord_webhook, friends, hub_portals, painting_png
     from .block_names import RANGES as BLOCK_RANGES, lookup as lookup_block_name
     from .minecraft_import import _MC_BLOCKS
 except ImportError:
@@ -18,6 +18,7 @@ except ImportError:
     import admin_api
     import discord_webhook
     import friends
+    import hub_portals
     import painting_png
     from block_names import RANGES as BLOCK_RANGES, lookup as lookup_block_name
     from minecraft_import import _MC_BLOCKS
@@ -243,6 +244,12 @@ NOTICE_GRACE = float(os.environ.get("PEBBLE_NOTICE_GRACE_SECONDS", "5"))
 if not math.isfinite(NOTICE_GRACE) or not 0 <= NOTICE_GRACE <= 600:
     raise ValueError("invalid server leave notice delay")
 ACCOUNT_DB = os.environ.get("PEBBLE_ACCOUNT_DB")
+HUB_PORTAL_INTERVAL = float(os.environ.get("PEBBLE_HUB_PORTAL_INTERVAL", str(hub_portals.DEFAULT_INTERVAL)))
+if not math.isfinite(HUB_PORTAL_INTERVAL) or HUB_PORTAL_INTERVAL < 0:
+    raise ValueError("invalid hub portal interval")
+HUB_PORTALS_ENABLED = HUB_PORTAL_INTERVAL > 0
+HUB_ROTATION = None
+HUB_DIMENSIONS = {}
 ADMIN_NAMES = {name.strip().casefold() for name in os.environ.get("PEBBLE_ADMIN_USERS", "").split(",") if name.strip()}
 PEBBLE_STYLE_NAMES = {name.strip().casefold() for name in os.environ.get("PEBBLE_PEBBLE_STYLE_USERS", "").split(",") if name.strip()}
 
@@ -864,6 +871,107 @@ def progress_with_guest_mirror(pages):
     except (ValueError, TypeError, KeyError, AttributeError, zlib.error) as exc:
         log(f"guest mirror skipped: {exc!r}")
         return pages
+
+def _set_hub_rotation(rotation):
+    global HUB_ROTATION, HUB_DIMENSIONS
+    HUB_ROTATION = rotation
+    HUB_DIMENSIONS = hub_portals.dimension_lookup(rotation) if rotation else {}
+
+
+def init_hub_portals():
+    if not HUB_PORTALS_ENABLED:
+        return
+    slot = hub_portals.current_slot(HUB_PORTAL_INTERVAL)
+    state = hub_portals.load_state(STATE)
+    if (state and state.get("slot") == slot
+            and state.get("interval") == HUB_PORTAL_INTERVAL):
+        rotation = state
+    else:
+        rotation = hub_portals.generate_rotation(slot, STATE, state, HUB_PORTAL_INTERVAL)
+        try:
+            hub_portals.save_state(STATE, rotation)
+        except OSError as exc:
+            log(f"hub portal state save failed: {exc!r}")
+    _set_hub_rotation(rotation)
+    log(f"hub portals rotation {slot}: " + ", ".join(
+        entry["info"]["title"] for entry in rotation["dimensions"]))
+
+
+def progress_with_hub_portals(pages):
+    """Apply the active Hall portal rotation to a saved progress page list."""
+    if not HUB_ROTATION or not pages:
+        return pages
+    try:
+        progress = hub_portals.decode_progress_pages(pages)
+    except (ValueError, TypeError, KeyError, zlib.error):
+        return pages
+    book = progress.get("book") if isinstance(progress, dict) else None
+    if not isinstance(book, dict) or not isinstance(book.get("list"), list):
+        return pages
+    hub_portals.apply_rotation(progress, HUB_ROTATION)
+    return hub_portals.encode_progress_pages(progress)
+
+
+def refresh_hub_portal_clients():
+    """Make connected clients reconnect so get_progress loads new portals."""
+    if not HUB_ROTATION:
+        return 0
+    with lock:
+        targets = [(ident, CLIENTS.get(ident), peer) for ident, peer in SESSIONS.items()
+                   if peer.get("joined") and ident in CLIENTS
+                   and (peer.get("realm") or {}).get("kind") == "hall"]
+    refreshed = 0
+    for ident, sock, peer in targets:
+        if sock is None:
+            continue
+        peer["hub_refresh"] = True
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh", 1, 0))
+        except OSError:
+            pass
+        try:
+            sock.close()
+        except OSError:
+            pass
+        refreshed += 1
+    if refreshed:
+        log(f"hub portals: refreshing {refreshed} client(s)")
+    return refreshed
+
+
+def rotate_hub_portals(slot=None):
+    if not HUB_PORTALS_ENABLED:
+        return None
+    if slot is None:
+        slot = hub_portals.current_slot(HUB_PORTAL_INTERVAL)
+    with lock:
+        previous = HUB_ROTATION or hub_portals.load_state(STATE)
+        if (previous and previous.get("slot") == slot
+                and previous.get("interval") == HUB_PORTAL_INTERVAL):
+            _set_hub_rotation(previous)
+            return previous
+        rotation = hub_portals.generate_rotation(slot, STATE, previous, HUB_PORTAL_INTERVAL)
+        try:
+            hub_portals.save_state(STATE, rotation)
+        except OSError as exc:
+            log(f"hub portal state save failed: {exc!r}")
+        _set_hub_rotation(rotation)
+    log(f"hub portals rotation {slot}: " + ", ".join(
+        entry["info"]["title"] for entry in rotation["dimensions"]))
+    refresh_hub_portal_clients()
+    return rotation
+
+
+def hub_portal_loop():
+    while HUB_PORTALS_ENABLED:
+        time.sleep(min(5.0, max(0.2, HUB_PORTAL_INTERVAL / 10.0)))
+        try:
+            slot = hub_portals.current_slot(HUB_PORTAL_INTERVAL)
+            if HUB_ROTATION is None or slot != HUB_ROTATION.get("slot"):
+                rotate_hub_portals(slot)
+        except Exception as exc:
+            log(f"hub portal loop error: {exc!r}")
+
 
 def log(m):
     with lock, open(LOG, "a", encoding="utf-8") as f:
@@ -1568,7 +1676,8 @@ def realm_info_text(state):
         return "Realm: home"
     if kind == "dimension":
         key = realm.get("key")
-        info = REFERENCE_DIMENSIONS.get(key, {}) if isinstance(key, str) else {}
+        info = ((HUB_DIMENSIONS.get(key) or REFERENCE_DIMENSIONS.get(key, {}))
+                if isinstance(key, str) else {})
         title = info.get("title")
         if title and isinstance(key, str) and key:
             return f"Realm: {title} ({key})"
@@ -1770,6 +1879,7 @@ def resolve_local_realm(state, query):
     if key_cf in ("home", "my home"):
         return {"kind": "home", "owner": state["id"]}, "Home", "home"
     dimensions = dict(REFERENCE_DIMENSIONS)
+    dimensions.update(HUB_DIMENSIONS)
     for key in REALMS:
         if key.startswith("dimension:"):
             dim_key = key[10:]
@@ -2800,6 +2910,8 @@ def handle(c, addr):
                 # The official server uses this sentinel for a first login;
                 # let the client generate its own initial progress/inventory.
                 pages = saved if saved else [{"type": "progress", "index": 0, "total": 0, "data": ""}]
+                if saved:
+                    pages = progress_with_hub_portals(pages)
                 if GUEST_MIRROR and saved:
                     pages = progress_with_guest_mirror(pages)
                 for page in pages:
@@ -3678,7 +3790,8 @@ def handle(c, addr):
             else:
                 log(f"  (unhandled {t})")
     except Exception as e:
-        log(f"err {e!r}")
+        if not state.get("hub_refresh"):
+            log(f"err {e!r}")
     finally:
         with lock:
             if CLIENTS.get(state["id"]) is c:
@@ -3719,7 +3832,8 @@ def new_realm(r):
                 seed = int(key[5:], 16)
         except ValueError:
             pass
-    info = REFERENCE_DIMENSIONS.get(r.get("key"), {}) if r.get("kind") == "dimension" else {}
+    info = ((HUB_DIMENSIONS.get(r.get("key")) or REFERENCE_DIMENSIONS.get(r.get("key"), {}))
+            if r.get("kind") == "dimension" else {})
     seed = info.get("seed", seed)
     return {"revision": max(1342, load_revision(realm_key(r))) if hall else load_revision(realm_key(r)),
             "seed": None if hall else seed,
@@ -3729,6 +3843,8 @@ def new_realm(r):
 def dimension_info(r):
     ent = REALMS.setdefault(realm_key(r), new_realm(r))
     info = dict(REFERENCE_DIMENSIONS.get(r["key"], {}))
+    if r["key"] in HUB_DIMENSIONS:
+        info.update(HUB_DIMENSIONS[r["key"]])
     info.update({"key": r["key"], "title": info.get("title", r["key"]),
                  "seed": ent["seed"], "terrain": ent["terrain"]})
     return info
@@ -3980,6 +4096,9 @@ def join_realm(c, state, r):
 
 backfill_graves_from_progress()
 open(LOG, "w").close()
+init_hub_portals()
+if HUB_PORTALS_ENABLED:
+    threading.Thread(target=hub_portal_loop, daemon=True).start()
 DISCORD_WEBHOOK = discord_webhook.load(os.path.join(STATE, "discord-webhook.json"), log)
 srv = socket.socket()
 srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)

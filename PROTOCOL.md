@@ -396,6 +396,27 @@ decoding, sorting and re-encoding 675k cells on every revision change; this
 removes the multi-second delay when entering the Hall through a portal or
 `/hub`.
 
+### Hall portal rotation
+
+The 1207 client keeps the Hall's realm portals in saved progress:
+`portal_origins` binds the eight Hall door frames to dimension keys,
+`book.return_doors`/`book.came` hold the matching return doors, and
+`book.list` holds the destination `Dim` records (seed, recipe, title).
+The client requests `get_progress` only during login and ignores mid-session
+`progress` frames (also noted in `_re/proxy.py`). Official captures contain no
+server message that rotates Hall portals; `portal_opened`/`portal_lead` are
+used for player portals and new dimensions arrive through `dimension_added`.
+
+The local server adds a time-based rotation: every
+`PEBBLE_HUB_PORTAL_INTERVAL` seconds (default 600; set 0 to disable) it
+generates eight fresh random dimensions (new seed/key/title and varied recipe)
+stored in `STATE/hub_portals.json`, registers their seed/terrain for
+`joined`/`dimension_info`, and overlays them onto every saved progress in
+`get_progress` (all eight Hall doors bound, old generated records cleaned up).
+On a rotation tick, clients currently in the Hall are reconnected so they
+reload progress and see the new portals; clients in Home/dimensions are not
+interrupted and receive the current rotation on their next login/reconnect.
+
 Guest-mirror injection (`PEBBLE_GUEST_MIRROR`, enabled by default; disable with
 `PEBBLE_GUEST_MIRROR=0`) adds a Magic Mirror (item ID 500) to an empty
 main-inventory slot in existing progress sent at login. This is the custom
