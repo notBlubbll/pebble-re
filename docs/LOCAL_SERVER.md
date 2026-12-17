@@ -60,8 +60,9 @@ critters and static Hall portals are controlled by the client (set
 
 ## Teleport requests and the Magic Mirror
 
-The stock 2026121207 client gates `/tpa` on an internal mirror-capability byte
-or inventory item 500 (Magic Mirror); `welcome.mirror` does not set that byte.
+The stock 2026121602 client gates `/tpa` on an internal mirror-capability byte
+(`client+0x8568` in 2026121602; it was `0x3bc0` in 2026121207) or inventory item 500
+(Magic Mirror); `welcome.mirror` does not set that byte.
 For existing saved progress, the server adds a Magic Mirror to an empty main
 slot in the login progress pages by default (set `PEBBLE_GUEST_MIRROR=0` to
 disable; first logins with empty progress are not injected). This lets a stock
@@ -97,6 +98,30 @@ is configured, the server refuses that login instead of silently assigning a
 different world. Fresh profiles get separate persisted seeds. Do not change an
 existing world's ID or seed merely to match this example.
 
+## Build 2026121602 review
+
+Static review of the installed 2026121602 client (`Pebble.exe`, SHA-256
+`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`) keeps the
+following server-side mechanisms:
+
+- `pong_nonce`: **keep**. The client still sends the v3 `PB...` record requests
+  and applies the v4 replies, so odd `PB...` ping nonces must still get
+  `nonce + 1`; without it the ground ledger, `pose_motion`, mob frames and
+  channel chat stay disabled.
+- `PEBBLE_SYNC_SIM`: **keep**. The 2026121602 client still speaks
+  `mob_frame`, `mob_roles`, `living_mobs`, `clock` and `shots`; this is a
+  multi-client emulation feature, not a client workaround.
+- `SUMMON_SYNC_NONCE`: **keep the server-side nonce** for multi-client or
+  custom helpers; it is our own extension and single-client use is a no-op. The
+  default clientside summon helper is **removed** for 1602 because 1602 has no
+  `/summon` command or local mob spawner; `.s item ...` still reaches the
+  proxy's summon-item mirror.
+- Pose/`poses_moving` relay: **keep**. Both `pose` and `pose_motion` still
+  exist in 1602 and head pitch travels in `motion`. The clientside
+  `pose_motion` NOP mod is now **redundant** once the server sends the +1 reply.
+- Ground-item ledger: **keep**. The three 1602 ground variants are now
+  logged and ignored pending their semantics (see Known limitations).
+
 ## Known limitations
 
 - Private `/test` realm switching is **not implemented**. The local server
@@ -108,9 +133,16 @@ existing world's ID or seed merely to match this example.
 - Untagged chat is rejected by default because it does not reveal the selected
   audience. `PEBBLE_UNTAGGED_CHAT=global` is only a test override and can expose
   private intent. Friends and world chat need multi-client verification.
-- Ground-item drop/pickup transactions are not implemented. An in-memory ledger
-  would lose dropped items on restart; do not treat empty snapshots as proof that
-  inventory transactions succeeded.
+- Ground-item drop/pickup **is implemented**: the server keeps a per-realm
+  `GROUND_ITEMS` ledger, persisted under `STATE`, for `get_ground_items`,
+  `drop_ground_item`, `throw_ground_item`, `mine_ground_item`,
+  `settle_ground_item`, `release_ground_items` and `take_ground_item` (partial
+  takes and a take-request cache are handled). The 2026121602 client adds
+  `portal_ground_item`, `throw_ground_coins` and `take_ground_items`; the
+  server now logs and ignores them explicitly instead of dropping them silently,
+  and their authority/partial-take semantics remain **UNKNOWN**. If 1602 uses
+  `take_ground_items` for pickup, the request is logged but not applied.
+  Do not treat empty snapshots as proof that inventory transactions succeeded.
 - Current movement, teleports, notices, appearance and simulation behavior are
   partial; the real client may enforce its own checks. See the protocol notes.
 - The optional Discord bridge forwards only explicit global chat and is disabled

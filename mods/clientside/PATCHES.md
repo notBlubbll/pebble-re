@@ -1,427 +1,469 @@
 # Clientside patch details
 
-Technical notes, patch addresses and behavior for the built-in clientside mods.
-See [`README.md`](README.md) for the overview, [`LAUNCHING.md`](LAUNCHING.md)
-for launch commands, [`PACKAGES.md`](PACKAGES.md) for optional `.pbmod`
-packaging, and [`REHARVEST.md`](REHARVEST.md) after a client update.
+Technical notes, patch addresses, behavior and cave layout for the built-in
+clientside mods on **Pebble build 2026121602**.
 
-The names below are the built-in Python mods (`build_pbmod.default_mods`);
-`.pbmod` files are only an optional export format.
+- Target executable:
+  `D:\Users\Administrator\AppData\Local\Programs\Pebble\Pebble.exe`
+  (45,645,824 bytes, image base `0x140000000`), SHA-256
+  `ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`.
+- The Python patchers are still named `*_1207.py` (historical filenames), but
+  every patcher in the current set targets 2026121602. Build 2026121207
+  (`8ade0046...5610`) is only the historical baseline; the obsolete
+  `summon_unlock_1207.py` is still pinned to it and is not loaded.
+- The names below are the built-in Python mods from
+  `build_pbmod.default_mods`; `.pbmod` is only an optional export format.
+- The current set is **12 mods / 64 patches**; `mods\launch.cmd --dry-run`
+  verifies it against the installed build.
+- Memory patching is the default: the installed executable is read, never
+  modified, and the patches are applied to the suspended child's mapped image.
 
-## `unlock_1207.py` - local command gates, build 2026121207
+| mod | version | patches | cave(s) |
+|---|---:|---:|---|
+| `creative-unlocker` | 1.3.0 | 24 | none (scalar patches) |
+| `test-realm` | 0.1.0 | 1 | none |
+| `v-trigger` | 0.3.0 | 2 | PE headers `0x140000318`, 102 B |
+| `tp-command` | 0.2.0 | 2 | `.reloc` tail `0x142B8E800`, 252 B |
+| `god-mode` | 0.4.0 | 3 | `.reloc` tail `0x142B8E910`, 412 B |
+| `speed-command` | 0.2.0 | 5 | `.tls` `0x142B66010`, 417 B |
+| `slash-prefix` | 0.5.0 | 14 | `.xdata` `0x142B5E640`; `.idata` `0x142B6525C`; `.rsrc` `0x142B75580`; `.reloc` tail `0x142B8EB00` / `0x142B8EC60` |
+| `pose-motion` | 0.1.0 | 1 | none |
+| `tpa-unlocker` | 1.2.0 | 6 | none |
+| `chat-channels` | 0.1.0 | 1 | none |
+| `chat-notice` | 0.1.0 | 4 | `.reloc` `0x142B8E794`, 102 B |
+| `full-illumination` | 0.1.0 | 1 | none (in-place text patch) |
 
-```powershell
-python mods/clientside/unlock_1207.py --list
-python mods/clientside/unlock_1207.py $source1207 $newOutput        # build
-python mods/clientside/unlock_1207.py $source1207 --dry-run         # verify only
-```
+## `creative-unlocker` - local command and creative-inventory gates
 
-The source must hash to
-`8ade0046db32508823d699e5fdaf936ad945e6850a4a7be91f7b71146d535610` (the
-installed 2026121207 build), the output path must not already exist, and every
-original byte is asserted before it is replaced. A different build is refused
-rather than patched at the wrong offsets.
+Version 1.3.0, 24 same-length byte patches, no stub. Every original byte is
+asserted before it is replaced.
 
-### What "That command is unavailable in this session." actually is
+### Dispatcher gates (8)
 
-It is **not** a permission message. In 1207 it has exactly one emitter,
-`0x140069a01`, and inside the command dispatcher `sub_1400685e0` exactly ten
-jumps reach it. Every one of them is a *name-match failure*:
-
-| site | meaning |
-|---|---|
-| `0x1400693fb` | empty command token |
-| `0x140069447` | length outside 2..12 |
-| `0x14006946d` | unmatched 2-character token |
-| `0x14006952d` | unmatched 4-character token (`/top`, `/msg`, `/tpa`) |
-| `0x14006957b`, `0x1400695e7` | unmatched 3-character token |
-| `0x140069625` | unmatched 8-character token |
-| `0x14006985d` | unmatched 9-character token (`/tpaccept`) |
-| `0x14006a086` | unmatched 6-character token |
-| `0x14006a093` | `/visit` **without** the mirror byte `client+0x3bc0` |
-
-So an unknown or misspelled command prints it, and only `/visit` reaches it
-through an actual capability check. Redirecting the emitter into a working
-handler (for example `/give`'s arm at `0x14006bdb4` -> `0x14007b240`) would run
-`/give` for *every* unrecognised command, with whatever registers that command
-left behind. That is not a permission bypass; it is a mis-dispatch, and it is
-not part of this repository.
-
-`/give` itself is **ungated**: the dispatcher reaches it through the local chain
-(`cmp dword ptr [r14], 0x65766967` / `je 0x14006bdb4`) and
-`sub_14007b240` reads no gamemode, operator, owner, mirror or realm byte.
-Nothing has to be patched for `/give <item> [count]` to work; if it fails, the
-message comes from a different path.
-
-### The gates that do block local commands
-
-| patch | address | original | effect |
+| patch | VA | original | replacement |
 |---|---|---|---|
-| operator command block, creative byte | `0x140068ba4` | `75 47` | `/tp`, `/op`, `/deop`, `/kick`, `/ban`, `/unban` are parsed locally instead of skipped |
-| operator command block, operator byte | `0x140068bad` | `74 3e` | same, for `client+0x5eca` |
-| `/day`, `/night` | `0x140068e86` | `74 33` -> `eb 33` | no longer require `client+0x5ec8 == 1` |
-| `/time`, `/weather` | `0x140068eb9` | `74 34` | no longer require `client+0x5ec8 != 0` |
-| `/time`, `/weather` | `0x140068ec7` | `75 26` | no longer require `client+0x3878 == 1` |
-| `/visit` | `0x14006a093` | `0f 84 68 f9 ff ff` | no longer require the mirror byte `client+0x3bc0` |
-| local chain inside a test realm | `0x140068f50` | `0f 84 e4 04 00 00` -> `e9 e5 04 00 00 90` | always run the local command chain instead of the test-realm branch that only forwards server command names |
+| `operator-block-creative` | `0x14006D25D` | `75 47` | `90 90` |
+| `operator-block-flag` | `0x14006D266` | `74 3E` | `90 90` |
+| `day-night-creative` | `0x14006D532` | `74 30` | `EB 30` |
+| `time-weather-mode` | `0x14006D562` | `74 31` | `90 90` |
+| `time-weather-permission` | `0x14006D56D` | `75 26` | `90 90` |
+| `visit-mirror` | `0x14006D8EF` | `0F 84 E0 13 00 00` | `90 90 90 90 90 90` |
+| `local-dispatch-in-test-realm` | `0x14006D58F` | `0F 84 CF 00 00 00` | `E9 D0 00 00 00 90` |
+| `time-set-permission` | `0x1400E4984` | `74 31` | `90 90` |
 
-The creative-inventory path `sub_1402f3010` (middle-click stack requests, not
-`/give`) has its own 14 local-state gates at `0x1402f306d` .. `0x1402f3125`
-that print `Live creative inventory is unavailable right now.`, plus a
-206-entry relative item table at `0x141f2f214`.
+These are the dispatcher's local-state gates in `0x14006CF30` (plus the
+`/time set` function `0x1400E4610`). The fields they read are
+`client+0xB550` (creative/operator mode), `client+0xB552` (operator flag),
+`client+0x8130` (time permission) and `client+0x8568` (Magic Mirror
+capability, `/visit`). The `/day`/`/night` patch turns the `je` into a `jmp` to
+keep its target; the test-realm patch does the same for the restricted local
+branch. Nothing here grants server permission: gated commands still send the
+same request and the server still decides.
 
-Rewriting that table is **not** enough on its own: the range check immediately
-before it refuses any id outside 1..206 without ever reading the table.
+### Creative-inventory gates (14) and hard denies (2)
 
-```
-0x1402f312b  movzx eax, bp
-0x1402f312e  dec   eax
-0x1402f3130  cmp   eax, 0xcd
-0x1402f3135  ja    0x1402f330e   ; "This item can't be created in a live world."
-...
-0x1402f3149  jmp   rax           ; relative item table
-```
+The creative give path is function `0x1403B70E0`
+(`.pdata 0x1403B70E0..0x1403B74D0`). Its 14 conditional branches all target the
+silent deny block `0x1403B71DC` (`mov byte [rsi+0x1C], 0xFF`); NOPing them lets
+the item path run without the live-world/test-realm/state preconditions.
 
-So the patcher replaces that whole 32-byte lookup with `jmp 0x1402f314b`, the
-give arm, and every gate branch is NOPed. The distance check is gone by
-construction, not merely widened.
+| # | VA | original | # | VA | original |
+|---|---|---|---|---|---|
+| 1 | `0x1403B7135` | `0F 85 A1 00 00 00` | 8 | `0x1403B7189` | `75 51` |
+| 2 | `0x1403B7142` | `0F 84 94 00 00 00` | 9 | `0x1403B7192` | `75 48` |
+| 3 | `0x1403B714F` | `0F 85 87 00 00 00` | 10 | `0x1403B719E` | `75 3C` |
+| 4 | `0x1403B715C` | `75 7E` | 11 | `0x1403B71AA` | `74 30` |
+| 5 | `0x1403B7168` | `75 72` | 12 | `0x1403B71B3` | `75 27` |
+| 6 | `0x1403B7174` | `75 66` | 13 | `0x1403B71BC` | `74 1E` |
+| 7 | `0x1403B7180` | `75 5A` | 14 | `0x1403B71C5` | `74 15` |
 
-### What this does not do
+Every branch is replaced by NOPs of the same length. Gate 10 checks the
+server/realm address string against `.creative-test:` (`0x1406C4060`), so even
+an operator is normally refused outside that realm.
 
-- It does not grant server permissions. `/tp`, `/op`, `/kick` and the rest still
-  send the same request to the server, which still decides.
-- It does not make `/test` available. That handler is gated on the owner byte
-  `client+0x3790`, whose only writer is the internal `PBTEST.4` event
-  (`0x1402acc49`). Forcing that byte would enter the client-local realm-switch
-  machinery, which has not been verified as recoverable; it is deliberately
-  out of scope here.
-- It does not stop the client from uploading its progress, including inventory
-  changed by local `/give`, on a live server. Treat a live server as
-  authoritative and use a disposable account and save root.
+The item check after the gates is a native range check over the 749-entry
+catalogue at `0x142576F98` (0x60-byte records, ids 1..749):
+`lea eax,[r15-0x2EE]; movzx eax,ax; cmp eax,0xFD13; jae give`. The 1207
+206-entry whitelist jump table no longer exists, so there is no item-arm patch.
+Two catalogue ids are still hard-denied after the range check and are NOPed:
 
-### Risks
-
-- Forcing the creative-inventory gates means the give arm can run without the
-  preconditions it normally expects (open containers, realm state, pending
-  saves). An inventory or save inconsistency, or a crash, is possible.
-- The `/visit` requirement exists so a join cannot be requested without the
-  mirror item; the server still validates the join.
-- Keep a copied save root. Do not point this at an account, world or inventory
-  you care about.
-
-
-## `test-realm` (opt-in, unverified)
-
-Skips the `/test` owner gate so the handler runs its local scenario instead of
-printing `The private test realm is only available to the server owner.`:
-
-```
-0x14014c86c  cmp byte [rcx + 0x3790], 0
-0x14014c873  je  0x14014c88b        ; message arm -> NOPed
-```
-
-`client+0x3790` is only ever written by the internal `PBTEST.4` event, which a
-stock session never sees. This mod is **separate** because the realm switch
-it unlocks saves, swaps and restores realm state locally, and its return path
-has never been exercised in a real client. It is included in the built-in
-default set; use it only with a throwaway profile (to run a custom subset, pass
-`--mod FILE.pbmod` or omit it from your own build).
-
-### `/help` cannot be extended from the server
-
-`/help` is built and printed entirely in the client (`0x14007d9c0`), from the
-78-pair table at `0x141f394b0`. Nothing is sent to the server, so no emulator or
-proxy change can add a line to it. Options, in order of effort:
-
-1. an emulator notice on join or on a new command that lists the admin commands
-   (works today, but it is not `/help`);
-2. a clientside patch to that table, which needs the printer's entry count and
-   spare space for new `&str` pairs — not done yet.
-
-
-
-
-The table at `0x141f2f214` holds 206 signed 32-bit relative offsets, indexed by
-`item_id - 1`, so the valid ids are 1..206 (the check is `cmp eax, 0xcd`
-= 205). Exactly 26 entries reach the give arm `0x1402f314b`; the other 180
-reach the refusal at `0x1402f330e`.
-
-Allowed by the stock client:
-
-```
-1  2  3  4  5  6  7  8  10
-35 36 41 42 45 50 55 56 57
-89 91 96 105 106 107 108 206
-```
-
-Refused by the stock client (180 ids):
-
-```
-9  11-34  37-40  43-44  46-49  51-54  58-88
-90 92-95  97-104  109-205
-```
-
-That split is byte-verified against the installed build. Display names for
-these ids are **not** recoverable from the file: the catalogue is built at run
-time by `sub_1410ace70`, which indexes a heap array of `0x38`-byte records
-(`base + id*0x38` for `id < 0x100`, a second array for `id >= 0x100`), and
-neither base nor count exists in the image. `docs/ITEMS.md` covers records from
-id 256 upward; every whitelist id is below 256, which is exactly the part the
-static analysis could not reconstruct. Naming them from the material tables
-would conflate two numbering spaces, so only the ids are recorded here.
-
-This list is historical once the mod is installed: the lookup is replaced by an
-unconditional jump to the give arm, so the 180 refusals no longer happen and
-the whitelist cannot limit anything. It is kept because it documents what the
-stock build allowed, and therefore which ids were previously unreachable.
-
-### Verified so far
-
-- `_re/test_clientside_unlock_1207.py` checks the build guard, the refusal of a
-  wrong hash, the output-never-overwritten rule, and that each patch is applied
-  at its documented offset with exactly the documented bytes.
-- Confirmed in a running 1207 client: creative-menu items that previously
-  printed `This item can't be created in a live world.` are now creatable.
-- Not yet verified: launching the patched client, and what each newly reachable
-  command does in a real session. Only a running client can settle that.
-
-### Two things that look like detection but are not
-
-- The title screen shows `PEBBLE_SERVER_NAME` verbatim (resolver `0x1411a97ee`),
-  defaulting to `assets/shared-server.json` -> `"Pebble Official"`. Local
-  emulator launches use `"Pebble custom"`; the title is a label you supplied,
-  not a singleplayer mode switch.
-- `/v` is not a client command. A stock client consumes it in the length-2 arm
-  (`0x14006945d`) and prints the unknown-command fallback, so it never reaches
-  the server. `mods/mitm/commands/v_bridge_1207.py` rewrites that token into a
-  reserved ping nonce, but its hook at `0x14006880a` sits on a branch that
-  two-character tokens do not take, so no trigger is emitted yet. The server
-  side is implemented and verified: a ping with nonce `0x504256414E495348`
-  toggles the private visibility mode and is never answered with a pong.
-  Until the hook moves to the length-2 arm, use `/gamemode 2` and
-  `/gamemode creative` on the emulator, which produce the same server state.
-
-## `tp-command` - coordinate teleport without a client gate
-
-Stock clients only accept `/tp home` or `/tp <player>` on the normal
-dispatcher path (and that route is itself behind local session/state checks),
-while the coordinate form `/tp <x> <y> <z>` lives in the operator-gated block.
-Plain `.tp x y z` chat never reaches it at all. This mod hooks the chat
-submit path at `0x140038e17` (before the client branches between plain chat and
-the slash dispatcher) and, when the trimmed text starts with `.tp ` or `/tp `,
-splits the next three arguments into slices and calls the client's existing
-coordinate-teleport routine `0x140077e20` directly. That routine accepts `~`
-and `^` relative coordinates, clamps to the world extent and writes the player
-position; the client then streams its new pose upstream as normal movement.
-
-| patch | address | effect |
-|---|---|---|
-| map-stub-padding | `.text` SizeOfRawData | map the 265-byte stub written in the section padding |
-| stub | `0x141e802f0` (padding) | prefix check, 3-token splitter, call `0x140077e20` |
-| chat-submit hook | `0x140038e17` | replaces the `/` first-char branch (`83 b8 c8 39 00 00 ff 0f 84 6d 29 00 00`) |
-
-`v-trigger` uses the separate `.reloc` padding (stub at `0x142705f98`)
-so it can be combined with `tp-command` and `slash-prefix` in one patched
-client. The launcher's
-built-in Python mod set applies every shipped mod together;
-`mods\launch.cmd --dry-run` verifies the complete set.
-
-Every other message follows the original branch (`/` to the slash dispatcher,
-anything else to plain chat including invalid `.tp` forms), so the proxy still
-answers malformed `.tp` with its usage line. The hook bypasses the client-side
-operator/state gate; it grants no server permission, but client position is
-authoritative and the server receives the resulting `pose_motion`. Requires the
-exact 2026121207 build (`8ade0046...5610`).
-
-## `summon-unlocker` - `/summon` in connected sessions
-
-In a connected realm the length-7 command arm at `0x140069553` only matches
-`/friend` and `/unmute`; `/summon` falls through to
-`That command is unavailable in this session.` The alternate local parser
-already contains the `/summon item <item> [count] [x y z]` handler
-`0x1400651d0` (same dispatcher arm as `/spawn`), so this mod redirects the
-unmatched length-7 path to that handler when the token is `/summon`, passing
-the parsed argument slices (`rdx = &tokens[1]`, `r8 = token_count - 1`) and
-returning through the normal command epilogue `0x14006c761`.
-
-| patch | address | effect |
-|---|---|---|
-| map-rdata-padding | `.rdata` SizeOfRawData | map the stubs written in the rdata padding |
-| rdata-executable | `.rdata` characteristics | allow execution from the padding |
-| stub | `0x1424bd610` (padding) | `/summon` check, call `0x1400651d0`, jump to epilogue |
-| dot-stub | `0x1424bd650` (padding) | `.s <mob> ...` tokenizer + 35-name case-insensitive lookup, call `0x1400651d0`, jump to chat epilogue |
-| hook | `0x14006957b` | replaces `jne 0x140069a01` (`0f 85 80 04 00 00`) |
-| dot-hook | `0x140038e32` | connected plain-chat path: routes `.s <mob>` locally, otherwise replicates `mov rcx,rbx; mov rdx,rdi; call 0x140deefd0` |
-
-It uses the `.rdata` padding rather than the `.text` padding, so it combines
-with `tp-command` (which uses `.text` at `0x140038e17`, ending before our
-dot-hook at `0x140038e32`). `.s <mob> [args]` is consumed client-side and calls
-the same local summon handler as `/summon`, so mobs spawn only on this client
-and nothing is sent to the server/proxy. The first argument is matched against
-the client's 35-name summon table (`item` excluded, so `.s item ...` and numeric
-item specs still reach the proxy's item path; `jelly`/`fire_jelly`/`water_jelly`
-are treated as mobs, use `.s item jelly` for the item). Other commands,
-including `/friend` and `/unmute`, keep their original paths. Requires the exact
-2026121207 build (`8ade0046...5610`).
-
-## `god-mode` - `.godmode` damage immunity (`.god` alias) and `.heal`
-
-Plain `.godmode` (or `/godmode`) is the main local toggle; `.god` and `/god` are
-accepted aliases. The chat hook at `0x140038e24` (immediately before the `/`
-dispatcher and `summon-unlocker`'s dot hook) toggles a byte in the `.data`
-section padding, prints `God mode enabled.` / `God mode disabled.` through the
-local chat printer, and consumes the line so the proxy and server never see it.
-`.heal` (or `/heal`) is also consumed there: it calls the max-health routine
-`0x1400c61d0`, writes the result to `client+0xe67c`, and prints `Healed.`,
-matching the local `/heal` handler while bypassing the dispatcher's session
-gates. The damage function `0x1401fe480` is hooked at its entry: while god mode
-is enabled it returns immediately before the prologue (no health loss,
-knockback, hurt cooldown or death); while disabled it replays the three
-overwritten pushes and resumes at `0x1401fe486`.
-
-The flag lives in `.data` padding; the section's virtual size is raised to its
-raw size and it is marked executable. This is independent of the `.text` and
-`.rdata` caves used by `tp-command` and `summon-unlocker`, so all four mods
-can be combined.
-
-## `speed-command` - `.speed 1-5` speed stat and automatic Hall speed
-
-`.speed <1-5>` (or `/speed <1-5>`) sets a local speed-stat multiplier from
-1x to 5x. The chat hook at `0x140038e29` (after the `.godmode`/`.god`/`.heal` hook and
-before the `/` dispatcher) parses the level, checks the admin operator flag at
-`client+0x5ec8` (non-admins fall through to the local server's
-`Speed is admin-only.` reply), updates the factor in the `.tls` section
-padding, prints `Speed set.`, and consumes the line. The stat hook at
-`0x14022c999` multiplies the per-tick speed stat store (`client+0xe6c4`, the
-same stat Boots of Swiftness raises by `+0.25` to 125%) by that factor, so the
-Equipment screen percentage and actual walking scale together and the
-recompute cannot overwrite the value. Invalid values keep the normal chat path.
-The stat hook also watches the current-realm discriminant at `client+0x3bc8`
-(1 = Hall): entering the Hall sets 2x for everyone, leaving the Hall restores
-1x, and an admin's manual value persists until the next realm change. The
-multiplier resets to 1x when the client restarts.
-
-## `tpa-unlocker` - Magic Mirror gates for `/tpa`, `/visit`, `/home`
-
-The 1207 client tracks the server's Magic Mirror capability in
-`client+0x3bc0` (and the home mirror state in `client+0x3bc8`). A server that
-does not send the internal `PBFRTV` capability event - including the official
-server and the local emulator - leaves those bytes zero, so `/tpa` answers
-`Teleport requests need a Magic Mirror on this server.`, `/visit` fails its
-helper re-check, and `/home` can refuse. The `creative-unlocker` mod already
-NOPs the `/visit` dispatcher gate at `0x14006a093`; this mod patches the
-remaining mirror gates without overlapping it:
-
-| patch | address | original | effect |
+| patch | VA | original | id |
 |---|---|---|---|
-| `/tpa` handler gate | `0x1400df830` | `75 18` -> `eb 18` | skip the mirror/item check in `sub_1400df810` |
-| `/tpa` send-helper gate | `0x1400dff12` | `75 18` -> `eb 18` | skip the mirror/item check in `sub_1400dfee0` |
-| `/tpa` offline-branch gate | `0x1400df959` | `0f 84 ...` -> NOP6 | always search the friends/offline branch |
-| `/visit` helper re-check | `0x1400e00bd` | `80 b9 ... 01 75 22` -> NOP9 | helper `sub_1400e00b0` no longer returns false without `+0x3bc0` |
-| `/home` mirror gate | `0x140069d68` | `74 1d` -> `eb 1d` | skip the `+0x3bc8`/item check in `/home` |
-| friends-panel flag | `0x1402c545d` | `movzx ebp, byte [rax+0x3bc0]` -> `mov ebp, 1` | panel sees the capability |
-| friends-panel gate | `0x1402c83e8` | compare `+0x3bc0` with `0xff` | always take the mirror-enabled branch |
+| `creative-inventory-hard-deny-1` | `0x1403B722D` | `74 AD` | 314 `MINECART` |
+| `creative-inventory-hard-deny-2` | `0x1403B7236` | `74 A4` | 637 `WIZARD_HAT` |
 
-`/tpaccept` itself has no mirror gate. The local emulator also injects Magic
-Mirror item 500 into login progress by default (`PEBBLE_GUEST_MIRROR=0`
-disables it), but the clientside mod is what lets a probe/stock client use
-the capability branch (and works even with a full inventory or without the
-item).
+Forcing these gates means the give arm can run without its usual container,
+realm and save preconditions; an inventory or save inconsistency is possible.
+Keep a copied save root and do not point this at an account or world you care
+about.
 
-The local emulator (and `_re/start_local.ps1`) also injects Magic Mirror item
-500 into login progress by default (`PEBBLE_GUEST_MIRROR=0` disables it), so a
-stock client can use the item fallback. `welcome.mirror:true` does not set
-`client+0x3bc0`. Keep this mod for the capability branch, the friends list,
-a full inventory, or a server without login-progress injection.
+## `test-realm` - `/test` owner gate (unverified)
 
-It grants nothing by itself: the request still goes to the server as
-`teleport_request`, and the target still has to accept with `/tpaccept`. The
-emulator answers both, including the realm switch when the two players are in
-different realms.
+Version 0.1.0, 1 patch:
 
-## `slash-prefix` - `/` as the custom-command prefix
+| patch | VA | original | replacement |
+|---|---|---|---|
+| `test-realm-owner-gate` | `0x14016B790` | `75 14` | `90 90` |
 
-Hooks the connected chat-submit path at `0x140038e0f` (replacing the
-`mov rdi, [rsp+0xf8]` instruction just before `tp-command`'s hook) and rewrites
-input before the existing dot-command hooks run:
+The `/test` handler `0x14016B780` (called from the dispatcher arm at
+`0x14006D65A`) checks the owner byte `client+0x8030`, whose only writer is the
+internal `PBTEST` v4 event (`0x14034F807`). NOPing the branch falls through into
+the local realm-switch preparation instead of returning early.
 
-| input | result |
-|---|---|
-| `/foo ...` | first byte rewritten to `.`, then continues through `.tp`/`.godmode`/`.god`/`.heal`/`.speed`/`.s` and the proxy dot commands (for example `/d <item>` → `.d`, `/drop <item>` → `.drop`) |
-| `//foo ...` | one leading `/` stripped in place, so the stock slash dispatcher receives the vanilla `/foo ...` command |
-| `//pos1`, `//pos2`, `//set <block>` | rewritten to `.pos1`, `.pos2`, `.set <block>` so the local server's WorldEdit dot commands run (a small `.rsrc` padding stub does the rewrite; other `//` commands stay vanilla) |
-| `/c` | always local creative (calls the client mode-apply routine `0x140268ce0` with creative, and clears the spectator flag `client+0x5ec9`) |
-| `/s` | local survival (same routine, survival flag) |
-| `/s <mob ...>` | falls through the generic rewrite to `.s <mob ...>`, so the existing summon hook still spawns the mob |
-| `/fly` | left as `/fly` so the stock client `/fly` handler runs (creative gate, `client+0xe6e1` toggle, `Flying.`/`Landed.` notices) |
-| `/clearchat` | left as `/clearchat` so the stock client chat-clear handler runs |
-| `/cc`, `/cls` | exact aliases that call the stock slash dispatcher with `/clearchat` directly (no buffer rewrite/free issues) |
-| `/gold <n>` | parses a decimal amount, writes it to the client coins field `client+0x70c0`, and prints `Gold set.` |
-| `/summon ...` | rewritten to `.s ...` so the local summon handler stays reachable through the existing `.s` hook |
-| `/spawn` | applies the same position/state reset as the client coordinate teleport (`0x140077e20`) and prints `Respawned.`. In the Hall (`client+0x3bc8 == 1`) it uses the configured Hall spawn point; elsewhere it uses the client's stored spawn point at `client+0xeadc` |
-| `/setspawn`, `/spawnpoint` | copies the current position to `client+0xeadc` and the configured Hall spawn point, then continues as `.setspawn` / `.spawnpoint` so the local server persists it and prints the confirmation |
-| `/hub` | copies the configured Hall spawn point to the client spawn point and position, then rewrites to `.hub`; the proxy maps `.hub` to the normal Hall `join` (the local server also handles `.hub` directly), so `/hub` enters the Hall at the Hall spawn |
-| `/home` | generic rewrite to `.home`; the proxy maps `.home` to `.go home` (a normal `join` of your own Home realm) |
-| `/join` | generic rewrite to `.join`; the proxy treats `.join` as an alias for `.go`/`.goto` |
-| `/time`, `/day`, `/day-on`, `/day-off`, `/night` | generic rewrite to `.time`, `.day`, `.day-on`, `.day-off`, `.night`; the proxy applies them as local client clock commands. Day lock is on by default; `/day-off` disables it and `/day-on` (or `/day`) re-enables it |
-| `/tpa`, `/tpaccept`, `/tpdeny` | generic rewrite to `.tpa`, `.tpaccept`, `.tpdeny`; the proxy translates them to the stock `teleport_request` / `teleport_accept` messages (deny is local because the official protocol has no deny message) |
-| other text | unchanged |
-
-The `/s` conflict is resolved by argument: bare `/s` is survival; `/s <mob>`
-is summoning. Plain `.s <mob>`, `/summon <mob>` and `//summon <mob>` also keep
-working (the latter through `summon-unlocker`'s dispatcher hook). Plain `.c`
-still toggles through the proxy, while `/c` is deterministic creative.
-
-The main stub lives in the unused `.xdata` padding at `0x1426d8e64`; the
-`/spawn`, `/gold`, and `/cc`/`/cls` helpers live in the unused `.idata` padding
-at `0x1426df25c`, `0x1426df340`, and `0x1426df3a6`. The `/setspawn` /
-`/spawnpoint` / `/hub` dispatcher, the realm-aware `/spawn` wrapper, the
-per-tick pending `/hub` teleport, and the mutable Hall spawn coordinates live
-in the unused `.pdata` padding at `0x142544a48` (spawn data at `0x142544bec`,
-pending countdown at `0x142544bf8`). The per-tick hook replaces
-`mov rcx, [rsi+0xe2c0]` at `0x14022c9a1` (right after `speed-command`'s stat
-hook) and, once a `/hub` join has settled in the Hall, writes the Hall spawn
-position/previous-position and zero velocity before resuming at `0x14022c9a8`.
-Section virtual sizes are raised to their raw sizes; code sections are marked
-executable and `.pdata` is also marked writable so `/setspawn` can update the
-Hall spawn point. The Hall spawn default is loaded from
-`_re/state/hall/spawn.json` when available (built-in default
-`70.7053, 65.0, 64.4698`). The hook only uses the `.xdata`/`.idata`/`.rsrc`/
-`.pdata` padding and the instructions at `0x140038e0f` / `0x14022c9a1`, so it
-combines with every other shipped mod (`v-trigger` moved to `.reloc`).
-
-## `chat-channels` - channel-aware chat sending
-
-The client checks a per-process latch at `app+0x6215` before choosing between
-untagged `chat` and channel-aware `channel_chat`; the latch is normally set by
-the internal `PBCHST` v4 record whose wire producer is unknown. This mod NOPs
-the branch at `0x14003fd76` (`je 0x140041902`, bytes `0f 84 86 1b 00 00` ->
-`90 90 90 90 90 90`) so the client always takes the `channel_chat` path and
-sends the selected Global/World/Friends flags. The local server then routes
-global to everyone, world to the same realm, and friends-only to accepted
-friends; `.global`, `.world`, `.friends` dot commands and `/global`, `/world`,
-`/friends` slash forms are also supported.
-
-## `full-illumination` - full terrain illumination
-
-The Hall's dark dimension lighting ignores the normal `/time` clock. This
-mod patches the embedded terrain WGSL text in `.rdata` at
-`0x1421d47a0` (file offset `0x21d23a0`): the 161-byte `fn curve` function is
-replaced in place (same length, spaces before the closing brace) with a
-conditional curve that returns `vec3<f32>(1.0)` only when
-`g.extra.y < -0.5 && g.fog.z > 5.0` (the Hall's void sky and sky-light
-subtraction; observed Hall Globals: `extra.y=-1`, `fog.z=11`), and otherwise
-uses the original formula (rewritten algebraically as
-`l/(60.0-3.0*l)*0.95+0.05`). Home and normal dimensions therefore keep normal
-lighting, while face shading and corner AO remain unchanged. No code is
-executed and no section headers change; it combines with all other mods.
+This mod is kept separate because the switch saves, swaps and restores realm
+state locally and its return path has never been exercised in a real client.
+It is included in the default set, but use it only with a throwaway profile.
 
 ## `v-trigger` - experimental `/v` trigger
 
-A stock 1207 client consumes `/v` in its length-2 slash arm before any server
-sees it. The `v-trigger` mod packages the bridge that emits the reserved ping
-nonce `0x504256414E495348` (which the proxy/emulator treat as a private vanish
-toggle). It uses the `.reloc` padding (stub at `0x142705f98`), so it combines
-with the other mods; the trigger path is still experimental/unverified in a
-real client. See
-[`docs/PROXY.md`](../../docs/PROXY.md) for the server-side `/v` behavior.
+Version 0.3.0, 2 patches. The stub uses PE header slack at file offset `0x318`
+(VA `0x140000318`): `SizeOfHeaders` is `0x400`, so `0xE8` bytes are available
+and `0x82` remain after the 102-byte stub. The hook is the dispatcher v-route.
+
+| patch | location | original | replacement |
+|---|---|---|---|
+| `stub` | file offset `0x318` (VA `0x140000318`) | 102 zero bytes | 102-byte stub |
+| `hook` | `0x14006CF7C` | `41 83 BC 24 28 83 00 00 FF 0F 84 AD 12 00 00` | `E9 97 33 F9 FF 90 90 90 90 90 90 90 90 90 90` |
+
+The stub replays the original `cmp dword [r12+0x8328],-1` / `je` (offline at
+`0x14006E238`, connected resume at `0x14006CF8B`), then accepts exactly the
+two-byte token `/v` (case-insensitive). It builds a ping message at
+`[rsp+0x80]` (variant `0x48`, nonce `0x504256414E495348`), calls the send
+wrapper `0x1406BF720` with `rcx = client+0x41F0`, and jumps to the shared
+dispatcher return `0x14006ECD5`. The proxy and emulator read the reserved
+nonce as a private vanish toggle. The trigger path is experimental and
+unverified in a real client.
+
+## `tp-command` - coordinate teleport without a client gate
+
+Version 0.2.0, 2 patches. The hook is on the chat-submit path at
+`0x14003FB60`, before the client splits slash text from plain chat.
+
+| patch | location | original | replacement |
+|---|---|---|---|
+| `stub` | `0x142B8E800` (`.reloc` mapped zero tail) | 252 zero bytes | 252-byte stub |
+| `hook` | `0x14003FB60` | `83 B8 28 83 00 00 FF 0F 84 29 1B 00 00` | `E9 9B EC B4 02 90 90 90 90 90 90 90 90` |
+
+The stub replays the connection-state compare and the `rdi`/`/` checks, then
+parses the trimmed text: leading `.` or `/`, `tp ` case-insensitively, length at
+least 5, and the remaining text split on spaces/tabs into up to three argument
+slices. It calls the client's coordinate-teleport routine `0x14006F1C0` with
+`rcx` = client (taken from `rax` at the hook), `rdx` = token array and
+`r8d = 3`. That routine accepts `x y z` and `~`/`^` relative coordinates,
+applies the client's own bounds/flooring, writes position/previous position,
+zeroes velocity and resets the `0x348`-byte state block at `client+0x80`. The
+client then streams its new pose upstream as normal movement.
+
+Every other line follows the original branch (plain chat, or the slash
+dispatcher for `/`), so invalid `.tp` forms still reach the proxy's usage reply.
+No server permission is granted; the client position is authoritative and is
+sent as pose data.
+
+## `god-mode` - `.godmode`/`.god` damage immunity and `.heal`
+
+Version 0.4.0, 3 patches sharing one 412-byte stub at `0x142B8E910` in the
+`.reloc` mapped zero tail.
+
+| patch | location | original | replacement |
+|---|---|---|---|
+| `stub` | `0x142B8E910` | 412 zero bytes | 412-byte stub |
+| `chat-hook` | `0x14003FB6D` | `48 85 FF 74 0A` | `E9 9E ED B4 02` |
+| `damage-hook` | `0x1402A2BD0` | `41 57 41 56 41 55` | `E9 77 BE 8E 02 90` |
+
+The chat hook is the connected plain-chat path (`test rdi,rdi; je ...`) after
+`tp-command`'s hook. The stub matches `.godmode`, `/godmode`, `.god`, `/god`,
+`.heal` and `/heal` case-insensitively and tolerates trailing spaces or words.
+`.godmode`/`.god` toggles the flag byte at `stub+0x19B` and prints
+`God mode enabled.` / `God mode disabled.` through the local chat printer
+`0x1402C37B0`; `.heal` calls the max-health routine `0x1400CF400`, writes the
+result to `client+0x145A4` and prints `Healed.`. Both lines are consumed locally.
+
+The damage hook jumps to `stub+0x13C` from the local damage/death function
+`0x1402A2BD0`. If the flag is set, or the realm discriminant `client+0x8570`
+is 1 (Hall), the stub returns immediately, skipping health loss, knockback,
+hurt cooldown and death. Otherwise it replays the three overwritten pushes and
+resumes at `0x1402A2BD6`. The Hall exemption applies even when the flag is off.
+
+## `speed-command` - `.speed 1-5` and automatic Hall speed
+
+Version 0.2.0, 5 patches. The 417-byte stub lives in `.tls` padding at
+`0x142B66010`; the patcher raises `.tls` VirtualSize to its raw size and marks
+the section executable.
+
+| patch | location | original | replacement |
+|---|---|---|---|
+| `map-tls-padding` | file offset `0x2A8` (section header +8) | `10 00 00 00` (vsize `0x10`) | `00 02 00 00` (`0x200`) |
+| `tls-executable` | file offset `0x2C4` (section header +0x24) | `40 00 00 C0` | `40 00 00 E0` (`\|= 0x20000000`) |
+| `stub` | `0x142B66010` | 417 zero bytes | 417-byte stub |
+| `chat-hook` | `0x14003FB72` | `41 80 3F 2F 0F 84 2D 1B 00 00` | `E9 99 64 B2 02 90 90 90 90 90` |
+| `stat-hook` | `0x1402D92A9` | `F3 0F 11 86 EC 45 01 00` | `E9 A2 CE 88 02 90 90 90` |
+
+The chat hook matches `.speed <1-5>` / `/speed <1-5>` (case-insensitive,
+optional trailing space or tab). Valid commands are admin-only: the stub checks
+`client+0xB550`; non-admins fall through so the local server can answer
+`Speed is admin-only.`. On success it stores the multiplier at `stub+0xF0`,
+prints `Speed set.` and consumes the line.
+
+The stat hook replaces `movss [rsi+0x145EC],xmm0` immediately after
+`call 0x1402B7310` (the routine that adds the Boots of Swiftness `+0.25` and
+clamps to 0.25..1.5). The stub multiplies `xmm0` by the factor before the
+store, so the Equipment speed readout and actual movement scale together; the
+companion store at `0x1402D92B1` (`[rsi+0x145F0]`) is untouched and is the
+resume point.
+
+The stat hook also tracks the realm discriminant `client+0x8570` (1 = Hall).
+On a realm change it sets the factor to 2x in the Hall and 1x elsewhere; a
+manual admin value persists until the next realm change. The multiplier resets
+when the client restarts.
+
+## `slash-prefix` - `/` as the custom-command prefix
+
+Version 0.5.0, 14 patches. The main 403-byte stub is in `.xdata` padding at
+`0x142B5E640`; the other stubs are in `.idata` (`0x142B6525C`, `0x142B65359`),
+`.rsrc` (`0x142B75580`) and the `.reloc` mapped zero tail (`0x142B8EB00`,
+`0x142B8EC60`). Section virtual sizes are raised to raw sizes and the code
+sections are marked executable. The hook at `0x14003FB58` rewrites the line
+before the dot-command hooks (tp, god-mode, speed) run.
+
+| patch | location | original | replacement |
+|---|---|---|---|
+| `map-xdata-padding` | file offset `0x230` | `40 B6 1B 00` (`0x1BB640`) | `00 B8 1B 00` (`0x1BB800`) |
+| `xdata-executable` | file offset `0x24C` | `40 00 00 40` | `40 00 00 60` (`\|= 0x20000000`) |
+| `stub` | `0x142B5E640` | 403 zero bytes | 403-byte main stub |
+| `map-idata-padding` | file offset `0x280` | `5C 52 00 00` (`0x525C`) | `00 54 00 00` (`0x5400`) |
+| `idata-executable` | file offset `0x29C` | `40 00 00 40` | `40 00 00 60` |
+| `spawn-stub` | `0x142B6525C` | 253 zero bytes | `/spawn` stub |
+| `gold-stub` | `0x142B65359` | 100 zero bytes | `/gold` stub |
+| `map-rsrc-padding` | file offset `0x2D0` | `80 E5 00 00` (`0xE580`) | `00 E6 00 00` (`0xE600`) |
+| `rsrc-executable` | file offset `0x2EC` | `40 00 00 40` | `40 00 00 60` |
+| `worldedit-stub` | `0x142B75580` | 92 zero bytes | `//pos1` `//pos2` `//set` rewrite |
+| `clear-stub` | `0x142B8EB00` | 152 zero bytes | `/clearchat`, `/cc`, `/cls` helper |
+| `spawn-helper` | `0x142B8EC60` | 928 zero bytes | `/setspawn`, `/spawnpoint`, `/hub`, `/spawn` wrapper, `/fly`, tick snap |
+| `tick-hook` | `0x1402D92B9` | `48 8D 8C 24 90 02 00 00` | `E9 C2 5B 8B 02 90 90 90` |
+| `hook` | `0x14003FB58` | `48 8B BC 24 80 06 00 00` | `E9 E3 EA B1 02 90 90 90` |
+
+Anchors and client fields used by the stubs:
+
+| anchor / field | value |
+|---|---|
+| `HOOK` | `0x14003FB58` |
+| `CONTINUE` (tp hook) | `0x14003FB60` |
+| `TICK_HOOK` / `TICK_RESUME` | `0x1402D92B9` / `0x1402D92C1` |
+| `DISPATCHER` | `0x14006CF30` |
+| `MODE_APPLY` | `0x14031E5D0` |
+| `PRINTER` | `0x1402C37B0` |
+| `EPILOGUE` | `0x140046DB7` |
+| `/clearchat` string | `0x1425119E8` |
+| fly capability / toggle | `client+0x14DF5` / `client+0x1460B` |
+| coins | `client+0x12F68` |
+| spawn (canonical) | `client+0x1474C` (z `0x14754`) |
+| spawn (respawn copy) | `client+0x14404` (z `0x1440C`) |
+| Hall spawn / pending snap | `helper+0x300` / `helper+0x310` |
+| realm discriminant | `client+0x8570` |
+| spectator flag | `client+0xB551` |
+
+Behaviour:
+
+- `/foo ...` becomes `.foo ...` and continues through the normal dot chain
+  (`.tp`, `.godmode`/`.god`, `.heal`, `.speed`, proxy dot commands). For
+  example `/d <item>` becomes `.d <item>`.
+- `//foo ...` has one leading `/` stripped in place, so the stock slash
+  dispatcher receives `/foo ...`. `//pos1`, `//pos2` and `//set <block>` are
+  rewritten to `.pos1`, `.pos2`, `.set <block>` by the `.rsrc` stub so the local
+  server's WorldEdit dot commands run; other `//` commands stay vanilla.
+- `/c` and `/s` (exactly) switch the local game mode by calling `0x14031E5D0`
+  with creative or survival and clearing the spectator flag `client+0xB551`.
+  `/s <mob ...>` still becomes `.s <mob ...>`.
+- `/fly` checks the fly capability `client+0x14DF5`: when set it toggles
+  `client+0x1460B` and prints `Flying.` / `Landed.`; otherwise it prints
+  `You can't fly here.`. The line is consumed either way (the stock `/fly`
+  command is gone in 1602).
+- `/clearchat` is left to the stock handler. `/cc` and `/cls` call the stock
+  slash dispatcher with `/clearchat` directly.
+- `/gold <n>` parses a decimal amount, writes it to `client+0x12F68` and prints
+  `Gold set.`.
+- `/spawn` resets position/previous position/velocity and clears the
+  `0x348`-byte state block at `client+0x80` from the canonical spawn
+  (`0x1474C`/`0x14754`), or from the Hall spawn when `client+0x8570 == 1`, then
+  prints `Respawned.`.
+- `/setspawn` and `/spawnpoint` copy the current position to the canonical
+  spawn (`0x1474C`), the respawn copy (`0x14404`) and the Hall spawn in the
+  helper (`helper+0x300`), then continue as `.setspawn` / `.spawnpoint` so the
+  local server persists it and prints the confirmation.
+- `/hub` arms the pending word at `helper+0x310` with `0xFFFF` and becomes
+  `.hub`; the proxy maps `.hub` to the normal Hall join (the local server also
+  handles it). The tick hook runs right after the speed stat store: while the
+  pending word is set and the realm is Hall, it snaps position/previous
+  position to the Hall spawn, zeroes velocity and the yaw/pitch fields, and
+  clears or decrements the pending word. If the position already matches the
+  Hall spawn it only decrements.
+- `/summon ...` is rewritten to `.s ...`. With `summon-unlocker` removed,
+  `.s item ...` falls through as plain chat to the proxy's summon-item mirror.
+- Remaining commands are generic rewrites for the proxy/local server, e.g.
+  `/home` -> `.home`, `/join` -> `.join`, `/time`, `/day`, `/day-on`,
+  `/day-off`, `/night`, `/tpa`, `/tpaccept`, `/tpdeny`.
+
+The Hall spawn default is `70.7053, 65.0, 64.4698`. `load_hall_spawn()` reads
+`_re/state/hall/spawn.json` when available and bakes the coordinates into the
+helper at `helper+0x300`.
+
+## `tpa-unlocker` - Magic Mirror gates for `/tpa`, `/visit`, `/home`, friends panel
+
+Version 1.2.0, 6 patches, no stub. The mirror capability is `client+0x8568`
+and the home mirror state is `client+0x8570`. The `/visit` dispatcher gate
+`0x14006D8EF` is already NOPed by `creative-unlocker`, so it is deliberately
+not repeated here.
+
+| patch | VA | original | replacement |
+|---|---|---|---|
+| `tpa-mirror-gate` | `0x1400E655E` | `74 0A` | `90 90` |
+| `tpa-send-helper-mirror-gate` | `0x1400E6A72` | `75 18` | `EB 18` |
+| `visit-helper-mirror-gate` | `0x1400E6C1D` | `80 B9 68 85 00 00 01 75 22` | 9 x `90` |
+| `home-mirror-gate` | `0x14006E1F7` | `74 19` | `EB 19` |
+| `friends-panel-mirror-flag` | `0x14036DDAE` | `0F B6 AE 68 85 00 00` | `BD 01 00 00 00 90 90` |
+| `friends-panel-mirror-gate` | `0x1403717CB` | `80 B9 68 85 00 00 00` | `80 B9 68 85 00 00 FF` |
+
+The 1207 `/tpa` offline-branch gate is merged in 1602: the handler
+`0x1400E6540` has a single mirror compare (`0x1400E6557` / branch
+`0x1400E655E`), so one NOP covers both old anchors. The send helper is
+`0x1400E6A40`, the `/visit` helper `0x1400E6C10`. These gates only bypass local
+item/capability checks; the request is still sent to the server as
+`teleport_request` and the target still accepts with `/tpaccept`. `/tpaccept`
+itself has no mirror gate.
+
+## `pose-motion` - always emit `pose_motion`
+
+Version 0.1.0, 1 patch:
+
+| patch | VA | original | replacement |
+|---|---|---|---|
+| `pose-motion-branch` | `0x1403B786D` | `75 0E` | `90 90` |
+
+The pose builder `0x1403B7830` reads the latch `client+0xB94A` (set by the
+`PBMOTN` v4 pong handler) and otherwise skips the motion packer `0x1403B74D0`,
+emitting bare `pose` (variant `0x4C`). NOPing the branch always packs the
+motion u64, whose bits 16..23 carry the signed head pitch, and emits
+`pose_motion` (variant `0x4D`). It uses no cave bytes and is harmless when the
+latch is already set.
+
+## `chat-channels` - channel-aware chat send
+
+Version 0.1.0, 1 patch:
+
+| patch | VA | original | replacement |
+|---|---|---|---|
+| `channel-chat-send-branch` | `0x140047CFD` | `0F 84 D2 02 00 00` | `90 90 90 90 90 90` |
+
+The branch tests the per-process latch `client+0xB982`, which is set by the
+`PBCHST` v4 pong handler (`0x1403417E5`). When clear, the client builds untagged
+`chat` (message tag `0x37`); NOPing the branch forces the channel-aware path
+(tag `0x39`) so the selected Global/World/Friends flags are sent. The local
+server routes global to everyone, world to the same realm and friends-only to
+accepted friends. No cave bytes.
+
+## `chat-notice` - colored local server notices
+
+Version 0.1.0, 4 patches. The 102-byte stub is in `.reloc` padding at
+`0x142B8E794` (`0x6C` = 108 bytes available).
+
+| patch | location | original | replacement |
+|---|---|---|---|
+| `map-reloc-padding` | file offset `0x2F8` | `94 87 01 00` (`0x18794`) | `00 88 01 00` (`0x18800`) |
+| `reloc-executable` | file offset `0x314` | `40 00 00 42` | `40 00 00 62` (`\|= 0x20000000`) |
+| `stub` | file offset `0x2B87F94` (VA `0x142B8E794`) | 102 zero bytes | 102-byte stub |
+| `hook` | `0x140341AA1` | `48 8B 84 24 C0 01 00 00` | `E9 EE CC 84 02 90 90 90` |
+
+The hook is the Error-message arm of the server-message dispatcher (Error
+discriminant `0x69`), with resume `0x140341AA9`. The Error string layout on the
+dispatcher stack is capacity `[rsp+0x258]`, pointer `[rsp+0x260]`, length
+`[rsp+0x268]`. The stub reads the length (at least 3) and the `01 02` marker at
+the pointer, rewrites the marker to UTF-8 `§` (`C2 A7`), prints
+`§<color><text>` through the chat printer `0x1402C37B0` (client from
+`[rsp+0x70]`), deallocates the string with `0x141777B20`, and jumps to the
+message loop `0x14033E27D`. Non-matching errors replay the original
+instruction and resume. The arm is only reached on the `[client+0x8028]==0`
+dispatch path.
+
+## `full-illumination` - Hall-only terrain illumination
+
+Version 0.1.0, 1 patch: a 161-byte in-place WGSL text replacement at
+`0x1425F6FAB` in `.rdata`. The replacement has exactly the same length, so no
+section header or offset changes.
+
+Original:
+
+```wgsl
+fn curve(l: vec3<f32>) -> vec3<f32> {
+    let x = 1.0 - clamp(l, vec3<f32>(0.0), vec3<f32>(15.0)) / 15.0;
+    return (1.0 - x) / (x * 3.0 + 1.0) * 0.95 + 0.05;
+}
+```
+
+Replacement (same length, padded with spaces before the closing brace):
+
+```wgsl
+fn curve(l:vec3<f32>)->vec3<f32>{
+if(g.extra.y < -0.5 && g.fog.z > 5.0){return vec3<f32>(1.0);}
+return l/(60.0-3.0*l)*0.95+0.05;
+                               }
+```
+
+The Hall's void sky (`g.extra.y = -1`) and sky-light subtraction
+(`g.fog.z = 11`) select full brightness; Home and normal dimensions keep the
+original curve. Face shading and corner AO are untouched. No code is executed
+and no section header changes, so it combines with every other mod.
+
+## `summon-unlocker` - removed from the default set
+
+The 1207 `summon-unlocker` (`summon_unlock_1207.py`, still pinned to the 1207
+hash) is **obsolete** on 1602 and is not in `default_mods`: the 1602 client
+removed `/summon`, its 36-entry mob-name table and the local spawn handler.
+`/summon ...` from `slash-prefix` and plain `.s item ...` chat still reach the
+proxy's summon-item mirror.
+
+## Cave allocation
+
+`cave = VA + VirtualSize`, `spare = SizeOfRawData - VirtualSize`. Every spare
+region used below is zero-filled. File-backed caves:
+
+| region | cave VA | spare | user | stub size | left |
+|---|---|---|---:|---:|---:|
+| PE headers | `0x140000318` | `0xE8` (232) | `v-trigger` | 102 | `0x82` |
+| `.xdata` | `0x142B5E640` | `0x1C0` (448) | `slash-prefix` main | 403 | `0x2D` |
+| `.idata` | `0x142B6525C` | `0x1A4` (420) | `slash-prefix` spawn + gold | 253 + 100 | `0x43` |
+| `.tls` | `0x142B66010` | `0x1F0` (496) | `speed-command` | 417 | `0x4F` |
+| `.rsrc` | `0x142B75580` | `0x80` (128) | `slash-prefix` WorldEdit | 92 | `0x24` |
+| `.reloc` | `0x142B8E794` | `0x6C` (108) | `chat-notice` | 102 | `0x06` |
+
+Mapped zero tail of `.reloc` (RVA `0x2B8E800`..`0x2B8F000`, `0x800` bytes,
+memory-only):
+
+| user | VA | size | end |
+|---|---|---:|---:|
+| `tp-command` | `0x142B8E800` | 252 | `0x142B8E8FC` |
+| `god-mode` | `0x142B8E910` | 412 | `0x142B8EAAC` |
+| `slash-prefix` clear stub | `0x142B8EB00` | 152 | `0x142B8EB98` |
+| `slash-prefix` helper | `0x142B8EC60` | 928 (`0x3A0`) | `0x142B8F000` |
+
+`0x130` bytes remain in the gaps. The file ends at RVA `0x2B8E800`; the
+following `0x800` bytes up to `SizeOfImage` `0x2B8F000` are the mapped zero
+tail. They are not file-backed, so they are used only in memory mode, where
+`memory_patch.py` makes the suspended process's pages RWX. For `--copy`,
+`pbmod.make_copy_loadable` extends the last section (`.reloc`) header:
+VirtualSize and SizeOfRawData grow (raw rounded to `FileAlignment`) and the
+characteristics get `0x20000000 | 0x80000000` (execute + write), so the tail
+becomes file-backed and writable. The slash-prefix helper keeps mutable Hall
+spawn and pending-snap data there, which is why the writable bit matters.
+
+Section headers extended by the patchers themselves:
+
+| mod | section | edits |
+|---|---|---|
+| `speed-command` | `.tls` | VirtualSize -> SizeOfRawData; Characteristics `\|= 0x20000000` |
+| `slash-prefix` | `.xdata`, `.idata`, `.rsrc` | same |
+| `chat-notice` | `.reloc` | same |
+
+`v-trigger` uses header slack and `tp-command`/`god-mode` use the mapped tail,
+so they patch no section header. `pbmod.apply_mods` rejects overlapping
+patches, so no two mods patch the same header field; in the `--copy` path
+`make_copy_loadable` runs after `apply_mods`.

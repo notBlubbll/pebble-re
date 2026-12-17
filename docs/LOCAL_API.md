@@ -9,6 +9,11 @@ local testing tooling, not a hardened public API. Other programs running as the
 same OS user may be able to read the token file. Chat payloads sent to clients
 are recorded in the private game-server capture logs.
 
+Current installed client: build `2026121602` (`Pebble.exe`, 45,645,824 bytes,
+image base `0x140000000`, SHA-256
+`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`). The 1207
+observations below are historical and have not been re-verified on 1602.
+
 - `GET /v1/status`: names of currently joined local players.
 - `POST /v1/chat`: JSON `{ "text": "...", "kind": "notice" }` sends the
   captured senderless `error` packet. It displays as an error, not necessarily
@@ -16,7 +21,8 @@ are recorded in the private game-server capture logs.
 - `kind: "chat"`: send a global chat message with an empty synthetic sender
   name. Optional `style` is `plain` (default), `gold`, or `pebble`; other colors
   have not been established. The user reported targeted empty-name style tests
-  visible in a 1207 client; exact color and punctuation remain unverified. The
+  visible in the then-installed 1207 client; exact color and punctuation remain
+  unverified, including on the current 1602 client. The
   `from` field remains present, so this is not senderless.
 - `kind: "senderless"`: test a `styled_chat` packet with `from` omitted. A
   `player` name is required to limit this unverified experiment to one client.
@@ -24,8 +30,10 @@ are recorded in the private game-server capture logs.
   a valid official packet.
 
 Optional `player` targets one joined local player by name; otherwise `notice`
-and `chat` are sent to all joined players. Responses report `sent`, the number
-of sockets written to, and never claim the client rendered the message.
+and `chat` are sent to all joined players. Responses are JSON
+`{ "sent": <n>, "kind": <kind>, "rendering_verified": false }`: `sent` is the
+number of sockets written to, and the API never claims the client rendered the
+message.
 
 Example for the shared local test server (run from the project root):
 

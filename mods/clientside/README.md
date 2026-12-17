@@ -1,8 +1,10 @@
 # Clientside mods
 
-Built-in Python patches for **Pebble build 2026121207**. By default the launcher
-starts a pristine `Pebble.exe` suspended, patches the child process's memory,
-and resumes it. The installed executable is never modified.
+Built-in Python patches for **Pebble build 2026121602**
+(SHA-256 `ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`).
+By default the launcher starts a pristine `Pebble.exe` suspended, patches the
+child process's memory, and resumes it. The installed executable is never
+modified.
 
 - **No `.pbmod` files are needed** for normal use. `.pbmod` is an optional
   export/package format; see [`PACKAGES.md`](PACKAGES.md).
@@ -10,15 +12,19 @@ and resumes it. The installed executable is never modified.
   patched copy; `--launch` defaults to memory patching.
 - Nothing is uploaded and no server permission is granted.
 
+The `src/*_1207.py` module names are historical: the patchers used by the
+default set target 2026121602, and 2026121207 is only the baseline their offsets
+were originally derived from.
+
 ## Quick start
 
 Run from the repository root in PowerShell or cmd:
 
 ```powershell
-# list the 11 built-in mods and their 68 patches
+# list the 12 built-in mods and their 64 patches
 mods\launch.cmd
 
-# verify patches against the installed 2026121207 build (writes nothing)
+# verify patches against the installed 2026121602 build (writes nothing)
 mods\launch.cmd --dry-run
 
 # launch the local emulator + mods (services must already be running)
@@ -29,10 +35,29 @@ mods\launch.cmd --launch --proxy
 
 # launch with mods against the official server
 mods\launch.cmd --launch
+
+# optional on-disk patched copy (cached, then launched)
+mods\launch.cmd --launch --copy
 ```
 
 `mods\launch.cmd` is the simple launcher wrapper; `mods\pbmod.cmd` remains as a
 compatibility alias. The root `launch.cmd` forwards to `mods\launch.cmd`.
+
+Direct module form (equivalent to the `.cmd` wrapper):
+
+```powershell
+python -m mods.clientside.src.launcher --list
+python -m mods.clientside.src.launcher --dry-run
+python -m mods.clientside.src.launcher --launch --local
+python -m mods.clientside.src.launcher --launch --copy
+```
+
+The launcher resolves the game from
+`%APPDATA%\Pebble\updates\2026121602\Pebble` first, then
+`%LOCALAPPDATA%\Programs\Pebble` (a directory is used only when it contains
+both `Pebble.exe` and `assets`). `--copy` caches under
+`%TEMP%\opencode\pbmod-cache` by default. `--game`, `--assets`, `--cache`
+and `--saves` override these paths.
 
 ## Docs
 
@@ -47,21 +72,49 @@ compatibility alias. The root `launch.cmd` forwards to `mods\launch.cmd`.
 
 ## Built-in mods
 
-The default launch loads all 11 mods from Python definitions in `src/`:
+The default launch loads all 12 mods (64 patches) from Python definitions in
+`src/`:
 
-| mod | what it adds |
-|---|---|
-| `creative-unlocker` | local command gates + creative-inventory unlock |
-| `tpa-unlocker` | Magic Mirror gates for `/tpa`, `/visit`, `/home`, friends panel |
-| `test-realm` | optional `/test` owner-gate bypass (unverified) |
-| `v-trigger` | experimental `/v` trigger |
-| `tp-command` | `.tp` / `/tp` coordinate teleport |
-| `summon-unlocker` | `/summon` in connected sessions + `.s <mob>` |
-| `god-mode` | `.godmode` / `.god` damage immunity + `.heal` |
-| `speed-command` | Admin-only `.speed <1-5>` speed multiplier; auto 2x in Hall / 1x outside |
-| `slash-prefix` | single `/` custom-command prefix, `//` vanilla escape, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/setspawn`/`/spawnpoint`, `/clearchat`, `/cc`, `/cls`, `/summon`, `/hub` routing (Hall spawn) |
-| `chat-channels` | forces the channel-aware send branch so Global/World/Friends selections send `channel_chat` with flags instead of untagged `chat` |
-| `full-illumination` | Hall-only full terrain illumination (fixes the Hall's dark dimension lighting; Home/normal dimensions keep their curve) |
+| mod | patches | what it adds |
+|---|---|---|
+| `creative-unlocker` | 24 | local command gates (`/day`, `/night`, `/time`, `/weather`, `/visit`, operator block) + creative-inventory unlock |
+| `test-realm` | 1 | optional `/test` owner-gate bypass (unverified) |
+| `v-trigger` | 2 | experimental `/v` trigger (reserved ping nonce read by the proxy/emulator as a vanish toggle) |
+| `tp-command` | 2 | `.tp` / `/tp` coordinate teleport (including `~` relative coordinates) |
+| `god-mode` | 3 | `.godmode` / `.god` damage immunity + `.heal` |
+| `speed-command` | 5 | `.speed <1-5>` local speed multiplier; automatic 2x in the Hall, 1x outside |
+| `slash-prefix` | 14 | single `/` custom-command prefix, `//` vanilla escape, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/setspawn`/`/spawnpoint`, `/clearchat`/`/cc`/`/cls`, `/summon` -> `.s`, `/hub` routing |
+| `pose-motion` | 1 | always sends `pose_motion` with the packed motion u64 (including head pitch) |
+| `tpa-unlocker` | 6 | Magic Mirror gates for `/tpa`, the `/visit` helper, `/home` and the friends panel |
+| `chat-channels` | 1 | forces the channel-aware send branch so Global/World/Friends selections send `channel_chat` with flags |
+| `chat-notice` | 4 | prints marked local-server error messages as colored local chat notices |
+| `full-illumination` | 1 | Hall-only full terrain illumination (Home/normal dimensions keep their light curve) |
+
+## What changed in 2026121602
+
+- **Retarget**: the shipped patchers, constants and section caves now target
+  2026121602; the `*_1207.py` filenames were kept to avoid churn.
+- **`summon-unlocker` removed from the default set**: 1602 removed the
+  `/summon` command, its 36-name table and the local spawn handler the mod
+  hooked. `/summon ...` is still rewritten to `.s ...` by `slash-prefix`, so
+  `.s item ...` reaches the proxy's summon-item mirror; there is no local mob
+  spawn in 1602.
+- **`creative-unlocker`**: the rewritten creative-inventory give path
+  (`0x1403B70E0`) has the same 14-branch local-state gate cluster, all NOPed,
+  plus the two hard-denied ids (MINECART 314, WIZARD_HAT 637). 1602 range-checks
+  the full 749-entry catalogue natively, so the old 206-entry whitelist jump is
+  gone and only the gates remain to patch.
+- **Moved client fields**: 1602 uses mirror capability `client+0x8568`,
+  realm discriminant `client+0x8570` (1 = Hall), creative/operator byte
+  `client+0xB550` and speed stat `client+0x145EC`. `tpa-unlocker`,
+  `speed-command`, `god-mode` and `/home` read the new offsets. The `/visit`
+  dispatcher gate is covered by `creative-unlocker` (`0x14006D8EF`), and the
+  1207 offline-branch repeat check was merged into the single `/tpa` handler
+  gate.
+- **Launcher**: default game path checks
+  `%APPDATA%\Pebble\updates\2026121602\Pebble` then
+  `%LOCALAPPDATA%\Programs\Pebble`; default cache is
+  `%TEMP%\opencode\pbmod-cache`.
 
 ## Layout
 
@@ -80,13 +133,6 @@ mods/
       launcher.py            launch + --list/--dry-run + optional --copy
       build_pbmod.py         built-in Python mod definitions (default_mods)
       memory_patch.py        suspended-process memory patcher
-      *_1207.py              per-mod patch definitions
-```
-
-Direct module form (equivalent to the `.cmd` wrapper):
-
-```powershell
-python -m mods.clientside.src.launcher --list
-python -m mods.clientside.src.launcher --dry-run
-python -m mods.clientside.src.launcher --launch --local
+      *_1207.py              per-mod patch definitions (target 2026121602;
+                             suffix is historical)
 ```

@@ -11,22 +11,74 @@ we do not own.
 
 ## Launch with mods
 
-From the repository root:
+From the repository root, targeting the installed **Pebble 2026121602** (the
+launcher checks `%APPDATA%\Pebble\updates\2026121602\Pebble` first, then
+`%LOCALAPPDATA%\Programs\Pebble`, and only accepts a directory with both
+`Pebble.exe` and `assets`):
 
 ```powershell
-mods\launch.cmd --dry-run          # verify the installed 2026121207 build
-mods\launch.cmd --launch --local   # local emulator + mods (memory patched)
-mods\launch.cmd --launch --proxy   # local proxy + mods
+mods\launch.cmd                    # list the 12 built-in mods and their 64 patches
+mods\launch.cmd --dry-run           # verify the patches against the installed build
+mods\launch.cmd --launch --local    # local emulator + mods (memory patched)
+mods\launch.cmd --launch --proxy    # local proxy + mods
 mods\launch.cmd --launch           # official server + mods
 ```
 
+`--dry-run` is expected to print:
+
+```text
+Verified 64 patches from 12 mod(s) against D:\Users\Administrator\AppData\Local\Programs\Pebble\Pebble.exe
+Nothing written; no game process started.
+```
+
+The path is the launcher's resolved install; on another machine it will be that
+machine's `Pebble.exe`.
+
 `mods\launch.cmd` uses the built-in Python mods directly in memory; no `.pbmod`
 files are required and the installed executable is not modified. `--copy` is
-the optional on-disk patched-exe mode.
+the optional on-disk patched-exe mode. `mods\pbmod.cmd` remains a compatibility
+alias, and the root `launch.cmd` forwards to `mods\launch.cmd`.
+
+## Built-in mods (12 mods, 64 patches)
+
+| mod | patches | what it adds |
+|---|---:|---|
+| `creative-unlocker` | 24 | local command gates and the creative-inventory 14-gate cluster plus 2 hard-denied ids |
+| `test-realm` | 1 | `/test` owner-gate bypass (unverified) |
+| `v-trigger` | 2 | `/v` vanish-trigger bridge |
+| `tp-command` | 2 | `.tp` / `/tp` coordinate teleport |
+| `god-mode` | 3 | `.godmode` damage immunity and `.heal` |
+| `speed-command` | 5 | `.speed <1-5>` stat multiplier, 2x in the Hall |
+| `slash-prefix` | 14 | single `/` custom-command prefix and routing |
+| `pose-motion` | 1 | always send packed `pose_motion` |
+| `tpa-unlocker` | 6 | Magic Mirror gates for `/tpa`, `/visit`, `/home`, friends panel |
+| `chat-channels` | 1 | channel-aware chat send |
+| `chat-notice` | 4 | colored local-server notices |
+| `full-illumination` | 1 | Hall terrain illumination curve |
+
+`summon-unlocker` is obsolete for 2026121602: the client removed `/summon`, its
+36-entry mob-name table and the local spawn handler, so the mod is not in the
+default set. `/summon ...` is still rewritten to `.s ...` by `slash-prefix`,
+and `.s item ...` reaches the proxy's summon-item mirror.
+
+## Tests
+
+```powershell
+mods\launch.cmd --dry-run
+python -m unittest _re.test_harvest_offsets _re.test_pbmod _re.test_clientside_unlock_1207 _re.test_god_mode_1207 _re.test_speed_1207 _re.test_slash_prefix_1207 _re.test_tp_bridge_1207 _re.test_v_bridge_1207 _re.test_chat_notice_1207 _re.test_test_realm
+```
+
+`_re/test_harvest_offsets.py` verifies the offset harvester against the
+installed 2026121602 build and skips its binary tests when that exact build is
+absent.
+
+## Docs
 
 See [`clientside/README.md`](clientside/README.md) for the docs hub,
 [`clientside/LAUNCHING.md`](clientside/LAUNCHING.md) for manual recipes,
 [`clientside/LLM.md`](clientside/LLM.md) for agent instructions,
+[`clientside/PATCHES.md`](clientside/PATCHES.md) for per-mod details,
+[`clientside/REHARVEST.md`](clientside/REHARVEST.md) after a client update,
 [`MOD_COMMANDS.md`](../MOD_COMMANDS.md) for the command reference, and
 [`docs/PROXY.md`](../docs/PROXY.md) / [`docs/LOCAL_SERVER.md`](../docs/LOCAL_SERVER.md)
 for proxy and emulator behavior.

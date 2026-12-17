@@ -1,24 +1,61 @@
-# Pebble commands — client build 2026121207
+# Pebble commands — client build 2026121602
 
 This is a **partial, static reference**, not a complete command or permissions
-specification. The built-in help text and one multiplayer-name table below were
-extracted from the installed 1207 client (SHA256
-`8ADE0046DB32508823D699E5FDAF936AD945E6850A4A7BE91F7B71146D535610`).
-The repository-root executable is the older 1206 build. Addresses below are 1207
-image-base virtual addresses.
+specification.
+
+**Current build (2026121602)** is
+`D:\Users\Administrator\AppData\Local\Programs\Pebble\Pebble.exe`: 45,645,824
+bytes, SHA-256
+`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`,
+image base `0x140000000`. The 1207 built-in help string table is gone in this
+build; `/help` is implemented with short inline fragments in the dispatcher at
+`0x14006CF30` (the `/help` comparison is at `0x14006D821`, printing at
+`0x14006DFD8`). The 1207 `/summon` completion table is also gone, and the
+literal `/summon` does not occur anywhere in the image (documented in the 1602
+analysis reports). The 13-entry multiplayer name table still exists at
+`0x1425119F8`, with the same 13 names in the same order.
+
+**Historical reference build (2026121207)**: the extracted help text and the
+command-restriction audit below came from the installed 1207 client (SHA256
+`8ADE0046DB32508823D699E5FDAF936AD945E6850A4A7BE91F7B71146D535610`). At that
+time the repository-root executable was the older 1206 build. Addresses in the
+historical sections are 1207 image-base virtual addresses unless stated
+otherwise.
 
 With the clientside `slash-prefix` mod, single `/` is the custom
-command prefix (`//` reaches the built-in vanilla commands below): `/c` and
-`/s` force local creative/survival, `/s <mob>` still summons, `/fly` runs the
-stock creative fly toggle, `/gold <n>` sets the client coins field, `/spawn`
-goes to the client's spawn point, `/hub` enters the Hall through `.hub`,
-`/home` joins your Home through `.home`, `/goto <name>` is an alias for `/go`,
-`/realm <name>`/`/dimension <name>` resolve realms like `/go`, `/random` joins
-a random dimension from the cached realm list, `/godmode` (alias `/god`) and
-`/heal` are local clientside commands, and `/help` lists the custom commands
-with `/` prefixes. The complete mod command reference is
-[`../MOD_COMMANDS.md`](../MOD_COMMANDS.md). `/creative` (and
-`/survival`/`/spectator`) are handled by the proxy's local game-mode injection.
+command prefix: `/<command>` is rewritten to `.<command>` and continues
+through the dot-command hooks and the proxy (`.tp`, `.godmode`/`.god`,
+`.heal`, `.speed`, `.s`, proxy commands), while `//<command>` strips one
+leading slash so the stock vanilla dispatcher receives `/<command>`. Direct
+handlers in `slash-prefix`: `/c` and `/s` (exactly, no arguments) force local
+creative/survival through the client's mode-apply routine; `/s <mob ...>`
+becomes `.s <mob ...>`; `/fly` toggles the flying byte `client+0x1460B` when
+the fly capability `client+0x14DF5` is set (the stock `/fly` is gone in 1602)
+and prints `Flying.`/`Landed.`; `/gold <n>` writes the coins field
+`client+0x12F68`; `/spawn` teleports to the client spawn point
+(`client+0x1474C`, z `+0x14754`), or the configured Hall spawn when in the
+Hall (`client+0x8570 == 1`); `/setspawn` and `/spawnpoint` copy the current
+position into the client spawn point, its respawn copy `client+0x14404` and
+the Hall spawn, then continue as `.setspawn`/`.spawnpoint` so the local server
+persists it and prints the confirmation; `/summon <...>` becomes `.s <...>`;
+`/hub` arms the Hall-spawn snap and becomes `.hub`; `/clearchat` stays stock,
+while `/cc` and `/cls` call the stock `/clearchat`. `/hub`, `/home`, `/goto`,
+`/realm`, `/dimension` and `/random` also reach the corresponding proxy
+commands. `/help` lists the custom commands with `/` prefixes. The complete
+mod command reference is [`../MOD_COMMANDS.md`](../MOD_COMMANDS.md).
+`/creative` (and `/survival`/`/spectator`) are handled by the proxy's local
+game-mode injection.
+
+**1602 dispatcher:** the installed 2026121602 client has no `/heal`, `/fly`,
+`/spawnpoint`, `/speed` or `/summon` command arm (no command literal and no
+handler; see the 1602 analysis reports). Their functions are supplied by
+clientside mods: `slash-prefix` (`/c`, `/s`, `/fly`, `/gold`, `/spawn`,
+`/setspawn`, `/spawnpoint`, `/hub`, `/summon`->`.s`, `/clearchat`, `/cc`,
+`/cls`), `god-mode` (`.godmode`/`.god`/`.heal`), `speed-command`
+(`.speed 1-5`, admin creative gate, 2x in the Hall), `tp-command`
+(`.tp`/`/tp` coordinates) and the proxy (the `.s item` mirror still works).
+The 1207 `summon-unlocker` is not shipped for 1602: there is no local spawn
+handler, so `.s <mob>` no longer spawns a mob locally.
 
 **The help describes intended behavior; it does not prove availability, side
 effects, server authorization, or safety in a particular session.** Some
@@ -32,14 +69,28 @@ official server returned `test_realm_rejected` with the owner-only reason.
 This is evidence of an independent server restriction in that session, not a
 universal mapping of permissions or proof of successful test-realm entry.
 
-## Built-in help table
+## Built-in help table (1207; absent in 1602)
 
-The table at `0x141f394b0` has 78 pairs of pointer/length records. The
-following lines reproduce each syntax and description in table order, with a
-zero-based **help-entry index**, not a command ID. Multiple lines may describe
-one command and the same command can have additional forms not listed here.
-The help handler loads its address at `0x14007da00` and stores it at
-`0x14007da07`.
+**1602:** there is no command/description string table in the installed
+2026121602 image. A full-section scan found no `(&str)` table of alternating
+`/command` / description entries; the only string pair starting with `/help`
+is the 13-entry multiplayer table. 1207 help substrings such as
+`browse commands`, `regenerate the current world` and
+`teleport (~ means here)` return zero occurrences, and `/summon` and `/new `
+do not occur in the file at all. `/help` now uses short inline literals in the
+dispatcher `0x14006CF30`, printed through `0x1402C37B0`: in `0x14006CF30`
+the fragments at `0x142369315`, `0x142369342`, `0x14236936D`,
+`0x1423693A8`, `0x1423693DD`, `0x1423693F0`, and from `0x1403B6FD0` the
+operator lines at `0x14236C125`, `0x14236C17C`, `0x14236C1AF`,
+`0x14236C1F5`. Their exact text is **UNKNOWN** beyond these addresses and
+lengths.
+
+**1207 (historical):** the table at `0x141f394b0` had 78 pairs of
+pointer/length records. The following lines reproduce each syntax and
+description in table order, with a zero-based **help-entry index**, not a
+command ID. Multiple lines may describe one command and the same command can
+have additional forms not listed here. The 1207 help handler loads its address
+at `0x14007da00` and stores it at `0x14007da07`.
 
 <!-- COMMAND-TABLE:help -->
 ```text
@@ -125,10 +176,15 @@ The help handler loads its address at `0x14007da00` and stores it at
 
 ## Multiplayer name table
 
-Thirteen pointer/length records at `0x142218348` refer to the following
-names. Their presence in this table does not by itself establish forwarding,
-permissions, aliases, or availability. The table is **not** a list of all
-multiplayer commands.
+Thirteen pointer/length records refer to the following names: in 1602 the table
+is at `0x1425119F8` (file offset `0x25101F8`); in 1207 it was at
+`0x142218348`. The 13 names and their order are unchanged between the two
+builds. In 1602 it is used from function `0x1406A1E10..0x1406A216F`
+(`0x1406A1E4D` copies `0xD0` bytes into a Vec), which then appends `/visit`,
+`/gamemode`, `/tp`, `/op` ... slices from the adjacent packed string pool.
+A name's presence here does not by itself establish forwarding, permissions,
+aliases, or availability. The table is **not** a list of all multiplayer
+commands.
 
 <!-- COMMAND-TABLE:multiplayer -->
 ```text
@@ -147,9 +203,14 @@ multiplayer commands.
 /clearchat
 ```
 
+The `/clearchat` literal is the last slice of the packed pool at
+`0x1425119E8` in 1602 (was `0x142218338` in 1207); it has no direct code xref
+because the pool is addressed through the table plus offsets.
+
 ## Known command restrictions
 
-This is a **static, partial audit of build 2026121207**, not an in-game test.
+This is a **static, partial audit of build 2026121207 (historical)**, not an
+in-game test; it has not been re-audited command by command for 2026121602.
 The column names checks found on particular client paths; it is **not** a list
 of everything that can block a command. “Not established” means unknown, not
 unrestricted. A handler without an identified check may still be unreachable
@@ -161,6 +222,22 @@ Help indices refer to the verbatim table above. Checks described as a field or
 predicate retain their raw offset/address when its meaning is uncertain. In
 particular, `client+0x39c8 == -1` selects an alternate parser route; it should
 not be assumed to mean “offline” without further evidence.
+
+**1602 field mapping:** the 1602 dispatcher is the .pdata function
+`0x14006CF30..0x14006F1B1`. Where the 1207 offsets below are named, the
+verified 1602 equivalents are: `creative_mode` `0x5EC8`→`0xB550`,
+`operator_flag` `0x5ECA`→`0xB552`, `time_permission`
+`0x3878`→`0x8130`, `mirror_capability` `0x3BC0`→`0x8568`,
+`connection_state` `0x39C8`→`0x8328`, `home_mirror_state`
+`0x3BC8`→`0x8570`, and `test_owner` `0x3790`→`0x8030`. The
+per-command table was derived from 1207 and its entries have not been
+individually re-verified against 1602.
+
+**1602:** `/heal` (33), `/spawnpoint` (61), `/fly` (64) and `/summon`
+(29-30, 51) have no dispatcher arm in 2026121602, so their rows below are
+1207-only history; the current client gets those functions from the
+clientside mods described at the top of this file. `/speed` was never a stock
+command.
 
 <!-- BEGIN COMMAND-RESTRICTIONS -->
 | Command (help indices) | Restricted by |
@@ -258,9 +335,27 @@ test-realm deny-list is at `0x1411e3780`; `/home`'s realm/item check is at
 `0x14006e3b3`. The UI's spectator warning applies to ordinary non-slash
 chat; it does not establish a blanket restriction on slash commands.
 
-## Selected instruction-level observations
+Key 1602 evidence: dispatcher entry `0x14006CF30`; V-route hook
+`0x14006CF7C` (connected `0x14006CF8B`, offline `0x14006E238`); operator
+block at `0x14006D25D` / `0x14006D266`; day/night and time/weather gates
+at `0x14006D532`, `0x14006D562`, `0x14006D56D`; `/visit` mirror gate
+`0x14006D8EF`; test-realm local dispatch `0x14006D58F` (text predicate
+`0x1406C4600`, which matches `.creative-test:`); `/home` mirror gate
+`0x14006E1F7`; `/time set` permission gate `0x1400E4984` inside
+`0x1400E4610..0x1400E4DA0`; the 1207 summon hook's 1602 branch
+`0x14006D98F`; common return `0x14006ECD5`. The 1602 dispatcher uses length-indexed jump tables, which is
+why it is much smaller than 1207 (`0x2281` vs `0xB72D` bytes). Some 1207
+handler anchors do not exist in 1602: the dispatcher has no `/heal`, `/fly`,
+`/spawnpoint`, `/speed` or `/summon` arm, so those functions now come from
+clientside mods (see the top of this file). The 1207 `/heal` handler
+`0x14006FE97` and the `/fly` capability check at `0x14006e3b3` are historical.
 
-These are narrow static observations, not an audit of all command routing:
+## Selected instruction-level observations (1207)
+
+These are narrow static observations from the 1207 dispatcher, not an audit of
+all command routing. They are kept as historical notes; the contiguous
+instruction patterns do not carry over to 1602, whose dispatcher uses
+length-indexed jump tables:
 
 - The dispatcher matches `wear`, `trim`, and `fire` at
   `0x14006a6ec`, `0x14006a713`, and `0x14006a7c1` respectively. The
@@ -299,3 +394,8 @@ the hash-pinned installed executable, or accepts `--exe PATH` and `--doc PATH`.
 checks table extraction, selected instruction bytes, and branch targets. Binary
 tests skip if the installed 1207 executable is absent. These are read-only,
 static checks, not in-game tests.
+
+Against the current 2026121602 install the check does not complete: the
+harvester `_re/harvest_offsets.py` stops at the chat-cluster pattern
+(`expected 1 match, found 0`), and the help table it would compare no longer
+exists. The 1207 table extraction above remains the historical baseline.

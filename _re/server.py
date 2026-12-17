@@ -2753,6 +2753,13 @@ def handle(c, addr):
                     if released:
                         broadcast_realm(realm, {"type": "ground_news", "realm": realm,
                                                 "items": released, "gone": []})
+            elif t in ("portal_ground_item", "throw_ground_coins", "take_ground_items"):
+                # 1602 client vocabulary additions. Their exact authority and
+                # partial-take semantics are not established yet; log them so
+                # captures can confirm the wire shapes instead of silently
+                # dropping the frames.
+                log(f"  unhandled 1602 ground variant {t}: "
+                    f"{json.dumps(msg, separators=(',', ':'))[:240]}")
             elif t == "take_ground_item":
                 gid = msg.get("id")
                 request = msg.get("request")

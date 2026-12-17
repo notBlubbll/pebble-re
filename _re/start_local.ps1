@@ -19,6 +19,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $GameExe) {
+    $installed = Join-Path $env:LOCALAPPDATA 'Programs\Pebble\Pebble.exe'
+    if (Test-Path -LiteralPath $installed -PathType Leaf) { $GameExe = $installed }
+}
+if (-not $GameExe) {
     $updates = Join-Path $env:APPDATA 'Pebble\updates'
     if (Test-Path -LiteralPath $updates -PathType Container) {
         $GameExe = Get-ChildItem -LiteralPath $updates -Directory |
@@ -28,8 +32,8 @@ if (-not $GameExe) {
             Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
             Select-Object -First 1
     }
-    if (-not $GameExe) { $GameExe = Join-Path $env:APPDATA 'Pebble\updates\2026121207\Pebble\Pebble.exe' }
 }
+if (-not $GameExe) { $GameExe = Join-Path $env:LOCALAPPDATA 'Programs\Pebble\Pebble.exe' }
 if (-not $NoGame -and -not (Test-Path -LiteralPath $GameExe -PathType Leaf)) { throw "Game executable not found: $GameExe" }
 if ($GamePort -eq $WebPort -or $GamePort -lt 1 -or $GamePort -gt 65535 -or $WebPort -lt 1 -or $WebPort -gt 65535) {
     throw 'Choose two distinct valid TCP ports.'

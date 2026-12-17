@@ -1,9 +1,8 @@
-"""Make a separate experimental 1207 client with a /v proxy trigger.
+"""Make a separate experimental 2026121602 client with a /v proxy trigger.
 
 Never modifies the source executable or overwrites an output file. The trigger
 is encoded as an experimental reserved ping nonce, which the opted-in proxy
-recognizes. The 1207 event-to-wire mapping has not been verified in a real
-client. This does not bypass server authorization. See docs/PROXY.md.
+recognizes. See docs/PROXY.md.
 """
 import argparse
 import hashlib
@@ -14,15 +13,25 @@ import pefile
 
 TRIGGER_NONCE = 0x504256414E495348
 
-SOURCE_SHA256 = "8ade0046db32508823d699e5fdaf936ad945e6850a4a7be91f7b71146d535610"
+SOURCE_SHA256 = "ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd"
 IMAGE_BASE = 0x140000000
 STUB_OFFSET = 0x318                             # PE header slack (mapped executable in memory mode)
-HOOK = 0x14006880A
-CONNECTED = 0x140068817
-OFFLINE = 0x140069E7E
-SEND = 0x1411A1A70
-DONE = 0x1400704D7
-ORIGINAL = bytes.fromhex("83 be c8 39 00 00 ff 0f 84 67 16 00 00")
+HOOK = 0x14006CF7C
+CONNECTED = 0x14006CF8B
+OFFLINE = 0x14006E238
+SEND = 0x1406BF720
+DONE = 0x14006ECD5
+ORIGINAL = bytes.fromhex("4183bc2428830000ff0f84ad120000")
+STUB_ADDRESS = IMAGE_BASE + STUB_OFFSET
+STUB = bytes.fromhex(
+    "4183bc2428830000ff0f8411df06004883fa020f855acc06000fb70881c90020000081f92f76"
+    "00000f8545cc060048c78424800000004800000049b84853494e415642504c89842488000000"
+    "498d8c24f0410000488d942480000000e8a7f36b00e957e90600"
+)
+FIXUPS = (
+    (0x0B, 0x14006E238), (0x15, 0x14006CF8B), (0x2A, 0x14006CF8B),
+    (0x5D, 0x1406BF720), (0x62, 0x14006ECD5),
+)
 
 
 def relative(opcode, at, target):
@@ -30,43 +39,21 @@ def relative(opcode, at, target):
     return opcode + struct.pack("<i", target - (at + size))
 
 
-def make_stub(address):
-    code = bytearray()
-
-    def emit(value):
-        code.extend(value)
-
-    def branch(opcode, target):
-        emit(relative(opcode, address + len(code), target))
-
-    # Preserve the original offline branch. In the connected branch r15 is
-    # client+0x680, rax/rdx are the trimmed text pointer/length.
-    emit(bytes.fromhex("83 be c8 39 00 00 ff"))
-    branch(b"\x0f\x84", OFFLINE)
-    emit(bytes.fromhex("48 83 fa 02"))                 # cmp rdx, 2
-    branch(b"\x0f\x85", CONNECTED)
-    emit(bytes.fromhex("0f b7 08 81 c9 00 20 00 00"))  # lowercase second ASCII byte
-    emit(bytes.fromhex("81 f9 2f 76 00 00"))           # cmp ecx, '/v'
-    branch(b"\x0f\x85", CONNECTED)
-    emit(bytes.fromhex("48 c7 84 24 80 00 00 00 48 00 00 00"))
-    emit(b"\x49\xb8" + struct.pack("<Q", TRIGGER_NONCE))  # mov r8, nonce
-    emit(bytes.fromhex("4c 89 84 24 88 00 00 00"))
-    emit(bytes.fromhex("48 8d 94 24 80 00 00 00 4c 89 f9"))
-    branch(b"\xe8", SEND)                              # submit suspected ping variant 0x48
-    branch(b"\xe9", DONE)                              # original dispatcher epilogue
-    return bytes(code)
+def make_stub(address=STUB_ADDRESS):
+    stub = bytearray(STUB)
+    delta = address - STUB_ADDRESS
+    for disp_at, target in FIXUPS:
+        tgt = target + delta if STUB_ADDRESS <= target < STUB_ADDRESS + len(STUB) else target
+        struct.pack_into("<i", stub, disp_at, tgt - (address + disp_at + 4))
+    return bytes(stub)
 
 
 def patch_image(source):
     if hashlib.sha256(source).hexdigest() != SOURCE_SHA256:
-        raise ValueError("source does not match the exact supported 2026121207 build")
+        raise ValueError("source does not match the exact supported 2026121602 build")
     pe = pefile.PE(data=source, fast_load=True)
     if pe.OPTIONAL_HEADER.ImageBase != IMAGE_BASE:
         raise ValueError("unexpected image base")
-    # Keep the /v stub in PE header slack: .reloc is used by chat-notice,
-    # .text by tp-command, and .pdata by slash-prefix. Header patches make
-    # page 0 RWX in memory-patch mode; --copy needs the header page executable
-    # only if /v is used.
     cave = STUB_OFFSET
     spare = pe.OPTIONAL_HEADER.SizeOfHeaders - cave
     stub_address = IMAGE_BASE + cave
@@ -84,7 +71,7 @@ def patch_image(source):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source", type=Path, help="unmodified 2026121207 Pebble.exe")
+    parser.add_argument("source", type=Path, help="unmodified 2026121602 Pebble.exe")
     parser.add_argument("output", type=Path, help="new output file; must not already exist")
     args = parser.parse_args()
     if args.source.resolve() == args.output.resolve():

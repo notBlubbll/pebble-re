@@ -1,4 +1,4 @@
-"""Test the .tp command bridge machine code in isolation, never a running client."""
+"""Test the 1602 .tp command bridge machine code in isolation, never a running client."""
 import struct
 import unittest
 
@@ -7,7 +7,7 @@ from mods.clientside.src import tp_bridge_1207 as bridge
 try:
     from unicorn import Uc, UC_ARCH_X86, UC_MODE_64, UC_HOOK_CODE
     from unicorn.x86_const import (UC_X86_REG_RAX, UC_X86_REG_RCX, UC_X86_REG_RDX,
-                                   UC_X86_REG_R8, UC_X86_REG_RBX, UC_X86_REG_RDI,
+                                   UC_X86_REG_R8, UC_X86_REG_R15, UC_X86_REG_RDI,
                                    UC_X86_REG_RSP, UC_X86_REG_RIP)
 except ImportError:
     Uc = None
@@ -18,32 +18,34 @@ class TpBridgeValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exact supported"):
             bridge.patch_image(b"not a Pebble executable")
 
-    def test_stub_fits_the_text_padding_and_relative_jump_round_trips(self):
-        target = 0x141E802F0
+    def test_stub_fits_the_tail_budget_and_relative_jump_round_trips(self):
+        target = bridge.STUB_ADDRESS
         code = bridge.relative(b"\xe9", bridge.HOOK, target)
         self.assertEqual(bridge.HOOK + len(code) + struct.unpack("<i", code[1:])[0], target)
-        self.assertLessEqual(len(bridge.make_stub(target)), 272)
+        self.assertEqual(bridge.STUB_ADDRESS, 0x142B8E800)
+        self.assertLessEqual(len(bridge.make_stub()), 0x110)
+        self.assertEqual(bridge.make_stub(), bridge.STUB)
 
 
 @unittest.skipIf(Uc is None, "unicorn package not installed")
 class TpBridgeCodeTests(unittest.TestCase):
     def run_stub(self, text, connected=True):
-        stub = 0x141E802F0
+        stub = bridge.STUB_ADDRESS
         client, stack, input_ptr = 0x30000000, 0x40001000, 0x50000000
         machine = Uc(UC_ARCH_X86, UC_MODE_64)
         for address, size in ((stub & ~0xfff, 0x2000), (client, 0x10000),
                               (stack - 0x1000, 0x4000), (input_ptr, 0x1000),
-                              (bridge.CONNECTED & ~0xfff, 0x1000),
-                              (bridge.OFFLINE & ~0xfff, 0x1000),
-                              (bridge.TELEPORT & ~0xfff, 0x1000),
+                              (bridge.CONNECTED & ~0xfff, 0x2000),
+                              (bridge.OFFLINE & ~0xfff, 0x2000),
+                              (bridge.TELEPORT & ~0xfff, 0x2000),
                               (bridge.DONE & ~0xfff, 0x2000)):
             machine.mem_map(address, size)
-        machine.mem_write(stub, bridge.make_stub(stub))
+        machine.mem_write(stub, bridge.make_stub())
         machine.mem_write(input_ptr, text)
-        machine.mem_write(client + 0x39c8, struct.pack("<I", 1 if connected else 0xffffffff))
-        machine.mem_write(stack + 0x68, struct.pack("<Q", client))
+        machine.mem_write(client + 0x8328, struct.pack("<I", 1 if connected else 0xffffffff))
+        machine.mem_write(stack + 0x70, struct.pack("<Q", client))
         machine.reg_write(UC_X86_REG_RAX, client)
-        machine.reg_write(UC_X86_REG_RBX, input_ptr)
+        machine.reg_write(UC_X86_REG_R15, input_ptr)
         machine.reg_write(UC_X86_REG_RDI, len(text))
         machine.reg_write(UC_X86_REG_RSP, stack)
         observed = {"calls": []}

@@ -1,15 +1,21 @@
 # Renderer and shader layer
 
-The binary contains readable WGSL and wgpu-related text. The files below are
-**heuristic text windows**, not independently recovered shader modules:
+The analyzed 1203 binary contains readable WGSL and wgpu-related text. The
+files below are **heuristic text windows**, not independently recovered shader
+modules:
 `_re/extract.py` clusters textual entrypoint-like anchors and takes a fixed
 2,500-byte margin. A window may start or end mid-function, join several source
 strings without delimiters, or contain unrelated binary text. The offsets and
 anchor counts in `_re/extracted/shaders_manifest.json` describe those windows,
 not validated module boundaries or entrypoint counts. The excerpts were made
-from the older 2026121203 build, not the 2026121207 item-catalog target.
+from the older 2026121203 build. The current target is build `2026121602`
+(`Pebble.exe`, image base `0x140000000`, SHA-256
+`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`,
+45,645,824 bytes). No shader re-extraction for 1602 is available yet, so every
+shader offset and line reference below is a 1203 value and must not be assumed
+to hold in the installed build.
 
-## Recovered text windows
+## Recovered text windows (1203 build)
 
 | file | offset | anchors | observed content |
 |---|---|---|---|
@@ -198,9 +204,9 @@ has **not** been compared byte-for-byte with a runtime-generated prefix, and
 neither experiment establishes visual equivalence.
 
 None of these tests compiles a game pipeline, executes a shader on a GPU, or
-establishes compatibility with build 1207. The extracted inputs and SPIR-V
-remain local. Naga inspects shader logic; it does not recover the game's CPU-side
-item registry or command gates.
+establishes compatibility with the current build 2026121602. The extracted
+inputs and SPIR-V remain local. Naga inspects shader logic; it does not recover
+the game's CPU-side item registry or command gates.
 
 The backend is a runtime choice, not a build-time one: `dx12`, `vulkan`, `metal`,
 `gl`/`gles` and `software` are all linked (`src/dx12/*`, `src/vulkan/*`,
@@ -208,8 +214,19 @@ The backend is a runtime choice, not a build-time one: `dx12`, `vulkan`, `metal`
 `gpu.txt`, and resolved by the word matcher at `0x140ab7de0` against the enum name
 table at `0x213b2d0` (`_re/FINDINGS.md:63-86`, `docs/DISTRIBUTION.md`). Adapter
 bring-up at `0x140f644c0` walks the adapter list with a vendor-name heuristic and
-logs `pebbleGPU device ready`.
+logs `pebbleGPU device ready`. These backend addresses are 1207-era values;
+they have not been re-derived for build 2026121602.
 
 For a visual reimplementation, the recovered text is useful evidence. A port
 would also need to reproduce the observed `tex`/`uv`/`ao` packing shared by
 the mesher and vertex-stage excerpts for the described motion to line up.
+
+## Character pose motion (1602)
+
+The pose builder's motion packing is client logic rather than shader code, but it
+was verified in the 1602 binary (`offset_reports/caves_server.md`): the PBMOTN v4
+reply handler at `0x14034f649` stores `1` at `client+0xb94a`; the pose builder
+compares `[rdx+0xb94a],1` at `0x1403b7866` and branches at `0x1403b786d`
+(`75 0e`) to skip the motion packer `0x1403b74d0` (message type `0x4c` -> `0x4d`).
+The corresponding 1207 branch was `0x1402f376d`. This is a protocol/animation
+gate, not a recovered shader entrypoint.

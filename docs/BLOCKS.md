@@ -9,11 +9,114 @@
 > client, server validation, or saved worlds. Some names, states and the
 > behavior of later initialization remain unresolved.
 
-Target: installed **build 2026121207**, SHA256
+Target (historical reconstruction): **build 2026121207**, SHA256
 `8ADE0046DB32508823D699E5FDAF936AD945E6850A4A7BE91F7B71146D535610`,
-PE32+ x86-64. Addresses below are 1207 image-base virtual addresses
+PE32+ x86-64. The currently installed build is **2026121602**, SHA256
+`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`,
+45,645,824 bytes; see "Current build 2026121602" below.
+Addresses below are 1207 image-base virtual addresses
 (image base `0x140000000`). The repository-root 1206 binary is a different
 build; do not reuse these addresses for it.
+
+## Current build 2026121602
+
+The installed build is now **2026121602**, SHA256
+`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`,
+45,645,824 bytes, PE32+ x86-64. The per-state tables above remain 1207
+results; this section records what was verified statically against 1602. The
+1602 block IDs are **UNKNOWN** because the modelled lookup was not re-run on
+this build.
+
+Address mapping: `.text` `VA = file_offset + 0x14000C00` (same delta as
+1207); `.rdata` `VA = file_offset + 0x14001800` (1207 used `+0x140002400`).
+The `state = (block_id << 6) | data` encoding is a 1207 finding; the 1602
+lookup address was not re-derived in the available analysis, so the encoding is
+unverified for 1602.
+
+Block constructor: starts at **`0x140814980`** (function
+`0x140814980`–`0x14082A59D`, size `0x15C1D`); the stop point is
+**UNKNOWN** for 1602 (the 1207 stop was `0x1410d4cdd`). The air record is
+built first from `air` at `0x1425259B0` and `Air` at `0x1425259B3`
+(length 3 each; stores `0x1408149F2`–`0x140814A34`). The 256-entry vector
+check is at `0x14082616F`; the following copy loop is driven by the 38-entry
+u16 index list at `0x142527138` (values 11, 12, 13, 14, 19–33, 145–163).
+
+Block registry string pool: starts at **`0x1425259B0`** with `airAir`, split
+into text chunks around **`0x142525F78`**, **`0x14252634B`** and
+**`0x142527077`** (all `.rdata`).
+
+### New block tokens and display names in 1602
+
+Relative to the documented 1207 catalogue. The 1207 catalogue is explicitly
+partial, so "new" means "not previously documented"; it is not proof that the
+entry is absent from 1207. IDs in 1602 are **UNKNOWN**.
+
+| Token (VA) | Display (display VA) | Notes |
+|---|---|---|
+| `conveyor` (`0x142526DF8`) | Conveyor Belt (`0x142526E00`) | preceded by texture `belt_0` |
+| `magnet` (`0x142526E20`) | Magnetic Field Block (`0x142526E26`) | |
+| `iron_block` (`0x142526E42`) | Iron Block (`0x142526E4C`) | preceded by texture `lab_iron` |
+| `assembly_table` (`0x142526E8F`) | Assembly Table (`0x142526E9D`) | preceded by texture `copper_block` |
+| `steam_battery` (`0x142526F63`) | Steam Tank (`0x142526F70`) | preceded by textures `battery_glass` / `lab_copper_0` |
+| `pressure_plate` (`0x142526F7A`) | Copper Pressure Plate (`0x142526F88`) | |
+| `magnetic_fuse` (`0x142526FAC`) | Magnetic Dust (`0x142526FB9`) | preceded by texture `magnetic_switch` |
+| `gold_block` (`0x142526FC6`) | Gold Block (`0x142526FD0`) | |
+| `copper_pipe` (`0x142526FDA`) | Copper Pipe (`0x142526FE5`) | |
+| `copper_operator` (`0x142527044`) | Copper Machine (`0x142527053`) | preceded by `machine_*` textures |
+| `jelly_red` (`0x142527098`) | Liquid Jelly (`0x1425270A1`) | 1207 display was Red Jelly |
+| `jelly_green` (`0x1425270AD`) | Bouncy Jelly (`0x1425270B8`) | 1207 display was already Bouncy Jelly |
+| `crusher` (`0x1425270E2`) | Crusher (`0x1425270E9`) | |
+
+`copper_block` (`0x142526E83`, used as a texture) and `Copper Block`
+(`0x14252708C`, a display with no clear lowercase token before it) are
+ambiguous and are **not** claimed as block tokens. `pouch_brown`
+(`0x142525F8F`, a texture next to `Chest`) is also undocumented.
+
+### Changed display names
+
+| Token | 1207 display | 1602 display |
+|---|---|---|
+| `magma_crystal` | Magma Crystal | **Magnetic Crystal** |
+| `magma_crystal_block` | Magma Crystal Block | **Magnetic Crystal Block** |
+| `genie_chest` (1207 ID 37) | Genie's Chest | **Dimensional Chest** (token not found in the pool text) |
+| `jelly_red` (1207 ID 248) | Red Jelly | **Liquid Jelly** |
+
+The `magma_crystal` changes are quoted from `magma_crystalMagnetic Crystal`
+at `0x142525F78` and `magma_crystal_blockMagnetic Crystal Block` at
+`0x14252634B`. The ID annotations are 1207 IDs; the corresponding 1602 IDs are
+**UNKNOWN**. The analysis report also paired `jelly_green` with 1207 ID 250
+(Blue Jelly), which conflicts with the 1207 table above (ID 249
+`jelly_green` = Bouncy Jelly, ID 250 `jelly_blue` = Blue Jelly); only the
+quoted token/display bytes are treated as verified.
+
+### 1207 tokens not found in the 1602 pool
+
+Candidates for removal or rename only: the 1207 catalogue is partial and a
+rename is indistinguishable from a removal in this test.
+
+`candy_red, candy_blue, chocolate_block, gumdrop, gumdrop_bush, candy_stick,
+lollipop, sugar_block, sponge_vanilla, sponge_chocolate, frosting_white,
+frosting_pink, frosting_chocolate, frosting_lemon, frosting_mint,
+string_lights, gingerbread, wreath, jack_o_lantern, spooky_glow, felt_red,
+felt_green, gold_trim, chip_stack, slot_machine, checker_floor, jelly_blue,
+silver_lining`
+
+Also absent from the inspected run: `clay_pot` (the pool has
+`clayClay Pot`), `sulfur` (the pool has `Sulfur Block` without a matching
+lowercase token), and the display `Lantern` for `placed_lantern`.
+`wreath` is also gone from the 1602 model-key table and the installed asset
+tree, which supports a real removal; `gold_trim.png` still exists as a
+texture, which argues against a simple removal there. Other pool strings absent
+from this document include `grey_oak_planks` (display `Ash Planks`),
+`grey_oak_sapling` (display `Ash Sapling`), `flint_nodule` (`Loose
+Flint`), `ground_stick` (`Fallen Sticks`), `cauldron_metal`,
+`coral_rainbow` and `neon_yellow`.
+
+### UNKNOWN in 1602
+
+The 1602 block IDs of new, changed and missing entries; the constructor stop;
+the complete 1602 block registry count; and whether undocumented 1207 tokens
+were removed or renamed.
 
 ## Encoding and limitations
 
@@ -35,14 +138,20 @@ separate concepts; no formula relating block IDs to item IDs is claimed.
 
 ## How this table was reconstructed
 
-The constructor beginning at `0x1410c1b90` creates 64-byte records. The first
+The constructor beginning at `0x1410c1b90` (1602: `0x140814980`) creates 64-byte records. The first
 record receives explicit `air` / `Air` pointers and lengths at
-`0x1410c1bff`–`0x1410c1c1c`; the lookup selects it for state zero.
+`0x1410c1bff`–`0x1410c1c1c` (1602: `air` at `0x1425259B0`, `Air` at `0x1425259B3`, stores `0x1408149F2`–`0x140814A34`); the lookup selects it for state zero.
 The constructor checks that the initial vector has 256 entries at
 `0x1410d37bd`. It then copies selected earlier records to later indexes and
 clears their original name pairs (`0x1410d38e7`–`0x1410d3938`). This is
 why simple constructor order or a scan of the concatenated string pool is not
 sufficient to map IDs to names.
+
+**Build 2026121602:** the constructor runs `0x140814980`–`0x14082A59D`.
+Its stop point, taken in 1207 as the call immediately before name-to-index map
+construction, is **UNKNOWN** for 1602: the name map is an argument already
+built by the caller `0x140CFE6D0`–`0x140D0742E`, which calls the record builder
+at `0x140D055DB`, and no single corresponding call was identified unambiguously.
 
 `_re/block_constructor_probe.py` runs the constructor **only through
 `0x1410d4cdd`**, before name-to-index map construction and later
@@ -403,7 +512,8 @@ only**: the game could still use the data bits or neighboring blocks to change
 shape, rendering or behavior. It does not identify water heights, flow,
 sources, waterfalls, valid states or any missing in-game variation. There are
 31 numbered `water_0.png`–`water_30.png` and 43 numbered
-`lava_0.png`–`lava_42.png` texture files in the installed 1207 assets;
+`lava_0.png`–`lava_42.png` texture files in the installed assets (the same
+31 water and 43 lava textures are present in 1602);
 the filenames alone do not establish their use or mean 31 or 43 block types.
 
 A separate emulated liquid query at `0x1407fbca0`, with its world-lookup call
@@ -821,7 +931,8 @@ python -m _re.block_constructor_probe --exe "$env:APPDATA\Pebble\updates\2026121
 python -m unittest _re.test_block_constructor_probe -v
 ```
 
-The tool refuses other executable hashes. Set `PEBBLE_1207_EXE` to another
+The tool refuses other executable hashes; it is pinned to the 1207 binary and
+does not run against 1602. Set `PEBBLE_1207_EXE` to another
 copy of the same binary for the tests. The tests include hash rejection,
 constructor and remapping checks, selected direct instruction/string checks,
 volatile-register sensitivity for modeled calls (excluding RAX), and a

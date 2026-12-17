@@ -1,13 +1,30 @@
 # Creature and entity names
 
-This is an **incomplete, static** catalogue for installed build `2026121207`,
-SHA256 `8ADE0046DB32508823D699E5FDAF936AD945E6850A4A7BE91F7B71146D535610`.
+This is an **incomplete, static** catalogue. The current installed build is
+`2026121602`, SHA256
+`DDDA72D416682BEFDC914A4129C1613493B32EB7446ACD2AC88463AB206F23BD` (45,645,824
+bytes, image base `0x140000000`). Decodes from the previous installed build
+`2026121207` (SHA256
+`8ADE0046DB32508823D699E5FDAF936AD945E6850A4A7BE91F7B71146D535610`) are kept
+below and labelled where 1602 has not been re-verified.
 No creature spawning, combat, multiplayer behaviour or visual appearance was
 verified in the game. The tables below are different namespaces: table order
 alone does not establish a mob type ID, and a similar name in another list is
 not proof of an alias or relationship.
 
 ## Summon completion names
+
+**1602 status: the 1207 summon completion table was removed or restructured.**
+A full-section scan of the 1602 image found no corresponding 36-entry table and
+no aligned `(pointer, length)` run containing the 1207 member set. The literal
+`/summon` does not occur in the file, and there is no `summ` immediate in
+`.text`. The 1207 name strings survive in concatenated pools (for example
+around VA `0x1425A1E35`), so spawnable mobs were not necessarily removed - only
+this documented table representation is gone. **The 1602 spawn-name set is
+UNKNOWN.** Commands may have been restructured along with the 1207 help table,
+which is also absent in 1602.
+
+The following 1207 decode is preserved as historical:
 
 The 36 `(pointer, length)` pairs at file offset `0x1f342b0` (VA `0x141f366b0`)
 decode to these strings, in table order. Code at `0x1400668d7` passes the first
@@ -41,6 +58,9 @@ routine passes the value to a constructor at `0x140f1bc60`; the constructor
 contains a store of its low byte at output offset `+0x2d8`
 (`0x140f1bffc`). The parser and constructor use have been traced statically;
 actual game execution and serialization remain unverified.
+These parser addresses and values were verified only for the 1207 build. In
+1602 the summon completion table is gone and the parser has not been
+re-located or re-emulated, so whether these mappings still hold is **UNKNOWN**.
 
 The mappings below were checked by emulating the matcher's machine code with
 synthetic, already-lowercased ASCII inputs and an isolated stack, beginning
@@ -112,20 +132,31 @@ These are internal client values, not proven wire IDs, save IDs, or instance IDs
 
 ## Death-cause variants
 
-The 42 `(pointer, length)` pairs at file offset `0x1fb1b10` (VA
-`0x141fb3f10`) are associated with the enum name `DeathCause` at
-`0x140caf7b8`–`0x140caf7da`. These are cause labels, **not a list of mobs**:
-some refer to environmental or other causes. Independent isolated emulation of
+In 1602 the table is 43 `(pointer, length)` pairs at file offset `0x255e4d0`
+(VA `0x14255fcd0`), referenced from `0x140b47018` in function `0x140b47010`.
+The 1207 table had 42 pairs at file offset `0x1fb1b10` (VA `0x141fb3f10`),
+associated with the enum name `DeathCause` at
+`0x140caf7b8`–`0x140caf7da`; that enum-name address has not been re-checked
+in 1602. These are cause labels, **not a list of mobs**: some refer to
+environmental or other causes.
+
+`dwarf` was added at index 3 (after `red_skeleton`); no entry was removed, so
+every 1207 index at or above 3 is shifted by +1 in 1602 (`goblin` 3 -> 4,
+`goblin_mage` 4 -> 5, ... `bat` 40 -> 41, `unknown` 41 -> 42).
+
+The 1207 emulation finding is historical: independent isolated emulation of
 the label matcher at `0x140cb1000` produced a two-byte result beginning with
-zero and a second byte equal to each label's **zero-based position** below
-(0 through 41). This is an internal death-cause label value, not a mob type ID.
-The sampled inputs `""`, `PIG`, and `not_a_cause` all produced 41, the value
-also returned for `unknown`; the matcher did not lowercase these test inputs.
-These tests do not establish the wire or save encoding.
+zero and a second byte equal to each label's **zero-based position**
+(0 through 41), an internal death-cause label value rather than a mob type ID.
+The sampled inputs `""`, `PIG`, and `not_a_cause` all produced 41, also
+returned for `unknown`, because the matcher did not lowercase those inputs.
+The matcher was not re-emulated for 1602, so the index-to-value mapping above
+is inferred from table order only. These tests do not establish the wire or
+save encoding.
 
 <!-- ENTITY-TABLE:death_cause -->
 ```text
-pig skeleton red_skeleton goblin goblin_mage boomkeg bumper spikeback shellback
+pig skeleton red_skeleton dwarf goblin goblin_mage boomkeg bumper spikeback shellback
 jelly fire_jelly water_jelly mimic ghost lava_monster skull fire_bat pot_snapper
 snapper angler flying_fish peeper bounder thornback spiderling lurker gazer
 stone_guardian projectile fall void fire lava drowning poison cactus spikes
@@ -134,40 +165,58 @@ lightning explosion water_curse bat unknown
 
 ## Model-related keys
 
-The 161 `(pointer, length)` pairs at file offset `0x21bb878` (VA
-`0x1421bdc78`) contain the names below. The table is referenced at `0x140faeb39`;
-its consumer has not been fully traced. Each name also matches a `.bbmodel`
-filename in the locally inspected asset tree, but file presence alone does not
-prove that a model is loaded or used for a particular creature. The list mixes
-players, animals, props, equipment and other assets, and is not an entity roster.
-Model files themselves are not included here.
+In 1602 the table is 159 `(pointer, length)` pairs at file offset `0x25a5758`
+(VA `0x1425a6f58`), referenced at `0x140d1c406` inside function
+`0x140d1c2b0`–`0x140d442c9`. The 1207 table had 161 pairs at file offset
+`0x21bb878` (VA `0x1421bdc78`), referenced at `0x140faeb39`; the consumer has
+not been fully traced in either build. Each 1602 name also matches a `.bbmodel`
+filename in the installed asset tree (all 159 checked), but file presence
+alone does not prove that a model is loaded or used for a particular creature.
+The list mixes players, animals, props, equipment and other assets, and is not
+an entity roster. Model files themselves are not included here.
+
+Relative to 1207, 7 keys were added and 9 removed (161 - 9 + 7 = 159):
+
+- Added: `horse` (index 2), `deer` (3), `crusher` (32), `copper_pipe` (33),
+  `stone_furnace` (35), `held_fishing_rod` (60), `fishing_bobber` (61).
+- Removed: `firefly`, `candle`, `genie_bottle`, `genie_bottle_glass`,
+  `boss_door`, `keg`, `bumper`, `burr`, `wreath`.
+
+These are model-key-table changes, not proof that the concepts were deleted:
+several removed names still occur as unrelated strings elsewhere in 1602
+(`keg`, `burr`, `bumper`, `genie_bottle`, `boss_door`, `candle`, `firefly`),
+and `bumper` is still a death cause. `horse` and `deer` are creature models;
+`crusher`, `copper_pipe` and `stone_furnace` are block/prop models; the
+fishing keys belong to new fishing content (see the 1602 mobs section).
 
 <!-- ENTITY-TABLE:model_keys -->
 ```text
-player pig bird bird_blue bird_pecker frog frog_moss frog_pond firefly frog_tongue
-snowman villager_1 villager_2 villager_3 villager_4 villager_5 ghost_cage wizard
-goblin goblin_mage goblin_trader tool_rack armor_stand statue ingot candle planter
-plant_skybell plant_wheat_0 plant_wheat_1 plant_wheat_2 plant_dead furnace cushion
-trophy_gold trophy_silver trophy_copper book_brown book_blue genie_bottle
-genie_bottle_glass bottle_ghost bottle_lava skeleton skeleton_red mob_wings backpack
-backpack_block quiver quiver_side armor_leather armor_iron held_bow arrow held_axe
-held_pickaxe held_shovel held_hoe held_sword cosmetic_santa_hat cosmetic_antlers
+player pig horse deer bird bird_blue bird_pecker frog frog_moss frog_pond
+frog_tongue snowman villager_1 villager_2 villager_3 villager_4 villager_5
+ghost_cage wizard goblin goblin_mage goblin_trader tool_rack armor_stand statue
+ingot planter plant_skybell plant_wheat_0 plant_wheat_1 plant_wheat_2 plant_dead
+crusher copper_pipe furnace stone_furnace cushion trophy_gold trophy_silver
+trophy_copper book_brown book_blue bottle_ghost bottle_lava skeleton
+skeleton_red mob_wings backpack backpack_block quiver quiver_side armor_leather
+armor_iron held_bow arrow held_axe held_pickaxe held_shovel held_hoe
+held_sword held_fishing_rod fishing_bobber cosmetic_santa_hat cosmetic_antlers
 cosmetic_jumper cosmetic_elf_boots cosmetic_wizard_hat christmas_tree
 christmas_tree_lights_0 christmas_tree_lights_1 christmas_tree_lights_2
 christmas_tree_lights_3 christmas_tree_lights_off cosmetic_snowman_hat
 cosmetic_snowman_scarf cosmetic_snow_head cosmetic_snow_body cosmetic_snow_boots
 held_candy_cane armor_speed crate crate_small present_red present_green shield
-hero_shield chest chest_gold golem_boss golem_boss_awake golem_boss_red boss_door
+hero_shield chest chest_gold golem_boss golem_boss_awake golem_boss_red
 red_metal_block genie_chest campfire minecart bone_cage jellyfish_blue
 jellyfish_orange jellyfish_green fish_tiny_silver fish_tiny_coral fish_big_olive
 fish_big_blue fish_bone crab cape lantern mushroom workbench anvil snow_layer
-ash_layer lily_pad lily_flower giant_lily_pad coin_2x2 coin_2x3 coin_3x3 pebble_2x2
-pebble_2x3 pebble_3x3 pickup_heart pickup_star door door_r keg bumper burr
-spike_shell green_shell armor_shell_red armor_shell_green slime mimic ghost snapper
-potling angler angler_pup flying_fish peeper bounder thornback spiderling lurker
-gazer blue_mushroom bed_foot bed_head giant_mushroom purple_mushroom
-giant_purple_mushroom green_mushroom giant_green_mushroom sporecap grave small_grave
-large_grave cross_grave broken_grave wreath wind_chime lantern_off
+ash_layer lily_pad lily_flower giant_lily_pad coin_2x2 coin_2x3 coin_3x3
+pebble_2x2 pebble_2x3 pebble_3x3 pickup_heart pickup_star door door_r
+spike_shell green_shell armor_shell_red armor_shell_green slime mimic ghost
+snapper potling angler angler_pup flying_fish peeper bounder thornback
+spiderling lurker gazer blue_mushroom bed_foot bed_head giant_mushroom
+purple_mushroom giant_purple_mushroom green_mushroom giant_green_mushroom
+sporecap grave small_grave large_grave cross_grave broken_grave wind_chime
+lantern_off
 ```
 
 For example, `red_skeleton` and `skeleton_red`, or `mage` and `goblin_mage`,
@@ -177,8 +226,12 @@ identity. Other model keys and creature names may exist outside these tables.
 
 ## `MobRules` field names
 
-The nine fields at file offset `0x1fa2860` (VA `0x141fa4c60`) are passed with
-the type name `MobRules` at `0x140ab2578`–`0x140ab259a`:
+In 1602 the nine fields are at file offset `0x2531470` (VA `0x142532c70`),
+referenced from `0x140914168` and `0x1409141a8` in functions `0x140914160` /
+`0x1409141a0`; the order and names are unchanged from 1207. The 1207 table was
+at file offset `0x1fa2860` (VA `0x141fa4c60`) and was passed with the type name
+`MobRules` at `0x140ab2578`–`0x140ab259a` (that type-name address was not
+re-checked in 1602):
 
 <!-- ENTITY-TABLE:mob_rules -->
 ```text
@@ -190,10 +243,37 @@ These names do not establish field types, default values, which world types use
 them, or their actual effects. Those remain separate questions for runtime and
 code-path verification.
 
-To reproduce the string-table check using the exact installed build, run
-`python _re/entity_catalog.py --check`. This reads the executable and this
-document; it does not access or modify saves, clients, assets or services.
-For the bounded machine-code checks, run `python _re/entity_kinds.py --check`
-with the optional Python `unicorn` package. It uses synthetic inputs, does not
-start or attach to the game, and verifies all 42 death-cause outputs as well as
-the two documented spawn-branch tables.
+## Mobs and entities observed in 1602
+
+Static evidence only; no behaviour was verified. `model key` and `death cause`
+refer to the tables above.
+
+| Name | Evidence in 1602 | Model key | Death cause | Assessment |
+|---|---|---|---|---|
+| `dwarf` | death cause index 3; `src/models/dwarf.rs`; `dwarf_talk_1..5` sounds | none found | index 3 | **new**; model UNKNOWN (no `dwarf.bbmodel`; built from parts) |
+| `horse` | model key index 2; `horse.bbmodel`; `src/horse.rs`; `horse_*` sounds | index 2 | not listed | **new** |
+| `deer` | model key index 3; `deer.bbmodel`; `src/deer.rs`; `deer_*` sounds | index 3 | not listed | **new** |
+| `deer_doe`, `deer_buck` | name pools at VA `0x14268631c` and near `0x14259fc85` | - | not listed | variant names; no separate model files |
+| `mawkin` | `src/mawkin.rs`; `mob/mawkin_fur`; `cuddly_snarl`, `cuddly_chew` strings | none found | not listed | entity module; model UNKNOWN |
+| `paintling` | `src/dimmobs/paintling.rs`; name at VA `0x1425a1f12` | none found | not listed | dimension mob; status UNKNOWN |
+| `kin` | `src/dimmobs/kin.rs` | none found | not listed | dimension mob; status UNKNOWN |
+| `snowfolk` | `src/snowfolk.rs` source-path records; snow sounds | `snowman` (also in 1207) | not listed | may be the existing snowman/villager system; not proven new |
+| `crusher` | model key 32; `crusher.bbmodel`; block token `crusher` | index 32 | not listed | block/prop model |
+| `copper_pipe` | model key 33; `copper_pipe.bbmodel`; block token | index 33 | not listed | block model |
+| `stone_furnace` | model key 35; `stone_furnace.bbmodel` | index 35 | not listed | block model |
+| `held_fishing_rod`, `fishing_bobber` | model keys 60/61; `src/fishing.rs`; `assets/fishing/` | indices 60/61 | not listed | new fishing content |
+
+A model key, death-cause label or source-module string is not proof that an
+entity is spawnable, has a stable ID, or behaves as its name suggests. The
+`dwarf`, `mawkin`, `paintling` and `kin` models and the newness of `snowfolk`
+remain UNKNOWN.
+
+The checker scripts in this repository are still pinned to the 1207 build
+(SHA256 `8ADE0046...535610`, 1207 table offsets and counts), so they do not
+currently reproduce the 1602 tables above. `_re/entity_catalog.py --check`
+reads the executable and this document and does not access or modify saves,
+clients, assets or services; `_re/entity_kinds.py --check` (optional Python
+`unicorn`) uses synthetic inputs and does not start or attach to the game.
+Both need their anchors and counts updated for 1602 before they will pass: the
+death-cause count is now 43, the model-key count 159, and the summon table is
+gone. That update was not made here (this document is the only file changed).

@@ -1,7 +1,9 @@
 # Running Pebble without a GPU (Windows software Vulkan)
 
 Tested on Windows 11 x64 (QEMU VM, Microsoft Basic Display Adapter, no
-hardware GPU) with Pebble build `2026121602`, Mesa 26.3.1 lavapipe.
+hardware GPU) with Pebble `0.1.0` build `2026121602` (Pebble.exe SHA-256
+`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`,
+45,645,824 bytes), Mesa 26.3.1 lavapipe.
 
 ## Why the normal launch fails
 
@@ -96,8 +98,11 @@ first frame shown
 ```
 
 On the test VM `ready` appeared at ~7.5 s and `first frame shown` at
-~38 s. Do not close the window while it is marked Not Responding during
-this first compile; the title screen appears once it finishes.
+~38 s. The installed build's startup log on this machine showed a later
+run with `ready` at 9.7 s and `first frame shown` at 32.4 s, so the
+compile time varies between runs. Do not close the window while it is
+marked Not Responding during this first compile; the title screen appears
+once it finishes.
 
 ## Reverting
 

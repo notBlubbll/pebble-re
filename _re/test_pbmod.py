@@ -10,15 +10,42 @@ import unittest
 from unittest import mock
 import zipfile
 
-from mods.clientside.src import build_pbmod, launcher, memory_patch, pbmod, unlock_1207
+from mods.clientside.src import (build_pbmod, chat_notice_1207, god_mode_1207,
+                                 launcher, memory_patch, pbmod, slash_prefix_1207,
+                                 speed_1207, tp_bridge_1207, unlock_1207)
 
-INSTALLED = Path(os.environ.get("APPDATA", "")) / "Pebble" / "updates" / "2026121207" / "Pebble" / "Pebble.exe"
+
+def _installed_1602():
+    candidates = [
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Pebble" / "Pebble.exe",
+        Path(os.environ.get("APPDATA", "")) / "Pebble" / "updates" / "2026121602" / "Pebble" / "Pebble.exe",
+    ]
+    for path in candidates:
+        if path.is_file():
+            return path
+    return candidates[-1]
+
+
+INSTALLED = _installed_1602()
 HAVE = INSTALLED.is_file() and hashlib.sha256(INSTALLED.read_bytes()).hexdigest() == unlock_1207.SOURCE_SHA256
 
 
 def fake_package(path, manifest):
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("mod.json", json.dumps(manifest))
+
+
+def rva_to_offset(pe, rva):
+    try:
+        return pe.get_offset_from_rva(rva)
+    except Exception:
+        for section in pe.sections:
+            start = section.VirtualAddress
+            raw_end = start + section.SizeOfRawData
+            aligned_end = (raw_end + 0xFFF) & ~0xFFF
+            if raw_end <= rva < aligned_end:
+                return section.PointerToRawData + (rva - start)
+        raise
 
 
 class ManifestValidation(unittest.TestCase):
@@ -75,7 +102,7 @@ class ManifestValidation(unittest.TestCase):
             pbmod.load(self.path)
 
 
-@unittest.skipUnless(HAVE, "installed 2026121207 build not available")
+@unittest.skipUnless(HAVE, "installed 2026121602 build not available")
 class PackagesAgainstInstalledBuild(unittest.TestCase):
     def setUp(self):
         self.source = INSTALLED.read_bytes()
@@ -109,19 +136,17 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         names = [p["name"] for p in mod["patches"]]
         self.assertEqual(names, [
             "tpa-mirror-gate", "tpa-send-helper-mirror-gate",
-            "tpa-offline-branch-mirror-gate", "visit-helper-mirror-gate",
-            "home-mirror-gate", "friends-panel-mirror-flag",
-            "friends-panel-mirror-gate"])
+            "visit-helper-mirror-gate", "home-mirror-gate",
+            "friends-panel-mirror-flag", "friends-panel-mirror-gate"])
         patched, report = pbmod.apply_mods(self.source, [mod])
-        self.assertEqual(len(report), 7)
+        self.assertEqual(len(report), 6)
         pe = unlock_1207.pefile.PE(data=self.source, fast_load=True)
         for va, expected in (
-                (0x1400DF830, "eb18"), (0x1400DFF12, "eb18"),
-                (0x1400DF959, "909090909090"),
-                (0x1400E00BD, "909090909090909090"),
-                (0x140069D68, "eb1d"),
-                (0x1402C545D, "bd010000009090"),
-                (0x1402C83E8, "80b8c03b0000ff")):
+                (0x1400E655E, "9090"), (0x1400E6A72, "eb18"),
+                (0x1400E6C1D, "909090909090909090"),
+                (0x14006E1F7, "eb19"),
+                (0x14036DDAE, "bd010000009090"),
+                (0x1403717CB, "80b968850000ff")):
             off = pe.get_offset_from_rva(va - 0x140000000)
             self.assertEqual(patched[off:off + len(bytes.fromhex(expected))].hex(),
                              expected)
@@ -130,39 +155,62 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         mods = build_pbmod.default_mods(self.source)
         self.assertEqual({m["name"] for m in mods}, {
             "creative-unlocker", "test-realm", "v-trigger", "tp-command",
-            "summon-unlocker", "god-mode", "speed-command", "tpa-unlocker",
+            "god-mode", "speed-command", "tpa-unlocker",
             "slash-prefix", "pose-motion", "chat-channels", "chat-notice",
             "full-illumination"})
         combined, report = pbmod.apply_mods(self.source, mods)
-        self.assertEqual(len(report), 75)
+        self.assertEqual(len(report), 64)
         self.assertEqual(len(report), sum(len(m["patches"]) for m in mods))
-        # /v stub must not overlap tp-command's .text padding.
-        self.assertNotEqual(combined, self.source)
+        self.assertEqual(len(combined), len(self.source) + 0x800)
         pe = unlock_1207.pefile.PE(data=self.source, fast_load=True)
-        # The /tpa mirror gate and /visit helper gate are both applied.
-        off = pe.get_offset_from_rva(0x1400DF830 - 0x140000000)
-        self.assertEqual(combined[off:off + 2], b"\xeb\x18")
-        off = pe.get_offset_from_rva(0x1400E00BD - 0x140000000)
+        off = pe.get_offset_from_rva(0x1400E655E - 0x140000000)
+        self.assertEqual(combined[off:off + 2], b"\x90\x90")
+        off = pe.get_offset_from_rva(0x1400E6C1D - 0x140000000)
         self.assertEqual(combined[off:off + 9], b"\x90" * 9)
+        loaded = pbmod.make_copy_loadable(combined)
+        self.assertGreaterEqual(len(loaded), len(combined))
+        pe2 = unlock_1207.pefile.PE(data=loaded, fast_load=True)
+        last = pe2.sections[-1]
+        self.assertEqual(last.Misc_VirtualSize, 0x19000)
+        self.assertEqual(last.SizeOfRawData, 0x19000)
+        self.assertTrue(last.Characteristics & 0x20000000)
+        self.assertTrue(last.Characteristics & 0x80000000)
 
     def test_tp_command_package_reproduces_the_bridge_exactly(self):
-        from mods.clientside.src import tp_bridge_1207 as bridge
         target = self.dir / "tp-command.pbmod"
         pbmod.write(target, build_pbmod.tp_command(self.source))
         from_package, report = pbmod.apply_mods(self.source, [pbmod.load(target)])
-        self.assertEqual(from_package, bridge.patch_image(self.source))
-        self.assertEqual([name for _, name, _ in report],
-                         ["map-stub-padding", "stub", "hook"])
+        self.assertEqual(from_package, tp_bridge_1207.patch_image(self.source))
+        self.assertEqual([name for _, name, _ in report], ["stub", "hook"])
 
-    def test_summon_unlocker_package_reproduces_the_bridge_exactly(self):
-        from mods.clientside.src import summon_unlock_1207 as bridge
-        target = self.dir / "summon-unlocker.pbmod"
-        pbmod.write(target, build_pbmod.summon_unlocker(self.source))
+    def test_god_mode_package_reproduces_the_bridge_exactly(self):
+        target = self.dir / "god-mode.pbmod"
+        pbmod.write(target, build_pbmod.god_mode(self.source))
         from_package, report = pbmod.apply_mods(self.source, [pbmod.load(target)])
-        self.assertEqual(from_package, bridge.patch_image(self.source))
+        self.assertEqual(from_package, god_mode_1207.patch_image(self.source))
         self.assertEqual([name for _, name, _ in report],
-                         ["map-rdata-padding", "rdata-executable", "stub",
-                          "dot-stub", "hook", "dot-hook"])
+                         ["stub", "chat-hook", "damage-hook"])
+
+    def test_speed_command_package_reproduces_the_bridge_exactly(self):
+        target = self.dir / "speed-command.pbmod"
+        pbmod.write(target, build_pbmod.speed_command(self.source))
+        from_package, report = pbmod.apply_mods(self.source, [pbmod.load(target)])
+        self.assertEqual(from_package, speed_1207.patch_image(self.source))
+        self.assertEqual([name for _, name, _ in report],
+                         ["map-tls-padding", "tls-executable", "stub",
+                          "chat-hook", "stat-hook"])
+
+    def test_slash_prefix_package_reproduces_the_bridge_exactly(self):
+        target = self.dir / "slash-prefix.pbmod"
+        pbmod.write(target, build_pbmod.slash_prefix(self.source))
+        from_package, report = pbmod.apply_mods(self.source, [pbmod.load(target)])
+        self.assertEqual(from_package, slash_prefix_1207.patch_image(self.source))
+        self.assertEqual([name for _, name, _ in report],
+                         ["map-xdata-padding", "xdata-executable", "stub",
+                          "map-idata-padding", "idata-executable", "spawn-stub",
+                          "gold-stub", "map-rsrc-padding", "rsrc-executable",
+                          "worldedit-stub", "clear-stub", "spawn-helper",
+                          "tick-hook", "hook"])
 
     def test_chat_channels_package_forces_channel_chat_branch(self):
         from mods.clientside.src import chat_channels_1207 as bridge
@@ -193,84 +241,33 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         self.assertEqual(patched[off:off + len(bridge.CURVE_ORIGINAL)],
                          bridge.CURVE_REPLACEMENT)
 
-    def test_god_mode_package_reproduces_the_bridge_exactly(self):
-        from mods.clientside.src import god_mode_1207 as bridge
-        target = self.dir / "god-mode.pbmod"
-        pbmod.write(target, build_pbmod.god_mode(self.source))
+    def test_chat_notice_package_reproduces_the_bridge_exactly(self):
+        target = self.dir / "chat-notice.pbmod"
+        pbmod.write(target, build_pbmod.chat_notice(self.source))
         from_package, report = pbmod.apply_mods(self.source, [pbmod.load(target)])
-        self.assertEqual(from_package, bridge.patch_image(self.source))
+        self.assertEqual(from_package, chat_notice_1207.patch_image(self.source))
         self.assertEqual([name for _, name, _ in report],
-                         ["map-data-padding", "data-executable", "stub",
-                          "chat-hook", "damage-hook"])
+                         ["map-reloc-padding", "reloc-executable", "stub", "hook"])
 
-    def test_speed_command_package_reproduces_the_bridge_exactly(self):
-        from mods.clientside.src import speed_1207 as bridge
-        target = self.dir / "speed-command.pbmod"
-        pbmod.write(target, build_pbmod.speed_command(self.source))
-        from_package, report = pbmod.apply_mods(self.source, [pbmod.load(target)])
-        self.assertEqual(from_package, bridge.patch_image(self.source))
-        self.assertEqual([name for _, name, _ in report],
-                         ["map-tls-padding", "tls-executable", "stub",
-                          "chat-hook", "stat-hook"])
+    def test_pose_motion_package_matches_python_patcher(self):
+        from mods.clientside.src import pose_motion_1207 as bridge
+        target = self.dir / "pose-motion.pbmod"
+        pbmod.write(target, build_pbmod.pose_motion(self.source))
+        patched, report = pbmod.apply_mods(self.source, [pbmod.load(target)])
+        self.assertEqual(patched, bridge.patch_image(self.source))
+        self.assertEqual([name for _, name, _ in report], ["pose-motion-branch"])
 
-    def test_slash_prefix_package_reproduces_the_bridge_exactly(self):
-        from mods.clientside.src import slash_prefix_1207 as bridge
-        target = self.dir / "slash-prefix.pbmod"
-        pbmod.write(target, build_pbmod.slash_prefix(self.source))
-        from_package, report = pbmod.apply_mods(self.source, [pbmod.load(target)])
-        self.assertEqual(from_package, bridge.patch_image(self.source))
-        self.assertEqual([name for _, name, _ in report],
-                         ["map-xdata-padding", "xdata-executable", "stub",
-                          "map-idata-padding", "idata-executable", "spawn-stub",
-                          "gold-stub", "clear-stub", "map-rsrc-padding",
-                          "rsrc-executable", "worldedit-stub",
-                          "map-pdata-padding", "pdata-executable",
-                          "spawn-helper", "tick-hook", "hook"])
-
-    def test_summon_unlocker_combines_with_tp_command(self):
-        mods = [build_pbmod.creative_unlocker(), build_pbmod.tp_command(self.source),
-                build_pbmod.summon_unlocker(self.source)]
-        combined, report = pbmod.apply_mods(self.source, mods)
-        self.assertEqual(len(report), sum(len(m["patches"]) for m in mods))
-        from mods.clientside.src import tp_bridge_1207, summon_unlock_1207
-        self.assertEqual(combined.count(tp_bridge_1207.make_stub(0x141E802F0)), 1)
-        self.assertEqual(combined.count(summon_unlock_1207.make_stub()), 1)
-        self.assertEqual(combined.count(summon_unlock_1207.make_dot_stub()), 1)
-
-    def test_god_mode_combines_with_existing_client_mods(self):
-        from mods.clientside.src import god_mode_1207
-        mods = [build_pbmod.creative_unlocker(), build_pbmod.tp_command(self.source),
-                build_pbmod.summon_unlocker(self.source),
-                build_pbmod.god_mode(self.source)]
-        combined, report = pbmod.apply_mods(self.source, mods)
-        self.assertEqual(len(report), sum(len(m["patches"]) for m in mods))
-        self.assertEqual(combined.count(god_mode_1207.make_stub()), 1)
-
-    def test_speed_command_combines_with_all_client_mods(self):
-        from mods.clientside.src import speed_1207
-        mods = [build_pbmod.creative_unlocker(), build_pbmod.tp_command(self.source),
-                build_pbmod.summon_unlocker(self.source),
+    def test_tail_mods_combine_without_overlap(self):
+        mods = [build_pbmod.tp_command(self.source),
                 build_pbmod.god_mode(self.source),
-                build_pbmod.speed_command(self.source)]
+                build_pbmod.slash_prefix(self.source)]
         combined, report = pbmod.apply_mods(self.source, mods)
         self.assertEqual(len(report), sum(len(m["patches"]) for m in mods))
-        self.assertEqual(combined.count(speed_1207.make_stub()), 1)
-
-    def test_all_three_packages_apply_together(self):
-        mods = [build_pbmod.creative_unlocker(), build_pbmod.test_realm(),
-                build_pbmod.v_trigger(self.source)]
-        paths = []
-        for mod in mods:
-            path = self.dir / f"{mod['name']}.pbmod"
-            pbmod.write(path, mod)
-            paths.append(path)
-        combined, report = pbmod.apply_mods(self.source, [pbmod.load(p) for p in paths])
-        self.assertEqual(len(report), sum(len(m["patches"]) for m in mods))
-        unlock_only, _ = unlock_1207.patch_image(self.source)
-        # every unlock byte survives alongside the bridge edits
-        for _, va, _original, replacement in unlock_1207.SCALAR_PATCHES:
-            offset = unlock_1207.pefile.PE(data=self.source, fast_load=True).get_offset_from_rva(va - unlock_1207.IMAGE_BASE)
-            self.assertEqual(combined[offset:offset + len(replacement)], replacement)
+        self.assertEqual(combined.count(tp_bridge_1207.make_stub()), 1)
+        self.assertEqual(combined.count(god_mode_1207.make_stub()), 1)
+        self.assertEqual(combined.count(slash_prefix_1207.make_stub()), 1)
+        self.assertEqual(combined.count(slash_prefix_1207.make_clear_stub()), 1)
+        self.assertEqual(combined.count(slash_prefix_1207.make_helper()), 1)
 
     def test_wrong_target_is_refused(self):
         mod = pbmod.load(self._packaged())
@@ -288,10 +285,9 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         mod = pbmod.load(self._packaged())
         broken = bytearray(self.source)
         pe = unlock_1207.pefile.PE(data=self.source, fast_load=True)
-        offset = pe.get_offset_from_rva(0x1402F312B - 0x140000000)
+        _name, va, original, _replacement = unlock_1207.SCALAR_PATCHES[0]
+        offset = pe.get_offset_from_rva(va - 0x140000000)
         broken[offset] ^= 0xFF
-        # Match the tampered hash so the whole-file guard passes and the
-        # per-site byte assertion is what has to catch the change.
         mod = dict(mod, target_sha256=hashlib.sha256(bytes(broken)).hexdigest())
         with self.assertRaisesRegex(pbmod.ModError, "expected"):
             pbmod.apply_mods(bytes(broken), [mod])
@@ -305,7 +301,6 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         again, _, reused = launcher.build(INSTALLED, [pbmod.load(packaged)], self.dir / "cache")
         self.assertTrue(reused)
         self.assertEqual(again, target)
-        # a tampered cache file must stop the launcher instead of being replaced
         target.write_bytes(b"x" * 16)
         with self.assertRaises(SystemExit):
             launcher.build(INSTALLED, [pbmod.load(packaged)], self.dir / "cache")
@@ -322,34 +317,33 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         expected, report = pbmod.apply_mods(self.source, mods)
         plan = memory_patch.memory_patch_plan(self.source, mods)
         self.assertEqual(len(plan), len(report))
-        self.assertEqual(len(plan), 75)
-        # Every mapped RVA must hit the same file bytes the on-disk patcher
-        # validates, and writing the plan through the PE section map must
-        # reproduce the on-disk result byte for byte.
+        self.assertEqual(len(plan), 64)
         pe = unlock_1207.pefile.PE(data=self.source, fast_load=True)
         mapped = bytearray(self.source)
         for rva, original, patch, label in plan:
-            offset = pe.get_offset_from_rva(rva)
+            offset = rva_to_offset(pe, rva)
+            if len(mapped) < offset + len(patch):
+                mapped.extend(bytes(offset + len(patch) - len(mapped)))
             self.assertEqual(bytes(mapped[offset:offset + len(original)]), original, label)
             mapped[offset:offset + len(patch)] = patch
         self.assertEqual(bytes(mapped), expected)
-        # Known VA and file-offset patches resolve to the expected mapped RVAs.
         by_label = {label: rva for rva, _o, _p, label in plan}
         self.assertEqual(by_label["creative-unlocker/operator-block-creative"],
-                         0x140068BA4 - 0x140000000)
+                         0x14006D25D - 0x140000000)
         reloc = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".reloc")
         self.assertEqual(by_label["v-trigger/stub"], 0x318)
         self.assertEqual(by_label["chat-notice/stub"],
                          reloc.VirtualAddress + reloc.Misc_VirtualSize)
         self.assertEqual(by_label["chat-notice/map-reloc-padding"],
                          reloc.get_file_offset() + 8)
-        pdata = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".pdata")
         self.assertEqual(by_label["slash-prefix/spawn-helper"],
-                         pdata.VirtualAddress + pdata.Misc_VirtualSize)
-        text = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".text")
+                         slash_prefix_1207.HELPER_ADDRESS - 0x140000000)
+        self.assertEqual(by_label["slash-prefix/clear-stub"],
+                         slash_prefix_1207.CLEAR_STUB_ADDRESS - 0x140000000)
         self.assertEqual(by_label["tp-command/stub"],
-                         text.VirtualAddress + text.Misc_VirtualSize)
-        # The same whole-file and original-byte validation still applies.
+                         tp_bridge_1207.STUB_ADDRESS - 0x140000000)
+        self.assertEqual(by_label["god-mode/stub"],
+                         god_mode_1207.STUB_ADDRESS - 0x140000000)
         wrong = dict(mods[0], target_sha256="0" * 64)
         with self.assertRaisesRegex(pbmod.ModError, "not this file"):
             memory_patch.memory_patch_plan(self.source, [wrong])
@@ -385,14 +379,17 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
             launch.assert_called_once()
             popen.assert_not_called()
             mods = launch.call_args.args[1]
-            self.assertEqual(len(mods), 13)
-            self.assertEqual(sum(len(m["patches"]) for m in mods), 75)
+            self.assertEqual(len(mods), 12)
+            self.assertEqual(sum(len(m["patches"]) for m in mods), 64)
             self.assertFalse(cache.exists())
         with mock.patch.object(launcher.subprocess, "Popen", return_value=fake) as popen:
             self.assertEqual(launcher.main(["--game", str(INSTALLED), "--copy",
                                             "--cache", str(cache)]), 0)
             popen.assert_not_called()
             self.assertTrue(any(cache.glob("*.exe")))
+            built = next(cache.glob("*.exe")).read_bytes()
+            pe = unlock_1207.pefile.PE(data=built, fast_load=True)
+            self.assertEqual(pe.sections[-1].Misc_VirtualSize, 0x19000)
 
     def test_local_and_proxy_presets_fill_launch_environment(self):
         fake = mock.Mock(pid=4242)

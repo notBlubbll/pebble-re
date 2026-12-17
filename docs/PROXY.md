@@ -8,6 +8,13 @@ and private-server command reference is [`MOD_COMMANDS.md`](../MOD_COMMANDS.md).
 Use only with a disposable profile; a copied local profile does not isolate an
 official online account or world.
 
+**Build note.** Client facts below were re-derived from the installed
+2026121602 build (`Pebble.exe`, SHA-256
+`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`, 45,645,824
+bytes, image base `0x140000000`). Addresses attributed to 2026121207 (SHA-256
+`8ade0046...`) are historical; where a 1602 value was statically verified it is
+given alongside. The proxy itself is Python and mostly build-independent.
+
 ## Cheat commands: `.give`, `.d`, `.s`, `.dupe`
 
 All are proxy-local chat commands: the frame is consumed at the proxy and
@@ -27,8 +34,8 @@ the client's own grant parser, with `cape:snowfall` producing item 297 with
 | command | what goes upstream | reply |
 |---|---|---|
 | `.give <item> [count]` / `.g <item> [count]` | `creative_stack {item, count}` - into your inventory; `/give` is the main form and `/g` is its alias. Falls back to a drop at your feet when the server would refuse the id or a nonzero data suffix is given (creative_stack has no data field) | `Gave 1 Stone` / `Dropped 1 item 212:34 at your feet (give refused)` |
-| `.d <item> [count]` / `.drop <item> [count]` | `throw_ground_item` three blocks in front of you; count is clamped to the item's max stack (64/16/99/1), `data` is kept and `max` is sent like the client's `/summon item`. With `slash-prefix`, `/d` and `/drop` reach these aliases; `.drop` is accepted too. | `Dropped 1 Stone` |
-| `.s [item] <item> [count] [x y z]` | proxy fallback for item entities only (use `.give`/`.g`/`.d` for ordinary items): server-visible mirror of the client's `/summon item`: `throw_ground_item` with `max`/`data`; a count larger than one stack is split into multiple stack-sized ground entities (for example `.s minecart 3` sends three `n=1` Minecarts); optional coordinates are block coordinates centered at `x+0.5, y+0.1, z+0.5` (`~` is relative to the last pose); without coordinates it drops three blocks ahead. Mob names and numeric mob ids are handled client-side (see the `.s <mob|id>` note below). | `Dropped 3 x Minecart` |
+| `.d <item> [count]` / `.drop <item> [count]` | `throw_ground_item` three blocks in front of you; count is clamped to the item's max stack (64/16/99/1), `data` is kept and `max` is sent like the 1207 client's `/summon item`. With `slash-prefix`, `/d` and `/drop` reach these aliases; `.drop` is accepted too. | `Dropped 1 Stone` |
+| `.s [item] <item> [count] [x y z]` | proxy fallback for item entities only (use `.give`/`.g`/`.d` for ordinary items): server-visible mirror of the 1207 client's `/summon item`: `throw_ground_item` with `max`/`data`; a count larger than one stack is split into multiple stack-sized ground entities (for example `.s minecart 3` sends three `n=1` Minecarts); optional coordinates are block coordinates centered at `x+0.5, y+0.1, z+0.5` (`~` is relative to the last pose); without coordinates it drops three blocks ahead. In 1602 mob names are no longer intercepted client-side (see the `.s <mob|id>` note below); only item entities are handled here. | `Dropped 3 x Minecart` |
 | `.ct [item[:data] [count] [interval] [x y z]]` | toggles a repeating burst of `throw_ground_item` frames: default 1 item every 100 ms (or `count` / `interval`), each stack `n=1`; item defaults to the held item (fallback `1` Stone). Optional block coordinates `x y z` (centered at `x+0.5, y+0.1, z+0.5`; `~` is relative to the last pose) spawn there instead of at the player; `.ct <item> x y z` and `.ct <item> <count> <interval> x y z` also work. The proxy adds every generated ground id to `CT_IDS` and filters those ids out of `ground_dropped`, `ground_news` and `ground_items` for this client, so they exist server-side but stay invisible client-side. `.ct stop` / `.ct off` stops the loop and joins its worker (existing items remain hidden). | `.ct: 1 x Stone every 0.1s at (10.5, 20.1, 30.5) (client-side hidden)` |
 | `.dupe [count]` | `throw_ground_item` copies of the held stack, `count` times, at your feet | `Duped 1 Stone` |
 | `.id` | reports the currently held hotbar item: uses the live `outfit` frame's `held` id (sent on every slot change) to pick the matching stack from the latest complete `save_progress` batch, so a stale saved `sel` cannot report the slot to the left; falls back to `sel` before an outfit frame is seen. Both `.id` and `/id` are accepted. | `Held: Bells (id 209, meta 1, count 3)` / `Held: empty` |
@@ -44,30 +51,27 @@ the client's own grant parser, with `cape:snowfall` producing item 297 with
 | `.clone <player>` | copies the target player's last seen `outfits` armor (all four slots, including `mat`/`trim`/`data` and empty slots) into your `inventory.armor` in your latest complete `save_progress` save, queues that save, and briefly reconnects the local client so its next login `progress` batch carries the cloned armor. Requires an `outfits` entry for the target (stand near/in front of them so the server has sent their outfit). | `Cloning Mememaid's armor (reconnecting...)` |
 | `.setslot <slot> <item\|clear>` | sets one equipment slot in your latest complete `save_progress` save to a single item stack, queues that save, and reconnects the local client so the next login `progress` batch carries it (the same mechanism as `.clone`). Slots: `1`/`head`/`helmet`, `2`/`chest`/`body`/`chestplate`, `3`/`legs`/`leggings`, `4`/`feet`/`boots` (`inventory.armor[0..3]`), `5`/`hand`/`held` (selected `inventory.main` slot), and `6`/`ring`, `7`/`shield`, `8`/`cape`, `9`/`lantern`, `10`/`backpack`, `11`/`quiver`, `12`/`cart`, `13`/`pouch`. `<item>` accepts an id, `id:data`, or known item/block name; `clear` empties the slot. Both `.setslot` and `/setslot` are accepted. | `Set head slot to Cobblestone (2) (reconnecting...)` / `Cleared head slot (reconnecting...)` |
 
-`.s <mob|id> ...` is **client-side**, not a proxy command: `summon-unlocker`
-(>= 0.2.2) hooks the connected plain-chat path at `0x140038e32` and, when the
-first argument matches the client's own 35-name summon table or is a numeric
-mob id, calls the local `/summon` handler `0x1400651d0` directly with the
-remaining argument slices. Numeric ids are 0-25 = the client mob-kind values
-(`0 sneak_bomb`, `1 sneak_stone`, `2 sneak_redshell`, `3 sneak_greenshell`,
-`4 jelly`, `5 fire_jelly`, `6 water_jelly`, `7 gold_jelly`, `8 sneak`,
-`9 ghost`, `10 lava_monster`, `11 skull`, `12 fire_bat`, `13 pot_snapper`,
-`14 snapper`, `15 potling`, `16 angler`, `17 angler_pup`, `18 flying_fish`,
-`19 peeper`, `20 bounder`, `21 thornback`, `22 lurker`, `23 spiderling`,
-`24 gazer`, `25 bat`), then `26 pig`, `27 skeleton`, `28 red_skeleton`,
-`29 goblin`, `30 mage`, `31 trader`, `32 frog`, `33 snowman`,
-`34 sneak_chest`; out-of-range numeric tokens print the `/summon` usage.
-The command is consumed locally and never reaches the proxy as chat (in
-home/dimensions the client's `living_mobs` report still carries the spawned
-mob upstream; the Hall has no mob simulation). The local summon stub also
-sends a `ping` nonce `0x53594e43` to the server so a non-authority client can
-take over mob-simulation authority for its newly spawned mob. It accepts the same options as
-`/summon` (`[x y z]`, sizes, `facing`, `sword`, `shield`, `bow`, etc.).
-`.s item <item> ...`, specs such as `.s 212:34 3`, and unknown/other names fall
-through to the proxy's item-entity fallback above; because the item catalogue
-also has `jelly`, `fire_jelly` and `water_jelly`, those three names are treated
-as mobs locally - use `.s item jelly` for the item. `.give`/`.g`/`.d` remain
-the item commands.
+`.s <mob|id> ...` was **client-side in 1207**, not a proxy command:
+`summon-unlocker` hooked the connected plain-chat path (`0x140038e32`) and,
+when the first argument matched the client's own 35-name summon table or a
+numeric mob id, called the local `/summon` handler (`0x1400651d0`) directly.
+The 35-name table, the 0-34 numeric mapping (`0-25` client mob kinds, then
+`26 pig` ... `34 sneak_chest`) and the `ping` nonce `0x53594E43` mob-authority
+helper are 1207-only history: the 1602 client has no `/summon` literal, no
+36-entry completion table and no local spawn handler, and the 1602
+`summon-unlocker` is not shipped. The 1602 sites the 1207 mod used
+(`0x14003fb7c`, resume `0x14003fb87`; dispatcher branch `0x14006d98f`) no
+longer lead to a local spawner.
+
+In 1602 `.s <mob>` therefore reaches the proxy like any other dot line: if
+the first token parses as an item spec, the item-entity mirror above runs;
+otherwise the proxy's fail-closed handler answers with its
+`Unknown cheat command` hint and nothing is forwarded. `jelly`, `fire_jelly`
+and `water_jelly` are ordinary item names now, with no local mob special
+case. With `slash-prefix`, `/summon <...>` becomes `.s <...>`, so
+`/summon item <item> ...` still reaches the proxy mirror while
+`/summon pig` does not spawn a mob. `.give`/`.g`/`.d` remain the item
+commands.
 
 `.clone` and `.setslot` use the latest complete `save_progress` batch from your
 client. `.clone` takes the target armor from the `outfits` cache populated from
@@ -75,7 +79,8 @@ server frames, preserves the entries' fields exactly (empty outfit slots clear
 the matching armor slot) and leaves the rest of the save JSON unchanged.
 `.setslot` replaces one slot with `{id, n: 1, data}` (or the empty stack
 `{id: 0, n: 0, data: 0}` for `clear`) and leaves the rest of the save JSON
-unchanged. Because the 1207 client ignores mid-session `progress` frames, the
+unchanged. Because the client ignores mid-session `progress` frames (verified
+on 1207; not re-checked on 1602), the
 proxy closes the local client connection after the reply; the client
 auto-reconnects, and the proxy replaces the next login `progress` batch from
 the official server with the queued modified save. The official server is not
@@ -99,7 +104,14 @@ last pose and current realm; with coordinates it uses the given block position
 The official server accepts the synthetic `throw_ground_item` frames and keeps
 them, but the proxy hides every matching ground id from this client's
 `ground_dropped` / `ground_news` / `ground_items` frames, so the items remain
-server-side without appearing or accumulating client-side. Hidden ids are
+server-side without appearing or accumulating client-side. The 1602 client
+message enum adds `portal_ground_item`, `throw_ground_coins` and
+`take_ground_items`; these are client-to-server messages outside that
+server-to-client filter, and their authority/partial-take semantics are
+UNKNOWN. `_re/server.py` does not handle them: it logs
+`unhandled 1602 ground variant <type>: <frame>` and otherwise ignores the
+frame, so a 1602 `take_ground_items` pickup would not take anything from the
+local server yet. Hidden ids are
 persisted to `_re/captures/ct_ids.txt` and reloaded on proxy restart, so old
 items stay filtered after a reconnect; delete that file to forget them.
 
@@ -109,8 +121,9 @@ mat, trim, ...}`) and `inventory.sel`, the selected slot; it prefers the live
 `outfit` frame's `held` id when one has been seen so it does not use a stale
 selected slot. The batch is decoded only when `.dupe` runs, so normal traffic
 stays cheap. It never requests a
-`creative_stack` grant (the live creative table only accepts 26 ids and rejects
-everything else with "That stack is unavailable in live creative mode.");
+`creative_stack` grant (the 1207 live creative table accepts only 26 ids and
+rejects everything else with "That stack is unavailable in live creative
+mode."; the 1602 acceptance set is UNKNOWN);
 instead it sends `count` synthetic `throw_ground_item` frames at your feet, each
 carrying an exact copy of the held stack: the same `n`, `data`, `mat`, `trim`,
 `surface_style`, `origin`, `cosmetic` and any other saved fields. If no complete
@@ -130,11 +143,17 @@ modeled block lookup in [`docs/BLOCKS.md`](../docs/BLOCKS.md)
 (`_re/block_names.py`, ids < 256 and `id:data` variants such as `212:34` ->
 Mintfrost, `200` -> White Stone Bricks). Ids neither table covers print
 `item <id>`. The `1 -> Stone` material id is the operator mapping and is marked
-as such in `item_names.py`.
+as such in `item_names.py`. 1602 extends the item id space to 749 (100 new ids
+650-749 since 1207), but this catalogue is still the 1207 decode, so unmapped
+new ids print `item <id>`.
 
 `.give` (and its alias `.g`) tries `creative_stack` only for ids in the 1207
 client's 26-id live creative whitelist (`1-8, 10, 35, 36, 41, 42, 45, 50,
-55-57, 89, 91, 96, 105-108, 206`) with no data suffix. The official server has
+55-57, 89, 91, 96, 105-108, 206`) with no data suffix. That 26-id whitelist is
+from the 1207 client; 1602 rewrote the creative-inventory give path
+(`0x1403B70E0`, 749-entry catalogue `0x142576F98`), but its relation to the
+`creative_stack` acceptance set is UNKNOWN, so the list may be stale - the
+proxy falls back to a ground drop on refusal. The official server has
 its own availability check and can still refuse one of those ids with "That
 stack is unavailable in live creative mode." (for example item `3`). When that
 error answers a synthetic `.give`/`.g` request, the proxy suppresses the error,
@@ -170,8 +189,9 @@ reply, but that alone does not move the player.
 
 Use the `tp-command` client mod (see
 [`mods/clientside/README.md`](../mods/clientside/README.md)): it hooks the chat
-submit path at `0x140038e17` and routes `.tp x y z` / `/tp x y z` directly into
-the client's local coordinate-teleport routine `0x140077e20` with no
+submit path (`0x140038e17` in 1207; `0x14003fb60` in 1602) and routes
+`.tp x y z` / `/tp x y z` directly into the client's local coordinate-teleport
+routine (`0x140077e20` in 1207; `0x14006f1c0` in 1602, verified) with no
 operator/state gate. The proxy never sees those lines, and the client streams
 its new `pose_motion` upstream like normal movement.
 
@@ -179,12 +199,23 @@ its new `pose_motion` upstream like normal movement.
 
 Use the `speed-command` client mod (see
 [`mods/clientside/README.md`](../mods/clientside/README.md)): `.speed <1-5>`
-(or `/speed <1-5>`) scales the local speed stat (`client+0xe6c4`, the same stat
-Boots of Swiftness raises to 125%) by 1x-5x and prints `Speed set.`. The
-Equipment screen percentage and walking speed scale together. It is consumed
-client-side and never reaches the proxy or server; the multiplier resets to 1x
-when the client restarts. Invalid values fall back to the proxy, which replies
-`Use /speed <1-5>.`.
+(or `/speed <1-5>`) scales the local speed stat by 1x-5x and prints
+`Speed set.`. In 1602 the stat is `client+0x145EC` (companion `0x145F0`; the
+same stat Boots of Swiftness raises by `+0.25` to 125%): the chat hook is
+`0x14003fb72`, and the per-tick store hook `0x1402D92A9` (resume `0x1402D92B1`)
+multiplies the value returned by `0x1402B7310` (the `0.25..1.5` clamp) before
+it is stored. Valid commands are admin-only: the hook checks the
+creative/operator byte `client+0xB550`; non-admins fall through to the local
+server's `Speed is admin-only.` reply. The stat hook also watches the realm
+discriminant `client+0x8570` (1 = Hall): entering the Hall sets 2x for
+everyone, leaving restores 1x, and a manual admin value persists until the
+next realm change. The Equipment screen percentage and walking speed scale
+together. It is consumed client-side and never reaches the proxy or server;
+the multiplier resets to 1x when the client restarts. Invalid values fall back
+to the proxy, which replies `Use /speed <1-5>.`.
+
+Historical 1207: the stat was `client+0xE6C4` and the stat hook was
+`0x14022C999`.
 
 ## `.godmode` (alias `.god`) damage immunity and `.heal`
 
@@ -192,12 +223,23 @@ Use the `god-mode` client mod (see
 [`mods/clientside/README.md`](../mods/clientside/README.md)): `.godmode` (or
 `/godmode`, with `.god`/`/god` as aliases) toggles local damage immunity
 on/off and prints `God mode enabled.` / `God mode disabled.`. `.heal` (or
-`/heal`) sets local health to the computed maximum and prints `Healed.`,
-matching `/heal` but bypassing the dispatcher's session gates. While god mode
-is enabled, the client's local damage function `0x1401fe480` returns before
-applying health loss, knockback or death. Both commands are consumed
-client-side and never reach the proxy or server. The toggle resets when the
-client restarts.
+`/heal`) sets local health to the computed maximum and prints `Healed.`;
+the 1602 dispatcher has no `/heal` arm, so the mod is the only source of the
+command. Both are consumed at the chat hook `0x14003fb6d` and never reach the
+proxy or server.
+
+In 1602 the max-health routine is `0x1400CF400` (verified: a leaf getter with
+five independent health-clamp callers), the health field is `client+0x145A4`,
+and the local damage function is `0x1402A2BD0` (LIKELY: prologue
+`41 57 41 56 41 55` plus the same health-subtraction, hurt-cooldown, knockback
+and death semantics; the internal signature after the prologue changed, so
+the hook is `0x1402A2BD0` with resume `0x1402A2BD6`). While god mode is
+enabled, that function returns before applying health loss, knockback or
+death; per the mod it also returns immediately when the realm discriminant
+`client+0x8570` is 1 (Hall). The toggle resets when the client restarts.
+
+Historical 1207: damage function `0x1401FE480`, max-health routine
+`0x1400C61D0`, health field `0xE67C`.
 
 ## `.realm [target]` / `.dimension [target]`
 
@@ -226,7 +268,8 @@ server still decides whether the join is accepted.
 
 The official server announces presence with `join_leave {name, joined, realm?,
 style?, first?}` and the proxy rewrites each one into the client's headless
-notice line, mirroring the native 1207 wording (formatter at `0x140b73590`):
+notice line, mirroring the native 1207 wording (formatter at `0x140b73590`;
+not re-identified in 1602 - UNKNOWN):
 
 - `joined:true, first:true` -> `Name joined for the first time!`
 - no `realm` -> `Name joined the server` / `Name left the server`
@@ -459,10 +502,14 @@ eaten by the dispatcher before the proxy sees it, which is why this is plain
 text. With the `slash-prefix` clientside mod, single-slash input is
 rewritten to the dot path (`/give`, `/g`, `/go`, `/goto`, `/ct`, `/realm`, `/dimension`,
 `/hub`, ... reach the proxy; `/c` and `/s` force local creative/survival client-side, `/s <mob>`
-still summons, `/fly` runs the stock creative fly toggle, `/gold <n>` sets the
-client coins field, `/hub` moves to the Hall spawn point and enters the Hall,
-`/home` joins your own Home via `.home`, `/spawn` teleports to the Hall spawn
-point in the Hall, and `/setspawn` / `/spawnpoint` update that Hall spawn). Use
+no longer summons in 1602 and falls through to the proxy; `/fly` is a local
+toggle of `client+0x1460B` when `client+0x14DF5` is set; `/gold <n>` writes
+`client+0x12F68`; `/hub` arms the Hall-spawn snap and joins the Hall via
+`.hub`; `/home` joins your own Home via `.home`; `/spawn` teleports to the
+stored client spawn point (`client+0x1474C`, z `+0x14754`), or the Hall spawn
+in the Hall (`client+0x8570 == 1`); `/setspawn` and `/spawnpoint` update it and
+the respawn copy `client+0x14404`; `/clearchat` is stock and `/cc` / `/cls`
+alias it; `/summon <...>` becomes `.s <...>`). Use
 `//` for real vanilla slash commands. `/help` (or `.help`) prints the custom
 command list with `/` prefixes; the proxy also accepts `.creative`,
 `.survival`, `.spectator`, `.gamemode`/`.gm`, and `.speed` fallback forms.
@@ -479,19 +526,32 @@ whether or how other players see you. The official server may reject it. A
 client-side operator flag is not server authorization. The proxy does **not**
 send false coordinates or suppress position updates.
 
-The normal 1207 client consumes unknown `/v` locally before any proxy can see
-it. `_re/v_bridge_1207.py` creates a **separate** patched executable from the
-exact 2026121207 build (SHA-256 `8ade0046db32508823d699e5fdaf936ad945e6850a4a7be91f7b71146d535610`).
+In 1207 the normal client consumed unknown `/v` locally before any proxy could
+see it; in 1602 the dispatcher's v-route entry is `0x14006cf7c`, and the bridge
+intercepts the token there before the dispatcher matches it (whether the
+unpatched 1602 dispatcher still consumes `/v` is UNKNOWN).
+`_re/v_bridge_1207.py` (the filename keeps the 1207 suffix) creates a
+**separate** patched executable from the exact 2026121602 build (SHA-256
+`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`).
 It refuses other builds or an existing output file and never edits the original.
-It uses executable section padding and sends the existing mode-2 client event;
-it does not create a new protocol type. The bridge requires Python `pefile`.
+It uses the PE header slack and sends the existing mode-2 client event; it does
+not create a new protocol type. The bridge requires Python `pefile`.
 It has instruction-emulator tests, but has **not** been run in a real client.
 The executable's normal runtime assets may also need to be present in a
 disposable isolated runtime directory. Do not replace an installed executable.
 
+For 2026121602 the dispatcher `/v` hook is `0x14006cf7c` - 15 bytes
+(`41 83 bc 24 28 83 00 00 ff 0f 84 ad 12 00 00`), because the compare uses
+`r12` with a disp32 and the connection-state field moved to `client+0x8328` -
+with `v.send` at `0x1406bf720`, the mode applier at `0x14031e5d0` and the
+spectator field at `client+0xb551`; the stub lives in the PE header slack at
+`0x140000318`. The same bridge is packaged as the `v-trigger` clientside mod.
+Historical 1207: hook `0x14006880a` (13 bytes), `v.send` `0x1411a1a70`,
+offline `0x140069e7e`, connected `0x140068817`, done `0x1400704d7`.
+
 ```powershell
 # Choose a non-existing output path in a disposable runtime, not your install.
-python _re/v_bridge_1207.py $source1207 $newDisposableExe
+python _re/v_bridge_1207.py $source1602 $newDisposableExe
 
 # For a separate future proxy launch; select the server-side return mode YOU
 # want. This is not automatically the previous server-side mode.
@@ -505,9 +565,9 @@ otherwise `/v` becomes an ordinary spectator request and will **not** toggle.
 In transparent mode the trigger goes straight upstream unchanged. In the
 opted-in proxy, `/gamemode 2` produces the same indistinguishable client message,
 so it **also toggles** this experiment. A manually sent chat `/v` is supported
-for custom clients, but is not reachable through the normal 1207 client. Other
-local gamemode commands retain their local-only behavior and can change the
-local mode after a toggle.
+for custom clients, but is not reachable through the normal client without the
+bridge. Other local gamemode commands retain their local-only behavior and can
+change the local mode after a toggle.
 
 Each toggle displays a senderless error-style notice that a request was made,
 not that it succeeded. Server errors are passed through; a `game_mode` response,
@@ -530,26 +590,42 @@ python -m unittest _re.test_spectator_toggle _re.test_v_bridge_1207 _re.test_pro
 
 ## Client-side command unlocks (mods/clientside)
 
-The built-in `mods/clientside` mods patch the exact 2026121207 executable in
+The built-in `mods/clientside` mods patch the exact 2026121602 executable in
 memory by default (see [`mods/clientside/LAUNCHING.md`](../mods/clientside/LAUNCHING.md)).
-In particular `unlock_1207.py` / the `creative-unlocker` mod removes specific
-**client-side** gates:
+The filenames still end `*_1207.py`, but the patchers and constants now target
+2026121602 (SHA-256 `ddda72d4...23bd`). `unlock_1207.py` / the
+`creative-unlocker` mod removes specific **client-side** gates at their 1602
+sites:
 
-- the operator command block entry (`/tp`, `/op`, `/deop`, `/kick`, `/ban`, `/unban`)
-- the `/day`, `/night` creative check and the `/time`, `/weather` mode and
-  permission checks
-- the `/visit` mirror requirement
-- the 14-condition creative-inventory gate and the item lookup in
-  `sub_1402f3010` (replaced with a jump straight to the give arm)
+- the operator command block entry (`/tp`, `/op`, `/deop`, `/kick`, `/ban`,
+  `/unban`) at `0x14006d25d`/`0x14006d266`
+- the `/day`, `/night` creative check at `0x14006d532` and the `/time`,
+  `/weather` mode/permission checks at `0x14006d562`/`0x14006d56d` (plus the
+  `/time set` permission at `0x1400e4984`)
+- the `/visit` mirror requirement at `0x14006d8ef` and the `/home` mirror gate
+  at `0x14006e1f7`
+- the local dispatch restriction inside a test realm at `0x14006d58f`
+- the rewritten 1602 creative-inventory path `0x1403B70E0`: its 14-branch
+  local-state gate cluster (`0x1403B7135..0x1403B71C5`) is NOPed and the two
+  hard-denied ids (MINECART 314, WIZARD_HAT 637) are allowed. The old
+  206-entry whitelist jump table is gone; 1602 range-checks the 749-entry
+  catalogue at `0x142576F98` natively.
+
+`tpa-unlocker` re-targets the Magic Mirror gates: `/tpa` handler
+`0x1400E655E`, send helper `0x1400E6A72`, `/visit` helper `0x1400E6C1D`,
+`/home` `0x14006E1F7`, friends panel `0x14036DDAE`/`0x1403717CB` (mirror byte
+`client+0x8568`, home mirror state `0x8570`).
 
 It does **not** grant server permissions: `/tp`, `/op` and the rest still send
-the same request and the server still decides. It leaves the
-`That command is unavailable in this session.` emitter (`0x140069a01`)
-untouched, because that message is the unknown-local-command fallback and
-redirecting it would run the wrong command. `/give` needs no patch in 1207; its
-handler is ungated. `/test` also stays gated: its owner byte `client+0x3790` is
-only written by the internal `PBTEST.4` event, and forcing it would enter an
-unverified local realm switch.
+the same request and the server still decides. Historical 1207 note: the mod
+left the `That command is unavailable in this session.` emitter
+(`0x140069a01`) untouched, because it was the unknown-local-command fallback.
+That string is gone in 1602; the generic fallback at `0x14006ec8a` prints
+`Unknown command: /<cmd>.`. `/give` needed no patch in 1207; its 1602 handler
+was not re-audited. The `test-realm` mod NOPs the `/test` owner gate at
+`0x14016B790` (owner byte `client+0x8030`, was `0x3790`); it is still
+unverified because the local realm switch and its return path have not been
+exercised in a real client.
 
 Honest limits: the patched gates can run without the state they normally
 expect, so an inventory or save inconsistency, or a crash, is possible.

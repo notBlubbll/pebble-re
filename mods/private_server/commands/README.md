@@ -1,9 +1,19 @@
 # Private-server command mods
 
-`v.py` contains the emulator's optional spectator visibility policy. It is not
-a guarantee that a client removes an already rendered player, or that every
-other information channel conceals the player. See `docs/PROXY.md`.
+`v.py` is the emulator's opt-in spectator visibility policy
+(`PEBBLE_MOD_PRIVATE_VANISH=1`). It treats the reserved ping nonce
+`0x504256414E495348` from the `/v` client bridge as the toggle and never
+answers it with a pong. A vanished player stays in spectator on the server
+while the client is told to render creative, and roster/pose/outfit broadcasts
+are reduced. This cannot guarantee that a client discards an already rendered
+avatar or that every other information channel hides the player; it is not
+complete invisibility. See `docs/PROXY.md`.
 
-`test_realm.py` currently rejects `/test` snapshot pages safely. Successful
-enter/return semantics and the client capability event remain unresolved; it is
-not a working `/test` mod and does not inject into client memory.
+`test_realm.py` is the opt-in `/test` realm-switch policy. The default is
+fail-closed: snapshot pages are rejected so a client cannot be moved into a
+realm this server does not implement. With `PEBBLE_MOD_TEST_REALM=1`
+well-formed snapshot-page batches are accepted and one `test_realm_changing`
+is sent after the last page, which lets the client's own local `/test`
+scenario run. It is still not a hosted test world: nothing is stored, no realm
+is created, and the return path relies on the client restoring the realm it
+saved before the switch. It does not inject into client memory.

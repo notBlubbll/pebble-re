@@ -37,27 +37,44 @@ captures may include modified as well as transparent sessions.
 
 ## Related built-in names
 
-The installed 2026121207 client and the older root executable both contain
-the following eight built-in dimension-pack IDs:
+Current target: the installed `Pebble.exe` build `2026121602`, SHA-256
+`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`
+(45,645,824 bytes, image base `0x140000000`). The earlier 1207 analysis is
+kept below as historical where noted.
+
+The 2026121207 client and the older root executable documented earlier both
+contained the following eight built-in dimension-pack IDs. The installed
+2026121602 client still contains each of them exactly once, inside the same
+embedded pack shape `{ "version": 1, "chance": 0.25, "dimensions": [ … ] }`:
 
 `statue-garden`, `liminal-statues`, `tiny-islands`, `floating-tree-grid`,
 `bare-woods`, `grey-city`, `sky-stilts`, `violet-isles`.
 
-Custom packs can contain other IDs. The binaries also contain these 16
-world-name strings; their precise relationship to book titles is unverified:
+Custom packs can contain other IDs. The 1602 binary also contains these 16
+world-name strings (`Rosewater` and `Starfall` occur twice); their precise
+relationship to book titles is unverified:
 
 `Golden Meadow`, `The Quiet Deep`, `Ember Hollow`, `Mosslight`, `Rosewater`,
 `Glass Tundra`, `Violet Hour`, `Saltwind`, `Old Orchard`, `Lantern Marsh`,
 `Starfall`, `Coral Shelf`, `Thistledown`, `Copper Dunes`, `Frogsong`,
 `Pale Harbour`.
 
-The extracted `_re/extracted/embedded_tables.jsonl` lists all 300 recovered
-terrain preset rows, including each `id`, `name` and `group`; all 300 IDs and
-names were also found as strings in the installed 1207 binary. Whether every
-preset is reachable in book generation, and how the wire `terrain` integer
-maps to them, remain unverified. See [`WORLD.md`](WORLD.md#3-terrain-presets)
-for the groups and examples. These preset names are not the same thing as a
-free-text book title.
+The extracted `_re/extracted/embedded_tables.jsonl` lists 300 recovered
+terrain preset rows (30 groups × 10), including each `id`, `name` and
+`group`. In 1207 all 300 IDs and names were also found as strings in the
+installed binary. That was re-checked for 1602: only three preset names
+(`Cubes`, `Spheres`, `Skyblock`) and none of the `world-…` IDs or group names
+occur as plain strings in the 1602 binary or the installed assets. Where the
+1602 preset table is stored, and whether the preset set changed, is therefore
+**UNKNOWN**. Whether every preset is reachable in book generation, and how
+the wire `terrain` integer maps to them, also remain unverified. See
+[`WORLD.md`](WORLD.md#3-terrain-presets) for the groups and examples. These
+preset names are not the same thing as a free-text book title.
+
+Book-related registry entries: the 1602 model-key table (159 entries) still
+contains `book_brown` and `book_blue`, and no book item appears among the 100
+new 1602 item ids (650–749). The 1602 item rename at id 625
+(`magma_dust` → display name Magnetic Dust) is not book-related.
 
 Observed dimension keys use `book-` plus 16 hexadecimal digits; they are
 separate from titles. Who assigns keys and how legacy words map to numeric

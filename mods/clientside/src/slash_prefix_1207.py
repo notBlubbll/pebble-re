@@ -1,42 +1,52 @@
-"""Make `/` the custom-command prefix on the 1207 client.
+"""Make `/` the custom-command prefix on the 2026121602 client.
 
-Hooks the connected chat-submit path at `0x140038e0f` (before the `.tp`,
-`.godmode`/`.god`, `.heal`, `.speed` and `.s` dot hooks). The hook replaces the
-overwritten `mov rdi, [rsp+0xf8]` instruction and then:
+Hooks the connected chat-submit path at `0x14003FB58` (replacing the
+overwritten `mov rdi, [rsp+0x680]` instruction before `tp-command`'s hook)
+and rewrites input before the existing dot-command hooks run:
 
-- `//<command>` shifts one byte left so the stock slash dispatcher receives
-  `/<command>` (vanilla commands stay reachable).
 - `/<command>` rewrites the first byte to `.` and continues through the normal
-  dot-command chain (`.tp`, `.godmode`/`.god`, `.heal`, `.speed`, `.s`, proxy commands).
+  dot-command chain (.tp, .godmode/.god, .heal, .speed, .s, proxy commands).
+- `//<command>` shifts one byte left so the stock slash dispatcher receives
+  `/<command>`. `//pos1`, `//pos2` and `//set <block>` are rewritten to
+  `.pos1`, `.pos2`, `.set <block>` for the local server's WorldEdit dot
+  commands.
 - `/c` and `/s` (exactly, no arguments) switch the local game mode directly to
-  creative/survival via the client's own mode-apply routine `0x140268ce0`.
-  `/s <mob ...>` still rewrites to `.s <mob ...>` so mob summoning is unchanged.
-- `/fly` is left as `/fly` so the stock client `/fly` handler runs (creative
-  gate, `client+0xe6e1` toggle, `Flying.`/`Landed.` notices).
+  creative/survival via the client's own mode-apply routine `0x14031E5D0`.
+  `/s <mob ...>` still rewrites to `.s <mob ...>`.
+- `/fly` toggles the client's flying state byte `client+0x1460B` when the
+  creative/spectator fly capability `client+0x14DF5` is set, printing
+  `Flying.` / `Landed.` notices (the stock /fly command is gone in 1602).
 - `/clearchat` is left as `/clearchat` so the stock client handler clears chat.
   `/cc` and `/cls` call the stock slash dispatcher with `/clearchat` directly.
-- `/gold <n>` parses a decimal amount and writes it to the client's coins field
-  (`client+0x70c0`), printing `Gold set.` locally.
-- `/spawn` teleports to the client's stored spawn point (`client+0xeadc`) by
-  writing the position/velocity state the client's coordinate teleport uses.
-  In the Hall (`client+0x3bc8 == 1`) the configured Hall spawn point is used
-  instead, so `/spawn` always returns to the Hall spawn.
+- `/gold <n>` parses a decimal amount, writes it to the client coins field
+  `client+0x12F68`, and prints `Gold set.`.
+- `/spawn` teleports to the client's stored spawn point (`client+0x1474C`,
+  z at `+0x14754`); in the Hall (`client+0x8570 == 1`) the configured Hall
+  spawn point is used instead.
 - `/setspawn` and `/spawnpoint` copy the current position to the client spawn
-  point and to the configured Hall spawn point, then continue as `.setspawn` /
-  `.spawnpoint` so the local server persists it and prints the confirmation.
-- `/summon <...>` is rewritten to `.s <...>` so `/summon` keeps reaching the
-  client's local summon handler through the existing dot hook.
-- `/hub` updates the client spawn point and position to the configured Hall
-  spawn point, then becomes `.hub`; the proxy maps `.hub` to the normal Hall
-  join, so entering the Hall through `/hub` lands on the Hall spawn.
+  point (`client+0x1474C` and its respawn copy `client+0x14404`) and to the
+  configured Hall spawn point, then continue as `.setspawn` / `.spawnpoint`
+  so the local server persists it and prints the confirmation.
+- `/summon <...>` is rewritten to `.s <...>` (so `.s item ...` still reaches
+  the proxy's summon-item mirror).
+- `/hub` arms the pending Hall-spawn snap and becomes `.hub`; the proxy maps
+  `.hub` to the normal Hall join (the local server also handles `.hub`
+  directly), and the per-tick helper snaps the player to the Hall spawn once
+  the join settles.
 
-The main stub lives in the unused `.xdata` section padding; the `/spawn`,
-`/gold`, and `/cc`/`/cls` helper live in the unused `.idata` section padding.
-The spawn/hub command dispatcher and spawn wrapper live in the unused `.pdata`
-section padding. Those sections' virtual sizes are raised to their raw sizes;
-the code sections are marked executable (the `.pdata` helper/data also needs
-write access because `/setspawn` updates the Hall spawn point at runtime).
-Exact 2026121207 build only (SHA-256 8ade...).
+The main stub lives in the unused `.xdata` padding at `0x142B5E640`; the
+`/spawn` and `/gold` helpers live in the unused `.idata` padding at
+`0x142B6525C` and `0x142B65359`. The `/cc`/`/cls`/`/clearchat` helper,
+the `/setspawn`/`/spawnpoint`/`/hub` dispatcher, the realm-aware `/spawn`
+wrapper, the `/fly` handler, the per-tick pending `/hub` teleport, and the
+mutable Hall spawn coordinates live in the mapped zero tail of `.reloc`
+(`0x142B8EB00` and `0x142B8EC60`). The WorldEdit `//` helper lives in the
+unused `.rsrc` padding at `0x142B75580`. Section virtual sizes are raised to
+their raw sizes and code sections marked executable; `--copy` builds extend
+the `.reloc` section over its mapped zero tail via `pbmod.make_copy_loadable`.
+The Hall spawn default is loaded from `_re/state/hall/spawn.json` when
+available (built-in default `70.7053, 65.0, 64.4698`). Exact 2026121602 build
+only (SHA-256 ddda...23bd).
 """
 import argparse
 import hashlib
@@ -47,32 +57,45 @@ import struct
 
 import pefile
 
-try:
-    from . import summon_unlock_1207 as _summon
-except ImportError:  # direct script execution
-    import summon_unlock_1207 as _summon
-
-SOURCE_SHA256 = "8ade0046db32508823d699e5fdaf936ad945e6850a4a7be91f7b71146d535610"
+SOURCE_SHA256 = "ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd"
 IMAGE_BASE = 0x140000000
-HOOK = 0x140038E0F
-ORIGINAL = bytes.fromhex("488bbc24f8000000")   # mov rdi, [rsp+0xf8]
+HOOK = 0x14003FB58
+ORIGINAL = bytes.fromhex("488bbc2480060000")   # mov rdi, [rsp+0x680]
 XDATA_SECTION = b".xdata"
 IDATA_SECTION = b".idata"
-STUB_ADDRESS = 0x1426D8E64                     # .xdata VA + old virtual size
-SPAWN_STUB_ADDRESS = 0x1426DF25C               # .idata VA + old virtual size
-HELPER_ADDRESS = 0x142544A48                   # .pdata VA + old virtual size
-HELPER_SPAWN_WRAPPER_OFFSET = 0xDB             # `/spawn` realm-aware wrapper
-HELPER_TICK_OFFSET = 0x110                     # per-tick pending `/hub` teleport
-HELPER_HALL_SPAWN_OFFSET = 0x1A4               # mutable x,y,z float triple (+4 pad)
-HELPER_PENDING_OFFSET = 0x1B4                  # pending `/hub` countdown word
-HELPER_HUB_YAW = 1.5707964                     # Hall spawn faces +X (opposite default -pi/2)
-HELPER_SIZE = 0x1B6
-TICK_HOOK = 0x14022C9A1
-TICK_ORIGINAL = bytes.fromhex("488b8ec0e20000")  # mov rcx, [rsi+0xe2c0]
-TICK_RESUME = 0x14022C9A8
+RSRC_SECTION = b".rsrc"
+STUB_ADDRESS = 0x142B5E640                     # .xdata VA + old virtual size
+SPAWN_STUB_ADDRESS = 0x142B6525C               # .idata VA + old virtual size
+GOLD_STUB_ADDRESS = 0x142B65359
+CLEAR_STUB_ADDRESS = 0x142B8EB00               # .reloc mapped zero tail + 0x300
+WE_STUB_ADDRESS = 0x142B75580                  # .rsrc VA + old virtual size
+HELPER_ADDRESS = 0x142B8EC60                   # .reloc mapped zero tail + 0x460
+HELPER_SIZE = 0x3A0
+HALL_SPAWN_OFFSET = 0x300
+PENDING_OFFSET = 0x310
+TICK_HOOK = 0x1402D92B9
+TICK_ORIGINAL = bytes.fromhex("488d8c2490020000")  # lea rcx, [rsp+0x290]
+TICK_RESUME = 0x1402D92C1
+TICK_ADDRESS = HELPER_ADDRESS + 0x220
+TICK_OFFSET = 0x220
+CLEARCHAT_STR = 0x1425119E8
+CONTINUE = 0x14003FB60
+EPILOGUE = 0x140046DB7
+PRINTER = 0x1402C37B0
+MODE_APPLY = 0x14031E5D0
+DISPATCHER = 0x14006CF30
+FLY_ADDRESS = HELPER_ADDRESS + 0x140
+SPAWN_WRAPPER_ADDRESS = HELPER_ADDRESS + 0x1C0
 DEFAULT_HALL_SPAWN = (70.7053, 65.0, 64.4698)
 HALL_SPAWN_PATH = (Path(__file__).resolve().parents[3] / "_re" / "state"
                    / "hall" / "spawn.json")
+
+STUB = bytes.fromhex("4885ff0f847b01000041803f2f0f85710100004883ff020f826301000041807f012f751a56488d57ff4889d1498d77014c89fff3a44889d75ee9026f01004883ff02753c410fb7070d20200000663d2f63740b663d2f73740ce930010000ba01000000eb0231d2488b4c2470c68151b50000004531c0e815ff7bfde9f7864efd4883ff047513418b070d202020203d2f666c790f84c70603004883ff077239418b070d202020203d2f676f6c752a410fb6470483c8203c64751e418a47053c2074043c097512410fb6470683e83083f8097705e9416c00004883ff06723d418b070d202020203d2f737061752e410fb747040d20200000663d776e751e4883ff060f84d9060300418a47063c200f84cd0603003c090f84c50603004883ff07726d418b070d202020203d2f73756d755e410fb747040d20200000663d6d6f754e410fb6470683c8203c6e75424883ff07740c418a47073c2074043c09753041c6072e41c647017356488d4ff9488d57fb498d7707498d7f02f3a44889d75eeb0441c6072e488b442470e992134efde98d040300")
+SPAWN_STUB = bytes.fromhex("4c8b442470f2410f10804c470100f3410f108854470100410f138050450100f3410f118858450100410f13805c450100f3410f1188644501000f57d2410f111049c780684501000000000041c780704501000000000041c7809c4501000000000049c740600000000049c740780000000057498db88000000031c0b969000000f348ab5f49c780f03b010000000000410f119068430100410f119078430100410f11908843010049c780984301000000000041c78048450100ffffffff49c780f84501000000000041c78000460100000000004c89c148ba4c53b6420100000041b80d000000e869e475fde96b1a4efdc2a7615265737061776e65642e")
+GOLD_STUB = bytes.fromhex("4c8b44247031c04d8d4f064889fa4883ea064885d2741c450fb6114183ea304183fa09770e6bc00a4401d049ffc148ffca75e4418980682f01004c89c148bab153b6420100000041b80c000000e805e475fde9071a4efd00c2a761476f6c64207365742e")
+CLEAR_STUB = bytes.fromhex("4883ff0a752f418b070d202020203d2f636c657520418b47040d202020203d617263687510410fb747080d20200000663d6174743a4883ff03751b410fb7070d20200000663d2f63750c410fb6470283c8203c6374234883ff04750f418b070d202020203d2f636c73740e41c6072e488b442470e9e70f4bfd488b4c247048bae81951420100000041b80a000000e89de34dfde91f824bfd")
+WE_STUB = bytes.fromhex("4883ff047223418b070d202020203d2f73657475144883ff047433418a47043c20742b3c097427eb294883ff057523418b070d202020203d2f706f737514410fb6470483c8203c3174043c32750441c6072e488b442470e984a54cfd")
+HELPER_TEMPLATE = bytes.fromhex("4883ff0974114883ff0b743c4883ff047473e989feffff418b070d202020203d2f7365740f8588000000418b47040d202020203d737061777578410fb6470883c8203c6e756ceb6f418b070d202020203d2f737061755b418b47040d202020203d776e706f754b410fb747080d20200000663d696e753b410fb6470a83c8203c74752feb32418b070d202020203d2f687562751e49bb70efb842010000006641c703ffff41c6072e488b442470e94e0e4bfde9e9fdffff4c8b442470f2410f108050450100f3410f108858450100410f13804c470100f3410f118854470100410f138004440100f3410f11880c44010049bb60efb84201000000f2410f1103f3410f114b0841c6072e488b442470e9ed0d4bfd0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004c8b4424704180b8f54d01000074364180b00b4601000141f6800b46010001741248ba80efb8420100000041b80a000000eb2248ba90efb8420100000041b80a000000eb1048baa0efb8420100000041b816000000488b4c2470e8b14973fde9b37f4bfd000000000000000000000000000000000000000000000000000000004c8b4424704183b870850000010f852964fdff49bb60efb84201000000f2410f1003f3410f104b08410f13804c470100f3410f118854470100410f138004440100f3410f11880c440100e9ed63fdff0000000000000000000000000000000000488d8c24900200009c50415349bb70efb842010000006641833b000f849100000083be70850000010f8584000000c78674450100db0fc93fc786784501000000000049bb60efb84201000000488b8650450100493b03751c8b8658450100413b4308751049bb70efb842010000006641ff0beb3e49bb70efb842010000006641c703000049bb60efb84201000000410f10030f1186504501000f11865c4501000f57c00f138668450100f30f118670450100415b589de986a374fd000000000000000000000000000000000000000000000000000000000000000000000000001d698d42000082428af080420000000000000000000000000000000000000000c2a761466c79696e672e000000000000c2a7374c616e6465642e000000000000c2a763596f752063616e277420666c7920686572652e0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")
 
 
 def _jmp(at, target, size=5):
@@ -80,53 +103,6 @@ def _jmp(at, target, size=5):
     if len(jump) < size:
         jump += b"\x90" * (size - len(jump))
     return jump
-
-
-_STUB_RAW = bytes.fromhex(
-    "488bbc24f80000004885ff742b803b2f75264883ff02721d807b012f75244889fa48ffca"
-    "4889d1488d73014889dff3a44889d7eb03c6032ee9df660100e971ff95fd4883ff02753b"
-    "0fb7030d20200000663d2f63740b663d2f73740ce90e010000ba01000000eb0231d2488b"
-    "4c2468c681c95e0000004531c0e8fefdb8fde9785896fd4883ff04750e8b030d20202020"
-    "3d2f666c7974a14883ff0772308b030d202020203d2f676f6c75228a43040c203c647519"
-    "8a43053c2074043c09750e8a43062c303c097705e90f6400004883ff0672358b030d2020"
-    "20203d2f73706175270fb743040d20200000663d776e75184883ff06740d8a43063c2074"
-    "063c097402eb05e9f06200004883ff0772618b030d202020203d2f73756d75530fb74304"
-    "0d20200000663d6d6f75440fb643060c203c6e753a4883ff07740d8a43073c2074063c09"
-    "7402eb27c6032ec64301734889f94883e9074889fa4883ea05488d7307488d7b02f3a448"
-    "89d7e9c9feffffeb069090909090904883ff0a75138b030d202020203d2f636c657505e9"
-    "a8feffffe9ad630000"
-)
-
-
-def _patched_stub():
-    stub = bytearray(_STUB_RAW)
-    # `/spawn` dispatch -> realm-aware wrapper in the .pdata helper.
-    off = 0x103
-    if stub[off] != 0xE9:
-        raise ValueError("unexpected /spawn dispatch in slash-prefix stub")
-    stub[off:off + 5] = _jmp(0x1426D8F67, HELPER_ADDRESS + HELPER_SPAWN_WRAPPER_OFFSET)
-    # Before `/clearchat`, route unknown commands to the spawn/hub helper.
-    off = 0x16F
-    if bytes(stub[off:off + 8]) != bytes.fromhex("eb06909090909090"):
-        raise ValueError("unexpected clearchat jump in slash-prefix stub")
-    stub[off:off + 8] = _jmp(0x1426D8FD3, HELPER_ADDRESS, 8)
-    return bytes(stub)
-
-
-STUB = _patched_stub()
-
-HELPER_TEMPLATE = bytes.fromhex(
-    "4883ff0974154883ff0b74374883ff040f84a2000000e9784519008b030d202020203d2f73657475ed8b43040d202020"
-    "203d7370617775de8a43080c203c6e75d5eb358b030d202020203d2f73706175c58b43040d202020203d776e706f75b6"
-    "0fb743080d20200000663d696e75a78a430a0c203c74759e4c8b442468f2410f108028e60000f3410f108830e6000041"
-    "0f1380dcea0000f3410f1188e4ea0000f20f1105fc000000f30f110dfc000000c6032ee99c4319008b030d202020203d"
-    "2f6875620f854cffffff66c705e1000000ffffc6032ee9794319004c8b4424684183b8c83b0000017521f20f1005b200"
-    "0000f30f100db2000000410f1380dcea0000f3410f1188e4ea0000e904a7190066833d9c00000000747b83bec83b0000"
-    "017572c7864ce60000db0fc93fc78650e6000000000000488b8628e60000483b055f00000075178b8630e600003b0559"
-    "000000750966ff0d58000000eb3766c7054d00000000000f1005360000000f118628e600000f118634e600000f57c00f"
-    "138640e60000f30f118648e6000090909090909090488b8ec0e20000e9bf7dcefd9090901d698d42000082428af08042"
-    "000000000000"
-)
 
 
 def load_hall_spawn():
@@ -149,41 +125,8 @@ def make_helper(spawn=DEFAULT_HALL_SPAWN):
     if len(values) != 3 or not all(math.isfinite(v) for v in values):
         raise ValueError("invalid Hall spawn point")
     helper = bytearray(HELPER_TEMPLATE)
-    struct.pack_into("<3f", helper, HELPER_HALL_SPAWN_OFFSET, *values)
+    struct.pack_into("<3f", helper, HALL_SPAWN_OFFSET, *values)
     return bytes(helper)
-RSRC_SECTION = b".rsrc"
-WE_STUB_ADDRESS = 0x1426EF580                     # .rsrc VA + old virtual size
-WE_STUB_BASE = bytes.fromhex(
-    "4883ff04722a8b030d202020203d2f73657474264883ff0575163d2f706f73750f0fb643"
-    "040c202c313c017703c6032e488b442468e95d9894fd4883ff0474ed8a43043c2074e6"
-    "3c0974e2ebe3"
-)
-SUMMON_SYNC_HELPER_ADDRESS = WE_STUB_ADDRESS + len(WE_STUB_BASE)
-if SUMMON_SYNC_HELPER_ADDRESS != _summon.SUMMON_SYNC_HELPER:
-    raise ValueError("unexpected summon sync helper address")
-WE_STUB = WE_STUB_BASE + _summon.make_sync_helper(SUMMON_SYNC_HELPER_ADDRESS)
-SPAWN_STUB = bytes.fromhex(
-    "4c8b442468f2410f1080dcea0000f3410f1088e4ea0000410f138028e60000f3410f1188"
-    "30e60000410f138034e60000f3410f11883ce600000f57c9410f1108498db88000000031"
-    "c0b969000000f348ab49c78038e1000000000000498db8b8e90000b907000000f348ab49"
-    "c78040e600000000000041c78048e600000000000041c78074e600000000000049c74060"
-    "0000000049c740780000000041c78020e60000ffffffff49c780d0e600000000000041c7"
-    "80d8e60000000000004c89c1488d151000000041b80d000000e842d3b3fde92cf495fdc2"
-    "a7615265737061776e65642e"
-)
-GOLD_STUB_ADDRESS = SPAWN_STUB_ADDRESS + len(SPAWN_STUB)  # 0x1426DF340
-GOLD_STUB = bytes.fromhex(
-    "4c8b44246831c0488d73064889fa4883ea064531c94885d2741f440fb6164183"
-    "ea304183fa0977116bc00a4401d041ffc148ffc648ffcaebdc418980c0700000"
-    "4c89c1488d151000000041b80c000000e8dbd2b3fde9c5f395fdc2a761476f6c"
-    "64207365742e"
-)
-CLEAR_STUB_ADDRESS = GOLD_STUB_ADDRESS + len(GOLD_STUB)  # 0x1426DF3A6
-CLEAR_STUB = bytes.fromhex(
-    "4883ff0374164883ff0475458b030d202020203d2f636c73741aeb350fb703660d"
-    "2020663d2f6375280fb6430283c8203c63751d488b4c2468488d15528fb3ff9090"
-    "906a0a4158e8ee9198fde968f395fdc6032ee99d9affff"
-)
 
 
 def relative(opcode, at, target):
@@ -212,7 +155,7 @@ def make_we_stub():
 
 
 def make_tick_jump(address=HELPER_ADDRESS):
-    return _jmp(TICK_HOOK, address + HELPER_TICK_OFFSET, len(TICK_ORIGINAL))
+    return _jmp(TICK_HOOK, address + TICK_OFFSET, len(TICK_ORIGINAL))
 
 
 def make_hook_jump(address=STUB_ADDRESS):
@@ -228,24 +171,26 @@ def _section(pe, name):
     return section
 
 
+def _tail_offset(pe, va):
+    reloc = _section(pe, b".reloc")
+    return reloc.PointerToRawData + (va - IMAGE_BASE - reloc.VirtualAddress)
+
+
 def patch_image(source):
     if hashlib.sha256(source).hexdigest() != SOURCE_SHA256:
-        raise ValueError("source does not match the exact supported 2026121207 build")
+        raise ValueError("source does not match the exact supported 2026121602 build")
     pe = pefile.PE(data=source, fast_load=True)
     if pe.OPTIONAL_HEADER.ImageBase != IMAGE_BASE:
         raise ValueError("unexpected image base")
     xdata = _section(pe, XDATA_SECTION)
     idata = _section(pe, IDATA_SECTION)
     rsrc = _section(pe, RSRC_SECTION)
-    pdata = _section(pe, b".pdata")
     xcave = xdata.PointerToRawData + xdata.Misc_VirtualSize
     icave = idata.PointerToRawData + idata.Misc_VirtualSize
     rcave = rsrc.PointerToRawData + rsrc.Misc_VirtualSize
-    pcave = pdata.PointerToRawData + pdata.Misc_VirtualSize
     xspare = xdata.SizeOfRawData - xdata.Misc_VirtualSize
     ispare = idata.SizeOfRawData - idata.Misc_VirtualSize
     rspare = rsrc.SizeOfRawData - rsrc.Misc_VirtualSize
-    pspare = pdata.SizeOfRawData - pdata.Misc_VirtualSize
     helper = make_helper(load_hall_spawn())
     if IMAGE_BASE + xdata.VirtualAddress + xdata.Misc_VirtualSize != STUB_ADDRESS:
         raise ValueError("unexpected .xdata padding address")
@@ -253,21 +198,15 @@ def patch_image(source):
         raise ValueError("unexpected .idata padding address")
     if IMAGE_BASE + rsrc.VirtualAddress + rsrc.Misc_VirtualSize != WE_STUB_ADDRESS:
         raise ValueError("unexpected .rsrc padding address")
-    if IMAGE_BASE + pdata.VirtualAddress + pdata.Misc_VirtualSize != HELPER_ADDRESS:
-        raise ValueError("unexpected .pdata padding address")
     if len(STUB) > xspare or source[xcave:xcave + xspare] != bytes(xspare):
         raise ValueError("expected empty .xdata padding is unavailable")
-    if (len(SPAWN_STUB) + len(GOLD_STUB) + len(CLEAR_STUB) > ispare
+    if (len(SPAWN_STUB) + len(GOLD_STUB) > ispare
             or source[icave:icave + ispare] != bytes(ispare)):
         raise ValueError("expected empty .idata padding is unavailable")
     if len(WE_STUB) > rspare or source[rcave:rcave + rspare] != bytes(rspare):
         raise ValueError("expected empty .rsrc padding is unavailable")
-    if len(helper) > pspare or source[pcave:pcave + pspare] != bytes(pspare):
-        raise ValueError("expected empty .pdata padding is unavailable")
     if GOLD_STUB_ADDRESS != SPAWN_STUB_ADDRESS + len(SPAWN_STUB):
         raise ValueError("unexpected gold stub address")
-    if CLEAR_STUB_ADDRESS != GOLD_STUB_ADDRESS + len(GOLD_STUB):
-        raise ValueError("unexpected clear stub address")
     hook = pe.get_offset_from_rva(HOOK - IMAGE_BASE)
     tick = pe.get_offset_from_rva(TICK_HOOK - IMAGE_BASE)
     if source[hook:hook + len(ORIGINAL)] != ORIGINAL:
@@ -279,18 +218,19 @@ def patch_image(source):
     result[icave:icave + len(SPAWN_STUB)] = SPAWN_STUB
     gold_at = icave + len(SPAWN_STUB)
     result[gold_at:gold_at + len(GOLD_STUB)] = GOLD_STUB
-    clear_at = gold_at + len(GOLD_STUB)
-    result[clear_at:clear_at + len(CLEAR_STUB)] = CLEAR_STUB
     result[rcave:rcave + len(WE_STUB)] = WE_STUB
-    result[pcave:pcave + len(helper)] = helper
-    for section in (xdata, idata, rsrc, pdata):
+    clear_at = _tail_offset(pe, CLEAR_STUB_ADDRESS)
+    helper_at = _tail_offset(pe, HELPER_ADDRESS)
+    tail_end = helper_at + len(helper)
+    if len(result) < tail_end:
+        result.extend(bytes(tail_end - len(result)))
+    result[clear_at:clear_at + len(CLEAR_STUB)] = CLEAR_STUB
+    result[helper_at:helper_at + len(helper)] = helper
+    for section in (xdata, idata, rsrc):
         header = section.get_file_offset()
         struct.pack_into("<I", result, header + 8, section.SizeOfRawData)
         chars = struct.unpack_from("<I", result, header + 0x24)[0]
-        extra = 0x20000000
-        if section is pdata:
-            extra |= 0x80000000
-        struct.pack_into("<I", result, header + 0x24, chars | extra)
+        struct.pack_into("<I", result, header + 0x24, chars | 0x20000000)
     result[hook:hook + len(ORIGINAL)] = make_hook_jump()
     result[tick:tick + len(TICK_ORIGINAL)] = make_tick_jump(HELPER_ADDRESS)
     return bytes(result)
@@ -298,13 +238,16 @@ def patch_image(source):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source", type=Path, help="unmodified 2026121207 Pebble.exe")
+    parser.add_argument("source", type=Path, help="unmodified 2026121602 Pebble.exe")
     parser.add_argument("output", type=Path, help="new output file; must not already exist")
     args = parser.parse_args()
     if args.source.resolve() == args.output.resolve():
         parser.error("source and output must be different files")
     try:
         modified = patch_image(args.source.read_bytes())
+        if len(modified) > args.source.stat().st_size:
+            from . import pbmod
+            modified = pbmod.make_copy_loadable(modified)
         with args.output.open("xb") as out:
             out.write(modified)
     except (OSError, ValueError, pefile.PEFormatError) as exc:

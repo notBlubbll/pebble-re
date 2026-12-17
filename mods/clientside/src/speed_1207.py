@@ -1,27 +1,26 @@
-"""Add `.speed 1-5` speed-stat scaling and automatic Hall speed to the 1207 client.
+"""Add `.speed 1-5` speed-stat scaling and automatic Hall speed to the 2026121602 client.
 
-The chat hook at `0x140038e29` (the `/` check after the `.godmode`/`.god`/`.heal` hook and
-before the `/` dispatcher and `summon-unlocker` dot hook) recognizes
-`.speed <1-5>` / `/speed <1-5>`, stores the multiplier in a 16-byte vector in
-the `.tls` section padding, prints `Speed set.`, and consumes the line. Valid
-commands are admin-only: the hook checks `client+0x5ec8` (the server `operator`
-flag); non-admins fall through so the local server can reply.
+The chat hook at `0x14003FB72` (the `/` check after the `.godmode`/`.god`/`.heal`
+hook) recognizes `.speed <1-5>` / `/speed <1-5>` (case-insensitive, optional
+trailing space/tab), stores the multiplier in a 16-byte vector in the `.tls`
+padding, prints `Speed set.`, and consumes the line. Valid commands are
+admin-only: the hook checks `client+0xB550` (the creative/operator mode byte);
+non-admins fall through so the local server can reply.
 
-The stat hook at `0x14022c999` replaces the client's per-tick speed-stat store
-(`movss [rsi+0xe6c4], xmm1`, after the normal equipment/Boots of Swiftness
-bonuses and the 0.25-1.5 clamp) with a multiply by that factor before the
-store. This is the same `client+0xe6c4` speed stat Boots of Swiftness raises by
-+0.25 (to 125%), so Equipment speed and actual walking scale together and the
-per-tick recompute no longer overwrites the command value.
+The stat hook at `0x1402D92A9` replaces the client's per-tick primary speed-stat
+store (`movss [rsi+0x145EC], xmm0`, returned by helper `0x1402B7310` after the
+Boots of Swiftness bonus and 0.25-1.5 clamp) with a multiply by that factor
+before the store. The companion store `[rsi+0x145F0], xmm1` at `0x1402D92B1` is
+left untouched.
 
-The stat hook also watches the current-realm discriminant at `client+0x3bc8`
+The stat hook also watches the realm discriminant at `client+0x8570`
 (1 = Hall). On entering the Hall it sets the factor to 2x for everyone; when
 leaving to Home/a dimension it restores 1x. A manual admin `.speed N` stays in
 effect until the next realm change.
 
 The cave lives in writable `.tls` padding; the section's virtual size is raised
-to its raw size and it is marked executable. Exact 2026121207 build only
-(SHA-256 8ade...).
+to its raw size and it is marked executable. Exact 2026121602 build only
+(SHA-256 ddda...23bd).
 """
 import argparse
 import hashlib
@@ -30,50 +29,26 @@ import struct
 
 import pefile
 
-SOURCE_SHA256 = "8ade0046db32508823d699e5fdaf936ad945e6850a4a7be91f7b71146d535610"
+SOURCE_SHA256 = "ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd"
 IMAGE_BASE = 0x140000000
-CHAT_HOOK = 0x140038E29
-CHAT_ORIGINAL = bytes.fromhex("803b2f0f8471290000")  # cmp byte [rbx],'/' ; je 0x14003b7a3
-STAT_HOOK = 0x14022C999
-STAT_ORIGINAL = bytes.fromhex("f30f118ec4e60000")    # movss [rsi+0xe6c4], xmm1
-STAT_RESUME = 0x14022C9A1
-CHAT_GATE_OFFSET = 0x105
+CHAT_HOOK = 0x14003FB72
+CHAT_ORIGINAL = bytes.fromhex("41803f2f0f842d1b0000")  # cmp byte [r15],'/' ; je 0x1400416a9
+STAT_HOOK = 0x1402D92A9
+STAT_ORIGINAL = bytes.fromhex("f30f1186ec450100")       # movss [rsi+0x145ec], xmm0
+STAT_RESUME = 0x1402D92B1
 STAT_HOOK_OFFSET = 0x140
+SPEED_VEC_OFFSET = 0xF0
+LAST_REALM_OFFSET = 0xF4
+CREATIVE_OFFSET = 0xB550
+REALM_OFFSET = 0x8570
+SPEED_STAT_OFFSET = 0x145EC
+PRINTER = 0x1402C37B0
+EPILOGUE = 0x140046DB7
+SLASH_TARGET = 0x1400416A9
+DOT_HOOK = 0x14003FB7C
 TLS_SECTION = b".tls"
-STUB_ADDRESS = 0x1426E0010                           # .tls VA + old virtual size
-STUB = bytes.fromhex(
-    "4883ff080f829d0000008a033c2e74083c2f0f858f0000008a43010c203c730f"
-    "85820000008a43020c203c7075798a43030c203c6575708a43040c203c657567"
-    "8a43050c203c64755e8a43063c2074043c0975530fb6430783e83183f8047747"
-    "4883ff08740f8a4b0880f920740780f9097402eb32e98b00000090f30f11055d"
-    "000000f30f110559000000488d153700000041b80d000000488b4c2468e8bec5"
-    "b3fde9a8e695fd803b2f0f84e3b695fde96d8d95fdf20f10af608600000f592d"
-    "1c000000e9fbeab4fdc2a7615370656564207365742e90909090909090909090"
-    "0000803f0000803f0000803f0000803ff30f590de8fffffff30f118ec4e60000"
-    "e98cc8b4fd488b4c246880b9c85e000000740bffc0f30f2ac0e95dffffffe984"
-    "ffffff0000000000000000000000000000000000000000000000000000000000"
-    "8b86c83b00003b058c0000007421890584000000ba0000803f83f8017505ba00"
-    "000040891577ffffff891575fffffff30f590d69fffffff30f118ec4e60000e9"
-    "0dc8b4fd00000000000000000000000000000000000000000000000000000000"
-    "0000000000000000000000000000000000000000000000000000000000000000"
-    "000000000000000000000000000000000000000000000000ffffffff"
-)
-SPEED_VEC_OFFSET = 0xE0
-LAST_REALM_OFFSET = 0x1D8
-FIXUPS = (
-    (0x9D, 0x9E, 0x14021C670),   # call local chat printer
-    (0xA2, 0xA3, 0x14003E75F),   # chat epilogue (consumed)
-    (0xAA, 0xAC, 0x14003B7A3),   # non-speed slash command -> dispatcher
-    (0xB0, 0xB1, 0x140038E32),   # non-speed plain chat -> original formatter / summon hook
-    (0xF1, 0xF4, STUB_ADDRESS + SPEED_VEC_OFFSET),  # old mulss xmm1, [factor]
-    (0x100, 0x101, STAT_RESUME), # old stat hook resume
-    (0x146, 0x148, STUB_ADDRESS + LAST_REALM_OFFSET),  # cmp realm, [last_realm]
-    (0x14E, 0x150, STUB_ADDRESS + LAST_REALM_OFFSET),  # store last_realm
-    (0x163, 0x165, STUB_ADDRESS + SPEED_VEC_OFFSET),   # store factor +0xE0
-    (0x169, 0x16B, STUB_ADDRESS + SPEED_VEC_OFFSET + 4),  # store factor +0xE4
-    (0x16F, 0x173, STUB_ADDRESS + SPEED_VEC_OFFSET),   # mulss xmm1, [factor]
-    (0x17F, 0x180, STAT_RESUME),  # resume after speed-stat store
-)
+STUB_ADDRESS = 0x142B66010                             # .tls VA + old virtual size
+STUB = bytes.fromhex("4883ff080f829b000000418a073c2e74083c2f0f858c000000418b47010d202020203d73706565757c410fb6470583c8203c64757041807f0620756941807f0731726241807f0735775b4883ff08740c418a47083c2074043c0975494c8b5c24704180bb50b5000000743a410fb6470783e830f30f2ac049bb0061b64201000000f3410f110348ba0861b6420100000041b80d000000488b4c2470e800d775fde9020d4efd41803f2f7405e9bc9a4dfde9e4b54dfd00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000803fffffffffc2a7615370656564207365742e00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004152415349bb0061b64201000000448b9670850000453b530474224589530449bb0061b6420100000041c7030000803f4183fa01750741c7030000004049bb0061b64201000000f3410f1013415b415af30f59d0f30f1196ec450100e9003177fd")
 
 
 def relative(opcode, at, target):
@@ -82,10 +57,9 @@ def relative(opcode, at, target):
 
 
 def make_stub(address=STUB_ADDRESS):
-    stub = bytearray(STUB)
-    for _pos, disp_at, target in FIXUPS:
-        struct.pack_into("<i", stub, disp_at, target - (address + disp_at + 4))
-    return bytes(stub)
+    if address != STUB_ADDRESS:
+        raise ValueError("speed stub is assembled for the fixed .tls padding address")
+    return STUB
 
 
 def make_chat_jump(address=STUB_ADDRESS):
@@ -97,20 +71,15 @@ def make_stat_jump(address=STUB_ADDRESS):
             + b"\x90" * (len(STAT_ORIGINAL) - 5))
 
 
-def _section(pe):
-    tls = next((s for s in pe.sections if s.Name.rstrip(b"\0") == TLS_SECTION), None)
-    if tls is None:
-        raise ValueError("tls section not found")
-    return tls
-
-
 def patch_image(source):
     if hashlib.sha256(source).hexdigest() != SOURCE_SHA256:
-        raise ValueError("source does not match the exact supported 2026121207 build")
+        raise ValueError("source does not match the exact supported 2026121602 build")
     pe = pefile.PE(data=source, fast_load=True)
     if pe.OPTIONAL_HEADER.ImageBase != IMAGE_BASE:
         raise ValueError("unexpected image base")
-    tls = _section(pe)
+    tls = next((s for s in pe.sections if s.Name.rstrip(b"\0") == TLS_SECTION), None)
+    if tls is None:
+        raise ValueError("tls section not found")
     old_size = tls.Misc_VirtualSize
     spare = tls.SizeOfRawData - old_size
     cave = tls.PointerToRawData + old_size
@@ -141,7 +110,7 @@ def patch_image(source):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source", type=Path, help="unmodified 2026121207 Pebble.exe")
+    parser.add_argument("source", type=Path, help="unmodified 2026121602 Pebble.exe")
     parser.add_argument("output", type=Path, help="new output file; must not already exist")
     args = parser.parse_args()
     if args.source.resolve() == args.output.resolve():

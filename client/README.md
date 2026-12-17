@@ -1,7 +1,9 @@
 # Pebble minimal GUI test client (`client/`)
 
-A small, dependency-free test client for **Pebble** build `2026121207`. It is
-inspired by [`hayattgd/pebble_client`](https://github.com/hayattgd/pebble_client):
+A small, dependency-free test client for the **Pebble** wire protocol. Protocol
+work was verified against build `2026121207`; the installed game build is now
+`2026121602`, while the client still pins `BUILD = 2026121207` (protocol
+version 4) in `client/protocol.py`. It is inspired by [`hayattgd/pebble_client`](https://github.com/hayattgd/pebble_client):
 the same capture-verified wire protocol, edit-overlay model, approximate terrain
 generator and local block palette bridge, reimplemented in Python with Tkinter so
 it launches with nothing but the standard library.
@@ -13,6 +15,12 @@ The window is split like an in-game debug client:
 - **Right** — the in-game window: a real-time software-projected voxel view with
   editable terrain, server edits, other players, chat/HUD, held item and a
   crosshair. Drag in the window to look around; WASD moves.
+
+Field offsets used by the clientside mods moved in 1602 (for example fly
+toggle `client+0x1460B`, fly capability `client+0x14DF5`, connection state
+`client+0x8328`, pose latch `client+0xB94A`), and the 1602 pose-motion packer is
+`0x1403B74D0`. The `motion` bit layout and `MOTION2_*` flags below were
+reversed on 1207 and have not been re-verified against 1602.
 
 Everything under `client/` is the client itself. Tests live in
 [`_re/test_gui_client.py`](../_re/test_gui_client.py).
@@ -90,7 +98,8 @@ reconnect / invite fields are all editable before pressing **Connect**.
   `tls://` addresses); plain TCP for local emulator/proxy/custom addresses.
 - 4-byte big-endian length-prefixed UTF-8 JSON frames, `0x4000` frame cap and
   standard JSON framing errors (`client/protocol.py`).
-- `hello` (`version: 4`, `build: 2026121207`, name, `invite` or `reconnect`) ->
+- `hello` (`version: 4`, `build: 2026121207` - the pinned constant, see above -
+  name, `invite` or `reconnect`) ->
   `welcome`; lobby requests `list_realms`, `get_progress`, `get_paintings`,
   `client_info`; default `join` of the player's home realm; `ping`/`pong` keepalive
   every 5 s; graceful `leaving` on disconnect.
@@ -128,9 +137,12 @@ reconnect / invite fields are all editable before pressing **Connect**.
 - **Realms**: `realms`, `dimension_directory`, `dimension_entries`, `joined`,
   `operator`, `game_mode`, `clock`, `vitals`, `progress_saved`,
   `progress_rejected`, `error`, `update_required`, `pong`.
-- **Pose motion**: `pose_motion` carries the 2026121207 u64 `motion`, decoded
-  and encoded with the official binary's 14-byte Motion layout (encoder
-  `0x1402f33f0`, serializer `0x141124500`, deserializer `0x141124620`):
+- **Pose motion**: `pose_motion` carries the u64 `motion` as reversed from
+  build `2026121207` (14-byte Motion layout; historical 1207 addresses:
+  encoder `0x1402f33f0`, serializer `0x141124500`, deserializer `0x141124620`).
+  On `2026121602` the pose builder is `0x1403B7830` and the motion packer
+  `0x1403B74D0` (latch `client+0xB94A`), but the bit layout below has not been
+  re-verified for 1602:
   - bits 0-7: action/swing counter (`world+0x61e8`, increments on swing/edit);
   - bits 8-15: primary flags (sneaking, sprinting, moving, blocking, using
     item, swinging, holding item right, lantern/left);
@@ -255,7 +267,8 @@ client does not implement the official slash-command parser).
 ## Official server test results
 
 These read-only/live checks were run on **2026-12-15** against
-`tls://pebbleworlds.com:28443` (build `2026121207`) using this client's
+`tls://pebbleworlds.com:28443` (build `2026121207`, the historical baseline;
+the installed build is now `2026121602`) using this client's
 `NetClient` and `protocol` code. No account credentials, tokens, profile blobs
 or private world geometry are reproduced here.
 
@@ -303,7 +316,7 @@ python -m unittest _re.test_gui_client -v
 | `client/__main__.py` | `python -m client` launcher and CLI arguments |
 | `client/app.py` | Tkinter UI, console commands, action/movement state, software voxel renderer |
 | `client/net.py` | TCP/TLS connection, handshake, keepalive, background packet pump |
-| `client/protocol.py` | framing/codec, `cells` (ordinary + extended), progress gzip pages, looks, real 1207 motion u64, realm bounds |
+| `client/protocol.py` | framing/codec, `cells` (ordinary + extended), progress gzip pages, looks, `motion` u64 (1207-reversed layout), realm bounds |
 | `client/terrain.py` | deterministic terrain approximation, block palette/state bridge, Hall base slab/overlay helper |
 | `client/README.md` | this document |
 | `_re/test_gui_client.py` | offline protocol/terrain tests plus loopback integration tests |
@@ -318,7 +331,8 @@ python -m unittest _re.test_gui_client -v
 - **Hall template fallback.** The exact official Hall base generation is not
   extracted; the client uses a flat floor slab at `y = 64` plus the decoded
   official Hall overlay so the supplied geometry is walkable and correctly placed.
-- **`motion` semantics** follow the reversed 1207 encoder/deserializer layout.
+- **`motion` semantics** follow the reversed 1207 encoder/deserializer layout;
+  the bit layout has not been re-verified on 2026121602.
   Some rare flags (the activity bit and the two secondary flags derived from
   the local simulation's portal/special state) are exposed as raw fields and
   default to zero; held-item descriptors are exact for the captured Wand/

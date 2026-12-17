@@ -25,8 +25,21 @@ import sys
 
 from . import memory_patch, pbmod
 
-DEFAULT_ASSETS = Path(os.environ.get("APPDATA", "")) / "Pebble" / "updates" / "2026121207" / "Pebble" / "assets"
-DEFAULT_GAME = Path(os.environ.get("APPDATA", "")) / "Pebble" / "updates" / "2026121207" / "Pebble" / "Pebble.exe"
+BUILD = "2026121602"
+
+def _installed_root():
+    candidates = [
+        Path(os.environ.get("APPDATA", "")) / "Pebble" / "updates" / BUILD / "Pebble",
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Pebble",
+    ]
+    for root in candidates:
+        if (root / "Pebble.exe").is_file() and (root / "assets").is_dir():
+            return root
+    return candidates[-1]
+
+_INSTALLED = _installed_root()
+DEFAULT_ASSETS = _INSTALLED / "assets"
+DEFAULT_GAME = _INSTALLED / "Pebble.exe"
 DEFAULT_CACHE = Path(os.environ.get("TEMP", ".")) / "opencode" / "pbmod-cache"
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -53,6 +66,8 @@ def build(game, mods, cache):
     """Return the path of the patched executable, creating it if needed."""
     source = game.read_bytes()
     patched, report = pbmod.apply_mods(source, mods)
+    if len(patched) > len(source):
+        patched = pbmod.make_copy_loadable(patched)
     # The key must cover the patch bytes, not just the names: editing a mod
     # without bumping its version must still produce a different output file,
     # otherwise the never-overwrite guard blocks the rebuild.
@@ -77,7 +92,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--game", type=Path, default=DEFAULT_GAME,
-                        help=f"unmodified 2026121207 Pebble.exe (default: {DEFAULT_GAME})")
+                        help=f"unmodified {BUILD} Pebble.exe (default: {DEFAULT_GAME})")
     parser.add_argument("--mod", action="append", default=[], metavar="FILE.pbmod",
                         help="optional .pbmod package (repeatable); default: built-in Python mods")
     parser.add_argument("--mods-dir", type=Path, default=None,

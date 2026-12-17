@@ -1,9 +1,31 @@
 # Launching Pebble with mods
 
 All commands below run from the **repository root** on Windows, with Python 3
-and `pefile` installed. The target is the installed build
-`%APPDATA%\Pebble\updates\2026121207\Pebble\Pebble.exe` (SHA-256
-`8ade0046db32508823d699e5fdaf936ad945e6850a4a7be91f7b71146d535610`).
+and `pefile` installed. The current target is **build 2026121602**, installed at
+`%LOCALAPPDATA%\Programs\Pebble\Pebble.exe` on the target machine, with SHA-256
+`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`.
+
+The per-mod sources are still named `*_1207.py`, but every patcher and constant
+in the default set targets 2026121602; 2026121207 is only the historical
+baseline their offsets were first derived from.
+
+## Launcher defaults
+
+Without overrides, `python -m mods.clientside.src.launcher` (or
+`mods\launch.cmd`) resolves:
+
+- **game** (`--game`): `%APPDATA%\Pebble\updates\2026121602\Pebble\Pebble.exe`
+  if that directory has both `Pebble.exe` and `assets`; otherwise
+  `%LOCALAPPDATA%\Programs\Pebble\Pebble.exe`. The target install has only the
+  Programs path.
+- **assets** (`--assets`): `<installed root>\assets`, exported to the game as
+  `PEBBLE_ASSETS`. It is resolved independently of `--game`, so pass both when
+  pointing at another install.
+- **cache** (`--cache`): `%TEMP%\opencode\pbmod-cache`, used only by `--copy`.
+- **saves** (`--saves`): unset by default; `--local` sets
+  `<repo>\_re\local-profile`.
+
+With no action flag, the launcher behaves as `--list`.
 
 ## 1. Verify first (always safe)
 
@@ -14,47 +36,98 @@ mods\launch.cmd --dry-run
 Expected:
 
 ```text
-Verified 68 patches from 11 mod(s) against C:\Users\<you>\AppData\Roaming\Pebble\updates\2026121207\Pebble\Pebble.exe
+Verified 64 patches from 12 mod(s) against C:\Users\<you>\AppData\Local\Programs\Pebble\Pebble.exe
 Nothing written; no game process started.
 ```
 
-No executable is modified and no `.pbmod` file is needed.
+The first line repeats the resolved `--game` path. `--dry-run` reads that exe,
+checks each mod's target SHA-256 and every original byte, and writes nothing:
+no cache, no exe, no game process.
 
-## 2. Local server + mods
+## 2. Inspect the mods
 
-`--local` is a preset for the local emulator:
+```powershell
+mods\launch.cmd --list
+```
+
+prints each mod's name, version and target build, its description, and every
+patch as `name  VA-or-offset  original-hex -> patch-hex`:
+
+```text
+creative-unlocker 1.3.0  target build 2026121602
+  ...
+  creative-inventory-gate-1        0x1403b7135       0f85a1000000 -> 909090909090
+
+pose-motion 0.1.0  target build 2026121602
+  ...
+  pose-motion-branch               0x1403b786d       750e -> 9090
+```
+
+The default set is 12 mods with 64 patches. `--list` writes nothing.
+
+## 3. Memory mode vs `--copy`
+
+`--launch` defaults to **memory mode** (Windows only; `--memory` is the
+explicit form). The launcher starts the pristine installed exe suspended,
+finds the child's ASLR image base in its PEB, verifies every original byte
+against the live mapping, makes the touched pages executable+writable, writes
+the patches with `WriteProcessMemory`, flushes the instruction cache, and
+resumes it. No file on disk changes and no code is injected from another
+process.
+
+`--copy` is the optional on-disk mode:
+
+```powershell
+mods\launch.cmd --copy             # build only; print the cached path
+mods\launch.cmd --launch --copy    # build (or reuse) and run the copy
+```
+
+It applies the same mod set to a byte copy of the installed exe, makes the
+result loadable (see [`PACKAGES.md`](PACKAGES.md)), and caches it as
+`%TEMP%\opencode\pbmod-cache\<first-mod>-<modset hash>.exe`. The hash covers
+the target hash, mod names/versions, patch addresses and patch bytes, so an
+edited mod rebuilds. An existing cache file with different contents is refused,
+never overwritten. `--copy` is the only mode that writes an `.exe`.
+
+Every launched client gets `PEBBLE_HANDED_OFF=1` (so the updater cannot hand off
+to the installed build) and `PEBBLE_BROWSER_LOGIN=0`.
+
+## 4. Local server + mods
+
+`--local` is a preset that fills only values you did not pass explicitly:
 
 - game server: `127.0.0.1:28444`
 - local auth/website: `http://127.0.0.1:28081`
 - title label: `Pebble custom`
 - saves root: `_re\local-profile`
 
-### Easiest: one script starts services and the modded client
+One script starts services and the modded client. Pass `-GameExe` because the
+script's own default searches `%APPDATA%\Pebble\updates`, where this install is
+not present:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File _re\start_local.ps1 -AllowSharedProfile
+powershell -ExecutionPolicy Bypass -File _re\start_local.ps1 -AllowSharedProfile -GameExe "$env:LOCALAPPDATA\Programs\Pebble\Pebble.exe"
 ```
 
-Add `-GuestMode` for unauthenticated local testing. Add `-NoMods` to launch a
-raw unmodded client instead. Use `-NoGame` to start only the services.
+Add `-GuestMode` for unauthenticated local testing, `-NoMods` for a raw
+unmodded client, or `-NoGame` to start only the services.
 
-### Or start services and the client separately
+Or run services and client separately:
 
 ```powershell
-# terminal 1: start only the local auth + game server (uses _re\state and the fitted Hall map if present)
+# terminal 1: local auth + game server only
 powershell -ExecutionPolicy Bypass -File _re\start_local.ps1 -NoGame -GuestMode
 
-# terminal 2: launch the modded client against them
+# terminal 2: modded client against them
 mods\launch.cmd --launch --local
 ```
 
-Manual server-only form, if you prefer setting the environment yourself:
+Manual server-only form:
 
 ```powershell
 $env:PEBBLE_PORT = '28444'
 $env:PEBBLE_ACCOUNT_DB = ''          # guest mode; any name works
 $env:PEBBLE_ADMIN_USERS = 'test'
-$env:PEBBLE_HALL_CELLS = (Join-Path (Get-Location) '_re\state\hall_cells_hub_terraform_fit.txt')
 python _re\server.py
 ```
 
@@ -65,11 +138,10 @@ python _re\local_auth.py --port 28081
 mods\launch.cmd --launch --local
 ```
 
-The local Hall snapshot is loaded from `PEBBLE_HALL_CELLS`. The fitted Hub
-Terraform snapshot lives at `_re\state\hall_cells_hub_terraform_fit.txt` and
-takes about half a minute to apply on first join.
+`PEBBLE_HALL_CELLS` loads the local Hall snapshot; `start_local.ps1` sets it
+when `_re\state\hall_cells_hub_terraform_fit.txt` exists.
 
-## 3. Local proxy + mods
+## 5. Local proxy + mods
 
 ```powershell
 # terminal 1: proxy listens on 127.0.0.1:28443 -> pebbleworlds.com:28443
@@ -79,36 +151,33 @@ python _re\proxy.py
 mods\launch.cmd --launch --proxy
 ```
 
-`--proxy` sets server `127.0.0.1:28443`, title `Pebble proxy`, and the official
-website `https://pebbleworlds.com`. You can also use
-`powershell -ExecutionPolicy Bypass -File _re\start_proxy_client.ps1`.
+`--proxy` sets server `127.0.0.1:28443`, title `Pebble proxy` and the official
+website `https://pebbleworlds.com`. `_re\start_proxy_client.ps1` launches the
+same thing; pass `-GameExe "$env:LOCALAPPDATA\Programs\Pebble\Pebble.exe"` if
+its default `%APPDATA%\Pebble\updates` search finds nothing.
 
-## 4. Official server, direct with mods
+## 6. Official server, direct with mods
 
 ```powershell
 mods\launch.cmd --launch
 ```
 
-No server override is passed, so the client uses its normal official settings.
+No preset is applied, so the client uses its normal official settings.
 
-## 5. Optional: patched exe on disk
-
-Memory patching is the default and modifies nothing on disk. To build and run a
-cached patched executable instead:
+## 7. Autologin
 
 ```powershell
-mods\launch.cmd --launch --copy
+mods\launch.cmd --launch --local --autologin
 ```
 
-To only build the copy and print its path:
-
-```powershell
-mods\launch.cmd --copy
-```
-
-The cache is `%TEMP%\opencode\pbmod-cache\<first-mod>-<hash>.exe`. Existing
-cache files with different contents are never overwritten. The launcher sets
-`PEBBLE_HANDED_OFF=1` so the updater cannot replace the patched copy.
+With `--launch`, a background thread drives the title menu instead of patching
+it: it finds a visible top-level window whose title contains
+`--autologin-title` (default `Pebble`), narrows to the pid it just launched,
+brings the window to the foreground and sends at most `--autologin-presses`
+Enter presses (default 4), 2 seconds apart. With `psutil` installed it stops as
+soon as the process has an established connection to the server port (from
+`PEBBLE_SERVER`, else `28443`); without `psutil` it cannot confirm the join and
+stops after the first press. It foregrounds the window before sending any keys.
 
 ## Useful flags
 
@@ -116,32 +185,37 @@ cache files with different contents are never overwritten. The launcher sets
 |---|---|
 | `--local` | preset: local emulator `28444`, web `28081`, saves `_re\local-profile` |
 | `--proxy` | preset: proxy `28443`, official website, title `Pebble proxy` |
-| `--launch` | start the game (memory patched unless `--copy` is given) |
+| `--launch` | start the game (memory patched unless `--copy`) |
+| `--memory` | explicit form of the default memory mode |
 | `--copy` | optional on-disk patched copy; with `--launch` runs that copy |
 | `--dry-run` | validate patches against the installed build; write nothing |
 | `--list` | show every mod and patch address/bytes |
-| `--saves PATH` | override `PEBBLE_SAVES` save/account root |
-| `--server HOST:PORT` | override `PEBBLE_SERVER` |
+| `--game PATH` | use a specific `Pebble.exe` |
+| `--assets PATH` | assets directory (`PEBBLE_ASSETS`) |
+| `--cache DIR` | cache directory for `--copy` |
+| `--saves PATH` | `PEBBLE_SAVES` save/account root |
+| `--server HOST:PORT` | `PEBBLE_SERVER` |
 | `--server-name NAME` | title-screen server label |
 | `--web-url URL` | website login base URL |
-| `--game PATH` | use a specific `Pebble.exe` |
-| `--autologin` | try pressing Play on the title menu after launch |
-| `--mod FILE.pbmod` | optional custom package instead of built-in Python mods |
-| `--mods-dir DIR` | optional directory of `*.pbmod` packages |
+| `--autologin` | press Play on the title menu after launch |
+| `--autologin-presses N` | maximum Enter presses (default 4) |
+| `--autologin-title TEXT` | window title substring (default `Pebble`) |
+| `--mod FILE.pbmod` | optional custom package (repeatable); replaces the built-in set |
+| `--mods-dir DIR` | directory of `*.pbmod` packages instead of the built-in set |
 
-`--local`/`--proxy` only fill in values you did not pass explicitly.
+`--local` and `--proxy` are mutually exclusive and only fill values you did not
+pass explicitly.
 
 ## Troubleshooting
 
-- **Wrong build / hash**: verify the installed 1207 executable and its SHA-256;
-  the repo-root `Pebble.exe` is the older 1206 build and is not the default.
+- **Wrong build / hash**: `--dry-run` refuses a `Pebble.exe` whose SHA-256 is
+  not `ddda...23bd`; check that `--game` points at the 2026121602 install.
 - **`pefile` missing**: `python -m pip install pefile`.
-- **Game window hidden**: run the launcher normally (it forces a normal show
-  state); if launched through a hidden parent, restore the window before
-  sending keys/clicks.
-- **Port already in use**: stop the existing listener on `28444`/`28081` (local)
-  or `28443` (proxy), or pass different ports to the server and launcher.
-- **Title screen stays open**: press Play (or use `--autologin`); for local
-  server use the local-profile login.
-- **No mods appear to work**: run `mods\launch.cmd --dry-run` and check the
-  launch line says `memory: 68 patches from 11 mod(s)`.
+- **Game window hidden**: the launcher forces a normal show state; autologin
+  also needs a visible, focusable window.
+- **Port already in use**: stop the listener on `28444`/`28081` (local) or
+  `28443` (proxy), or pass different ports to the server and launcher.
+- **Title screen stays open**: press Play, or use `--autologin`.
+- **No mods appear to work**: `mods\launch.cmd --dry-run` should print
+  `Verified 64 patches from 12 mod(s)`; a launch prints
+  `memory: 64 patches from 12 mod(s)`.

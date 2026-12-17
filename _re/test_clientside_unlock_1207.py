@@ -1,4 +1,4 @@
-"""Offline tests for the clientside 1207 unlock patcher; never launches a client."""
+"""Offline tests for the clientside 1602 unlock patcher; never launches a client."""
 import hashlib
 import os
 from pathlib import Path
@@ -10,8 +10,21 @@ import unittest
 
 from mods.clientside.src import unlock_1207 as unlock
 
-INSTALLED_1207 = Path(os.environ.get("APPDATA", "")) / "Pebble" / "updates" / "2026121207" / "Pebble" / "Pebble.exe"
-HAVE_SOURCE = INSTALLED_1207.is_file() and hashlib.sha256(INSTALLED_1207.read_bytes()).hexdigest() == unlock.SOURCE_SHA256
+
+def _installed_1602():
+    candidates = [
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Pebble" / "Pebble.exe",
+        Path(os.environ.get("APPDATA", "")) / "Pebble" / "updates" / "2026121602" / "Pebble" / "Pebble.exe",
+    ]
+    for path in candidates:
+        if path.is_file():
+            return path
+    return candidates[-1]
+
+
+INSTALLED_1602 = _installed_1602()
+HAVE_SOURCE = (INSTALLED_1602.is_file()
+               and hashlib.sha256(INSTALLED_1602.read_bytes()).hexdigest() == unlock.SOURCE_SHA256)
 
 
 class PatcherMetadata(unittest.TestCase):
@@ -24,6 +37,7 @@ class PatcherMetadata(unittest.TestCase):
     def test_patch_list_is_same_length_unique_and_effective(self):
         names = [name for name, *_ in unlock.SCALAR_PATCHES]
         self.assertEqual(len(names), len(set(names)))
+        self.assertEqual(len(unlock.SCALAR_PATCHES), 24)
         for name, va, original, replacement in unlock.SCALAR_PATCHES:
             with self.subTest(name=name):
                 self.assertEqual(len(original), len(replacement))
@@ -32,30 +46,29 @@ class PatcherMetadata(unittest.TestCase):
                 self.assertIsInstance(replacement, bytes)
 
     def test_unknown_command_fallback_is_never_patched(self):
-        # 0x140069a01 is the "That command is unavailable in this session."
-        # emitter. Patching it would mis-dispatch every unknown command.
-        emitter = 0x140069A01
+        # 0x14006EC8A is the 1602 "Unknown command: /..." template emitter.
+        emitter = 0x14006EC8A
         for name, va, *_ in unlock.SCALAR_PATCHES:
             self.assertGreaterEqual(abs(va - emitter), 0x100,
                                     f"{name} must stay clear of the unknown-command fallback")
             self.assertTrue(va < emitter or va > emitter + 0x20, name)
 
-    def test_table_constants(self):
-        self.assertEqual(unlock.WHITELIST_GIVE_ARM - unlock.WHITELIST_TABLE, -0x1C3C0C9)
-        self.assertEqual(unlock.WHITELIST_ALLOWED, 26)
-        self.assertEqual(unlock.WHITELIST_ENTRIES, 206)
-        self.assertNotEqual(unlock.WHITELIST_DENY_ARM, unlock.WHITELIST_GIVE_ARM)
+    def test_creative_inventory_constants(self):
+        self.assertEqual(unlock.CREATIVE_INVENTORY_FUNCTION, 0x1403B70E0)
+        self.assertEqual(unlock.CREATIVE_INVENTORY_CATALOGUE, 0x142576F98)
+        self.assertEqual(unlock.CREATIVE_INVENTORY_ITEM_COUNT, 749)
+        self.assertEqual(len(unlock.CREATIVE_INVENTORY_GATES), 14)
 
 
-@unittest.skipUnless(HAVE_SOURCE, "installed 2026121207 build not available")
+@unittest.skipUnless(HAVE_SOURCE, "installed 2026121602 build not available")
 class PatcherAgainstInstalledBuild(unittest.TestCase):
     def setUp(self):
-        self.source = INSTALLED_1207.read_bytes()
+        self.source = INSTALLED_1602.read_bytes()
         self.patched, self.applied = unlock.patch_image(self.source)
 
     def test_size_and_everything_outside_patch_sites_is_unchanged(self):
         self.assertEqual(len(self.patched), len(self.source))
-        self.assertEqual(self.applied[-1], "creative-inventory-item-arm")
+        self.assertEqual(self.applied[-1], "creative-inventory-hard-deny-2")
         pe = unlock.pefile.PE(data=self.source, fast_load=True)
         allowed = set()
         for _, va, original, _ in unlock.SCALAR_PATCHES:
@@ -77,7 +90,7 @@ class PatcherAgainstInstalledBuild(unittest.TestCase):
 
     def test_emitter_bytes_are_untouched(self):
         pe = unlock.pefile.PE(data=self.source, fast_load=True)
-        offset = pe.get_offset_from_rva(0x140069A01 - unlock.IMAGE_BASE)
+        offset = pe.get_offset_from_rva(0x14006EC8A - unlock.IMAGE_BASE)
         self.assertEqual(self.patched[offset:offset + 16], self.source[offset:offset + 16])
 
     def test_repeated_patch_is_stable(self):
@@ -88,7 +101,7 @@ class PatcherAgainstInstalledBuild(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "patched.exe"
             run = [sys.executable, str(Path(unlock.__file__)),
-                   str(INSTALLED_1207), str(out)]
+                   str(INSTALLED_1602), str(out)]
             dry = subprocess.run(run + ["--dry-run"], capture_output=True, text=True, timeout=120)
             self.assertEqual(dry.returncode, 0, dry.stderr)
             self.assertIn("nothing written", dry.stdout)

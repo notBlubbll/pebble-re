@@ -7,7 +7,7 @@ to a copy of the game and refuses anything that does not match.
     {"format": "pbmod/1",
      "name": "creative-unlocker",
      "version": "1.0.0",
-     "target_build": 2026121207,
+     "target_build": 2026121602,
      "target_sha256": "<64 hex>",
      "description": "...",
      "patches": [{"name": "...", "va": "0x140068ba4",
@@ -19,6 +19,7 @@ and may not overlap another patch from any loaded mod.
 import hashlib
 import json
 from pathlib import Path
+import struct
 import zipfile
 
 import pefile
@@ -137,6 +138,26 @@ def write(path, mod):
         archive.writestr(MANIFEST, json.dumps(manifest, indent=1))
 
 
+def _patch_offset(pe, base, rva):
+    """Return (file_offset, virtual_tail) for an RVA.
+
+    PE images map the final section to a page boundary even when its raw data
+    stops earlier.  The bytes after SizeOfRawData up to that page boundary are
+    zero-filled at runtime; a VA in that mapped zero tail is addressed by its
+    would-be file offset so apply_mods can extend its result for --copy.
+    """
+    try:
+        return pe.get_offset_from_rva(rva), False
+    except pefile.PEFormatError:
+        for section in pe.sections:
+            start = section.VirtualAddress
+            raw_end = start + section.SizeOfRawData
+            aligned_end = (raw_end + 0xFFF) & ~0xFFF
+            if raw_end <= rva < aligned_end:
+                return section.PointerToRawData + (rva - start), True
+        raise ModError(f"address RVA {rva:#x} is outside the file and mapped section tails") from None
+
+
 def apply_mods(source, mods):
     """Return (patched_bytes, report). Never mutates `source`."""
     digest = hashlib.sha256(source).hexdigest()
@@ -150,14 +171,20 @@ def apply_mods(source, mods):
     used, report = [], []
     for mod in mods:
         for patch in mod["patches"]:
+            virtual_tail = False
             if "offset" in patch:
                 offset = patch["offset"]
             else:
-                offset = pe.get_offset_from_rva(patch["va"] - base)
-            if offset < 0 or offset + len(patch["original"]) > len(result):
+                offset, virtual_tail = _patch_offset(pe, base, patch["va"] - base)
+            end = offset + len(patch["original"])
+            if end > len(result):
+                if not virtual_tail:
+                    raise ModError(f"{mod['name']}/{patch['name']}: "
+                                   f"{patch.get('va', patch.get('offset')):#x} is outside the file")
+                result.extend(bytes(end - len(result)))
+            if offset < 0:
                 raise ModError(f"{mod['name']}/{patch['name']}: "
                                f"{patch.get('va', patch.get('offset')):#x} is outside the file")
-            end = offset + len(patch["original"])
             for start, stop, owner in used:
                 if offset < stop and start < end:
                     raise ModError(f"{mod['name']}/{patch['name']}: overlaps {owner} "
@@ -171,3 +198,36 @@ def apply_mods(source, mods):
             used.append((offset, end, f"{mod['name']}/{patch['name']}"))
             report.append((mod["name"], patch["name"], patch.get("va", patch.get("offset"))))
     return bytes(result), report
+
+
+def make_copy_loadable(patched):
+    """Extend the last section header when patches grew the mapped zero tail.
+
+    Used only for on-disk --copy builds; memory mode writes the mapped tail
+    directly in the suspended process.  The raw size is rounded to
+    FileAlignment so Windows accepts the PE, and the section is marked both
+    executable and writable (the slash-prefix helper keeps mutable Hall-spawn
+    and pending-snap data in that tail).
+    """
+    data = bytes(patched)
+    pe = pefile.PE(data=data, fast_load=True)
+    last = max(pe.sections, key=lambda s: s.VirtualAddress)
+    needed = len(data) - last.PointerToRawData
+    if needed <= last.SizeOfRawData:
+        return data
+    if last.VirtualAddress + needed > pe.OPTIONAL_HEADER.SizeOfImage:
+        raise ModError("patched image tail exceeds SizeOfImage")
+    align = pe.OPTIONAL_HEADER.FileAlignment or 0x200
+    raw_size = (needed + align - 1) // align * align
+    if last.VirtualAddress + raw_size > pe.OPTIONAL_HEADER.SizeOfImage:
+        raise ModError("patched image tail exceeds SizeOfImage")
+    result = bytearray(data)
+    target_len = last.PointerToRawData + raw_size
+    if len(result) < target_len:
+        result.extend(bytes(target_len - len(result)))
+    header = last.get_file_offset()
+    struct.pack_into("<I", result, header + 8, max(last.Misc_VirtualSize, needed))
+    struct.pack_into("<I", result, header + 16, raw_size)
+    chars = struct.unpack_from("<I", result, header + 0x24)[0]
+    struct.pack_into("<I", result, header + 0x24, chars | 0x20000000 | 0x80000000)
+    return bytes(result)

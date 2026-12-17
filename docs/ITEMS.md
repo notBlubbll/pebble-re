@@ -1,15 +1,24 @@
 # Pebble item system and catalogue
 
 > **Incomplete research catalogue:** 214 item records with token and display
-> name have been decoded statically for this build. The full item and block ID
-> maps and most item-to-slot bindings are not yet known; slot guesses are not
-> authoritative.
+> name have been decoded statically for the 1207 baseline build. The full item
+> and block ID maps and most item-to-slot bindings are not yet known; slot
+> guesses are not authoritative.
+>
+> For the current **1602** build the id space is 256-749: ids 650-749 are new
+> and id 625 is renamed Magnetic Dust (see §2.5.7).
 
 Jump to the [numeric item table](#item-ids), [item token table](#item-table),
 or [inventory and equipment fields](#equipment-slots).
 
-Target of this revision: **build `2026121207`**, `Pebble.exe` PE32+ x86-64,
-40,893,440 bytes, SHA256
+Target of this revision: **build `2026121602`**, `Pebble.exe` PE32+ x86-64,
+45,645,824 bytes, SHA256
+`DDDA72D416682BEFDC914A4129C1613493B32EB7446ACD2AC88463AB206F23BD`
+(installed at `D:\Users\Administrator\AppData\Local\Programs\Pebble\Pebble.exe`,
+image base `0x140000000`).
+
+Previous revision target (kept as historical baseline): **build `2026121207`**,
+`Pebble.exe` PE32+ x86-64, 40,893,440 bytes, SHA256
 `8ADE0046DB32508823D699E5FDAF936AD945E6850A4A7BE91F7B71146D535610`
 (installed at `%APPDATA%\Pebble\updates\2026121207\Pebble\Pebble.exe`).
 
@@ -17,6 +26,7 @@ Binary copies in this workspace, for disambiguation:
 
 | build | location | size | SHA256 |
 |---|---|---|---|
+| 2026121602 | `D:\Users\Administrator\AppData\Local\Programs\Pebble\Pebble.exe` | 45,645,824 | `DDDA72D4...6F23BD` |
 | 2026121207 | `%APPDATA%\Pebble\updates\2026121207\Pebble\Pebble.exe` | 40,893,440 | `8ADE0046...535610` |
 | 2026121206 | repository root `Pebble.exe` | 40,798,208 | `7749E10C25CD3F271E0388AF6E32D9B91C95DB97CBBCF4F077E4B72F370A7DCA` |
 | 2026121203 | `_re/binaries/Pebble-5faee8db...558270f3.exe` | 40,777,216 | `5FAEE8DB2F796EFD1D1ECC3B363C9B47F87EB5B04D5AAF6512C6C076558270F3` |
@@ -32,6 +42,10 @@ How to read addresses and line numbers in this file:
   alone does not prove which build it was read from.
 - The address of a literal moves between builds. Re-derive it; never reuse an
   address across builds without checking.
+- Sections and notes marked **[1602]** are current-build findings for
+  `2026121602`; their VAs use the `0x140000000` image base. Sections marked
+  **[1207]**, or written against the 1203 build, are kept as historical evidence
+  and may not hold for the installed build.
 
 Evidence sources used below:
 
@@ -808,6 +822,194 @@ but an empty display, and 41 have unresolved fields. This static accounting
 does not establish how any entry behaves at runtime, nor the meaning of IDs
 below 256 or outside this range. The full item and block maps remain unresolved.
 
+#### 2.5.7 Build 2026121602 (current): anchors, record table and new items [1602]
+
+Statically verified for `2026121602` (`Pebble.exe` PE32+ x86-64, 45,645,824
+bytes, SHA-256 `DDDA72D416682BEFDC914A4129C1613493B32EB7446ACD2AC88463AB206F23BD`,
+image base `0x140000000`, installed at
+`D:\Users\Administrator\AppData\Local\Programs\Pebble\Pebble.exe`). The 1207
+findings above are kept unchanged; the addresses below are 1602 addresses and
+supersede the 1207 ones when working against the installed build.
+
+**Moved anchors**
+
+| what | 1602 VA | evidence |
+|---|---|---|
+| item name pool marker (`stickStickcoalCoalappleApple`) | `0x1425689C8` | literal occurs exactly once, file offset `0x25671C8`, `.rdata`; many xrefs from the initializer |
+| item registry initializer | `0x140BDE4A0`-`0x140BEC6A6` | `.pdata` function, size `0xE206`; the `item ids out of order` assertion is at `0x14256BF9E` with its only code xref at `0x140BEC0E7` |
+
+The 1207 initializer started at `0x1410AD700` (§2.5.2); do not reuse that
+address on 1602.
+
+**Item id space**
+
+The 1207 documentation (above, §2.5.6) constructs records for ids 256-649. For
+1602 the static record table is contiguous and ends at id 749: the next
+0x60-byte record at `0x142588880` is not an item record (packed low word
+27999), and the dynamic initializer's highest explicit id is 745. So the 1602
+item id space is **256-749**, with **100 new ids 650-749**. This relies on the
+documented 1207 bound because no 1207 binary is installed; it is not a byte
+diff against 1207.
+
+**Record table (1602)**
+
+Item records are `0x60` bytes in `.rdata`, contiguous from `0x142585040` for
+ids 600-749 (first table record, id 256, at `0x14257cf40`; id 638 at
+`0x142585e80`; id 650 at `0x142586300`; id 671 at `0x142586ae0`; id 749 at
+`0x142588820`). Fields:
+
+- `+0x00` u64: stored slice length (token length + 5 for normal entries)
+- `+0x08` ptr: start of the concatenated token/name pool text
+- `+0x10` u64: token length
+- `+0x18` ptr / `+0x20` len: equipment-slot string (e.g. `Armor(0)`), usually empty (ptr 1, len 0)
+- `+0x28` ptr / `+0x30` len: auxiliary string (`None`, or a display name when the name is not adjacent)
+- `+0x38` ptr / `+0x40` len: source/category string (`craft`, `legacy`, ...)
+- `+0x48` u64: packed record word; the low 16 bits are the numeric item id (id 650: `0x010100000040028a` -> `0x28a`)
+- `+0x58` ptr: texture/asset path string
+
+The `0x60` record stride differs from the `0x38` runtime record stride
+described in §2.5.2; whether the two are the same structure is **UNKNOWN**.
+
+**Name change in the old id range**
+
+| id | token | 1207 name | 1602 name | evidence |
+|---|---|---|---|---|
+| 625 (0x271) | `magma_dust` | Magma Dust | **Magnetic Dust** | record VA `0x1425859a0`, pool `magma_dustMagnetic Dust`, id word `0x0101000000400271` |
+
+The numeric table above (generated from 1207) still shows `Magma Dust` for 625.
+No other name change was found among ids 600-649; ids 256-599 were not
+exhaustively re-decoded, so changes there are **UNKNOWN**.
+
+**New items (ids 650-749)**
+
+Token confidence is high (exact token pointer and length from each record). Name
+confidence is high when the display name is adjacent in the pool, medium when
+reconstructed from pool context, and low/UNKNOWN when no display name is
+adjacent.
+
+| id | token | display name | name confidence |
+|---|---|---|---|
+| 650 (0x28a) | `gold_rail` | Gold Magnetic Rail | high |
+| 651 (0x28b) | `gold_cart` | Gold Minecart | high |
+| 652 (0x28c) | `boost_rail` | Booster Rail | high |
+| 653 (0x28d) | `gold_plate` | Gold Pressure Plate | high |
+| 654 (0x28e) | `furnace` | Copper Furnace | high |
+| 655 (0x28f) | `creative_battery` | Creative Steam Tank | high |
+| 656 (0x290) | `steel_ingot` | Magnetic Steel Ingot | high |
+| 657 (0x291) | `steel_block` | Magnetic Steel Block | high |
+| 658 (0x292) | `engine` | Magnetic Engine | high |
+| 659 (0x293) | `wire` | Magnetic Wiring | high |
+| 660 (0x294) | `core` | Magnetic Steel Core | high |
+| 661 (0x295) | `steel_magnet` | Magnetic Steel Magnet | high |
+| 662 (0x296) | `steel_field` | Magnetic Steel Field Block | high |
+| 663 (0x297) | `conveyor_belt` | Conveyor Belt | high |
+| 664 (0x298) | `steel_machine` | Magnetic Steel Machine | high |
+| 665 (0x299) | `steel_crusher` | Magnetic Steel Crusher | high |
+| 666 (0x29a) | `steel_assembler` | Magnetic Steel Assembler | high |
+| 667 (0x29b) | `steel_furnace` | Magnetic Steel Furnace | high |
+| 668 (0x29c) | `iron_plate` | Iron Pressure Plate | high |
+| 669 (0x29d) | `magnetic_generator` | Magnetic Generator | high |
+| 670 (0x29e) | `magnetic_battery` | Magnetic Battery | high |
+| 671 (0x29f) | `copper_wrench` | Copper Wrench | high |
+| 672 (0x2a0) | `balloons` | Balloon Bundle | high |
+| 673 (0x2a1) | `knight_head` | Stone Knight Head | high |
+| 674 (0x2a2) | `gear_gem` | Common Gem | high |
+| 675 (0x2a3) | `trap_plate` | Trap Plate | high |
+| 676 (0x2a4) | `creative_magnetic_battery` | Creative Magnetic Battery | high |
+| 677 (0x2a5) | `spawner` | Spawner | high |
+| 678 (0x2a6) | `mage_wand` | Mage Wand | high |
+| 679 (0x2a7) | `eyeball_arrow` | UNKNOWN (no adjacent display name) | low |
+| 680 (0x2a8) | `silver_sardine` | Silver Sardine | high |
+| 681 (0x2a9) | `blue_mackerel` | Blue Mackerel | high |
+| 682 (0x2aa) | `kelp_cod` | Kelp Cod | high |
+| 683 (0x2ab) | `sunfin_tuna` | Sunfin Tuna | high |
+| 684 (0x2ac) | `coral_snapper` | Coral Snapper | high |
+| 685 (0x2ad) | `river_perch` | River Perch | high |
+| 686 (0x2ae) | `brook_trout` | Brook Trout | high |
+| 687 (0x2af) | `golden_carp` | Golden Carp | high |
+| 688 (0x2b0) | `whisker_catfish` | Whisker Catfish | high |
+| 689 (0x2b1) | `reed_minnow` | Reed Minnow | high |
+| 690 (0x2b2) | `mangrove_goby` | Mangrove Goby | high |
+| 691 (0x2b3) | `moss_guppy` | Moss Guppy | high |
+| 692 (0x2b4) | `lily_gourami` | Lily Gourami | high |
+| 693 (0x2b5) | `frost_char` | Frost Char | high |
+| 694 (0x2b6) | `snowwhite_dace` | Snowwhite Dace | high |
+| 695 (0x2b7) | `oasis_pupfish` | Oasis Pupfish | high |
+| 696 (0x2b8) | `sandstripe_loach` | Sandstripe Loach | high |
+| 697 (0x2b9) | `redwood_salmon` | Redwood Salmon | high |
+| 698 (0x2ba) | `maple_darter` | Maple Darter | high |
+| 699 (0x2bb) | `ember_koi` | Ember Koi | high |
+| 700 (0x2bc) | `ash_eel` | Ash Eel | high |
+| 701 (0x2bd) | `obsidian_grouper` | Obsidian Grouper | high |
+| 702 (0x2be) | `cinder_bonefish` | Cinder Bonefish | high |
+| 703 (0x2bf) | `cloudray` | Cloudray | high |
+| 704 (0x2c0) | `inkscale` | Inkscale | medium |
+| 705 (0x2c1) | `fishing_crate` | Common Fishing Crate | high |
+| 706 (0x2c2) | `uncommon_fishing_crate` | Uncommon Fishing Crate | high |
+| 707 (0x2c3) | `rare_fishing_crate` | Rare Fishing Crate | high |
+| 708 (0x2c4) | `epic_fishing_crate` | Epic Fishing Crate | high |
+| 709 (0x2c5) | `legendary_fishing_crate` | Legendary Fishing Crate | high |
+| 710 (0x2c6) | `green_jelly_bucket` | Bucket of Green Jelly | high |
+| 711 (0x2c7) | `blue_jelly_bucket` | Bucket of Blue Jelly | high |
+| 712 (0x2c8) | `fire_jelly_bucket` | Bucket of Fire Jelly | high |
+| 713 (0x2c9) | `fishing_bait` | Fishing Bait | high |
+| 714 (0x2ca) | `moon_jellyfish` | Moon Jellyfish | high |
+| 715 (0x2cb) | `blackfin_tuna` | Blackfin Tuna | high |
+| 716 (0x2cc) | `silver_anchovy` | Silver Anchovy | high |
+| 717 (0x2cd) | `speckled_bream` | Speckled Bream | high |
+| 718 (0x2ce) | `sunny_bluegill` | Sunny Bluegill | high |
+| 719 (0x2cf) | `rootfin_mullet` | Rootfin Mullet | high |
+| 720 (0x2d0) | `glass_goby` | Glass Goby | high |
+| 721 (0x2d1) | `icebound_pike` | Icebound Pike | high |
+| 722 (0x2d2) | `snowcap_whitefish` | Snowcap Whitefish | high |
+| 723 (0x2d3) | `dune_killifish` | Dune Killifish | high |
+| 724 (0x2d4) | `fern_smelt` | Fern Smelt | high |
+| 725 (0x2d5) | `sulfur_skate` | Sulfur Skate | high |
+| 726 (0x2d6) | `molten_bream` | Molten Bream | high |
+| 727 (0x2d7) | `basalt_lamprey` | Basalt Lamprey | high |
+| 728 (0x2d8) | `caldera_sturgeon` | Caldera Sturgeon | high |
+| 729 (0x2d9) | `furnace_angler` | Furnace Angler | high |
+| 730 (0x2da) | `sootscale_gar` | Sootscale Gar | high |
+| 731 (0x2db) | `comet_dace` | Comet Dace | high |
+| 732 (0x2dc) | `halo_koi` | Halo Koi | high |
+| 733 (0x2dd) | `stratus_manta` | Stratus Manta | high |
+| 734 (0x2de) | `starlit_eel` | Starlit Eel | high |
+| 735 (0x2df) | `rift_carp` | Rift Carp | high |
+| 736 (0x2e0) | `hollow_angler` | Hollow Angler | high |
+| 737 (0x2e1) | `veil_puffer` | Veil Puffer | high |
+| 738 (0x2e2) | `eclipse_trout` | Eclipse Trout | medium |
+| 739 (0x2e3) | `uncommon_fishing_bait` | Uncommon Fishing Bait | high |
+| 740 (0x2e4) | `rare_fishing_bait` | Rare Fishing Bait | high |
+| 741 (0x2e5) | `epic_fishing_bait` | Epic Bait | high |
+| 742 (0x2e6) | `legendary_fishing_bait` | Master Bait | medium |
+| 743 (0x2e7) | `cooked_fish` | Cooked Fish | high |
+| 744 (0x2e8) | `grey_oak_log` | Ash Log | medium |
+| 745 (0x2e9) | `grey_oak_planks` | Ash Planks | medium |
+| 746 (0x2ea) | `grey_oak_sapling` | Ash Sapling | medium |
+| 747 (0x2eb) | `wayfarer_wand` | Wayfarer Wand | high |
+| 748 (0x2ec) | `tool_handle` | Tool Handle | high |
+| 749 (0x2ed) | `magnetic_ingot` | Magnetic Ingot | medium |
+
+Notes:
+
+- 656: the record token slice is `steel`; the pool text is
+  `steel_ingotMagnetic Steel Ingot`, so the canonical token is `steel_ingot`.
+- 679 `eyeball_arrow`: no adjacent display name; **UNKNOWN**, possibly empty.
+- 704 `inkscale`: name taken from adjacent pool text `inkscaleInkscalemoon_jellyfish`.
+- 738, 742, 744-746, 749: names taken from adjacent pool text rather than the
+  record gap.
+- 744-746 keep tokens `grey_oak_log`, `grey_oak_planks`, `grey_oak_sapling`
+  but display `Ash Log`, `Ash Planks`, `Ash Sapling`.
+
+**Assets**
+
+Installed 1602 assets: `textures/items/balloons.png` and
+`textures/items/copper_wrench.png` exist (tokens 672, 671);
+`textures/items/magma_dust.png` still exists (token 625 unchanged). No shipped
+PNG was found for the fishing / bait / crate / magnetic-steel tokens
+(**UNKNOWN**). `models/` has 297 entries (287 in 1207); no exact file-to-item
+binding was established.
+
 ---
 
 ## 3. Catalogue by family
@@ -1243,7 +1445,8 @@ table is still incomplete, and item-to-slot membership remains unresolved.
 ## 10. Item token catalogue (generated) [1207]
 
 This table is derived mechanically by `_re/item_catalog.py` from the 1207
-binary. The largest item-name literal starts at VA `0x1422043f8`; the registry
+binary. For 1602 the item-name marker has moved to `0x1425689C8` (§2.5.7);
+this table remains the 1207 scan. The largest item-name literal starts at VA `0x1422043f8`; the registry
 initialiser `0x1410ad700` contains byte sequences resembling RIP-relative `lea`
 references to individual tokens in it. This table covers that literal's span
 `0x1422043f8`-`0x142205b28` (`0x1730` bytes). The same initialiser also

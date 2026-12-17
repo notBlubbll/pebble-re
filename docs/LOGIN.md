@@ -43,6 +43,8 @@ no recovery or password-change UI yet. This account service is for loopback use,
 not public deployment. Never use an official password. Device-code endpoints are
 not implemented. Build `2026121207` has signed in to this mode using a fresh
 local profile; password rejection and token rotation also have automated tests.
+The installed build `2026121602` has not been run or signed in during this revision
+(static verification only).
 
 To retain the older **unauthenticated** test mode, start with `-GuestMode`, or run
 both services directly without `PEBBLE_ACCOUNT_DB`; any valid name is then accepted
@@ -71,6 +73,7 @@ network trace was made to prove the absence of every possible external request.
 Build `2026121207` also connected to the local server with separate test save
 roots; each root has its own account file with `name` and `token` fields. This
 does not prove isolation of every possible client write or network request.
+Both observations predate the installed build `2026121602`.
 
 ## Earlier binary research
 
@@ -78,6 +81,37 @@ The older detailed address tables below target `Pebble.exe` SHA256
 `5FAEE8DB2F796EFD1D1ECC3B363C9B47F87EB5B04D5AAF6512C6C076558270F3`.
 Addresses are image-base VAs (`ImageBase = 0x140000000`) and do not apply unchanged
 to the newer builds.
+
+## Build 2026121602 status
+
+The installed build is `2026121602` (`D:\Users\Administrator\AppData\Local\Programs\Pebble\Pebble.exe`,
+SHA-256 `ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`,
+45,645,824 bytes, image base `0x140000000`). This revision verified it statically only;
+the game was not run. The address tables elsewhere in this document were not re-derived
+for it.
+
+Verified changes relevant to the command/chat path (from the 2026121602 analysis reports):
+
+| anchor | 1207 | 2026121602 |
+|---|---:|---:|
+| dispatcher entry | `0x1400685E0` | `0x14006CF30` |
+| dispatcher function range | `0x1400685E0`-`0x140073D0D` | `0x14006CF30`-`0x14006F1B1` (split; neighbours are separate helpers) |
+| chat submit cluster (`chat.slash_hook`) | `0x140038E0F` | `0x14003FB58` |
+| `chat.slash_target` | `0x14003B7A3` | `0x1400416A9` |
+| client connection-state field | `0x39C8` | `0x8328` |
+
+The 1602 dispatcher now uses length-indexed jump tables, which is why the older
+contiguous patterns no longer match, and the 1207 string
+`That command is unavailable in this session.` is absent from 1602 (the generic
+fallback now prints `Unknown command: /<cmd>.`).
+
+**UNKNOWN for 2026121602:** the sign-in, account-persistence, device-login and
+multiplayer-client addresses in this document (`/api/game-login`, `/api/device/*`,
+`account-*.json`, `hello`/`welcome` handling) have not been re-derived from a 1602
+report. They remain historical 1207-era addresses and must not be assumed to apply
+to 1602. Client struct fields did move substantially between builds (the verified
+connection-state example above), so login-related field offsets should also be
+re-derived rather than reused. No new login offsets are claimed here.
 
 ## Method (and a caveat)
 
@@ -120,9 +154,10 @@ static analysis identifies `PEBBLE_SAVES` as the account/save root override;
 otherwise the client uses `%APPDATA%\Pebble`. Its local password-login request
 has `username`, `password`, and optionally `install`; a successful response has
 `username` and a `ticket` of `pb_` plus 64 hex digits. HTTP is accepted for literal
-loopback hosts. See the current-build evidence in
+loopback hosts. See the earlier-build evidence in
 the save-root resolver at `0x1411302a0`, login function at `0x140b84320`, and
-URL validator at `0x140b83b80`.
+URL validator at `0x140b83b80`. These three addresses were not re-derived for the
+installed build `2026121602`; see the build status above.
 In a real build-2026121206 client, synthetic guest login succeeded and its account,
 install ID, and settings were written under the `PEBBLE_SAVES` test root. Build
 2026121207 has also connected with accounts stored in separate test roots; other
@@ -300,6 +335,9 @@ Wire shape (`PROTOCOL.md:40-43`, sanitized from `_re/captures/handshake.log:6`):
 ```json
 {"type":"hello","version":4,"name":"Player","invite":"pb_<64 hex>","reconnect":null,"build":2026121204}
 ```
+
+That capture is from an older build. The `build` value sent by the installed
+`2026121602` client is not verified in this document.
 
 The serde tag table for the client message enum starts at `0x14212c09c`:
 `hello version invite reconnect build join list_realms …`. Code references:

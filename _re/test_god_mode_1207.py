@@ -1,4 +1,4 @@
-"""Offline tests for the `.godmode`/`.god` toggle and damage-immunity hook (1207)."""
+"""Offline tests for the 1602 `.godmode`/`.god` toggle and damage-immunity hook."""
 import struct
 import unittest
 
@@ -6,10 +6,10 @@ from mods.clientside.src import god_mode_1207 as bridge
 
 try:
     from unicorn import Uc, UC_ARCH_X86, UC_MODE_64, UC_HOOK_CODE
-    from unicorn.x86_const import (UC_X86_REG_RAX, UC_X86_REG_RBX, UC_X86_REG_RDI,
-                                   UC_X86_REG_RSP, UC_X86_REG_RIP, UC_X86_REG_R13,
-                                   UC_X86_REG_R14, UC_X86_REG_R15, UC_X86_REG_RCX,
-                                   UC_X86_REG_RDX, UC_X86_REG_R8)
+    from unicorn.x86_const import (UC_X86_REG_RAX, UC_X86_REG_RCX, UC_X86_REG_RDX,
+                                   UC_X86_REG_R8, UC_X86_REG_RDI, UC_X86_REG_R15,
+                                   UC_X86_REG_R14, UC_X86_REG_R13, UC_X86_REG_RSP,
+                                   UC_X86_REG_RIP)
 except ImportError:
     Uc = None
 
@@ -23,20 +23,13 @@ class GodModeValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exact supported"):
             bridge.patch_image(b"not a Pebble executable")
 
-    def test_stub_fits_the_data_padding_and_relative_jumps_round_trip(self):
-        self.assertEqual(bridge.STUB_ADDRESS, 0x141F182A0)
-        self.assertLessEqual(len(bridge.make_stub()), 0x160)
+    def test_stub_fits_the_tail_budget(self):
+        self.assertEqual(bridge.STUB_ADDRESS, 0x142B8E910)
+        self.assertEqual(bridge.DAMAGE_OFFSET, 0x13C)
+        self.assertEqual(bridge.FLAG_OFFSET, 0x19B)
+        self.assertLessEqual(len(bridge.make_stub()), 0x1F0)
         self.assertEqual(len(bridge.make_stub()), len(bridge.STUB))
-        self.assertEqual(bridge.make_stub()[:0x8E], bridge.STUB[:0x8E])
-        self.assertEqual(bridge.make_stub()[0x8E:0x8E + len(bridge.REALM_CHECK)],
-                         bridge.REALM_CHECK)
-        self.assertLessEqual(0x8E + len(bridge.REALM_CHECK), 0x110)
-        for pos, disp_at, target in bridge.FIXUPS:
-            opcode = bridge.STUB[pos]
-            self.assertIn(opcode, (0xE8, 0xE9))
-            got = (bridge.STUB_ADDRESS + disp_at + 4
-                   + struct.unpack_from("<i", bridge.STUB, disp_at)[0])
-            self.assertEqual(got, target)
+        self.assertEqual(bridge.make_stub(), bridge.STUB)
 
     def test_hook_jumps_land_on_the_expected_stub_entries(self):
         chat = bridge.make_chat_jump()
@@ -57,15 +50,15 @@ class GodModeCodeTests(unittest.TestCase):
     def _machine(self):
         machine = Uc(UC_ARCH_X86, UC_MODE_64)
         for address, size in ((bridge.STUB_ADDRESS & ~0xfff, 0x2000),
-                              (0x30000000, 0x10000),
+                              (0x30000000, 0x20000),
                               (0x40000000, 0x4000),
                               (0x50000000, 0x1000),
-                              (0x60000000, 0x1000),
-                              (0x140038000, 0x2000),
-                              (0x14003E000, 0x2000),
-                              (0x1400C6000, 0x2000),
-                              (0x1401FE000, 0x2000),
-                              (0x14021C000, 0x2000)):
+                              (bridge.PRINTER & ~0xfff, 0x2000),
+                              (bridge.MAX_HEALTH & ~0xfff, 0x2000),
+                              (bridge.EPILOGUE & ~0xfff, 0x2000),
+                              (bridge.SPEED_HOOK & ~0xfff, 0x2000),
+                              (bridge.DAMAGE_RESUME & ~0xfff, 0x2000),
+                              (0x60000000, 0x1000)):
             machine.mem_map(address, size)
         machine.mem_write(bridge.STUB_ADDRESS, bridge.make_stub())
         return machine
@@ -77,15 +70,15 @@ class GodModeCodeTests(unittest.TestCase):
         input_ptr, stack = 0x50000000, 0x40001000
         machine.mem_write(input_ptr, text)
         machine.mem_write(stub + bridge.FLAG_OFFSET, bytes([flag]))
-        machine.mem_write(client + 0xE67C, struct.pack("<i", health))
-        machine.mem_write(stack + 0x68, struct.pack("<Q", client))
-        machine.reg_write(UC_X86_REG_RBX, input_ptr)
+        machine.mem_write(client + bridge.HEALTH_OFFSET, struct.pack("<i", health))
+        machine.mem_write(stack + 0x70, struct.pack("<Q", client))
+        machine.reg_write(UC_X86_REG_R15, input_ptr)
         machine.reg_write(UC_X86_REG_RDI, len(text))
         machine.reg_write(UC_X86_REG_RSP, stack)
         observed = {"prints": [], "end": None, "max_health_calls": []}
 
         def on_instruction(uc, address, size, userdata):
-            if address == 0x14021C670:
+            if address == bridge.PRINTER:
                 rdx = uc.reg_read(UC_X86_REG_RDX)
                 length = uc.reg_read(UC_X86_REG_R8)
                 observed["prints"].append(bytes(uc.mem_read(rdx, length)))
@@ -93,14 +86,14 @@ class GodModeCodeTests(unittest.TestCase):
                 ret = struct.unpack("<Q", bytes(uc.mem_read(rsp, 8)))[0]
                 uc.reg_write(UC_X86_REG_RSP, rsp + 8)
                 uc.reg_write(UC_X86_REG_RIP, ret)
-            elif address == 0x1400C61D0:
+            elif address == bridge.MAX_HEALTH:
                 observed["max_health_calls"].append(uc.reg_read(UC_X86_REG_RCX))
                 uc.reg_write(UC_X86_REG_RAX, max_health)
                 rsp = uc.reg_read(UC_X86_REG_RSP)
                 ret = struct.unpack("<Q", bytes(uc.mem_read(rsp, 8)))[0]
                 uc.reg_write(UC_X86_REG_RSP, rsp + 8)
                 uc.reg_write(UC_X86_REG_RIP, ret)
-            elif address in (0x14003E75F, 0x140038E32, 0x140038E29):
+            elif address in (bridge.EPILOGUE, bridge.SPEED_HOOK, bridge.DOT_HOOK):
                 observed["end"] = address
                 uc.emu_stop()
 
@@ -108,7 +101,7 @@ class GodModeCodeTests(unittest.TestCase):
         machine.emu_start(stub, 0, count=2000)
         observed["flag"] = bytes(machine.mem_read(stub + bridge.FLAG_OFFSET, 1))[0]
         observed["health"] = struct.unpack(
-            "<i", bytes(machine.mem_read(client + 0xE67C, 4)))[0]
+            "<i", bytes(machine.mem_read(client + bridge.HEALTH_OFFSET, 4)))[0]
         return observed
 
     def test_godmode_and_god_alias_toggle_and_consume_the_chat_line(self):
@@ -118,15 +111,15 @@ class GodModeCodeTests(unittest.TestCase):
             with self.subTest(text=text):
                 on = self._run_chat(text)
                 self.assertEqual(on, dict(base, prints=[MSG_ON],
-                                          end=0x14003E75F, flag=1))
+                                          end=bridge.EPILOGUE, flag=1))
         for text in (b".godmode", b"/GODMODE", b".god", b"/god"):
             with self.subTest(text=text, flag=1):
                 off = self._run_chat(text, flag=1)
                 self.assertEqual(off, dict(base, prints=[MSG_OFF],
-                                           end=0x14003E75F, flag=0))
+                                           end=bridge.EPILOGUE, flag=0))
 
     def test_dot_heal_sets_max_health_and_consumes_the_chat_line(self):
-        base = {"prints": [MSG_HEAL], "end": 0x14003E75F, "flag": 0,
+        base = {"prints": [MSG_HEAL], "end": bridge.EPILOGUE, "flag": 0,
                 "max_health_calls": [0x30000000], "health": 28}
         for text in (b".heal", b"/heal", b".HEAL", b".heal now"):
             with self.subTest(text=text):
@@ -134,14 +127,14 @@ class GodModeCodeTests(unittest.TestCase):
 
     def test_other_chat_keeps_the_original_path(self):
         cases = {
-            b"hello": 0x140038E29,
-            b".godfoo": 0x140038E29,
-            b".godmod": 0x140038E29,
-            b".godmodex": 0x140038E29,
-            b".godmodefoo": 0x140038E29,
-            b".healx": 0x140038E29,
-            b".tp 1 2 3": 0x140038E29,
-            b"": 0x140038E32,
+            b"hello": bridge.SPEED_HOOK,
+            b".godfoo": bridge.SPEED_HOOK,
+            b".godmod": bridge.SPEED_HOOK,
+            b".godmodex": bridge.SPEED_HOOK,
+            b".godmodefoo": bridge.SPEED_HOOK,
+            b".healx": bridge.SPEED_HOOK,
+            b".tp 1 2 3": bridge.SPEED_HOOK,
+            b"": bridge.DOT_HOOK,
         }
         base = {"prints": [], "flag": 0, "max_health_calls": [], "health": 5}
         for text, end in cases.items():
@@ -165,7 +158,7 @@ class GodModeCodeTests(unittest.TestCase):
         observed = {"end": None}
 
         def on_instruction(uc, address, size, userdata):
-            if address in (0x1401FE486, ret_target):
+            if address in (bridge.DAMAGE_RESUME, ret_target):
                 observed["end"] = address
                 uc.emu_stop()
 
@@ -180,7 +173,6 @@ class GodModeCodeTests(unittest.TestCase):
         off = self._run_damage(0)
         self.assertEqual(off["end"], bridge.DAMAGE_RESUME)
         self.assertEqual(off["rsp"], 0x40001000 - 24)
-        # [stack] is the return address; the pushes land below it.
         self.assertEqual(off["stack"], [0x60000000, 0x11111111, 0x22222222, 0x33333333])
         on = self._run_damage(1)
         self.assertEqual(on["end"], 0x60000000)

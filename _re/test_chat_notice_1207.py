@@ -1,4 +1,4 @@
-"""Offline tests for the clientside colored chat-notice injection hook."""
+"""Offline tests for the 1602 clientside colored chat-notice injection hook."""
 import struct
 import unittest
 
@@ -18,10 +18,10 @@ class ChatNoticeValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exact supported"):
             bridge.patch_image(b"not a Pebble executable")
 
-    def test_stub_fits_reloc_padding_and_fixups_round_trip(self):
+    def test_stub_fits_reloc_padding_and_hook_jump_round_trips(self):
         stub = bridge.make_stub()
-        self.assertLessEqual(len(stub), 104)
-        self.assertEqual(bridge.STUB_ADDRESS, 0x142705F98)
+        self.assertLessEqual(len(stub), 0x6C)
+        self.assertEqual(bridge.STUB_ADDRESS, 0x142B8E794)
         self.assertEqual(len(bridge.make_hook_jump()), len(bridge.ORIGINAL))
         self.assertEqual(bridge.HOOK + 5 + struct.unpack_from(
             "<i", bridge.make_hook_jump(), 1)[0], bridge.STUB_ADDRESS)
@@ -29,7 +29,7 @@ class ChatNoticeValidationTests(unittest.TestCase):
 
 @unittest.skipIf(Uc is None, "unicorn package not installed")
 class ChatNoticeCodeTests(unittest.TestCase):
-    def run_stub(self, message):
+    def run_stub(self, message, cap=0x100):
         stub = bridge.STUB_ADDRESS
         client, stack = 0x30000000, 0x40001000
         msg = 0x50000000
@@ -41,13 +41,13 @@ class ChatNoticeCodeTests(unittest.TestCase):
                               (bridge.NEXT_MESSAGE & ~0xfff, 0x2000),
                               (bridge.RESUME & ~0xfff, 0x2000)):
             machine.mem_map(address, size)
-        machine.mem_write(stub, bridge.make_stub(stub))
+        machine.mem_write(stub, bridge.make_stub())
         machine.mem_write(msg, message)
         machine.mem_write(stack + 0x70, struct.pack("<Q", client))
-        machine.mem_write(stack + 0x238, struct.pack("<Q", 0x100))  # cap
-        machine.mem_write(stack + 0x240, struct.pack("<Q", msg))    # ptr
-        machine.mem_write(stack + 0x248, struct.pack("<Q", len(message)))  # len
-        machine.mem_write(stack + 0xF8, struct.pack("<Q", 0x7777))
+        machine.mem_write(stack + 0x258, struct.pack("<Q", cap))  # cap
+        machine.mem_write(stack + 0x260, struct.pack("<Q", msg))  # ptr
+        machine.mem_write(stack + 0x268, struct.pack("<Q", len(message)))  # len
+        machine.mem_write(stack + 0x1C0, struct.pack("<Q", 0x7777))
         machine.reg_write(UC_X86_REG_RSP, stack)
         machine.reg_write(UC_X86_REG_RSI, 0x1111111111111111)
         machine.reg_write(UC_X86_REG_RDI, 0x2222222222222222)
@@ -105,6 +105,11 @@ class ChatNoticeCodeTests(unittest.TestCase):
         self.assertEqual(result["prints"], [])
         self.assertEqual(result["rax"], 0x7777)
         self.assertEqual(result["rsp"], 0x40001000)
+
+    def test_zero_capacity_string_is_not_freed(self):
+        result = self.run_stub(b"\x01\x02" + b"7" + b"Notice", cap=0)
+        self.assertEqual(result["end"], bridge.NEXT_MESSAGE)
+        self.assertEqual(result["frees"], [])
 
 
 if __name__ == "__main__":

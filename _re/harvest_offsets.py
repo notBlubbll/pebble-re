@@ -1,19 +1,21 @@
 """Harvest Pebble client addresses, field offsets and tables for any build.
 
-The 2026121207 client is the reference build.  Every active clientside mod and
-the documented RE catalogues pin image-base virtual addresses (VAs) from that
-build, so a client update invalidates them.  This script re-derives those
-anchors from a new Pebble.exe using semantic patterns, string references,
-PE section metadata and table structure.  It never patches the executable.
+The 2026121602 client is the current reference build (2026121207 remains the
+historical baseline).  Every active clientside mod and the documented RE
+catalogues pin image-base virtual addresses (VAs) from that build, so a client
+update invalidates them.  This script re-derives those anchors from a new
+Pebble.exe using semantic patterns, string references, PE section metadata and
+table structure.  It never patches the executable.
 
 Usage:
     python _re/harvest_offsets.py --exe PATH
     python _re/harvest_offsets.py --exe PATH --json report.json
-    python _re/harvest_offsets.py --exe PATH --verify-1207
+    python _re/harvest_offsets.py --exe PATH --verify-1602
 
-Exit status is 0 when every anchor resolves uniquely (and, with --verify-1207,
-matches the 2026121207 reference values).  Anchors that resolve to a different
-value on a new build are reported as CHANGED, not as errors.
+Exit status is 0 when every anchor resolves uniquely (and, with --verify-1602,
+matches the 2026121602 reference values; --verify-1207 is accepted as an
+alias).  Anchors that resolve to a different value on a new build are reported
+as CHANGED, not as errors.
 """
 import argparse
 import bisect
@@ -26,6 +28,7 @@ import sys
 from pathlib import Path
 
 IMAGE_BASE = 0x140000000
+BUILD_1602_SHA256 = "ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd"
 BUILD_1207_SHA256 = "8ade0046db32508823d699e5fdaf936ad945e6850a4a7be91f7b71146d535610"
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -440,293 +443,266 @@ class Harvester:
         }
 
 
-EXPECTED_1207 = {
+EXPECTED_1602 = {
     # section padding caves used by the clientside packages
-    "cave.text": 0x141E802F0, "cave.text.spare": 0x110,
-    "cave.data": 0x141F182A0, "cave.data.spare": 0x160,
-    "cave.rdata": 0x1424BD610, "cave.rdata.spare": 0x1F0,
-    "cave.pdata": 0x142544A48, "cave.pdata.spare": 0x1B8,
-    "cave.xdata": 0x1426D8E64, "cave.xdata.spare": 0x19C,
-    "cave.idata": 0x1426DF25C, "cave.idata.spare": 0x1A4,
-    "cave.tls": 0x1426E0010, "cave.tls.spare": 0x1F0,
+    "cave.text": 0x1422A3F70, "cave.text.spare": 0x90,
+    "cave.data": 0x14233B3B0, "cave.data.spare": 0x50,
+    "cave.rdata": 0x1429105B0, "cave.rdata.spare": 0x50,
+    "cave.pdata": 0x1429A25CC, "cave.pdata.spare": 0x34,
+    "cave.xdata": 0x142B5E640, "cave.xdata.spare": 0x1C0,
+    "cave.idata": 0x142B6525C, "cave.idata.spare": 0x1A4,
+    "cave.tls": 0x142B66010, "cave.tls.spare": 0x1F0,
+    "cave.rsrc": 0x142B75580, "cave.rsrc.spare": 0x80,
+    "cave.reloc": 0x142B8E794, "cave.reloc.spare": 0x6C,
+    "cave.reloc_tail": 0x142B8E800, "cave.reloc_tail.spare": 0x800,
     # chat submit path
-    "chat.slash_hook": 0x140038E0F,
-    "chat.tp_hook": 0x140038E17,
-    "chat.tp_offline": 0x14003B791,
-    "chat.tp_connected": 0x140038E24,
-    "chat.god_hook": 0x140038E24,
-    "chat.speed_hook": 0x140038E29,
-    "chat.summon_dot_hook": 0x140038E32,
-    "chat.summon_dot_resume": 0x140038E3D,
-    "chat.slash_target": 0x14003B7A3,
-    "chat.formatter": 0x140DEEFD0,
-    "chat.epilogue": 0x14003E75F,
-    "chat.printer": 0x14021C670,
-    "chat.unavailable_emitter": 0x140069A01,
+    "chat.slash_hook": 0x14003FB58,
+    "chat.tp_hook": 0x14003FB60,
+    "chat.tp_offline": 0x140041696,
+    "chat.tp_connected": 0x14003FB6D,
+    "chat.god_hook": 0x14003FB6D,
+    "chat.speed_hook": 0x14003FB72,
+    "chat.summon_dot_hook": 0x14003FB7C,
+    "chat.summon_dot_resume": 0x14003FB87,
+    "chat.slash_target": 0x1400416A9,
+    "chat.formatter": 0x14071B1A0,
+    "chat.epilogue": 0x140046DB7,
+    "chat.printer": 0x1402C37B0,
+    "chat.unavailable_emitter": 0x14006EC8A,
     # command dispatcher and gates
-    "dispatcher.entry": 0x1400685E0,
-    "dispatcher.epilogue": 0x14006C761,
-    "dispatcher.v_done": 0x1400704D7,
-    "dispatcher.v_hook": 0x14006880A,
-    "dispatcher.v_connected": 0x140068817,
-    "dispatcher.v_offline": 0x140069E7E,
-    "unlock.operator_block_creative": 0x140068BA4,
-    "unlock.operator_block_flag": 0x140068BAD,
-    "unlock.day_night_creative": 0x140068E86,
-    "unlock.time_weather_mode": 0x140068EB9,
-    "unlock.time_weather_permission": 0x140068EC7,
-    "unlock.local_dispatch_in_test_realm": 0x140068F50,
-    "unlock.visit_mirror": 0x14006A093,
-    "unlock.time_set_permission": 0x1400DE324,
-    "summon.hook": 0x14006957B,
-    "summon.handler": 0x1400651D0,
+    "dispatcher.entry": 0x14006CF30,
+    "dispatcher.epilogue": 0x14006E870,
+    "dispatcher.v_done": 0x14006ECD5,
+    "dispatcher.v_hook": 0x14006CF7C,
+    "dispatcher.v_connected": 0x14006CF8B,
+    "dispatcher.v_offline": 0x14006E238,
+    "unlock.operator_block_creative": 0x14006D25D,
+    "unlock.operator_block_flag": 0x14006D266,
+    "unlock.day_night_creative": 0x14006D532,
+    "unlock.time_weather_mode": 0x14006D562,
+    "unlock.time_weather_permission": 0x14006D56D,
+    "unlock.local_dispatch_in_test_realm": 0x14006D58F,
+    "unlock.visit_mirror": 0x14006D8EF,
+    "unlock.time_set_permission": 0x1400E4984,
     # tpa / visit / home / friends mirror gates
-    "tpa.handler": 0x1400DF810,
-    "tpa.handler_mirror_gate": 0x1400DF830,
-    "tpa.handler_offline_branch_gate": 0x1400DF959,
-    "tpa.send_helper": 0x1400DFEE0,
-    "tpa.send_helper_mirror_gate": 0x1400DFF12,
-    "tpa.home_mirror_gate": 0x140069D68,
-    "visit.helper": 0x1400E00B0,
-    "visit.helper_mirror_gate": 0x1400E00BD,
-    "friends.panel_flag": 0x1402C545D,
-    "friends.panel_gate": 0x1402C83E8,
+    "tpa.handler": 0x1400E6540,
+    "tpa.handler_mirror_gate": 0x1400E655E,
+    "tpa.send_helper": 0x1400E6A40,
+    "tpa.send_helper_mirror_gate": 0x1400E6A72,
+    "tpa.home_mirror_gate": 0x14006E1F7,
+    "visit.helper": 0x1400E6C10,
+    "visit.helper_mirror_gate": 0x1400E6C1D,
+    "friends.panel_flag": 0x14036DDAE,
+    "friends.panel_gate": 0x1403717CB,
     # test realm, time, creative inventory
-    "test_realm.function": 0x14014C860,
-    "test_realm.owner_gate": 0x14014C873,
-    "time.set_function": 0x1400DDFB0,
-    "creative_inventory.function": 0x1402F3010,
+    "test_realm.function": 0x14016B780,
+    "test_realm.owner_gate": 0x14016B790,
+    "time.set_function": 0x1400E4610,
+    "creative_inventory.function": 0x1403B70E0,
+    "creative_inventory.range_check": 0x1403B71CB,
+    "creative_inventory.catalogue": 0x142576F98,
+    "creative_inventory.item_count": 749,
+    "creative_inventory.early_gate": 0x1403B7119,
+    "creative_inventory.hard_deny_minecart": 0x1403B722D,
+    "creative_inventory.hard_deny_wizard_hat": 0x1403B7236,
     "creative_inventory.gates": [
-        0x1402F306D, 0x1402F307A, 0x1402F3087, 0x1402F3094,
-        0x1402F30A4, 0x1402F30B4, 0x1402F30C4, 0x1402F30D1,
-        0x1402F30DE, 0x1402F30EE, 0x1402F30FE, 0x1402F310B,
-        0x1402F3118, 0x1402F3125,
+        0x1403B7135, 0x1403B7142, 0x1403B714F, 0x1403B715C,
+        0x1403B7168, 0x1403B7174, 0x1403B7180, 0x1403B7189,
+        0x1403B7192, 0x1403B719E, 0x1403B71AA, 0x1403B71B3,
+        0x1403B71BC, 0x1403B71C5,
     ],
-    "creative_inventory.item_arm": 0x1402F312B,
-    "creative_inventory.item_table": 0x141F2F214,
-    "creative_inventory.give_arm": 0x1402F314B,
-    "creative_inventory.deny_arm": 0x1402F330E,
-    "creative_inventory.item_count": 206,
     # local command handlers and hooks
-    "tp.teleport_routine": 0x140077E20,
-    "heal.max_health": 0x1400C61D0,
-    "god.damage_hook": 0x1401FE480,
-    "god.damage_resume": 0x1401FE486,
-    "speed.stat_hook": 0x14022C999,
-    "speed.stat_resume": 0x14022C9A1,
-    "slash.mode_apply": 0x140268CE0,
-    "slash.clearchat_string": 0x142218338,
-    "v.send": 0x1411A1A70,
+    "tp.teleport_routine": 0x14006F1C0,
+    "heal.max_health": 0x1400CF400,
+    "god.damage_hook": 0x1402A2BD0,
+    "god.damage_resume": 0x1402A2BD6,
+    "speed.stat_hook": 0x1402D92A9,
+    "speed.stat_resume": 0x1402D92B1,
+    "tick.hook": 0x1402D92B9,
+    "tick.resume": 0x1402D92C1,
+    "slash.mode_apply": 0x14031E5D0,
+    "slash.clearchat_string": 0x1425119E8,
+    "v.send": 0x1406BF720,
+    # special clientside mods
+    "chat_channels.branch": 0x140047CFD,
+    "pose_motion.branch": 0x1403B786D,
+    "full_illumination.curve": 0x1425F6FAB,
     # client struct fields used by stubs/patches
-    "field.connection_state": 0x39C8,
-    "field.creative_mode": 0x5EC8,
-    "field.operator_flag": 0x5ECA,
-    "field.operator_latch": 0x5ECB,
-    "field.test_owner": 0x3790,
-    "field.time_permission": 0x3878,
-    "field.mirror_capability": 0x3BC0,
-    "field.home_mirror_state": 0x3BC8,
-    "field.speed_stat": 0xE6C4,
-    "field.health": 0xE67C,
-    "field.fly_capability": 0xEE11,
-    "field.fly_toggle": 0xE6E1,
-    "field.spectator": 0x5EC9,
-    "field.coins": 0x70C0,
-    "field.spawn_point": 0xEADC,
-    "field.position": 0xE628,
-    "field.prev_position": 0xE634,
-    "field.velocity": 0xE640,
+    "field.connection_state": 0x8328,
+    "field.creative_mode": 0xB550,
+    "field.operator_flag": 0xB552,
+    "field.operator_latch": 0xB553,
+    "field.test_owner": 0x8030,
+    "field.time_permission": 0x8130,
+    "field.mirror_capability": 0x8568,
+    "field.home_mirror_state": 0x8570,
+    "field.speed_stat": 0x145EC,
+    "field.speed_stat_companion": 0x145F0,
+    "field.health": 0x145A4,
+    "field.fly_capability": 0x14DF5,
+    "field.fly_toggle": 0x1460B,
+    "field.on_ground": 0x14606,
+    "field.spectator": 0xB551,
+    "field.coins": 0x12F68,
+    "field.spawn_point": 0x1474C,
+    "field.spawn_point_respawn": 0x14404,
+    "field.position": 0x14550,
+    "field.prev_position": 0x1455C,
+    "field.velocity": 0x14568,
     "field.cleared_state_offset": 0x80,
     "field.cleared_state_length": 0x348,
+    "field.chat_channel_latch": 0xB982,
+    "field.pose_latch": 0xB94A,
     # documented string tables and catalog anchors
-    "table.help": 0x141F394B0,
-    "table.help_duplicate": 0x1421589F0,
-    "table.help.count": 78,
-    "table.multiplayer": 0x142218348,
+    "table.multiplayer": 0x1425119F8,
     "table.multiplayer.count": 13,
-    "table.summon": 0x141F366B0,
-    "table.summon_duplicate": 0x14221A9C8,
-    "table.summon.count": 36,
-    "table.death_cause": 0x141FB3F10,
-    "table.death_cause.count": 42,
-    "table.model_keys": 0x1421BDC78,
-    "table.model_keys.count": 161,
-    "table.mob_rules": 0x141FA4C60,
+    "table.death_cause": 0x14255FCD0,
+    "table.death_cause.count": 43,
+    "table.model_keys": 0x1425A6F58,
+    "table.model_keys.count": 159,
+    "table.mob_rules": 0x142532C70,
     "table.mob_rules.count": 9,
-    "table.item_names": 0x1422043F8,
-    "command.help_handler": 0x14007D9C0,
-    "item.registry_init_start": 0x1410AD700,
-    "item.registry_init_end": 0x1410B94AA,
-    "block.constructor_start": 0x1410C1B90,
-    "block.constructor_stop": 0x1410D4CDD,
+    "table.item_names": 0x1425689C8,
+    "command.help_handler": 0x14006CF30,
+    "item.registry_init_start": 0x140BDE4A0,
+    "item.registry_init_end": 0x140BEC6A6,
+    "block.constructor_start": 0x140814980,
 }
+EXPECTED_1207 = EXPECTED_1602  # compatibility alias; values now describe 2026121602
 
 
 CHAT_CLUSTER_PATTERN = (
-    "48 8b bc 24 ?? ?? ?? ?? 83 b8 ?? ?? 00 00 ff 0f 84 ?? ?? ?? ?? "
-    "48 85 ff 74 09 80 3b 2f 0f 84 ?? ?? ?? ?? 48 89 d9 48 89 fa "
-    "e8 ?? ?? ?? ?? 48 85 d2 0f 84 ?? ?? ?? ??"
+    "48 8b bc 24 ?? ?? ?? ?? 83 b8"
 )
 V_ROUTE_PATTERN = (
-    "83 be ?? ?? 00 00 ff 0f 84 ?? ?? ?? ?? 4c 8d a6 ?? ?? 00 00"
+    "41 83 bc 24 ?? ?? 00 00 ff 0f 84 ?? ?? ?? ?? 49 8d 9c 24"
 )
 OPERATOR_GATES_PATTERN = (
-    "0f b6 8a ?? ?? 00 00 80 f9 01 75 ?? 80 ba ?? ?? 00 00 00 74 ?? "
-    "48 8d 4b fd 48 83 f9 06 0f 87"
+    "0f b6 81 ?? ?? 00 00 3c 01 75 ?? 80 b9 ?? ?? 00 00 00 74 ?? 48 8d 46 fd"
 )
 DAY_NIGHT_PATTERN = (
-    "48 8b 44 24 ?? 80 b8 ?? ?? 00 00 01 74 ?? eb ?? b8 2f 74 69 6d 33 07"
+    "41 80 bc 24 ?? ?? 00 00 01 74 ?? eb ?? b8 2f 74 69 6d"
 )
 TIME_WEATHER_PATTERN = (
-    "48 8b 44 24 ?? 80 b8 ?? ?? 00 00 00 74 ?? 48 8b 44 24 ?? "
-    "80 b8 ?? ?? 00 00 01 75 ??"
+    "41 80 bc 24 ?? ?? 00 00 00 74 ?? 41 80 bc 24 ?? ?? 00 00 01 75 ??"
 )
 VISIT_MIRROR_PATTERN = (
-    "b8 2f 76 69 73 33 07 0f b7 4f 04 81 f1 69 74 00 00 09 c1 "
-    "0f 85 ?? ?? ?? ?? 80 be ?? ?? 00 00 00 0f 84 ?? ?? ?? ??"
+    "41 80 bc 24 ?? ?? 00 00 00 0f 84 ?? ?? ?? ?? 48 8d 4c 24 60"
 )
 LOCAL_TEST_DISPATCH_PATTERN = (
-    "e8 ?? ?? ?? ?? 84 c0 0f 84 ?? ?? ?? ?? 48 89 b4 24 ?? ?? ?? ?? "
-    "4c 89 a4 24 ?? ?? ?? ??"
+    "e8 ?? ?? ?? ?? 84 c0 0f 84 ?? ?? ?? ?? 48 8b 54 24 30 48 85 d2"
 )
 HOME_MIRROR_PATTERN = (
-    "83 be ?? ?? 00 00 01 74 ?? 48 8d 8e ?? ?? 00 00 66 ba f4 01 "
-    "e8 ?? ?? ?? ?? 85 c0 48 8b 74 24 ?? 0f 84 ?? ?? ?? ?? 48 89 f1 e8"
+    "41 83 bc 24 ?? ?? 00 00 01 74 ?? 49 8d 8c 24 e0 2b 01 00"
 )
-TPA_ARM_PATTERN = (
-    "81 3f 2f 74 70 61 0f 85 ?? ?? ?? ?? 48 8d 8c 24 ?? ?? ?? ?? "
-    "e8 ?? ?? ?? ?? 49 89 d0 48 89 f1 48 89 c2 e8 ?? ?? ?? ?? e9"
-)
-SUMMON_HOOK_PATTERN = (
-    "b8 2f 66 72 69 33 07 b9 69 65 6e 64 33 4f 03 09 c1 "
-    "0f 84 ?? ?? ?? ?? b8 2f 75 6e 6d 33 07 b9 6d 75 74 65 33 4f 03 09 c1 "
-    "0f 85 ?? ?? ?? ??"
-)
-EPILOGUE_PATTERN = (
-    "48 8b 94 24 ?? ?? ?? ?? 48 85 d2 74 ?? 48 8b 8c 24 ?? ?? ?? ?? "
-    "41 b8 01 00 00 00 e8 ?? ?? ?? ?? 48 8b 94 24 ?? ?? ?? ?? 48 85 d2 "
-    "0f 84 ?? ?? ?? ?? 48 8b 8c 24 ?? ?? ?? ?? 48 c1 e2 04 41 b8 08 00 00 00 e9"
-)
-TP_SUMMON_PAIR_PATTERN = (
-    "48 89 f1 e8 ?? ?? ?? ?? e9 ?? ?? ?? ?? 48 89 f1 e8 ?? ?? ?? ?? "
-    "e9 ?? ?? ?? ?? 48 8b 96 ?? ?? 00 00"
-)
-TIME_CALL_PATTERN = (
-    "81 3f 2f 64 61 79 48 8b 4c 24 ?? 4d 89 f8 0f 84 ?? ?? ?? ?? "
-    "48 8b 94 24 ?? ?? ?? ?? e8 ?? ?? ?? ??"
+DISPATCH_EP_PATTERN = (
+    "48 8b 54 24 30 48 85 d2 0f 84 ?? ?? ?? ?? 48 c1 e2 04 41 b8 08 00 00 00 "
+    "48 8b 4c 24 50"
 )
 TIME_SET_GATE_PATTERN = (
-    "40 84 ff 74 ?? 48 83 be ?? ?? 00 00 ff 74 ?? 48 83 be ?? ?? 00 00 ff 75 ??"
-)
-TEST_REALM_GATE_PATTERN = (
-    "80 b9 ?? ?? 00 00 00 74 ?? 48 83 be ?? ?? 00 00 00 74 ?? c6 86 ?? ?? 00 00 01"
+    "40 84 ff 74 ?? 48 83 be ?? ?? 00 00 ff 74 ?? 48 83 be"
 )
 TPA_HANDLER_GATE_PATTERN = (
-    "80 b9 ?? ?? 00 00 00 75 ?? 48 8d 8e ?? ?? 00 00 66 ba f4 01 "
-    "e8 ?? ?? ?? ?? 85 c0 0f 84 ?? ?? ?? ??"
-)
-TPA_OFFLINE_PATTERN = (
-    "80 be ?? ?? 00 00 00 0f 84 ?? ?? ?? ?? 48 8b 86 ?? ?? 00 00 48 85 c0 0f 84"
+    "80 b9 ?? ?? 00 00 00 74 ?? 4d 85 f6"
 )
 TPA_SEND_GATE_PATTERN = (
-    "80 b9 ?? ?? 00 00 00 75 ?? 48 8d 8f ?? ?? 00 00 66 ba f4 01 "
-    "e8 ?? ?? ?? ?? 85 c0 0f 84"
+    "80 b9 ?? ?? 00 00 00 75 ?? 48 8d 8f e0 2b 01 00"
 )
 VISIT_HELPER_GATE_PATTERN = (
-    "80 b9 ?? ?? 00 00 01 75 ?? 4c 89 c6 48 89 cf 4c 8d a1 ?? ?? 00 00"
+    "80 b9 ?? ?? 00 00 01 75 ?? 4c 89 c6"
 )
 FRIENDS_FLAG_PATTERN = (
-    "0f b6 a8 ?? ?? 00 00 48 8b 84 24 ?? ?? ?? ?? f3 0f 10 b8 ?? ?? 00 00"
+    "0f b6 ae ?? ?? 00 00 f3 44 0f 10 b7"
 )
 FRIENDS_GATE_PATTERN = (
-    "80 b8 ?? ?? 00 00 00 75 ?? 48 8b 8c 24 ?? ?? ?? ?? 66 ba f4 01 "
-    "e8 ?? ?? ?? ?? 85 c0 0f 95 c3"
+    "80 b9 ?? ?? 00 00 00 75 ?? 48 8b 8c 24 a8 03 00 00"
 )
-CREATIVE_LOOKUP_PATTERN = (
-    "0f b7 c5 ff c8 3d cd 00 00 00 0f 87 ?? ?? ?? ?? 48 8d 0d ?? ?? ?? ?? "
-    "48 63 04 81 48 01 c8 ff e0"
+TEST_REALM_GATE_PATTERN = (
+    "80 b9 ?? ?? 00 00 01 75 ?? 48 89 ce 48 83 b9 28 80 00 00 00"
 )
-CREATIVE_LATCH_PATTERN = (
-    "80 bf ?? ?? 00 00 00 0f 84 ?? ?? ?? ?? 0f b7 c5 ff c8 3d cd 00 00 00"
+CREATIVE_RANGE_PATTERN = (
+    "44 8b 7f 14 41 8d 87 12 fd ff ff 0f b7 c0 3d 13 fd 00 00 73"
+)
+CREATIVE_CATALOGUE_PATTERN = (
+    "48 8d 15 ?? ?? ?? ?? 48 8d 0c 02 48 83 f9 60"
+)
+CREATIVE_EARLY_PATTERN = (
+    "84 c0 74 ?? 0f 10 07 0f 10 4f 10"
+)
+CREATIVE_HARD_PATTERN = (
+    "41 81 fd 3a 01 00 00 74 ?? 41 81 fd 7d 02 00 00 74 ??"
+)
+TELEPORT_STORES_PATTERN = (
+    "f3 44 0f 11 86 ?? ?? ?? ?? f3 0f 11 b6 ?? ?? ?? ?? "
+    "f3 0f 11 be ?? ?? ?? ?? f3 44 0f 11 86 ?? ?? ?? ?? "
+    "f3 0f 11 b6 ?? ?? ?? ?? f3 0f 11 be ?? ?? ?? ?? "
+    "48 c7 86 ?? ?? ?? ?? 00 00 00 00 c7 86 ?? ?? ?? ?? 00 00 00 00"
+)
+TELEPORT_CLEAR_PATTERN = (
+    "48 8d 8e ?? ?? 00 00 48 8d 15 ?? ?? ?? ?? 41 b8 ?? ?? 00 00 e8"
+)
+HEAL_MAX_PATTERN = (
+    "56 57 48 81 ec c8 00 00 00 48 89 ce 48 8d 91 ?? ?? ?? ?? "
+    "48 8d 4c 24 68 e8 ?? ?? ?? ?? 8b 7c 24 78"
+)
+GOD_DAMAGE_PATTERN = (
+    "41 57 41 56 41 55 41 54 56 57 55 53 48 81 ec b8 03 00 00 "
+    "44 0f 29 ac 24 a0 03 00 00 44 0f 29 a4 24 90 03 00 00"
+)
+MODE_APPLY_PATTERN = (
+    "41 57 41 56 41 54 56 57 55 53 48 81 ec 90 00 00 00 "
+    "44 0f 29 84 24 80 00 00 00 0f 29 7c 24 70 0f 29 74 24 60 "
+    "48 89 ce 0f b6 a9 f6 4d 01 00"
+)
+SPEED_STAT_PATTERN = (
+    "f3 0f 11 86 ?? ?? ?? ?? f3 0f 11 8e ?? ?? ?? ?? "
+    "48 8d 8c 24 ?? ?? 00 00 48 8b 94 24"
 )
 SEND_FUNC_PATTERN = (
     "56 57 48 81 ec ?? ?? 00 00 83 b9 ?? ?? 00 00 ff 75 09 "
     "80 b9 ?? ?? 00 00 00 74 14"
 )
-HEAL_HANDLER_PATTERN = (
-    "41 8b b6 ?? ?? 00 00 e8 ?? ?? ?? ?? 39 c6 0f 4c c6 41 89 86 ?? ?? 00 00"
+POSE_BUILDER_PATTERN = (
+    "0f b6 96 ?? ?? ?? ?? 00 d2 0a 96 ?? ?? ?? ??"
 )
-GOD_DAMAGE_PATTERN = (
-    "85 d2 0f 8e ?? ?? ?? ?? 49 89 cf 80 b9 ?? ?? 00 00 00 0f 85 ?? ?? ?? ?? "
-    "f3 41 0f 10 87 ?? ?? 00 00 0f 57 c9 0f 2e c1 0f 87 ?? ?? ?? ??"
+CREATIVE_CAP_PATTERN = (
+    "80 bb ?? ?? ?? ?? 00 0f 84 ?? ?? ?? ?? 80 bb ?? ?? ?? ?? 00 0f 85"
 )
-MODE_APPLY_SPECTATOR_PATTERN = (
-    "0f 94 81 ?? ?? 00 00 41 0f 94 c0 84 db 0f 95 c2 e8 ?? ?? ?? ?? "
-    "48 8b 4c 24 ?? 8b 81 ?? ?? 00 00 83 f8 02"
+SPAWN_POINT_PATTERN = (
+    "48 8b 84 24 90 49 00 00 48 89 87 ?? ?? ?? ?? "
+    "8b 84 24 98 49 00 00 89 84 24 ec 00 00 00"
 )
-FLY_HANDLER_PATTERN = (
-    "48 89 f0 80 be ?? ?? 00 00 00 0f 84 ?? ?? ?? ?? 48 89 c6 "
-    "0f b6 80 ?? ?? 00 00 89 c1 80 f1 01 88 8e ?? ?? 00 00"
-)
-SPAWNPOINT_PATTERN = (
-    "48 b8 73 70 61 77 6e 70 6f 69 49 33 06 41 0f b7 4e 08 "
-    "48 81 f1 6e 74 00 00 48 09 c1 0f 85 ?? ?? ?? ?? 8b 86 ?? ?? 00 00 "
-    "89 86 ?? ?? 00 00 48 8b 86 ?? ?? 00 00 48 89 86 ?? ?? 00 00"
+SPAWN_RESPAWN_PATTERN = (
+    "f2 0f 10 86 ?? ?? ?? ?? f3 0f 16 d0 f3 0f 10 8e ?? ?? ?? ??"
 )
 COINS_PATTERN = (
-    "8b 86 ?? ?? 00 00 39 d0 0f 42 d0 89 c1 29 d1 89 8e ?? ?? 00 00 "
-    "89 d7 85 c0 74 ?? 0f 57 d2 f2 48 0f 2a d7 48 8d 0d"
+    "8b b7 ?? ?? ?? ?? c7 87 ?? ?? ?? ?? 00 00 00 00 48 85 f6"
 )
-TELEPORT_STORES_PATTERN = (
-    "f3 44 0f 11 86 ?? ?? 00 00 f3 0f 11 b6 ?? ?? 00 00 f3 0f 11 be ?? ?? 00 00 "
-    "f3 44 0f 11 86 ?? ?? 00 00 f3 0f 11 b6 ?? ?? 00 00 f3 0f 11 be ?? ?? 00 00 "
-    "48 c7 86 ?? ?? 00 00 00 00 00 00 c7 86 ?? ?? 00 00 00 00 00 00 "
-    "c7 86 ?? ?? 00 00 00 00 00 00 48 c7 46 60 00 00 00 00 "
-    "48 c7 46 78 00 00 00 00 45 0f 57 c9 44 0f 29 0e"
+HEALTH_RESET_PATTERN = (
+    "48 b8 14 00 00 00 0a 00 00 00 48 89 87 ?? ?? ?? ??"
 )
-TELEPORT_CLEAR_PATTERN = (
-    "48 8d 8e ?? ?? 00 00 48 8d 15 ?? ?? ?? ?? 41 b8 ?? ?? 00 00 "
-    "e8 ?? ?? ?? ?? 48 c7 86 ?? ?? 00 00 00 00 00 00 44 0f 11 8e"
+SPECTATOR_PATTERN = (
+    "0f 94 81 ?? ?? ?? ?? 41 0f 94 c0"
 )
-SPEED_STAT_PATTERN = (
-    "f3 0f 58 bc 24 ?? ?? ?? ?? f3 0f 58 bc 24 ?? ?? ?? ?? f3 0f 58 fe "
-    "f3 0f 10 05 ?? ?? ?? ?? f3 0f 5f c7 f3 0f 10 0d ?? ?? ?? ?? "
-    "f3 0f 5d c8 f3 0f 11 8e ?? ?? 00 00"
+CHAT_CHANNELS_PATTERN = (
+    "80 be ?? ?? ?? ?? 00 0f 84 ?? ?? ?? ?? 48 8d 8e"
+)
+POSE_MOTION_PATTERN = (
+    "80 ba ?? ?? ?? ?? 01 75 ?? 48 8d 4e 18 e8"
 )
 BLOCK_AIR_PATTERN = (
     "48 8d 0d ?? ?? ?? ?? 48 89 08 48 c7 40 08 03 00 00 00 "
     "48 8d 0d ?? ?? ?? ?? 48 89 48 10 48 c7 40 18 03 00 00 00 "
-    "66 0f ef c0 f3 0f 7f 40 20 f3 0f 7f 40 2d"
-)
-BLOCK_STOP_PATTERN = (
-    "e8 ?? ?? ?? ?? 48 8b 84 24 90 06 00 00 48 89 84 24 a0 00 00 00 "
-    "48 8b 84 24 b8 00 00 00 48 8b 00 48 8b 30 48 8d 05"
+    "66 0f ef c0 f3 0f 7f 40 20"
 )
 
 
-def _string_xref_sites(img, text, what):
-    occurrences = img.find_ascii(text)
-    if len(occurrences) != 1:
-        raise HarvestError(f"{what}: expected one literal, found {len(occurrences)}")
-    sites = img.xrefs_to(occurrences[0])
-    if not sites:
-        raise HarvestError(f"{what}: no code xref found")
-    return occurrences[0], sites
-
-
-def _string_xref_site(img, text, what):
-    occurrence, sites = _string_xref_sites(img, text, what)
-    if len(sites) != 1:
-        raise HarvestError(f"{what}: expected one xref, found {len(sites)}")
-    return occurrence, sites[0]
-
-
-def _creative_gates(img, function_start, function_end, item_arm):
-    """Return the branch sites that all jump to the creative refusal block."""
+def _creative_gates(img, function_start, function_end, range_check):
+    """Return the branch sites that all jump to the creative deny block."""
     try:
         import capstone
     except ImportError as exc:
-        raise HarvestError("capstone is required to enumerate creative-inventory gates") from exc
+        raise HarvestError("capstone is required to enumerate creative gates") from exc
     md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
     md.detail = True
     raw = img.read_va(function_start, function_end - function_start)
@@ -736,7 +712,7 @@ def _creative_gates(img, function_start, function_end, item_arm):
             op = ins.operands[0]
             if op.type == capstone.x86.X86_OP_IMM:
                 target = op.imm
-                if function_start <= ins.address < item_arm and function_start <= target < function_end:
+                if function_start <= ins.address < range_check and function_start <= target < function_end:
                     branches.append((ins.address, target))
     counts = {}
     for _site, target in branches:
@@ -745,9 +721,19 @@ def _creative_gates(img, function_start, function_end, item_arm):
         raise HarvestError("creative-inventory gates: no local branches found")
     target, count = max(counts.items(), key=lambda item: (item[1], -item[0]))
     if count < 8:
-        raise HarvestError(f"creative-inventory gates: refusal block only has {count} incoming branches")
+        raise HarvestError(f"creative-inventory gates: deny block only has {count} incoming branches")
     sites = sorted(site for site, tgt in branches if tgt == target)
     return sites, target, count
+
+
+def _string_xref_site(img, text, what):
+    occurrences = img.find_ascii(text)
+    if len(occurrences) != 1:
+        raise HarvestError(f"{what}: expected one literal, found {len(occurrences)}")
+    sites = img.xrefs_to(occurrences[0])
+    if len(sites) != 1:
+        raise HarvestError(f"{what}: expected one xref, found {len(sites)}")
+    return occurrences[0], sites[0]
 
 
 def harvest(data):
@@ -755,255 +741,202 @@ def harvest(data):
     img = h.img
 
     def E(name):
-        return EXPECTED_1207.get(name)
+        return EXPECTED_1602.get(name)
 
-    # --- section caves used by all clientside packages ---------------------
-    for sec_name in (".text", ".data", ".rdata", ".pdata", ".xdata", ".idata", ".tls"):
+    def set_anchor(name, value, method, detail=None):
+        return h.set(name, value, E(name), method, detail)
+
+    # --- section caves -----------------------------------------------------
+    for sec_name in (".text", ".data", ".rdata", ".pdata", ".xdata",
+                     ".idata", ".tls", ".rsrc", ".reloc"):
         sec = img.section(sec_name)
         key = f"cave.{sec_name[1:]}"
-        h.set(key, sec.cave_va, E(key), f"{sec_name} VA + VirtualSize")
-        h.set(key + ".spare", sec.cave_spare, E(key + ".spare"), f"{sec_name} raw size - VirtualSize")
+        set_anchor(key, sec.cave_va, f"{sec_name} VA + VirtualSize")
+        set_anchor(key + ".spare", sec.cave_spare, f"{sec_name} raw size - VirtualSize")
+    reloc = img.section(".reloc")
+    tail_va = img.image_base + reloc.va + reloc.raw_size
+    tail_end = (reloc.va + reloc.raw_size + 0xFFF) & ~0xFFF
+    set_anchor("cave.reloc_tail", tail_va, ".reloc mapped zero tail start")
+    set_anchor("cave.reloc_tail.spare", tail_end - (reloc.va + reloc.raw_size),
+               ".reloc mapped zero tail size")
 
-    # --- chat submit path cluster -----------------------------------------
+    # --- chat submit path --------------------------------------------------
     m = img.find_one_pattern(CHAT_CLUSTER_PATTERN, what="chat submit cluster")
-    h.set("chat.slash_hook", m, E("chat.slash_hook"), "chat submit cluster pattern")
-    h.set("field.connection_state", img.i32(m + 10), E("field.connection_state"),
-          "cmp dword [client+disp], -1 in chat cluster")
-    h.set("chat.tp_hook", m + 8, E("chat.tp_hook"), "chat cluster +8")
-    h.set("chat.tp_offline", img.jump_target(m + 15), E("chat.tp_offline"), "je target at tp hook")
-    h.set("chat.tp_connected", m + 21, E("chat.tp_connected"), "chat cluster +0x15")
-    h.set("chat.god_hook", m + 21, E("chat.god_hook"), "chat cluster +0x15")
-    h.set("chat.speed_hook", m + 26, E("chat.speed_hook"), "chat cluster +0x1a")
-    h.set("chat.summon_dot_hook", m + 35, E("chat.summon_dot_hook"), "chat cluster +0x23")
-    h.set("chat.summon_dot_resume", m + 46, E("chat.summon_dot_resume"), "chat cluster +0x2e")
-    h.set("chat.formatter", _call_target(img, m + 41), E("chat.formatter"),
-          "call target in plain-chat path")
-    h.set("chat.epilogue", img.jump_target(m + 49), E("chat.epilogue"), "je target after formatter")
-    slash_target = img.jump_target(m + 29)
-    h.set("chat.slash_target", slash_target, E("chat.slash_target"), "je target for '/' input")
-    if img.read_va(slash_target, 5) != bytes.fromhex("488b4c2468"):
-        raise HarvestError("slash dispatch target does not start with mov rcx,[rsp+0x68]")
+    set_anchor("chat.slash_hook", m, "chat submit cluster invariant prefix")
+    set_anchor("field.connection_state", img.i32(m + 10),
+               "cmp dword [client+disp], -1 in chat cluster")
+    tp_hook = m + 8
+    set_anchor("chat.tp_hook", tp_hook, "chat cluster +8")
+    set_anchor("chat.tp_offline", img.jump_target(tp_hook + 7), "je target at tp hook")
+    tp_connected = tp_hook + 13
+    set_anchor("chat.tp_connected", tp_connected, "instruction after tp-hook je")
+    set_anchor("chat.god_hook", tp_connected, "same site as tp_connected")
+    speed_hook = tp_connected + 5
+    set_anchor("chat.speed_hook", speed_hook, "cmp byte [r15],'/' after god hook")
+    slash_target = img.jump_target(speed_hook + 4)
+    set_anchor("chat.slash_target", slash_target, "je target for '/' input")
+    dot_hook = speed_hook + 10
+    set_anchor("chat.summon_dot_hook", dot_hook, "plain-chat formatter call site")
+    set_anchor("chat.formatter", _call_target(img, dot_hook + 6),
+               "call target in plain-chat path")
+    dot_resume = dot_hook + 11
+    set_anchor("chat.summon_dot_resume", dot_resume, "instruction after formatter call")
+    set_anchor("chat.epilogue", img.jump_target(dot_resume + 3),
+               "je target after formatter test")
+    if img.read_va(slash_target, 5) != bytes.fromhex("488b4c2470"):
+        raise HarvestError("slash dispatch target does not start with mov rcx,[rsp+0x70]")
     dispatcher = _call_target(img, slash_target + 11)
-    h.set("dispatcher.entry", dispatcher, E("dispatcher.entry"),
-          "call target from slash dispatch target")
-    h.set("chat.epilogue", _jmp_target(img, slash_target + 16), E("chat.epilogue"),
-          "jmp target after dispatcher call")
+    set_anchor("dispatcher.entry", dispatcher, "call target from slash dispatch target")
+    set_anchor("chat.epilogue", img.jump_target(slash_target + 16),
+               "jmp target after dispatcher call")
     fn = img.function_of(dispatcher)
     if fn is None:
         raise HarvestError("dispatcher entry is not inside a .pdata function")
     d_start, d_end = fn
+    set_anchor("command.help_handler", dispatcher, "/help dispatcher function")
 
     # --- dispatcher-internal route and command gates ----------------------
     v = img.find_one_pattern(V_ROUTE_PATTERN, start=d_start, end=d_end, what="v route")
-    h.set("dispatcher.v_hook", v, E("dispatcher.v_hook"), "v-route pattern in dispatcher")
-    h.set("dispatcher.v_offline", img.jump_target(v + 7), E("dispatcher.v_offline"), "je target at v hook")
-    h.set("dispatcher.v_connected", v + 13, E("dispatcher.v_connected"), "v-route pattern +0x0d")
+    set_anchor("dispatcher.v_hook", v, "v-route pattern in dispatcher")
+    set_anchor("dispatcher.v_offline", img.jump_target(v + 9), "je target at v hook")
+    set_anchor("dispatcher.v_connected", v + 15, "v-route pattern +0x0f")
 
-    op = img.find_one_pattern(OPERATOR_GATES_PATTERN, start=d_start, end=d_end, what="operator gates")
-    h.set("unlock.operator_block_creative", op + 10, E("unlock.operator_block_creative"),
-          "jne after cmp cl,1 in operator block")
-    h.set("field.creative_mode", img.i32(op + 3), E("field.creative_mode"),
-          "movzx byte [client+disp] in operator gate")
-    h.set("unlock.operator_block_flag", op + 19, E("unlock.operator_block_flag"),
-          "je after operator flag compare")
-    h.set("field.operator_flag", img.i32(op + 14), E("field.operator_flag"),
-          "cmp byte [client+disp],0 in operator gate")
+    op = img.find_one_pattern(OPERATOR_GATES_PATTERN, start=d_start, end=d_end,
+                              what="operator gates")
+    set_anchor("unlock.operator_block_creative", op + 9, "jne after cmp al,1")
+    set_anchor("field.creative_mode", img.i32(op + 3),
+               "movzx byte [client+disp] in operator gate")
+    set_anchor("unlock.operator_block_flag", op + 18, "je after operator flag compare")
+    set_anchor("field.operator_flag", img.i32(op + 13),
+               "cmp byte [client+disp],0 in operator gate")
 
-    dn = img.find_one_pattern(DAY_NIGHT_PATTERN, start=d_start, end=d_end, what="day/night gate")
-    h.set("unlock.day_night_creative", dn + 12, E("unlock.day_night_creative"),
-          "je after creative flag compare for /day,/night")
-    h.set("field.creative_mode", img.i32(dn + 7), E("field.creative_mode"),
-          "cmp byte [client+disp],1 for /day,/night")
+    dn = img.find_one_pattern(DAY_NIGHT_PATTERN, start=d_start, end=d_end,
+                              what="day/night gate")
+    set_anchor("unlock.day_night_creative", dn + 9,
+               "je after creative flag compare for /day,/night")
+    set_anchor("field.creative_mode", img.i32(dn + 4),
+               "cmp byte [client+disp],1 for /day,/night")
 
-    tw = img.find_one_pattern(TIME_WEATHER_PATTERN, start=d_start, end=d_end, what="time/weather gates")
-    h.set("unlock.time_weather_mode", tw + 12, E("unlock.time_weather_mode"),
-          "je after creative flag compare for /time,/weather")
-    h.set("unlock.time_weather_permission", tw + 26, E("unlock.time_weather_permission"),
-          "jne after permission byte compare for /time,/weather")
-    h.set("field.creative_mode", img.i32(tw + 7), E("field.creative_mode"),
-          "cmp byte [client+disp],0 for /time,/weather")
-    h.set("field.time_permission", img.i32(tw + 21), E("field.time_permission"),
-          "cmp byte [client+disp],1 for /time,/weather")
+    tw = img.find_one_pattern(TIME_WEATHER_PATTERN, start=d_start, end=d_end,
+                              what="time/weather gates")
+    set_anchor("unlock.time_weather_mode", tw + 9,
+               "je after creative flag compare for /time,/weather")
+    set_anchor("unlock.time_weather_permission", tw + 20,
+               "jne after permission byte compare for /time,/weather")
+    set_anchor("field.creative_mode", img.i32(tw + 4),
+               "cmp byte [client+disp],0 for /time,/weather")
+    set_anchor("field.time_permission", img.i32(tw + 15),
+               "cmp byte [client+disp],1 for /time,/weather")
 
-    vm = img.find_one_pattern(VISIT_MIRROR_PATTERN, start=d_start, end=d_end, what="visit mirror gate")
-    h.set("unlock.visit_mirror", vm + 32, E("unlock.visit_mirror"),
-          "je after mirror compare in /visit arm")
-    h.set("field.mirror_capability", img.i32(vm + 27), E("field.mirror_capability"),
-          "cmp byte [client+disp],0 in /visit arm")
+    vm = img.find_one_pattern(VISIT_MIRROR_PATTERN, start=d_start, end=d_end,
+                              what="visit mirror gate")
+    set_anchor("unlock.visit_mirror", vm + 9,
+               "je after mirror compare in /visit arm")
+    set_anchor("field.mirror_capability", img.i32(vm + 4),
+               "cmp byte [client+disp],0 in /visit arm")
 
     ltd = img.find_one_pattern(LOCAL_TEST_DISPATCH_PATTERN, start=d_start, end=d_end,
                                what="test-realm local dispatch gate")
-    h.set("unlock.local_dispatch_in_test_realm", ltd + 7, E("unlock.local_dispatch_in_test_realm"),
-          "je after test-realm predicate call")
+    set_anchor("unlock.local_dispatch_in_test_realm", ltd + 7,
+               "je after test-realm predicate call")
 
-    hm = img.find_one_pattern(HOME_MIRROR_PATTERN, start=d_start, end=d_end, what="home mirror gate")
-    h.set("tpa.home_mirror_gate", hm + 7, E("tpa.home_mirror_gate"),
-          "je after home mirror-state compare")
-    h.set("field.home_mirror_state", img.i32(hm + 2), E("field.home_mirror_state"),
-          "cmp dword [client+disp],1 in /home gate")
+    hm = img.find_one_pattern(HOME_MIRROR_PATTERN, start=d_start, end=d_end,
+                              what="home mirror gate")
+    set_anchor("tpa.home_mirror_gate", hm + 9,
+               "je after home mirror-state compare")
+    set_anchor("field.home_mirror_state", img.i32(hm + 4),
+               "cmp dword [client+disp],1 in /home gate")
 
-    sh = img.find_one_pattern(SUMMON_HOOK_PATTERN, start=d_start, end=d_end, what="summon hook")
-    h.set("summon.hook", sh + 40, E("summon.hook"), "jne after /friend,/unmute comparisons")
-
-    ep = img.find_one_pattern(EPILOGUE_PATTERN, start=d_start, end=d_end, what="dispatcher epilogue")
-    h.set("dispatcher.epilogue", ep, E("dispatcher.epilogue"), "dispatcher epilogue pattern")
-    h.set("dispatcher.v_done", img.jump_target(ep + 43), E("dispatcher.v_done"),
-          "je target in dispatcher epilogue")
+    ep_hits = img.find_pattern(DISPATCH_EP_PATTERN, start=d_start, end=d_end)
+    ep_good = [hit for hit in ep_hits
+               if img.read_va(img.jump_target(hit + 8), 12)
+               == bytes.fromhex("41b8010000004889f94889f2")]
+    if len(ep_good) != 1:
+        raise HarvestError(f"dispatcher epilogue: expected one shared-free target, found {len(ep_good)}")
+    ep = ep_good[0]
+    set_anchor("dispatcher.epilogue", ep, "dispatcher epilogue pattern")
+    set_anchor("dispatcher.v_done", img.jump_target(ep + 8),
+               "je target in dispatcher epilogue")
 
     # --- tpa / visit / friends gates --------------------------------------
-    tpa_msg_va, tpa_xref = _string_xref_site(img, "Teleport requests need a Magic Mirror on this server.",
-                                             "tpa magic-mirror message")
-    h.set("tpa.handler", img.function_start(tpa_xref, "tpa handler"), E("tpa.handler"),
-          "function containing magic-mirror message xref")
-    tpa_arm = img.find_one_pattern(TPA_ARM_PATTERN, start=d_start, end=d_end, what="tpa dispatcher arm")
-    tpa_handler_call = _call_target(img, tpa_arm + 34)
-    h.set("tpa.handler", tpa_handler_call, E("tpa.handler"), "call target in /tpa dispatcher arm")
-
-    th = img.find_one_pattern(TPA_HANDLER_GATE_PATTERN, start=img.function_start(tpa_handler_call),
-                              end=img.function_of(tpa_handler_call)[1], what="tpa handler mirror gate")
-    h.set("tpa.handler_mirror_gate", th + 7, E("tpa.handler_mirror_gate"),
-          "jne after mirror compare in tpa handler")
-    h.set("field.mirror_capability", img.i32(th + 2), E("field.mirror_capability"),
-          "cmp byte [client+disp],0 in tpa handler")
-    thf = img.function_of(th)
-    to = img.find_one_pattern(TPA_OFFLINE_PATTERN, start=thf[0], end=thf[1], what="tpa offline branch gate")
-    h.set("tpa.handler_offline_branch_gate", to + 7, E("tpa.handler_offline_branch_gate"),
-          "je after mirror compare in tpa offline branch")
+    th = img.find_one_pattern(TPA_HANDLER_GATE_PATTERN, what="tpa handler mirror gate")
+    set_anchor("tpa.handler_mirror_gate", th + 7,
+               "je after mirror compare in tpa handler")
+    set_anchor("tpa.handler", img.function_start(th, "tpa handler"),
+               "function containing tpa handler mirror gate")
+    set_anchor("field.mirror_capability", img.i32(th + 2),
+               "cmp byte [client+disp],0 in tpa handler")
 
     tsg = img.find_one_pattern(TPA_SEND_GATE_PATTERN, what="tpa send-helper mirror gate")
-    h.set("tpa.send_helper_mirror_gate", tsg + 7, E("tpa.send_helper_mirror_gate"),
-          "jne after mirror compare in tpa send helper")
-    h.set("tpa.send_helper", img.function_start(tsg, "tpa send helper"), E("tpa.send_helper"),
-          "function containing tpa send-helper gate")
+    set_anchor("tpa.send_helper_mirror_gate", tsg + 7,
+               "jne after mirror compare in tpa send helper")
+    set_anchor("tpa.send_helper", img.function_start(tsg, "tpa send helper"),
+               "function containing tpa send-helper gate")
+    set_anchor("field.mirror_capability", img.i32(tsg + 2),
+               "cmp byte [client+disp],0 in tpa send helper")
 
     vh = img.find_one_pattern(VISIT_HELPER_GATE_PATTERN, what="visit helper mirror gate")
-    h.set("visit.helper_mirror_gate", vh, E("visit.helper_mirror_gate"),
-          "cmp byte [client+disp],1 ; jne in visit helper")
-    h.set("field.mirror_capability", img.i32(vh + 2), E("field.mirror_capability"),
-          "cmp byte [client+disp],1 in visit helper")
-    h.set("visit.helper", img.function_start(vh, "visit helper"), E("visit.helper"),
-          "function containing visit-helper gate")
+    set_anchor("visit.helper_mirror_gate", vh,
+               "cmp byte [client+disp],1 ; jne in visit helper")
+    set_anchor("field.mirror_capability", img.i32(vh + 2),
+               "cmp byte [client+disp],1 in visit helper")
+    set_anchor("visit.helper", img.function_start(vh, "visit helper"),
+               "function containing visit-helper gate")
 
     ff = img.find_one_pattern(FRIENDS_FLAG_PATTERN, what="friends panel mirror flag")
-    h.set("friends.panel_flag", ff, E("friends.panel_flag"), "movzx byte [client+disp] in friends panel")
-    h.set("field.mirror_capability", img.i32(ff + 3), E("field.mirror_capability"),
-          "movzx byte [client+disp] in friends panel")
+    set_anchor("friends.panel_flag", ff, "movzx byte [client+disp] in friends panel")
+    set_anchor("field.mirror_capability", img.i32(ff + 3),
+               "movzx byte [client+disp] in friends panel")
     fg = img.find_one_pattern(FRIENDS_GATE_PATTERN, what="friends panel mirror gate")
-    h.set("friends.panel_gate", fg, E("friends.panel_gate"),
-          "cmp byte [client+disp],0 in friends panel")
-    h.set("field.mirror_capability", img.i32(fg + 2), E("field.mirror_capability"),
-          "cmp byte [client+disp],0 in friends panel")
+    set_anchor("friends.panel_gate", fg,
+               "cmp byte [client+disp],0 in friends panel")
+    set_anchor("field.mirror_capability", img.i32(fg + 2),
+               "cmp byte [client+disp],0 in friends panel")
 
     # --- test realm / time -------------------------------------------------
     tr = img.find_one_pattern(TEST_REALM_GATE_PATTERN, what="test-realm owner gate")
-    h.set("test_realm.owner_gate", tr + 7, E("test_realm.owner_gate"), "je after owner byte compare")
-    h.set("test_realm.function", img.function_start(tr, "test realm function"), E("test_realm.function"),
-          "function containing test-realm owner gate")
-    h.set("field.test_owner", img.i32(tr + 2), E("field.test_owner"),
-          "cmp byte [client+disp],0 in test-realm gate")
+    set_anchor("test_realm.owner_gate", tr + 7, "jne after owner byte compare")
+    set_anchor("test_realm.function", img.function_start(tr, "test realm function"),
+               "function containing test-realm owner gate")
+    set_anchor("field.test_owner", img.i32(tr + 2),
+               "cmp byte [client+disp],1 in test-realm gate")
 
-    tc = img.find_one_pattern(TIME_CALL_PATTERN, start=d_start, end=d_end, what="/time call in dispatcher")
-    time_set_fn = _call_target(img, tc + 28)
-    h.set("time.set_function", time_set_fn, E("time.set_function"), "call target in /time dispatcher arm")
-    tf = img.function_of(time_set_fn)
-    ts = img.find_one_pattern(TIME_SET_GATE_PATTERN, start=tf[0], end=tf[1], what="/time set permission gate")
-    h.set("unlock.time_set_permission", ts + 3, E("unlock.time_set_permission"),
-          "je after test dil,dil in /time set function")
+    ts = img.find_one_pattern(TIME_SET_GATE_PATTERN, what="/time set permission gate")
+    set_anchor("unlock.time_set_permission", ts + 3,
+               "je after test dil,dil in /time set function")
+    set_anchor("time.set_function", img.function_start(ts, "time set function"),
+               "function containing /time set permission gate")
 
     # --- creative inventory ------------------------------------------------
-    ci_msg_va, ci_xrefs = _string_xref_sites(img, "Live creative inventory is unavailable right now.",
-                                             "creative inventory unavailable message")
-    ci_functions = {img.function_start(site, "creative inventory function") for site in ci_xrefs}
-    if len(ci_functions) != 1:
-        raise HarvestError(f"creative inventory message xrefs span functions: {sorted(ci_functions)}")
-    h.set("creative_inventory.function", ci_functions.pop(),
-          E("creative_inventory.function"), "function containing unavailable-message xref")
-    cl = img.find_one_pattern(CREATIVE_LOOKUP_PATTERN, what="creative inventory item lookup")
-    h.set("creative_inventory.item_arm", cl, E("creative_inventory.item_arm"), "item lookup pattern")
-    h.set("creative_inventory.item_table", cl + 23 + img.i32(cl + 19), E("creative_inventory.item_table"),
-          "lea rcx,[rip+disp] target in item lookup")
-    h.set("creative_inventory.give_arm", cl + 32, E("creative_inventory.give_arm"),
-          "instruction after jmp rax in item lookup")
-    h.set("creative_inventory.deny_arm", img.jump_target(cl + 10), E("creative_inventory.deny_arm"),
-          "ja target in item lookup")
-    count_imm = img.u32(cl + 6)
-    h.set("creative_inventory.item_count", count_imm + 1, E("creative_inventory.item_count"),
-          "cmp eax, imm ; count = imm + 1 in item lookup")
-    cif = img.function_of(cl)
+    cr = img.find_one_pattern(CREATIVE_RANGE_PATTERN, what="creative item range check")
+    cif = img.function_of(cr)
     if cif is None:
-        raise HarvestError("creative inventory item lookup is outside .pdata")
-    gates, refusal, gate_count = _creative_gates(img, cif[0], cif[1], cl)
-    h.set("creative_inventory.gates", gates, E("creative_inventory.gates"),
-          f"conditional branches to refusal block {refusal:#x} ({gate_count} sites)")
-    clt = img.find_one_pattern(CREATIVE_LATCH_PATTERN, what="creative inventory operator latch")
-    h.set("field.operator_latch", img.i32(clt + 2), E("field.operator_latch"),
-          "cmp byte [client+disp],0 before item lookup")
+        raise HarvestError("creative inventory function is outside .pdata")
+    set_anchor("creative_inventory.function", cif[0],
+               "function containing creative item range check")
+    set_anchor("creative_inventory.range_check", cr + 4, "item range check instruction")
+    bound = -img.i32(cr + 7)
+    set_anchor("creative_inventory.item_count", bound - 1,
+               "item id bound in range check minus one")
+    cat = img.find_one_pattern(CREATIVE_CATALOGUE_PATTERN, what="creative catalogue")
+    set_anchor("creative_inventory.catalogue", cat + 7 + img.i32(cat + 3),
+               "lea rdx,[rip+disp] target in creative item path")
+    early = img.find_one_pattern(CREATIVE_EARLY_PATTERN, what="creative early gate")
+    set_anchor("creative_inventory.early_gate", early + 2,
+               "je after connection/helper predicate")
+    hard = img.find_one_pattern(CREATIVE_HARD_PATTERN, what="creative hard denies")
+    set_anchor("creative_inventory.hard_deny_minecart", hard + 7,
+               "je deny for MINECART")
+    set_anchor("creative_inventory.hard_deny_wizard_hat", hard + 16,
+               "je deny for WIZARD_HAT")
+    gates, refusal, gate_count = _creative_gates(img, cif[0], cif[1], cr)
+    set_anchor("creative_inventory.gates", gates,
+               f"conditional branches to deny block {refusal:#x} ({gate_count} sites)")
+    clt = img.find_one_pattern(CREATIVE_CAP_PATTERN, what="creative fly capability gate")
+    set_anchor("field.fly_capability", img.i32(clt + 2),
+               "cmp byte [client+disp],0 before spectator/creative gates")
 
     # --- local handlers ----------------------------------------------------
-    pair = img.find_one_pattern(TP_SUMMON_PAIR_PATTERN, start=d_start, end=d_end,
-                                what="/tp and /summon handler call pair")
-    teleport = _call_target(img, pair + 3)
-    summon_handler = _call_target(img, pair + 16)
-    h.set("tp.teleport_routine", teleport, E("tp.teleport_routine"),
-          "call target for coordinate teleport in dispatcher")
-    h.set("summon.handler", summon_handler, E("summon.handler"),
-          "call target for /summon in dispatcher")
-
-    hh = img.find_one_pattern(HEAL_HANDLER_PATTERN, start=d_start, end=d_end, what="heal handler")
-    health_a = img.i32(hh + 3)
-    health_b = img.i32(hh + 20)
-    if health_a != health_b:
-        raise HarvestError(f"heal handler health offsets disagree: {health_a:#x} vs {health_b:#x}")
-    h.set("field.health", health_a, E("field.health"), "mov [client+disp],eax in /heal handler")
-    h.set("heal.max_health", _call_target(img, hh + 7), E("heal.max_health"),
-          "call target inside /heal handler")
-
-    gd = img.find_one_pattern(GOD_DAMAGE_PATTERN, what="god-mode damage function")
-    damage_hook = img.function_start(gd, "damage function")
-    h.set("god.damage_hook", damage_hook, E("god.damage_hook"),
-          "function containing damage function signature")
-    h.set("god.damage_resume", damage_hook + 6, E("god.damage_resume"),
-          "first three pushes overwritten by damage hook")
-
-    ms = img.find_one_pattern(MODE_APPLY_SPECTATOR_PATTERN, what="game mode spectator state")
-    h.set("field.spectator", img.i32(ms + 3), E("field.spectator"),
-          "sete byte [client+disp] in game-mode state applier")
-    h.set("slash.mode_apply", _call_target(img, ms + 16), E("slash.mode_apply"),
-          "call target after spectator update")
-    health_c = img.i32(ms + 28)
-    if health_c != health_a:
-        raise HarvestError(f"game-mode health offset differs from /heal offset: {health_c:#x} vs {health_a:#x}")
-
-    fh = img.find_one_pattern(FLY_HANDLER_PATTERN, start=d_start, end=d_end, what="fly handler")
-    h.set("field.fly_capability", img.i32(fh + 5), E("field.fly_capability"),
-          "cmp byte [client+disp],0 in fly handler")
-    toggle_a = img.i32(fh + 22)
-    toggle_b = img.i32(fh + 33)
-    if toggle_a != toggle_b:
-        raise HarvestError(f"fly toggle offsets disagree: {toggle_a:#x} vs {toggle_b:#x}")
-    h.set("field.fly_toggle", toggle_a, E("field.fly_toggle"), "xor/load/store in fly handler")
-
-    sp = img.find_one_pattern(SPAWNPOINT_PATTERN, what="/spawnpoint handler")
-    position_z = img.i32(sp + 36)
-    spawn_z = img.i32(sp + 42)
-    position_base = img.i32(sp + 49)
-    spawn_base = img.i32(sp + 56)
-    if position_z != position_base + 8:
-        raise HarvestError("spawnpoint handler position fields are not contiguous")
-    if spawn_z != spawn_base + 8:
-        raise HarvestError("spawnpoint handler spawn fields are not contiguous")
-    h.set("field.position", position_base, E("field.position"),
-          "qword load [client+disp] in /spawnpoint handler")
-    h.set("field.spawn_point", spawn_base, E("field.spawn_point"),
-          "qword store [client+disp] in /spawnpoint handler")
-
-    coins = img.find_one_pattern(COINS_PATTERN, what="coins update path")
-    coins_a = img.i32(coins + 2)
-    coins_b = img.i32(coins + 17)
-    if coins_a != coins_b:
-        raise HarvestError(f"coin offsets disagree: {coins_a:#x} vs {coins_b:#x}")
-    h.set("field.coins", coins_a, E("field.coins"), "coin subtract sequence in shop purchase path")
-
     tps = img.find_one_pattern(TELEPORT_STORES_PATTERN, what="teleport position stores")
     pos = img.i32(tps + 5)
     prev = img.i32(tps + 30)
@@ -1012,111 +945,150 @@ def harvest(data):
         raise HarvestError("teleport position fields are not contiguous")
     if img.i32(tps + 38) != prev + 4 or img.i32(tps + 46) != prev + 8:
         raise HarvestError("teleport previous-position fields are not contiguous")
-    h.set("field.position", pos, E("field.position"), "movss stores in coordinate teleport routine")
-    h.set("field.prev_position", prev, E("field.prev_position"),
-          "second movss store group in coordinate teleport routine")
-    h.set("field.velocity", vel, E("field.velocity"), "zeroed qword store in teleport routine")
+    set_anchor("field.position", pos, "movss stores in coordinate teleport routine")
+    set_anchor("field.prev_position", prev, "second movss store group in teleport routine")
+    set_anchor("field.velocity", vel, "zeroed qword store in teleport routine")
+    tpfn = img.function_of(tps)
+    if tpfn is None:
+        raise HarvestError("teleport routine is outside .pdata")
+    set_anchor("tp.teleport_routine", tpfn[0],
+               "function containing coordinate teleport stores")
+    tcl = img.find_one_pattern(TELEPORT_CLEAR_PATTERN, start=tpfn[0], end=tpfn[1],
+                               what="teleport state clear")
+    set_anchor("field.cleared_state_offset", img.i32(tcl + 3),
+               "lea rcx,[client+disp] before state clear memcpy")
+    set_anchor("field.cleared_state_length", img.u32(tcl + 16),
+               "mov r8d,imm before state clear memcpy")
 
-    tcl = img.find_one_pattern(TELEPORT_CLEAR_PATTERN, what="teleport state clear")
-    h.set("field.cleared_state_offset", img.i32(tcl + 3), E("field.cleared_state_offset"),
-          "lea rcx,[client+disp] before state clear memcpy")
-    h.set("field.cleared_state_length", img.u32(tcl + 16), E("field.cleared_state_length"),
-          "mov r8d,imm before state clear memcpy")
+    mh_hits = [hit for hit in img.find_pattern(HEAL_MAX_PATTERN)
+               if img.function_of(hit) and img.function_of(hit)[1] - img.function_of(hit)[0] <= 0x80]
+    if len(mh_hits) != 1:
+        raise HarvestError(f"heal max health: expected one small getter, found {len(mh_hits)}")
+    set_anchor("heal.max_health", mh_hits[0], "max-health getter prologue pattern")
 
-    # --- speed stat hook ---------------------------------------------------
+    gd = img.find_one_pattern(GOD_DAMAGE_PATTERN, what="damage function")
+    set_anchor("god.damage_hook", gd, "damage function prologue pattern")
+    set_anchor("god.damage_resume", gd + 6,
+               "first three pushes overwritten by damage hook")
+
+    ma = img.find_one_pattern(MODE_APPLY_PATTERN, what="game mode apply routine")
+    set_anchor("slash.mode_apply", ma, "game-mode state applier prologue")
+    sp = img.find_one_pattern(SPECTATOR_PATTERN, what="spectator state byte")
+    set_anchor("field.spectator", img.i32(sp + 3),
+               "sete byte [client+disp] in game-mode state update")
+
     st = img.find_one_pattern(SPEED_STAT_PATTERN, what="speed stat recompute sequence")
-    h.set("field.speed_stat", img.i32(st + 50), E("field.speed_stat"),
-          "movss [client+disp],xmm1 in speed stat store")
-    h.set("speed.stat_hook", st + 46, E("speed.stat_hook"), "speed stat store instruction")
-    h.set("speed.stat_resume", st + 54, E("speed.stat_resume"), "instruction after speed stat store")
+    set_anchor("field.speed_stat", img.i32(st + 4),
+               "first movss [client+disp],xmm0 in speed stat store")
+    set_anchor("field.speed_stat_companion", img.i32(st + 12),
+               "second movss [client+disp],xmm1 in speed stat store")
+    set_anchor("speed.stat_hook", st, "first speed stat store instruction")
+    set_anchor("speed.stat_resume", st + 8, "second speed stat store instruction")
+    set_anchor("tick.hook", st + 16, "lea rcx,[rsp+0x290] after speed stores")
+    set_anchor("tick.resume", st + 24, "instruction after tick hook candidate")
+
+    pb = img.find_one_pattern(POSE_BUILDER_PATTERN, what="pose motion builder")
+    set_anchor("field.fly_toggle", img.i32(pb + 3),
+               "movzx byte [client+disp] packed into motion flags2")
+    set_anchor("field.on_ground", img.i32(pb + 11),
+               "or dl,[client+disp] on-ground bit in pose builder")
+
+    sr = img.find_one_pattern(SPAWN_POINT_PATTERN, what="spawn point reset")
+    set_anchor("field.spawn_point", img.i32(sr + 11),
+               "qword store [client+disp] from world spawn")
+    srhits = img.find_pattern(SPAWN_RESPAWN_PATTERN)
+    if not srhits:
+        raise HarvestError("spawn respawn copy pattern: no match")
+    set_anchor("field.spawn_point_respawn", img.i32(srhits[0] + 4),
+               "movsd [client+disp] in respawn placement")
+
+    coins = img.find_one_pattern(COINS_PATTERN, what="coins reset sequence")
+    set_anchor("field.coins", img.i32(coins + 2), "coins field reset sequence")
+
+    hr = img.find_one_pattern(HEALTH_RESET_PATTERN, what="health reset sequence")
+    set_anchor("field.health", img.i32(hr + 13), "health initialisation store")
+
+    ch = img.find_one_pattern(CHAT_CHANNELS_PATTERN, start=img.function_of(m)[0],
+                              end=img.function_of(m)[1], what="chat channel send branch")
+    set_anchor("field.chat_channel_latch", img.i32(ch + 2),
+               "cmp byte [client+disp],0 before chat send branch")
+    set_anchor("chat_channels.branch", ch + 7,
+               "je branch selecting channel-aware chat send")
+
+    pm = img.find_one_pattern(POSE_MOTION_PATTERN, what="pose motion branch")
+    set_anchor("field.pose_latch", img.i32(pm + 2),
+               "cmp byte [client+disp],1 before pose motion branch")
+    set_anchor("pose_motion.branch", pm + 7,
+               "jne branch skipping motion packer")
 
     # --- unavailable emitter and printer ----------------------------------
-    unavail_va, emitter = _string_xref_site(img, "That command is unavailable in this session.",
-                                            "unavailable-command message")
-    h.set("chat.unavailable_emitter", emitter, E("chat.unavailable_emitter"),
-          "xref to unavailable-command message")
-    call_sites = [emitter + off for off in range(7, 40)
+    needle = bytes.fromhex("15c2a763") + b"Unknown command: /"
+    tmpl = img.find_bytes(needle, ".rdata")
+    if len(tmpl) != 1:
+        raise HarvestError(f"unknown-command template: expected 1, found {len(tmpl)}")
+    emitter_sites = img.xrefs_to(tmpl[0])
+    if len(emitter_sites) != 1:
+        raise HarvestError(f"unknown-command template xrefs: expected 1, found {len(emitter_sites)}")
+    emitter = emitter_sites[0]
+    set_anchor("chat.unavailable_emitter", emitter,
+               "lea rdx,[rip+disp] to unknown-command template")
+    call_sites = [emitter + off for off in range(7, 64)
                   if img.u8(emitter + off) == 0xE8
                   and img.function_of(img.jump_target(emitter + off)) is not None
                   and img.jump_target(emitter + off) == img.function_of(img.jump_target(emitter + off))[0]]
-    if len(call_sites) != 1:
-        raise HarvestError(f"unavailable emitter: expected one call to a function entry, found {len(call_sites)}")
-    h.set("chat.printer", _call_target(img, call_sites[0]), E("chat.printer"),
-          "call target inside unavailable-command emitter")
+    if not call_sites:
+        raise HarvestError("unavailable emitter: no call to a function entry found")
+    # The emitter first calls the string formatter and then the local chat
+    # printer; the printer call is the last function-entry call in the window.
+    set_anchor("chat.printer", _call_target(img, call_sites[-1]),
+               "last call target inside unknown-command emitter")
 
     # --- v-trigger send function ------------------------------------------
     send = img.find_one_pattern(SEND_FUNC_PATTERN, what="client message send function")
-    h.set("v.send", send, E("v.send"), "send-function prologue pattern")
+    set_anchor("v.send", send, "send-function prologue pattern")
+
+    # --- full illumination curve ------------------------------------------
+    curve = img.find_bytes(b"fn curve(l: vec3<f32>) -> vec3<f32> {", ".rdata")
+    if len(curve) != 1:
+        raise HarvestError(f"full-illumination curve: expected 1, found {len(curve)}")
+    set_anchor("full_illumination.curve", curve[0], "embedded terrain WGSL curve function")
 
     # --- command and entity string tables ---------------------------------
-    def is_help(entries):
-        if len(entries) < 20 or len(entries) % 2:
-            return False
-        if not entries[0].startswith("/help"):
-            return False
-        return all(entries[i].startswith("/") and entries[i + 1]
-                   for i in range(0, len(entries), 2))
-
-    help_hits = sorted(img.find_string_tables(is_help, "help table"), key=lambda t: t["va"])
-    h.add_table("help", help_hits[0], count=len(help_hits[0]["entries"]) // 2,
-                expected_va=E("table.help"))
-    h.set("table.help.count", len(help_hits[0]["entries"]) // 2, E("table.help.count"),
-          "help table pairs")
-    if len(help_hits) >= 2:
-        h.add_table("help_duplicate", help_hits[1], count=len(help_hits[1]["entries"]) // 2,
-                    expected_va=E("table.help_duplicate"))
-    help_refs = img.xrefs_to(help_hits[0]["va"])
-    if help_refs:
-        h.set("command.help_handler", img.function_start(help_refs[0], "help handler"),
-              E("command.help_handler"), "function containing help-table xref")
-
     def is_multiplayer(entries):
         return (len(entries) == 13
                 and all(re.fullmatch(r"/[a-z]+", value) for value in entries)
                 and {"/help", "/leaderboard", "/tpaccept", "/clearchat"}.issubset(entries))
 
-    mp_hits = sorted(img.find_string_tables(is_multiplayer, "multiplayer table"), key=lambda t: t["va"])
+    mp_hits = sorted(img.find_string_tables(is_multiplayer, "multiplayer table"),
+                     key=lambda t: t["va"])
+    if len(mp_hits) != 1:
+        raise HarvestError(f"multiplayer table: expected 1, found {len(mp_hits)}")
     h.add_table("multiplayer", mp_hits[0], count=len(mp_hits[0]["entries"]),
                 expected_va=E("table.multiplayer"))
-    h.set("table.multiplayer.count", len(mp_hits[0]["entries"]), E("table.multiplayer.count"),
-          "multiplayer table entries")
+    set_anchor("table.multiplayer.count", len(mp_hits[0]["entries"]),
+               "multiplayer table entries")
 
     clear_hits = img.find_bytes(b"/clearchat\0", ".rdata")
     if len(clear_hits) != 1:
         raise HarvestError(f"standalone /clearchat string: expected 1, found {len(clear_hits)}")
-    h.set("slash.clearchat_string", clear_hits[0], E("slash.clearchat_string"),
-          "standalone NUL-terminated /clearchat literal in .rdata")
-
-    def is_summon(entries):
-        return (len(entries) == 36
-                and all(re.fullmatch(r"[a-z0-9_]+", value) for value in entries)
-                and {"pig", "skeleton", "sneak_chest", "lurker", "item"}.issubset(entries))
-
-    summon_hits = sorted(img.find_string_tables(is_summon, "summon table"), key=lambda t: t["va"])
-    if len(summon_hits) < 2:
-        raise HarvestError(f"summon table: expected primary and duplicate, found {len(summon_hits)}")
-    h.add_table("summon", summon_hits[0], count=len(summon_hits[0]["entries"]),
-                expected_va=E("table.summon"))
-    h.add_table("summon_duplicate", summon_hits[1], count=len(summon_hits[1]["entries"]),
-                expected_va=E("table.summon_duplicate"))
-    h.set("table.summon.count", len(summon_hits[0]["entries"]), E("table.summon.count"),
-          "summon completion table entries")
+    set_anchor("slash.clearchat_string", clear_hits[0],
+               "standalone NUL-terminated /clearchat literal in .rdata")
 
     def is_death(entries):
-        return (len(entries) == 42
+        return (len(entries) >= 40
                 and all(re.fullmatch(r"[a-z0-9_]+", value) for value in entries)
-                and {"goblin_mage", "boomkeg", "water_curse", "unknown"}.issubset(entries))
+                and {"goblin_mage", "boomkeg", "water_curse", "unknown", "dwarf"}.issubset(entries))
 
     death_hits = img.find_string_tables(is_death, "death-cause table")
     if len(death_hits) != 1:
         raise HarvestError(f"death-cause table: expected 1, found {len(death_hits)}")
     h.add_table("death_cause", death_hits[0], count=len(death_hits[0]["entries"]),
                 expected_va=E("table.death_cause"))
-    h.set("table.death_cause.count", len(death_hits[0]["entries"]), E("table.death_cause.count"),
-          "death-cause table entries")
+    set_anchor("table.death_cause.count", len(death_hits[0]["entries"]),
+               "death-cause table entries")
 
     def is_models(entries):
-        return (len(entries) == 161
+        return (len(entries) >= 150
                 and all(re.fullmatch(r"[a-z0-9_]+", value) for value in entries)
                 and {"player", "christmas_tree_lights_off", "wind_chime", "lantern_off"}.issubset(entries))
 
@@ -1125,8 +1097,8 @@ def harvest(data):
         raise HarvestError(f"model-key table: expected 1, found {len(model_hits)}")
     h.add_table("model_keys", model_hits[0], count=len(model_hits[0]["entries"]),
                 expected_va=E("table.model_keys"))
-    h.set("table.model_keys.count", len(model_hits[0]["entries"]), E("table.model_keys.count"),
-          "model-key table entries")
+    set_anchor("table.model_keys.count", len(model_hits[0]["entries"]),
+               "model-key table entries")
 
     def is_mob_rules(entries):
         return (len(entries) == 9
@@ -1138,30 +1110,28 @@ def harvest(data):
         raise HarvestError(f"MobRules field table: expected 1, found {len(mob_hits)}")
     h.add_table("mob_rules", mob_hits[0], count=len(mob_hits[0]["entries"]),
                 expected_va=E("table.mob_rules"))
-    h.set("table.mob_rules.count", len(mob_hits[0]["entries"]), E("table.mob_rules.count"),
-          "MobRules field entries")
+    set_anchor("table.mob_rules.count", len(mob_hits[0]["entries"]),
+               "MobRules field entries")
 
     item_marker = img.find_bytes(b"stickStickcoalCoalappleApple", ".rdata")
     if len(item_marker) != 1:
         raise HarvestError(f"item name table marker: expected 1, found {len(item_marker)}")
-    h.set("table.item_names", item_marker[0], E("table.item_names"),
-          "item name/token literal marker")
+    set_anchor("table.item_names", item_marker[0],
+               "item name/token literal marker")
 
-    item_msg_va, item_xref = _string_xref_site(img, "item ids out of order", "item registry assertion")
+    item_msg_va, item_xref = _string_xref_site(img, "item ids out of order",
+                                               "item registry assertion")
     item_fn = img.function_of(item_xref)
     if item_fn is None:
         raise HarvestError("item registry assertion is outside .pdata")
-    h.set("item.registry_init_start", item_fn[0], E("item.registry_init_start"),
-          "function containing 'item ids out of order' xref")
-    h.set("item.registry_init_end", item_fn[1], E("item.registry_init_end"),
-          "end of item registry initializer from .pdata")
+    set_anchor("item.registry_init_start", item_fn[0],
+               "function containing 'item ids out of order' xref")
+    set_anchor("item.registry_init_end", item_fn[1],
+               "end of item registry initializer from .pdata")
 
-    # --- block registry constructor anchors -------------------------------
     air = img.find_one_pattern(BLOCK_AIR_PATTERN, what="block constructor air/Air record")
-    h.set("block.constructor_start", img.function_start(air, "block constructor"), E("block.constructor_start"),
-          "function containing initial air/Air record builder")
-    h.set("block.constructor_stop", img.find_one_pattern(BLOCK_STOP_PATTERN, what="block constructor stop"),
-          E("block.constructor_stop"), "call before block name-to-index map construction")
+    set_anchor("block.constructor_start", img.function_start(air, "block constructor"),
+               "function containing initial air/Air record builder")
 
     return h
 
@@ -1182,7 +1152,7 @@ def print_report(h, stream=None):
         status = item["status"].upper()
         value = _fmt(item["value"])
         exp = _fmt(item["expected_1207"]) if item["expected_1207"] is not None else "-"
-        suffix = "" if status == "OK" else f"  (expected 1207 {exp})"
+        suffix = "" if status == "OK" else f"  (expected 1602 {exp})"
         print(f"{status:7} {name:44} {value:28}{suffix}", file=stream)
     if h.tables:
         print("\ntables:", file=stream)
@@ -1201,9 +1171,13 @@ def find_latest_exe():
     root = Path(os.environ.get("APPDATA", "")) / "Pebble" / "updates"
     builds = sorted((p for p in root.iterdir() if p.is_dir() and p.name.isdigit()),
                     key=lambda p: int(p.name)) if root.is_dir() else []
-    if not builds:
-        return None
-    return builds[-1] / "Pebble" / "Pebble.exe"
+    if builds:
+        candidate = builds[-1] / "Pebble" / "Pebble.exe"
+        if candidate.is_file():
+            return candidate
+    local = (Path(os.environ.get("LOCALAPPDATA", "")) / "Programs"
+             / "Pebble" / "Pebble.exe")
+    return local if local.is_file() else None
 
 
 def main(argv=None):
@@ -1212,8 +1186,9 @@ def main(argv=None):
     parser.add_argument("--exe", type=Path, default=find_latest_exe(),
                         help="Pebble.exe to inspect (default: latest %%APPDATA%% update or PEBBLE_EXE)")
     parser.add_argument("--json", type=Path, help="write the complete harvest report as JSON")
-    parser.add_argument("--verify-1207", action="store_true",
-                        help="fail unless every anchor matches the 2026121207 reference value")
+    parser.add_argument("--verify-1602", "--verify-1207", dest="verify_1602",
+                        action="store_true",
+                        help="fail unless every anchor matches the 2026121602 reference value")
     args = parser.parse_args(argv)
     if args.exe is None or not args.exe.is_file():
         parser.error(f"Pebble.exe not found: {args.exe}")
@@ -1231,13 +1206,13 @@ def main(argv=None):
     errors = [a for a in h.anchors.values() if a["status"] == "error"]
     if h.errors or errors:
         return 1
-    if args.verify_1207:
-        if h.sha256 != BUILD_1207_SHA256:
-            print(f"not the 2026121207 build: {h.sha256}", file=sys.stderr)
+    if args.verify_1602:
+        if h.sha256 != BUILD_1602_SHA256:
+            print(f"not the 2026121602 build: {h.sha256}", file=sys.stderr)
             return 1
         changed = [name for name, a in h.anchors.items() if a["status"] != "ok"]
         if changed:
-            print("anchors differ from 2026121207: " + ", ".join(changed), file=sys.stderr)
+            print("anchors differ from 2026121602: " + ", ".join(changed), file=sys.stderr)
             return 1
     return 0
 

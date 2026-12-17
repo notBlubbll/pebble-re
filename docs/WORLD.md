@@ -1,7 +1,12 @@
 # World generation and world data
 
-Target: `Pebble.exe` SHA256 `5FAEE8DB2F796EFD1D1ECC3B363C9B47F87EB5B04D5AAF6512C6C076558270F3`
-(PE32+ x86-64, Rust, stripped). The game is closed-source; everything below is recovered
+Current target: `Pebble.exe` build `2026121602`, SHA256
+`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`
+(45,645,824 bytes, image base `0x140000000`; PE32+ x86-64, Rust, stripped).
+Earlier analysis in this document targeted SHA256
+`5FAEE8DB2F796EFD1D1ECC3B363C9B47F87EB5B04D5AAF6512C6C076558270F3`; those offsets and
+observations are kept as historical unless a section says they were re-derived for
+`2026121602`. The game is closed-source; everything below is recovered
 from the shipped binary, the extracted content tables and captured protocol frames.
 `offset 0x…` means a **file offset into `Pebble.exe`** unless stated otherwise.
 
@@ -376,6 +381,30 @@ Gzip does appear elsewhere in the pipeline: `progress` page `data` is base64 gzi
 (`_re/get_progress_pages.py:24`), and saved blocks are written as `world.bin.gz`
 (`_re/extracted/panic_anchors.txt:92`, `:557`).
 
+### Block registry changes (build 2026121602)
+
+Static analysis of the `2026121602` binary compared its block-name pool with the
+1207 catalogue in [BLOCKS.md](BLOCKS.md) (itself a partial reconstruction). The 1602
+registry pool starts at VA `0x1425259B0` (file offset `0x25241B0`) with `airAir`.
+New lowercase token/display pairs in the pool include `conveyor`/Conveyor Belt,
+`magnet`/Magnetic Field Block, `iron_block`/Iron Block, `assembly_table`/Assembly Table,
+`steam_battery`/Steam Tank, `pressure_plate`/Copper Pressure Plate,
+`magnetic_fuse`/Magnetic Dust, `gold_block`/Gold Block, `copper_pipe`/Copper Pipe,
+`copper_operator`/Copper Machine and `crusher`/Crusher. Same-token display renames
+include `magma_crystal` ->
+Magnetic Crystal, `magma_crystal_block` -> Magnetic Crystal Block, `genie_chest`
+(ID 37) -> Dimensional Chest, `jelly_red` -> Liquid Jelly and `jelly_green` ->
+Bouncy Jelly. Matching installed models exist for `crusher`, `copper_pipe` and
+`stone_furnace`.
+
+Several 1207 tokens are absent from the 1602 pool text (for example `wreath`,
+`checker_floor`, `jelly_blue` and `silver_lining`). Because a rename and a removal
+look the same in this test, and the 1207 catalogue is partial, their 1602 fate and
+IDs are **UNKNOWN**. Extra flower/texture names (`allium`, `azure_bluet`,
+`blue_orchid`, `oxeye_daisy`, `cactus_flower`, `wildflowers`, `lilac`, `peony`,
+`rose_bush`, …) look like variants of the flower block rather than separate block
+IDs. The complete 1602 block ID mapping has not been rebuilt.
+
 ## 6. Structures, dungeons, villages, portals
 
 **Dungeons.** The client has a full dungeon subsystem:
@@ -439,6 +468,20 @@ for the Hall's built-in portals.
 **Structures in dimensions.** The dimension pack's `place` rules place
 `pillar`, `statue`, `tree`, `island` and `structure` objects; structure names include
 `watchtower`, `ruin`, `wizard`, `stones`, `cache`, `campsite` (`offset 0x211d458`).
+
+### New creatures and mob tables (build 2026121602)
+
+The 1602 model-key table (VA `0x1425A6F58`, file offset `0x25A5758`, 159 entries)
+adds `horse` and `deer`, with installed `horse.bbmodel`/`deer.bbmodel` and `horse_*`/
+`deer_*` sounds; `deer_doe` and `deer_buck` appear only as variant names. The
+death-cause table (VA `0x14255FCD0`, file offset `0x255E4D0`, 43 entries) adds
+`dwarf` at index 3 (after `red_skeleton`), shifting every later 1207 index by +1.
+The binary also contains `src/models/dwarf.rs` and `dwarf_talk_1..5` sounds, but no
+`dwarf.bbmodel` was found, so the dwarf model is **UNKNOWN**. `src/mawkin.rs`,
+`src/dimmobs/paintling.rs` and `src/dimmobs/kin.rs` exist with no model key found;
+their models and status are **UNKNOWN**. The 1207 summon-completion table is absent
+in 1602, so the new spawn-name set is **UNKNOWN**. The 1602 reports do not establish
+any new dimension or dimension-pack entry; §4 remains the dimension reference.
 
 ## 7. Client-side vs server-side
 

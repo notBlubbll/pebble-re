@@ -3,15 +3,23 @@
 Complete command reference for the clientside mods, the local proxy, and the
 private-server mods in this repository.
 
+> **Build reference.** This document describes Pebble build `2026121602`
+> (`D:\Users\Administrator\AppData\Local\Programs\Pebble\Pebble.exe`,
+> SHA-256 `ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`,
+> 45,645,824 bytes, image base `0x140000000`). Every mod in the default set
+> targets that exact build and SHA. Source filenames still end in `*_1207.py`,
+> but the default set's patchers and constants are for 2026121602. Build
+> `2026121207` is mentioned only as the historical baseline.
+
 ## 1. Quick start
 
 ### Clientside mods (built-in Python memory patches)
 
 ```powershell
-# List every built-in mod and patch (68 patches from 11 mods)
+# List every built-in mod and patch (64 patches from 12 mods)
 mods\launch.cmd
 
-# Verify against the installed 2026121207 Pebble.exe (writes nothing)
+# Verify against the installed 2026121602 Pebble.exe (writes nothing)
 mods\launch.cmd --dry-run
 
 # Launch the local emulator + mods (services must already be running)
@@ -25,21 +33,23 @@ mods\launch.cmd --launch
 mods\launch.cmd --launch --copy
 ```
 
-- Default mod set: all 11 built-in Python mods in
-  `mods/clientside/src/` (including `test-realm`). No `.pbmod` files are needed;
-  `.pbmod` is an optional export format via `--mod FILE.pbmod` /
-  `--mods-dir DIR` or `python -m mods.clientside.src.build_pbmod --out <dir>`.
+- Default mod set: all 12 built-in Python mods in `mods/clientside/src/`
+  (including `test-realm`). `summon-unlocker` is not enabled: 1602 has no
+  `/summon` command, completion table or local summon handler. No `.pbmod`
+  files are needed; `.pbmod` is an optional export format via
+  `--mod FILE.pbmod` / `--mods-dir DIR` or
+  `python -m mods.clientside.src.build_pbmod --out <dir>`.
 - The installed game is not modified by default. Memory mode patches only the
   suspended child; `--copy` is the optional on-disk mode that writes a cached
   `<first-mod>-<hash>.exe`.
 - `PEBBLE_HANDED_OFF=1` is set automatically so the updater does not silently
   hand off to an unpatched installed build.
-- All built-in mods target build `2026121207` and its exact SHA-256. A
-  different build is refused. See [`docs/OFFSETS.md`](docs/OFFSETS.md) for
-  re-harvesting after a client update, and
-  [`mods/clientside/LAUNCHING.md`](mods/clientside/LAUNCHING.md) for all launch
-  recipes (and [`mods/clientside/LLM.md`](mods/clientside/LLM.md) for agent
-  instructions).
+- All built-in mods target build `2026121602` and its exact SHA-256; a
+  different build is refused. See section 6 for verified anchors and
+  [`docs/OFFSETS.md`](docs/OFFSETS.md) for re-harvesting after a client
+  update, plus [`mods/clientside/LAUNCHING.md`](mods/clientside/LAUNCHING.md)
+  for launch recipes and [`mods/clientside/LLM.md`](mods/clientside/LLM.md)
+  for agent instructions.
 
 ### Slash prefix: `/` versus `//`
 
@@ -48,13 +58,16 @@ With the `slash-prefix` mod loaded:
 - Single `/` is the **custom command prefix**. `/foo` is rewritten to `.foo`
   and runs through the dot-command hooks/client mods and then the proxy.
 - Double `//` reaches the stock client's vanilla slash dispatcher. Use
-  `//give`, `//tp`, `//summon`, `//realm`, etc. for the stock built-in handlers.
-- Some commands are handled directly by `slash-prefix` (`/c`, `/s`,
-  `/fly`, `/gold`, `/spawn`, `/clearchat`, `/cc`, `/cls`) and do not reach the
-  proxy.
+  `//give`, `//tp`, `//realm`, etc. for the stock built-in handlers.
+  `//pos1`, `//pos2` and `//set <block>` are rewritten to the local server's
+  `.pos1`, `.pos2` and `.set` WorldEdit commands.
+- `slash-prefix` handles `/c`, `/s` (bare), `/fly`, `/gold`, `/spawn`,
+  `/setspawn`, `/spawnpoint` and `/hub` directly; `/clearchat` stays with the
+  stock client, `/cc` and `/cls` call the stock dispatcher, and
+  `/summon ...` is rewritten to `.s ...`.
 - Plain dot commands (`.godmode`, `.speed`, `.give`, ...) still work without
-  `slash-prefix` for commands that the stock client forwards as plain
-  chat. Unknown single-slash commands are normally eaten by the stock client.
+  `slash-prefix` for commands that the stock client forwards as plain chat.
+  Unknown single-slash commands are normally eaten by the stock client.
 
 ### Proxy and local server
 
@@ -80,11 +93,11 @@ validation, world state, and damage it chooses to send.
 
 ### `.godmode` damage immunity (`/god` alias) and `.heal`
 
-**Mod:** `god-mode` (0.3.0)
+**Mod:** `god-mode` (0.4.0, 3 patches)
 
 | Command | Aliases | Effect |
 |---|---|---|
-| `/godmode` / `.godmode` | `/god` / `.god` | Toggle local damage immunity. Prints `God mode enabled.` / `God mode disabled.` while enabled, the local damage function returns immediately: no health loss, knockback, hurt cooldown or death. |
+| `/godmode` / `.godmode` | `/god` / `.god` | Toggle local damage immunity. Prints `God mode enabled.` / `God mode disabled.` While enabled, the local damage function returns immediately: no health loss, knockback, hurt cooldown or death. |
 | `/heal` / `.heal` | none | Set local health to the client's computed max health and print `Healed.`. |
 
 - `/godmode` is the main command; `/god` is an alias. Both accept trailing
@@ -93,12 +106,17 @@ validation, world state, and damage it chooses to send.
 - The god-mode flag resets to off when the client restarts.
 - God mode does not make the server believe you are invulnerable; it only
   suppresses the client's local damage path.
-- `god-mode` combines with all other shipped mods (it uses `.data`
-  section padding).
+- `god-mode` combines with all other shipped mods (it uses the mapped zero
+  tail of `.reloc`).
+- **1602 anchors:** chat hook `0x14003FB6D`; damage hook `0x1402A2BD0`
+  (resume `0x1402A2BD6`); health field `0x145A4`; max-health routine
+  `0x1400CF400`; realm discriminant `0x8570`. The damage hook also returns
+  immediately in the Hall (`0x8570 == 1`). The 1207 max-health routine was
+  `0x1400C61D0` and the damage hook `0x1401FE480`.
 
 ### `.speed <1-5>`
 
-**Mod:** `speed-command` (0.2.0)
+**Mod:** `speed-command` (0.2.0, 5 patches)
 
 ```text
 /speed 1       # 1x (default)
@@ -107,23 +125,29 @@ validation, world state, and damage it chooses to send.
 ```
 
 - Sets a local multiplier from 1x to 5x on the per-tick speed stat
-  (`client+0xe6c4`, the same stat Boots of Swiftness raises by `+0.25` to
-  125%). The Equipment speed readout and walking speed scale together.
-- **Admin-only:** valid `.speed <1-5>` / `/speed <1-5>` checks the server
-  `operator` flag (`client+0x5ec8`; local server `PEBBLE_ADMIN_USERS`, default
-  `test`). Non-admins fall through to the local server, which replies
-  `Speed is admin-only.`.
-- **Automatic Hall speed:** entering the Hall sets 2x for everyone; leaving
-  the Hall for Home or a dimension restores 1x. A manual admin `.speed N`
-  overrides until the next realm change.
+  (`client+0x145EC`, companion `0x145F0`; the same stat Boots of Swiftness
+  raises by `+0.25` to 125%). The Equipment speed readout and walking speed
+  scale together.
+- **Admin-only:** a valid `.speed <1-5>` / `/speed <1-5>` is accepted only
+  when the creative/operator mode byte `client+0xB550` is non-zero (the local
+  server uses `PEBBLE_ADMIN_USERS`, default `test`). Non-admins fall through
+  to the local server, which replies `Speed is admin-only.`.
+- **Automatic Hall speed:** entering the Hall (`client+0x8570 == 1`) sets 2x
+  for everyone; leaving the Hall for Home or a dimension restores 1x. A
+  manual admin `.speed N` overrides until the next realm change.
 - Prints `Speed set.` and consumes the line client-side when accepted.
 - Invalid values (`.speed`, `.speed 0`, `.speed 6`, `.speed 9`) fall through
   to the proxy/server, which replies `Use /speed <1-5>.`.
 - The multiplier resets to 1x when the client restarts.
+- **1602 anchors:** chat hook `0x14003FB72`; stat hook `0x1402D92A9`
+  (`movss [rsi+0x145EC], xmm0`, resume `0x1402D92B1`); speed helper
+  `0x1402B7310` (Boots bonus and 0.25..1.5 clamp); admin gate `0xB550`;
+  realm `0x8570`; stub in `.tls` padding at `0x142B66010`. The 1207 stat field
+  was `0xE6C4` and the admin gate `0x5EC8`/`0x5ECA`.
 
 ### `.tp <x> <y> <z>` coordinate teleport
 
-**Mod:** `tp-command` (0.1.0)
+**Mod:** `tp-command` (0.2.0, 2 patches)
 
 ```text
 /tp 100 70 -40
@@ -131,113 +155,107 @@ validation, world state, and damage it chooses to send.
 .tp 100 70 -40
 ```
 
-- Intercepts `.tp <x> <y> <z>` and `/tp <x> <y> <z>` on the chat-submit path and
-  calls the client's local coordinate-teleport routine directly, with no
+- Intercepts `.tp <x> <y> <z>` and `/tp <x> <y> <z>` on the chat-submit path
+  and calls the client's local coordinate-teleport routine directly, with no
   operator/session gate.
 - Accepts relative coordinates (`~` and `^` as supported by the client's
-  routine); the client then streams its new pose upstream like normal movement.
+  routine); the client then streams its new pose upstream like normal
+  movement.
 - Requires exactly three coordinate tokens. Malformed forms are left to the
   normal chat path; the proxy replies `Use .tp <x> <y> <z> (~ for here)`.
-- Without `tp-command`, the proxy can parse `.tp` and reply, but the
-  stock client ignores its own id in pose frames, so the proxy alone does not
+- Without `tp-command`, the proxy can parse `.tp` and reply, but the stock
+  client ignores its own id in pose frames, so the proxy alone does not
   reliably move the player.
+- **1602 anchors:** hook `0x14003FB60` (offline arm `0x140041696`);
+  `tp.teleport_routine = 0x14006F1C0` (was `0x140077E20`). Position /
+  previous / velocity are `0x14550` / `0x1455C` / `0x14568` (was
+  `0xE628` / `0xE634` / `0xE640`); the cleared state block is still `+0x80`
+  for length `0x348`.
 
-### `/summon` and `.s <mob|id>` client-side summoning
+### `/summon` and `.s` (proxy item mirror)
 
-**Mod:** `summon-unlocker` (0.2.2)
+**Default 1602 behaviour:** `/summon <...>` is rewritten by `slash-prefix` to
+`.s <...>`, and the proxy mirrors **item** entities only.
 
 ```text
-/summon pig
-/summon skeleton 10 70 20
-/summon item 1 5
-.s pig
-.s 26
-.s sneak_chest 12 70 20
+/summon item jelly 3
+/summon jelly 3          # reaches the proxy as .s jelly
 .s item jelly 3
+.s 212:34 3 10 70 20
 ```
 
-- `/summon ...` is routed to the client's local summon handler in connected
-  sessions (bypassing the stock "That command is unavailable in this session."
-  length-7 dispatcher fallback).
-- `.s <mob|id> ...` and `/s <mob|id> ...` call the same local handler directly.
-  The first argument is matched case-insensitively against the client's
-  35-name summon table or parsed as a mob id.
-- `.s <mob>` is consumed client-side and never reaches the proxy/server for
-  spawning; in Home/dimensions the client's `living_mobs` report still carries
-  the spawned mob upstream, while the Hall has no mob simulation.
-- Mobs accept the same options as `/summon` (`[x y z]`, sizes, `facing`,
-  `sword`, `shield`, `bow`, etc.).
-
-Mob names from the client's completion table:
-
-```text
-pig skeleton red_skeleton goblin mage trader frog snowman
-sneak sneak_chest sneak_stone sneak_bomb sneak_greenshell sneak_redshell
-jelly fire_jelly water_jelly gold_jelly ghost lava_monster skull fire_bat bat
-pot_snapper snapper potling angler angler_pup flying_fish peeper bounder
-thornback spiderling gazer lurker
-```
-
-Numeric mob ids:
-
-```text
-0 sneak_bomb       1 sneak_stone      2 sneak_redshell   3 sneak_greenshell
-4 jelly            5 fire_jelly       6 water_jelly      7 gold_jelly
-8 sneak            9 ghost            10 lava_monster    11 skull
-12 fire_bat        13 pot_snapper     14 snapper         15 potling
-16 angler          17 angler_pup      18 flying_fish     19 peeper
-20 bounder         21 thornback       22 lurker          23 spiderling
-24 gazer           25 bat             26 pig             27 skeleton
-28 red_skeleton    29 goblin          30 mage            31 trader
-32 frog            33 snowman         34 sneak_chest
-```
-
-Item entities use the proxy fallback: `/summon item <item> [count] [x y z]`
-or `.s item <item> [count] [x y z]` (also `.s [item] <item> ...` for
-non-mob names). Because the item catalogue also has `jelly`, `fire_jelly` and
-`water_jelly`, `.s jelly` spawns a mob locally; use `.s item jelly` for the
-item. Ordinary item giving/dropping uses `/give`, `/d`, `/drop`, or `.g`/`.d`.
+- 1602 has **no** `/summon` command, **no** 36-entry summon completion table
+  and **no** local mob-spawn handler. The literal `/summon` does not occur in
+  the image (only a gear-effect description mentions "summon"), and the 1207
+  handler's strings, table and code signatures are absent. `summon-unlocker`
+  is therefore no longer a default built-in.
+- `.s [item] <item> [count] [x y z]` (also `/s`, `.summon`, `/summon` after
+  rewriting) is the proxy's item-entity mirror. It sends a server-visible
+  `throw_ground_item`; coordinates are block-centered (`x+0.5, y+0.1,
+  z+0.5`; `~` relative). Reply: `Dropped 3 x Minecart`.
+- `.s <mob>` no longer spawns locally in 1602. The proxy only recognizes an
+  item spec, so a mob token falls through to the proxy's unknown-dot-command
+  reply. Item names win over mob names: `.s jelly` now drops the jelly item.
+- **Historical 1207 baseline:** `summon-unlocker` 0.2.2 hooked the
+  connected-session `/summon` path and the dot-chat path, matched the
+  36-entry table at `0x141F366B0` and could spawn mobs client-side. That
+  implementation is 1207-pinned and is not part of the 1602 default set; the
+  old mob name/id lists do not apply to 1602.
 
 ### Slash-prefix direct commands
 
-**Mod:** `slash-prefix` (0.4.0)
+**Mod:** `slash-prefix` (0.5.0, 14 patches)
 
 | Command | Behavior |
 |---|---|
-| `/c` | Force local creative mode (client mode-apply routine; clears spectator flag). |
-| `/s` | Force local survival mode. |
-| `/s <mob ...>` | Falls through to `.s <mob ...>` and summons locally (see `summon-unlocker`). |
-| `/fly` | Left as stock `/fly`: runs the stock creative fly handler (`client+0xee11` gate; toggles `client+0xe6e1`; prints `Flying.` / `Landed.`). |
-| `/gold <n>` | Parses a non-negative decimal amount, writes the client coins field (`client+0x70c0`), and prints `Gold set.`. Local only. |
-| `/spawn` | Teleports to the Hall spawn point when in the Hall, otherwise to the client's stored spawn point (`client+0xeadc`), resets position/velocity state like the coordinate teleport, and prints `Respawned.`. |
-| `/setspawn`, `/spawnpoint` | Set the Hall spawn point to your current position (also updates the client spawn point), then forward `.setspawn`/`.spawnpoint` to the local server to persist it and confirm in chat. |
-| `/hub` | Arm a per-tick Hall-spawn teleport (after the realm join settles) and join the Hall, so `/hub` arrives at the Hall spawn directly. |
+| `/c` | Force local creative mode via the client mode-apply routine `0x14031E5D0` (clears the spectator byte `0xB551`). |
+| `/s` | Force local survival mode via `0x14031E5D0` (also clears the spectator byte `0xB551`). |
+| `/s <mob ...>` | Falls through to `.s <mob ...>`; in 1602 this no longer summons locally (see the summon section). |
+| `/fly` | Toggle local flying when the fly capability `client+0x14DF5` is set. Toggles `client+0x1460B` and prints `Flying.` / `Landed.`; prints `You can't fly here.` when the capability is clear. Stock `/fly` is gone in 1602. |
+| `/gold <n>` | Parse a non-negative decimal amount, write the client coins field `client+0x12F68`, and print `Gold set.`. Local only. |
+| `/spawn` | In the Hall (`client+0x8570 == 1`) copy the Hall spawn into the canonical spawn `client+0x1474C`/`0x14754` and the respawn copy `0x14404`/`0x1440C`; otherwise use the canonical spawn. Reset position/previous/velocity state and print `Respawned.`. |
+| `/setspawn`, `/spawnpoint` | Copy the current position to the canonical spawn `0x1474C`/`0x14754`, the respawn copy `0x14404`/`0x1440C` and the Hall spawn data, then forward `.setspawn`/`.spawnpoint` so the local server persists it and confirms in chat. |
+| `/hub` | Arm a pending Hall-spawn snap (2-byte counter) and rewrite to `.hub`; the proxy or local server joins the Hall, and the per-tick helper snaps position to the Hall spawn once the join settles. |
 | `/clearchat` | Left as stock `/clearchat`; the stock client clears the chat window. |
 | `/cc`, `/cls` | Exact aliases (no arguments) that call the stock slash dispatcher with `/clearchat` directly. |
 
-All other single-slash input is rewritten to the dot path: `/give` -> `.give`,
-`/godmode` -> `.godmode`, `/speed 2` -> `.speed 2`, `/go` -> `.go`, etc.
-`//<command>` strips one leading slash and reaches the stock vanilla dispatcher.
-`/summon ...` is rewritten to `.s ...`.
+- **1602 anchors:** fly capability `0x14DF5`, fly toggle `0x1460B`, Hall
+  discriminant `0x8570`, coins `0x12F68`, spectator `0xB551`, mode apply
+  `0x14031E5D0`, clearchat literal `0x1425119E8`, `/hub` tick hook
+  `0x1402D92B9` (resume `0x1402D92C1`). The Hall spawn default is
+  `70.7053, 65.0, 64.4698`, overridden by `_re/state/hall/spawn.json` when
+  present.
+- All other single-slash input is rewritten to the dot path: `/give` ->
+  `.give`, `/godmode` -> `.godmode`, `/speed 2` -> `.speed 2`, `/heal` ->
+  `.heal`, `/go` -> `.go`, etc. `//<command>` strips one leading slash and
+  reaches the stock vanilla dispatcher.
 
 ### Creative / gate unlock mods
 
-**Mod:** `creative-unlocker` (1.3.0)
+**Mod:** `creative-unlocker` (1.3.0, 24 patches)
 
 Removes specific client-side gates; it does **not** grant server permissions:
 
 - operator command block: `/tp`, `/op`, `/deop`, `/kick`, `/ban`, `/unban` are
-  parsed locally instead of skipped;
-- `/day` and `/night` no longer require the creative byte;
-- `/time` and `/weather` no longer require the mode/operator checks;
-- `/visit` no longer requires the mirror capability byte;
-- the local command chain runs inside a test realm too;
-- the creative-inventory path is ungated and its item lookup is replaced with a
-  direct jump to the give arm (all item ids reachable; no 26-id whitelist limit).
+  parsed locally instead of skipped (`0x14006D25D`/`0x14006D266`);
+- `/day` and `/night` no longer require the creative byte (`0x14006D532`);
+- `/time` and `/weather` no longer require the mode/permission checks
+  (`0x14006D562`/`0x14006D56D`);
+- `/visit` no longer requires the mirror capability byte (`0x14006D8EF`);
+- the local command chain runs inside a test realm too (`0x14006D58F`);
+- `/time set` no longer requires its permission byte (`0x1400E4984`);
+- the creative-inventory function `0x1403B70E0` has its 14 local-state gate
+  branches NOPed and its two hard-denied catalogue ids (314 `MINECART`,
+  637 `WIZARD_HAT`) allowed. The 749-entry catalogue at `0x142576F98`
+  (ids 1..749) is range-checked natively, so there is no 206-entry whitelist
+  or item-arm patch in 1602.
 
-`/give` itself is already ungated in 1207 and needs no patch.
+Fields: creative `0xB550`, operator `0xB552`, time permission `0x8130`,
+mirror capability `0x8568`. The old `That command is unavailable in this
+session.` string is gone; the generic 1602 fallback at `0x14006EC8A` prints
+`Unknown command: /<cmd>.`.
 
-**Mod:** `tpa-unlocker` (1.1.0)
+**Mod:** `tpa-unlocker` (1.2.0, 6 patches)
 
 Bypasses the Magic Mirror capability gates for `/tpa`, the `/tpa` send helper,
 the `/visit` helper, `/home`, and the friends panel. The requests still go to
@@ -245,20 +263,28 @@ the server and still require acceptance (`/tpaccept`). The local emulator can
 also inject Magic Mirror item 500 for stock clients (`PEBBLE_GUEST_MIRROR=0`
 disables it).
 
-**Mod:** `test-realm` (0.1.0, opt-in/unverified)
+- **1602 sites:** `/tpa` handler `0x1400E655E`, send helper `0x1400E6A72`,
+  visit helper `0x1400E6C1D`, home gate `0x14006E1F7`, friends panel
+  `0x14036DDAE`/`0x1403717CB`.
+- **1602 fields:** mirror capability `0x8568`, home mirror state `0x8570`
+  (was `0x3BC0`/`0x3BC8`).
+- The `/visit` dispatcher mirror gate is patched by `creative-unlocker`
+  (`0x14006D8EF`), so it is not repeated here.
 
-Skips the `/test` owner gate so the client runs its local test-realm scenario
-instead of printing `The private test realm is only available to the server
-owner.`. The realm switch saves/swaps/restores realm state locally; its return
-path has not been exercised in a real client. Use only with a throwaway
-profile.
+**Mod:** `test-realm` (0.1.0, 1 patch, opt-in/unverified)
+
+Skips the `/test` owner gate (`0x14016B790`, owner byte `client+0x8030`) so
+the client runs its local test-realm scenario instead of printing `The
+private test realm is only available to the server owner.`. The realm switch
+saves/swaps/restores realm state locally; its return path has not been
+exercised in a real client. Use only with a throwaway profile.
 
 ### Experimental `/v`
 
-**Mod:** `v-trigger` (0.3.0) + opt-in proxy/emulator support.
+**Mod:** `v-trigger` (0.3.0, 2 patches) + opt-in proxy/emulator support.
 
-- `/v` asks for server spectator mode while the proxy keeps the local client in
-  creative; a second `/v` asks to return to a chosen mode. This is an
+- `/v` asks for server spectator mode while the proxy keeps the local client
+  in creative; a second `/v` asks to return to a chosen mode. This is an
   **unverified experiment**, not guaranteed invisibility, and only works with
   the opt-in proxy (`PEBBLE_PROXY_SPLIT_SPECTATOR=1`,
   `PEBBLE_PROXY_VANISH_RETURN_MODE=survival|creative`) or emulator
@@ -266,7 +292,46 @@ profile.
 - With `slash-prefix` installed, `/v` is rewritten to `.v`; use `//v` to
   reach the stock dispatcher/v-trigger hook, or use `/gamemode 2`, which also
   toggles the opt-in proxy experiment.
-- See [`docs/PROXY.md`](docs/PROXY.md) for the full caveats and setup.
+- **1602 anchors:** hook `0x14006CF7C` (15-byte original), connected
+  `0x14006CF8B`, offline `0x14006E238`, send `0x1406BF720`, done
+  `0x14006ECD5`; the stub lives in PE header slack at `0x318`. In 1207 the
+  hook was `0x14006880A` and send `0x1411A1A70`.
+
+### Chat notice and channels
+
+**Mod:** `chat-notice` (0.1.0, 4 patches) - no user command.
+
+- The local server sends colored notices as `error` messages whose text
+  starts with the two-byte marker `0x01 0x02`, a one-byte color code, then the
+  text. The mod rewrites the marker to UTF-8 `§<color>`, prints the line
+  through the client chat printer `0x1402C37B0`, and skips the original red
+  error handling. Non-matching errors run the original handler unchanged.
+- **1602 anchors:** hook `0x140341AA1`, resume `0x140341AA9`, stub in
+  `.reloc` padding at `0x142B8E794`; Error discriminant `0x69`. Only the
+  dispatcher path with `[client+0x8028] == 0` reaches this arm; the other
+  path drops Error strings at `0x140353338`.
+
+**Mod:** `chat-channels` (0.1.0, 1 patch) - no user command.
+
+- NOPs the branch at `0x140047CFD` so Global/World/Friends selections are sent
+  as `channel_chat` with their `global`/`friends` flags instead of untagged
+  `chat`. The per-process latch is `client+0xB982`.
+
+### Pose motion and illumination
+
+**Mod:** `pose-motion` (0.1.0, 1 patch) - no user command.
+
+- NOPs the branch at `0x1403B786D` so the pose builder always sends
+  `pose_motion` (variant `0x4D`) with the packed motion u64, including head
+  pitch. The local server's +1 pong reply already enables this, so the mod is
+  redundant but harmless.
+
+**Mod:** `full-illumination` (0.1.0, 1 patch) - no user command.
+
+- Rewrites the embedded terrain WGSL light curve at `0x1425F6FAB` so blocks in
+  the Hall (void sky + sky-light subtraction) receive full illumination; Home
+  and normal dimensions keep the original curve. Face shading and corner AO
+  stay intact.
 
 ## 3. Proxy commands (`_re/proxy.py`)
 
@@ -281,7 +346,7 @@ reaches the proxy.
 |---|---|---|
 | Give item | `.give <item> [count]`, `/give`, `.g`, `/g` | `/give` is the main form; `/g` is its alias. Sends `creative_stack` for the 26 live-creative ids; otherwise (or if the server refuses) drops the item at your feet. `<item>` accepts id, `id:data`, known item/block names, or namespaced grants such as `cape:snowfall`, `cosmetic:elf_boots`, `item:christmas_tree`. Reply: `Gave 1 Stone` / `Dropped ... (give refused)`. |
 | Drop item | `.d <item> [count]`, `/d`, `.drop`, `/drop` | Sends `throw_ground_item` three blocks ahead; count clamped to max stack. Reply: `Dropped 1 Stone`. |
-| Summon item entity | `.s [item] <item> [count] [x y z]`, `/s`, `/summon`, `.summon` | Proxy fallback for item entities only (mob names/ids are client-side with `summon-unlocker`). Sends server-visible `throw_ground_item`; coordinates are block-centered (`x+0.5, y+0.1, z+0.5`; `~` relative). Reply: `Dropped 3 x Minecart`. |
+| Summon item entity | `.s [item] <item> [count] [x y z]`, `/s`, `/summon`, `.summon` | Proxy item-entity mirror (accepted when the line reaches the proxy). Sends server-visible `throw_ground_item`; coordinates are block-centered (`x+0.5, y+0.1, z+0.5`; `~` relative). Reply: `Dropped 3 x Minecart`. Mob tokens are not handled in 1602 (no local summon handler). |
 | Ground-item loop | `.ct [item[:data] [count] [interval] [x y z]]`, `.ct on`, `.ct off`, `.ct stop` | Toggles/restarts a repeating burst of `throw_ground_item` frames (default 1 item every 100 ms). Hidden from this client's ground-item frames; hidden ids persist in `_re/captures/ct_ids.txt`. Reply: `.ct: ... (client-side hidden)` / `.ct: stopped`. |
 | Duplicate held item | `.dupe [count]`, `/dupe [count]` | Sends `throw_ground_item` copies of the selected saved stack at your feet. Reply: `Duped 1 Stone`. |
 | Held item info | `.id`, `/id` | Reports the live selected held item using the latest outfit/held id and save data. Reply: `Held: ...` / `Held: empty`. |
@@ -293,7 +358,7 @@ reaches the proxy.
 | Command | Syntax / aliases | Notes |
 |---|---|---|
 | Go / join realm | `.go <realm\|player>`, `/go`, `.goto`, `/goto`, `.join`, `/join` | Joins `hall`/`home`, a cached dimension title/key, or a known player's realm. Uncached dimension titles trigger an on-demand `lookup_dimensions` lookup and then join when the server returns `dimension_entries`. |
-| Hall / home shortcuts | `.hub`, `/hub`, `.home`, `/home` | Aliases for `.go hall` and `.go home`. |
+| Hall / home shortcuts | `.hub`, `/hub`, `.home`, `/home` | Aliases for `.go hall` and `.go home`. With `slash-prefix`, `/hub` first arms the Hall-spawn snap and arrives here as `.hub`. |
 | Realm info / join | `.realm [target]`, `/realm`, `.dimension [target]`, `/dimension` | Without a target reports the current realm/world name. With a target joins it using the same resolver as `.go`/`.goto` (including on-demand lookup). |
 | Random realm | `.random`, `/random` | Picks a random dimension from the cached `realms`/`dimension_directory` list and joins it; excludes the current dimension when another is available. Reply: `Joining <title>` / `No realms in the realm list yet.`. |
 | World seed | `.seed`, `/seed` | Reports the current realm seed from the last `joined` frame (fallbacks: `welcome.home_seed` for home, cached dimension seed metadata). Hall reports no seed. |
@@ -317,20 +382,33 @@ reaches the proxy.
 
 - Anything starting with `.` is fail-closed: unknown dot commands are swallowed
   and answered with `Unknown cheat command: ...`, never forwarded to chat.
+- **1602 ground variants:** the 1602 client message enum adds
+  `portal_ground_item`, `throw_ground_coins` and `take_ground_items`; the local
+  server does not handle them yet, so a 1602 `take_ground_items` pickup would be
+  silently ignored. The existing ground-item ledger/pickup messages are still
+  present.
 - `.tp <x> <y> <z>` is parsed by the proxy as a fallback, but actual local
   teleport movement comes from `tp-command`; see the client-side section.
-- `.speed` is handled by `speed-command` when valid; invalid values fall
-  back to the proxy's `Use /speed <1-5>.` hint.
-- `/gold`, `/spawn`, `/clearchat`, `/cc`, `/cls`, `/fly` are handled by
-  `slash-prefix`/the stock client, not by the proxy. Use the `/` forms
-  shown in the clientside section.
+- `.speed` is handled by `speed-command` when the value is 1-5 and the admin
+  gate passes; otherwise the proxy replies `Use /speed <1-5>.` (the local
+  server can reply `Speed is admin-only.`).
+- `/gold`, `/spawn`, `/setspawn`, `/spawnpoint`, `/fly` and `/hub` are handled
+  by `slash-prefix` (or the local server) before the proxy; `/clearchat` is
+  stock and `/cc`/`/cls` call the stock dispatcher. Use the `/` forms shown in
+  the clientside section.
 - `/godmode` / `/god` and `/heal` are handled by `god-mode` before the
   proxy sees them.
+- **1602 chat-path anchors:** submit hooks `0x14003FB58` (slash),
+  `0x14003FB60` (tp), `0x14003FB6D` (god), `0x14003FB72` (speed),
+  `0x14003FB7C` (summon dot, resume `0x14003FB87`); formatter `0x14071B1A0`;
+  epilogue `0x140046DB7`; slash target `0x1400416A9`; dispatcher
+  `0x14006CF30`.
 - The proxy also has opt-in background behavior with no command: owner online
-  warning polling `/api/online` every 5 minutes (see [`docs/PROXY.md`](docs/PROXY.md)).
+  warning polling `/api/online` every 5 minutes (see
+  [`docs/PROXY.md`](docs/PROXY.md)).
 - `PEBBLE_PROXY_DROP_REPLY` selects local reply shape (`styled` default,
-  `cheats`, `notice`, `self`, `error`); `PEBBLE_PROXY_DROP_PLAIN=1` enables bare
-  `g`/`d`/`drop` forms for unpatched clients.
+  `cheats`, `notice`, `self`, `error`); `PEBBLE_PROXY_DROP_PLAIN=1` enables
+  bare `g`/`d`/`drop` forms for unpatched clients.
 
 ## 4. Private-server / emulator commands
 
@@ -345,13 +423,13 @@ These are implemented by `_re/server.py` with optional policies in
 | `.gamemode <0\|1\|2\|survival\|creative\|spectator>`, `.gm ...`, `.creative`, `.survival`, `.spectator` | emulator dot command | Set local player mode after slash-prefix rewriting (for example `/gamemode 2` becomes `.gamemode 2`). |
 | `.time [query]`, `.time set <day\|morning\|noon\|sunset\|evening\|night\|midnight\|dawn\|sunrise\|number>`, `.time add <number>`, `.time <day\|noon\|night\|...>` | emulator dot command | Set/query the local clock and send a matching `clock` frame. Day lock (`time=1000`, resynced every 0.5 s) is on by default; set `PEBBLE_DAY_LOCK=0` to disable. |
 | `.day`, `.day-on`, `.day-off`, `.night` | emulator dot command | Day/night helpers mirroring the proxy: `.day`/`.day-on` enable day lock at 1000, `.night` sets 13000 and disables it, `.day-off` disables it. |
-| `.hub` | emulator dot command | Join the Hall. With `slash-prefix`, `/hub` first moves the client to the Hall spawn point. |
+| `.hub` | emulator dot command | Join the Hall. With `slash-prefix`, `/hub` arms the Hall-spawn snap first and reaches this as `.hub`. |
 | `.pos` | emulator dot command | Report the player's current coordinates (`Position: x, y, z`) in chat; `/pos` reaches it after slash-prefix rewriting. |
-| `.tp <x> <y> <z>` | emulator dot command | Teleport with absolute or `~` relative coordinates and print `Teleported to x, y, z.`; `/tp` reaches it after slash-prefix rewriting (the `tp-command` client mod also teleports locally with the stock message). |
-| `.setspawn`, `.spawnpoint` | emulator dot command | Save the current position as the current realm's spawn (`STATE/<realm>/spawn.json`, e.g. `STATE/hall/spawn.json`) and print `Hall spawn set to x, y, z.`; `/setspawn`/`/spawnpoint` reach it after slash-prefix rewriting. |
+| `.tp <x> <y> <z>` | emulator dot command | Teleport with absolute or `~` relative coordinates and print `Teleported to x, y, z.`; `/tp` reaches it after slash-prefix rewriting (the `tp-command` client mod also teleports locally). |
+| `.setspawn`, `.spawnpoint` | emulator dot command | Save the current position as the current realm's spawn (`STATE/<realm>/spawn.json`, e.g. `STATE/hall/spawn.json`) and print `Hall spawn set to x, y, z.` (or `Spawn point set to ...`). With `slash-prefix`, the client first updates its canonical spawn `0x1474C`/`0x14754`, respawn copy `0x14404`/`0x1440C` and Hall spawn data, then forwards the dot command. |
 | `//pos1`, `//pos2` | emulator dot command (admin-only) | Set WorldEdit corner 1/2 to the block under your current pose (`floor(x/y/z)`). The client slash-prefix mod rewrites these to `.pos1`/`.pos2`; the server also accepts raw `//` chat. Both corners must be set in the current realm. |
 | `//set <block>` | emulator dot command (admin-only) | Fill the inclusive cuboid between `//pos1` and `//pos2` with a block. `<block>` accepts names (`stone`, `oak_planks`, `crystal_block`, `poppy`, `minecraft:glass`), packed numeric states (`64`), or `id:data` (`1:0`). Hall bounds are x/z `0..127`, y `1..127`; Hall rejects bedrock (id 9) and ids >=304. Max volume 262144 blocks. Edits are saved and broadcast in `blocks_changed` batches. |
-| `.speed` | emulator fallback | Replies `Speed is admin-only.` for non-admins, `Use /speed <1-5>.` for invalid values, or notes that speed is applied client-side. |
+| `.speed` | emulator fallback | Replies `Speed is admin-only.` for non-admins, `Use /speed <1-5>.` for invalid values, or `Speed is handled by the clientside mod.` for a valid admin value. |
 | `.realm`, `.dimension` | emulator dot command | Report the current realm (Hall, your home, or dimension title + key). |
 | `.seed`, `/seed` | emulator dot command | Report the current realm seed: `Seed: <n>` for home/dimension realms, `Seed: none (the Hall has no seed).` for Hall. `/seed` reaches this after slash-prefix rewriting or via the local `/seed` chat path. |
 | `.realm <name\|key>`, `.dimension <name\|key>` | emulator dot command | Join the Hall/home, a dimension by title/key/unique prefix, or an online player's realm. `.realm list` also lists realms; `.realm random` joins a random dimension. |
@@ -366,6 +444,13 @@ These are implemented by `_re/server.py` with optional policies in
 | `.heads` / `.head` | emulator dot command | Send the head-test notice battery. |
 | `.tests` / `.test` | emulator dot command | Send the notice-test battery. |
 
+**1602 server verdicts (static):** keep `pong_nonce`/`PB_ECHO_NONCES` (the v4
+reply +1 still latches ground ledger, pose motion, mob frames and channel chat),
+`PEBBLE_SYNC_SIM`, the `SUMMON_SYNC_NONCE` helper (multi-client only), and the
+pose/`poses_moving` relay. The clientside `pose-motion` mod is now redundant
+(the server +1 reply is enough) and can be dropped; it is harmless to keep.
+Extend ground-item handling for the new 1602 variants (see section 3).
+
 The emulator also handles server-side `/gamemode`, `/gm`, `/creative`,
 `/survival`, `/spectator`, `/seed`, `/pos`, `/tp <x> <y> <z>`, `/setspawn`,
 `/spawnpoint`, `/op`, `/home`, `/visit <player>` and `/go <player>` on its chat
@@ -373,21 +458,148 @@ path; these are local-emulator conveniences, not official-server mods.
 
 ## 5. Mod index
 
-| Mod | Version | Main purpose / commands |
-|---|---|---|
-| `creative-unlocker` | 1.3.0 | Removes local command/creative-inventory gates; unlocks `/tp`, `/op`, `/deop`, `/kick`, `/ban`, `/unban`, `/day`, `/night`, `/time`, `/weather`, `/visit`, give-arm items. |
-| `tpa-unlocker` | 1.1.0 | Bypasses Magic Mirror gates for `/tpa`, `/visit`, `/home`, friends panel. |
-| `test-realm` | 0.1.0 | Optional `/test` owner-gate bypass (unverified). |
-| `v-trigger` | 0.3.0 | Experimental `/v` proxy/emulator spectator trigger. |
-| `tp-command` | 0.1.0 | `.tp` / `/tp` coordinate teleport. |
-| `summon-unlocker` | 0.2.2 | `/summon` in connected sessions and `.s <mob|id>` local summoning. |
-| `god-mode` | 0.3.0 | `.godmode` (alias `.god`) damage immunity and `.heal`. |
-| `speed-command` | 0.2.0 | `.speed <1-5>` admin-only speed multiplier; automatic 2x in Hall and 1x outside. |
-| `slash-prefix` | 0.4.0 | Single-`/` custom command prefix, `//` vanilla escape (with `//pos1`/`//pos2`/`//set` routed to `.pos1`/`.pos2`/`.set`), `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/setspawn`/`/spawnpoint`, `/hub` Hall-spawn routing, `/clearchat`, `/cc`, `/cls`, `/summon` routing. |
-| `chat-channels` | 0.1.0 | Forces channel-aware chat sending (`channel_chat` with Global/World/Friends flags) instead of untagged `chat`. |
-| `full-illumination` | 0.1.0 | Patches the embedded terrain shader light curve to full illumination only in the Hall (void sky + sky-light subtraction); Home and normal dimensions keep the original curve (no commands). |
+| Mod | Version | Patches | Main purpose / commands |
+|---|---|---:|---|
+| `creative-unlocker` | 1.3.0 | 24 | Removes local command/creative-inventory gates: operator block, `/day`, `/night`, `/time`, `/weather`, `/visit`, test-realm dispatch, `/time set`, 14 creative-inventory gates and 2 hard-denied ids. |
+| `tpa-unlocker` | 1.2.0 | 6 | Bypasses Magic Mirror gates for `/tpa`, `/visit`, `/home` and the friends panel. |
+| `test-realm` | 0.1.0 | 1 | Optional `/test` owner-gate bypass (unverified). |
+| `v-trigger` | 0.3.0 | 2 | Experimental `/v` proxy/emulator spectator trigger. |
+| `tp-command` | 0.2.0 | 2 | `.tp` / `/tp` coordinate teleport. |
+| `god-mode` | 0.4.0 | 3 | `.godmode` (alias `.god`) damage immunity and `.heal`. |
+| `speed-command` | 0.2.0 | 5 | `.speed <1-5>` admin-only speed multiplier; automatic 2x in Hall and 1x outside. |
+| `slash-prefix` | 0.5.0 | 14 | Single-`/` custom prefix, `//` vanilla escape, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/setspawn`/`/spawnpoint`, `/hub`, `/clearchat`, `/cc`, `/cls`, `/summon` routing, WorldEdit `//` routing. |
+| `pose-motion` | 0.1.0 | 1 | Always sends `pose_motion` with the packed motion u64 (head pitch). |
+| `chat-channels` | 0.1.0 | 1 | Forces channel-aware chat sending (`channel_chat` with Global/World/Friends flags) instead of untagged `chat`. |
+| `chat-notice` | 0.1.0 | 4 | Prints marked local-server notices through the chat printer with their requested color. |
+| `full-illumination` | 0.1.0 | 1 | Hall-only full terrain illumination (embedded WGSL curve); Home and normal dimensions keep the original curve. |
+
+Default total: **64 patches from 12 mods**. `summon-unlocker` 0.2.2 (6
+patches if exported) is **not** in the default set: its source is still
+1207-pinned, and 1602 has no `/summon` command, table or local handler.
 
 See [`mods/clientside/README.md`](mods/clientside/README.md) for the docs hub,
-[`mods/clientside/PATCHES.md`](mods/clientside/PATCHES.md) for patch addresses
-and implementation details, [`docs/PROXY.md`](docs/PROXY.md) for proxy behavior,
-and [`docs/LOCAL_SERVER.md`](docs/LOCAL_SERVER.md) for the emulator.
+[`mods/clientside/PATCHES.md`](mods/clientside/PATCHES.md) for patch details,
+[`docs/PROXY.md`](docs/PROXY.md) for proxy behavior, and
+[`docs/LOCAL_SERVER.md`](docs/LOCAL_SERVER.md) for the emulator.
+
+## 6. Build `2026121602` anchor reference
+
+Target: `D:\Users\Administrator\AppData\Local\Programs\Pebble\Pebble.exe`,
+build `2026121602`, SHA-256
+`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`,
+45,645,824 bytes, image base `0x140000000`. Values are static (PE parsing,
+`.pdata`, Capstone, byte/string scans); the game was not run and the official
+server was not contacted. The 1207 binary was not available, so 1207 values
+are the documented baseline.
+
+### Dispatcher and chat path
+
+| Anchor | 1207 | 1602 |
+|---|---:|---:|
+| dispatcher.entry | 0x1400685E0 | **0x14006CF30** |
+| dispatcher.v_hook | 0x14006880A | **0x14006CF7C** |
+| dispatcher.v_connected | 0x140068817 | **0x14006CF8B** |
+| dispatcher.v_offline | 0x140069E7E | **0x14006E238** |
+| dispatcher.v_done | 0x1400704D7 | **0x14006ECD5** |
+| dispatcher.epilogue | 0x14006C761 | **0x14006E870** (medium confidence) |
+| summon.hook | 0x14006957B | **0x14006D98F** |
+| chat.slash_hook | 0x140038E0F | **0x14003FB58** |
+| chat.tp_hook | 0x140038E17 | **0x14003FB60** |
+| chat.tp_offline | 0x14003B791 | **0x140041696** |
+| chat.god_hook | 0x140038E24 | **0x14003FB6D** |
+| chat.speed_hook | 0x140038E29 | **0x14003FB72** |
+| chat.summon_dot_hook | 0x140038E32 | **0x14003FB7C** |
+| chat.summon_dot_resume | 0x140038E3D | **0x14003FB87** |
+| chat.slash_target | 0x14003B7A3 | **0x1400416A9** |
+| chat.formatter | 0x140DEEFD0 | **0x14071B1A0** |
+| chat.epilogue | 0x14003E75F | **0x140046DB7** |
+| v.send | 0x1411A1A70 | **0x1406BF720** |
+| tp.teleport_routine | 0x140077E20 | **0x14006F1C0** |
+| slash.mode_apply | 0x140268CE0 | **0x14031E5D0** |
+| slash.clearchat_string | 0x142218338 | **0x1425119E8** |
+| god.damage_hook / resume | 0x1401FE480 / 0x1401FE486 | **0x1402A2BD0 / 0x1402A2BD6** (role inferred) |
+
+The 1207 `That command is unavailable in this session.` string is gone; the
+generic fallback at `0x14006EC8A` prints `Unknown command: /<cmd>.` through
+the printer at `0x1402C37B0`. 1602 chat hook original bytes:
+`48 8B BC 24 80 06 00 00` (slash), `83 B8 28 83 00 00 FF 0F 84 29 1B 00 00`
+(tp), `48 85 FF 74 0A` (god), `41 80 3F 2F 0F 84 2D 1B 00 00` (speed),
+`4C 89 F9 48 89 FA E8 19 B6 6D 00` (summon dot).
+
+### Mod feature anchors
+
+| Feature | 1207 | 1602 |
+|---|---:|---:|
+| speed.stat_hook / resume | 0x14022C999 / 0x14022C9A1 | **0x1402D92A9 / 0x1402D92B1** |
+| hub.tick_hook / resume | - | **0x1402D92B9 / 0x1402D92C1** |
+| heal.max_health | 0x1400C61D0 | **0x1400CF400** |
+| chat_notice.hook / resume | 0x1402A56C9 / 0x1402A56D1 | **0x140341AA1 / 0x140341AA9** |
+| chat_channels.branch | 0x14003FD76 | **0x140047CFD** |
+| pose_motion.branch | 0x1402F376D | **0x1403B786D** |
+| full_illumination.curve | 0x1421D47A0 | **0x1425F6FAB** |
+
+### Client fields
+
+| Field | 1207 | 1602 |
+|---|---:|---:|
+| connection_state | 0x39C8 | **0x8328** |
+| creative_mode | 0x5EC8 | **0xB550** |
+| operator_flag | 0x5ECA | **0xB552** |
+| spectator | 0x5EC9 | **0xB551** |
+| time_permission | 0x3878 | **0x8130** |
+| mirror_capability | 0x3BC0 | **0x8568** |
+| home_mirror_state | 0x3BC8 | **0x8570** |
+| test_owner | 0x3790 | **0x8030** |
+| coins | 0x70C0 | **0x12F68** |
+| health | 0xE67C | **0x145A4** |
+| position / prev / velocity | 0xE628 / 0xE634 / 0xE640 | **0x14550 / 0x1455C / 0x14568** |
+| cleared_state offset/length | 0x80 / 0x348 | **0x80 / 0x348** |
+| speed_stat (+ companion) | 0xE6C4 | **0x145EC** (+0x145F0) |
+| fly_capability | 0xEE11 | **0x14DF5** |
+| fly_toggle | 0xE6E1 | **0x1460B** |
+| spawn_point (canonical) | 0xEADC | **0x1474C / 0x14754** |
+| spawn_point (respawn copy) | - | **0x14404 / 0x1440C** |
+
+### Tables
+
+| Table | 1207 | 1602 |
+|---|---|---|
+| multiplayer | 0x142218348, 13 | **0x1425119F8, 13** (unchanged) |
+| death_cause | 0x141FB3F10, 42 | **0x14255FCD0, 43** (`dwarf` inserted at index 3) |
+| model_keys | 0x1421BDC78, 161 | **0x1425A6F58, 159** |
+| mob_rules | 0x141FA4C60, 9 | **0x142532C70, 9** (unchanged) |
+| help | 0x141F394B0, 78 | **UNKNOWN / gone** (now inline literals in the dispatcher) |
+| summon completion | 0x141F366B0, 36 | **UNKNOWN / gone** (no 1602 table found) |
+
+`/help` is now implemented with inline literals in the dispatcher
+(`0x14006CF30`, compare `0x14006D821`, print `0x14006DFD8`, printer
+`0x1402C37B0`, operator lines from `0x1403B6FD0`). The literal `/summon` does
+not occur in the 1602 image; `summon` appears only in a gear-effect
+description, so the 1207 mob names/ids are not a 1602 table. The 1602
+spawn-name set is UNKNOWN.
+
+### Stock commands absent in 1602, and their mod replacements
+
+`/heal`, `/fly`, `/spawnpoint`, `/speed` and `/summon` are not full command
+literals in the 1602 dispatcher (`/tp` is matched as `/t` + `p`). Their 1207
+handlers may exist in another form, but the mods provide the local behaviour:
+
+| Command | 1602 stock | Local replacement |
+|---|---|---|
+| `/heal` | absent | `god-mode`: max health `0x1400CF400`, health `0x145A4` |
+| `/fly` | absent | `slash-prefix`: capability `0x14DF5`, toggle `0x1460B` |
+| `/spawnpoint` | absent | `slash-prefix`: spawn `0x1474C`/`0x14754`, respawn copy `0x14404`/`0x1440C` |
+| `/speed` | absent | `speed-command`: admin gate `0xB550`, stat `0x145EC` |
+| `/summon` | absent | `slash-prefix` rewrites to `.s`; proxy item mirror only |
+
+### Caveats
+
+- `dispatcher.epilogue = 0x14006E870` is medium confidence;
+  `dispatcher.v_done = 0x14006ECD5` is certain.
+- `fly_capability = 0x14DF5` is a semantic match by the mode-apply routine and
+  physics skip, not a byte-identical stock `/fly` handler (none remains).
+- The creative-inventory callers are inventory-insertion sites, but the exact
+  UI gesture for each is not proven.
+- `chat-notice` only catches the Error arm on the `[client+0x8028] == 0`
+  dispatcher path; the other path drops Error strings.
+- Static analysis only: no command or patch was run against a live server.

@@ -2,9 +2,19 @@
 
 How Pebble stores, packs, sends and renders a player's appearance. All binary
 addresses are image-base VAs (`0x140000000` base, matching `_re/FINDINGS.md`).
-Everything below is from the shipped `Pebble.exe` (SHA256
-`5FAEE8DB2F796EFD1D1ECC3B363C9B47F87EB5B04D5AAF6512C6C076558270F3`), the
-`assets/` tree, or captured traffic in `_re/captures/*.log`.
+Everything below is from the shipped `Pebble.exe`, the `assets/` tree, or
+captured traffic in `_re/captures/*.log`. The earlier analysis was made against
+build 2026121207 (SHA256
+`5FAEE8DB2F796EFD1D1ECC3B363C9B47F87EB5B04D5AAF6512C6C076558270F3`, now
+historical). The **currently installed build is 2026121602** (45,645,824 bytes,
+image base `0x140000000`, SHA256
+`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`).
+
+> **1602 verification status.** Addresses marked *(1602)* were re-checked
+> statically against the installed 2026121602 binary for this revision.
+> Addresses marked *(1207)* are from the earlier build and were not re-located;
+> they are kept as historical notes and are **UNKNOWN** for 1602 unless stated.
+> The packed `look` masks (§2.1) are the same in both builds.
 
 **Headline:** appearance persists in exactly one place, the `character` object
 in `%APPDATA%\Pebble\settings.json`. On the wire it travels as one packed `u32`
@@ -16,19 +26,25 @@ outfit. There is no per-world or per-account appearance storage.
 
 ## 1. `settings.json` → `character`
 
-The settings file is `<config>/settings.json`; the path literal is
-`0x142156fa0` (`'settings.json'`). The `character` object sits beside
-`character_customized` in the same JSON document. The settings key pool at
-`0x141f38d40` lists `…player_name character character_customized …
-eye_shape ear_size … beard…` (file offset `0x1f37340`).
+The settings file is `<config>/settings.json`; the 1602 path literal is
+`0x142511d28` (`'settings.json'`, *(1602)*; the 1207 literal was `0x142156fa0`,
+*(1207)*). The `character` object sits beside `character_customized` in the same
+JSON document. In 1602 the appearance key names (`eye_shapeear_size…beard`) occur
+inside a settings-key pool at `0x142657df4`, and `character_customizedchat_filters`
+at `0x142657d1d` *(1602)*; the pool base was not recomputed, so only those member
+addresses are verified (the 1207 pool was `0x141f38d40`, file offset `0x1f37340`).
 
-The serde field table for the appearance struct is the plain string at
-`0x1421552f2` (13 names, in this order):
+The appearance field-name string has 13 names, in this order (1602 first):
 
 ```
-0x1421552f2  'eye_shapeear_sizenose_sizeeye_colorhair_colorskin_colorhair_typeshirt_colorboot_colorbrowsmouthleft_handedbeard'
-0x142154ff3  'character_customizedchat_filtersvoice_modemicrophone_volume…'
+0x14259f432  (1602) 'Appearance' followed by 'eye_shapeear_sizenose_sizeeye_colorhair_colorskin_colorhair_typeshirt_colorboot_colorbrowsmouthleft_handedbeard'
+0x142657df4  (1602) the same 13 names inside the settings-key pool
+0x1421552f2  (1207, historical) 'eye_shapeear_sizenose_sizeeye_colorhair_colorskin_colorhair_typeshirt_colorboot_colorbrowsmouthleft_handedbeard'
+0x142154ff3  (1207, historical) 'character_customizedchat_filtersvoice_modemicrophone_volume…'
 ```
+
+The string content is unchanged, but the 1602 table/struct mapping (which copy is
+the serde field table) was not re-derived; only the addresses above were verified.
 
 ### 1.1 Keys
 
@@ -76,6 +92,11 @@ as `rand*3`, `rand*7`, `rand*6`, `rand*5` sites (`_re/ghidra_at.txt:157-168`,
 The settings serializer `FUN_140d1bd80` writes `character` and then, unless
 the flag is `2`, `character_customized` (`_re/ghidra_at.txt:504`).
 
+Both `FUN_140d1b280` and `FUN_140d1bd80` are 1207 addresses *(1207)*; they were not
+re-located in 1602, so the repair/random bounds above are UNKNOWN for the current
+build. What is verified for 1602 is the presence and location of the field-name
+strings and `settings.json` literal (§1).
+
 ### 1.3 Nothing else stores appearance
 
 | file | contents | carries appearance? |
@@ -98,8 +119,10 @@ the flag is `2`, `character_customized` (`_re/ghidra_at.txt:504`).
 
 ### 2.1 Bit layout
 
-Masks below are verbatim from the look decoder's HLIL (BN HLIL of
-`0x140d6f260`; same body in `_re/decompiled/look_decode__140d6f260.c:35-50`):
+Masks below are verbatim from the 1207 look decoder's HLIL (BN HLIL of
+`0x140d6f260`; same body in `_re/decompiled/look_decode__140d6f260.c:35-50`).
+The 1602 decoder at `0x14170e933`-`0x14170e9ef` uses exactly the same masks
+*(1602)*:
 
 | bits | mask | width | field |
 |---|---|---|---|
@@ -120,9 +143,12 @@ In the `Appearance` struct itself the fields sit at `+0` `left_handed`
 (bool, never packed), `+1` `eye_shape`, `+2` `ear_size`, `+3` `nose_size`,
 `+4` `eye_color`, `+5` `hair_color`, `+6` `skin_color`, `+7` `hair_type`,
 `+8` `shirt_color`, `+9` `boot_color`, `+0xa` `brows`, `+0xb` `mouth`,
-`+0xc` `beard` (serde `Serialize` impl at `0x140cfc730`).
+`+0xc` `beard` (serde `Serialize` impl at `0x140cfc730`, *(1207)*). The 1602
+decoder reads the packed `u32` from `[rsi+0x38]` and the 1602 encoder reads the
+same `+1`..`+0xc` fields from `[rdi+0x48]` *(1602)*, consistent with this field
+order.
 
-The decoder HLIL, verbatim:
+The 1207 decoder HLIL, verbatim:
 
 ```
 int32_t rax = *(arg4 + 0x10)
@@ -142,20 +168,32 @@ uint8_t var_69_1 = (rax u>> 0x1d).b
 
 ### 2.2 Decode function
 
-- `FUN_140d6f260` at `0x140d6f260` (`_re/decompiled/look_decode__140d6f260.c`).
-  It reads the `u32` from `param_4 + 0x10`, masks the fields above, and passes
-  the 12 bytes plus a left-handed byte to the head-mesh builder
-  `FUN_140d58430` (`0x140d58430`).
-- The mesh builder clamps out-of-range fields before indexing its tables
+- **(1602)** The same mask chain is at `0x14170e933`-`0x14170e9ef`. It loads
+  the `u32` from `[rsi+0x38]` (the 1207 decoder read `param_4 + 0x10`), applies
+  exactly the masks in the table above, writes the 12 field bytes to
+  `[rsp+0x44]`-`[rsp+0x4f]`, and writes a zero left-handed byte at `[rsp+0x43]`.
+  At `0x14170ea26` it calls `0x140d5fc20` with `r9 = &[rsp+0x43]`, i.e. the
+  12 bytes plus the left-handed byte.
+- *(1207, historical)* `FUN_140d6f260` at `0x140d6f260`
+  (`_re/decompiled/look_decode__140d6f260.c`) read the `u32` from `param_4 + 0x10`
+  and called the head-mesh builder `FUN_140d58430` (`0x140d58430`). The 1207 mesh
+  builder clamped out-of-range fields before indexing its tables
   (`_re/decompiled/head_mesh_clamp__140d58430.c:152-188`): `> 7 -> row 0` for
-  hair/skin/shirt, `> 6 -> row 0` for boot, `hair_type >= 7 -> row 7`.
+  hair/skin/shirt, `> 6 -> row 0` for boot, `hair_type >= 7 -> row 7`. The clamp
+  tables were **not** re-derived for 1602 (UNKNOWN); only the decoder masks and
+  the call target `0x140d5fc20` were verified.
 
 ### 2.3 Encode function
 
-The encode side is inlined in the outfit builder. The function starts at
-`0x140ff1940`; its shift chain is the only place in `.text` containing the
-ordered immediates `2, 4, 6, 9, 12, 15, 18, 21, 24, 26, 29` (found by scanning
-all `shl reg, imm` instructions). Verbatim disassembly:
+**(1602)** The encode side is at `0x1405c20f0`. It loads the appearance struct
+from `[rdi+0x48]` (`0x1405c2120`), reads bytes `+1` through `+0xc` (never `+0`),
+and its shift chain runs `0x1405c216b`-`0x1405c21d5`, storing the packed value at
+`[rsi+0x40]` (`0x1405c21d5`). As in 1207, this was the unique ordered run of the
+immediates `2, 4, 6, 9, 12, 15, 18, 21, 24, 26, 29` found by scanning all
+`shl reg, imm` instructions.
+
+*(1207, historical)* The encode side was inlined in the outfit builder starting
+at `0x140ff1940`. Verbatim 1207 disassembly:
 
 ```
 0x140ff197f  movzx   r15d, byte [r14+0x2]
@@ -205,15 +243,17 @@ all `shl reg, imm` instructions). Verbatim disassembly:
 0x140ff1a25  mov     dword [rsi+0x40], ecx
 ```
 
-It reads bytes `+1` through `+0xc` of the struct at `[arg2+0x48]` and never
-reads `+0`. The masks line up with the layout above, so `+0` is the one field
+In 1207 it read bytes `+1` through `+0xc` of the struct at `[arg2+0x48]` and
+never read `+0`; 1602 reads the same byte range from `[rdi+0x48]` *(1602)*. The masks line up with the layout above, so `+0` is the one field
 not packed into `look`; since `left_handed` travels separately as `left`, `+0`
 is most plausibly `left_handed` (**interpretation**, the byte at `+0` is not
 proven). The result is stored at `[rsi+0x40]` of the output outfit struct.
 
 ### 2.4 Worked examples
 
-All four values named in traffic, decoded with the table above:
+All four values named in traffic, decoded with the table above. Because the
+1602 decoder uses exactly the same masks *(1602)*, these 1207-era capture
+examples still decode identically.
 
 | `look` | hex | eye_shape | ear | nose | eye_color | hair_color | skin | hair_type | shirt | boot | brows | mouth | beard |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -275,7 +315,8 @@ carries `look: null` (`handshake.log:59`).
 ## 3. Messages carrying appearance
 
 Directions: S→C server to client, C→S client to server. Message names are from
-`PROTOCOL.md:93-94,104-105,123,134`.
+`PROTOCOL.md:93-94,104-105,123,134` (1207 documentation; the 1602 protocol was
+not re-verified in this pass, so field-level changes are UNKNOWN).
 
 | dir | message | fields | meaning |
 |---|---|---|---|
@@ -289,7 +330,7 @@ Directions: S→C server to client, C→S client to server. Message names are fr
 | C→S | `get_player_heads` | `{realm}` (request) | list placed player heads |
 | S→C | `player_heads` | `{realm, heads, next}` | paginated placed-head list |
 
-Serde element counts in the binary: `Outfits with 1 element`
+Serde element counts in the binary (1207 addresses; not re-verified for 1602): `Outfits with 1 element`
 (`0x142148d96`), `Wearing with 1 element` (`0x142148f6e`), `PlayerHeadLook
 with 2 elements` (`0x14214a736`), `PlayerHeads with 3 elements`
 (`0x14214a78b`), `PlayerHead with 4 elements` (`0x142147a60`), `RealmHead
@@ -321,7 +362,7 @@ session-20261212-224756.log:1216 22:49:04.142 C>S 61: {"type":"outfit","outfit":
 
 ### 3.2 `wearing` and capes
 
-The cape name is an enum. The three server-side values are the adjacent literals `'plaingoldpebble'` at `0x14212c8c1` (`plain`, `gold`, `pebble`). The
+The cape name is an enum. The three server-side values are the adjacent literals `'plaingoldpebble'`, found at `0x14237e301` in 1602 *(1602)* (1207: `0x14212c8c1`), i.e. `plain`, `gold`, `pebble`. The
 client sends `none` for no cape (`handshake.log:55`:
 
 ```
@@ -373,12 +414,14 @@ send(c, {"type": "outfits", "players": []})
 ### 4.2 Clamped (safe but not what was asked)
 
 - Values above the option count render as row 0 for most fields
+  *(1207; the 1602 clamp behaviour is UNKNOWN)*
   (`_re/decompiled/head_mesh_clamp__140d58430.c:152-188`):
   `if (7 < *(byte *)(lStack_140 + 6)) { uVar30 = 0; }`, `if (6 < bStack_191) { bVar21 = 0; }`.
   `hair_type` clamps to row 7 instead (`uStack_164 = 7; if (bVar21 < 7) …`).
-- The local-settings loader only repairs `eye_shape > 2` and `beard > 6`
+- The 1207 local-settings loader only repairs `eye_shape > 2` and `beard > 6`
   (`_re/ghidra_at.txt:170-175`), so a hand-edited `settings.json` can still
-  hold other out-of-range values.
+  hold other out-of-range values. The 1602 repair bounds were not re-verified
+  (UNKNOWN).
 
 ### 4.3 Rejected
 
@@ -405,20 +448,39 @@ appearance is local-only and is overwritten on the next publish.
 
 | asset/module | evidence |
 |---|---|
-| `assets/models/player.bbmodel` (22 244 B) + `assets/models/player.png` | shipped in `assets/models/`; the binary references `models/player.png` at `0x1420fab0a` (`'bbmodel missing\nmodels/player.pngitems/player_headitems/jelly'`) and the updater path list contains `models/player.bbmodel` (`docs/DISTRIBUTION.md:33`). 14 cube elements (64×64 texture): `body, head, pupil_r, pupil_l, eyelid_r, eyelid_l, right_sleeve, right_hand, left_sleeve, left_hand, right_leg, right_foot, left_leg, left_foot`; the model builder at `0x1409df1a0` (`_re` probe) references element names such as `right_sleeve` (`0x142120e8e`) |
-| `player_local` texture | `0x14215e2e0` `'player_local…'`, `0x14215e9be` `'player_local/0round_eyelids'` |
-| `assets/models/cape.bbmodel` + cape textures | `docs/ITEMS.md:306` (`cape.bbmodel`, `snowfall_cape.png`) |
-| cosmetics | `assets/models/cosmetic_*.bbmodel` (`cosmetic_antlers`, `cosmetic_elf_boots`, `cosmetic_jumper`, `cosmetic_santa_hat`, `cosmetic_snow_*`, `cosmetic_snowman_*`, `cosmetic_wizard_hat`; `docs/ITEMS.md:316-319`) |
-| `src/character.rs` (body parts) | `_re/extracted/source_modules.txt:129`; ear/nose builder `FUN_14062f7f0` `0x14062f7f0` |
-| `src/head_model.rs` (head block) | `0x142157c74` `'head_model.rs'`; renderer `FUN_140d44f00` `0x140d44f00` |
+| `assets/models/player.bbmodel` (12 944 B in 1602; 22 244 B in 1207) + `assets/models/player.png` (2 238 B) | shipped in `assets/models/`; *(1602)* the binary references `models/player.png` at `0x1425a8e42` and `bbmodel missing` at `0x1425a8e32` (`'bbmodel missing\nmodels/player.pngitems/player_headitems/jelly'`), and the updater path list contains `models/player.bbmodel` (`docs/DISTRIBUTION.md:33`). 14 cube elements (64×64 texture, unchanged in 1602): `body, head, pupil_r, pupil_l, eyelid_r, eyelid_l, right_sleeve, right_hand, left_sleeve, left_hand, right_leg, right_foot, left_leg, left_foot`; the 1207 model builder `0x1409df1a0` (`_re` probe, element name `right_sleeve` at `0x142120e8e`) was not re-located in 1602 (UNKNOWN) |
+| `player_local` texture | *(1602)* `0x1425a7e9b` `'player_local…'`, `0x1425a9816` `'model/player_local/0round_eyelids'`, `0x1425ee9b6` `'model/player_local/0'` (1207: `0x14215e2e0`, `0x14215e9be`) |
+| `assets/models/cape.bbmodel` (2 522 B) + cape textures (`cape.png`, `cape_cloth.png`, `cape_cloth_og.png`) | present in the 1602 installed assets; cape enum literal `plaingoldpebble` at `0x14237e301` *(1602)*; `docs/ITEMS.md:306` (`snowfall_cape.png`) is 1207 |
+| cosmetics | 1602 installed files: `cosmetic_antlers`, `cosmetic_elf_boots`, `cosmetic_jumper`, `cosmetic_santa_hat`, `cosmetic_snow_body`, `cosmetic_snow_boots`, `cosmetic_snow_head`, `cosmetic_snowman_hat`, `cosmetic_snowman_scarf`, `cosmetic_wizard_hat` (`.bbmodel`; `docs/ITEMS.md:316-319` is 1207) |
+| `src/character.rs` (body parts) | *(1207)* `_re/extracted/source_modules.txt:129`; ear/nose builder `FUN_14062f7f0` `0x14062f7f0` (not re-located in 1602, UNKNOWN) |
+| `src/head_model.rs` (head block) | *(1602)* `0x1423842c4` and `0x142686055` `'src/head_model.rs'` (1207: `0x142157c74`); renderer `FUN_140d44f00` `0x140d44f00` is 1207 and was not re-located (UNKNOWN) |
 | `src/cosmetics.rs` | `_re/extracted/panic_anchors.txt:983-998` |
-| `src/multiplayer/player_heads.rs` | `0x141f1a11c` `'player_heads.rs'` |
+| `src/multiplayer/player_heads.rs` | *(1602)* `0x14235c885` `'src/multiplayer/player_heads.rs'` (1207: `0x141f1a11c`) |
 
-The head mesh builder `FUN_140d58430` (`0x140d58430`) is the common path for
-both the local player and other players: it takes the 12 decoded fields and
-indexes its tables at `0x14215e6e0` (hair), `0x14215e7b8` (skin/shirt),
-`0x14215e8a0` (boot), `0x14215e478` (eye parts) etc. Exact model-to-entity
-binding for `player.bbmodel` is **unverified**.
+*(1602)* The decoder calls `0x140d5fc20` as the head-mesh builder; it receives
+the 12 decoded fields via `r9 = &[rsp+0x43]` and reads e.g. `byte [r9+0xc]`
+(beard). *(1207)* The earlier builder `FUN_140d58430` (`0x140d58430`) indexed
+tables at `0x14215e6e0` (hair), `0x14215e7b8` (skin/shirt), `0x14215e8a0`
+(boot), `0x14215e478` (eye parts) etc.; those table addresses were not
+re-derived for 1602 (UNKNOWN). Exact model-to-entity binding for
+`player.bbmodel` is **unverified**.
+
+### 5.1 Model-key table (1602)
+
+The model-key table moved from `0x1421bdc78` (161 entries, 1207) to
+`0x1425a6f58` (159 entries, 1602; file offset `0x25a5758`) *(1602)*. `player` is
+still entry 0. Every 1602 key resolves to an installed
+`assets/models/<name>.bbmodel`.
+
+- **Added (7):** `horse`, `deer`, `crusher`, `copper_pipe`, `stone_furnace`,
+  `held_fishing_rod`, `fishing_bobber`.
+- **Removed (9):** `firefly`, `candle`, `genie_bottle`, `genie_bottle_glass`,
+  `boss_door`, `keg`, `bumper`, `burr`, `wreath`.
+
+Removal from this table is not proof that the concept was deleted: several
+names still occur elsewhere in the binary (for example `bumper` is still a
+death cause in 1602). The character-relevant additions are the
+`held_fishing_rod` and `fishing_bobber` held models.
 
 ---
 
@@ -426,17 +488,18 @@ binding for `player.bbmodel` is **unverified**.
 
 | item | location |
 |---|---|
-| appearance field table | `0x1421552f2` |
-| settings path | `0x142156fa0` (`settings.json`) |
-| `character_customized` key | `0x142154ff3` |
-| cape enum literals | `0x141f95469` (`plaingoldpebble`) |
-| settings loader | `FUN_140d1b280` `0x140d1b280` |
-| settings serializer | `FUN_140d1bd80` `0x140d1bd80` |
-| **look decoder** | `FUN_140d6f260` `0x140d6f260` |
-| head mesh builder / clamp | `FUN_140d58430` `0x140d58430` |
-| **look encoder** (inlined) | `0x140ff1940`, shift chain `0x140ff19bb`-`0x140ff1a23` |
-| outfit serializer | `FUN_140b3d880` `0x140b3d880` |
-| outfit deserializer | `FUN_140c03c70` `0x140c03c70` |
+| appearance field table | *(1602)* `0x14259f432` (1207: `0x1421552f2`) |
+| settings path | *(1602)* `0x142511d28` (`settings.json`; 1207: `0x142156fa0`) |
+| `character_customized` key | *(1602)* `0x142657d1d` (another copy at `0x14237d27b`; 1207: `0x142154ff3`) |
+| cape enum literals | *(1602)* `0x14237e301` (`plaingoldpebble`; 1207: `0x141f95469`) |
+| model-key table | *(1602)* `0x1425a6f58`, 159 entries (1207: `0x1421bdc78`, 161) |
+| settings loader | *(1207)* `FUN_140d1b280` `0x140d1b280` (UNKNOWN 1602) |
+| settings serializer | *(1207)* `FUN_140d1bd80` `0x140d1bd80` (UNKNOWN 1602) |
+| **look decoder** | *(1602)* mask chain `0x14170e933`-`0x14170e9ef` (1207: `FUN_140d6f260` `0x140d6f260`) |
+| head mesh builder / clamp | *(1602)* call target `0x140d5fc20` from `0x14170ea26` (1207: `FUN_140d58430` `0x140d58430`; clamp UNKNOWN 1602) |
+| **look encoder** (inlined) | *(1602)* `0x1405c20f0`, shift chain `0x1405c216b`-`0x1405c21d5` (1207: `0x140ff1940`, chain `0x140ff19bb`-`0x140ff1a23`) |
+| outfit serializer | *(1207)* `FUN_140b3d880` `0x140b3d880` (UNKNOWN 1602) |
+| outfit deserializer | *(1207)* `FUN_140c03c70` `0x140c03c70` (UNKNOWN 1602) |
 | local saved character | `_re/settings.backup.json:23-37` |
 | observed look maxima | `_re/lookdec.txt` |
 | decode helper | `_re/lookdec.py` |
@@ -445,4 +508,6 @@ binding for `player.bbmodel` is **unverified**.
 | captures | `_re/captures/handshake.log`, `_re/captures/session-*.log` |
 
 Reproduction: `python _re/looks.py` (distinct looks), `python _re/lookdec.py`
-(field maxima), and BN queries against `0x140d6f260` / `0x140ff1940`.
+(field maxima), and BN queries against the 1602 decoder chain at
+`0x14170e933` and encoder at `0x1405c20f0` (1207: `0x140d6f260` /
+`0x140ff1940`).

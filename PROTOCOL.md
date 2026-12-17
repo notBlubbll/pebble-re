@@ -3,6 +3,11 @@
 Derived from `Pebble.exe` and private, transparent captures. Transport, framing,
 and the handshake layout are confirmed; many gameplay semantics remain incomplete.
 
+Current target: build **2026121602** (`Pebble.exe` SHA-256
+`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`, 45,645,824 bytes,
+image base `0x140000000`). Findings below are labelled with the build they came
+from; addresses and tags were re-derived for 1602 where noted.
+
 ## Transport
 
 - TCP. TLS is used when the server address carries a `tls://` scheme; TLS stack is
@@ -43,7 +48,9 @@ Client, first frame:
 {"type":"hello","version":4,"name":"Player","invite":"pb_<64 hex>","reconnect":null,"build":2026121204}
 ```
 `invite` is the website-issued credential; `reconnect` is a 64-hex session token
-returned by `welcome` and reused on resume.
+returned by `welcome` and reused on resume. The example is a historical capture
+(an earlier build); the current 1602 client keeps the same message shape and
+sends its own `build` value.
 
 Server, reply:
 ```json
@@ -101,6 +108,12 @@ contain account credentials and personal game data; do not publish it.
   The local server relays a batched `poses_moving` snapshot of all visible
   realm players with parallel `motions` and wraps yaw modulo 2π; bare `pose`
   frames use normalized yaw too. Verified between real clients.
+  In 1602 the `PBMOTN` v4 latch is `client+0xb94a` and the pose builder branches
+  on it at `0x1403b786d` (`75 0e`). With the server's `+1` pong the branch is not
+  taken and `pose_motion` is emitted natively, so the packaged `pose-motion`
+  mod (the same `0x1403b786d` NOP on latch `client+0xb94a`) is redundant but
+  harmless. Both `pose` and `pose_motion` still exist in 1602; its `motion` is
+  a u64 with head pitch in bits 16..23.
 
 ### v4 record ping/pong nonces
 
@@ -117,6 +130,16 @@ Echo-only records observed are `PBHEAR\0\x01`, `PBPCLK\0\x01`,
 `PBTEST\0\x03`, and `PBMUSE\0\x01` (no pong); non-PB and even-version
 nonces are echoed unchanged. Without the +1 replies the client never sends
 `get_ground_items`, never runs ground pickup, and never sends `mob_frame`.
+
+Build 2026121602 still contains the v3 request and v4 reply comparisons and the
+latches they set, so the `+1` pong is still required. The 1602 tags are built as
+64-bit immediates, so a plain string search for `PBGRND` fails. Verified 1602
+examples: `PBMOTN\0\x03` compare at file offset `0x349153` and
+`PBMOTN\0\x04` at `0x34dae6`; the v4 match at `0x14034f649` executes
+`mov byte [rax+0xb94a],1` (enables `pose_motion`). `PBGRND\0\x04` at file
+offset `0x174f62` sets `[rsi+0x4c9f]` to 1 (ground ledger ready);
+`PBCHST\0\x04` at `0x340be9` sets `[rax+0xb982]` to 1 (channel-chat latch).
+The echo-only tags still exist in 1602 but have not been re-verified there.
 
 ### Ground items: observed drop and pickup packets
 
@@ -145,9 +168,21 @@ Also observed: `drop_ground_item` carries `realm` and `item` (including an opaqu
 `carried` record in one example); `mine_ground_item` carries `realm`, `item`,
 `cell`, and `state`; `settle_ground_item` carries `realm`, `id`, and `p`;
 `release_ground_items` carries `realm` and `ids`. Exact authority, rejection,
-ordering, sequence-number and partial-pickup rules remain unverified. The local
-server currently returns an empty list and does **not** implement item drop/pickup;
-do not assume the examples constitute a working transaction.
+ordering, sequence-number and partial-pickup rules remain unverified.
+
+Build 2026121602 still carries the ground-item vocabulary (`ground_items`,
+`get_ground_items`, `take_ground_item`, `release_ground_items`) and still gates
+it on the `PBGRND` v4 latch. Its client message enum adds three variants:
+`portal_ground_item` (fields `maker`, `reverse`), `throw_ground_coins`
+(`coins`) and `take_ground_items` (`claim`). The local server logs these three
+variants and otherwise ignores them (no reply) pending verified semantics; if
+1602 uses `take_ground_items` for pickup, a server that only handles
+`take_ground_item` silently ignores the request. Their authority and
+partial-take semantics are UNKNOWN. The local server does implement the
+`get_ground_items`, `drop_ground_item`, `throw_ground_item`, `mine_ground_item`,
+`settle_ground_item`, `release_ground_items` and `take_ground_item` handlers
+over a `GROUND_ITEMS` store. Do not assume the illustrative examples above
+constitute a full working transaction.
 
 ### Local service limitations
 
@@ -225,8 +260,12 @@ the old fail-closed rejection. **The sender's selector is not on those
 packets:** with the global fallback, messages intended for world or friends may
 be broadcast to everyone. The clientside `chat-channels` mod forces the
 client's channel-aware send branch so Global/World/Friends selections arrive as
-`channel_chat` with their flags; `.global`, `.world`, `.friends` (and the slash
-forms) are also handled explicitly by the local server.
+`channel_chat` with their flags; in 1602 it NOPs the branch at `0x140047CFD`
+(`je 0x140047FD5`, latch `client+0xB982`; the 1207 site was `0x14003FD76`).
+`.global`, `.world`, `.friends` (and the slash forms) are also handled
+explicitly by the local server. The 1602 chat-submit anchors (slash hook
+`0x14003FB58`, connection state `client+0x8328`) are tabulated in
+[CHAT_RESEARCH](docs/CHAT_RESEARCH.md).
 
 The optional one-way Discord webhook forwards explicitly global chat only;
 untagged fallback, world and friends-only messages are never forwarded. Private
@@ -287,6 +326,8 @@ a one-byte color code (default `7`, lightgray; override with
 `PEBBLE_JOIN_NOTICE_COLOR`), and the text. The clientside `chat-notice` mod
 intercepts that marker in the client error arm and prints the line locally via
 the chat printer (the same path as `/godmode`) instead of showing a red error.
+In 1602 the error arm is hooked at `0x140341AA1` (resume `0x140341AA9`), the
+stub sits in `.reloc` padding, and the printer is `0x1402C37B0`.
 The local policies are covered by wire tests but still need a multi-client
 rendering test.
 The official recording's `styled_chat` messages include a packed `look` for the
@@ -330,18 +371,23 @@ implemented. Guest mode has no identity proof, so
 do not treat its allowlist as secure. Password-protected local account mode is
 documented in `docs/LOGIN.md`; fresh sign-in succeeded in a 2026121207 client.
 
-`PEBBLE_SYNC_SIM=1` enables experimental, in-memory, per-realm clock and mob
-frame relaying. The first joined client is the authority; the server hands
-authority to another same-realm player when necessary, relays captured clock
-and mob-frame shapes to peers and sends peer mob hits to the authority. A
-client that runs its local `/summon`/`.s` handler sends a `ping` with nonce
-`0x53594e43`; the server treats it as a request to make that sender the
-realm's mob authority so its newly spawned mob is included in the next
-`mob_frame`. Mob frame notes are not decoded and are omitted. This does not sync independent
-server processes, persist clocks/mobs across restarts, or implement all mob
-events. Death reports produce a server chat notice; exact official death-notice
-semantics remain unverified. These mechanisms have wire tests but require
-real-client verification and are not authoritative against untrusted clients.
+`PEBBLE_SYNC_SIM` (enabled by default; `=0` disables) enables experimental,
+in-memory, per-realm clock and mob frame relaying. The first joined client is
+the authority; the server hands authority to another same-realm player when
+necessary, relays captured clock and mob-frame shapes to peers and sends peer
+mob hits to the authority. A client that runs a local `/summon`/`.s` handler
+sends a `ping` with nonce `0x53594e43`; the server treats it as a request to
+make that sender the realm's mob authority so its newly spawned mob is included
+in the next `mob_frame`. The server still accepts that nonce in 1602, but the
+1602 client has no `/summon` command, mob table or local spawn handler, so the
+default 1602 mod set omits the 1207 `summon-unlocker`; `/summon ...` is still
+rewritten to `.s ...` by `slash-prefix`, so `.s item ...` reaches the proxy's
+summon-item mirror. Mob frame notes are not decoded and are omitted. This does
+not sync independent server processes, persist clocks/mobs across restarts, or
+implement all mob events. Death reports produce a server chat notice; exact
+official death-notice semantics remain unverified. These mechanisms have wire
+tests but require real-client verification and are not authoritative against
+untrusted clients.
 
 Hallway block editing is enabled in the server code. On reload, the original
 unparsed snapshot is followed by additional pages containing saved ordinary
@@ -484,6 +530,13 @@ traffic, for example, `friends` and `roster` occur server → client, and
 [external protocol audit](docs/EXTERNAL_PROTOCOL_AUDIT.md) for evidence and limits.
 `type` + first variants:
 
+The 1602 `.rdata` still contains this protocol vocabulary (around file offset
+`0x237c400`), including `pose`, `pose_motion`, `motion`, `poses`,
+`poses_moving`, `ground_items`, `get_ground_items`, `take_ground_item`,
+`release_ground_items`, `mob_frame`, `living_mobs`, `mob_roles`, `clock`
+and `shots`. The 1602 serde tag tables have not been re-enumerated, so the
+catalog below remains the 1207 decode.
+
 Client:
 ```
 hello version invite reconnect build join list_realms publish_painting painting
@@ -545,4 +598,7 @@ pebble_showered dimension_entries dimension_added grave_owned grave_returns
   emulator does; its loopback guest endpoint returns a synthetic ticket)
 - `update_required` handling and the build gate
 - voice payloads (`voice`, `voice_listen`) and their codec
+- whether 1602 pickup uses `take_ground_items` (`claim`) rather than
+  `take_ground_item`, and how `portal_ground_item` / `throw_ground_coins` are
+  authorized
 - TLS hostname verification behaviour against a user-installed root

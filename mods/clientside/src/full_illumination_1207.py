@@ -1,4 +1,4 @@
-"""Hall-only full terrain illumination for the 2026121207 client (shader text patch).
+"""Hall-only full terrain illumination for the 2026121602 client (shader text patch).
 
 The Hall dimension renders with a dark fixed void sky/lighting: its Globals
 uniform has `g.extra.y = -1` (void sky) and `g.fog.z = 11` (sky light taken
@@ -8,14 +8,14 @@ the replacement returns full brightness only when `g.extra.y < -0.5` and
 `g.fog.z > 5.0` (the Hall), and keeps the original curve elsewhere (Home and
 normal dimensions). Face shading and corner AO are unchanged.
 
-The patch edits the embedded WGSL text in `.rdata` in place with the same
-byte length (161 bytes), so no section headers or offsets move. Exact
-2026121207 build only (SHA-256 8ade...).
+The patch edits the embedded WGSL text in `.rdata` at `0x1425F6FAB` in place
+with the same byte length (161 bytes), so no section headers or offsets move.
+Exact 2026121602 build only (SHA-256 ddda...23bd).
 """
 import hashlib
 
-SOURCE_SHA256 = "8ade0046db32508823d699e5fdaf936ad945e6850a4a7be91f7b71146d535610"
-CURVE_VA = 0x1421D47A0
+SOURCE_SHA256 = "ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd"
+CURVE_VA = 0x1425F6FAB
 CURVE_ORIGINAL = (
     b"fn curve(l: vec3<f32>) -> vec3<f32> {\n"
     b"    let x = 1.0 - clamp(l, vec3<f32>(0.0), vec3<f32>(15.0)) / 15.0;\n"
@@ -41,7 +41,7 @@ def make_patch():
 
 def patch_image(source):
     if hashlib.sha256(source).hexdigest() != SOURCE_SHA256:
-        raise ValueError("source does not match the exact supported 2026121207 build")
+        raise ValueError("source does not match the exact supported 2026121602 build")
     import pefile
     pe = pefile.PE(data=bytes(source), fast_load=True)
     if pe.OPTIONAL_HEADER.ImageBase != 0x140000000:

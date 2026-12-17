@@ -1,33 +1,37 @@
 # Pebble website API endpoints
 
-Reverse-engineered from the installed **2026121207** Windows client
+Reverse-engineered from the installed **2026121602** Windows client
 (`Pebble.exe`, SHA-256
-`8ade0046db32508823d699e5fdaf936ad945e6850a4a7be91f7b71146d535610`) and
-public endpoint checks made on 2026-12-16.
+`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`), plus
+public endpoint checks made on 2026-12-16 against the earlier **2026121207**
+build (SHA-256
+`8ade0046db32508823d699e5fdaf936ad945e6850a4a7be91f7b71146d535610`). No live
+endpoint checks were made for 2026121602.
 
 The website base URL is the `website` field in `assets/shared-server.json`
 (default `https://pebbleworlds.com`; override with `PEBBLE_WEB_URL`). Website
 requests are ordinary HTTP(S) and separate from the game socket
 (`tls://pebbleworlds.com:28443` by default). In the table below, offsets are
-file offsets in the installed 2026121207 `Pebble.exe`, not image-base VAs.
+file offsets in the installed 2026121602 `Pebble.exe`, not image-base VAs.
 
 ## Summary
 
-| Endpoint | Method | In 2026121207 binary | Purpose |
+| Endpoint | Method | In 2026121602 binary | Purpose |
 |---|---|---|---|
-| `/api/latest` | `GET` | `0x2218d2d` | update manifest / newest build check |
-| `/api/device/start` | `POST` | `0x2218acf` | begin device-code sign-in |
-| `/api/device/poll` | `GET`/`POST` | `0x2218a8b` | poll device-code sign-in until approved |
-| `/api/game-login` | `POST` | `0x2218b44` | username/password sign-in and token/ticket issuance |
-| `/api/game-start` | `POST` | `0x1f92871` | start-up telemetry |
-| `/api/game-crash` | `POST` | `0x1f92880` | crash report upload |
-| `/api/game-report` | `POST` | `0x1f928e6` | event/report upload |
+| `/api/latest` | `GET` | `0x251106d` | update manifest / newest build check |
+| `/api/device/start` | `POST` | `0x2510c74` | begin device-code sign-in |
+| `/api/device/poll` | `GET`/`POST` | `0x2510c30` | poll device-code sign-in until approved |
+| `/api/game-login` | `POST` | `0x2510ce9` | username/password sign-in and token/ticket issuance |
+| `/api/game-start` | `POST` | `0x250a29f` | start-up telemetry |
+| `/api/game-crash` | `POST` | `0x250a2ae` | crash report upload |
+| `/api/game-report` | `POST` | `0x250a2e9` | event/report upload |
 | `/api/online` | `GET` | not in client | public online-player list; used by the local proxy owner warning |
 
 ## Update manifest: `/api/latest`
 
 The updater (`src/multiplayer/updater.rs`) asks the configured website for the
-newest build. The live endpoint returned JSON on 2026-12-16:
+newest build. The live endpoint returned this JSON on 2026-12-16, when the
+newest advertised build was 2026121207:
 
 ```json
 {
@@ -47,6 +51,17 @@ newest build. The live endpoint returned JSON on 2026-12-16:
   }
 }
 ```
+
+In the 2026121602 client `/api/latest` is at file offset `0x251106d` and the
+surrounding updater literals run from `0x2511079` (`website answered `) to
+`0x2511240` (`the download is bigger than it should be`). The manifest schema
+literals are still present in `.rdata`: `Latest`/`platforms` at `0x237d530`
+and `Release`/`url`/`sha256`/`size` at `0x237d550`, matching the
+`platforms` -> `build`/`url`/`sha256`/`size` shape above. The manifest that
+currently advertises build 2026121602 was **not** fetched (no live network
+call was made for this update), so its exact JSON, per-platform archive
+sizes and SHA-256 values are UNKNOWN; the block above is the last observed
+manifest and must not be assumed current.
 
 The client treats a bad or malformed response as `update_offered` /
 `the website's update details are invalid`. It downloads the archive beside
@@ -110,7 +125,8 @@ these telemetry endpoints.
 
 ## Online list: `/api/online`
 
-`/api/online` is **not referenced by the 2026121207 client**. It is a public
+`/api/online` is **not referenced by the 2026121602 client** (the literal is
+absent from the 45,645,824-byte image; it was also absent from 2026121207). It is a public
 website endpoint used by `_re/proxy.py`'s owner-warning poller. `GET
 https://pebbleworlds.com/api/online` returned JSON on 2026-12-16 with this
 shape:
@@ -168,5 +184,8 @@ The poller never forwards anything upstream. It is controlled by:
   contract).
 - Whether the client sends any authentication header on telemetry endpoints,
   and the exact event/report payloads.
+- The current `/api/latest` manifest for build 2026121602 (JSON, per-platform
+  sizes and SHA-256 values); only the 2026-12-16 manifest for 2026121207 was
+  observed.
 - Stability and rate limits of `/api/online`; its response fields above are
   observed, not documented by the operator.

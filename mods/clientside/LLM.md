@@ -14,9 +14,13 @@ mods. Run commands from the repository root in PowerShell.
    python -m mods.clientside.src.launcher --dry-run
    ```
 
-   Expected: `Verified 68 patches from 11 mod(s) against ...\2026121207\Pebble\Pebble.exe`.
-   If it fails, check the installed executable path/hash (`8ade0046...5610`);
-   do not patch the repo-root `Pebble.exe` (that is the older 1206 build).
+   Expected: `Verified 64 patches from 12 mod(s) against ...\Pebble.exe`.
+   If it fails, check the installed executable path/hash
+   (`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`).
+   The launcher looks in `%APPDATA%\Pebble\updates\2026121602\Pebble` first,
+   then `%LOCALAPPDATA%\Programs\Pebble`, and only accepts a directory with
+   both `Pebble.exe` and `assets`. Do not patch a different `Pebble.exe`
+   (for example an older build).
 
 3. **Choose the target**:
 
@@ -57,7 +61,7 @@ mods. Run commands from the repository root in PowerShell.
        Select-Object -Last 5
    ```
 
-   The modded launch line prints `memory: 68 patches from 11 mod(s)`. The game
+   The modded launch line prints `memory: 64 patches from 12 mod(s)`. The game
    process is named `Pebble`; its window title may be `Loading Pebble.` briefly,
    then `Pebble`.
 
@@ -94,12 +98,18 @@ mods. Run commands from the repository root in PowerShell.
   explicitly wants an on-disk patched executable.
 - **Memory mode modifies nothing on disk**; it only patches the suspended
   child. The launcher sets `PEBBLE_HANDED_OFF=1` automatically.
+- **No local mob summon in 1602**: `/summon ...` is rewritten to `.s ...` by
+  `slash-prefix`, and `.s item ...` goes to the proxy's summon-item mirror.
+  Do not expect `.s <mob>` to spawn anything client-side.
 - **Don't kill unrelated processes**: identify the local server by port
   `28444` (`Get-NetTCPConnection -LocalPort 28444 -State Listen`), the proxy by
   `28443`, and the client by newest `Pebble` PID/start time.
 - **Don't commit** `Pebble.exe`, `_re\state\`, `_re\captures\`,
   `_re\local-profile\`, or captures/saves.
-- **Tests**: `python -m unittest _re.test_pbmod _re.test_minecraft_import
-  _re.test_server_protocol` (run from repo root).
+- **Tests** (from repo root):
+
+  ```powershell
+  python -m unittest _re.test_harvest_offsets _re.test_pbmod _re.test_clientside_unlock_1207 _re.test_god_mode_1207 _re.test_speed_1207 _re.test_slash_prefix_1207 _re.test_tp_bridge_1207 _re.test_v_bridge_1207 _re.test_chat_notice_1207
+  ```
 - If you need a completely clean local restart, stop only the listeners on
   `28444`/`28081` and the newest `Pebble` process, then repeat steps 2-5.

@@ -4,13 +4,16 @@ Reverse engineering of **Pebble** (pebbleworlds.com), a closed-source Windows vo
 sandbox written in Rust. Research notes, extracted content, decompiled code and
 protocol work. **No game assets and no game binary are committed here.**
 
-- Target: `Pebble.exe`, PE32+ x86_64, 40,777,216 bytes, unsigned, no manifest
-- SHA256 `5FAEE8DB2F796EFD1D1ECC3B363C9B47F87EB5B04D5AAF6512C6C076558270F3`
-- Version resource: Pebble 0.1.0, build stamp `2026121203`; the client self-updates to
+- Target: `Pebble.exe`, PE32+ x86_64, 45,645,824 bytes, image base `0x140000000`
+- SHA256 `ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`
+- Build stamp `2026121602`; the client self-updates to
   `%APPDATA%\Pebble\updates\<build>\Pebble\Pebble.exe`
-- Toolchain: Rust, `x86_64-pc-windows-gnu`, rustc commit `20ddd017…` (2026-11-25),
-  cross-compiled from `/tmp/pebble-public-2026121203` on a `/Users/gam0295` host
-- Stripped: no `_ZN`/`_R` symbols, no `.debug_*`, no PDB, no DWARF
+- Historical baseline (build `2026121203`): 40,777,216 bytes, SHA256
+  `5FAEE8DB2F796EFD1D1ECC3B363C9B47F87EB5B04D5AAF6512C6C076558270F3`,
+  unsigned, no manifest, version resource Pebble 0.1.0, Rust
+  `x86_64-pc-windows-gnu` (rustc commit `20ddd017…`, 2026-11-25), cross-compiled
+  from `/tmp/pebble-public-2026121203` on a `/Users/gam0295` host
+- Stripped (2026121203 baseline): no `_ZN`/`_R` symbols, no `.debug_*`, no PDB, no DWARF
 
 ## What this repo is
 
@@ -30,7 +33,46 @@ which is plain text. The emulator is incomplete and not production-ready.
   local emulator, proxy and custom server selection; playable actions and realms)
 - `_re/server.py` and related modules — experimental local emulator and tests
 
+## Build 2026121602 notes
+
+The current installed build is `2026121602` (target block above). These are the
+verified static deltas from the 2026121602 offset reports; docs that still cite
+2026121207 addresses are the historical baseline, not the current map.
+
+- **Items**: the item id space is now 256-749, i.e. **100 new ids (650-749)**
+  since the documented 1207 bound of 256-649. The new range is mostly magnetic
+  steel machinery, wiring, conveyor and fishing gear, bait, crates and fish.
+  Id 625 `magma_dust` now displays as **Magnetic Dust**. Id 679
+  `eyeball_arrow` has no adjacent display name (UNKNOWN).
+- **Blocks**: new registry names include `conveyor`, `magnet`, `iron_block`,
+  `assembly_table`, `steam_battery`, `pressure_plate`, `magnetic_fuse`,
+  `gold_block`, `copper_pipe`, `copper_operator`, `jelly_red`, `jelly_green`
+  and `crusher`. `magma_crystal`/`magma_crystal_block` now display as
+  Magnetic Crystal/Block, `genie_chest` as Dimensional Chest, and the red/green
+  jelly displays became Liquid Jelly/Bouncy Jelly.
+- **Mobs/entities**: death causes grew 42 -> 43 (`dwarf` inserted at index 3);
+  model keys went 161 -> 159: 7 were added (`horse`, `deer`, `crusher`,
+  `copper_pipe`, `stone_furnace`, `held_fishing_rod`, `fishing_bobber`) and 9
+  dropped (`firefly`, `candle`, `genie_bottle`, `genie_bottle_glass`,
+  `boss_door`, `keg`, `bumper`, `burr`, `wreath`). `horse` and
+  `deer` have models and sounds; the `dwarf` model is UNKNOWN (assembled from
+  parts, no `dwarf.bbmodel`).
+- **Commands**: the 1207 `/help` and `/summon` string tables are **gone** in
+  1602. `/help` is now inline literals in the dispatcher, and the spawn-name set
+  behind `/summon` is UNKNOWN (the literal `/summon` no longer occurs). The
+  13-entry multiplayer command table is unchanged.
+- **Offsets**: re-derived 1602 anchors include item registry init
+  `0x140BDE4A0`, block constructor `0x140814980`, dispatcher `0x14006CF30`,
+  item-name pool `0x1425689C8`, death-cause table `0x14255FCD0` and model-key
+  table `0x1425A6F58`. See [`docs/OFFSETS.md`](docs/OFFSETS.md) for the
+  re-harvest procedure; its address map is still the 2026121207 one, while
+  `_re/harvest_offsets.py` now carries the 1602 reference values.
+
 ## Docs
+
+Docs below are updated for `2026121602` where the facts are verified; the 1602
+deltas are summarised above, and `docs/OFFSETS.md` still uses the 1207 address
+map.
 
 - [`mods/clientside/README.md`](mods/clientside/README.md) - clientside mods overview, built-in Python patches and docs index
 - [`mods/clientside/LAUNCHING.md`](mods/clientside/LAUNCHING.md) - simple manual launch recipes (local server, proxy, official, optional `--copy`)
@@ -54,7 +96,7 @@ which is plain text. The emulator is incomplete and not production-ready.
 - [`docs/MINECRAFT_LOOK.md`](docs/MINECRAFT_LOOK.md) — generate a private,
   reversible Minecraft-style Pebble asset override (assets are not included)
 - [`docs/CHAT_RESEARCH.md`](docs/CHAT_RESEARCH.md) — channel, capability and
-  portrait observations for build 2026121207
+  portrait observations for build 2026121207 (historical)
 - [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) — packaging, self-updater, `gpu.txt`
   build gate, website/Ko-fi funnel, telemetry and the server advertisement file
 - [`docs/NO_GPU.md`](docs/NO_GPU.md) — run Pebble on a Windows VM with no GPU using
@@ -72,17 +114,26 @@ GL, `glam`, `image`, `fontdue`, `rodio`/`cpal`/`symphonia`, `ureq`/`native-tls`
 (SChannel). Backends `dx12|vulkan|metal|gl|software` are selected from
 `PEBBLE_GPU`, `WGPU_BACKEND` or `%APPDATA%\Pebble\gpu.txt`
 (`use`/`trying`/`bad`/`build`), resolved by the matcher at `0x140ab7de0` to the enum
-table at `0x213b2d0`.
+table at `0x213b2d0` (2026121207 addresses; the 1602 equivalents are UNKNOWN).
 
 ## Launch with mods (quick)
 
 ```powershell
-mods\launch.cmd --dry-run          # verify installed 2026121207 build
+mods\launch.cmd                   # list the 12 built-in mods and their 64 patches
+mods\launch.cmd --dry-run          # verify every patch against the installed 2026121602 build
 mods\launch.cmd --launch --local   # local emulator + mods (memory patched)
 mods\launch.cmd --launch --proxy   # local proxy + mods
 ```
 
-See [`mods/clientside/LAUNCHING.md`](mods/clientside/LAUNCHING.md) for manual
+The built-in Python mods now target `2026121602` (12 mods, 64 patches) and
+`--dry-run` verifies every patch against the installed executable. The launcher
+defaults to `%APPDATA%\Pebble\updates\2026121602\Pebble\Pebble.exe` when that
+self-updated copy exists, otherwise
+`%LOCALAPPDATA%\Programs\Pebble\Pebble.exe` (`--game PATH` overrides it). The
+1207 `summon-unlocker` is omitted from the set: the 1602 client removed
+`/summon`, its mob table and its local spawn handler, and `slash-prefix` still
+forwards `/summon ...` to `.s ...` for the proxy's summon-item mirror. See
+[`mods/clientside/LAUNCHING.md`](mods/clientside/LAUNCHING.md) for manual
 recipes and [`mods/clientside/LLM.md`](mods/clientside/LLM.md) for LLM agents.
 
 ## Reproduce
@@ -99,8 +150,12 @@ $env:MAXMEM="8G"
 
 `_re/extract.py`, `_re/anchors.py`, `_re/json_fix.py` re-derive the extracted content
 from the binary. `_re/harvest_offsets.py` re-derives the clientside patch sites,
-client-field offsets and documented string tables for a new build; see
-[`docs/OFFSETS.md`](docs/OFFSETS.md). `_re/minecraft_import.py` imports Minecraft
+client-field offsets and documented string tables for a new build; it now
+carries the `2026121602` reference map (`--verify-1602`, with `--verify-1207`
+kept as an alias) and resolves every anchor against the installed build.
+[`docs/OFFSETS.md`](docs/OFFSETS.md) still documents the procedure around the
+2026121207 address map.
+`_re/minecraft_import.py` imports Minecraft
 Java Anvil map areas into a local editable Hall template for the proxy; see
 [`docs/PROXY.md`](docs/PROXY.md).
 

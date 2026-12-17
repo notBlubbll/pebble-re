@@ -1,4 +1,4 @@
-"""Client-side command-gate unlocks for Pebble build 2026121207.
+"""Client-side command-gate unlocks for Pebble build 2026121602.
 
 Creates a separate patched executable. Never edits the source, never overwrites
 an output file, and refuses any build other than the exact supported one.
@@ -8,11 +8,13 @@ What it changes (all same-length byte edits, each asserted against the original)
   dispatcher gates            /day, /night, /time, /weather, /visit and the
                               operator command block stop rejecting the local
                               session
-  creative-inventory gate     the 14-condition local state gate in
-                              sub_1402f3010 stops printing "Live creative
-                              inventory is unavailable right now."
-  creative-inventory table    all 206 item ids route to the give arm instead of
-                              "This item can't be created in a live world."
+  creative-inventory gates    the 14-condition local state gate in
+                              0x1403B70E0 is bypassed (the rewritten 1602
+                              creative give path), and the two hard-denied
+                              item ids (MINECART 314, WIZARD_HAT 637) are
+                              allowed; the 749-entry catalogue is range checked
+                              natively, so the old 206-entry whitelist jump is
+                              gone.
 
 What it cannot do: grant server permissions. Every server-enforced command
 (/tp, /op, /kick, ...) still sends the same request and the server still
@@ -29,7 +31,7 @@ import struct
 
 import pefile
 
-SOURCE_SHA256 = "8ade0046db32508823d699e5fdaf936ad945e6850a4a7be91f7b71146d535610"
+SOURCE_SHA256 = "ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd"
 IMAGE_BASE = 0x140000000
 
 NOP2 = b"\x90\x90"
@@ -37,72 +39,64 @@ NOP6 = b"\x90" * 6
 
 # (name, VA, exact original bytes, replacement bytes)
 SCALAR_PATCHES = [
-    # --- command dispatcher sub_1400685e0 -----------------------------------
-    # Operator command block entry: "cmp cl,1 / jne 0x140068bed". Not taking
-    # the branch lets the block run without a server-granted creative byte.
-    ("operator-block-creative", 0x140068BA4, b"\x75\x47", NOP2),
-    # "cmp byte [rdx+0x5eca],0 / je 0x140068bed": same, for the operator flag.
-    ("operator-block-flag", 0x140068BAD, b"\x74\x3e", NOP2),
-    # /day and /night: "cmp byte [rax+0x5ec8],1 / je 0x140068ebb" -> jmp.
-    ("day-night-creative", 0x140068E86, b"\x74\x33", b"\xeb\x33"),
-    # /time and /weather: "cmp byte [rax+0x5ec8],0 / je skip" -> fall through.
-    ("time-weather-mode", 0x140068EB9, b"\x74\x34", NOP2),
-    # /time and /weather: "cmp byte [rax+0x3878],1 / jne skip" -> fall through.
-    ("time-weather-permission", 0x140068EC7, b"\x75\x26", NOP2),
-    # /visit: "cmp byte [rsi+0x3bc0],0 / je 0x140069a01" (mirror requirement).
-    ("visit-mirror", 0x14006A093, b"\x0f\x84\x68\xf9\xff\xff", NOP6),
-    # Inside a connected .creative-test: realm the dispatcher takes a restricted
-    # branch that only forwards server command names, so every local command
-    # (/give, /wear, /trim, ...) falls through to the unavailable message.
-    # "je 0x14006943a" -> unconditional jmp: always run the local chain.
-    ("local-dispatch-in-test-realm", 0x140068F50, b"\x0f\x84\xe4\x04\x00\x00",
-     b"\xe9\xe5\x04\x00\x00\x90"),
-    # --- creative inventory sub_1402f3010 -----------------------------------
-    # The 14 local-state gates that print
-    # "Live creative inventory is unavailable right now."
-    ("creative-inventory-gate-mode", 0x1402F306D, b"\x0f\x85\x2d\x02\x00\x00", NOP6),
-    ("creative-inventory-gate-connected", 0x1402F307A, b"\x0f\x84\x20\x02\x00\x00", NOP6),
-    ("creative-inventory-gate-reconnecting", 0x1402F3087, b"\x0f\x85\x13\x02\x00\x00", NOP6),
-    ("creative-inventory-gate-4", 0x1402F3094, b"\x0f\x85\x06\x02\x00\x00", NOP6),
-    ("creative-inventory-gate-5", 0x1402F30A4, b"\x0f\x85\xf6\x01\x00\x00", NOP6),
-    ("creative-inventory-gate-6", 0x1402F30B4, b"\x0f\x85\xe6\x01\x00\x00", NOP6),
-    ("creative-inventory-gate-7", 0x1402F30C4, b"\x0f\x85\xd6\x01\x00\x00", NOP6),
-    ("creative-inventory-gate-8", 0x1402F30D1, b"\x0f\x85\xc9\x01\x00\x00", NOP6),
-    ("creative-inventory-gate-9", 0x1402F30DE, b"\x0f\x85\xbc\x01\x00\x00", NOP6),
-    ("creative-inventory-gate-10", 0x1402F30EE, b"\x0f\x85\xac\x01\x00\x00", NOP6),
-    ("creative-inventory-gate-11", 0x1402F30FE, b"\x0f\x84\x9c\x01\x00\x00", NOP6),
-    ("creative-inventory-gate-12", 0x1402F310B, b"\x0f\x85\x8f\x01\x00\x00", NOP6),
-    ("creative-inventory-gate-13", 0x1402F3118, b"\x0f\x84\x82\x01\x00\x00", NOP6),
-    # /time set: "test dil,dil / je <refusal>" where dil is the caller's
-    # permission argument. Skipping it lets the handler reach its compute path
-    # instead of printing "The time can't be changed here."
-    ("time-set-permission", 0x1400DE324, b"\x74\x31", NOP2),
-    # Last gate before the item table: the operator byte 0x5ecb.
-    ("creative-inventory-gate-operator", 0x1402F3125, b"\x0f\x84\x75\x01\x00\x00", NOP6),
-    # Replace the whole item lookup (movzx/dec/cmp/ja refusal/lea/movsxd/add/jmp rax)
-    # with an unconditional jump to the give arm. Rewriting the 206-entry table is
-    # not enough: ids outside 1..206 take the `ja` refusal before the table is read.
-    ("creative-inventory-item-arm", 0x1402F312B,
-     bytes.fromhex("0fb7c5ffc83dcd0000000f87d3010000488d0dd2c0c301486304814801c8ffe0"),
-     b"\xe9" + struct.pack("<i", 0x1402F314B - (0x1402F312B + 5)) + b"\x90" * 27),
+    # --- command dispatcher 0x14006CF30 (build 2026121602) -----------------
+    # Operator command block entry: "cmp al,1 / jne 0x14006D2A6".
+    ("operator-block-creative", 0x14006D25D, b"\x75\x47", NOP2),
+    # "cmp byte [rcx+0xb552],0 / je 0x14006D2A6": same, for the operator flag.
+    ("operator-block-flag", 0x14006D266, b"\x74\x3e", NOP2),
+    # /day and /night: "cmp byte [r12+0xb550],1 / je 0x14006D564" -> jmp.
+    ("day-night-creative", 0x14006D532, b"\x74\x30", b"\xeb\x30"),
+    # /time and /weather: "cmp byte [r12+0xb550],0 / je skip" -> fall through.
+    ("time-weather-mode", 0x14006D562, b"\x74\x31", NOP2),
+    # /time and /weather: "cmp byte [r12+0x8130],1 / jne skip" -> fall through.
+    ("time-weather-permission", 0x14006D56D, b"\x75\x26", NOP2),
+    # /visit: "cmp byte [r12+0x8568],0 / je 0x14006ECD5" (mirror requirement).
+    ("visit-mirror", 0x14006D8EF, b"\x0f\x84\xe0\x13\x00\x00", NOP6),
+    # Inside a connected test realm the dispatcher takes a restricted branch.
+    # "je 0x14006D664" -> unconditional jmp: always run the local chain.
+    ("local-dispatch-in-test-realm", 0x14006D58F, b"\x0f\x84\xcf\x00\x00\x00",
+     b"\xe9\xd0\x00\x00\x00\x90"),
+    # /time set: "test dil,dil / je <refusal>" -> fall through.
+    ("time-set-permission", 0x1400E4984, b"\x74\x31", NOP2),
+    # --- creative inventory give path 0x1403B70E0 (build 2026121602) --------
+    # The rewritten function has the same 14-branch local-state gate cluster;
+    # all branches target the silent deny block 0x1403B71DC. NOP them all so
+    # the item path runs without the live-world/test-realm/state conditions.
+    ("creative-inventory-gate-1", 0x1403B7135, b"\x0f\x85\xa1\x00\x00\x00", NOP6),
+    ("creative-inventory-gate-2", 0x1403B7142, b"\x0f\x84\x94\x00\x00\x00", NOP6),
+    ("creative-inventory-gate-3", 0x1403B714F, b"\x0f\x85\x87\x00\x00\x00", NOP6),
+    ("creative-inventory-gate-4", 0x1403B715C, b"\x75\x7e", NOP2),
+    ("creative-inventory-gate-5", 0x1403B7168, b"\x75\x72", NOP2),
+    ("creative-inventory-gate-6", 0x1403B7174, b"\x75\x66", NOP2),
+    ("creative-inventory-gate-7", 0x1403B7180, b"\x75\x5a", NOP2),
+    ("creative-inventory-gate-8", 0x1403B7189, b"\x75\x51", NOP2),
+    ("creative-inventory-gate-9", 0x1403B7192, b"\x75\x48", NOP2),
+    ("creative-inventory-gate-10", 0x1403B719E, b"\x75\x3c", NOP2),
+    ("creative-inventory-gate-11", 0x1403B71AA, b"\x74\x30", NOP2),
+    ("creative-inventory-gate-12", 0x1403B71B3, b"\x75\x27", NOP2),
+    ("creative-inventory-gate-13", 0x1403B71BC, b"\x74\x1e", NOP2),
+    ("creative-inventory-gate-14", 0x1403B71C5, b"\x74\x15", NOP2),
+    # Two hard-denied catalogue ids: 314 MINECART and 637 WIZARD_HAT.
+    ("creative-inventory-hard-deny-1", 0x1403B722D, b"\x74\xad", NOP2),
+    ("creative-inventory-hard-deny-2", 0x1403B7236, b"\x74\xa4", NOP2),
 ]
 
-# 206-entry relative jump table consulted at 0x1402f313b. 26 entries reach the
-# give arm (0x1402f314b); the other 180 reach the refusal at 0x1402f330e.
-WHITELIST_TABLE = 0x141F2F214
-WHITELIST_ENTRIES = 206
-WHITELIST_GIVE_ARM = 0x1402F314B
-WHITELIST_DENY_ARM = 0x1402F330E
-WHITELIST_ALLOWED = 26
+# 1602 creative-inventory anchors (the old 1207 sub_1402f3010 / 206-entry
+# jump table is gone; the rewritten 0x60-byte catalogue holds ids 1..749).
+CREATIVE_INVENTORY_FUNCTION = 0x1403B70E0
+CREATIVE_INVENTORY_CATALOGUE = 0x142576F98
+CREATIVE_INVENTORY_ITEM_COUNT = 749
+CREATIVE_INVENTORY_GATES = [
+    0x1403B7135, 0x1403B7142, 0x1403B714F, 0x1403B715C, 0x1403B7168,
+    0x1403B7174, 0x1403B7180, 0x1403B7189, 0x1403B7192, 0x1403B719E,
+    0x1403B71AA, 0x1403B71B3, 0x1403B71BC, 0x1403B71C5,
+]
 
 
-# The private test realm handler gates on the owner byte client+0x3790. That
-# byte is only ever written by the internal PBTEST.4 event, which our emulator
-# does not send. Skipping the branch lets /test run its local scenario. This is
-# separate from the package above because the local realm switch is unverified
-# and can leave a client in an inconsistent realm state.
+# The private test realm handler gates on the owner byte client+0x8030.
+# Skipping the branch lets /test run its local scenario.
 TEST_REALM_PATCHES = [
-    ("test-realm-owner-gate", 0x14014C873, b"\x74\x16", NOP2),
+    ("test-realm-owner-gate", 0x14016B790, b"\x75\x14", NOP2),
 ]
 
 
@@ -144,7 +138,7 @@ def patch_image(source, expect_sha256=SOURCE_SHA256, with_test_realm=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("source", type=Path, help="unmodified 2026121207 Pebble.exe")
+    parser.add_argument("source", type=Path, help="unmodified 2026121602 Pebble.exe")
     parser.add_argument("output", type=Path, nargs="?",
                         help="new output file; must not already exist")
     parser.add_argument("--list", action="store_true", help="list the patches and exit")

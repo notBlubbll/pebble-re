@@ -224,6 +224,18 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(self.wire.until("ground_items"),
                          {"type": "ground_items", "realm": HOME, "items": [], "next": None})
 
+    def test_1602_ground_variants_are_logged_and_ignored(self):
+        self.join(HOME)
+        for variant in (
+                {"type": "portal_ground_item", "realm": HOME, "maker": 1,
+                 "reverse": False},
+                {"type": "throw_ground_coins", "realm": HOME, "coins": 5},
+                {"type": "take_ground_items", "realm": HOME, "claim": [1]}):
+            self.wire.send(variant)
+        self.wire.send({"type": "get_ground_items", "realm": HOME, "after": None})
+        self.assertEqual(self.wire.until("ground_items"),
+                         {"type": "ground_items", "realm": HOME, "items": [], "next": None})
+
     def test_ground_item_drop_settle_release_partial_take_and_retry(self):
         self.join(HOME)
         item = {"id": 123456789, "stack": {"id": 5, "n": 10},

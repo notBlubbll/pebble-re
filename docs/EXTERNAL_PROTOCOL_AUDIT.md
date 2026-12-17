@@ -4,9 +4,11 @@ This compares every section and all eight divergence rows of
 [`hayattgd/pebble_client/PROTOCOL.md` at commit `b483a168`](https://github.com/hayattgd/pebble_client/blob/b483a168002740ebe6a6c1d6797fde3bebbc1b5b/PROTOCOL.md)
 with our observations. Its live-test claims are the other project's reports,
 not tests we ran. Our evidence mixes build 1204 and 1206 captures, a 1207
-capture, and static or modeled 1207 analysis; claims do not automatically
-carry across builds. Private captures, credentials and world data are not
-reproduced here.
+capture, static or modeled 1207 analysis, and static analysis of the installed
+build 2026121602 (`Pebble.exe` SHA-256
+`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`, 45,645,824 bytes,
+image base `0x140000000`); claims do not automatically carry across builds.
+Private captures, credentials and world data are not reproduced here.
 
 **Observed** means a specified sample supports a shape or value, not a
 universal rule. **Partial** means some parts have evidence but others do not.
@@ -28,7 +30,7 @@ the official server to reproduce the external live tests.
 | Door, creative access and unnamed IDs | Door bottom/top, open-bit behavior, the 31-placement comparison, unavailable creative items and the external screenshot remain external observations, not locally reproduced tests. Our model supplies candidate names for the external's unnamed IDs 39, 51, 52, 61 and 237 and for bedrock ID 9; none is a live placement confirmation. |
 | Coordinates | The reported 384-wide, height-128 world is a specific external in-game observation, not an established protocol invariant. The 1207 client has configurable horizontal sizes, and one examined path conditionally adds/subtracts a period rather than applying general modulo. Wire negativity, inbound mapping, universal height limit and per-account size differences remain unverified. See [WORLD.md](WORLD.md). |
 | Profile synchronization | `progress` and `save_progress` pages encode pieces of one gzip stream. Concatenate decoded pages by index before decompressing. The observed gzip header matches the external example, but header bytes, page counts, profile sizes and key counts are not universal requirements. |
-| Movement and presence | 1207 samples support `pose_motion` and parallel `poses_moving` fields. Rates and the external `outfits`/head-look timings are sample-specific; `motion` meaning is unknown. An official capture contains both matching and +1 `pong` nonce relationships; the exact rule is unknown. The local emulator echoes the nonce. |
+| Movement and presence | 1207 samples support `pose_motion` and parallel `poses_moving` fields; the 1602 vocabulary check still finds both `pose` and `pose_motion`. Rates and the external `outfits`/head-look timings are sample-specific; `motion` meaning is unknown. An official capture contains both matching and +1 `pong` nonce relationships; the exact rule is unknown. The local emulator applies the +1 reply to odd `PB...` nonces outside the echo set and echoes the rest. |
 | Notable small messages | Public external logs independently show the described field shapes for `vitals`, client `clock`, `outfit`, `living_mobs.lives` and `portal_opened`, and the value `milestone.stage:"got_control"`. Six sampled `realm_props` entries have `prop` strings that themselves parse as JSON. These are observations of that sample, not complete schemas. |
 | Open questions | The exact nonce rule, `motion` meaning, general variant semantics, online bounds, snapshot paging, official ticket issuance rules and voice codec remain open. |
 
@@ -45,10 +47,49 @@ the official server to reproduce the external live tests.
 | `home_terrain` 8 vs 9 | Both are observed for different accounts. Neither is a universal build constant. |
 | `pong` nonce | Both unchanged and +1 relationships have been observed; exact behavior remains unknown. |
 
+## Build 2026121602 vocabulary check
+
+Static, read-only analysis of the installed build (SHA-256
+`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`) confirms the
+wire vocabulary the local server implements is still present in the `.rdata`
+string/enum tables (around file offset `0x237c400`): `pose`, `pose_motion`,
+`motion`, `poses`, `poses_moving`, `ground_items`, `get_ground_items`,
+`take_ground_item`, `release_ground_items`, `mob_frame`, `living_mobs`,
+`mob_roles`, `clock`, `shots`.
+
+The 1602 client message enum also adds three variants: `portal_ground_item`
+(maker, reverse), `throw_ground_coins` (coins) and `take_ground_items` (claim).
+The local `server.py` now logs and ignores them explicitly pending their
+semantics, instead of silently dropping the frames. This is a static vocabulary
+observation; emission frequency, authority and partial-take semantics are
+**UNKNOWN**. The `PBGRND` (ground ledger), `PBCHST` (channel chat) and
+`PBMOTN` (pose/motion) v4 latches are verified statically; see the nonce-tag
+notes below.
+
+The v4-record nonce tags still exist, but are built as 64-bit immediates
+(reversed in the instruction encoding), so a plain string search for e.g.
+`PBGRND` fails. Verified compares:
+
+- `PBMOTN\0\x03` at file `0x349153`; `PBMOTN\0\x04` at `0x34dae6`. The v4
+  match at `0x14034f649` executes `mov byte ptr [rax+0xb94a], 1`.
+- `PBGRND\0\x04` at `0x174f62`; on match it executes
+  `mov byte ptr [rsi+0x4c9f], 1` (ground ledger ready).
+- `PBCHST\0\x04` at `0x340be9`; on match it executes
+  `mov byte ptr [rax+0xb982], 1` (channel-chat latch).
+- `PBMOBS\0\x03` at `0x369c97`, plus other `PB...` constants throughout
+  `.text`.
+
+The 1602 pose builder compares `[rdx+0xb94a]` at `0x1403b7866` and branches at
+`0x1403b786d` (`75 0e`); the PBMOTN v4 handler stores 1 in that byte. As in 1207,
+the +1 `pong` reply is what enables the ground ledger, `pose_motion`, mob frames
+and channel chat. Whether the echo tag list (`PBHEAR`, `PBPCLK`, `PBTEST`,
+`PBMUSE`) is still complete for 1602 is **UNKNOWN**; the constants still exist.
+
 ## Message inventory check
 
-We decoded the two publicly linked `1207` join/leave logs at the pinned
-commit, reassembling framed JSON separately in each direction. All 36 listed
+The inventory below is a historical 1207 observation. We decoded the two
+publicly linked `1207` join/leave logs at the pinned commit, reassembling
+framed JSON separately in each direction. All 36 listed
 client → server types appear in that direction. The 40 server → client types
 match except the document lists `bed_claim` while the log contains
 `bed_claims`. The lists below are **presence in those logs only**, not a

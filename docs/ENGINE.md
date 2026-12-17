@@ -4,6 +4,14 @@ Pebble runs on a custom in-house Rust engine. It is not Bevy, Unity, Godot or
 Unreal: there is no ECS framework, no editor and no asset pipeline crate — the
 engine, the game and the content live in one `pebble` crate and one binary.
 
+Target of the current revision: installed **build `2026121602`** (`Pebble.exe`,
+PE32+ x86-64, 45,645,824 bytes, image base `0x140000000`, SHA-256
+`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`). The
+module map and stack notes below were first extracted from build `2026121207`
+(40,893,440 bytes, SHA-256
+`8ade0046db32508823d699e5fdaf936ad945e6850a4a7be91f7b71146d535610`);
+findings specific to 1602 are marked as such.
+
 ## Stack
 
 | layer | choice |
@@ -22,6 +30,31 @@ Registry paths in the binary pin three versions exactly —
 (`/Users/gam0295/.cargo/registry/src/index.crates.io-*/…`) — and the toolchain is
 `rustc` commit `20ddd017…` from 2026-11-25, `x86_64-pc-windows-gnu`, cross-built
 on a macOS host (`README.md:11-13`).
+
+## PE image (build 2026121602)
+
+`SizeOfHeaders=0x400`, `FileAlignment=0x200`, `SectionAlignment=0x1000`,
+`SizeOfImage=0x2b8f000`; the section table ends at file offset `0x318`.
+
+| section | VA | VirtualSize | RawSize | RawPtr |
+|---|---|---|---|---|
+| .text | 0x140001000 | 0x22a2f70 | 0x22a3000 | 0x400 |
+| .data | 0x1422a4000 | 0x973b0 | 0x97400 | 0x22a3400 |
+| .rdata | 0x14233c000 | 0x5d45b0 | 0x5d4600 | 0x233a800 |
+| .pdata | 0x142911000 | 0x915cc | 0x91600 | 0x290ee00 |
+| .xdata | 0x1429a3000 | 0x1bb640 | 0x1bb800 | 0x29a0400 |
+| .bss | 0x142b5f000 | 0x560 | 0 | 0 |
+| .idata | 0x142b60000 | 0x525c | 0x5400 | 0x2b5bc00 |
+| .tls | 0x142b66000 | 0x10 | 0x200 | 0x2b61000 |
+| .rsrc | 0x142b67000 | 0xe580 | 0xe600 | 0x2b61200 |
+| .reloc | 0x142b76000 | 0x18794 | 0x18800 | 0x2b6f800 |
+
+The file ends at the `.reloc` raw end (`0x2b88000`, RVA `0x2b8e800`), so the last
+`0x800` bytes of the mapped image are zero-filled memory, not file-backed. Every
+section's spare tail (`SizeOfRawData - VirtualSize`) is zero, and the header slack
+(`0xe8` bytes at VA `0x140000318`) is zero too. `DllCharacteristics=0x160` (no
+NX-compat bit) and `CheckSum=0x2b8933f`. For this build `.rdata` maps as
+`VA = file_offset + 0x14001800` and `.text` as `VA = file_offset + 0x14000c00`.
 
 ## Module map
 
@@ -67,6 +100,28 @@ counts. Grouped by area (count in parentheses, path line reference):
 
 `src/lib.rs` alone accounts for 60 panic sites, `src/world.rs` 13 and
 `src/header/map.rs` 13 — a rough proxy for where the code mass sits.
+
+### 2026121602 module additions
+
+A separate 1602 source-path-string check (not the 1207 `source_modules.txt`
+scan above) confirms these modules in the current binary:
+
+- **Creatures and models** — `src/horse.rs`, `src/deer.rs`, `src/mawkin.rs`,
+  `src/snowfolk.rs`, `src/models/dwarf.rs`, `src/dimmobs/paintling.rs`,
+  `src/dimmobs/kin.rs`
+- **Blocks and items** — `src/assembly.rs` (assembly table, crusher and magnetic
+  steel content) and `src/fishing.rs`
+
+Matching content changes verified in 1602: the model-key table gained `horse`,
+`deer`, `crusher`, `copper_pipe`, `stone_furnace`, `held_fishing_rod` and
+`fishing_bobber`; the death-cause table gained `dwarf` at index 3 (later entries
+shift by one); the item id space is now 256-749 with 100 new ids 650-749
+(mostly fishing/bait/crate and magnetic-steel items); and new block tokens
+include `conveyor`, `magnet`, `iron_block`, `assembly_table`, `steam_battery`,
+`pressure_plate`, `magnetic_fuse`, `gold_block`, `copper_pipe`, `copper_operator`
+and `crusher`, while `jelly_red`/`jelly_green` now display as Liquid Jelly /
+Bouncy Jelly. The 1207 summon completion table is no longer present (no
+`/summon` literal remains in the file).
 
 ## Client and server split
 
@@ -115,3 +170,12 @@ TLS when the address carries `tls://`.
 - **Decompiled bodies** — only backend selection (`_re/decompiled/*.c`) has been
   lifted; the renderer bring-up is readable, the game logic is not
   (`_re/FINDINGS.md:7-17`).
+- **1602 spawn names** — the 1207 summon completion table is absent from 1602,
+  so the current spawn-name set is unknown.
+- **1602 mob models** — `dwarf` has no `dwarf.bbmodel` (`src/models/dwarf.rs`
+  builds it from parts), and models for `mawkin`, `paintling` and `kin` were not
+  found. Whether `snowfolk` is new or the existing snowman/villager system is
+  unknown.
+- **1602 block removals versus renames** — several 1207 block tokens are absent
+  from the 1602 name pool, but a rename and a removal look identical without a
+  complete 1207 catalogue.
