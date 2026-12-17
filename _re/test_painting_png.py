@@ -60,6 +60,16 @@ class PaintingPngTests(unittest.TestCase):
             with Image.open(pngs[1]) as image:
                 self.assertEqual(image.size, (48, 48))
 
+    def test_fitted_png_upscales_to_512_longest_side(self):
+        cases = {(1, 1): (512, 512), (2, 2): (512, 512), (3, 3): (512, 512),
+                 (2, 1): (512, 256), (1, 2): (256, 512), (3, 2): (512, 341)}
+        for dims, expected in cases.items():
+            with self.subTest(dims=dims):
+                data = painting_png.painting_to_fitted_png(synthetic_painting(dims), 512)
+                image = Image.open(io.BytesIO(data))
+                self.assertEqual(image.size, expected)
+                self.assertEqual(image.getpixel((0, 0)), painting_png.PALETTE[0])
+
     def test_compact_zlib_palette_renders_identically(self):
         draft = synthetic_painting((2, 2), values=(1, 2, 3, 63))
         compact = dict(draft)

@@ -1,5 +1,6 @@
 """Discord bridge tests; all webhook deliveries are intercepted locally."""
 import base64
+import io
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,8 @@ import tempfile
 import time
 import unittest
 from unittest.mock import MagicMock, patch
+
+from PIL import Image
 
 from _re import discord_webhook
 from _re.test_server_protocol import Wire, synthetic_server_environment
@@ -182,7 +185,9 @@ class DiscordWebhookTests(unittest.TestCase):
                 self.assertTrue(files[0]["filename"].startswith("painting-"))
                 self.assertTrue(files[0]["filename"].endswith(".png"))
                 self.assertEqual(files[0]["content_type"], "image/png")
-                self.assertTrue(base64.b64decode(files[0]["b64"]).startswith(b"\x89PNG\r\n\x1a\n"))
+                png = base64.b64decode(files[0]["b64"])
+                self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
+                self.assertEqual(Image.open(io.BytesIO(png)).size, (512, 512))
             finally:
                 if wire:
                     wire.close()

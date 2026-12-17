@@ -154,7 +154,7 @@ def notify_painting_discord(painting):
     if not webhook or not getattr(webhook, "paintings", True):
         return
     try:
-        png = painting_png.painting_to_png(painting)
+        png = painting_png.painting_to_fitted_png(painting, 512)
     except Exception as exc:
         log(f"  painting PNG export failed: {exc!r}")
         return

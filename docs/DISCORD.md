@@ -7,7 +7,8 @@ presence use `chat_url` (falling back to `url`); paintings use
 channels. Join/leave posts use `**Name** joined the world` / `**Name** left the
 world` and obey the same reconnect grace as the in-game notice. Global chat
 posts use `**Name**: text`. Paintings are rendered to PNG with the server's
-`painting_png` exporter and uploaded as a `multipart/form-data` attachment
+`painting_png` exporter, nearest-neighbour upscaled so the longest side is
+512 px (square paintings are 512x512), and uploaded as a `multipart/form-data` attachment
 with a short `**author** published "title" (WxH)` caption; identical
 republishes are not posted again. The image payload includes `thread_name`
 (the painting title, or `Untitled painting by <author>`) so the image webhook
