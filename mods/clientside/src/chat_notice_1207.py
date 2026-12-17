@@ -100,18 +100,24 @@ def make_helper(address=HELPER_ADDRESS):
     emit(bytes.fromhex("6641813a0103"))          # cmp word [r10], 0x0301
     jne_at = len(code)
     emit(b"\x75\x00")                           # jne .orig
-    # Call the local /summon handler with one arg slice: ("snowman", 7).
+    # Only spawn the snowman while the client is actually in the Hall
+    # (realm discriminant at client+0x3bc8 == 1).
     emit(bytes.fromhex("488b4c2470"))            # mov rcx, [rsp+0x70] (client)
-    emit(bytes.fromhex("4883ec20"))              # sub rsp, 0x20
-    str_imm = len(code)
-    emit(b"\x48\xb8" + b"\0" * 8)               # mov rax, snowman_string
-    emit(bytes.fromhex("48890424"))              # mov [rsp], rax
-    emit(bytes.fromhex("48c744240807000000"))    # mov qword [rsp+8], 7
-    emit(bytes.fromhex("4889e2"))                # mov rdx, rsp
+    emit(bytes.fromhex("83b9c83b000001"))        # cmp dword [rcx+0x3bc8], 1
+    skip_at = len(code)
+    emit(b"\x75\x00")                           # jne .skip_summon
+    # Call the local /summon handler with one arg slice: ("snowman", 7).
+    emit(bytes.fromhex("4883ec30"))              # sub rsp, 0x30 (shadow + slice)
+    lea_at = len(code)
+    emit(b"\x48\x8d\x05" + b"\0" * 4)           # lea rax, [rip+snowman_string]
+    emit(bytes.fromhex("4889442420"))            # mov [rsp+0x20], rax
+    emit(bytes.fromhex("48c744242807000000"))    # mov qword [rsp+0x28], 7
+    emit(bytes.fromhex("488d542420"))            # lea rdx, [rsp+0x20]
     emit(bytes.fromhex("41b801000000"))          # mov r8d, 1
     emit(bytes.fromhex("4531c9"))                # xor r9d, r9d
     rel32(b"\xe8", SUMMON_HANDLER)              # call local summon handler
-    emit(bytes.fromhex("4883c420"))              # add rsp, 0x20
+    emit(bytes.fromhex("4883c430"))              # add rsp, 0x30
+    skip_label = len(code)
     emit(bytes.fromhex("488b8c2440020000"))      # mov rcx, [rsp+0x240] (ptr)
     emit(bytes.fromhex("488b942438020000"))      # mov rdx, [rsp+0x238] (cap)
     emit(bytes.fromhex("41b801000000"))          # mov r8d, 1
@@ -124,9 +130,14 @@ def make_helper(address=HELPER_ADDRESS):
     if not -128 <= disp <= 127:
         raise ValueError("short branch out of range")
     code[jne_at + 1] = disp & 0xff
+    skip_disp = skip_label - (skip_at + 2)
+    if not -128 <= skip_disp <= 127:
+        raise ValueError("short branch out of range")
+    code[skip_at + 1] = skip_disp & 0xff
     str_at = len(code)
     code.extend(b"snowman")
-    struct.pack_into("<Q", code, str_imm + 2, address + str_at)
+    struct.pack_into("<i", code, lea_at + 3,
+                     address + str_at - (address + lea_at + 7))
     for pos, oplen, target in fixups:
         struct.pack_into("<i", code, pos + oplen,
                          target - (address + pos + oplen + 4))

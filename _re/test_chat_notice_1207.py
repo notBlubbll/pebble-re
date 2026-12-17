@@ -29,7 +29,7 @@ class ChatNoticeValidationTests(unittest.TestCase):
 
 @unittest.skipIf(Uc is None, "unicorn package not installed")
 class ChatNoticeCodeTests(unittest.TestCase):
-    def run_stub(self, message):
+    def run_stub(self, message, realm=1):
         stub = bridge.STUB_ADDRESS
         client, stack = 0x30000000, 0x40001000
         msg = 0x50000000
@@ -47,6 +47,7 @@ class ChatNoticeCodeTests(unittest.TestCase):
         machine.mem_write(bridge.HELPER_ADDRESS, bridge.make_helper())
         machine.mem_write(msg, message)
         machine.mem_write(stack + 0x70, struct.pack("<Q", client))
+        machine.mem_write(client + 0x3BC8, struct.pack("<I", realm))
         machine.mem_write(stack + 0x238, struct.pack("<Q", 0x100))  # cap
         machine.mem_write(stack + 0x240, struct.pack("<Q", msg))    # ptr
         machine.mem_write(stack + 0x248, struct.pack("<Q", len(message)))  # len
@@ -129,6 +130,12 @@ class ChatNoticeCodeTests(unittest.TestCase):
         self.assertEqual(result["rsp"], 0x40001000)
         self.assertEqual(result["rsi"], 0x1111111111111111)
         self.assertEqual(result["rdi"], 0x2222222222222222)
+
+    def test_snowman_marker_skips_summon_outside_hall(self):
+        result = self.run_stub(b"\x01\x03snowman", realm=0)
+        self.assertEqual(result["end"], bridge.NEXT_MESSAGE)
+        self.assertEqual(result["summons"], [])
+        self.assertEqual(result["frees"], [(0x50000000, 0x100, 1)])
 
 
 if __name__ == "__main__":

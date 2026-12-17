@@ -382,6 +382,38 @@ def full_illumination(source):
     }
 
 
+def styled_chat_format(source):
+    """Package the native styled_chat custom-format hook."""
+    import pefile
+    from . import styled_chat_1207 as bridge
+    pe = pefile.PE(data=bytes(source), fast_load=True)
+    cave = pe.get_offset_from_rva(bridge.STUB_ADDRESS - bridge.IMAGE_BASE)
+    if source[cave:cave + len(bridge.STUB)] != bytes(len(bridge.STUB)):
+        raise ValueError("expected empty .rdata padding is unavailable")
+    hook = pe.get_offset_from_rva(bridge.HOOK - bridge.IMAGE_BASE)
+    if source[hook:hook + len(bridge.ORIGINAL)] != bridge.ORIGINAL:
+        raise ValueError("unexpected original styled_chat instructions")
+    return {
+        "name": "styled-chat-format",
+        "version": "0.1.0",
+        "target_build": 2026121207,
+        "target_sha256": bridge.SOURCE_SHA256,
+        "description": ("Rewrites native styled_chat entries to the custom colored "
+                        "Name >> Text format while preserving the real look portrait."),
+        "patches": [
+            {"name": "stub", "offset": cave,
+             "original": source[cave:cave + len(bridge.STUB)],
+             "patch": bridge.STUB},
+            {"name": "hook", "va": bridge.HOOK,
+             "original": bridge.ORIGINAL,
+             "patch": bridge.make_hook_jump()},
+            {"name": "color-parse", "va": bridge.COLOR_PARSE_VA,
+             "original": bridge.COLOR_PARSE_ORIGINAL,
+             "patch": bridge.COLOR_PARSE_PATCH},
+        ],
+    }
+
+
 def chat_notice(source):
     """Package the local colored chat-notice injection hook."""
     import pefile
@@ -561,6 +593,7 @@ def default_mods(source):
         tpa_unlocker(),
         chat_channels(source),
         chat_notice(source),
+        styled_chat_format(source),
         full_illumination(source),
     ]
 
