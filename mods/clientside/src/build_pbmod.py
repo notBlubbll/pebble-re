@@ -396,19 +396,25 @@ def chat_notice(source):
     if stub_address != bridge.STUB_ADDRESS:
         raise ValueError("unexpected reloc padding address")
     stub = bridge.make_stub(stub_address)
+    helper = bridge.make_helper(bridge.HELPER_ADDRESS)
     if len(stub) > spare:
         raise ValueError("chat-notice stub does not fit reloc padding")
     if source[cave:cave + spare] != bytes(spare):
         raise ValueError("expected empty reloc padding is unavailable")
+    if bridge.HELPER_OFFSET + len(helper) > pe.OPTIONAL_HEADER.SizeOfHeaders:
+        raise ValueError("chat-notice helper does not fit PE header slack")
+    if source[bridge.HELPER_OFFSET:bridge.HELPER_OFFSET + len(helper)] != bytes(len(helper)):
+        raise ValueError("expected empty PE header slack is unavailable")
     header = reloc.get_file_offset()
     return {
         "name": "chat-notice",
-        "version": "0.1.0",
+        "version": "0.2.0",
         "target_build": 2026121207,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Intercepts marked error messages from the local server and "
                         "prints them through the client's local chat printer with the "
-                        "requested color code instead of showing a red error."),
+                        "requested color code instead of showing a red error; a second "
+                        "marker summons the Hall snowman through the local summon handler."),
         "patches": [
             {"name": "map-reloc-padding", "offset": header + 8,
              "original": struct.pack("<I", reloc.Misc_VirtualSize),
@@ -419,6 +425,9 @@ def chat_notice(source):
             {"name": "stub", "offset": cave,
              "original": source[cave:cave + len(stub)],
              "patch": stub},
+            {"name": "snowman-helper", "offset": bridge.HELPER_OFFSET,
+             "original": source[bridge.HELPER_OFFSET:bridge.HELPER_OFFSET + len(helper)],
+             "patch": helper},
             {"name": "hook", "va": bridge.HOOK,
              "original": bridge.ORIGINAL,
              "patch": bridge.make_hook_jump(stub_address)},

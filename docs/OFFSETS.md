@@ -485,12 +485,15 @@ all 112 anchors below matched the installed 2026121207 build.
 
 ### Local chat notice mod (1207)
 
-- `chat_notice_1207.py`: stub in `.reloc` padding at `0x142705f98` (104 bytes;
-  mapped executable by the mod), hook at `0x1402a56c9` (the `error` message arm
-  of the server-message dispatcher, original `48 8b 84 24 f8 00 00 00`), local
-  chat printer `0x14021c670`, dealloc `0x1413541b0`, next message loop
-  `0x14029f640`. Marker `0x01 0x02 <color> <text>` is rewritten in place to
-  UTF-8 section-sign + `<color><text>` and printed locally.
+- `chat_notice_1207.py`: stub in `.reloc` padding at `0x142705f98` (101 of
+  104 bytes; mapped executable by the mod), hook at `0x1402a56c9` (the `error`
+  message arm of the server-message dispatcher, original
+  `48 8b 84 24 f8 00 00 00`), local chat printer `0x14021c670`, dealloc
+  `0x1413541b0`, next message loop `0x14029f640`. Marker
+  `0x01 0x02 <color> <text>` is rewritten in place to UTF-8 section-sign +
+  `<color><text>` and printed locally. A helper in PE-header slack at
+  `0x140000380` handles marker `0x01 0x03` by calling the local summon handler
+  `0x1400651d0` with the single argument `snowman`.
 - `v_bridge_1207.py` `/v` stub moved to PE header slack at `0x140000318` so
   `.reloc` padding is available for `chat-notice`. Memory-patch mode maps the
   header page executable; `--copy` mode only needs it for `/v`.
