@@ -1501,7 +1501,10 @@ class ServerProtocol(unittest.TestCase):
             # Death credits the last attacker and rejects hits while dead.
             other.send({"type": "died", "cause": "player"})
             slain = self.wire.until("player_slain")
-            self.assertEqual((slain["victim"], slain["by"]), (other_id, PLAYER))
+            self.assertEqual(slain["victim"],
+                             {"id": other_id, "name": "OfflineTest2", "realm": HALL})
+            self.assertEqual(slain["by"],
+                             {"id": PLAYER, "name": "Test", "realm": HALL})
             self.wire.send({"type": "player_hit", "target": other_id,
                             "hit": {"damage": 1, "from": [1.0, 2.0, 3.0]}})
             self.wire.send({"type": "ping", "nonce": 311})
