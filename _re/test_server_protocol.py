@@ -1970,6 +1970,32 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(self.join(HALL)["revision"], changed["revision"])
         self.assertEqual(self.snapshot(HALL)[1], original + struct.pack("<HHBH", 123, 456, 65, 2501))
 
+    def test_sorted_hall_snapshot_fast_path_merges_edits(self):
+        self.stop_server()
+        cells = [(0, 64, 0, 64), (1, 64, 0, 192), (2, 64, 0, 64)]
+        raw = b"".join(struct.pack("<HHBH", x, z, y, state)
+                       for x, y, z, state in cells)
+        self.hall_cells.write_text(base64.b64encode(raw).decode(), encoding="utf-8")
+        self.start_server()
+        self.join(HALL)
+        revision, data = self.snapshot(HALL)
+        self.assertEqual(data, raw)
+        self.wire.send({"type": "edit_blocks", "realm": HALL, "edits": [
+            {"position": [1, 64, 0], "state": 13600},
+            {"position": [1, 64, 1], "state": 64},
+        ]})
+        changed = self.wire.until("blocks_changed")
+        self.assertEqual(changed["revision"], revision + 1)
+        _revision, merged = self.snapshot(HALL)
+        decoded = {(x, y, z): state for x, z, y, state in
+                   struct.iter_unpack("<HHBH", merged)}
+        self.assertEqual(decoded, {
+            (0, 64, 0): 64, (1, 64, 0): 13600,
+            (1, 64, 1): 64, (2, 64, 0): 64})
+        self.assertEqual([(x, y, z) for x, z, y, _state in
+                          struct.iter_unpack("<HHBH", merged)],
+                         sorted(decoded))
+
     def test_ordinary_hall_snapshot_is_sorted_and_merges_edits(self):
         self.stop_server()
         cells = [(2, 64, 2, 64), (0, 64, 0, 192), (1, 65, 1, 6528)]

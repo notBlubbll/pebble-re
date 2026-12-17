@@ -389,6 +389,12 @@ Hallway block editing is enabled in the server code. On reload, the original
 unparsed snapshot is followed by additional pages containing saved ordinary
 edits. Wire tests cover persistence, but real-client replay and duplicate-cell
 precedence are not yet verified. Material-bearing edits are unsupported.
+For a sorted all-ordinary Hall snapshot (the fitted Hub Terraform map), the
+server validates the raw 7-byte cells once, overlays saved edits onto the raw
+bytes with binary search, and slices 1024-cell pages directly instead of
+decoding, sorting and re-encoding 675k cells on every revision change; this
+removes the multi-second delay when entering the Hall through a portal or
+`/hub`.
 
 Guest-mirror injection (`PEBBLE_GUEST_MIRROR`, enabled by default; disable with
 `PEBBLE_GUEST_MIRROR=0`) adds a Magic Mirror (item ID 500) to an empty
