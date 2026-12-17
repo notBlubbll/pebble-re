@@ -1,4 +1,4 @@
-"""Best-effort, one-way global-chat and painting delivery to a Discord webhook."""
+"""Best-effort, one-way global-chat, presence and painting delivery to Discord."""
 import json
 import os
 import queue
@@ -52,8 +52,10 @@ def post(url, payload, files=None):
 
 
 class DiscordWebhook:
-    def __init__(self, url, log, *, paintings=True):
+    def __init__(self, url, log, *, paintings=True, chat_url=None, paintings_url=None):
         self.url = url
+        self.chat_url = chat_url or url
+        self.paintings_url = paintings_url or url
         self.log = log
         self.paintings = bool(paintings)
         self.queue = queue.Queue(maxsize=128)
@@ -69,15 +71,23 @@ class DiscordWebhook:
             return encoded[:keep * 2].decode("utf-16-le", errors="ignore") + suffix
         return text
 
+    def _enqueue(self, url, payload, files=None, what="message"):
+        try:
+            self.queue.put_nowait((url, payload, files))
+        except queue.Full:
+            self.log(f"Discord webhook queue full; {what} dropped")
+
     def submit(self, name, text):
         prefix = f"**{name}**: "
         limit = 2000 - len(prefix.encode("utf-16-le")) // 2
         payload = {"content": prefix + self._clip(text, limit),
                    "allowed_mentions": {"parse": []}}
-        try:
-            self.queue.put_nowait((payload, None))
-        except queue.Full:
-            self.log("Discord webhook queue full; message dropped")
+        self._enqueue(self.chat_url, payload)
+
+    def submit_notice(self, text):
+        payload = {"content": self._clip(text, 2000),
+                   "allowed_mentions": {"parse": []}}
+        self._enqueue(self.chat_url, payload)
 
     def submit_image(self, content, filename, png_bytes):
         if not self.paintings:
@@ -85,19 +95,16 @@ class DiscordWebhook:
         payload = {"content": self._clip(content, 2000),
                    "allowed_mentions": {"parse": []}}
         files = [(filename, bytes(png_bytes), "image/png")]
-        try:
-            self.queue.put_nowait((payload, files))
-        except queue.Full:
-            self.log("Discord webhook queue full; image dropped")
+        self._enqueue(self.paintings_url, payload, files, what="image")
 
     def _worker(self):
         while True:
-            payload, files = self.queue.get()
+            url, payload, files = self.queue.get()
             try:
                 if files:
-                    post(self.url, payload, files=files)
+                    post(url, payload, files=files)
                 else:
-                    post(self.url, payload)
+                    post(url, payload)
             except Exception:
                 # Exceptions can contain the secret URL: never log them.
                 self.log("Discord webhook delivery failed; message dropped")
@@ -116,10 +123,13 @@ def load(path, log):
         return None
     if not isinstance(config, dict) or config.get("enabled") is not True:
         return None
-    url = config.get("url")
-    if not valid_url(url):
+    url = config.get("url") or config.get("chat_url") or config.get("paintings_url")
+    chat_url = config.get("chat_url", url)
+    paintings_url = config.get("paintings_url", url)
+    if not (valid_url(url) and valid_url(chat_url) and valid_url(paintings_url)):
         log("Discord webhook config contains an invalid URL")
         return None
     paintings = config.get("paintings", True) is not False
-    log("Discord webhook enabled for explicit global chat and paintings")
-    return DiscordWebhook(url, log, paintings=paintings)
+    log("Discord webhook enabled for join/leave, global chat and paintings")
+    return DiscordWebhook(url, log, paintings=paintings,
+                          chat_url=chat_url, paintings_url=paintings_url)

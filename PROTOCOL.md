@@ -228,10 +228,11 @@ client's channel-aware send branch so Global/World/Friends selections arrive as
 `channel_chat` with their flags; `.global`, `.world`, `.friends` (and the slash
 forms) are also handled explicitly by the local server.
 
-The optional one-way Discord webhook forwards explicitly global chat and newly
-published paintings (rendered to PNG attachments); untagged fallback, world and
-friends-only messages are never forwarded. Private configuration and operational
-details are documented in `docs/DISCORD.md`.
+The optional one-way Discord webhook forwards server join/leave notices,
+explicitly global chat, and newly published paintings (rendered to PNG
+attachments); untagged fallback, world and friends-only messages are never
+forwarded. Chat and paintings can use separate local webhook URLs. Private
+configuration and operational details are documented in `docs/DISCORD.md`.
 
 The local server maintains a private `friends.sqlite3` player directory,
 invitations and accepted friendships. The recorded `friend_invite`,
