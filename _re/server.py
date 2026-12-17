@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from mods.private_server.commands import test_realm as test_realm_mod, v as vanish_mod
 
 try:
-    from . import accounts, admin_api, discord_webhook, friends
+    from . import accounts, admin_api, discord_webhook, friends, painting_png
     from .block_names import RANGES as BLOCK_RANGES, lookup as lookup_block_name
     from .minecraft_import import _MC_BLOCKS
 except ImportError:
@@ -18,6 +18,7 @@ except ImportError:
     import admin_api
     import discord_webhook
     import friends
+    import painting_png
     from block_names import RANGES as BLOCK_RANGES, lookup as lookup_block_name
     from minecraft_import import _MC_BLOCKS
 
@@ -145,6 +146,30 @@ def wire_painting(painting):
     """Client-facing shared painting record (realm stays server/disk-only)."""
     return {"id": painting["id"], "author": painting["author"],
             "draft": painting["draft"]}
+
+
+def notify_painting_discord(painting):
+    """Best-effort PNG export of a newly published painting to the webhook."""
+    webhook = globals().get("DISCORD_WEBHOOK")
+    if not webhook or not getattr(webhook, "paintings", True):
+        return
+    try:
+        png = painting_png.painting_to_png(painting)
+    except Exception as exc:
+        log(f"  painting PNG export failed: {exc!r}")
+        return
+    draft = painting.get("draft") or {}
+    title = str(draft.get("title") or "").strip()
+    author = painting.get("author") or "Unknown"
+    dims = draft.get("dimensions") or [0, 0]
+    label = f'"{title}"' if title else "an untitled painting"
+    try:
+        size = f"{int(dims[0]) * 16}x{int(dims[1]) * 16}"
+    except (TypeError, ValueError, IndexError):
+        size = "?"
+    filename = "painting-" + bytes(painting["id"]).hex()[:12] + ".png"
+    webhook.submit_image(f"**{author}** published {label} ({size})",
+                         filename, png)
 
 
 def make_shared_painting(raw, state, realm=None):
@@ -3127,13 +3152,16 @@ def handle(c, addr):
                                             if bytes(p["id"]).hex() != key]
                         PAINTINGS.insert(0, painting)
                         PAINTINGS_BY_ID[key] = painting
-                        if previous != painting:
+                        changed = previous != painting
+                        if changed:
                             try:
                                 save_paintings()
                             except OSError as exc:
                                 log(f"  painting save failed: {exc!r}")
                         recipients = [(ident, peer) for ident, peer in SESSIONS.items()
                                       if peer.get("joined")]
+                    if changed:
+                        notify_painting_discord(painting)
                     packet = {"type": "painting_shared",
                               "painting": wire_painting(painting)}
                     for ident, peer in recipients:
