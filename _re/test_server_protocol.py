@@ -1460,6 +1460,34 @@ class ServerProtocol(unittest.TestCase):
         finally:
             other.close()
 
+    def test_hall_snowman_spawn_trigger_once_per_occupied_hall(self):
+        self.wire.send({"type": "client_info", "install": "a" * 32,
+                        "platform": "windows-x64"})
+        self.join(HALL)
+        self.assertEqual(self.wire.until("error")["message"], "\x01\x03snowman")
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "OfflineTest2"})
+            other.until("welcome")
+            other.send({"type": "client_info", "install": "b" * 32,
+                        "platform": "windows-x64"})
+            other.send({"type": "join", "realm": HALL})
+            other.until("joined")
+            other.send({"type": "pose", "position": [1.0, 65.0, 1.0], "yaw": 0.0})
+            other.send({"type": "ping", "nonce": 401})
+            while True:
+                msg = other.recv()
+                self.assertNotEqual(msg.get("message"), "\x01\x03snowman")
+                if msg.get("type") == "pong" and msg.get("nonce") == 401:
+                    break
+            self.join(HOME)
+            other.send({"type": "join", "realm": HOME})
+            other.until("joined")
+            self.join(HALL)
+            self.assertEqual(self.wire.until("error")["message"], "\x01\x03snowman")
+        finally:
+            other.close()
+
     def test_summon_sync_ping_promotes_follower_to_authority(self):
         self.stop_server()
         self.extra_env = {"PEBBLE_SYNC_SIM": "1", "PEBBLE_JOIN_NOTICE": "styled"}

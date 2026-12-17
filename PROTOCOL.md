@@ -352,8 +352,13 @@ and frame ingestion cleanly. The server relays captured clock and mob-frame
 shapes to peers and sends peer mob hits to the authority. A client that runs its
 local `/summon`/`.s` handler sends a `ping` with nonce `0x53594e43`; the
 server treats it as a request to make that sender the realm's mob authority so
-its newly spawned mob is included in the next `mob_frame`. Mob frame notes are
-not decoded and are omitted. This does not sync independent server processes,
+its newly spawned mob is included in the next `mob_frame`. When a real client
+(`client_info` received) joins the Hall and sends its first Hall pose, the
+server sends `error` text `\x01\x03snowman` to one client; the clientside
+`chat-notice` mod's second marker calls the local summon handler with
+`snowman` (mob 33). Only one spawn is requested while the Hall stays occupied;
+the flag resets once the Hall is empty. Mob frame notes are not decoded and are
+omitted. This does not sync independent server processes,
 persist clocks/mobs across restarts, or implement all mob events. Death reports
 produce a server chat notice; exact official death-notice semantics remain
 unverified. These mechanisms have wire tests but require real-client

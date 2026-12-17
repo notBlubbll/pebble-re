@@ -37,11 +37,14 @@ class ChatNoticeCodeTests(unittest.TestCase):
         for address, size in ((stub & ~0xfff, 0x2000), (client, 0x10000),
                               (stack - 0x1000, 0x4000), (msg, 0x1000),
                               (bridge.PRINTER & ~0xfff, 0x2000),
+                              (bridge.SUMMON_HANDLER & ~0xfff, 0x2000),
                               (bridge.DEALLOC & ~0xfff, 0x2000),
                               (bridge.NEXT_MESSAGE & ~0xfff, 0x2000),
-                              (bridge.RESUME & ~0xfff, 0x2000)):
+                              (bridge.RESUME & ~0xfff, 0x2000),
+                              (bridge.HELPER_ADDRESS & ~0xfff, 0x1000)):
             machine.mem_map(address, size)
         machine.mem_write(stub, bridge.make_stub(stub))
+        machine.mem_write(bridge.HELPER_ADDRESS, bridge.make_helper())
         machine.mem_write(msg, message)
         machine.mem_write(stack + 0x70, struct.pack("<Q", client))
         machine.mem_write(stack + 0x238, struct.pack("<Q", 0x100))  # cap
@@ -51,10 +54,21 @@ class ChatNoticeCodeTests(unittest.TestCase):
         machine.reg_write(UC_X86_REG_RSP, stack)
         machine.reg_write(UC_X86_REG_RSI, 0x1111111111111111)
         machine.reg_write(UC_X86_REG_RDI, 0x2222222222222222)
-        observed = {"prints": [], "frees": []}
+        observed = {"prints": [], "frees": [], "summons": []}
 
         def on_instruction(uc, address, size, userdata):
-            if address == bridge.DEALLOC:
+            if address == bridge.SUMMON_HANDLER:
+                rdx = uc.reg_read(UC_X86_REG_RDX)
+                ptr, length = struct.unpack("<QQ", uc.mem_read(rdx, 16))
+                observed["summons"].append(
+                    (uc.reg_read(UC_X86_REG_RCX),
+                     bytes(uc.mem_read(ptr, length)),
+                     uc.reg_read(UC_X86_REG_R8)))
+                rsp = uc.reg_read(UC_X86_REG_RSP)
+                ret = struct.unpack("<Q", uc.mem_read(rsp, 8))[0]
+                uc.reg_write(UC_X86_REG_RSP, rsp + 8)
+                uc.reg_write(UC_X86_REG_RIP, ret)
+            elif address == bridge.DEALLOC:
                 observed["frees"].append((uc.reg_read(UC_X86_REG_RCX),
                                           uc.reg_read(UC_X86_REG_RDX),
                                           uc.reg_read(UC_X86_REG_R8)))
@@ -105,6 +119,16 @@ class ChatNoticeCodeTests(unittest.TestCase):
         self.assertEqual(result["prints"], [])
         self.assertEqual(result["rax"], 0x7777)
         self.assertEqual(result["rsp"], 0x40001000)
+
+    def test_snowman_marker_calls_local_summon_handler(self):
+        result = self.run_stub(b"\x01\x03snowman")
+        self.assertEqual(result["end"], bridge.NEXT_MESSAGE)
+        self.assertEqual(result["prints"], [])
+        self.assertEqual(result["summons"], [(0x30000000, b"snowman", 1)])
+        self.assertEqual(result["frees"], [(0x50000000, 0x100, 1)])
+        self.assertEqual(result["rsp"], 0x40001000)
+        self.assertEqual(result["rsi"], 0x1111111111111111)
+        self.assertEqual(result["rdi"], 0x2222222222222222)
 
 
 if __name__ == "__main__":
