@@ -368,8 +368,9 @@ reaches the proxy.
 
 | Command | Syntax / aliases | Notes |
 |---|---|---|
-| Teleport request | `.tpa <player>`, `/tpa <player>` | Resolves name/id/unique prefix from cached roster/friends and sends `teleport_request`. Reply: `Teleport request sent to <name>.`. |
-| Accept / deny TPA | `.tpaccept [player]`, `/tpaccept`, `.tpdeny [player]`, `/tpdeny` | Accepts (sends `teleport_accept`) or locally clears the latest/named pending incoming request. |
+| Teleport request | `.tpa <player>`, `/tpa <player>` | Resolves name/id/unique prefix from cached roster/friends and sends `teleport_request`; accepting moves the requester to the target. Reply: `Teleport request sent to <name>.`. |
+| Teleport-here request | `.tpahere <player>`, `/tpahere <player>` | Local server: sends the same `teleport_request` but marks it as here; accepting moves the target (accepter) to the requester. Reply: `Teleport request sent to <name>.`. |
+| Accept / deny TPA | `.tpaccept [player]`, `/tpaccept`, `.tpdeny [player]`, `/tpdeny` | Accepts (sends `teleport_accept`) or locally clears the latest/named pending incoming request; honors whether the request was `/tpa` or `/tpahere`. |
 | Local clock | `.time [query]`, `/time`, `.time set <day\|morning\|noon\|sunset\|evening\|night\|midnight\|dawn\|sunrise\|number>`, `.time add <number>` | Sets/queries the client clock; day lock is on by default. `.time` alone reports `Day <n>, time <t>.`. |
 | Day/night helpers | `.day`, `/day`, `.day-on`, `/day-on`, `.day-off`, `/day-off`, `.night`, `/night` | `.day`/`.day-on` set day (1000) and enable the 0.5 s day lock; `.day-off` disables it; `.night` sets night (13000) and disables the lock. |
 | Local game mode | `.c` | Plain dot toggle between local creative and survival (`Game mode set to Creative.` / `... Survival.`). |

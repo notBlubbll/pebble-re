@@ -68,17 +68,6 @@ changes the 159-entry model-key table (seven added keys: `horse`, `deer`,
 `snowfolk` are present in the binary but whether they are new is UNKNOWN. The
 1207 summon completion table is gone in 1602, so the new spawn-name set is
 UNKNOWN.
-
-## Tracked Pebble-to-MC pack
-
-The user-supplied `PebbletoMCTexturePack.zip` is tracked under
-`texturepacks/` and can be merged directly over the installed Pebble assets
-(including fonts, models, UI and sounds) with `python _re/apply_texturepack.py`;
-see `texturepacks/README.md`. Restart Pebble after applying or restoring. Caveat:
-this pack is a partial, 1207-era sample rather than a complete snapshot - it has
-1,400 files against 2,774 installed for 1602 (only 24 sounds and 71 models) - so
-it cannot be used to prove that an asset was removed from the current build.
-
 ## Start, or go back
 
 The launcher sets `PEBBLE_ASSETS` for the new process only and leaves the

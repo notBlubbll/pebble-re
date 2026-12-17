@@ -328,6 +328,46 @@ def full_illumination(source):
     }
 
 
+def styled_chat_format(source):
+    """Package the native styled_chat custom-format hook."""
+    import pefile
+    from . import styled_chat_1207 as bridge
+    pe = pefile.PE(data=bytes(source), fast_load=True)
+    rdata = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".rdata")
+    cave = pe.get_offset_from_rva(bridge.STUB_ADDRESS - bridge.IMAGE_BASE)
+    if source[cave:cave + len(bridge.STUB)] != bytes(len(bridge.STUB)):
+        raise ValueError("expected empty .rdata padding is unavailable")
+    hook = pe.get_offset_from_rva(bridge.HOOK - bridge.IMAGE_BASE)
+    if source[hook:hook + len(bridge.ORIGINAL)] != bridge.ORIGINAL:
+        raise ValueError("unexpected original styled_chat instructions")
+    color = pe.get_offset_from_rva(bridge.COLOR_PARSE_VA - bridge.IMAGE_BASE)
+    if source[color:color + len(bridge.COLOR_PARSE_ORIGINAL)] != bridge.COLOR_PARSE_ORIGINAL:
+        raise ValueError("unexpected original text color-parse instructions")
+    return {
+        "name": "styled-chat-format",
+        "version": "0.1.0",
+        "target_build": 2026121602,
+        "target_sha256": bridge.SOURCE_SHA256,
+        "description": ("Rewrites native styled_chat entries to the custom colored "
+                        "Name >> Text format while preserving the real look portrait; "
+                        "also marks .rdata executable for the shared .rdata stubs."),
+        "patches": [
+            {"name": "rdata-executable", "offset": rdata.get_file_offset() + 0x24,
+             "original": struct.pack("<I", rdata.Characteristics),
+             "patch": struct.pack("<I", rdata.Characteristics | 0x20000000)},
+            {"name": "stub", "offset": cave,
+             "original": source[cave:cave + len(bridge.STUB)],
+             "patch": bridge.STUB},
+            {"name": "hook", "va": bridge.HOOK,
+             "original": bridge.ORIGINAL,
+             "patch": bridge.make_hook_jump()},
+            {"name": "color-parse", "va": bridge.COLOR_PARSE_VA,
+             "original": bridge.COLOR_PARSE_ORIGINAL,
+             "patch": bridge.COLOR_PARSE_PATCH},
+        ],
+    }
+
+
 def chat_notice(source):
     """Package the local colored chat-notice injection hook."""
     import pefile
@@ -342,19 +382,28 @@ def chat_notice(source):
     if stub_address != bridge.STUB_ADDRESS:
         raise ValueError("unexpected reloc padding address")
     stub = bridge.make_stub(stub_address)
+    helper = bridge.make_helper()
+    snowman = bridge.make_snowman()
     if len(stub) > spare:
         raise ValueError("chat-notice stub does not fit reloc padding")
     if source[cave:cave + spare] != bytes(spare):
         raise ValueError("expected empty reloc padding is unavailable")
+    helper_off = pe.get_offset_from_rva(bridge.HELPER_ADDRESS - bridge.IMAGE_BASE)
+    snowman_off = pe.get_offset_from_rva(bridge.SNOWMAN_HANDLER - bridge.IMAGE_BASE)
+    if source[helper_off:helper_off + len(helper)] != bytes(len(helper)):
+        raise ValueError("expected empty .rdata helper space is unavailable")
+    if source[snowman_off:snowman_off + len(snowman)] != bytes(len(snowman)):
+        raise ValueError("expected empty .rdata snowman space is unavailable")
     header = reloc.get_file_offset()
     return {
         "name": "chat-notice",
-        "version": "0.1.0",
+        "version": "0.2.0",
         "target_build": 2026121602,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Intercepts marked error messages from the local server and "
                         "prints them through the client's local chat printer with the "
-                        "requested color code instead of showing a red error."),
+                        "requested color code instead of showing a red error; a second "
+                        "marker summons the Hall snowman through the local summon handler."),
         "patches": [
             {"name": "map-reloc-padding", "offset": header + 8,
              "original": struct.pack("<I", reloc.Misc_VirtualSize),
@@ -365,6 +414,10 @@ def chat_notice(source):
             {"name": "stub", "offset": cave,
              "original": source[cave:cave + len(stub)],
              "patch": stub},
+            {"name": "helper", "va": bridge.HELPER_ADDRESS,
+             "original": bytes(len(helper)), "patch": helper},
+            {"name": "snowman-handler", "va": bridge.SNOWMAN_HANDLER,
+             "original": bytes(len(snowman)), "patch": snowman},
             {"name": "hook", "va": bridge.HOOK,
              "original": bridge.ORIGINAL,
              "patch": bridge.make_hook_jump(stub_address)},
@@ -431,13 +484,48 @@ def tpa_unlocker():
         ],
     }
 
+def summon_1602(source):
+    """Package the 1602 /summon (mob spawn + sim sync) hook."""
+    import pefile
+    from . import summon_1602 as bridge
+    pe = pefile.PE(data=bytes(source), fast_load=True)
+    table = bridge.make_table()
+    cave = pe.get_offset_from_rva(bridge.STUB_ADDRESS - bridge.IMAGE_BASE)
+    table_off = pe.get_offset_from_rva(bridge.TABLE_ADDRESS - bridge.IMAGE_BASE)
+    if source[cave:cave + len(bridge.STUB)] != bytes(len(bridge.STUB)):
+        raise ValueError("expected empty .rdata padding is unavailable")
+    if source[table_off:table_off + len(table)] != bytes(len(table)):
+        raise ValueError("expected empty .rdata table space is unavailable")
+    hook = pe.get_offset_from_rva(bridge.HOOK - bridge.IMAGE_BASE)
+    if source[hook:hook + len(bridge.ORIGINAL)] != bridge.ORIGINAL:
+        raise ValueError("unexpected original chat hook instructions")
+    return {
+        "name": "summon-1602",
+        "version": "0.1.0",
+        "target_build": 2026121602,
+        "target_sha256": bridge.SOURCE_SHA256,
+        "description": ("Implements /summon <mob> (via the .s prefix rewritten by "
+                        "slash-prefix) and .s <mob> by spawning a mob into the 1602 "
+                        "local simulation (0x140cd6670) and sending the SUMMON_SYNC "
+                        "ping so the server promotes this client to mob authority."),
+        "patches": [
+            {"name": "stub", "va": bridge.STUB_ADDRESS,
+             "original": bytes(len(bridge.STUB)), "patch": bridge.STUB},
+            {"name": "name-table", "va": bridge.TABLE_ADDRESS,
+             "original": bytes(len(table)), "patch": table},
+            {"name": "hook", "va": bridge.HOOK,
+             "original": bridge.ORIGINAL,
+             "patch": bridge.make_hook_jump()},
+        ],
+    }
+
+
 def default_mods(source):
     """Return every built-in clientside mod for the 2026121602 executable.
 
-    The 1207 summon-unlocker is intentionally omitted: the 1602 client removed
-    the /summon command, its 36-entry mob table and its local spawn handler.
-    `/summon ...` and `.s item ...` still reach the proxy's summon-item mirror
-    through slash-prefix and plain chat.
+    The old 1207 summon-unlocker is replaced by the 1602 `summon-1602` mod,
+    which spawns mobs through the local simulation and sends the SUMMON_SYNC
+    ping.  `.s item ...` still reaches the proxy's summon-item mirror.
     """
     return [
         creative_unlocker(),
@@ -451,6 +539,8 @@ def default_mods(source):
         tpa_unlocker(),
         chat_channels(source),
         chat_notice(source),
+        styled_chat_format(source),
+        summon_1602(source),
         full_illumination(source),
     ]
 

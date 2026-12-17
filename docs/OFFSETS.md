@@ -77,13 +77,26 @@ entries).
 
 ### Applying a new harvest
 
-1. Re-pin `SOURCE_SHA256`/`BUILD_SHA256` in the patchers and the `target_build`
-   integer in `mods/clientside/src/build_pbmod.py`.
+1. Re-pin `SOURCE_SHA256`/`BUILD_SHA256` in the patchers and the
+   `target_build` integer in `mods/clientside/src/build_pbmod.py`; update any
+   hash-pinned tests. The launcher reads the Python mod definitions directly,
+   so no `.pbmod` rebuild is needed; optional exports go to a fresh directory
+   (`build_pbmod.py` refuses to overwrite existing `.pbmod` files).
 2. Replace every VA/field offset from the report, using `cave.<section>` for
-   stub bases; confirm the stub still fits in the spare bytes.
+   stub bases; confirm the spare bytes still fit and remain zero before relying
+   on a cave. `gold-stub` and `clear-stub` in `slash_prefix_1207.py` are
+   `cave.idata + len(SPAWN_STUB)` and `+ len(GOLD_STUB)` (currently
+   `0x142B65359` and `0x142B8EB00`).
 3. Check fields embedded **inside stub byte arrays** (not just Python
-   constants) and every baked relative call/jump displacement; rebuild the stub
-   when a target moves.
+   constants) and every baked relative call/jump displacement; rebuild or patch
+   those whenever a target moves. Embedded fields include
+   `slash_prefix_1207.py` (`field.spectator`, `field.coins`,
+   `field.spawn_point`, `field.position`, `field.prev_position`,
+   `field.velocity`, `field.cleared_state_offset`,
+   `field.cleared_state_length`), `god_mode_1207.py` (`field.health`),
+   `speed_1207.py` (`field.speed_stat`), `summon_1602.py` (mob container /
+   registry / position offsets and spawn wrapper), and `chat_notice_1207.py`
+   (stack offsets, realm discriminant, message-loop continuation).
 4. Re-run `--verify-1602`, the hash-pinned tests, and
    `mods\launch.cmd --dry-run` before shipping.
 
@@ -596,14 +609,17 @@ fn curve(l: vec3<f32>) -> vec3<f32> {
 - Error String stack layout: **capacity `[rsp+0x258]`, pointer `[rsp+0x260]`,
   length `[rsp+0x268]`** (1207 stub: cap/ptr/len at 0x238/0x240/0x248, exactly
   +0x20).
-- Printer `0x1402C37B0`, dealloc `0x141777B20`, next-message loop
-  `0x14033E27D`.
+- Printer `0x1402C37B0`, dealloc `0x141777B20`, continuation
+  `0x14033E290` (the instruction after the loop-top poll call; jumping to
+  `0x14033E27D` re-polls the queue mid-iteration and corrupts it).
 - The arm is only reached when `[client+0x8028] == 0`; on the other path the
   Error String is dropped by the shared arm at `0x140353338`.
 - Stub: hook with `E9 <rel32>` + 3x`90`; test len >= 3 and marker `0x01 0x02`
   at the pointer, rewrite to UTF-8 section sign, print locally, dealloc, then
-  `jmp 0x14033E27D`; otherwise execute the original instruction and
-  `jmp 0x140341AA9`.
+  `jmp 0x14033E290`; otherwise jump to the helper at `0x14262E440`. The helper
+  handles marker `0x01 0x03`, checks `client+0x8570 == 1`, calls the snowman
+  handler at `0x14262E500`, and continues at `0x14033E290`; for other errors it
+  replays `mov rax,[rsp+0x1C0]` and resumes at `0x140341AA9`.
 
 ## Anchor reference
 
@@ -745,13 +761,25 @@ test owner +0x48A0, position cluster +0x5F28).
 ## Limitations
 
 - Locators are semantic patterns, not a full decompiler. If an update changes
-  an instruction sequence, the harvester reports the first failed anchor; use
-  the evidence here (or Binary Ninja / Ghidra) to update that pattern.
-- A `CHANGED` value must still be sanity-checked: the pattern resolved
-  uniquely, but a new code path could reuse the same instruction shape.
-- Medium-confidence anchors: `dispatcher.epilogue`, `field.fly_capability`,
-  the split spawn-point fields, the creative gate field meanings, and the
-  chat_notice arm (reachable only on the `[client+0x8028]==0` path).
-- Hash-pinned catalogue generators still require their own SHA-256 and bounds
-  updates; the harvester covers the main addresses and tables but does not
-  rewrite those scripts.
+1. Re-pin `SOURCE_SHA256`/`BUILD_SHA256` in the patchers and the
+   `target_build` integer in `mods/clientside/src/build_pbmod.py`; update any
+   hash-pinned tests. The launcher reads the Python mod definitions directly,
+   so no `.pbmod` rebuild is needed; optional exports go to a fresh directory
+   (`build_pbmod.py` refuses to overwrite existing `.pbmod` files).
+2. Replace every VA/field offset from the report, using `cave.<section>` for
+   stub bases; confirm the spare bytes still fit and remain zero before relying
+   on a cave. `gold-stub` and `clear-stub` in `slash_prefix_1207.py` are
+   `cave.idata + len(SPAWN_STUB)` and `+ len(GOLD_STUB)` (currently
+   `0x142B65359` and `0x142B8EB00`).
+3. Check fields embedded **inside stub byte arrays** (not just Python
+   constants) and every baked relative call/jump displacement; rebuild or patch
+   those whenever a target moves. Embedded fields include
+   `slash_prefix_1207.py` (`field.spectator`, `field.coins`,
+   `field.spawn_point`, `field.position`, `field.prev_position`,
+   `field.velocity`, `field.cleared_state_offset`,
+   `field.cleared_state_length`), `god_mode_1207.py` (`field.health`),
+   `speed_1207.py` (`field.speed_stat`), `summon_1602.py` (mob container /
+   registry / position offsets and spawn wrapper), and `chat_notice_1207.py`
+   (stack offsets, realm discriminant, message-loop continuation).
+4. Re-run `--verify-1602`, the hash-pinned tests, and
+   `mods\launch.cmd --dry-run` before shipping.

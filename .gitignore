@@ -36,3 +36,5 @@ __pycache__/
 # Private Minecraft source assets and the locally generated Pebble override.
 /_re/minecraft-source/
 /_re/minecraft-assets/
+# Local pre-update git bundles
+/_re/archive/

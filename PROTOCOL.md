@@ -224,7 +224,10 @@ forwarding are experimental; the user reports seeing both guests in `/list`.
 The local `/tpa` wire flow now forwards requests and accepts, expires pending
 requests after 60 seconds (a local policy, not a verified official timeout), and
 sends a cross-realm join and target player on acceptance. In-game `/tpa` worked
-when a Magic Mirror was available; denial behavior is not verified. The server
+when a Magic Mirror was available; denial behavior is not verified. The local
+server also accepts `.tpahere`/`/tpahere <player>`: it sends the same
+`teleport_request` shape, remembers the here direction server-side, and on
+`teleport_accept` moves the accepter to the requester instead. The server
 advertises `welcome.mirror:true` by default (`PEBBLE_SERVER_MIRROR=0` disables
 it), but static analysis found no evidence that it bypasses the client's `/tpa`
 item check. A separate internal event changes the checked client flag, but its
@@ -267,8 +270,10 @@ explicitly by the local server. The 1602 chat-submit anchors (slash hook
 `0x14003FB58`, connection state `client+0x8328`) are tabulated in
 [CHAT_RESEARCH](docs/CHAT_RESEARCH.md).
 
-The optional one-way Discord webhook forwards explicitly global chat only;
-untagged fallback, world and friends-only messages are never forwarded. Private
+The optional one-way Discord webhook forwards server join/leave notices,
+explicitly global chat, and newly published paintings (rendered to PNG
+attachments); untagged fallback, world and friends-only messages are never
+forwarded. Chat and paintings can use separate local webhook URLs. Private
 configuration and operational details are documented in `docs/DISCORD.md`.
 
 The local server maintains a private `friends.sqlite3` player directory,
@@ -290,15 +295,24 @@ in-world peers a global `styled_chat` notice with an empty synthetic sender name
 in the plain style, e.g. `Alice has left the server`. A targeted test of an
 empty-name `styled_chat` notice was reported visible in a real 1207 client;
 join/leave delivery and exact presentation still need real-client verification.
-Repeated hello packets do not repeat the join notice. Chat messages
-use `pebble` style for the sender and `gold` (supporter) style for other
-recipients. These presentation changes need real-client verification.
-The per-viewer `name_styles` roster similarly marks other players `gold`, while
-the viewer's own overhead style follows the configured name style.
-Server leave notices wait 30 seconds by default; reconnecting during that window
-cancels the leave and suppresses a duplicate server-join notice. Realm changes
-send no extra world-entry notice (the server-connect `joined the world` line
-already covers joining).
+Repeated hello packets do not repeat the join notice. Local-server chat lines
+are sent as native `styled_chat` packets with the speaker's `look`, so the
+client draws the real head portrait (or the global globe icon when no look is
+known). The server uses `style: "gold"` for the viewer's own echo and
+`style: "plain"` for other players as a self/other discriminator for the
+clientside `styled-chat-format` mod, which rewrites the entry's from-name and
+text to `§e<name> §8>> §e<text>` (yellow name/text, darkgray separator) for the
+viewer's own line and `§7<name> §8>> §f<text>` (lightgray name, darkgray
+separator, white text) for other players while preserving the portrait. This
+no longer uses the client `pebble`/`gold` chat styles. The per-viewer
+`name_styles` roster still marks the viewer `pebble` and others `gold`, and
+`broadcast_roster` sends the complete per-viewer style and gold-cape lists in
+one pass. Both clients were verified with the real head portrait and the custom
+colors.
+Server leave notices wait 5 seconds by default (`PEBBLE_NOTICE_GRACE_SECONDS`);
+reconnecting during that window cancels the leave and suppresses a duplicate
+server-join notice. Realm changes send no extra world-entry notice (the
+server-connect `joined the world` line already covers joining).
 Server notices are local-server policies, not verified official logic.
 
 In a transparent 1207 capture, the client connected with `hello` and received
@@ -319,8 +333,9 @@ capture. The local synthetic server-connect announcement is generated after a
 successful first `hello` and reaches existing peers; it is not sent back to
 the player causing it. No separate world-entry notice is sent on realm changes.
 The local server holds presence notices until the recipient has sent its first
-pose after `joined` and then a `PEBBLE_JOIN_NOTICE_DELAY` window (default 30 s)
-has elapsed; notices during that window are queued. By default the notice is
+pose after `joined` and then a `PEBBLE_JOIN_NOTICE_DELAY` window (default 3 s)
+has elapsed; notices arriving before the first pose or during that window are
+queued and flushed together when the window opens. By default the notice is
 sent as an `error` message whose text begins with control bytes `0x01 0x02`,
 a one-byte color code (default `7`, lightgray; override with
 `PEBBLE_JOIN_NOTICE_COLOR`), and the text. The clientside `chat-notice` mod
@@ -336,8 +351,9 @@ speaker. The local server saves a player's own reported `look` from
 then includes it in their chat, including after reconnects and restarts. It also
 relays valid live `outfit` updates and sends known outfits to newly connected
 players. `get_player_head_look` returns a separately persisted explicitly
-published head look, or `null` when none is known; whether this affects chat
-portraits is unverified. It never copies an appearance from the official capture
+published head look, or `null` when none is known; the `look` field on
+`styled_chat` was verified to render the real head portrait in the chat line
+(the global globe icon is used when it is absent). It never copies an appearance from the official capture
 or another account. If the client has never sent a look, the server cannot determine the
 correct portrait: the local client has sometimes sent only untagged `chat` and
 no appearance update. Client analysis found an internal capability latch that
@@ -371,28 +387,119 @@ implemented. Guest mode has no identity proof, so
 do not treat its allowlist as secure. Password-protected local account mode is
 documented in `docs/LOGIN.md`; fresh sign-in succeeded in a 2026121207 client.
 
-`PEBBLE_SYNC_SIM` (enabled by default; `=0` disables) enables experimental,
+`PEBBLE_SYNC_SIM=1` (enabled by default; `=0` disables) enables experimental,
 in-memory, per-realm clock and mob frame relaying. The first joined client is
-the authority; the server hands authority to another same-realm player when
-necessary, relays captured clock and mob-frame shapes to peers and sends peer
+the authority; while it remains an active (non-spectator) peer it keeps
+authority, and when it leaves the realm, disconnects, or becomes a spectator
+the server picks a random remaining active peer as the new authority. Peer id
+lists are sorted like the official server. Every authority change sends a
+`clock` snapshot with the new `lead` flag to all peers, and new followers
+receive one as well, so clients switch simulation and frame ingestion cleanly.
+The server relays captured clock and mob-frame shapes to peers and sends peer
 mob hits to the authority. A client that runs a local `/summon`/`.s` handler
 sends a `ping` with nonce `0x53594e43`; the server treats it as a request to
 make that sender the realm's mob authority so its newly spawned mob is included
-in the next `mob_frame`. The server still accepts that nonce in 1602, but the
-1602 client has no `/summon` command, mob table or local spawn handler, so the
-default 1602 mod set omits the 1207 `summon-unlocker`; `/summon ...` is still
-rewritten to `.s ...` by `slash-prefix`, so `.s item ...` reaches the proxy's
-summon-item mirror. Mob frame notes are not decoded and are omitted. This does
-not sync independent server processes, persist clocks/mobs across restarts, or
-implement all mob events. Death reports produce a server chat notice; exact
-official death-notice semantics remain unverified. These mechanisms have wire
-tests but require real-client verification and are not authoritative against
-untrusted clients.
+in the next `mob_frame`.
+
+On the 2026121602 client, the new `summon-1602` mod implements `/summon <mob>`
+(through `slash-prefix`'s `.s <mob>` rewrite) and `.s <mob>` for the 27
+known 1602 mob kinds (0..26), spawning the mob through `0x140cd6670` and
+sending the `SUMMON_SYNC` ping. `.s item ...` still falls through to the
+proxy's summon-item mirror, and the obsolete 1207 `summon-unlocker` is not
+loaded.
+
+When a real client (`client_info` received) joins the Hall and sends its first
+Hall pose, the server sends `error` text `\x01\x03snowman` to one client; the
+clientside `chat-notice` mod's second marker calls the local snowman handler
+only when the 1602 client realm discriminant (`client+0x8570`) is `1` (the
+actual Hall/hub). Only one spawn is requested while the Hall stays occupied;
+the flag resets once the Hall is empty. Mob frame notes are not decoded and are
+omitted. This does not sync independent server processes, persist clocks/mobs
+across restarts, or implement all mob events. Death reports produce a server
+chat notice; exact official death-notice semantics remain unverified. These
+mechanisms have wire tests but require real-client verification and are not
+authoritative against untrusted clients.
+
+Same-realm PvP hit relay is enabled by default (`PEBBLE_PVP=0` disables it).
+`player_hit` is relayed immediately as `player_hurt` to the target with
+`realm`, `by`, and the validated `hit` payload (`damage`, `from`, optional
+`ranged` and `effect`), with no fixed per-attacker cooldown. The last attacker
+is credited with `player_slain` when the target reports `died` (both
+`victim` and `by` are player-info objects `{id,name,realm}`, not raw ids),
+and hits on a dead or cross-realm target are ignored until `respawned`.
+
+Vehicle/boat messages use the client's exact `Vehicle`/`VehicleState` payloads
+and official server shapes: `place_vehicle` (`realm`, `vehicle`) broadcasts
+`vehicle_placed` (`realm`, `id`, `seq`) plus `vehicle_news`
+(`realm`, `vehicles`, `gone`); `move_vehicle` (`realm`, `id`, `state`)
+broadcasts `vehicle_moved` (`realm`, `id`, `by`, `state`); `ride_vehicle`
+(`realm`, `id`, `on`, `state`) answers the requester with `vehicle_ride`
+(`realm`, `id`, `ok`) and broadcasts updated rider state in `vehicle_news`;
+and `take_vehicle` (`realm`, `request`, `id`) removes the vehicle and returns
+`vehicle_taken` (`realm`, `request`, `id`, `stack`, `seq`) plus a
+`vehicle_news` gone update.
+
+Per-realm chest and gravestone state is persisted in
+`STATE/<realm>/chests.json` (cells with slot-indexed item stacks, owner, grave
+flag and box id). The server answers `get_chests` with `grave_owned` followed
+by `chests`, handles `open_chest` / `chest_part` / `close_chest` for grave
+creation (`chest_opened` → `chest_prepared` → `chests_changed` →
+`chest_committed`), and supports `open_live_chest`, `edit_chest`,
+`shut_live_chest` and `chests_changed` for ordinary chests. Gravestone block
+edits broadcast `blocks_changed` to both players, notify the owner with
+`grave_owned`, and breaking a gravestone removes its whole box and broadcasts
+`chests_changed`. Gravestones are hidden from non-owners in snapshots,
+`blocks_changed` and `chests`/`chests_changed` entries. Only the grave owner can
+break/replace the gravestone or change its contents: a non-owner's gravestone
+edit is echoed back with the base/air state, and opening another player's grave
+shows empty read-only stores. On startup the server backfills missing gravestone edits
+and chest cells from saved progress `graves` and `inventory.containers`. The
+halfblock placement correction only applies when placing a non-zero block onto
+a non-gravestone shape cell, so breaking gravestones and other shaped blocks
+removes them instead of moving the break one cell up.
+
+The client keeps an edit batch pending and retries the whole batch every ~3.2 s
+until a `blocks_changed` with `by` equal to its own player id echoes the exact
+batch it sent (same edit count, positions and states). When the server corrects
+or hides edits (halfblock placement, denied grave break, hidden gravestone), it
+first sends the sender that exact echo with `by` = sender id and then, if the
+viewer's final edits differ, a follow-up `blocks_changed` with the corrected
+edits and a non-matching `by` (empty string). Other clients receive only the
+corrected world state. Without the separate echo a corrected batch would never
+confirm, and its periodic retry would overwrite later edits (broken blocks
+returning).
 
 Hallway block editing is enabled in the server code. On reload, the original
 unparsed snapshot is followed by additional pages containing saved ordinary
 edits. Wire tests cover persistence, but real-client replay and duplicate-cell
 precedence are not yet verified. Material-bearing edits are unsupported.
+For a sorted all-ordinary Hall snapshot (the fitted Hub Terraform map), the
+server validates the raw 7-byte cells once, overlays saved edits onto the raw
+bytes with binary search, and slices 1024-cell pages directly instead of
+decoding, sorting and re-encoding 675k cells on every revision change; this
+removes the multi-second delay when entering the Hall through a portal or
+`/hub`.
+
+### Hall portal rotation
+
+The 1207 client keeps the Hall's realm portals in saved progress:
+`portal_origins` binds the eight Hall door frames to dimension keys,
+`book.return_doors`/`book.came` hold the matching return doors, and
+`book.list` holds the destination `Dim` records (seed, recipe, title).
+The client requests `get_progress` only during login and ignores mid-session
+`progress` frames (also noted in `_re/proxy.py`). Official captures contain no
+server message that rotates Hall portals; `portal_opened`/`portal_lead` are
+used for player portals and new dimensions arrive through `dimension_added`.
+
+The local server adds a time-based rotation: every
+`PEBBLE_HUB_PORTAL_INTERVAL` seconds (default 600; set 0 to disable) it
+generates eight fresh random dimensions (new seed/key/title and varied recipe)
+stored in `STATE/hub_portals.json`, registers their seed/terrain for
+`joined`/`dimension_info`, and overlays them onto every saved progress in
+`get_progress` (all eight Hall doors bound, old generated records cleaned up).
+On a rotation tick, clients currently in the Hall are reconnected so they
+reload progress and see the new portals; clients in Home/dimensions are not
+interrupted and receive the current rotation on their next login/reconnect.
 
 Guest-mirror injection (`PEBBLE_GUEST_MIRROR`, enabled by default; disable with
 `PEBBLE_GUEST_MIRROR=0`) adds a Magic Mirror (item ID 500) to an empty

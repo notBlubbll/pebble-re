@@ -13,7 +13,7 @@ clientside mods on **Pebble build 2026121602**.
   `summon_unlock_1207.py` is still pinned to it and is not loaded.
 - The names below are the built-in Python mods from
   `build_pbmod.default_mods`; `.pbmod` is only an optional export format.
-- The current set is **12 mods / 64 patches**; `mods\launch.cmd --dry-run`
+- The current set is **14 mods / 73 patches**; `mods\launch.cmd --dry-run`
   verifies it against the installed build.
 - Memory patching is the default: the installed executable is read, never
   modified, and the patches are applied to the suspended child's mapped image.
@@ -30,7 +30,9 @@ clientside mods on **Pebble build 2026121602**.
 | `pose-motion` | 0.1.0 | 1 | none |
 | `tpa-unlocker` | 1.2.0 | 6 | none |
 | `chat-channels` | 0.1.0 | 1 | none |
-| `chat-notice` | 0.1.0 | 4 | `.reloc` `0x142B8E794`, 102 B |
+| `chat-notice` | 0.2.0 | 6 | `.reloc` `0x142B8E794`, 106 B; `.rdata` helper `0x14262E440`, snowman `0x14262E500` |
+| `styled-chat-format` | 0.1.0 | 4 | `.rdata` `0x14262DF00`, 544 B |
+| `summon-1602` | 0.1.0 | 3 | `.rdata` `0x14262E120`, 432 B; table `0x14262E300`, 304 B |
 | `full-illumination` | 0.1.0 | 1 | none (in-place text patch) |
 
 ## `creative-unlocker` - local command and creative-inventory gates
@@ -297,8 +299,9 @@ Behaviour:
   position to the Hall spawn, zeroes velocity and the yaw/pitch fields, and
   clears or decrements the pending word. If the position already matches the
   Hall spawn it only decrements.
-- `/summon ...` is rewritten to `.s ...`. With `summon-unlocker` removed,
-  `.s item ...` falls through as plain chat to the proxy's summon-item mirror.
+- `/summon ...` is rewritten to `.s ...`, which `summon-1602` handles for
+  known 1602 mob names/ids; `.s item ...` still falls through as plain chat to
+  the proxy's summon-item mirror.
 - Remaining commands are generic rewrites for the proxy/local server, e.g.
   `/home` -> `.home`, `/join` -> `.join`, `/time`, `/day`, `/day-on`,
   `/day-off`, `/night`, `/tpa`, `/tpaccept`, `/tpdeny`.
@@ -361,16 +364,20 @@ The branch tests the per-process latch `client+0xB982`, which is set by the
 server routes global to everyone, world to the same realm and friends-only to
 accepted friends. No cave bytes.
 
-## `chat-notice` - colored local server notices
+## `chat-notice` - colored local server notices and snowman marker
 
-Version 0.1.0, 4 patches. The 102-byte stub is in `.reloc` padding at
-`0x142B8E794` (`0x6C` = 108 bytes available).
+Version 0.2.0, 6 patches. The 106-byte stub is in `.reloc` padding at
+`0x142B8E794` (`0x6C` = 108 bytes available). A 77-byte helper lives in the
+`.rdata` zero run at `0x14262E440` and the snowman handler placeholder at
+`0x14262E500` (1 byte, `ret`).
 
 | patch | location | original | replacement |
 |---|---|---|---|
 | `map-reloc-padding` | file offset `0x2F8` | `94 87 01 00` (`0x18794`) | `00 88 01 00` (`0x18800`) |
 | `reloc-executable` | file offset `0x314` | `40 00 00 42` | `40 00 00 62` (`\|= 0x20000000`) |
-| `stub` | file offset `0x2B87F94` (VA `0x142B8E794`) | 102 zero bytes | 102-byte stub |
+| `stub` | file offset `0x2B87F94` (VA `0x142B8E794`) | 106 zero bytes | 106-byte stub |
+| `helper` | `0x14262E440` | 77 zero bytes | 77-byte helper |
+| `snowman-handler` | `0x14262E500` | 1 zero byte | `C3` (`ret`) |
 | `hook` | `0x140341AA1` | `48 8B 84 24 C0 01 00 00` | `E9 EE CC 84 02 90 90 90` |
 
 The hook is the Error-message arm of the server-message dispatcher (Error
@@ -379,10 +386,66 @@ dispatcher stack is capacity `[rsp+0x258]`, pointer `[rsp+0x260]`, length
 `[rsp+0x268]`. The stub reads the length (at least 3) and the `01 02` marker at
 the pointer, rewrites the marker to UTF-8 `§` (`C2 A7`), prints
 `§<color><text>` through the chat printer `0x1402C37B0` (client from
-`[rsp+0x70]`), deallocates the string with `0x141777B20`, and jumps to the
-message loop `0x14033E27D`. Non-matching errors replay the original
-instruction and resume. The arm is only reached on the `[client+0x8028]==0`
-dispatch path.
+`[rsp+0x70]`), deallocates the string with `0x141777B20`, and continues the
+message loop at `0x14033E290`. Non-matching errors jump to the helper: it
+handles the `01 03` snowman marker by calling the snowman handler only when
+`client+0x8570 == 1` (Hall), consumes the string, and continues the loop;
+otherwise it replays the original instruction and resumes at `0x140341AA9`.
+The `0x14033E290` continuation (not `0x14033E27D`) matters because the latter
+re-polls the message queue mid-iteration and corrupts it. The arm is only
+reached on the `[client+0x8028]==0` dispatch path. The 1602 client has no
+snowman mob kind, so the snowman handler is currently a `ret` placeholder.
+
+## `styled-chat-format` - colored `Name >> Text` styled chat
+
+Version 0.1.0, 4 patches. The 544-byte stub lives in the `.rdata` zero run at
+`0x14262DF00`; the mod marks `.rdata` executable and combines with
+`summon-1602` and `chat-notice`.
+
+| patch | location | original | replacement |
+|---|---|---|---|
+| `stub` | `0x14262DF00` | 544 zero bytes | 544-byte stub |
+| `hook` | `0x14031E4A6` | `49 8D 54 24 01` | `E9 55 FA 30 02` |
+| `color-parse` | `0x140B90578` | `0F 84 B2 00 00 00` | 6 x `90` |
+| `rdata-executable` | `.rdata` header + `0x24` | section characteristics | `\|= 0x20000000` |
+
+The hook runs right after the styled-chat entry copy in the 1602 handler at
+`0x14031E290` (resume `0x14031E4AB`). The stub finds the chat Vec at
+`client+0x13848/+0x13850/+0x13858`, allocates new from-name and text strings
+with `0x141777B10`, rewrites the entry to
+`§eName §8>> §eText` (own, `style: "gold"`, `entry+0x39 == 1`) or
+`§7Name §8>> §fText` (other, `style: "plain"`), sets `entry+0x38 = 1`, and
+frees the old strings with `0x141777B20`. The entry's look at
+`+0x30/+0x34` is left intact for the head portrait. The color gate at
+`0x140B90578` in draw routine `0x140B900B0` is NOPed so section-sign colors
+render in styled chat text and names.
+
+## `summon-1602` - client-side `/summon <mob>`
+
+Version 0.1.0, 3 patches. The 432-byte stub is in `.rdata` at
+`0x14262E120` and the 304-byte mob-name table at `0x14262E300`; `.rdata` is
+made executable by `styled-chat-format`.
+
+| patch | location | original | replacement |
+|---|---|---|---|
+| `stub` | `0x14262E120` | 432 zero bytes | 432-byte stub |
+| `name-table` | `0x14262E300` | 304 zero bytes | 27 kind/name entries |
+| `hook` | `0x14003FB7C` | `4C 89 F9 48 89 FA` | `E9 9F E5 5E 02 90` |
+
+The hook intercepts the connected chat path after the `.tp`, `.god` and
+`.speed` hooks. It accepts `.s <mob>` (also what `slash-prefix` turns
+`/summon <mob>` into) for the 27 known 1602 mob kinds 0..26 or a decimal kind,
+spawns the mob 1.5 units east/south through `0x140CD6670` (container
+`client+0x400`, registry `client+0x29c0`, position from
+`client+0x14550`), and sends the `SUMMON_SYNC` ping nonce `0x53594E43`
+through `0x1406BF720` so the server promotes this client to mob authority.
+Anything else (notably `.s item ...`) resumes the original path
+(`0x14003FB82`).
+
+## `summon-unlocker` - obsolete 1207 mod
+
+The 1207 `summon-unlocker` (`summon_unlock_1207.py`, still pinned to the 1207
+hash) is not in `default_mods`; it was replaced by `summon-1602`.
 
 ## `full-illumination` - Hall-only terrain illumination
 
@@ -413,14 +476,6 @@ The Hall's void sky (`g.extra.y = -1`) and sky-light subtraction
 original curve. Face shading and corner AO are untouched. No code is executed
 and no section header changes, so it combines with every other mod.
 
-## `summon-unlocker` - removed from the default set
-
-The 1207 `summon-unlocker` (`summon_unlock_1207.py`, still pinned to the 1207
-hash) is **obsolete** on 1602 and is not in `default_mods`: the 1602 client
-removed `/summon`, its 36-entry mob-name table and the local spawn handler.
-`/summon ...` from `slash-prefix` and plain `.s item ...` chat still reach the
-proxy's summon-item mirror.
-
 ## Cave allocation
 
 `cave = VA + VirtualSize`, `spare = SizeOfRawData - VirtualSize`. Every spare
@@ -433,7 +488,8 @@ region used below is zero-filled. File-backed caves:
 | `.idata` | `0x142B6525C` | `0x1A4` (420) | `slash-prefix` spawn + gold | 253 + 100 | `0x43` |
 | `.tls` | `0x142B66010` | `0x1F0` (496) | `speed-command` | 417 | `0x4F` |
 | `.rsrc` | `0x142B75580` | `0x80` (128) | `slash-prefix` WorldEdit | 92 | `0x24` |
-| `.reloc` | `0x142B8E794` | `0x6C` (108) | `chat-notice` | 102 | `0x06` |
+| `.reloc` | `0x142B8E794` | `0x6C` (108) | `chat-notice` | 106 | `0x02` |
+| `.rdata` zero run | `0x14262DF00` | `0x720` (1824) | `styled-chat-format` / `summon-1602` / `chat-notice` | 544 + 432 + 304 + 77 + 1 | `0x1D2` |
 
 Mapped zero tail of `.reloc` (RVA `0x2B8E800`..`0x2B8F000`, `0x800` bytes,
 memory-only):
@@ -462,6 +518,7 @@ Section headers extended by the patchers themselves:
 | `speed-command` | `.tls` | VirtualSize -> SizeOfRawData; Characteristics `\|= 0x20000000` |
 | `slash-prefix` | `.xdata`, `.idata`, `.rsrc` | same |
 | `chat-notice` | `.reloc` | same |
+| `styled-chat-format` | `.rdata` | Characteristics `\|= 0x20000000` |
 
 `v-trigger` uses header slack and `tp-command`/`god-mode` use the mapped tail,
 so they patch no section header. `pbmod.apply_mods` rejects overlapping

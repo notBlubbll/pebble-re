@@ -153,21 +153,43 @@ Chat-related patches:
 - `chat-notice` hooks the server-error arm at `0x140341AA1` (resume
   `0x140341AA9`), keeps its stub in `.reloc` padding, and prints through
   `0x1402C37B0`.
-- `summon-unlocker` is not in the 1602 set: 1602 removed `/summon`, its summon
-  completion table and its local spawn handler. The 1207 mod's other sites
-  (`0x140038E32` dot hook, now `0x14003FB7C`; `0x14006957B` dispatcher branch,
-  now `0x14006D98F`) are unpatched in 1602.
+- `summon-1602` hooks the connected chat path at `0x14003FB7C` and handles
+  `.s <mob>` (also `/summon <mob>` through `slash-prefix`) for the 27 known
+  1602 mob kinds (0..26) or decimal ids, spawning through `0x140CD6670` and
+  sending the `SUMMON_SYNC` ping. `.s item ...` falls through to the proxy's
+  summon-item mirror. The 1207 `summon-unlocker` is still pinned to 1207 and
+  is not loaded.
 
 ## Portraits and notices
 
 Static analysis of the 1207 chat renderer at `0x140db9110` found direct-head,
-channel-icon and separate cached/badge paths. The client parses an optional
-`look` field in `styled_chat`, but the path used for an ordinary chat portrait
-and the producer of the cached head value remain unverified. The server relays
-only a player's own reported appearance; it does not copy appearances from
-captures. Supplying a made-up look would not be a valid fix. The 1602 portrait path
-has not been re-derived; its addresses remain UNKNOWN.
+channel-icon and separate cached/badge paths. A 1602 `styled_chat` entry
+carries an optional `look` at entry offset `+0x30` (present flag) / `+0x34`
+(packed look), with the style byte at `+0x39` and prefix selector at `+0x38`.
+The 1207 layout builder `0x14018d0d0` and draw function `0x140db9110` draw the
+real head portrait when a look is present and the channel icon (globe for
+global) when it is absent; live tests with the local server's native
+`styled_chat` confirmed both. The server relays only a player's own reported
+appearance; it does not copy appearances from captures. Supplying a made-up
+look would not be a valid fix. The 1602 layout builder/draw addresses have not
+been re-derived beyond the styled-text draw routine `0x140B900B0`.
 
+The renderer expects styled entries to keep the native `Name » Text` layout
+until the layout builder strips the prefix. On 1602 the clientside
+`styled-chat-format` mod hooks the styled-chat handler at `0x14031E4A6`
+(resume `0x14031E4AB`), with a 544-byte stub in `.rdata` at `0x14262DF00`.
+It rewrites both the entry's from-name String (`entry+0x18/+0x20/+0x28`) and
+the entry text String (`entry+0x00/+0x08/+0x10`), sets `entry+0x38 = 1` so
+the builder uses the from-name-only prefix with a space separator, and NOPs
+the six-byte text color-code gate at `0x140B90578` so section-sign colors are
+parsed in styled entries. Own lines use `style: "gold"` (`entry+0x39 == 1`)
+and become `§eName §8>> §eText`; other players use `style: "plain"` and become
+`§7Name §8>> §fText`. The 1207 hook was `0x140268bb6` with the color gate at
+`0x14109bbf8`; two 1207 live clients verified the real head portrait and both
+color schemes.
+
+The server relays only a player's own reported appearance; it does not copy
+appearances from captures. Supplying a made-up look would not be a valid fix.
 In one transparent session, none of 22,805 outfit entries received with the
 self ID known referred to that self ID, including 22,229 entries after the
 client sent its own outfit. This is a limited observation, not proof for other
