@@ -1,4 +1,5 @@
 """Discord bridge tests; all webhook deliveries are intercepted locally."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -52,6 +53,32 @@ class DiscordWebhookTests(unittest.TestCase):
             self.assertTrue(any("delivery failed" in line for line in logs))
             self.assertNotIn(URL, " ".join(logs))
 
+    def test_image_post_uses_multipart_attachment(self):
+        response = MagicMock()
+        opener = MagicMock()
+        opener.open.return_value.__enter__.return_value = response
+        png = b"\x89PNG\r\n\x1a\n" + b"0" * 16
+        with patch.object(discord_webhook.urllib.request, "build_opener", return_value=opener):
+            discord_webhook.post(URL, {"content": "art", "allowed_mentions": {"parse": []}},
+                                 files=[("painting-test.png", png, "image/png")])
+        request = opener.open.call_args.args[0]
+        content_type = request.get_header("Content-type") or request.headers.get("Content-type")
+        self.assertTrue(content_type.startswith("multipart/form-data; boundary="))
+        body = request.data
+        self.assertIn(b'name="payload_json"', body)
+        self.assertIn(b'name="files[0]"; filename="painting-test.png"', body)
+        self.assertIn(b"Content-Type: image/png", body)
+        self.assertIn(png, body)
+        self.assertIn(json.dumps({"content": "art", "allowed_mentions": {"parse": []}}).encode(), body)
+
+    def test_submit_image_can_be_disabled(self):
+        sent = []
+        bridge = discord_webhook.DiscordWebhook(URL, lambda _: None, paintings=False)
+        with patch.object(discord_webhook, "post", side_effect=lambda *a, **k: sent.append((a, k))):
+            bridge.submit_image("art", "painting.png", b"png")
+            bridge.queue.join()
+        self.assertEqual(sent, [])
+
     def test_message_content_mentions_and_length(self):
         sent = []
         bridge = discord_webhook.DiscordWebhook(URL, lambda _: None)
@@ -63,6 +90,76 @@ class DiscordWebhookTests(unittest.TestCase):
         self.assertTrue(sent[0]["content"].startswith("**Test**: @everyone"))
         self.assertLessEqual(len(sent[0]["content"].encode("utf-16-le")) // 2, 2000)
         self.assertTrue(sent[0]["content"].endswith("…"))
+
+    def test_published_painting_is_forwarded_as_png_attachment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "discord-webhook.json").write_text(json.dumps({"enabled": True, "url": URL}), encoding="utf-8")
+            sink = root / "sink.jsonl"
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                port = sock.getsockname()[1]
+            env = dict(os.environ, PEBBLE_PORT=str(port), PEBBLE_STATE_DIR=tmp,
+                       PEBBLE_CAPTURE_DIR=tmp, PEBBLE_REFERENCE_CAPTURE="", PEBBLE_ACCOUNT_DB="",
+                       PEBBLE_UNTAGGED_CHAT="", PEBBLE_ADMIN_API_PORT="",
+                       PEBBLE_DISCORD_TEST_SINK=str(sink))
+            env.update(synthetic_server_environment(tmp))
+            runner = (
+                "import base64,json,os,runpy; from _re import discord_webhook as d\n"
+                "def capture(url,payload,files=None):\n"
+                " rec={'payload':payload}\n"
+                " if files:\n"
+                "  rec['files']=[{'filename':f[0],'content_type':f[2],'b64':base64.b64encode(f[1]).decode()} for f in files]\n"
+                " with open(os.environ['PEBBLE_DISCORD_TEST_SINK'],'a',encoding='utf-8') as f:\n"
+                "  f.write(json.dumps(rec)+'\\n')\n"
+                "d.post=capture\n"
+                "runpy.run_module('_re.server',run_name='__main__')\n"
+            )
+            proc = subprocess.Popen([sys.executable, "-c", runner], cwd=ROOT.parent, env=env,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            wire = None
+            try:
+                for _ in range(100):
+                    try:
+                        wire = Wire(port)
+                        break
+                    except OSError:
+                        if proc.poll() is not None:
+                            self.fail(proc.stderr.read().decode())
+                        time.sleep(.05)
+                self.assertIsNotNone(wire)
+                wire.send({"type": "hello", "version": 4, "name": "WebhookTest"})
+                wire.until("welcome")
+                wire.send({"type": "join", "realm": {"kind": "hall"}})
+                wire.until("joined")
+                draft = {"dimensions": [1, 1], "title": "Webhook Art", "palette": [0] * 256}
+                wire.send({"type": "publish_painting", "painting": {"draft": draft}})
+                wire.until("painting_shared")
+                deadline = time.monotonic() + 4
+                records = []
+                while time.monotonic() < deadline:
+                    if sink.exists():
+                        records = [json.loads(line) for line in
+                                   sink.read_text(encoding="utf-8").splitlines() if line.strip()]
+                        if records:
+                            break
+                    time.sleep(.01)
+                self.assertEqual(len(records), 1)
+                payload = records[0]["payload"]
+                self.assertEqual(payload["allowed_mentions"], {"parse": []})
+                self.assertIn('**WebhookTest** published "Webhook Art" (16x16)', payload["content"])
+                files = records[0]["files"]
+                self.assertEqual(len(files), 1)
+                self.assertTrue(files[0]["filename"].startswith("painting-"))
+                self.assertTrue(files[0]["filename"].endswith(".png"))
+                self.assertEqual(files[0]["content_type"], "image/png")
+                self.assertTrue(base64.b64decode(files[0]["b64"]).startswith(b"\x89PNG\r\n\x1a\n"))
+            finally:
+                if wire:
+                    wire.close()
+                proc.terminate()
+                proc.wait(timeout=5)
+                proc.stderr.close()
 
     def test_only_explicit_global_chat_crosses_bridge(self):
         with tempfile.TemporaryDirectory() as tmp:
