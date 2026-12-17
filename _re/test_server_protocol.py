@@ -2199,6 +2199,34 @@ class ServerProtocol(unittest.TestCase):
             snapshot = self.wire.until("chests")
             self.assertEqual(snapshot["entries"], changed["entries"])
             self.assertIsNone(snapshot["next"])
+            # Non-owners can open a grave but see it empty and cannot change it.
+            other.send({"type": "open_chest", "realm": HOME, "request": 124,
+                        "cells": [top, bottom]})
+            other_opened = other.until("chest_opened")
+            self.assertEqual(other_opened["stores"], [
+                {"position": bottom, "items": []},
+                {"position": top, "items": []}])
+            other.send({"type": "chest_part", "realm": HOME, "request": 124,
+                        "store": {"position": top,
+                                  "items": [{"slot": 0, "id": 9, "n": 1}]}})
+            other.send({"type": "close_chest", "realm": HOME, "request": 124,
+                        "changed": True})
+            other.until("chest_prepared")
+            other.until("chests_changed")
+            other.until("chest_committed")
+            self.wire.until("chests_changed")
+            self.wire.send({"type": "get_chests", "realm": HOME, "after": None})
+            self.assertEqual(self.wire.until("grave_owned")["cells"], [top])
+            self.assertEqual(self.wire.until("chests")["entries"], changed["entries"])
+            # A non-owner cannot break or replace someone else's gravestone;
+            # the server echoes the original state so the breaker restores it.
+            other.send({"type": "edit_blocks", "realm": HOME, "edits": [
+                {"position": top, "state": 0}]})
+            denied = other.until("blocks_changed")
+            self.assertEqual(denied["edits"], [{"position": top, "state": grave_state}])
+            self.assertEqual(self.wire.until("blocks_changed")["edits"],
+                             [{"position": top, "state": grave_state}])
+            self.assertEqual(self.wire.until("grave_owned")["cells"], [top])
             # Breaking the gravestone (data 15 has shape bits) must not be
             # mistaken for placing a full block on a halfblock.
             self.wire.send({"type": "edit_blocks", "realm": HOME, "edits": [

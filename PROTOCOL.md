@@ -382,7 +382,10 @@ creation (`chest_opened` → `chest_prepared` → `chests_changed` →
 `shut_live_chest` and `chests_changed` for ordinary chests. Gravestone block
 edits broadcast `blocks_changed` to both players, notify the owner with
 `grave_owned`, and breaking a gravestone removes its whole box and broadcasts
-`chests_changed`. On startup the server backfills missing gravestone edits
+`chests_changed`. Only the grave owner can break/replace the gravestone or
+change its contents: a non-owner's gravestone edit is echoed back with the
+previous state, and opening another player's grave shows empty read-only
+stores. On startup the server backfills missing gravestone edits
 and chest cells from saved progress `graves` and `inventory.containers`. The
 halfblock placement correction only applies when placing a non-zero block onto
 a non-gravestone shape cell, so breaking gravestones and other shaped blocks
