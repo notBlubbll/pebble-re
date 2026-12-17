@@ -118,7 +118,8 @@ class ServerProtocol(unittest.TestCase):
                     PEBBLE_ADMIN_USERS="Test,OfflineTest2", PEBBLE_UNTAGGED_CHAT="",
                     PEBBLE_PEBBLE_STYLE_USERS="", PEBBLE_ADMIN_API_PORT="",
                     PEBBLE_ADMIN_API_TOKEN_FILE="", PEBBLE_SYNC_SIM="0",
-                    PEBBLE_NOTICE_GRACE_SECONDS="0.1", PEBBLE_JOIN_NOTICE_DELAY="0")
+                    PEBBLE_NOTICE_GRACE_SECONDS="0.1", PEBBLE_JOIN_NOTICE_DELAY="0",
+                    PEBBLE_HUB_PORTAL_INTERVAL="0")
         env.update(self.fixture_env)
         env.update(getattr(self, "extra_env", {}))
         self.proc = subprocess.Popen([sys.executable, str(ROOT / "server.py")], env=env,
