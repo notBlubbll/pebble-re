@@ -57,6 +57,8 @@ which is plain text. The emulator is incomplete and not production-ready.
   portrait observations for build 2026121207
 - [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) — packaging, self-updater, `gpu.txt`
   build gate, website/Ko-fi funnel, telemetry and the server advertisement file
+- [`docs/NO_GPU.md`](docs/NO_GPU.md) — run Pebble on a Windows VM with no GPU using
+  Mesa lavapipe (software Vulkan), including the tested `gpu.txt` and registry setup
 - [`docs/RENDERER.md`](docs/RENDERER.md) — WGSL text windows, terrain
   vertex/fragment variants, bind groups, texture-array conventions, naga and backend split
 - [`docs/ENGINE.md`](docs/ENGINE.md) — engine stack, crate and module map,

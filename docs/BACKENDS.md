@@ -68,6 +68,9 @@ Adapter *type* is classified from the name (`llvmpipe`, `swiftshader`, `softpipe
 `warp`, `apple m`, `intel uhd`, `nvidia geforce`, …) so `software` can also be reached by
 letting auto-selection land on a software adapter.
 
+For a Windows VM with no GPU, see [`NO_GPU.md`](NO_GPU.md) for the
+working Mesa lavapipe (software Vulkan) setup and commands.
+
 ## Notes
 
 - DX12 and Vulkan are the only accelerated paths on Windows; `gl` goes through
