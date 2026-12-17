@@ -402,6 +402,17 @@ halfblock placement correction only applies when placing a non-zero block onto
 a non-gravestone shape cell, so breaking gravestones and other shaped blocks
 removes them instead of moving the break one cell up.
 
+The client keeps an edit batch pending and retries the whole batch every ~3.2 s
+until a `blocks_changed` with `by` equal to its own player id echoes the exact
+batch it sent (same edit count, positions and states). When the server corrects
+or hides edits (halfblock placement, denied grave break, hidden gravestone), it
+first sends the sender that exact echo with `by` = sender id and then, if the
+viewer's final edits differ, a follow-up `blocks_changed` with the corrected
+edits and a non-matching `by` (empty string). Other clients receive only the
+corrected world state. Without the separate echo a corrected batch would never
+confirm, and its periodic retry would overwrite later edits (broken blocks
+returning).
+
 Hallway block editing is enabled in the server code. On reload, the original
 unparsed snapshot is followed by additional pages containing saved ordinary
 edits. Wire tests cover persistence, but real-client replay and duplicate-cell

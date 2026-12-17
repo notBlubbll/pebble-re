@@ -1486,32 +1486,64 @@ def handle_time_command(c, state, action, value):
     cheat_notice(c, state, text)
 
 
-def broadcast_blocks_changed(r, revision, by, edits, chest_cells):
-    """Broadcast blocks_changed, hiding gravestones from non-owners."""
+def _visible_blocks_edits(r, ident, edits, chest_cells):
+    """Hide gravestones owned by someone else from one viewer."""
+    visible = []
+    for edit in edits:
+        pos = edit["position"]
+        state = edit["state"]
+        if (state >> 6) == GRAVESTONE_BLOCK_ID:
+            cell = chest_cells.get(pos_key(pos))
+            owner = cell.get("owner") if isinstance(cell, dict) else None
+            if isinstance(owner, str) and owner != ident:
+                visible.append({"position": pos,
+                                "state": base_block_state(r, pos)})
+                continue
+        visible.append(edit)
+    return visible
+
+
+def broadcast_blocks_changed(r, revision, by, edits, chest_cells, ack_edits=None):
+    """Broadcast blocks_changed, hiding gravestones from non-owners.
+
+    The client only clears its retried pending edit batch when a
+    blocks_changed whose by is its own id echoes the exact edits it sent
+    (same count, positions and states).  When the server corrected an
+    edit (halfblock placement, denied grave break, hidden grave), send
+    the sender that exact acknowledgement first and then the corrected
+    world state with a non-matching by so the batch is confirmed.
+    """
     with lock:
         targets = [(ident, CLIENTS.get(ident)) for ident in CLIENTS]
     rendered = {}
     for ident, sock in targets:
         if sock is None:
             continue
-        visible = []
-        for edit in edits:
-            pos = edit["position"]
-            state = edit["state"]
-            if (state >> 6) == GRAVESTONE_BLOCK_ID:
-                cell = chest_cells.get(pos_key(pos))
-                owner = cell.get("owner") if isinstance(cell, dict) else None
-                if isinstance(owner, str) and owner != ident:
-                    visible.append({"position": pos,
-                                    "state": base_block_state(r, pos)})
-                    continue
-            visible.append(edit)
-        sig = json.dumps(visible, sort_keys=True)
-        if sig not in rendered:
-            rendered[sig] = {"type": "blocks_changed", "realm": r,
-                             "revision": revision, "by": by, "edits": visible}
+        visible = _visible_blocks_edits(r, ident, edits, chest_cells)
+        messages = []
+        if ack_edits is not None and ident == by:
+            ack_sig = json.dumps(ack_edits, sort_keys=True)
+            if ack_sig not in rendered:
+                rendered[ack_sig] = {"type": "blocks_changed", "realm": r,
+                                     "revision": revision, "by": by,
+                                     "edits": ack_edits}
+            messages.append(rendered[ack_sig])
+            if visible != ack_edits:
+                fix_sig = "fix:" + json.dumps(visible, sort_keys=True)
+                if fix_sig not in rendered:
+                    rendered[fix_sig] = {"type": "blocks_changed", "realm": r,
+                                         "revision": revision, "by": "",
+                                         "edits": visible}
+                messages.append(rendered[fix_sig])
+        else:
+            sig = json.dumps(visible, sort_keys=True)
+            if sig not in rendered:
+                rendered[sig] = {"type": "blocks_changed", "realm": r,
+                                 "revision": revision, "by": by, "edits": visible}
+            messages.append(rendered[sig])
         try:
-            send(sock, rendered[sig])
+            for packet in messages:
+                send(sock, packet)
         except OSError:
             try:
                 sock.shutdown(socket.SHUT_RDWR)
@@ -3841,7 +3873,7 @@ def handle(c, addr):
                         save_edits(key, ed, revision)
                         ent["revision"] = revision
                         broadcast_blocks_changed(r, revision, state["id"], corrected,
-                                                  chest_cells)
+                                                  chest_cells, ack_edits=edits)
                         for bpos, bstate in broken:
                             broadcast_realm(r, {"type": "block_damage", "realm": r,
                                                 "at": bpos, "state": bstate,

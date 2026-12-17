@@ -2420,7 +2420,15 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(changed["edits"], [{"position": [2, 65, 3], "state": 528}])
         self.wire.send({"type": "edit_blocks", "realm": HALL, "edits": [
             {"position": [2, 65, 3], "state": 512}]})
+        # The client confirms its pending batch only when blocks_changed
+        # with its own by echoes the exact edits it sent, so the server
+        # acknowledges first and then sends the corrected world state.
+        ack = self.wire.until("blocks_changed")
+        self.assertEqual(ack["by"], PLAYER)
+        self.assertEqual(ack["edits"], [
+            {"position": [2, 65, 3], "state": 512}])
         changed = self.wire.until("blocks_changed")
+        self.assertNotEqual(changed["by"], PLAYER)
         self.assertEqual(changed["edits"], [
             {"position": [2, 65, 3], "state": 528},
             {"position": [2, 66, 3], "state": 512}])
