@@ -189,7 +189,10 @@ forwarding are experimental; the user reports seeing both guests in `/list`.
 The local `/tpa` wire flow now forwards requests and accepts, expires pending
 requests after 60 seconds (a local policy, not a verified official timeout), and
 sends a cross-realm join and target player on acceptance. In-game `/tpa` worked
-when a Magic Mirror was available; denial behavior is not verified. The server
+when a Magic Mirror was available; denial behavior is not verified. The local
+server also accepts `.tpahere`/`/tpahere <player>`: it sends the same
+`teleport_request` shape, remembers the here direction server-side, and on
+`teleport_accept` moves the accepter to the requester instead. The server
 advertises `welcome.mirror:true` by default (`PEBBLE_SERVER_MIRROR=0` disables
 it), but static analysis found no evidence that it bypasses the client's `/tpa`
 item check. A separate internal event changes the checked client flag, but its

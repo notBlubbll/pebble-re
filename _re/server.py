@@ -2043,9 +2043,9 @@ def dot_command(c, state, text):
         set_spawn_here(c, state)
     elif head == ".tp":
         teleport_player(c, state, parse_tp_position(parts, state))
-    elif head == ".tpa":
+    elif head in (".tpa", ".tpahere"):
         if not arg_text:
-            cheat_notice(c, state, "Use /tpa <player>")
+            cheat_notice(c, state, f"Use {head} <player>")
         else:
             wanted = arg_text.lstrip("@").casefold()
             with lock:
@@ -2062,7 +2062,7 @@ def dot_command(c, state, text):
                 cheat_notice(c, state, f"No online player named {arg_text}.")
             elif target["id"] == state["id"]:
                 cheat_notice(c, state, "You cannot teleport to yourself.")
-            elif request_teleport(c, state, target["id"]):
+            elif request_teleport(c, state, target["id"], here=head == ".tpahere"):
                 cheat_notice(c, state, f"Teleport request sent to {target['name']}.")
     elif head in (".tpaccept", ".tpyes"):
         requester_id = None
@@ -2083,8 +2083,9 @@ def dot_command(c, state, text):
         else:
             now = time.monotonic()
             with lock:
-                pending = [(expiry, req) for (req, dest), expiry in TELEPORT_REQUESTS.items()
-                           if dest == state["id"] and expiry > now]
+                pending = [(_teleport_expiry(entry), req)
+                           for (req, dest), entry in TELEPORT_REQUESTS.items()
+                           if dest == state["id"] and _teleport_expiry(entry) > now]
             if pending:
                 requester_id = max(pending)[1]
         if requester_id is None:
@@ -2097,7 +2098,8 @@ def dot_command(c, state, text):
             now = time.monotonic()
             if arg_text:
                 wanted = arg_text.lstrip("@").casefold()
-                for (req, dest), expiry in list(TELEPORT_REQUESTS.items()):
+                for (req, dest), entry in list(TELEPORT_REQUESTS.items()):
+                    expiry = _teleport_expiry(entry)
                     if dest != state["id"] or expiry <= now:
                         continue
                     peer = SESSIONS.get(req)
@@ -2106,8 +2108,9 @@ def dot_command(c, state, text):
                         requester_id = req
                         break
             else:
-                pending = [(expiry, req) for (req, dest), expiry in TELEPORT_REQUESTS.items()
-                           if dest == state["id"] and expiry > now]
+                pending = [(_teleport_expiry(entry), req)
+                           for (req, dest), entry in TELEPORT_REQUESTS.items()
+                           if dest == state["id"] and _teleport_expiry(entry) > now]
                 if pending:
                     requester_id = max(pending)[1]
             if requester_id is not None:
@@ -2723,11 +2726,15 @@ def admin_message(kind, text, target, style="plain"):
                 pass
     return sent
 
-def request_teleport(c, state, target_id):
+def _teleport_expiry(entry):
+    return entry[0] if isinstance(entry, tuple) else entry
+
+
+def request_teleport(c, state, target_id, here=False):
     with lock:
         now = time.monotonic()
-        for key, expiry in list(TELEPORT_REQUESTS.items()):
-            if expiry <= now:
+        for key, entry in list(TELEPORT_REQUESTS.items()):
+            if _teleport_expiry(entry) <= now:
                 TELEPORT_REQUESTS.pop(key, None)
         target = SESSIONS.get(target_id) if isinstance(target_id, str) else None
         if not target or target_id == state["id"] or not target.get("joined") or not state.get("joined"):
@@ -2737,7 +2744,7 @@ def request_teleport(c, state, target_id):
         if key in TELEPORT_REQUESTS:
             send(c, {"type": "error", "message": "there is already a pending teleport request"})
             return False
-        TELEPORT_REQUESTS[key] = now + 60
+        TELEPORT_REQUESTS[key] = (now + 60, bool(here))
         try:
             send(CLIENTS[target_id], {"type": "teleport_request", "from": player_info(state)})
         except (OSError, KeyError):
@@ -2749,10 +2756,26 @@ def request_teleport(c, state, target_id):
 def accept_teleport(c, state, requester_id):
     with lock:
         key = (requester_id, state["id"])
-        expiry = TELEPORT_REQUESTS.pop(key, None) if isinstance(requester_id, str) else None
+        entry = TELEPORT_REQUESTS.pop(key, None) if isinstance(requester_id, str) else None
+        expiry = _teleport_expiry(entry) if entry is not None else None
+        here = bool(entry[1]) if isinstance(entry, tuple) and len(entry) > 1 else False
         requester = SESSIONS.get(requester_id) if isinstance(requester_id, str) else None
         if not expiry or expiry <= time.monotonic() or not requester or not state.get("joined"):
             send(c, {"type": "error", "message": "Teleport request is no longer available."})
+            return
+        if here:
+            if requester.get("pos") is None:
+                send(c, {"type": "error", "message": "Their position is not available yet."})
+                return
+            try:
+                if state.get("realm") != requester.get("realm"):
+                    join_realm(c, state, requester["realm"])
+                send(c, {"type": "poses", "players": [
+                    {"id": requester["id"], "position": requester["pos"],
+                     "yaw": normalized_yaw(requester.get("yaw", 0.0))}]})
+                send(c, {"type": "teleported", "target": player_info(requester)})
+            except (OSError, KeyError):
+                send(c, {"type": "error", "message": "Requesting player is unavailable."})
             return
         if state.get("pos") is None:
             send(c, {"type": "error", "message": "Your position is not available yet."})
@@ -3519,6 +3542,8 @@ def handle(c, addr):
                         set_spawn_here(c, state)
                     elif slash_cmd == "tp":
                         teleport_player(c, state, parse_tp_position(slash_parts, state))
+                    elif slash_cmd in ("tpa", "tpahere", "tpaccept", "tpdeny"):
+                        dot_command(c, state, "." + slash_text[1:])
                     elif parse_time_command("." + slash_text[1:]) is not None:
                         action, value = parse_time_command("." + slash_text[1:])
                         handle_time_command(c, state, action, value)
@@ -3557,6 +3582,8 @@ def handle(c, addr):
                         set_spawn_here(c, state)
                     elif cmd == "tp":
                         teleport_player(c, state, parse_tp_position(parts, state))
+                    elif cmd in ("tpa", "tpahere", "tpaccept", "tpdeny"):
+                        dot_command(c, state, "." + text[1:].strip())
                     elif cmd in ("gamemode", "gm", "creative", "survival", "spectator"):
                         choice = cmd if cmd in MODES else (parts[1].lower() if len(parts) > 1 else "")
                         mode = {"0": "survival", "survival": "survival", "1": "creative",

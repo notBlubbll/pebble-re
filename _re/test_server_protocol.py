@@ -1796,6 +1796,33 @@ class ServerProtocol(unittest.TestCase):
         finally:
             other.close()
 
+    def test_dot_tpahere_moves_accepter_to_requester(self):
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "OfflineTest2"})
+            other.until("welcome")
+            self.join(DIM)
+            other.send({"type": "join", "realm": HOME})
+            other.until("joined")
+            other.send({"type": "pose", "position": [10.0, 20.0, 30.0], "yaw": 1.0})
+            other.send({"type": "ping", "nonce": 32})
+            other.until("pong")
+            self.wire.send({"type": "channel_chat", "text": ".tpahere OfflineTest2",
+                            "global": True, "look": 0})
+            notice = self.wire.until("styled_chat")
+            self.assertIn("Teleport request sent", notice["text"])
+            request = other.until("teleport_request")
+            self.assertEqual(request["from"]["id"], PLAYER)
+            other.send({"type": "channel_chat", "text": ".tpaccept",
+                        "global": True, "look": 0})
+            self.assertEqual(other.until("joined")["realm"], DIM)
+            poses = other.until("poses")
+            self.assertEqual(poses["players"][0]["id"], PLAYER)
+            self.assertEqual(poses["players"][0]["position"], [0.0, 64.0, 0.0])
+            self.assertEqual(other.until("teleported")["target"]["id"], PLAYER)
+        finally:
+            other.close()
+
     def test_progress_switch_and_edits_survive_restart(self):
         payload = json.dumps({"inventory": {"main": ["stone"]},
                               "location": {"realm": HOME},
