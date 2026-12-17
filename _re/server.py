@@ -2976,13 +2976,21 @@ def handle(c, addr):
                 with lock:
                     data = load_chest_data(key)
                     stores = []
+                    locked = []
                     for pos in cells_list:
-                        cell = data["cells"].get(pos_key(pos))
-                        stores.append({"position": pos,
-                                       "items": list(cell["items"]) if cell else None})
+                        pkey = pos_key(pos)
+                        cell = data["cells"].get(pkey)
+                        if (isinstance(cell, dict) and cell.get("grave")
+                                and isinstance(cell.get("owner"), str)
+                                and cell["owner"] != state["id"]):
+                            locked.append(pkey)
+                            stores.append({"position": pos, "items": []})
+                        else:
+                            stores.append({"position": pos,
+                                           "items": list(cell["items"]) if cell else None})
                     state["chest_open"] = {"request": request, "realm": r,
                                            "cells": [pos_key(pos) for pos in cells_list],
-                                           "parts": {}}
+                                           "locked": locked, "parts": {}}
                     send(c, {"type": "chest_opened", "realm": r,
                              "request": request, "stores": stores})
             elif t == "chest_part":
@@ -3015,10 +3023,16 @@ def handle(c, addr):
                     data = load_chest_data(key)
                     cells = data["cells"]
                     box = f"{state['id']}:{secrets.token_hex(6)}"
+                    locked = set(session.get("locked") or [])
                     touched = []
                     for pkey in session.get("cells", []):
                         existing = cells.get(pkey)
                         part = session.get("parts", {}).get(pkey)
+                        if pkey in locked:
+                            if existing is not None:
+                                existing["open"] = False
+                            touched.append(pkey)
+                            continue
                         if existing is None:
                             cells[pkey] = {"items": part if part is not None else [],
                                            "owner": state["id"], "grave": True,
@@ -3110,6 +3124,10 @@ def handle(c, addr):
                         cell = {"items": [], "owner": None, "grave": False,
                                 "box": f"chest:{pkey}", "open": False}
                         cells[pkey] = cell
+                    if (cell.get("grave") and isinstance(cell.get("owner"), str)
+                            and cell["owner"] != state["id"]):
+                        send(c, {"type": "chest_edited", "realm": r, "edit": edit, "kept": True})
+                        continue
                     before_filled = bool(cell["items"])
                     by_slot = {item["slot"]: item for item in cell["items"]}
                     item = msg.get("item")
@@ -3693,12 +3711,24 @@ def handle(c, addr):
                     with lock:
                         ent = REALMS.setdefault(key, new_realm(r))
                         ed = load_edits(key)
+                        chest_data = load_chest_data(key)
+                        chest_cells = chest_data["cells"]
                         corrected = []
                         broken = []
                         for edit in edits:
                             pos = list(edit["position"])
                             new_state = edit["state"]
                             prev = current_block_state(r, tuple(pos))
+                            if (isinstance(prev, int) and (prev >> 6) == GRAVESTONE_BLOCK_ID
+                                    and new_state != prev):
+                                cell = chest_cells.get(pos_key(pos))
+                                owner = cell.get("owner") if isinstance(cell, dict) else None
+                                if isinstance(owner, str) and owner != state["id"]:
+                                    # Non-owners cannot break or replace someone else's
+                                    # gravestone; send the previous state back so the
+                                    # breaker's client restores the block.
+                                    corrected.append({"position": pos, "state": prev})
+                                    continue
                             if new_state == 0 and isinstance(prev, int) and prev != 0:
                                 broken.append((pos, prev))
                             prev_shape = ((prev & 63) >> 3) if isinstance(prev, int) else 0
@@ -3728,8 +3758,6 @@ def handle(c, addr):
                                                 "damage": 1.0, "breaker": state["id"]})
                         # Keep the per-realm chest ledger in step with gravestone
                         # and chest block edits, and notify grave owners.
-                        chest_data = load_chest_data(key)
-                        chest_cells = chest_data["cells"]
                         chest_dirty = False
                         removed_boxes = set()
                         removed_entries = []
