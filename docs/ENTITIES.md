@@ -92,8 +92,9 @@ historical; 1602's `summon-1602` accepts only `0..26` from the table above.
 The 1602 mob-kind name getter is `0x140C79D10`: it reads the kind byte at
 `record+0x318` (special-casing kind 8 with `[record+0xA8] != 0` as
 `sneak_chest`) and dispatches through a 27-entry jump table at
-`0x14258EDDC` (kinds `0..26`). Kinds `15..26` use length/pointer arrays at
-`0x1425ADB48`/`0x1425ADB58`. The 1602 spawn routine `0x140CD6670` takes the
+`0x14258EDDC` (kinds `0..26`). Kinds `15..24` and `26` use length/pointer
+arrays at `0x1425ADB48`/`0x1425ADB58`; kind `25` (`bat`) is a separate
+direct arm at `0x140C79E46`. The 1602 spawn routine `0x140CD6670` takes the
 kind in `r8d`, stores its low byte at `record+0x318`, and pushes the new
 `0x320`-byte record into the mob Vec at `client+0x400` (cap/ptr/len
 `client+0x410/+0x418/+0x420`). There is no upper-bound check for kinds above
@@ -328,12 +329,13 @@ entity is spawnable, has a stable ID, or behaves as its name suggests. The
 `dwarf`, `mawkin`, `paintling` and `kin` models and the newness of `snowfolk`
 remain UNKNOWN.
 
-The checker scripts in this repository are still pinned to the 1207 build
-(SHA256 `8ADE0046...535610`, 1207 table offsets and counts), so they do not
-currently reproduce the 1602 tables above. `_re/entity_catalog.py --check`
-reads the executable and this document and does not access or modify saves,
-clients, assets or services; `_re/entity_kinds.py --check` (optional Python
-`unicorn`) uses synthetic inputs and does not start or attach to the game.
-Both need their anchors and counts updated for 1602 before they will pass: the
-death-cause count is now 43, the model-key count 159, and the summon table is
-gone. That update was not made here (this document is the only file changed).
+The checker scripts in this repository are pinned to the 1602 build (SHA-256
+`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`, 1602 table
+offsets and counts) and reproduce the tables above:
+`_re/entity_catalog.py --check` verifies `summon1602` (27 kinds / 28 names),
+`death_cause` (43), `model_keys` (159) and `mob_rules` (9) against this
+document; `_re/entity_kinds.py --check` (optional Python `unicorn`) emulates
+the 1602 mob-kind getter `0x140C79D10` on synthetic records, including the
+kind-8 `sneak_chest` variant, and does not start or attach to the game. Neither
+script accesses or modifies saves, clients, assets or services. The 1207
+parser/legacy blocks above remain historical notes and are not re-emulated.

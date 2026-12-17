@@ -96,7 +96,8 @@ entries).
    `field.cleared_state_length`), `god_mode_1207.py` (`field.health`),
    `speed_1207.py` (`field.speed_stat`), `summon_1602.py` (mob container /
    registry / position offsets and spawn wrapper), and `chat_notice_1207.py`
-   (stack offsets, realm discriminant, message-loop continuation).
+   (stack offsets, realm discriminant, message-loop continuation, snowfolk
+   vector/record offsets and the `0x1400DAD00` helper call).
 4. Re-run `--verify-1602`, the hash-pinned tests, and
    `mods\launch.cmd --dry-run` before shipping.
 
@@ -387,7 +388,7 @@ NOP'd separately if MINECART/WIZARD_HAT should become creatable.
 ### Teleport routine 0x14006F1C0
 
 `tp.teleport_routine` is called from the `/tp` arm at `0x14006E4FA`
-(`E8 C1 0C 00 00`), after `/t`+`p` matching at `0x14006E4B0` and the
+(`E8 C1 0C 00 00`), after `/t`+`p` matching at `0x14006E4AE` and the
 `[client+0x14DF4] == 1` check. `.pdata` `0x14006F1C0..0x14006F8F8`.
 
 Prologue:
@@ -514,12 +515,15 @@ is unchanged.
 | fly capability | 0x14DF5 | mode applier 0x14031E60C (likely) |
 | fly toggle | 0x1460B | motion flags2 bit 1, 0x1403B7610 |
 | on ground | 0x14606 | motion flags2 bit 0, 0x1403B7619 |
-| in water | 0x1460A | motion flags2 bit 2 compare |
-| water depth | 0x14918 | float compared with 0.5 in pose builder |
-| pose stage | 0xB94B | stage bits 3..5 of motion flags2 |
+| in water | 0x1460A | motion flags2 bit 2 compare at 0x1403B7622 |
+| water depth | 0x14918 | float compared with 0.5 at 0x1403B762B |
+| pose stage | 0xB94B | stage bits 3..5 of motion flags2 at 0x1403B763F |
 | pose-motion latch | 0xB94A | PBMOTN v4 writer 0x14034F649; reader 0x1403B7866 |
 | chat-channel latch | 0xB982 | PBCHST v4 writer 0x1403417FD; reader 0x140047CF6 |
 | chat vector cap/ptr/len | 0x13848 / 0x13850 / 0x13858 | chat printer 0x1402C39AA; `/clearchat` handler |
+| snowfolk vector cap/ptr/len | 0x10A58 / 0x10A60 / 0x10A68 | 0x1400DAD00 push helper; live Home/Hall snowman records |
+| snowfolk record position/yaw | +0x78 / +0x84 | live 0x90-byte snowman records |
+| snowfolk record kind/variant/state | +0x8C / +0x8D / +0x88 | live records; kind 1 / variant 0 / state 0 = snowman |
 
 ## String tables and catalogue anchors
 
@@ -773,25 +777,14 @@ test owner +0x48A0, position cluster +0x5F28).
 ## Limitations
 
 - Locators are semantic patterns, not a full decompiler. If an update changes
-1. Re-pin `SOURCE_SHA256`/`BUILD_SHA256` in the patchers and the
-   `target_build` integer in `mods/clientside/src/build_pbmod.py`; update any
-   hash-pinned tests. The launcher reads the Python mod definitions directly,
-   so no `.pbmod` rebuild is needed; optional exports go to a fresh directory
-   (`build_pbmod.py` refuses to overwrite existing `.pbmod` files).
-2. Replace every VA/field offset from the report, using `cave.<section>` for
-   stub bases; confirm the spare bytes still fit and remain zero before relying
-   on a cave. `gold-stub` and `clear-stub` in `slash_prefix_1207.py` are
-   `cave.idata + len(SPAWN_STUB)` and `+ len(GOLD_STUB)` (currently
-   `0x142B65359` and `0x142B8EB00`).
-3. Check fields embedded **inside stub byte arrays** (not just Python
-   constants) and every baked relative call/jump displacement; rebuild or patch
-   those whenever a target moves. Embedded fields include
-   `slash_prefix_1207.py` (`field.spectator`, `field.coins`,
-   `field.spawn_point`, `field.position`, `field.prev_position`,
-   `field.velocity`, `field.cleared_state_offset`,
-   `field.cleared_state_length`), `god_mode_1207.py` (`field.health`),
-   `speed_1207.py` (`field.speed_stat`), `summon_1602.py` (mob container /
-   registry / position offsets and spawn wrapper), and `chat_notice_1207.py`
-   (stack offsets, realm discriminant, message-loop continuation).
-4. Re-run `--verify-1602`, the hash-pinned tests, and
-   `mods\launch.cmd --dry-run` before shipping.
+  code shape, `harvest_offsets.py` reports `ERROR` for that anchor even if the
+  feature still exists; inspect the locator and update the pattern.
+- `dispatcher.epilogue = 0x14006E870` is medium confidence (the compiler split
+  the old two-free block between `0x14006E870` and `0x14006ECD5`);
+  `dispatcher.v_done = 0x14006ECD5` is certain. `field.fly_capability = 0x14DF5`
+  is a semantic match by the mode-apply routine, not proven by a separate
+  capability getter.
+- The 1602 checkers `_re/entity_catalog.py` and `_re/entity_kinds.py` verify
+  the entity tables and mob-kind getter against the pinned 1602 build; the
+  older item/block/command catalogue tools remain pinned to 1207 and are
+  historical unless re-run on a 1207 binary.

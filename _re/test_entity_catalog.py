@@ -1,4 +1,4 @@
-"""Tests for the read-only 1207 entity string-table checker."""
+"""Tests for the read-only 1602 entity string-table checker."""
 from pathlib import Path
 import struct
 import sys
@@ -75,7 +75,7 @@ class DocumentTests(unittest.TestCase):
 
     def test_installed_build_and_document_when_available(self):
         if not ec.DEFAULT_EXE.is_file():
-            self.skipTest("1207 executable not present")
+            self.skipTest("1602 executable not present")
         data = ec.DEFAULT_EXE.read_bytes()
         tables = ec.extract_tables(data)
         document = (ec.ROOT / "docs" / "ENTITIES.md").read_text(encoding="utf-8")

@@ -62,7 +62,8 @@ verified static deltas from the 2026121602 offset reports; docs that still cite
   built-in `/summon` command, but the clientside `summon-1602` mod supplies it
   through `.s <mob>` for the 27 known 1602 mob kinds `0..26` (see
   [`docs/ENTITIES.md`](docs/ENTITIES.md)); there is no snowman mob kind in
-  1602. The 13-entry multiplayer command table is unchanged.
+  1602 (snowmen are separate 0x90-byte snowfolk records). The 13-entry
+  multiplayer command table is unchanged.
 - **Offsets**: re-derived 1602 anchors include item registry init
   `0x140BDE4A0`, block constructor `0x140814980`, dispatcher `0x14006CF30`,
   item-name pool `0x1425689C8`, death-cause table `0x14255FCD0` and model-key
@@ -161,7 +162,9 @@ client-field offsets and documented string tables for a new build; it now
 carries the `2026121602` reference map (`--verify-1602`, with `--verify-1207`
 kept as an alias) and resolves every anchor against the installed build.
 [`docs/OFFSETS.md`](docs/OFFSETS.md) documents the 1602 anchor reference and the
-historical 1207 address map.
+historical 1207 address map. `_re/entity_catalog.py --check` and
+`_re/entity_kinds.py --check` verify the 1602 entity string tables and
+mob-kind getter against the installed build.
 `_re/minecraft_import.py` imports Minecraft
 Java Anvil map areas into a local editable Hall template for the proxy; see
 [`docs/PROXY.md`](docs/PROXY.md).

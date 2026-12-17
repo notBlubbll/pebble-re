@@ -27,8 +27,8 @@ results; this section records what was verified statically against 1602. The
 1602 block IDs are **UNKNOWN** because the modelled lookup was not re-run on
 this build.
 
-Address mapping: `.text` `VA = file_offset + 0x14000C00` (same delta as
-1207); `.rdata` `VA = file_offset + 0x14001800` (1207 used `+0x140002400`).
+Address mapping: `.text` `VA = file_offset + 0x140000C00` (same delta as
+1207); `.rdata` `VA = file_offset + 0x140001800` (1207 used `+0x140002400`).
 The `state = (block_id << 6) | data` encoding is a 1207 finding; the 1602
 lookup address was not re-derived in the available analysis, so the encoding is
 unverified for 1602.
@@ -37,7 +37,7 @@ Block constructor: starts at **`0x140814980`** (function
 `0x140814980`–`0x14082A59D`, size `0x15C1D`); the stop point is
 **UNKNOWN** for 1602 (the 1207 stop was `0x1410d4cdd`). The air record is
 built first from `air` at `0x1425259B0` and `Air` at `0x1425259B3`
-(length 3 each; stores `0x1408149F2`–`0x140814A34`). The 256-entry vector
+(length 3 each; stores `0x1408149F2`–`0x140814A3C`). The 256-entry vector
 check is at `0x14082616F`; the following copy loop is driven by the 38-entry
 u16 index list at `0x142527138` (values 11, 12, 13, 14, 19–33, 145–163).
 
@@ -140,7 +140,7 @@ separate concepts; no formula relating block IDs to item IDs is claimed.
 
 The constructor beginning at `0x1410c1b90` (1602: `0x140814980`) creates 64-byte records. The first
 record receives explicit `air` / `Air` pointers and lengths at
-`0x1410c1bff`–`0x1410c1c1c` (1602: `air` at `0x1425259B0`, `Air` at `0x1425259B3`, stores `0x1408149F2`–`0x140814A34`); the lookup selects it for state zero.
+`0x1410c1bff`–`0x1410c1c1c` (1602: `air` at `0x1425259B0`, `Air` at `0x1425259B3`, stores `0x1408149F2`–`0x140814A3C`); the lookup selects it for state zero.
 The constructor checks that the initial vector has 256 entries at
 `0x1410d37bd`. It then copies selected earlier records to later indexes and
 clears their original name pairs (`0x1410d38e7`–`0x1410d3938`). This is

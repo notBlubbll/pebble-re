@@ -30,7 +30,7 @@ the default scheme it should send its handshake first.
 
 ## Framing
 
-`0x140a50b50` (encode) / `0x140aa3750` (decode error path):
+`0x140618B50` (encode frame; function `0x140618B50..0x140618D6A`) / `0x14068E7E0` (decode error helper):
 
 - 4-byte **big-endian** length prefix, then that many bytes of UTF-8 JSON
 - frame cap `0x4000` = 16384 bytes → error `frame is too large`
@@ -134,11 +134,11 @@ nonces are echoed unchanged. Without the +1 replies the client never sends
 Build 2026121602 still contains the v3 request and v4 reply comparisons and the
 latches they set, so the `+1` pong is still required. The 1602 tags are built as
 64-bit immediates, so a plain string search for `PBGRND` fails. Verified 1602
-examples: `PBMOTN\0\x03` compare at file offset `0x349153` and
-`PBMOTN\0\x04` at `0x34dae6`; the v4 match at `0x14034f649` executes
+examples: `PBMOTN\0\x03` compare at file offset `0x34915B` and
+`PBMOTN\0\x04` at `0x34DAF6`; the v4 match at `0x14034f649` executes
 `mov byte [rax+0xb94a],1` (enables `pose_motion`). `PBGRND\0\x04` at file
-offset `0x174f62` sets `[rsi+0x4c9f]` to 1 (ground ledger ready);
-`PBCHST\0\x04` at `0x340be9` sets `[rax+0xb982]` to 1 (channel-chat latch).
+offset `0x174F68` sets `[rsi+0x4c9f]` to 1 (ground ledger ready);
+`PBCHST\0\x04` at `0x340BEF` sets `[rax+0xb982]` to 1 (channel-chat latch).
 The echo-only tags still exist in 1602 but have not been re-verified there.
 
 ### Ground items: observed drop and pickup packets

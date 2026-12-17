@@ -54,7 +54,7 @@ The file ends at the `.reloc` raw end (`0x2b88000`, RVA `0x2b8e800`), so the las
 section's spare tail (`SizeOfRawData - VirtualSize`) is zero, and the header slack
 (`0xe8` bytes at VA `0x140000318`) is zero too. `DllCharacteristics=0x160` (no
 NX-compat bit) and `CheckSum=0x2b8933f`. For this build `.rdata` maps as
-`VA = file_offset + 0x14001800` and `.text` as `VA = file_offset + 0x14000c00`.
+`VA = file_offset + 0x140001800` and `.text` as `VA = file_offset + 0x140000c00`.
 
 ## Module map
 

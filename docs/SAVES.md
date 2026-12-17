@@ -329,8 +329,8 @@ Per-world save files, recovered from the 1207 save-layer string run
 (`src/save.rs` anchors, `_re/extracted/panic_anchors.txt:257-260,1682-1685`; see also
 `docs/WORLD.md:87-105`). Every name below still occurs in the 1602 image: the save-name
 cluster is at VA `0x142368166`-`0x142368370` (file `0x2366966`-`0x2366B70`), and
-`worlds`/`player.json`/`world.bin.gz` are adjacent at VA `0x142688C8D` (file
-`0x268748D`):
+`worlds` at `0x142688C87` is adjacent to `player.json` at `0x142688C8D` and
+`world.bin.gz` at `0x142688C98` (file `0x2687487`/`0x268748D`/`0x2687498`):
 
 | file | format | role |
 |---|---|---|
