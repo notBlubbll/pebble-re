@@ -355,8 +355,9 @@ Same-realm PvP hit relay is enabled by default (`PEBBLE_PVP=0` disables it).
 `player_hit` is relayed immediately as `player_hurt` to the target with
 `realm`, `by`, and the validated `hit` payload (`damage`, `from`, optional
 `ranged` and `effect`), with no fixed per-attacker cooldown. The last attacker
-is credited with `player_slain` when the target reports `died`, and hits on a
-dead or cross-realm target are ignored until `respawned`.
+is credited with `player_slain` when the target reports `died` (both
+`victim` and `by` are player-info objects `{id,name,realm}`, not raw ids),
+and hits on a dead or cross-realm target are ignored until `respawned`.
 
 Vehicle/boat messages use the client's exact `Vehicle`/`VehicleState` payloads
 and official server shapes: `place_vehicle` (`realm`, `vehicle`) broadcasts

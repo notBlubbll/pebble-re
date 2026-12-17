@@ -2474,7 +2474,8 @@ def credit_kill(state):
             return
         try:
             send(CLIENTS[attacker_id], {"type": "player_slain",
-                                        "victim": state["id"], "by": attacker_id})
+                                        "victim": player_info(state),
+                                        "by": player_info(attacker)})
         except (OSError, KeyError):
             pass
 
