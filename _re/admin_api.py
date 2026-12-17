@@ -56,7 +56,9 @@ class AdminHandler(BaseHTTPRequestHandler):
             kind = request.get("kind", "notice")
             target = request.get("player")
             style = request.get("style", "plain")
+            from_name = request.get("from_name", "")
             if (not isinstance(text, str) or not text.strip() or len(text) > 500
+                    or not isinstance(from_name, str) or len(from_name) > 24
                     or kind not in ("notice", "chat", "senderless")
                     or style not in ("plain", "gold", "pebble")
                     or (kind != "chat" and "style" in request)
@@ -66,7 +68,7 @@ class AdminHandler(BaseHTTPRequestHandler):
             text.encode("utf-8")
         except (ValueError, TypeError, UnicodeError):
             return self.reply(400, {"error": "invalid request"})
-        delivered = self.server.game_message(kind, text, target, style)
+        delivered = self.server.game_message(kind, text, target, style, from_name)
         self.reply(200, {"sent": delivered, "kind": kind,
                          "rendering_verified": False})
 

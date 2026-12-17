@@ -256,13 +256,16 @@ in-world peers a global `styled_chat` notice with an empty synthetic sender name
 in the plain style, e.g. `Alice has left the server`. A targeted test of an
 empty-name `styled_chat` notice was reported visible in a real 1207 client;
 join/leave delivery and exact presentation still need real-client verification.
-Repeated hello packets do not repeat the join notice. Chat messages
-use `pebble` (orange) style for the sender's own view and `gold` (yellow) for
-other recipients without requiring a supporter role. These presentation changes
-need real-client verification. The per-viewer `name_styles` roster uses the same
-mapping for the online list and overhead names: the viewer is `pebble` (orange)
-and every other player is `gold` (yellow); `broadcast_roster` sends the complete
-per-viewer style and gold-cape lists in one pass.
+Repeated hello packets do not repeat the join notice. Local-server chat lines
+are sent as `error` packets carrying the same `\x01\x02<color><text>` control
+marker used by join notices; the clientside `chat-notice` mod prints them
+through the local chat printer with custom colors. The viewer's own line is
+`§e<name> §8>> §e<text>` (yellow name/text, darkgray separator); other players'
+lines are `§7<name> §8>> §f<text>` (lightgray name, darkgray separator, white
+text). This no longer uses the client `pebble`/`gold` chat styles. The
+per-viewer `name_styles` roster still marks the viewer `pebble` and others
+`gold`, and `broadcast_roster` sends the complete per-viewer style and gold-cape
+lists in one pass. These presentation changes need real-client verification.
 Server leave notices wait 5 seconds by default (`PEBBLE_NOTICE_GRACE_SECONDS`);
 reconnecting during that window cancels the leave and suppresses a duplicate
 server-join notice. Realm changes send no extra world-entry notice (the
@@ -384,10 +387,11 @@ creation (`chest_opened` → `chest_prepared` → `chests_changed` →
 `shut_live_chest` and `chests_changed` for ordinary chests. Gravestone block
 edits broadcast `blocks_changed` to both players, notify the owner with
 `grave_owned`, and breaking a gravestone removes its whole box and broadcasts
-`chests_changed`. Only the grave owner can break/replace the gravestone or
-change its contents: a non-owner's gravestone edit is echoed back with the
-previous state, and opening another player's grave shows empty read-only
-stores. On startup the server backfills missing gravestone edits
+`chests_changed`. Gravestones are hidden from non-owners in snapshots,
+`blocks_changed` and `chests`/`chests_changed` entries. Only the grave owner can
+break/replace the gravestone or change its contents: a non-owner's gravestone
+edit is echoed back with the base/air state, and opening another player's grave
+shows empty read-only stores. On startup the server backfills missing gravestone edits
 and chest cells from saved progress `graves` and `inventory.containers`. The
 halfblock placement correction only applies when placing a non-zero block onto
 a non-gravestone shape cell, so breaking gravestones and other shaped blocks
