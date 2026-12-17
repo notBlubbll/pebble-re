@@ -9,7 +9,9 @@ world` and obey the same reconnect grace as the in-game notice. Global chat
 posts use `**Name**: text`. Paintings are rendered to PNG with the server's
 `painting_png` exporter and uploaded as a `multipart/form-data` attachment
 with a short `**author** published "title" (WxH)` caption; identical
-republishes are not posted again. Set `"paintings": false` in the local config
+republishes are not posted again. The image payload includes `thread_name`
+(the painting title, or `Untitled painting by <author>`) so the image webhook
+can target a Discord forum channel and create a new post per painting. Set `"paintings": false` in the local config
 to skip images. The bridge does not read Discord messages or forward world
 chat, friends chat, direct messages, other commands, or ambiguous untagged chat.
 In particular, `PEBBLE_UNTAGGED_CHAT=global` does **not** cause untagged

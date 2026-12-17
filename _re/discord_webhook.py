@@ -89,11 +89,14 @@ class DiscordWebhook:
                    "allowed_mentions": {"parse": []}}
         self._enqueue(self.chat_url, payload)
 
-    def submit_image(self, content, filename, png_bytes):
+    def submit_image(self, content, filename, png_bytes, thread_name=None):
         if not self.paintings:
             return
         payload = {"content": self._clip(content, 2000),
                    "allowed_mentions": {"parse": []}}
+        if thread_name:
+            title = re.sub(r"\s+", " ", str(thread_name)).strip() or "Painting"
+            payload["thread_name"] = self._clip(title, 100)
         files = [(filename, bytes(png_bytes), "image/png")]
         self._enqueue(self.paintings_url, payload, files, what="image")
 
