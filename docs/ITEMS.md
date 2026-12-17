@@ -1446,7 +1446,9 @@ table is still incomplete, and item-to-slot membership remains unresolved.
 
 This table is derived mechanically by `_re/item_catalog.py` from the 1207
 binary. For 1602 the item-name marker has moved to `0x1425689C8` (§2.5.7);
-this table remains the 1207 scan. The largest item-name literal starts at VA `0x1422043f8`; the registry
+this table remains the 1207 scan. `_re/item_names.py` (used by the proxy for
+`.give`/`.d`/`.s item`) has been extended with the 1602 ids 650-749 and the
+625 rename from §2.5.7. The largest item-name literal starts at VA `0x1422043f8`; the registry
 initialiser `0x1410ad700` contains byte sequences resembling RIP-relative `lea`
 references to individual tokens in it. This table covers that literal's span
 `0x1422043f8`-`0x142205b28` (`0x1730` bytes). The same initialiser also

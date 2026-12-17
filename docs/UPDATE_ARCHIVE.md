@@ -5,6 +5,27 @@ This file records the pre-update snapshot of the local stack for client build
 and lists the local sync fixes that may become obsolete when the next Pebble
 client update is installed.
 
+## 2026121602 sync-fix status (researched)
+
+The installed 2026121602 client now sends the v3 `PB...` record pings itself
+(89 distinct tags in a live session), and the local server's +1 `pong` reply
+sets the 1602 latches. That retires several 1207 sync fixes for the custom
+server/client pair:
+
+| Area | 1602 status with the local server | Action |
+|---|---|---|
+| Chat send path | `PBCHST\0\x03` -> v4 sets `client+0xB982`; client takes the `channel_chat` path | `chat-channels` mod **redundant** (keep as fallback) |
+| Pose/pitch/motion | `PBMOTN\0\x03` -> v4 sets `client+0xB94A`; client emits `pose_motion` | `pose-motion` mod **redundant** |
+| Magic Mirror capability | `PBFRTV\0\x03` -> v4 sets `client+0x8568`; `/tpa`, `/visit`, friends panel gates pass | `tpa-unlocker` mod **mostly redundant**; `/home` still checks `client+0x8570` or item 500 (guest mirror injection covers saved profiles) |
+| Chat formatting/portraits | Native `styled_chat` renders `Name >> Text` and portraits; server sends `look`/`style` | `styled-chat-format` optional cosmetic |
+| Join/leave and snowman | Server uses `error` markers `\x01\x02<color>` and `\x01\x03snowman`; 1602 has no snowman mob kind | `chat-notice` **keep** |
+| Hall illumination | WGSL curve unchanged | `full-illumination` optional cosmetic |
+| Custom slash commands | 1602 removed `/heal`, `/fly`, `/spawnpoint`, `/speed`, `/summon` and most 1207 commands | `slash-prefix`, `god-mode`, `speed-command`, `tp-command`, `summon-1602` **keep** |
+| Creative/test gates | 14-gate creative-inventory cluster, operator/time/visit gates | `creative-unlocker` **keep**; `test-realm`, `v-trigger` opt-in |
+| Ground items | `PBGRND` +1 still required; three new 1602 ground variants are logged/ignored | keep ledger; implement new variants after semantics are known |
+
+The rest of this file is the historical 1207 snapshot/checklist.
+
 ## Snapshot
 
 - Git tag: `archive-tag/sync-fixes-2026121207`

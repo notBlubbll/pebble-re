@@ -43,7 +43,9 @@ verified static deltas from the 2026121602 offset reports; docs that still cite
   since the documented 1207 bound of 256-649. The new range is mostly magnetic
   steel machinery, wiring, conveyor and fishing gear, bait, crates and fish.
   Id 625 `magma_dust` now displays as **Magnetic Dust**. Id 679
-  `eyeball_arrow` has no adjacent display name (UNKNOWN).
+  `eyeball_arrow` has no adjacent display name (UNKNOWN; `_re/item_names.py`
+  uses `Eyeball Arrow` as a proxy fallback). `_re/item_names.py` now carries
+  all 1602 names 650-749 so proxy `.give`/`.d`/`.s item` resolve them.
 - **Blocks**: new registry names include `conveyor`, `magnet`, `iron_block`,
   `assembly_table`, `steam_battery`, `pressure_plate`, `magnetic_fuse`,
   `gold_block`, `copper_pipe`, `copper_operator`, `jelly_red`, `jelly_green`
@@ -58,12 +60,43 @@ verified static deltas from the 2026121602 offset reports; docs that still cite
   `deer` have models and sounds; the `dwarf` model is UNKNOWN (assembled from
   parts, no `dwarf.bbmodel`).
 - **Commands**: the 1207 `/help` and `/summon` string tables are **gone** in
-  1602. `/help` is now inline literals in the dispatcher. The 1602 client has no
-  built-in `/summon` command, but the clientside `summon-1602` mod supplies it
-  through `.s <mob>` for the 27 known 1602 mob kinds `0..26` (see
-  [`docs/ENTITIES.md`](docs/ENTITIES.md)); there is no snowman mob kind in
-  1602 (snowmen are separate 0x90-byte snowfolk records). The 13-entry
-  multiplayer command table is unchanged.
+  1602. `/help` is now ten inline fragments in the dispatcher
+  (`docs/COMMANDS.md` has the exact text). The stock dispatcher has only
+  `/help` (`/?`, `/command`), `/home`, `/list`, `/mute`, `/unmute`,
+  `/leaderboard` (`/top`, `/lb`), `/realm`, `/reply` (`/rep`, `/r`),
+  `/visit`, `/msg` (`/message`), `/tpa`, `/tpaccept`, `/friend`
+  (`/friends`), `/auction` (`/a`), `/clearchat`, `/gamemode` (`/gm`),
+  `/teleport` (`/tp`), `/day`, `/night`, `/time`, `/weather`, `/test`,
+  `/op`, `/deop`, `/kick`, `/ban` and `/unban`; the other 1207 help-table
+  commands (including `/give`, `/new`, `/heal`, `/fly`, `/spawnpoint`,
+  `/speed` and `/summon`) have no stock 1602 arm. The clientside
+  `summon-1602` mod supplies `/summon` through `.s <mob>` for the 27 known
+  1602 mob kinds `0..26` (see [`docs/ENTITIES.md`](docs/ENTITIES.md)); there
+  is no snowman mob kind in 1602 (snowmen are separate 0x90-byte snowfolk
+  records). The 13-entry multiplayer command table is unchanged.
+- **Protocol / network**: a full 1602 enum rescan found **139 client message
+  variants** (serializer `0x140622440..0x140627D89`) and **158 ServerMessage
+  tags** (table `0x14237F8B8`). 24 client variants and 26 server tags are new
+  relative to the 1207 catalog, covering fishing, magnetic machinery, carts
+  (`couple_carts`, `drive_cart`, `carts_coupled`), cages/balloons/carry
+  actors, protection locks, gear recall/effects, player cards/gold bags/shelf
+  items, the `teleport_ready`/`teleport_arrived` handshake, PvP
+  `combatants`/`hit_refused`, `ground_preview` and the new ground variants
+  `portal_ground_item` (maker, portal, reverse), `throw_ground_coins`
+  (coins) and `take_ground_items` (claims). Most new client variants are not
+  handled by the local server yet; see [`PROTOCOL.md`](PROTOCOL.md#build-2026121602-enum-rescan).
+  The website `/api/` endpoint set is unchanged (same seven client endpoints;
+  `/api/online` remains proxy-only).
+- **Sync / patch status**: the 1602 client sends its own `PB...` v3 pings
+  (89 distinct tags live). The local server's +1 pongs set `PBMOTN` (pose
+  motion), `PBCHST` (channel chat), `PBGRND` (ground ledger), `PBMOBS`
+  (mob frames) and `PBFRTV` (mirror capability `client+0x8568`), so the
+  `pose-motion` and `chat-channels` mods are redundant for our custom
+  server/client pair and `tpa-unlocker` is mostly redundant. `chat-notice`
+  (colored notices + Hall snowman marker) and the command mods
+  (`slash-prefix`, `god-mode`, `speed-command`, `tp-command`,
+  `summon-1602`, `creative-unlocker`) are still needed; see
+  [`docs/UPDATE_ARCHIVE.md`](docs/UPDATE_ARCHIVE.md#2026121602-sync-fix-status-researched).
 - **Offsets**: re-derived 1602 anchors include item registry init
   `0x140BDE4A0`, block constructor `0x140814980`, dispatcher `0x14006CF30`,
   item-name pool `0x1425689C8`, death-cause table `0x14255FCD0` and model-key

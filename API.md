@@ -27,6 +27,11 @@ file offsets in the installed 2026121602 `Pebble.exe`, not image-base VAs.
 | `/api/game-report` | `POST` | `0x250a2e9` | event/report upload |
 | `/api/online` | `GET` | not in client | public online-player list; used by the local proxy owner warning |
 
+A full `/api/` string scan of the 2026121602 image finds the same seven client
+endpoints above and no new website endpoint; the additional `/api/...` strings
+in the image are wgpu (`/api/adapter`, `/api/buffer`, etc.), not Pebble HTTP
+routes.
+
 ## Update manifest: `/api/latest`
 
 The updater (`src/multiplayer/updater.rs`) asks the configured website for the

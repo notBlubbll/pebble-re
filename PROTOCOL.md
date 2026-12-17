@@ -140,6 +140,13 @@ examples: `PBMOTN\0\x03` compare at file offset `0x34915B` and
 offset `0x174F68` sets `[rsi+0x4c9f]` to 1 (ground ledger ready);
 `PBCHST\0\x04` at `0x340BEF` sets `[rax+0xb982]` to 1 (channel-chat latch).
 The echo-only tags still exist in 1602 but have not been re-verified there.
+A live 2026121602 client against the local server sent 89 distinct PB tags,
+including `PBMOTN\0\x03`, `PBCHST\0\x03`, `PBGRND\0\x03`,
+`PBMOBS\0\x03/05/07/09/0b`, `PBFRTV\0\x03`, and the echo-only
+`PBHEAR\0\x01`, `PBPCLK\0\x01`, `PBTEST\0\x03`, `PBMUSE\0\x01`;
+the server's +1 pong rule matched every non-echo tag and the client emitted
+`pose_motion`. `PBFRTV\0\x04` writes `client+0x8568` (mirror capability)
+at `0x14034C3F0`.
 
 ### Ground items: observed drop and pickup packets
 
@@ -173,8 +180,9 @@ ordering, sequence-number and partial-pickup rules remain unverified.
 Build 2026121602 still carries the ground-item vocabulary (`ground_items`,
 `get_ground_items`, `take_ground_item`, `release_ground_items`) and still gates
 it on the `PBGRND` v4 latch. Its client message enum adds three variants:
-`portal_ground_item` (fields `maker`, `reverse`), `throw_ground_coins`
-(`coins`) and `take_ground_items` (`claim`). The local server logs these three
+`portal_ground_item` (fields `realm`, `id`, `maker`, `portal`, `reverse`),
+`throw_ground_coins` (`realm`, `coins`) and `take_ground_items` (`realm`,
+`claims`). The local server logs these three
 variants and otherwise ignores them (no reply) pending verified semantics; if
 1602 uses `take_ground_items` for pickup, a server that only handles
 `take_ground_item` silently ignores the request. Their authority and
@@ -641,8 +649,11 @@ The 1602 `.rdata` still contains this protocol vocabulary (around file offset
 `0x237c400`), including `pose`, `pose_motion`, `motion`, `poses`,
 `poses_moving`, `ground_items`, `get_ground_items`, `take_ground_item`,
 `release_ground_items`, `mob_frame`, `living_mobs`, `mob_roles`, `clock`
-and `shots`. The 1602 serde tag tables have not been re-enumerated, so the
-catalog below remains the 1207 decode.
+and `shots`. The 1602 enums were re-enumerated: the client message serializer
+at `0x140622440..0x140627D89` has 139 variants and the `ServerMessage`
+variant tag table at `0x14237F8B8` (file offset `0x237E0B8`) has 158 entries.
+The 1207 flattened runs below are kept as the historical decode; the 1602
+rescan is in "Build 2026121602 enum rescan" below.
 
 Client:
 ```
@@ -698,6 +709,123 @@ hung_picture_rejected realm_props realm_prop_changed vehicles vehicle_news
 vehicle_placed vehicle_ride vehicle_moved vehicle_taken bound_returned
 pebble_showered dimension_entries dimension_added grave_owned grave_returns
 ```
+
+### Build 2026121602 enum rescan
+
+Client variants (139, serializer order):
+```
+hello send_bottle publish_head_look get_shared_books open_chest get_player_head_look
+channel_chat chest_part join died set_bed_claim seed_chest about_dimension
+place_player_head edit_furnace edit_chest friend_remove milestone_detail magic_lock
+moderate switch_test_realm mob_hit couple_carts block_flush_page close_chest
+get_signs teleport_arrived leaderboard friend_decline mob_bottle op_teleport
+open_live_chest portal_opened wearing vitals realm_fire clock teleport_ready
+throw_ground_item set_clock publish_painting find_bottle take_shelf_item
+teleport_accept mob_snapshot place_vehicle get_ground_items portal_stroke get_blocks
+blast receive_bottle respawned take_vehicle get_player_heads roster spy bound_return
+shots auction_order voice_listen pose_motion move_vehicle shop_ask portal_ground_item
+throw_ground_coins block_motion get_vehicles claim_player_head outfit block_damage
+reclaim_gear pebble_shower lookup_dimensions share_protection lay_track break_loot
+edit_realm_prop get_protection player_hit client_info get_hung_pictures watch_realms
+mirror_glow pose view_player release_ground_items ride_vehicle recall_item
+get_realm_props dungeon place_gold_bag living_mobs drop_ground_item portal_lead
+auction_claimed get_auction direct_chat take_ground_item chat edit_blocks
+take_player_head edit_sign peek_realm mob_frame edit_hung_picture wearing_gear
+mob_notes voice take_ground_items mine_ground_item mob_fell get_block_snapshot
+folk_buy settle_ground_item set_operator get_chests list_realms friend_accept ping
+use_player_head set_game_mode portal_closed friend_invite reset_profile leaving
+shut_live_chest creative_stack get_furnaces milestone drive_cart teleport_request
+get_bed_claims cage_exit get_paintings get_progress save_progress lay_field open_book
+balloon_intent
+```
+
+New client variants not present in the 1207 flattened client or server catalog
+(24), with fields from the 1602 serializer:
+
+| variant | fields |
+|---|---|
+| `magic_lock` | realm, target, kind, house |
+| `couple_carts` | realm, request, ends, rope, release |
+| `teleport_arrived` | ticket |
+| `friend_decline` | player |
+| `realm_fire` | realm, cell, effect |
+| `teleport_ready` | player |
+| `take_shelf_item` | realm, take |
+| `portal_ground_item` | realm, id, maker, portal, reverse |
+| `throw_ground_coins` | realm, coins |
+| `reclaim_gear` | receipt, unit, expected |
+| `share_protection` | realm, target, kind, change |
+| `lay_track` | realm, at, state, clear |
+| `get_protection` | (no fields) |
+| `mirror_glow` | charge |
+| `view_player` | target |
+| `recall_item` | receipt, unit |
+| `place_gold_bag` | realm, position, token, filled |
+| `wearing_gear` | cape, token |
+| `take_ground_items` | realm, claims |
+| `creative_stack` | item, count |
+| `drive_cart` | realm, cart, push |
+| `cage_exit` | realm, cell, offer, side |
+| `lay_field` | realm, at, state, run, shaft |
+| `balloon_intent` | realm, status |
+
+Server variants (158, tag-table order):
+```
+protection_locks protection_refused protection_corrections welcome joined realms
+painting_shared painting_rejected recent_paintings dimension_directory book_opened
+book_rejected shared_book bottle_sent bottle_returned shore_bottle auction_board
+auction_declined player_head_loot player_head_look player_heads player_head_placed
+player_head_taken placed_player_head player_head_edit_rejected home_portal_opened
+home_portal_rejected realm_fire preview_clock realm_peek blocks block_snapshot_page
+block_snapshot_cells blocks_changed build_carry lab_carry check_cage cage_release
+balloon_flight carry_actor machine_power block_flush_update_page blocks_rejected
+blocks_flushed block_flush_rejected signs sign_changed sign_rejected chests
+chests_changed chest_opened chest_refused chest_prepared chest_committed chest_slots
+furnaces furnace_changed furnace_edited chest_edited bed_claims progress
+inventory_corrected progress_saved progress_rejected test_realm_changing
+test_realm_rejected profile_reset profile_reset_rejected roster friends friends_page
+leaderboard dimension_about chat supporter_chat styled_chat name_styles join_leave
+supporter_direct_chat supporter_reward shop_grants player_card shop_state gold_bag
+gear_versions gear_claim recalled_item tier_cape wearing direct_chat death_notice
+friend_invite friend_added friend_removed prepare_teleport teleport_request
+teleported teleport_landing poses poses_moving outfits watched_poses voice
+blast_wave pong error update_required operator operator_changed moderated game_mode
+dimension_outline portal_stroke portal_opened portal_closed portal_lead mob_roles
+mob_snapshot mob_hit mob_notes player_hurt combatants hit_refused player_slain shots
+mob_frame folk_buy mob_bottle dungeon dungeon_prize clock ground_items
+ground_preview ground_news ground_dropped ground_taken hung_pictures
+hung_picture_changed hung_picture_rejected realm_props realm_prop_changed vehicles
+vehicle_news carts_coupled vehicle_placed vehicle_ride vehicle_moved vehicle_taken
+mirror_glow bound_returned block_damage block_motion block_motions_in_flight
+pebble_showered dimension_entries dimension_added grave_owned grave_returns
+```
+
+New server tags not present in the 1207 flattened client or server catalog (26):
+`protection_locks`, `protection_refused`, `protection_corrections`,
+`realm_fire`, `build_carry`, `lab_carry`, `check_cage`, `cage_release`,
+`balloon_flight`, `carry_actor`, `machine_power`, `inventory_corrected`,
+`player_card`, `gold_bag`, `gear_versions`, `gear_claim`, `recalled_item`,
+`prepare_teleport`, `teleport_landing`, `dimension_outline`, `combatants`,
+`hit_refused`, `ground_preview`, `carts_coupled`, `mirror_glow`,
+`block_motions_in_flight`. 27 server tags reuse strings that also occur in
+the client pool (including the new names `realm_fire`/`mirror_glow`;
+`realms`, `chat`, `roster`, `friends`, `leaderboard`,
+`wearing`, `direct_chat`, `friend_invite`, `teleport_request`, `voice`,
+`portal_stroke`, `portal_opened`, `portal_closed`, `portal_lead`,
+`mob_snapshot`, `mob_hit`, `mob_notes`, `shots`, `mob_frame`, `folk_buy`,
+`mob_bottle`, `dungeon`, `clock`, `block_damage`, `block_motion`,
+`realm_fire`, `mirror_glow`); the remaining 131 tags are in the server string
+run at `0x14237F1E0..0x14237F8B3`.
+
+Local-server handling: of the 24 new client variants, only `creative_stack`,
+`portal_ground_item`, `throw_ground_coins` and `take_ground_items` are
+explicitly recognized today (logged and ignored). The other 20
+(`magic_lock`, `couple_carts`, `teleport_arrived`, `friend_decline`,
+`realm_fire`, `teleport_ready`, `take_shelf_item`, `reclaim_gear`,
+`share_protection`, `lay_track`, `get_protection`, `mirror_glow`,
+`view_player`, `recall_item`, `place_gold_bag`, `wearing_gear`,
+`drive_cart`, `cage_exit`, `lay_field`, `balloon_intent`) have no
+handler yet; their semantics are not established.
 
 ## Open questions
 

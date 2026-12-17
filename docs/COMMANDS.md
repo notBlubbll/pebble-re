@@ -48,7 +48,8 @@ mod command reference is [`../MOD_COMMANDS.md`](../MOD_COMMANDS.md).
 `/creative` (and `/survival`/`/spectator`) are handled by the proxy's local
 game-mode injection.
 
-**1602 dispatcher:** the installed 2026121602 client has no `/heal`, `/fly`,
+**1602 dispatcher:** the installed 2026121602 client has only the stock
+commands listed under "1602 stock command set" below; it has no `/heal`, `/fly`,
 `/spawnpoint`, `/speed` or `/summon` command arm (no command literal and no
 native handler). Their functions are supplied by clientside mods:
 `slash-prefix` (`/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/setspawn`,
@@ -72,6 +73,55 @@ official server returned `test_realm_rejected` with the owner-only reason.
 This is evidence of an independent server restriction in that session, not a
 universal mapping of permissions or proof of successful test-realm entry.
 
+## 1602 stock command set (dispatcher rescan)
+
+The 1602 dispatcher `.pdata` range is `0x14006CF30..0x14006F1B1`; it is
+much smaller than 1207 and uses length-indexed jump tables. The following
+command literals/arms were re-read from that range and the helper functions it
+calls (the 1207 help-table commands absent from this list have no stock 1602
+arm). `/lb`, `/a`, `/top`, `/gm`, `/teleport`, `/message`, `/reply`,
+`/friends`, `/r`, `/?` and `/command` are aliases.
+
+| command(s) | literal site(s) | arm / handler |
+|---|---|---|
+| `/help`, `/?`, `/command` | `0x14006D821`, `0x14006D63C`, `0x14006DF75` | inline help printer `0x14006DFD8` |
+| `/home` | `0x14006D837` | mirror/realm gate `0x14006E1EE` -> `0x14006E215` |
+| `/list` | `0x14006D84D` | `0x14006E504` |
+| `/mute`, `/unmute` | `0x14006D863`/`0x14006D9B5`, `0x14006D97E`/`0x14006D985` | `0x14006E7B1` / `0x14006E6B9` |
+| `/leaderboard`, `/top`, `/lb` | `0x14006D876`/`0x14006D886`, `0x14006D926`, `0x14006DB8F` | `0x14006DBC0` |
+| `/realm` | `0x14006D89B` (`/rea`+`lm`) | `0x14006DE38` |
+| `/reply`, `/rep`, `/r` | `0x14006D8B4` (`/rep`+`ly`), `0x14006D647` | `0x14006DD8D` |
+| `/visit` | `0x14006D8CD` | mirror gate `0x14006D8EF` -> `0x14006EA5E` |
+| `/msg`, `/message` | `0x14006D932`, `0x14006D9F4` | `0x14006DA07` |
+| `/tpa` | `0x14006D93E` | handler `0x1400E6540` |
+| `/tpaccept` | `0x14006DFAD` (`/tpaccep`+`t`) | `0x140372F80` |
+| `/friend`, `/friends` | `0x14006D967`, `0x14006D9E1` | `0x14006DD6A` |
+| `/auction`, `/a` | `0x14006D9CE`/`0x14006DF8F`, `0x14006DBA3` | `0x14006E151` |
+| `/clearchat` | `0x14006DA81` | clears chat vector at `client+0x13850/+0x13858` |
+| `/gamemode`, `/gm` | `0x14006D315`, `0x14006D40B`, `0x14006D605`, `0x14006DD2F`, `0x14006DF57` | `0x14006D383`/`0x14006DC74`/`0x14006E21F` -> mode apply `0x14031E5D0` |
+| `/teleport`, `/tp` | `0x14006D32F`/`0x14006DD4D`, `0x14006D2C8` | `0x14006E4C0` -> `0x14006F1C0` |
+| `/day`, `/night` | `0x14006D506`, `0x14006D514` | `0x14006D529` |
+| `/time` | `0x14006D536` | `0x14006D559`; set path `0x1400E4610` |
+| `/weather` | `0x14006D54A`, `0x14006D682` | `0x1400E4DA0` |
+| `/test` | `0x14006D5B7` | `0x14006D657` -> `0x14016B780` |
+| `/op`, `/deop` | `0x14006D36D`, `0x14006D6A8` | `0x14006DAFB` |
+| `/kick` | `0x14006D34F` | `0x14006DC9B` |
+| `/ban`, `/unban` | `0x14006D286`/`0x14006D292`, `0x14006D42E` | `0x14006DCEA` / `0x14006DCE7` |
+
+Removed from the stock 1602 dispatcher (present in the 1207 help table below)
+are all `/new`, `/loot`, `/create`, `/dim`, `/worldrules`, `/mats`,
+`/seed`, `/reload`, `/give`, `/wear`, `/trim`, `/kill`, `/back`,
+`/clear`, `/summon`, `/pig`, `/goto`, `/heal`, `/crystal`, `/bonus`,
+`/mana`, `/pickup`, `/damage`, `/effect`, `/particle`, `/anims`,
+`/setblock`, `/fill`, `/structure`, `/newdungeon`, `/dungeon`,
+`/fossil`, `/sea`, `/grow`, `/chests`, `/frog`, `/snowman`,
+`/trader`, `/fireflies`, `/bugs`, `/glassfx`, `/chime`, `/music`,
+`/birds`, `/spawnpoint`, `/newworld`, `/regen`, `/fly`, `/book`,
+`/tossbook`, `/portals`, `/lostbooks`, `/locate`, `/findblock`,
+`/say` and `/shop` commands. Their functions in the local stack come from the
+clientside/proxy mods and the local server's dot commands; `/creative` is
+likewise a proxy-injected local game-mode command, not a stock 1602 arm.
+
 ## Built-in help table (1207; absent in 1602)
 
 **1602:** there is no command/description string table in the installed
@@ -81,12 +131,25 @@ is the 13-entry multiplayer table. 1207 help substrings such as
 `browse commands`, `regenerate the current world` and
 `teleport (~ means here)` return zero occurrences, and `/summon` and `/new `
 do not occur in the file at all. `/help` now uses short inline literals in the
-dispatcher `0x14006CF30`, printed through `0x1402C37B0`: in `0x14006CF30`
-the fragments at `0x142369315`, `0x142369342`, `0x14236936D`,
-`0x1423693A8`, `0x1423693DD`, `0x1423693F0`, and from `0x1403B6FD0` the
-operator lines at `0x14236C125`, `0x14236C17C`, `0x14236C1AF`,
-`0x14236C1F5`. Their exact text is **UNKNOWN** beyond these addresses and
-lengths.
+dispatcher `0x14006CF30`, printed through `0x1402C37B0`:
+
+| # | VA | length | exact 1602 text |
+|---:|---:|---:|---|
+| 1 | `0x142369315` | 45 | `/leaderboard · /auction · /friends · /list` |
+| 2 | `0x142369342` | 43 | `/realm [name] · /tpa <player> · /tpaccept` |
+| 3 | `0x14236936D` | 59 | `/visit <friend> opens their Home even when they're offline.` |
+| 4 | `0x1423693A8` | 53 | `/msg <player> <message> · /r <message> · /clearchat` |
+| 5 | `0x1423693DD` | 19 | `Magic Mirror: /home` |
+| 6 | `0x1423693F0` | 77 | `Owner: /test switches between your private Test world and your current realm.` |
+| 7 | `0x14236C125` | 87 | `Operator: /tp <player\|home> · /gamemode <0\|1\|2> (2: spectator, unseen) · /op · /deop` |
+| 8 | `0x14236C17C` | 51 | `/tp <player> opens their Home when they're offline.` |
+| 9 | `0x14236C1AF` | 70 | `Operator: /kick <player> [seconds] · /ban <player> · /unban <player>` |
+| 10 | `0x14236C1F5` | 113 | `Operator: /time set <day\|noon\|night\|number> · /weather <clear\|rain\|storm\|snow\|auto> (for everyone in your realm)` |
+
+Fragments 3 and 6 are gated on `client+0x8568 != 0` (mirror capability) and
+`client+0x8030 != 0` (test owner); operator lines are gated in
+`0x1403B6FD0` on `client+0xB550`, `client+0xB552` and `client+0x8130`.
+The old 1207 table below remains historical.
 
 **1207 (historical):** the table at `0x141f394b0` had 78 pairs of
 pointer/length records. The following lines reproduce each syntax and
@@ -236,11 +299,12 @@ verified 1602 equivalents are: `creative_mode` `0x5EC8`→`0xB550`,
 per-command table was derived from 1207 and its entries have not been
 individually re-verified against 1602.
 
-**1602:** `/heal` (33), `/spawnpoint` (61), `/fly` (64) and `/summon`
-(29-30, 51) have no dispatcher arm in 2026121602, so their rows below are
-1207-only history; the current client gets those functions from the
-clientside mods described at the top of this file. `/speed` was never a stock
-command.
+**1602:** the stock dispatcher has only the commands in the "1602 stock
+command set" table above. `/heal` (33), `/spawnpoint` (61), `/fly` (64),
+`/summon` (29-30, 51) and the other 1207 help-table commands absent from that
+table have no dispatcher arm in 2026121602, so their rows below are 1207-only
+history; the current client gets those functions from the clientside mods
+described at the top of this file. `/speed` was never a stock command.
 
 <!-- BEGIN COMMAND-RESTRICTIONS -->
 | Command (help indices) | Restricted by |
@@ -399,7 +463,8 @@ checks table extraction, selected instruction bytes, and branch targets. Binary
 tests skip if the installed 1207 executable is absent. These are read-only,
 static checks, not in-game tests.
 
-Against the current 2026121602 install the check does not complete: the
-harvester `_re/harvest_offsets.py` stops at the chat-cluster pattern
-(`expected 1 match, found 0`), and the help table it would compare no longer
-exists. The 1207 table extraction above remains the historical baseline.
+Against the current 2026121602 install, `_re/harvest_offsets.py --verify-1602`
+passes all 118 anchors, but `_re/command_catalog.py` remains pinned to the
+1207 help table, which no longer exists in 1602. The 1207 table extraction
+above remains the historical baseline; the 1602 command set was re-derived
+from the dispatcher literals listed above.

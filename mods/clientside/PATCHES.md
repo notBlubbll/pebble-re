@@ -361,9 +361,11 @@ Version 0.1.0, 1 patch:
 The branch tests the per-process latch `client+0xB982`, which is set by the
 `PBCHST` v4 pong handler (`0x1403417E5`). When clear, the client builds untagged
 `chat` (message tag `0x37`); NOPing the branch forces the channel-aware path
-(tag `0x39`) so the selected Global/World/Friends flags are sent. The local
-server routes global to everyone, world to the same realm and friends-only to
-accepted friends. No cave bytes.
+(tag `0x39`) so the selected Global/World/Friends flags are sent. The 1602
+client itself sends `PBCHST\0\x03`; a server replying `nonce + 1` sets the
+latch, so this patch is redundant with the local server (kept as a fallback).
+The local server routes global to everyone, world to the same realm and
+friends-only to accepted friends. No cave bytes.
 
 ## `chat-notice` - colored local server notices and snowman marker
 

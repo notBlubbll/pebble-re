@@ -1,10 +1,11 @@
 """Enable channel-aware chat sending on the 2026121602 client.
 
 The client checks a per-process latch at `client+0xB982` before choosing
-between untagged `chat` and channel-aware `channel_chat`. The latch is
-normally set by the internal `PBCHST` v4 record, whose wire producer is not
-known, so local server sessions send untagged `chat` and lose the
-Global/World/Friends selection.
+between untagged `chat` and channel-aware `channel_chat`. The 1602 client
+sends its own `PBCHST\0\x03` ping; a server that answers with the v4 pong
+(`PBCHST\0\x04`) sets the latch, so the local server already gets
+channel-aware chat without this patch. Keep it as a fallback for servers that
+do not reply +1.
 
 This patch NOPs the branch at `0x140047CFD` (`je 0x140047FD5`) so the client
 always takes the `channel_chat` path. It then sends `channel_chat` with the

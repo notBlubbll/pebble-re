@@ -215,10 +215,11 @@ if (not isinstance(FIXED, str) or not re.fullmatch(r"[0-9a-f]{32}", FIXED)
 SECOND_TEST_ID = "00000000000000000000000000000001"
 MODES = ("survival", "creative", "spectator")
 PORT = int(os.environ.get("PEBBLE_PORT", "28443"))
-# The stock 1207 client gates /tpa on client+0x3bc0 (an internal PBFRTV event
-# with no known wire message) OR inventory item 500 (Magic Mirror). Injecting
-# the item into login progress is the verified server-side way to let stock
-# clients use /tpa; disable with PEBBLE_GUEST_MIRROR=0.
+# Stock clients gate /tpa on a mirror capability byte (1207: client+0x3bc0,
+# 1602: client+0x8568) OR inventory item 500 (Magic Mirror). The 1602 client
+# sends PBFRTV\0\x03 and the +1 pong sets 0x8568, so this injection is mostly
+# a 1207/fallback path; keep it for saved stock profiles and disable with
+# PEBBLE_GUEST_MIRROR=0.
 GUEST_MIRROR = os.environ.get("PEBBLE_GUEST_MIRROR", "1") == "1"
 # welcome.mirror is advertised for protocol compatibility, but it does not set
 # the client's /tpa capability byte.

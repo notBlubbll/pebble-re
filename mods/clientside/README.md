@@ -92,6 +92,16 @@ The default launch loads all 14 mods (73 patches) from Python definitions in
 | `summon-1602` | 3 | client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26` plus `SUMMON_SYNC` ping |
 | `full-illumination` | 1 | Hall-only full terrain illumination (Home/normal dimensions keep their light curve) |
 
+With the **local 1602 server**, the +1 pong replies set the `PBMOTN` and
+`PBCHST` latches and the `PBFRTV` mirror byte, so `pose-motion` and
+`chat-channels` are redundant and `tpa-unlocker` is mostly redundant (the
+`/home` gate still checks `client+0x8570`/item 500; the guest-mirror injection
+covers saved profiles). Keep `chat-notice` for colored notices and the Hall
+snowman marker, and keep `slash-prefix`, `god-mode`, `speed-command`,
+`tp-command`, `summon-1602` and `creative-unlocker` for functions/gates that
+1602 does not provide natively. `styled-chat-format` and `full-illumination`
+are cosmetic; `test-realm` and `v-trigger` are opt-in.
+
 ## What changed in 2026121602
 
 - **Retarget**: the shipped patchers, constants and section caves now target

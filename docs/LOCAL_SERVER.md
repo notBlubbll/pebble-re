@@ -114,10 +114,13 @@ following server-side mechanisms:
   progress or home-edit files before the welcome writes one. The notices wait
   in the per-client notice window until the first pose + `PEBBLE_JOIN_NOTICE_DELAY`.
 
-- `pong_nonce`: **keep**. The client still sends the v3 `PB...` record requests
-  and applies the v4 replies, so odd `PB...` ping nonces must still get
-  `nonce + 1`; without it the ground ledger, `pose_motion`, mob frames and
-  channel chat stay disabled.
+- `pong_nonce`: **keep**. A live 2026121602 client sent 89 distinct v3 `PB...`
+  record requests; odd `PB...` ping nonces must still get `nonce + 1` so the
+  client applies the v4 record. The four echo-only tags (`PBHEAR\0\x01`,
+  `PBPCLK\0\x01`, `PBTEST\0\x03`, `PBMUSE\0\x01`) are echoed unchanged.
+  Without the +1 replies the ground ledger (`PBGRND`), `pose_motion`
+  (`PBMOTN`), mob frames (`PBMOBS`), channel chat (`PBCHST`) and mirror
+  capability (`PBFRTV`, writes `client+0x8568`) stay disabled.
 - `PEBBLE_SYNC_SIM`: **keep**. The 2026121602 client still speaks
   `mob_frame`, `mob_roles`, `living_mobs`, `clock` and `shots`; this is a
   multi-client emulation feature, not a client workaround.
@@ -135,8 +138,18 @@ following server-side mechanisms:
   variant 0 at the player's feet plus 3 blocks east/south. Live-verified in
   the Hall: the snowman NPC appears and the client survives.
 - Pose/`poses_moving` relay: **keep**. Both `pose` and `pose_motion` still
-  exist in 1602 and head pitch travels in `motion`. The clientside
-  `pose_motion` NOP mod is now **redundant** once the server sends the +1 reply.
+  exist in 1602 and head pitch travels in `motion`. With the server's +1
+  `PBMOTN` reply the clientside `pose-motion` NOP mod is **redundant**.
+- Chat channels: **keep the server-side +1 `PBCHST` reply**. It sets the
+  1602 channel-chat latch (`client+0xB982`), so the clientside `chat-channels`
+  NOP mod is **redundant** with this server; the untagged `chat` fallback is
+  still accepted as realm World chat by default (`PEBBLE_UNTAGGED_CHAT`).
+- Magic Mirror capability: **keep the +1 `PBFRTV` reply**. It writes
+  `client+0x8568`, so `/tpa`, `/visit` and the friends-panel mirror gates pass
+  without `tpa-unlocker` on 1602; `/home` still checks the Hall/realm value
+  `client+0x8570` or item 500, which the guest-mirror progress injection covers
+  for saved profiles. The clientside `tpa-unlocker` mod is therefore mostly
+  redundant for 1602 but remains a safe fallback.
 - Ground-item ledger: **keep**. The three 1602 ground variants are now
   logged and ignored pending their semantics (see Known limitations).
 
@@ -148,9 +161,10 @@ following server-side mechanisms:
   for a sequential page batch; malformed or reordered batches are not a supported
   transaction protocol. The rejection behavior has wire tests, but has not been
   verified with a real client.
-- Untagged chat is rejected by default because it does not reveal the selected
-  audience. `PEBBLE_UNTAGGED_CHAT=global` is only a test override and can expose
-  private intent. Friends and world chat need multi-client verification.
+- Untagged chat does not reveal the selected audience. The server accepts it as
+  current-realm World chat by default; `PEBBLE_UNTAGGED_CHAT=global` is a test
+  override that can expose private intent, and `=error` restores rejection.
+  Friends and world chat need multi-client verification.
 - Ground-item drop/pickup **is implemented**: the server keeps a per-realm
   `GROUND_ITEMS` ledger, persisted under `STATE`, for `get_ground_items`,
   `drop_ground_item`, `throw_ground_item`, `mine_ground_item`,
@@ -163,6 +177,15 @@ following server-side mechanisms:
   Do not treat empty snapshots as proof that inventory transactions succeeded.
 - Current movement, teleports, notices, appearance and simulation behavior are
   partial; the real client may enforce its own checks. See the protocol notes.
+- New 1602 client message variants are mostly unhandled: `magic_lock`,
+  `couple_carts`, `teleport_arrived`, `friend_decline`, `realm_fire`,
+  `teleport_ready`, `take_shelf_item`, `reclaim_gear`, `share_protection`,
+  `lay_track`, `get_protection`, `mirror_glow`, `view_player`,
+  `recall_item`, `place_gold_bag`, `wearing_gear`, `drive_cart`,
+  `cage_exit`, `lay_field` and `balloon_intent` have no handler yet;
+  `creative_stack`, `portal_ground_item`, `throw_ground_coins` and
+  `take_ground_items` are logged and ignored. See PROTOCOL.md's 1602 enum
+  rescan.
 - The optional Discord bridge forwards only explicit global chat and is disabled
   without private configuration; see [`DISCORD.md`](DISCORD.md). The optional
   control API is described in [`LOCAL_API.md`](LOCAL_API.md).

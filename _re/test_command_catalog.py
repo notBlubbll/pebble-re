@@ -5,6 +5,7 @@ import unittest
 
 from _re import command_catalog as catalog
 from _re import entity_catalog as base
+from _re import item_catalog
 
 
 class BoundsTests(unittest.TestCase):
@@ -38,7 +39,10 @@ class BoundsTests(unittest.TestCase):
 class BinaryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.pairs, cls.names = catalog.extract(base.DEFAULT_EXE.read_bytes())
+        data = base.DEFAULT_EXE.read_bytes()
+        if not item_catalog.check_build(data):
+            raise unittest.SkipTest("1207 executable not installed")
+        cls.pairs, cls.names = catalog.extract(data)
 
     def test_help_table(self):
         self.assertEqual(len(self.pairs), 78)

@@ -140,8 +140,9 @@ modeled block lookup in [`docs/BLOCKS.md`](../docs/BLOCKS.md)
 Mintfrost, `200` -> White Stone Bricks). Ids neither table covers print
 `item <id>`. The `1 -> Stone` material id is the operator mapping and is marked
 as such in `item_names.py`. 1602 extends the item id space to 749 (100 new ids
-650-749 since 1207), but this catalogue is still the 1207 decode, so unmapped
-new ids print `item <id>`.
+650-749 since 1207); `_re/item_names.py` now includes those 1602 names and the
+625 rename to Magnetic Dust, so `.give`/`.d`/`.s item` resolve them by name.
+The generated token table in docs/ITEMS.md section 10 remains the 1207 scan.
 
 `.give` (and its alias `.g`) tries `creative_stack` only for ids in the 1207
 client's 26-id live creative whitelist (`1-8, 10, 35, 36, 41, 42, 45, 50,

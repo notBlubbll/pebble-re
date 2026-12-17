@@ -20,41 +20,48 @@ and realm, and the observed messages carried a packed `look`. The player's own
 chat look matched that client's own published head look and outfit in the
 sample. A single connection cannot establish who else receives a message.
 
-The same executable and protocol version connected to the local server but sent
-untagged `chat` instead. Untagged messages do not encode the selected audience,
-so the local server rejects them by default. A test-only global fallback can
-expose private intent and is not a privacy-preserving solution. The tested
-client intercepted slash commands locally; server-side `/global`, `/world` and
-`/friends` are not established workarounds for that client.
+The same executable and protocol version connected to an earlier local server
+but sent untagged `chat` instead. Untagged messages do not encode the selected
+audience; the local server now accepts them as current-realm World chat by
+default, while `PEBBLE_UNTAGGED_CHAT=global` is a test-only fallback that can
+expose private intent. The tested client intercepted slash commands locally;
+server-side `/global`, `/world` and `/friends` are not established
+workarounds for that client. In the current 1602 build the client sends its own
+`PBCHST\0\x03` ping and a server that answers with the v4 pong
+(`PBCHST\0\x04`) sets the channel-chat latch, so a compliant server gets
+`channel_chat` without the clientside mod.
 
 ## Capability investigation
 
 Static analysis of the **1207** client located a per-process latch at `app+0x6215` controlling
 the `chat` versus `channel_chat` send branch. The documented `PBCHST` v4 record
-dispatch arm writes it; the investigated codec and queue pipeline feeds that
-dispatch path. The precise message or field that causes the v4 record remains
-unknown. In **1602** the latch is `client+0xB982`: the `PBCHST` v4 arm at
-`0x1403417E5` writes it, and its only reader is `0x140047CF6`
-(`cmp byte [rsi+0xb982],0`) followed by the branch at `0x140047CFD`.
-Official and local `welcome` frames both reported protocol version 4;
-that alone does not explain the difference. Receiving the tested local plain,
-empty-name `styled_chat` notices did not activate channel-aware sending.
+dispatch arm writes it. In **1602** the latch is `client+0xB982`: the
+`PBCHST` v4 arm at `0x1403417E5` writes it, and its only reader is
+`0x140047CF6` (`cmp byte [rsi+0xb982],0`) followed by the branch at
+`0x140047CFD`. A live 1602 session against the local server sent
+`PBCHST\0\x03` (24 times across joins) and the server's +1 pong returned
+`PBCHST\0\x04`, so the latch is set natively by a compliant server.
+Official and local `welcome` frames both reported protocol version 4; that
+alone does not explain the earlier untagged local sessions. Receiving the tested
+local plain, empty-name `styled_chat` notices did not activate channel-aware
+sending.
 
 The 1207 image-base virtual addresses used in this analysis include
 `0x14003fd6f` (send branch), `0x1402a8cef` (record comparison), and
 `0x1402acb71` (latch write). They apply only to the investigated executable,
-not earlier builds. A fresh-process isolated runtime trace would be needed to
-identify the producer; an asynchronous queue can prevent a consumer breakpoint
-from retaining the original producer's call stack.
+not earlier builds.
 
-**Local-server fix.** The clientside `chat-channels` mod NOPs the send branch so
-the client always takes the channel-aware `channel_chat` path and sends its
-Global/World/Friends flags: `0x140047CFD` (`je 0x140047FD5`) in 1602, where the
-latch is `client+0xB982`, and `0x14003fd76` (`je 0x140041902`) in the historical
-1207 build.
-The local server also accepts untagged `chat` as current-realm World chat by
-default, and supports `.global` / `.world` / `.friends` explicit channel
-commands (with the usual `/global`, `/world`, `/friends` slash forms).
+**Local-server fix / fallback.** A server that answers the client's
+`PBCHST\0\x03` ping with `nonce + 1` sets the latch; the local server does
+this. The clientside `chat-channels` mod remains a fallback that NOPs the send
+branch so the client always takes the channel-aware `channel_chat` path and
+sends its Global/World/Friends flags: `0x140047CFD` (`je 0x140047FD5`) in
+1602, where the latch is `client+0xB982`, and `0x14003fd76`
+(`je 0x140041902`) in the historical 1207 build. It is redundant with the
+local server's +1 pong. The local server also accepts untagged `chat` as
+current-realm World chat by default, and supports `.global` / `.world` /
+`.friends` explicit channel commands (with the usual `/global`, `/world`,
+`/friends` slash forms).
 
 ## Chat submit path and dispatcher (1602)
 
@@ -147,7 +154,7 @@ Chat-related patches:
   `summon-1602` handles known 1602 mob names/kinds `0..26`; other tokens
   (notably `.s item ...`) fall through to the proxy's item mirror.
 - `chat-channels` NOPs `0x140047CFD` so the `channel_chat` path is always taken
-  (latch `client+0xB982`).
+  (latch `client+0xB982`); redundant with the local server's +1 `PBCHST` pong.
 - `pose-motion` NOPs the pose-builder branch at `0x1403B786D`
   (`jne 0x1403B787D`, latch `client+0xB94A`); the server's +1 `PBMOTN` pong
   makes it redundant.

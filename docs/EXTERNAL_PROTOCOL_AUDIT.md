@@ -57,14 +57,20 @@ string/enum tables (around file offset `0x237c400`): `pose`, `pose_motion`,
 `take_ground_item`, `release_ground_items`, `mob_frame`, `living_mobs`,
 `mob_roles`, `clock`, `shots`.
 
-The 1602 client message enum also adds three variants: `portal_ground_item`
-(maker, reverse), `throw_ground_coins` (coins) and `take_ground_items` (claim).
-The local `server.py` now logs and ignores them explicitly pending their
-semantics, instead of silently dropping the frames. This is a static vocabulary
-observation; emission frequency, authority and partial-take semantics are
-**UNKNOWN**. The `PBGRND` (ground ledger), `PBCHST` (channel chat) and
-`PBMOTN` (pose/motion) v4 latches are verified statically; see the nonce-tag
-notes below.
+A full rescan of the 1602 client serializer
+(`0x140622440..0x140627D89`, 139 variants) and the `ServerMessage` tag table
+(`0x14237F8B8`, 158 entries) found 24 client variants and 26 server tags not in
+the 1207 flattened catalog; the complete lists and fields are in
+[PROTOCOL.md](../PROTOCOL.md#build-2026121602-enum-rescan). The ground-item
+additions are `portal_ground_item` (realm, id, maker, portal, reverse),
+`throw_ground_coins` (realm, coins) and `take_ground_items` (realm, claims);
+`creative_stack` (item, count) is also explicit in the 1602 serializer. The
+local `server.py` logs and ignores the three ground variants and
+`creative_stack` explicitly pending their semantics. Emission frequency,
+authority and partial-take semantics are **UNKNOWN**. The `PBGRND` (ground
+ledger), `PBCHST` (channel chat), `PBMOTN` (pose/motion) and `PBFRTV`
+(mirror capability) v4 latches are verified statically; see the nonce-tag notes
+below.
 
 The v4-record nonce tags still exist, but are built as 64-bit immediates
 (reversed in the instruction encoding), so a plain string search for e.g.
@@ -81,9 +87,12 @@ The v4-record nonce tags still exist, but are built as 64-bit immediates
 
 The 1602 pose builder compares `[rdx+0xb94a]` at `0x1403b7866` and branches at
 `0x1403b786d` (`75 0e`); the PBMOTN v4 handler stores 1 in that byte. As in 1207,
-the +1 `pong` reply is what enables the ground ledger, `pose_motion`, mob frames
-and channel chat. Whether the echo tag list (`PBHEAR`, `PBPCLK`, `PBTEST`,
-`PBMUSE`) is still complete for 1602 is **UNKNOWN**; the constants still exist.
+the +1 `pong` reply is what enables the ground ledger, `pose_motion`, mob frames,
+channel chat and mirror capability (`PBFRTV\0\x04` writes `client+0x8568` at
+`0x14034C3F0`). A live 1602 client sent 89 distinct PB tags; the local server's
+echo list (`PBHEAR\0\x01`, `PBPCLK\0\x01`, `PBTEST\0\x03`,
+`PBMUSE\0\x01`) matched the observed echo-only tags, and every other odd PB tag
+received +1.
 
 ## Message inventory check
 
