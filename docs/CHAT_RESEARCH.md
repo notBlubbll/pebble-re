@@ -188,7 +188,9 @@ been re-derived beyond the styled-text draw routine `0x140B900B0`.
 The renderer expects styled entries to keep the native `Name » Text` layout
 until the layout builder strips the prefix. On 1602 the clientside
 `styled-chat-format` mod hooks the styled-chat handler at `0x14031E4A6`
-(resume `0x14031E4AB`), with a 544-byte stub in `.rdata` at `0x14262DF00`.
+(resume `0x14031E4AB`), with a 544-byte stub in `.rdata` at `0x14262DF00`
+plus a 193-byte style-dispatch/empty-text patch in the free gap at
+`0x14262E2F0` (between the summon-1602 stub and chat-notice helper).
 It rewrites both the entry's from-name String (`entry+0x18/+0x20/+0x28`) and
 the entry text String (`entry+0x00/+0x08/+0x10`), sets `entry+0x38 = 1` so
 the builder uses the from-name-only prefix with a space separator, and NOPs
@@ -200,9 +202,13 @@ and other players use `style: "plain"` (`entry+0x39 == 0`); both become
 notices) renders the from-name with a per-character gradient that does not
 parse section-sign colour codes, so the stub keeps that from-name plain
 (`Name`, without the `§e` prefix) and rewrites the line as
-`Name §8>> §fText`. The 1207 hook was `0x140268bb6` with the color gate at
-`0x14109bbf8`; two 1207 live clients verified the real head portrait and both
-color schemes.
+`Name §8>> §fText`. For an empty-text pebble line (the `Enjoy your time here :)`
+greeting) the stub copies the name into the text String so the prefix-strip
+leaves nothing after the gradient name and sets `entry+0x3a = 0xff`, which
+suppresses the channel icon and its reserved width; the result is the native
+gradient drawn across the whole line with no `>>` or icon. The 1207 hook was
+`0x140268bb6` with the color gate at `0x14109bbf8`; two 1207 live clients
+verified the real head portrait and both color schemes.
 
 The server relays only a player's own reported appearance; it does not copy
 appearances from captures. Supplying a made-up look would not be a valid fix.

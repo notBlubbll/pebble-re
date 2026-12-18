@@ -113,13 +113,24 @@ client (`Pebble.exe`, SHA-256
 following server-side mechanisms:
 
 - **Custom server greeting:** enabled by default (`PEBBLE_SERVER_GREETING=0`
-  disables). On a player's first realm join the server queues a darkblue
-  `Enjoy your time here :)` notice; first-time players also receive
-  `Welcome to our server!`. Colors use the clientside `chat-notice` marker
-  (`\x01\x02` + color code, default `1` darkblue; override with
-  `PEBBLE_GREETING_COLOR`). New-player detection checks for existing player,
-  progress or home-edit files before the welcome writes one. The notices wait
-  in the per-client notice window until the first pose + `PEBBLE_JOIN_NOTICE_DELAY`.
+  disables). On a player's first realm join the server queues `Enjoy your time
+  here :)` as a native `styled_chat` with `style: "pebble"`, empty `text` and
+  the greeting as `from.name`, so the client draws its real cyan→violet pebble
+  gradient across the whole line (the `styled-chat-format` mod renders an
+  empty-text pebble entry as a clean gradient line without the channel icon or
+  `>>`). First-time players also receive `Welcome to our server!` through the
+  clientside `chat-notice` marker (`\x01\x02` + color code, default `1`
+  darkblue; override with `PEBBLE_GREETING_COLOR`). New-player detection checks
+  for existing player, progress or home-edit files before the welcome writes
+  one. The notices wait in the per-client notice window until the first pose +
+  `PEBBLE_JOIN_NOTICE_DELAY`.
+- **Join/leave notices:** `[+] Name joined the world` / `[-] Name left the
+  world` with darkgray brackets, a lime `+` or red `-`, a white name and
+  lightgray action text (`§8[§a+§8] §fName §7joined the world`, etc.). The
+  marker carrier still starts with `\x01\x02` + `PEBBLE_JOIN_NOTICE_COLOR` so
+  the `chat-notice` mod prints it through the chat printer; the embedded color
+  codes set the visible colors. `styled` and `error` carrier shapes carry the
+  same colored text.
 
 - `pong_nonce`: **keep**. A live 2026121602 client sent 89 distinct v3 `PB...`
   record requests; odd `PB...` ping nonces must still get `nonce + 1` so the

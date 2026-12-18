@@ -14,8 +14,11 @@ class StyledChatStubTests(unittest.TestCase):
     def test_stub_fits_rdata_cave(self):
         self.assertEqual(bridge.STUB_ADDRESS, 0x14262DF00)
         self.assertEqual(len(bridge.STUB), 544)
-        self.assertLessEqual(bridge.STUB_ADDRESS + len(bridge.STUB),
-                             0x14262E120)
+        self.assertEqual(bridge.STUB_ADDRESS + len(bridge.STUB), 0x14262E120)
+        self.assertEqual(bridge.STUB_EXTRA_ADDRESS, 0x14262E2F0)
+        self.assertEqual(len(bridge._STUB_EXTRA), 193)
+        self.assertLessEqual(bridge.STUB_EXTRA_ADDRESS + len(bridge._STUB_EXTRA),
+                             0x14262E440)
 
     def _run(self, text_bytes, style):
         machine = Uc(UC_ARCH_X86, UC_MODE_64)
@@ -26,6 +29,7 @@ class StyledChatStubTests(unittest.TestCase):
                            (0x50000000, 0x20000)):
             machine.mem_map(base, size)
         machine.mem_write(bridge.STUB_ADDRESS, bridge.STUB)
+        machine.mem_write(bridge.STUB_EXTRA_ADDRESS, bridge._STUB_EXTRA)
         machine.mem_write(bridge.ALLOC, b"\xc3")
         machine.mem_write(bridge.DEALLOC, b"\xc3")
         machine.mem_write(bridge.RESUME, b"\xc3")
@@ -96,6 +100,15 @@ class StyledChatStubTests(unittest.TestCase):
         self.assertEqual(text, b"A\xc2\xa78>> \xc2\xa7fx")
         self.assertEqual(selector, bytes([1, 2, 0]))
         self.assertEqual(allocs, [1, len(text)])
+
+    def test_pebble_style_empty_text_is_clean_gradient_line(self):
+        raw = "Enjoy your time here :) \u00bb ".encode()
+        name, text, selector, allocs = self._run(raw, 2)
+        expected = "Enjoy your time here :)".encode()
+        self.assertEqual(name, expected)
+        self.assertEqual(text, expected)
+        self.assertEqual(selector, bytes([1, 2, 0xff]))
+        self.assertEqual(allocs, [len(expected), len(expected)])
 
 
 if __name__ == "__main__":

@@ -1649,15 +1649,30 @@ def notice_packet(text):
     return {"type": "error", "message": "\x01\x02" + color + text}
 
 
+def join_leave_notice(name, joined, action):
+    """Colored `[+] Name joined ...` / `[-] Name left ...` notice text."""
+    sign = "+" if joined else "-"
+    sign_color = "a" if joined else "c"
+    return f"\u00a78[\u00a7{sign_color}{sign}\u00a78] \u00a7f{name} \u00a77{action}"
+
+
 def greeting_packets(state):
-    """Custom-server chat greeting, colored through the chat-notice marker."""
+    """Custom-server chat greeting.
+
+    The returning line uses native styled_chat style pebble so the client's
+    real per-character gradient draws the whole text (empty text keeps it a
+    clean gradient line without a channel icon or `>>` separator)."""
     if not SERVER_GREETING:
         return []
     prefix = "\x01\x02" + GREETING_COLOR
     packets = []
     if state.get("new_player"):
         packets.append({"type": "error", "message": prefix + "Welcome to our server!"})
-    packets.append({"type": "error", "message": prefix + "Enjoy your time here :)"})
+    packets.append({
+        "type": "styled_chat",
+        "from": {"id": "f" * 32, "name": "Enjoy your time here :)",
+                 "realm": {"kind": "hall"}},
+        "text": "", "global": True, "style": "pebble"})
     return packets
 
 
@@ -1667,7 +1682,7 @@ def announce_connection(state, joined):
     Notices are held until the recipient has sent its first pose and the
     per-client notice window is open, so they never land on the login/loading
     screen. Shapes: lightgray/green/local (clientside chat-notice mod with
-    color code), error (plain red error), styled (senderless >> line)."""
+    color code), error (plain error), styled (senderless >> line)."""
     if vanish_mod.hidden(state, PRIVATE_VANISH):
         return
     action = "joined" if joined else "left"
@@ -1681,15 +1696,8 @@ def announce_connection(state, joined):
                   "realm": state.get("realm") if isinstance(state.get("realm"), dict)
                            else {"kind": "hall"}}
     else:
-        marker_styles = ("green", "success", "lightgray", "gray", "grey",
-                         "local", "mod", "custom")
-        if JOIN_NOTICE in marker_styles:
-            color = ("a" if JOIN_NOTICE in ("green", "success")
-                     else JOIN_NOTICE_COLOR)
-            notice = notice_packet(
-                f"\u00a7e{state['name']}\u00a7{color} {action} the world")
-        else:
-            notice = notice_packet(text)
+        notice = notice_packet(
+            join_leave_notice(state["name"], joined, f"{action} the world"))
     with lock:
         targets = [peer for ident, peer in SESSIONS.items()
                    if ident != state["id"] and peer.get("joined")]

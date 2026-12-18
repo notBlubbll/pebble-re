@@ -15,10 +15,16 @@ String (entry+0x18 cap, +0x20 ptr, +0x28 len) to:
 The pebble style draws the from-name with a per-character gradient that does
 not parse section-sign codes, so its from-name stays plain `Name` (no `\u00a7e`
 prefix; otherwise the literal colour code letter would render in the
-gradient).  The hook leaves the entry's look/from fields intact so the client
-still draws the actual head portrait in front.  The hook replaces the 5-byte
+gradient).  An empty-text pebble line (the server's `Enjoy your time here :)`
+greeting) keeps the gradient from-name only: the stub copies the name into the
+text String so the layout prefix-strip leaves no `>>`, and sets entry+0x3a to
+0xff so the renderer skips the channel icon and reserves no icon width.  The
+hook leaves the entry's look/from fields intact so the client still draws the
+actual head portrait in front.  The hook replaces the 5-byte
 `lea rdx,[r12+1]` at 0x14031e4a6 and lives in zero padding inside .rdata at
-0x14262df00 (the .rdata section is marked executable).  A second patch NOPs
+0x14262df00, with the style dispatch and empty-text path in the free gap at
+0x14262e2f0 after the summon-1602 stub (the .rdata section is marked
+executable).  A second patch NOPs
 the six-byte color-parse gate at 0x140b90578 in the text draw routine
 0x140b900b0, forcing section-sign color parsing for styled chat text and
 sender names.  Exact 2026121602 build only (SHA-256 ddda...23bd).
@@ -32,9 +38,10 @@ HOOK = 0x14031E4A6
 ORIGINAL = bytes.fromhex("498d542401")  # lea rdx, [r12+1]
 RESUME = 0x14031E4AB
 STUB_ADDRESS = 0x14262DF00  # zero padding inside .rdata
+STUB_EXTRA_ADDRESS = 0x14262E2F0  # gap between summon-1602 and chat-notice
 ALLOC = 0x141777B10         # Rust allocator alloc
 DEALLOC = 0x141777B20       # Rust allocator dealloc
-STUB = bytes.fromhex(
+_STUB_BASE = bytes.fromhex(
     "498b86503801004969d4b80000004801d04881ec8000000048894424204c8b4008448b48104183f9040f82dd0100004183e9"
     "0431c94439c90f87ce01000041803c0820751841807c0801c2751041807c0802bb750841807c0803207404ffc1ebd44489c8"
     "29c84c8944242848894c2430498d540804488954243848894424404c8b54242031c941807a39027405b903000000884c245a"
@@ -47,6 +54,17 @@ STUB = bytes.fromhex(
     "104885d27e0f498b480841b801000000e8499a14ff4c8b442420488b442460488b4c2448498948184989402049894828488b"
     "442468488b4c2450498908498940084989481041c64038014881c480000000498d542401e98e03cffd909090"
 )
+_STUB_DISPATCH_OFFSET = 0x84
+_STUB_DISPATCH = bytes.fromhex("e96703000090909090")  # jmp 0x14262e2f0 + nops
+_STUB_EXTRA = bytes.fromhex(
+    "41807a3902751348837c244000741931c9884c245ae988fcffffb903000000884c245ae97afcffff"
+    "488b4c243048894c244848894c2450ba01000000e8df9714ff4885c00f84d2fdffff4889442460"
+    "4989c24c8b442428488b4c24304885c97411418a0041880249ffc049ffc248ffc9ebea488b4c24"
+    "30ba01000000e89f9714ff4885c00f8492fdffff48894424684989c24c8b442460488b4c243048"
+    "85c97411418a0041880249ffc049ffc248ffc9ebea4c8b54242041c6423affe9edfcffff"
+)
+STUB = (_STUB_BASE[:_STUB_DISPATCH_OFFSET] + _STUB_DISPATCH
+        + _STUB_BASE[_STUB_DISPATCH_OFFSET + len(_STUB_DISPATCH):])
 
 COLOR_PARSE_VA = 0x140B90578
 COLOR_PARSE_ORIGINAL = bytes.fromhex("0f84b2000000")

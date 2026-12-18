@@ -268,25 +268,27 @@ server still decides whether the join is accepted.
 The official server announces presence with `join_leave {name, joined, realm?,
 style?, first?}` and the proxy rewrites each one into the client's headless
 notice line, mirroring the native 1207 wording (formatter at `0x140b73590`;
-not re-identified in 1602 - UNKNOWN):
+not re-identified in 1602 - UNKNOWN) with the local colored format
+`§8[§a+§8] §fName §7<action>` / `§8[§c-§8] §fName §7<action>`:
 
-- `joined:true, first:true` -> `Name joined for the first time!`
-- no `realm` -> `Name joined the server` / `Name left the server`
-- `realm.kind == "hall"` -> `Name joined the Hall` / `Name left the Hall`
+- `joined:true, first:true` -> `[+] Name joined for the first time!`
+- no `realm` -> `[+] Name joined the server` / `[-] Name left the server`
+- `realm.kind == "hall"` -> `[+] Name joined the Hall` / `[-] Name left the Hall`
 - `realm.kind == "home"` owned by the local player -> `your world`
 - any other realm -> `this world`
 
 The server frequently sends the same presence event twice (a realm-less frame
 followed immediately by a realm-bearing frame). The proxy collapses identical
 `(name, joined)` notices that arrive within one second, so the client prints
-only `Name left the server`, not an extra `Name left the Hall` line.
+only the colored `[-] Name left the server` line, not an extra `[-] Name left the Hall` line.
 
 ```json
-{"type": "error", "message": "Name joined the server"}
+{"type": "error", "message": "§8[§a+§8] §fName §7joined the server"}
 ```
 
-The client prints `error.message` as plain chat: no head, no sender name and no
-`>>` prefix, which is the clean line we want. This is safe here because a join
+The client prints `error.message` as plain chat (with the embedded
+section-sign colors): no head, no sender name and no `>>` prefix, which is
+the clean line we want. This is safe here because a join
 notice is only ever sent to clients already in the world; the fatal `error` path
 is an error that arrives during login/join, before the client is in-game. Keep
 it that way: never answer the handshake with an `error`.
@@ -294,7 +296,7 @@ it that way: never answer the handshake with an `error`.
 `PEBBLE_PROXY_JOIN_NOTICE` selects the shape: `error` (default), `styled` for the
 senderless `>>` line, `supporter` for the unverified `supporter_chat` shape, and
 `off` to forward the server's `join_leave` untouched. The emulator mirrors this
-with `PEBBLE_JOIN_NOTICE` (`error` default, `styled` fallback).
+with `PEBBLE_JOIN_NOTICE` (`lightgray` default marker, `styled`/`error` fallbacks).
 
 The proxy holds presence notices for 30 seconds after the local client joins
 (`PEBBLE_PROXY_NOTICE_DELAY`); the emulator uses `PEBBLE_JOIN_NOTICE_DELAY`
@@ -302,9 +304,10 @@ The proxy holds presence notices for 30 seconds after the local client joins
 client's first pose following `joined`, queues notices that arrive before that
 pose or during the wait, and flushes them when the window opens. The emulator default notice shape is now
 `lightgray` (an `error` carrier marked for the clientside `chat-notice` mod,
-which injects it locally through the chat printer with color code `7`);
-`PEBBLE_JOIN_NOTICE_COLOR` changes the color code, and `error`/`styled` remain
-available as fallback shapes.
+which injects it locally through the chat printer with carrier color code `7`);
+the embedded colors always draw darkgray brackets, a lime/red sign, a white name
+and lightgray action text. `PEBBLE_JOIN_NOTICE_COLOR` changes only the carrier
+color code, and `error`/`styled` remain available as fallback shapes.
 
 On the proxy a kick or leave (`leaving`/`moderated`, or the client sending
 `leaving` to return to the title) stops the timer and clears the in-game flag,

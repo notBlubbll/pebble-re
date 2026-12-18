@@ -1001,17 +1001,20 @@ def resolve_realm_query(session, query):
 
 
 def join_leave_text(message, own_id=None):
-    """Mirror the 1207 client's native join_leave notice wording."""
+    """Mirror the 1207 client's native join_leave wording with colored [+]/[-]."""
     name = message.get("name")
     if not isinstance(name, str) or not name:
         return None
     joined = bool(message.get("joined"))
+    sign = "+" if joined else "-"
+    sign_color = "a" if joined else "c"
+    prefix = f"\u00a78[\u00a7{sign_color}{sign}\u00a78] \u00a7f{name} \u00a77"
     if joined and message.get("first"):
-        return f"{name} joined for the first time!"
+        return prefix + "joined for the first time!"
     verb = "joined" if joined else "left"
     realm = message.get("realm")
     if not isinstance(realm, dict):
-        return f"{name} {verb} the server"
+        return prefix + f"{verb} the server"
     kind = realm.get("kind")
     if kind == "hall":
         where = "the Hall"
@@ -1019,7 +1022,7 @@ def join_leave_text(message, own_id=None):
         where = "your world"
     else:
         where = "this world"
-    return f"{name} {verb} {where}"
+    return prefix + f"{verb} {where}"
 
 
 def held_stack_from_save(save, preferred_id=None):

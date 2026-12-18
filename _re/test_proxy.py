@@ -17,6 +17,12 @@ from _re.block_names import lookup as lookup_block_name
 from _re.hub_template import HubTemplate, TemplateError
 
 
+def join_notice_text(name, joined, action):
+    sign = "+" if joined else "-"
+    sign_color = "a" if joined else "c"
+    return f"\u00a78[\u00a7{sign_color}{sign}\u00a78] \u00a7f{name} \u00a77{action}"
+
+
 def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               drop_reply="all", drop_upstream=True, drop_plain=False,
               join_notice="error", notice_delay=0.0, ghost=False,
@@ -259,13 +265,13 @@ class ProxyRewrites(unittest.TestCase):
     def test_join_leave_becomes_the_plain_notice_line(self):
         message = {"type": "join_leave", "name": "Someone", "joined": True}
         out, _ = self.exchange("S>C", message, session=open_session())
-        self.assertEqual(out, {"type": "error", "message": "Someone joined the server"})
+        self.assertEqual(out, {"type": "error", "message": join_notice_text("Someone", True, "joined the server")})
         out, _ = self.exchange("S>C", message, join_notice="styled",
                                session=open_session())
         self.assertEqual(out, {"type": "styled_chat",
                                "from": {"id": "f" * 32, "name": "",
                                         "realm": {"kind": "hall"}},
-                               "text": "Someone joined the server",
+                               "text": join_notice_text("Someone", True, "joined the server"),
                                "global": True, "style": "plain"})
         out, _ = self.exchange("S>C", message, join_notice="off",
                                session=open_session())
@@ -273,21 +279,21 @@ class ProxyRewrites(unittest.TestCase):
 
     def test_join_leave_mirrors_first_server_and_realm_wording(self):
         cases = (
-            ({"joined": True, "first": True}, "Someone joined for the first time!"),
-            ({"joined": True}, "Someone joined the server"),
-            ({"joined": False}, "Someone left the server"),
+            ({"joined": True, "first": True}, join_notice_text("Someone", True, "joined for the first time!")),
+            ({"joined": True}, join_notice_text("Someone", True, "joined the server")),
+            ({"joined": False}, join_notice_text("Someone", False, "left the server")),
             ({"joined": True, "realm": {"kind": "hall"}},
-             "Someone joined the Hall"),
+             join_notice_text("Someone", True, "joined the Hall")),
             ({"joined": False, "realm": {"kind": "hall"}},
-             "Someone left the Hall"),
+             join_notice_text("Someone", False, "left the Hall")),
             ({"joined": True, "realm": {"kind": "home", "owner": "a" * 32}},
-             "Someone joined your world"),
+             join_notice_text("Someone", True, "joined your world")),
             ({"joined": False, "realm": {"kind": "home", "owner": "b" * 32}},
-             "Someone left this world"),
+             join_notice_text("Someone", False, "left this world")),
             ({"joined": True, "realm": {"kind": "dimension", "key": "book-x"}},
-             "Someone joined this world"),
+             join_notice_text("Someone", True, "joined this world")),
             ({"joined": True, "first": True, "realm": {"kind": "hall"}},
-             "Someone joined for the first time!"),
+             join_notice_text("Someone", True, "joined for the first time!")),
         )
         for fields, expected in cases:
             with self.subTest(fields=fields):
@@ -325,7 +331,7 @@ class ProxyRewrites(unittest.TestCase):
                                      "global": True, "look": 12345}])
             got = read_all(receiver)
             self.assertEqual(got[0], {"type": "error",
-                                      "message": "Moltexion joined for the first time!"})
+                                      "message": join_notice_text("Moltexion", True, "joined for the first time!")})
         finally:
             for sock in (sender, src, dst, receiver, upstream_sock, upstream_peer):
                 sock.close()
@@ -352,9 +358,9 @@ class ProxyRewrites(unittest.TestCase):
             worker.join(timeout=3)
             self.assertFalse(worker.is_alive())
             self.assertEqual(read_frame(receiver),
-                             {"type": "error", "message": "Someone left the server"})
+                             {"type": "error", "message": join_notice_text("Someone", False, "left the server")})
             self.assertEqual(read_frame(receiver),
-                             {"type": "error", "message": "Someone joined the server"})
+                             {"type": "error", "message": join_notice_text("Someone", True, "joined the server")})
             with self.assertRaises(EOFError):
                 read_frame(receiver)
         finally:
@@ -522,7 +528,7 @@ class ProxyRewrites(unittest.TestCase):
             server_tx.sendall(encode({"type": "join_leave", "name": "Someone",
                                       "joined": True}))
             out = self._wait_type(client_rx, "error")
-            self.assertEqual(out, {"type": "error", "message": "Someone joined the server"})
+            self.assertEqual(out, {"type": "error", "message": join_notice_text("Someone", True, "joined the server")})
             self.assertGreaterEqual(time.time() - start, 0.35)
         finally:
             for sock in socks:
@@ -571,7 +577,7 @@ class ProxyRewrites(unittest.TestCase):
                                       "joined": False}))
             client_rx.settimeout(2)
             out = self._wait_type(client_rx, "error")
-            self.assertEqual(out, {"type": "error", "message": "Someone left the server"})
+            self.assertEqual(out, {"type": "error", "message": join_notice_text("Someone", False, "left the server")})
         finally:
             for sock in socks:
                 sock.close()
@@ -862,7 +868,7 @@ class ProxyRewrites(unittest.TestCase):
             worker.join(timeout=3)
             out = read_frame(receiver)
             self.assertEqual(out["type"], "supporter_chat")
-            self.assertEqual(out["text"], "Someone left the server")
+            self.assertEqual(out["text"], join_notice_text("Someone", False, "left the server"))
         finally:
             for sock in (sender, src, dst, receiver):
                 sock.close()

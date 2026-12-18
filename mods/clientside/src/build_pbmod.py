@@ -337,6 +337,9 @@ def styled_chat_format(source):
     cave = pe.get_offset_from_rva(bridge.STUB_ADDRESS - bridge.IMAGE_BASE)
     if source[cave:cave + len(bridge.STUB)] != bytes(len(bridge.STUB)):
         raise ValueError("expected empty .rdata padding is unavailable")
+    extra = pe.get_offset_from_rva(bridge.STUB_EXTRA_ADDRESS - bridge.IMAGE_BASE)
+    if source[extra:extra + len(bridge._STUB_EXTRA)] != bytes(len(bridge._STUB_EXTRA)):
+        raise ValueError("expected empty .rdata extra space is unavailable")
     hook = pe.get_offset_from_rva(bridge.HOOK - bridge.IMAGE_BASE)
     if source[hook:hook + len(bridge.ORIGINAL)] != bridge.ORIGINAL:
         raise ValueError("unexpected original styled_chat instructions")
@@ -345,13 +348,15 @@ def styled_chat_format(source):
         raise ValueError("unexpected original text color-parse instructions")
     return {
         "name": "styled-chat-format",
-        "version": "0.1.1",
+        "version": "0.2.0",
         "target_build": 2026121602,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Rewrites native styled_chat entries to the custom colored "
                         "Name >> Text format while preserving the real look portrait; "
-                        "keeps pebble-style names uncolored for the gradient; "
-                        "also marks .rdata executable for the shared .rdata stubs."),
+                        "keeps pebble-style names uncolored for the gradient and "
+                        "renders empty-text pebble lines as a clean gradient line "
+                        "without the channel icon; also marks .rdata executable "
+                        "for the shared .rdata stubs."),
         "patches": [
             {"name": "rdata-executable", "offset": rdata.get_file_offset() + 0x24,
              "original": struct.pack("<I", rdata.Characteristics),
@@ -359,6 +364,9 @@ def styled_chat_format(source):
             {"name": "stub", "offset": cave,
              "original": source[cave:cave + len(bridge.STUB)],
              "patch": bridge.STUB},
+            {"name": "stub-extra", "va": bridge.STUB_EXTRA_ADDRESS,
+             "original": bytes(len(bridge._STUB_EXTRA)),
+             "patch": bridge._STUB_EXTRA},
             {"name": "hook", "va": bridge.HOOK,
              "original": bridge.ORIGINAL,
              "patch": bridge.make_hook_jump()},
