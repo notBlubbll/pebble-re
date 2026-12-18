@@ -2259,6 +2259,8 @@ def current_seed_text(state):
 
 
 WORLDEDIT_MAX_VOLUME = 262144
+WORLDEDIT_MAX_UNDO = 32
+WORLDEDIT_MAX_UNDO_CELLS = 1_000_000
 
 
 def _normalize_block_key(name):
@@ -2307,6 +2309,10 @@ def parse_block_state(text):
         return None
     if re.fullmatch(r"\d+", raw):
         value = int(raw)
+        return (value << 6) if 0 <= value < 1024 else None
+    packed_match = re.fullmatch(r"(?:state|packed):(\d+)", raw, re.I)
+    if packed_match:
+        value = int(packed_match.group(1))
         return value if 0 <= value <= 65535 else None
     if re.fullmatch(r"\d+:\d+", raw):
         block_id, data = (int(part) for part in raw.split(":"))
@@ -2323,7 +2329,7 @@ def parse_block_state(text):
 
 
 def parse_double_slash_command(text):
-    """Map `//pos1`, `//pos2` and `//set ...` onto the local dot-command path."""
+    """Map `//pos1`, `//pos2`, `//set ...` and `//undo ...` onto dot commands."""
     if not isinstance(text, str):
         return None
     stripped = text.strip()
@@ -2331,7 +2337,7 @@ def parse_double_slash_command(text):
         return None
     body = stripped[2:]
     head = body.split(None, 1)[0].casefold() if body.split(None, 1) else ""
-    if head in ("pos1", "pos2", "set"):
+    if head in ("pos1", "pos2", "set", "undo"):
         return "." + body
     return None
 
@@ -2401,23 +2407,101 @@ def worldedit_set(c, state, arg_text):
         cheat_notice(c, state, f"Selection too large: {volume} blocks "
                                f"(max {WORLDEDIT_MAX_VOLUME}).")
         return
-    edits = [{"position": [x, y, z], "state": block_state}
-             for x in range(lo[0], hi[0] + 1)
-             for y in range(lo[1], hi[1] + 1)
-             for z in range(lo[2], hi[2] + 1)]
+    edits = []
+    undo_cells = []
     with lock:
         ent = REALMS.setdefault(key, new_realm(realm))
         ed = load_edits(key)
-        for edit in edits:
-            ed[",".join(str(v) for v in edit["position"])] = block_state
+        for x in range(lo[0], hi[0] + 1):
+            for y in range(lo[1], hi[1] + 1):
+                for z in range(lo[2], hi[2] + 1):
+                    k = pos_key((x, y, z))
+                    had_edit = k in ed
+                    old_value = ed.get(k)
+                    if had_edit:
+                        old_state = edit_state(old_value)
+                        old_material = edit_material(old_value)
+                    else:
+                        old_state, old_material = base_block_cell(realm, (x, y, z))
+                    if old_state is None:
+                        old_state = 0
+                    undo_cells.append({
+                        "position": [x, y, z],
+                        "state": old_state,
+                        "material": old_material,
+                        "had_edit": had_edit,
+                        "old_edit": old_value,
+                    })
+                    ed[k] = block_state
+                    edits.append({"position": [x, y, z], "state": block_state})
         revision = ent["revision"] + 1
         save_edits(key, ed, revision)
         ent["revision"] = revision
+        undo_stack = state.setdefault("we_undo", [])
+        undo_stack.append({"realm": realm, "cells": undo_cells})
+        while (len(undo_stack) > WORLDEDIT_MAX_UNDO
+               or sum(len(entry["cells"]) for entry in undo_stack)
+               > WORLDEDIT_MAX_UNDO_CELLS):
+            undo_stack.pop(0)
     for i in range(0, len(edits), 160):
-        broadcast({"type": "blocks_changed", "realm": realm, "revision": revision,
-                   "by": state["id"], "edits": edits[i:i + 160]})
+        broadcast_realm(realm, {"type": "blocks_changed", "realm": realm,
+                                "revision": revision, "by": state["id"],
+                                "edits": edits[i:i + 160]})
     label = lookup_block_name(block_id, data) or arg_text
     cheat_notice(c, state, f"Set {len(edits)} block(s) to {label} ({block_state}).")
+
+
+def worldedit_undo(c, state, arg_text):
+    if not is_admin(state):
+        cheat_notice(c, state, "WorldEdit is admin-only.")
+        return
+    count = 1
+    if arg_text:
+        try:
+            count = int(arg_text.strip())
+        except ValueError:
+            count = 0
+        if not 1 <= count <= 100:
+            cheat_notice(c, state, "Use //undo [count].")
+            return
+    undo_stack = state.setdefault("we_undo", [])
+    if not undo_stack:
+        cheat_notice(c, state, "Nothing to undo.")
+        return
+    count = min(count, len(undo_stack))
+    restored_total = 0
+    for _ in range(count):
+        entry = undo_stack.pop()
+        realm = entry["realm"]
+        key = realm_key(realm)
+        restore_edits = []
+        with lock:
+            ent = REALMS.setdefault(key, new_realm(realm))
+            ed = load_edits(key)
+            for cell in entry["cells"]:
+                pos = cell["position"]
+                k = pos_key(pos)
+                if cell.get("had_edit"):
+                    ed[k] = cell["old_edit"]
+                else:
+                    ed.pop(k, None)
+                edit = {"position": list(pos), "state": cell["state"]}
+                if cell.get("material") is not None:
+                    edit["material"] = cell["material"]
+                old_w = edit_w(cell.get("old_edit"))
+                if old_w is not None:
+                    edit["w"] = old_w
+                restore_edits.append(edit)
+            revision = ent["revision"] + 1
+            save_edits(key, ed, revision)
+            ent["revision"] = revision
+        for i in range(0, len(restore_edits), 160):
+            broadcast_realm(realm, {"type": "blocks_changed", "realm": realm,
+                                    "revision": revision, "by": state["id"],
+                                    "edits": restore_edits[i:i + 160]})
+        restored_total += len(restore_edits)
+    cheat_notice(c, state,
+                 f"Undid {count} edit(s) ({restored_total} block(s)).")
 
 
 def resolve_local_realm(state, query):
@@ -2690,6 +2774,8 @@ def dot_command(c, state, text):
         worldedit_select(c, state, 2)
     elif head == ".set":
         worldedit_set(c, state, arg_text)
+    elif head == ".undo":
+        worldedit_undo(c, state, arg_text)
     elif head in (".realm", ".dimension"):
         if not arg_text or arg_text.casefold() == "list":
             if arg_text.casefold() == "list":
@@ -4141,6 +4227,8 @@ def handle(c, addr):
                         dot_command(c, state, "." + slash_text[1:])
                     elif slash_cmd == "killall" and len(slash_parts) == 1:
                         kill_all_mobs(c, state)
+                    elif slash_cmd == "undo":
+                        dot_command(c, state, "." + slash_text[1:])
                     elif parse_time_command("." + slash_text[1:]) is not None:
                         action, value = parse_time_command("." + slash_text[1:])
                         handle_time_command(c, state, action, value)
@@ -4183,6 +4271,8 @@ def handle(c, addr):
                         dot_command(c, state, "." + text[1:].strip())
                     elif cmd == "killall" and len(parts) == 1:
                         kill_all_mobs(c, state)
+                    elif cmd == "undo":
+                        dot_command(c, state, "." + text[1:].strip())
                     elif cmd in ("gamemode", "gm", "creative", "survival", "spectator"):
                         choice = cmd if cmd in MODES else (parts[1].lower() if len(parts) > 1 else "")
                         mode = {"0": "survival", "survival": "survival", "1": "creative",

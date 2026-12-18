@@ -27,7 +27,7 @@ clientside mods on **Pebble build 2026121602**.
 | `tp-command` | 0.2.0 | 2 | `.reloc` tail `0x142B8E800`, 252 B |
 | `god-mode` | 0.4.0 | 3 | `.reloc` tail `0x142B8E910`, 412 B |
 | `speed-command` | 0.2.0 | 5 | `.tls` `0x142B66010`, 417 B |
-| `slash-prefix` | 0.5.1 | 14 | `.xdata` `0x142B5E640`; `.idata` `0x142B6525C`; `.rsrc` `0x142B75580`; `.reloc` tail `0x142B8EB00` / `0x142B8EC60` |
+| `slash-prefix` | 0.5.2 | 14 | `.xdata` `0x142B5E640`; `.idata` `0x142B6525C`; `.rsrc` `0x142B75580`; `.reloc` tail `0x142B8EB00` / `0x142B8EC60` |
 | `pose-motion` | 0.1.0 | 1 | none |
 | `tpa-unlocker` | 1.2.0 | 6 | none |
 | `chat-channels` | 0.1.0 | 1 | none |
@@ -244,7 +244,7 @@ when the client restarts.
 
 ## `slash-prefix` - `/` as the custom-command prefix
 
-Version 0.5.1, 14 patches. The main 411-byte stub is in `.xdata` padding at
+Version 0.5.2, 14 patches. The main 411-byte stub is in `.xdata` padding at
 `0x142B5E640`; the other stubs are in `.idata` (`0x142B6525C`, `0x142B65359`),
 `.rsrc` (`0x142B75580`) and the `.reloc` mapped zero tail (`0x142B8EB00`,
 `0x142B8EC60`). Section virtual sizes are raised to raw sizes and the code
@@ -263,7 +263,7 @@ rewrites the line before the dot-command hooks (tp, god-mode, speed) run.
 | `gold-stub` | `0x142B65359` | 100 zero bytes | `/gold` stub |
 | `map-rsrc-padding` | file offset `0x2D0` | `80 E5 00 00` (`0xE580`) | `00 E6 00 00` (`0xE600`) |
 | `rsrc-executable` | file offset `0x2EC` | `40 00 00 40` | `40 00 00 60` |
-| `worldedit-stub` | `0x142B75580` | 92 zero bytes | `//pos1` `//pos2` `//set` rewrite |
+| `worldedit-stub` | `0x142B75580` | 127 zero bytes | `//pos1` `//pos2` `//set` `//undo` rewrite |
 | `clear-stub` | `0x142B8EB00` | 152 zero bytes | `/clearchat`, `/cc`, `/cls` helper |
 | `spawn-helper` | `0x142B8EC60` | 928 zero bytes | `/setspawn`, `/spawnpoint`, `/hub`, `/spawn` wrapper, `/fly`, tick snap |
 | `tick-hook` | `0x1402D92B9` | `48 8D 8C 24 90 02 00 00` | `E9 C2 5B 8B 02 90 90 90` |
@@ -295,9 +295,10 @@ Behaviour:
   (`.tp`, `.godmode`/`.god`, `.heal`, `.speed`, proxy dot commands). For
   example `/d <item>` becomes `.d <item>`.
 - `//foo ...` has one leading `/` stripped in place, so the stock slash
-  dispatcher receives `/foo ...`. `//pos1`, `//pos2` and `//set <block>` are
-  rewritten to `.pos1`, `.pos2`, `.set <block>` by the `.rsrc` stub so the local
-  server's WorldEdit dot commands run; other `//` commands stay vanilla.
+  dispatcher receives `/foo ...`. `//pos1`, `//pos2`, `//set <block>` and
+  `//undo [count]` are rewritten to `.pos1`, `.pos2`, `.set <block>` and
+  `.undo [count]` by the `.rsrc` stub so the local server's WorldEdit dot
+  commands run; other `//` commands stay vanilla.
 - `/c` and `/s` (exactly) switch the local game mode by calling `0x14031E5D0`
   with creative or survival and clearing the spectator flag `client+0xB551`.
   `/s <mob ...>` still becomes `.s <mob ...>`.
@@ -573,7 +574,7 @@ region used below is zero-filled. File-backed caves:
 | `.xdata` | `0x142B5E640` | `0x1C0` (448) | `slash-prefix` main | 411 | `0x25` |
 | `.idata` | `0x142B6525C` | `0x1A4` (420) | `slash-prefix` spawn + gold | 253 + 100 | `0x43` |
 | `.tls` | `0x142B66010` | `0x1F0` (496) | `speed-command` | 417 | `0x4F` |
-| `.rsrc` | `0x142B75580` | `0x80` (128) | `slash-prefix` WorldEdit | 92 | `0x24` |
+| `.rsrc` | `0x142B75580` | `0x80` (128) | `slash-prefix` WorldEdit | 127 | `0x01` |
 | `.reloc` | `0x142B8E794` | `0x6C` (108) | `chat-notice` | 106 | `0x02` |
 | `.rdata` zero run | `0x14262DF00` | `0x720` (1824) | `styled-chat-format` / `summon-1602` / `chat-notice` | 544 + 432 + 304 + 102 + 202 + 35 | `0xCD` |
 

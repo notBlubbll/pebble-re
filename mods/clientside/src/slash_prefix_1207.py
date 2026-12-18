@@ -7,9 +7,9 @@ and rewrites input before the existing dot-command hooks run:
 - `/<command>` rewrites the first byte to `.` and continues through the normal
   dot-command chain (.tp, .godmode/.god, .heal, .speed, .s, proxy commands).
 - `//<command>` shifts one byte left so the stock slash dispatcher receives
-  `/<command>`. `//pos1`, `//pos2` and `//set <block>` are rewritten to
-  `.pos1`, `.pos2`, `.set <block>` for the local server's WorldEdit dot
-  commands.
+  `/<command>`. `//pos1`, `//pos2`, `//set <block>` and `//undo [count]` are
+  rewritten to `.pos1`, `.pos2`, `.set <block>` and `.undo [count]` for the
+  local server's WorldEdit dot commands.
 - `/c` and `/s` (exactly, no arguments) switch the local game mode directly to
   creative/survival via the client's own mode-apply routine `0x14031E5D0`.
   `/s <mob ...>` still rewrites to `.s <mob ...>`.
@@ -120,8 +120,9 @@ CLEAR_STUB = bytes.fromhex(
     "4bfd"
 )
 WE_STUB = bytes.fromhex(
-    "4883ff047223418b070d202020203d2f73657475144883ff047433418a47043c20742b3c097427eb294883ff057523418b07"
-    "0d202020203d2f706f737514410fb6470483c8203c3174043c32750441c6072e488b442470e984a54cfd"
+    "4883ff04726f418b070d202020203d2f73657475144883ff047456418a47043c20744e3c09744aeb4c4883ff0572463d2f"
+    "756e64741d4883ff0575393d2f706f737532418a47040c203c3174243c327524eb1e418a47040c203c6f75184883ff0574"
+    "0e418a47053c2074063c097402eb0441c6072e488b442470e961a54cfd"
 )
 HELPER_TEMPLATE = bytes.fromhex(
     "4883ff0974114883ff0b743c4883ff047473e989feffff418b070d202020203d2f7365740f8588000000418b47040d202020"

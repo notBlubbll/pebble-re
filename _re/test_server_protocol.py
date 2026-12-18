@@ -2686,6 +2686,9 @@ class ServerProtocol(unittest.TestCase):
 
     def test_worldedit_pos_and_set_commands(self):
         self.join(HALL)
+        self.wire.send({"type": "edit_blocks", "realm": HALL, "edits": [
+            {"position": [1, 2, 3], "state": 13600, "material": 56320}]})
+        self.wire.until("blocks_changed")
         self.wire.send({"type": "pose", "position": [1.2, 2.8, 3.1], "yaw": 0})
         self.wire.send({"type": "channel_chat", "text": "//pos1", "global": True})
         self.assertEqual(self.wire.until("styled_chat")["text"],
@@ -2708,11 +2711,53 @@ class ServerProtocol(unittest.TestCase):
         self.assertTrue(all(e["state"] == 13600 for e in changed["edits"]))
         self.assertEqual(self.wire.until("styled_chat")["text"],
                          "Set 8 block(s) to Poppy (13600).")
+        # Numeric arguments are block IDs, not packed states.
+        self.wire.send({"type": "channel_chat", "text": "//set 220", "global": True})
+        changed = self.wire.until("blocks_changed")
+        self.assertTrue(all(e["state"] == 14080 for e in changed["edits"]))
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Set 8 block(s) to Lollipop Swirl (14080).")
+        self.wire.send({"type": "channel_chat", "text": "//set 1", "global": True})
+        changed = self.wire.until("blocks_changed")
+        self.assertTrue(all(e["state"] == 64 for e in changed["edits"]))
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Set 8 block(s) to Stone (64).")
+        # Undo restores the previous edit, then earlier edits in LIFO order.
+        self.wire.send({"type": "channel_chat", "text": "//undo", "global": True})
+        changed = self.wire.until("blocks_changed")
+        self.assertTrue(all(e["state"] == 14080 for e in changed["edits"]))
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Undid 1 edit(s) (8 block(s)).")
+        self.wire.send({"type": "chat", "text": "//undo"})
+        changed = self.wire.until("blocks_changed")
+        self.assertTrue(all(e["state"] == 13600 for e in changed["edits"]))
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Undid 1 edit(s) (8 block(s)).")
+        self.wire.send({"type": "chat", "text": "//undo 2"})
+        changed = self.wire.until("blocks_changed")
+        self.assertTrue(all(e["state"] == 64 for e in changed["edits"]))
+        changed = self.wire.until("blocks_changed")
+        by_pos = {tuple(e["position"]): e for e in changed["edits"]}
+        self.assertEqual(by_pos[(1, 2, 3)]["state"], 13600)
+        self.assertEqual(by_pos[(1, 2, 3)]["material"], 56320)
+        self.assertEqual(by_pos[(2, 2, 3)]["state"], 0)
+        self.assertNotIn("material", by_pos[(2, 2, 3)])
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Undid 2 edit(s) (16 block(s)).")
+        self.wire.send({"type": "channel_chat", "text": "//undo", "global": True})
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Nothing to undo.")
+        saved = json.loads((Path(self.tmp.name) / "hall" / "edits.json")
+                           .read_text(encoding="utf-8"))["edits"]
+        self.assertEqual(saved, {"1,2,3": {"state": 13600, "material": 56320}})
         self.wire.send({"type": "channel_chat", "text": "//set bedrock", "global": True})
         self.assertEqual(self.wire.until("styled_chat")["text"],
                          "Block id 9 is not allowed in the Hall (bedrock/ids >=304 reset the client).")
         self.wire.send({"type": "chat", "text": "//set nope"})
         self.assertEqual(self.wire.until("styled_chat")["text"], "Unknown block: nope")
+        self.wire.send({"type": "chat", "text": "//undo nope"})
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Use //undo [count].")
 
     def test_dot_realm_and_realms_commands(self):
         self.join(HALL)

@@ -59,8 +59,8 @@ With the `slash-prefix` mod loaded:
   and runs through the dot-command hooks/client mods and then the proxy.
 - Double `//` reaches the stock client's vanilla slash dispatcher. Use
   `//give`, `//tp`, `//realm`, etc. for the stock built-in handlers.
-  `//pos1`, `//pos2` and `//set <block>` are rewritten to the local server's
-  `.pos1`, `.pos2` and `.set` WorldEdit commands.
+`//pos1`, `//pos2`, `//set <block>` and `//undo [count]` are rewritten to the
+local server's `.pos1`, `.pos2`, `.set` and `.undo` WorldEdit commands.
 - `slash-prefix` handles `/c`, `/s` (bare), `/fly`, `/gold`, `/spawn`,
   `/setspawn`, `/spawnpoint` and `/hub` directly; `/clearchat` stays with the
   stock client, `/cc` and `/cls` call the stock dispatcher, and
@@ -441,7 +441,8 @@ These are implemented by `_re/server.py` with optional policies in
 | `.tp <x> <y> <z>` | emulator dot command | Teleport with absolute or `~` relative coordinates and print `Teleported to x, y, z.`; `/tp` reaches it after slash-prefix rewriting (the `tp-command` client mod also teleports locally). |
 | `.setspawn`, `.spawnpoint` | emulator dot command | Save the current position as the current realm's spawn (`STATE/<realm>/spawn.json`, e.g. `STATE/hall/spawn.json`) and print `Hall spawn set to x, y, z.` (or `Spawn point set to ...`). With `slash-prefix`, the client first updates its canonical spawn `0x1474C`/`0x14754`, respawn copy `0x14404`/`0x1440C` and Hall spawn data, then forwards the dot command. |
 | `//pos1`, `//pos2` | emulator dot command (admin-only) | Set WorldEdit corner 1/2 to the block under your current pose (`floor(x/y/z)`). The client slash-prefix mod rewrites these to `.pos1`/`.pos2`; the server also accepts raw `//` chat. Both corners must be set in the current realm. |
-| `//set <block>` | emulator dot command (admin-only) | Fill the inclusive cuboid between `//pos1` and `//pos2` with a block. `<block>` accepts names (`stone`, `oak_planks`, `crystal_block`, `poppy`, `minecraft:glass`), packed numeric states (`64`), or `id:data` (`1:0`). Hall bounds are x/z `0..127`, y `1..127`; Hall rejects bedrock (id 9) and ids >=304. Max volume 262144 blocks. Edits are saved and broadcast in `blocks_changed` batches. |
+| `//set <block>` | emulator dot command (admin-only) | Fill the inclusive cuboid between `//pos1` and `//pos2` with a block. `<block>` accepts names (`stone`, `oak_planks`, `crystal_block`, `poppy`, `minecraft:glass`), numeric block IDs (`1` = Stone, `220` = Lollipop Swirl), `id:data` (`1:0`), packed hex states (`0x40` = Stone), or `state:<n>` / `packed:<n>`. Hall bounds are x/z `0..127`, y `1..127`; Hall rejects bedrock (id 9) and ids >=304. Max volume 262144 blocks. Edits are saved and broadcast in `blocks_changed` batches; the previous cells (state + material metadata) are kept in memory per player for `//undo`. |
+| `//undo [count]` | emulator dot command (admin-only) | Roll back the most recent `//set` edit for your session, or the last `count` edits (default 1). Restores the previous state and full material metadata in memory, removes edits that only existed because of `//set`, saves the realm, and broadcasts the restored cells in `blocks_changed` batches. Can be used repeatedly to walk back through earlier `//set` operations. |
 | `.speed` | emulator fallback | Replies `Speed is admin-only.` for non-admins, `Use /speed <1-5>.` for invalid values, or `Speed is handled by the clientside mod.` for a valid admin value. |
 | `.realm`, `.dimension` | emulator dot command | Report the current realm (Hall, your home, or dimension title + key). |
 | `.seed`, `/seed` | emulator dot command | Report the current realm seed: `Seed: <n>` for home/dimension realms, `Seed: none (the Hall has no seed).` for Hall. `/seed` reaches this after slash-prefix rewriting or via the local `/seed` chat path. |

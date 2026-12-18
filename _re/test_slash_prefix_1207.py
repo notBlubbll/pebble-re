@@ -189,7 +189,8 @@ class SlashPrefixCodeTests(unittest.TestCase):
     def test_double_slash_strips_one_slash_for_vanilla(self):
         for text, expected in ((b"//foo", b"/foo"), (b"//tp 1 2 3", b"/tp 1 2 3"),
                                (b"//setblock 1 2 3 stone", b"/setblock 1 2 3 stone"),
-                               (b"//pos10", b"/pos10"), (b"//", b"/")):
+                               (b"//pos10", b"/pos10"), (b"//undone", b"/undone"),
+                               (b"//", b"/")):
             with self.subTest(text=text):
                 got = self._run_chat(text)
                 self.assertEqual(got["end"], 0x14003FB60)
@@ -200,7 +201,8 @@ class SlashPrefixCodeTests(unittest.TestCase):
         for text, expected in ((b"//pos1", b".pos1"), (b"//pos2", b".pos2"),
                                (b"//POS1", b".POS1"), (b"//set stone", b".set stone"),
                                (b"//SET Oak_Planks", b".SET Oak_Planks"),
-                               (b"//set", b".set")):
+                               (b"//set", b".set"), (b"//undo", b".undo"),
+                               (b"//UNDO", b".UNDO"), (b"//undo 2", b".undo 2")):
             with self.subTest(text=text):
                 got = self._run_chat(text)
                 self.assertEqual(got["end"], 0x14003FB60)
