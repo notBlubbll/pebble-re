@@ -175,6 +175,15 @@ following server-side mechanisms:
   `chat-notice` helper clears the client's local mob Vec length
   (`client+0x420`), and the authority's next `mob_frame` is empty, syncing the
   other clients. It prints `Killed all mobs.` to the requester.
+- **Signs, chests and vehicles are persisted per realm.** The Python parity
+  server stores signs in `STATE/<realm>/signs.json` and vehicles in
+  `STATE/<realm>/vehicles.json` (alongside the existing `chests.json`), with
+  `get_signs`/`edit_sign` supporting create/update/delete, `expected` revision
+  checks, `sign_changed` broadcasts and `sign_rejected` replies. The C# server
+  stores the same state in `dbo.world_signs`/`dbo.world_vehicles` and
+  `dbo.world_chests`. Live 1602 verification in Home confirmed the client
+  sends `edit_sign` on sign placement and Done, renders `signs`/`sign_changed`
+  including `sign:null` deletion, and that a Hall sign is client-local only.
 
 ## Known limitations
 

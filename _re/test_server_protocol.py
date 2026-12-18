@@ -811,6 +811,98 @@ class ServerProtocol(unittest.TestCase):
                 third.close()
             other.close()
 
+    def test_signs_crud_sync_reject_delete_and_persist(self):
+        self.join(HOME)
+        self.wire.send({"type": "get_signs", "realm": HOME, "after": None})
+        signs = self.wire.until("signs")
+        self.assertEqual(signs, {"type": "signs", "realm": HOME,
+                                 "revision": 0, "entries": [], "next": None})
+        pos = [12, 71, 12]
+        sign = {"facing": 5, "mount": 2, "elevation": 0,
+                "front": ["hello", "", "", ""], "back": ["", "", "", ""],
+                "front_size": "large", "front_bold": True}
+        self.wire.send({"type": "edit_sign", "realm": HOME, "position": pos,
+                        "expected": 0, "sign": sign})
+        changed = self.wire.until("sign_changed")
+        self.assertEqual(changed["realm"], HOME)
+        self.assertEqual(changed["by"], PLAYER)
+        self.assertEqual(changed["entry"], {"position": pos, "revision": 1,
+                                            "sign": sign})
+        self.wire.send({"type": "get_signs", "realm": HOME, "after": None})
+        signs = self.wire.until("signs")
+        self.assertEqual(signs["revision"], 1)
+        self.assertEqual(signs["entries"], [{"position": pos, "revision": 1,
+                                             "sign": sign}])
+
+        updated = dict(sign, front=["world", "", "", ""], front_bold=False,
+                       back_size="regular", back_bold=True)
+        self.wire.send({"type": "edit_sign", "realm": HOME, "position": pos,
+                        "expected": 1, "sign": updated})
+        changed = self.wire.until("sign_changed")
+        self.assertEqual(changed["entry"], {"position": pos, "revision": 2,
+                                            "sign": updated})
+        self.wire.send({"type": "edit_sign", "realm": HOME, "position": pos,
+                        "expected": 1, "sign": sign})
+        rejected = self.wire.until("sign_rejected")
+        self.assertEqual(rejected["reason"], "stale")
+        self.assertEqual(rejected["entry"], {"position": pos, "revision": 2,
+                                             "sign": updated})
+        self.wire.send({"type": "edit_sign", "realm": HOME, "position": [1, 2],
+                        "expected": 0, "sign": sign})
+        self.assertEqual(self.wire.until("sign_rejected")["reason"], "invalid")
+
+        self.stop_server()
+        self.start_server()
+        self.join(HOME)
+        self.wire.send({"type": "get_signs", "realm": HOME, "after": None})
+        signs = self.wire.until("signs")
+        self.assertEqual(signs["revision"], 2)
+        self.assertEqual(signs["entries"], [{"position": pos, "revision": 2,
+                                             "sign": updated}])
+
+        self.wire.send({"type": "edit_sign", "realm": HOME, "position": pos,
+                        "expected": 2, "sign": None})
+        changed = self.wire.until("sign_changed")
+        self.assertEqual(changed["entry"], {"position": pos, "revision": 3,
+                                            "sign": None})
+        self.wire.send({"type": "get_signs", "realm": HOME, "after": None})
+        signs = self.wire.until("signs")
+        self.assertEqual(signs["revision"], 3)
+        self.assertEqual(signs["entries"], [])
+
+    def test_vehicle_state_persists_across_restart(self):
+        self.join(HOME)
+        vehicle = {"id": 424242,
+                   "state": {"kind": "cart",
+                             "stack": {"id": 315, "n": 1, "data": 0},
+                             "p": [1.0, 2.0, 3.0], "yaw": 0.5},
+                   "held": False}
+        self.wire.send({"type": "place_vehicle", "realm": HOME, "vehicle": vehicle})
+        self.wire.until("vehicle_placed")
+        self.wire.until("vehicle_news")
+        moved_state = dict(vehicle["state"], p=[4.0, 2.0, 5.0], yaw=1.5)
+        self.wire.send({"type": "move_vehicle", "realm": HOME, "id": 424242,
+                        "state": moved_state})
+        self.assertEqual(self.wire.until("vehicle_moved")["state"], moved_state)
+        self.stop_server()
+        self.start_server()
+        self.join(HOME)
+        self.wire.send({"type": "get_vehicles", "realm": HOME, "after": None})
+        vehicles = self.wire.until("vehicles")["vehicles"]
+        self.assertEqual(len(vehicles), 1)
+        self.assertEqual(vehicles[0]["state"], moved_state)
+        self.assertEqual(vehicles[0]["state"]["stack"], vehicle["state"]["stack"])
+        self.wire.send({"type": "take_vehicle", "realm": HOME, "request": 5,
+                        "id": 424242})
+        self.wire.until("vehicle_news")
+        taken = self.wire.until("vehicle_taken")
+        self.assertEqual(taken["stack"], vehicle["state"]["stack"])
+        self.stop_server()
+        self.start_server()
+        self.join(HOME)
+        self.wire.send({"type": "get_vehicles", "realm": HOME, "after": None})
+        self.assertEqual(self.wire.until("vehicles")["vehicles"], [])
+
     def test_vehicle_frames_relay_to_peers_and_serve_the_snapshot(self):
         self.join(HALL)
         other = Wire(self.port)

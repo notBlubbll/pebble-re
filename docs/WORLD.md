@@ -506,7 +506,7 @@ reference.
 | portal geometry and tint (`portal_opened`) | client-reported | `_re/captures/session-20261212-224756.log:1214` (C>S) |
 | Hall base floor/architecture/static portals | client (hardcoded 1207 template) | empty-snapshot local probe still renders `checker_floor` + Hall podium; 52,026/52,341 sampled `y=65` official poses stand over coordinates absent from the snapshot; no `portal_opened`/`portal_lead` messages in Hall sessions |
 | Hall edit overlay (decorations, holes, extended cells) | server | live `block_snapshot_cells` 758 cells / 5410 bytes at revision 1351 |
-| signs, chests, furnaces, bed claims, vehicles, hung pictures, realm props | server | message catalog `PROTOCOL.md:96-100`, `:127-140` |
+| signs, chests, furnaces, bed claims, vehicles, hung pictures, realm props | server | message catalog `PROTOCOL.md:96-100`, `:127-140`; live 1602 sign flow (`get_signs`/`edit_sign`/`sign_changed`, deletion via `sign:null`) and persisted chest/vehicle payloads (`PROTOCOL.md` Signs and Vehicles sections) |
 
 The client regenerates the base world locally. In the observed multiplayer flow,
 block edits travel as `{position, state}` changes with server revisions, while

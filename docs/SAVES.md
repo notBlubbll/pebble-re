@@ -418,6 +418,12 @@ In the 1207 baseline, the largest function referencing both `player.json` and
 - Whether signs/chests have separate files: no `signs.json`/`chests.json` literals
   exist in the target; online they are protocol messages (`get_signs`, `get_chests`),
   offline they are presumably inside `edits.json`/`boxes.json` (unverified).
+  Live 1602 verification showed signs are **not** block edits or progress/save
+  entries: placing a sign in Home sends `edit_sign` with `expected:0` and empty
+  `front`/`back` lines, editing sends a second `edit_sign` with the next
+  `expected`, and breaking sends `sign:null`; the client renders them from
+  `signs`/`sign_changed`. In the Hall the same client placed a purely local sign
+  that vanished on reconnect without sending `edit_sign`.
 
 ## 8. Custom server vs local
 
@@ -429,6 +435,10 @@ With a custom/private server (`PEBBLE_SERVER` or `assets/shared-server.json`,
   `revision`, the player profile/progress (`get_progress` / `save_progress` →
   `progress_saved`, `PROTOCOL.md:52-63`), and the realm-scoped objects (signs, chests,
   furnaces, bed claims, vehicles, portraits, pets…, `PROTOCOL.md:83-141`).
+- **Signs/vehicles/chests** are server-owned protocol objects, not save-chunk
+  entries. The local servers persist signs in `STATE/<realm>/signs.json` (Python)
+  or `dbo.world_signs` (C#), and persist vehicles and chest contents per realm
+  (`vehicles.json`/`dbo.world_vehicles` and `chests.json`/`dbo.world_chests`).
 - **Progress payload**: paginated gzip JSON, base64 per page. Concatenating the 11
   pages stored by the local test server (`_re/state/progress-…json`) decompresses to
   421,297 bytes of JSON with top-level keys `location`, `inventory`, `book`, `arts`,

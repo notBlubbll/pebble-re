@@ -96,8 +96,8 @@ contain account credentials and personal game data; do not publish it.
   y 64..77, z 39..90, sorted x/y/z). A live official 1207 Hall snapshot on
   2026-12-15 (revision 1351) instead returned 5410 bytes / 758 cells (52
   extended) for the same area, so both encodings must be accepted. The test client
-  (`client/`) implements this decoder. The emulator does not support
-  material-bearing edits.
+  (`client/`) implements this decoder. The local C# and Python emulators both
+  persist material-bearing edits as extended cells.
 - `portal_lead` describes a portal destination; it is not itself evidence that
   a player entered the portal. Some server-to-client leads contain `exit`.
 - In a transparent 1207 sample, `pose_motion` carried `position`, `yaw` and a
@@ -442,7 +442,35 @@ broadcasts `vehicle_moved` (`realm`, `id`, `by`, `state`); `ride_vehicle`
 (`realm`, `id`, `ok`) and broadcasts updated rider state in `vehicle_news`;
 and `take_vehicle` (`realm`, `request`, `id`) removes the vehicle and returns
 `vehicle_taken` (`realm`, `request`, `id`, `stack`, `seq`) plus a
-`vehicle_news` gone update.
+`vehicle_news` gone update. The local servers persist the per-realm vehicle
+table (`STATE/<realm>/vehicles.json` in Python, `dbo.world_vehicles` in C#),
+including cart/boat `state` payloads such as stack items and positions.
+
+### Signs (build 2026121602 live verification)
+
+Signs are realm-scoped protocol objects, not block edits or save-chunk
+entries. The client requests them with `get_signs` (`realm`, `after`) and
+the server answers `signs` (`realm`, `revision`, `entries`, `next`), where
+each `RealmSignEntry` is `{"position":[x,y,z],"revision":r,"sign":RealmSign}`.
+The live client sends `RealmSign` fields `facing`, `mount` and `elevation`
+(numbers), `front` and `back` (arrays of four strings), and optionally
+`front_size`/`back_size` (`small|regular|large|huge|giant`),
+`front_bold`/`back_bold` (booleans) and `writers`.
+
+A new sign is placed with `edit_sign` (`realm`, `position`, `expected`:0,
+`sign` with empty lines); the server creates the entry at revision 1 and
+broadcasts `sign_changed` (`realm`, `by`, `entry`). The editor's Done action
+sends a second `edit_sign` with `expected` equal to the current entry
+revision and the edited lines; the server bumps the entry and realm
+revisions and broadcasts `sign_changed`. Breaking a sign sends `edit_sign`
+with `sign:null` and the expected revision; the server removes the entry and
+broadcasts `sign_changed` with `entry.sign:null` and the next revision.
+A mismatched `expected` receives `sign_rejected` (`realm`, `entry`,
+`reason`), e.g. `reason:"stale"` with the current entry. The client renders
+signs from `signs` and applies `sign_changed` live (verified with two
+clients). In the Hall the 1602 client did not send `get_signs`/`edit_sign`
+and a locally placed sign vanished on reconnect; Home/Dimension realms use
+the synced flow.
 
 Per-realm chest and gravestone state is persisted in
 `STATE/<realm>/chests.json` (cells with slot-indexed item stacks, owner, grave

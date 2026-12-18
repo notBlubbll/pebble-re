@@ -951,6 +951,49 @@ def save_chest_data(key, data):
     os.replace(tmp, path)
 
 
+def signs_path(key):
+    return os.path.join(realm_state_dir(key), "signs.json")
+
+
+def load_sign_data(key):
+    try:
+        with open(signs_path(key), encoding="utf-8") as f:
+            raw = json.load(f)
+    except (OSError, ValueError, TypeError):
+        return {"revision": 0, "entries": {}}
+    if not isinstance(raw, dict):
+        return {"revision": 0, "entries": {}}
+    revision = raw.get("revision", 0)
+    if type(revision) is not int or revision < 0:
+        revision = 0
+    entries = {}
+    raw_entries = raw.get("entries")
+    if isinstance(raw_entries, dict):
+        for value in raw_entries.values():
+            if not isinstance(value, dict):
+                continue
+            pos = value.get("position")
+            sign = value.get("sign")
+            rev = value.get("revision")
+            if (not isinstance(pos, list) or len(pos) != 3
+                    or any(type(v) is not int for v in pos)
+                    or type(rev) is not int or rev < 0
+                    or not isinstance(sign, dict)):
+                continue
+            entries[pos_key(pos)] = {"position": list(pos), "revision": rev,
+                                     "sign": sign}
+    return {"revision": revision, "entries": entries}
+
+
+def save_sign_data(key, data):
+    path = signs_path(key)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"revision": data.get("revision", 0), "entries": data["entries"]}, f)
+    os.replace(tmp, path)
+
+
 def chest_entries_wire(cells, only_keys=None, viewer_id=None):
     entries = []
     for pkey in sorted(cells, key=parse_pos_key):
@@ -1661,6 +1704,48 @@ GROUND_TAKE_CACHE = 512
 GROUND_ITEM_TTL = float(os.environ.get("PEBBLE_GROUND_TTL", "300"))
 VEHICLES = {}
 VEHICLE_SEQ = {}
+
+
+def vehicles_path(key):
+    return os.path.join(realm_state_dir(key), "vehicles.json")
+
+
+def load_vehicle_data(key):
+    try:
+        with open(vehicles_path(key), encoding="utf-8") as f:
+            raw = json.load(f)
+    except (OSError, ValueError, TypeError):
+        return 0, {}
+    if not isinstance(raw, dict):
+        return 0, {}
+    seq = raw.get("seq", 0)
+    if type(seq) is not int or seq < 0:
+        seq = 0
+    raw_vehicles = raw.get("vehicles")
+    store = {}
+    if isinstance(raw_vehicles, dict):
+        for vid, vehicle in raw_vehicles.items():
+            if isinstance(vehicle, dict):
+                store[str(vid)] = vehicle
+    return seq, store
+
+
+def save_vehicle_data(key, seq, store):
+    path = vehicles_path(key)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"seq": int(seq), "vehicles": store}, f)
+    os.replace(tmp, path)
+
+
+def vehicle_store(key):
+    """Return the per-realm vehicle table, loading it from disk once."""
+    if key not in VEHICLES:
+        seq, store = load_vehicle_data(key)
+        VEHICLES[key] = store
+        VEHICLE_SEQ[key] = seq
+    return VEHICLES[key]
 
 
 def cheat_notice(c, state, text):
@@ -3653,7 +3738,69 @@ def handle(c, addr):
                 for page in pages:
                     send(c, dict(page, type="progress"))
             elif t == "get_signs":
-                send(c, {"type": "signs", "realm": realm, "revision": 0, "entries": [], "next": None})
+                r = msg.get("realm") if isinstance(msg.get("realm"), dict) else realm
+                if r != state.get("realm"):
+                    r = realm
+                key = realm_key(r)
+                with lock:
+                    data = load_sign_data(key)
+                    entries = sorted(data["entries"].values(),
+                                     key=lambda e: tuple(e["position"]))
+                    send(c, {"type": "signs", "realm": r,
+                             "revision": data["revision"],
+                             "entries": entries, "next": None})
+            elif t == "edit_sign":
+                r = msg.get("realm") if isinstance(msg.get("realm"), dict) else realm
+                if r != state.get("realm"):
+                    r = realm
+                key = realm_key(r)
+                pos = msg.get("position")
+                has_sign = "sign" in msg
+                sign = msg.get("sign")
+                is_delete = has_sign and sign is None
+                expected = msg.get("expected")
+                with lock:
+                    data = load_sign_data(key)
+                    entries = data["entries"]
+                    valid = (isinstance(pos, list) and len(pos) == 3
+                             and all(type(v) is int for v in pos)
+                             and (isinstance(sign, dict) or is_delete)
+                             and type(expected) is int and expected >= 0)
+                    if not valid:
+                        entry = {"position": pos if isinstance(pos, list) else [0, 0, 0],
+                                 "revision": 0,
+                                 "sign": sign if isinstance(sign, dict) else None}
+                        send(c, {"type": "sign_rejected", "realm": r,
+                                 "entry": entry, "reason": "invalid"})
+                    else:
+                        pkey = pos_key(pos)
+                        cur = entries.get(pkey)
+                        cur_rev = cur.get("revision", 0) if isinstance(cur, dict) else 0
+                        if expected != cur_rev:
+                            entry = cur if isinstance(cur, dict) else {
+                                "position": list(pos), "revision": 0,
+                                "sign": sign if isinstance(sign, dict) else None}
+                            send(c, {"type": "sign_rejected", "realm": r,
+                                     "entry": entry, "reason": "stale"})
+                        elif is_delete and not isinstance(cur, dict):
+                            entry = {"position": list(pos), "revision": 0, "sign": None}
+                            send(c, {"type": "sign_rejected", "realm": r,
+                                     "entry": entry, "reason": "stale"})
+                        else:
+                            new_rev = cur_rev + 1
+                            if is_delete:
+                                entries.pop(pkey, None)
+                                entry = {"position": list(pos), "revision": new_rev,
+                                         "sign": None}
+                            else:
+                                entry = {"position": list(pos), "revision": new_rev,
+                                         "sign": sign}
+                                entries[pkey] = entry
+                            data["revision"] = int(data.get("revision", 0)) + 1
+                            save_sign_data(key, data)
+                            broadcast_realm(r, {
+                                "type": "sign_changed", "realm": r,
+                                "by": state["id"], "entry": entry})
             elif t == "get_chests":
                 r = msg.get("realm") if isinstance(msg.get("realm"), dict) else realm
                 if r != state.get("realm"):
@@ -3895,7 +4042,9 @@ def handle(c, addr):
             elif t == "get_furnaces":
                 send(c, {"type": "furnaces", "realm": realm, "furnaces": []})
             elif t == "get_vehicles":
-                vehicles = list(VEHICLES.get(realm_key(realm), {}).values())
+                key = realm_key(realm)
+                with lock:
+                    vehicles = list(vehicle_store(key).values())
                 send(c, {"type": "vehicles", "realm": realm,
                          "vehicles": vehicles, "next": None})
             elif t in ("place_vehicle", "move_vehicle", "take_vehicle", "ride_vehicle"):
@@ -3913,10 +4062,11 @@ def handle(c, addr):
                             and len(json.dumps(vehicle, separators=(",", ":"))) <= 16384):
                         vid = vehicle["id"]
                         with lock:
-                            store = VEHICLES.setdefault(key, {})
+                            store = vehicle_store(key)
                             store[str(vid)] = vehicle
                             seq = VEHICLE_SEQ.get(key, 0) + 1
                             VEHICLE_SEQ[key] = seq
+                            save_vehicle_data(key, seq, store)
                         broadcast_realm(packet_realm, {
                             "type": "vehicle_placed", "realm": packet_realm,
                             "id": vid, "seq": seq})
@@ -3928,7 +4078,7 @@ def handle(c, addr):
                     new_state = msg.get("state") if isinstance(msg.get("state"), dict) else None
                     if vid is not None:
                         with lock:
-                            store = VEHICLES.setdefault(key, {})
+                            store = vehicle_store(key)
                             target = store.get(str(vid))
                             if isinstance(target, dict):
                                 if new_state is None:
@@ -3937,6 +4087,7 @@ def handle(c, addr):
                                         if field in msg:
                                             new_state[field] = msg[field]
                                 target["state"] = new_state
+                                save_vehicle_data(key, VEHICLE_SEQ.get(key, 0), store)
                                 moved = {"type": "vehicle_moved", "realm": packet_realm,
                                          "id": vid, "by": state["id"], "state": new_state}
                             else:
@@ -3949,7 +4100,7 @@ def handle(c, addr):
                     ride_state = msg.get("state") if isinstance(msg.get("state"), dict) else None
                     if vid is not None:
                         with lock:
-                            store = VEHICLES.setdefault(key, {})
+                            store = vehicle_store(key)
                             target = store.get(str(vid))
                             ok = isinstance(target, dict)
                             updated = None
@@ -3966,6 +4117,7 @@ def handle(c, addr):
                                 else:
                                     ok = False
                                 if ok:
+                                    save_vehicle_data(key, VEHICLE_SEQ.get(key, 0), store)
                                     updated = target
                         try:
                             send(c, {"type": "vehicle_ride", "realm": packet_realm,
@@ -3981,11 +4133,12 @@ def handle(c, addr):
                     request = msg.get("request")
                     if vid is not None:
                         with lock:
-                            store = VEHICLES.setdefault(key, {})
+                            store = vehicle_store(key)
                             target = store.pop(str(vid), None)
                             if isinstance(target, dict):
                                 seq = VEHICLE_SEQ.get(key, 0) + 1
                                 VEHICLE_SEQ[key] = seq
+                                save_vehicle_data(key, seq, store)
                                 state_obj = target.get("state")
                                 stack = state_obj.get("stack") if isinstance(state_obj, dict) else None
                                 if not isinstance(stack, dict):
