@@ -88,7 +88,7 @@ default roster (opt in with `--archived`):
 | `pose-motion` | 1 | always sends `pose_motion` with the packed motion u64 (including head pitch) |
 | `tpa-unlocker` | 6 | Magic Mirror gates for `/tpa`, the `/visit` helper, `/home` and the friends panel |
 | `chat-channels` | 1 | forces the channel-aware send branch so Global/World/Friends selections send `channel_chat` with flags |
-| `chat-notice` | 8 | prints marked local-server error messages/greetings as colored local chat notices; handles the snowman marker and immunity |
+| `chat-notice` | 8 | prints marked local-server error messages/greetings as colored local chat notices; handles the snowman marker/immunity and the `/killall` marker |
 | `styled-chat-format` | 4 | rewrites native `styled_chat` entries to colored `Name >> Text` with portraits; marks `.rdata` executable |
 | `online-list-style` | 5 | renders the viewer's own Online list name in donator orange `#FF8C00`; remote players keep the default yellow gold style |
 | `summon-1602` | 3 | client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26` plus `SUMMON_SYNC` ping |

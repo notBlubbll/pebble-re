@@ -447,14 +447,15 @@ def chat_notice(source):
     header = reloc.get_file_offset()
     return {
         "name": "chat-notice",
-        "version": "0.2.4",
+        "version": "0.2.5",
         "target_build": 2026121602,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Intercepts marked error messages from the local server and "
                         "prints them through the client's local chat printer with the "
                         "requested color code instead of showing a red error; a second "
                         "marker spawns the wandering, damage-immune Hall snowman "
-                        "villager actor with varied appearance."),
+                        "villager actor with varied appearance; a third marker clears "
+                        "the local mob vector for /killall."),
         "patches": [
             {"name": "map-reloc-padding", "offset": header + 8,
              "original": struct.pack("<I", reloc.Misc_VirtualSize),

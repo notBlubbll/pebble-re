@@ -432,6 +432,7 @@ These are implemented by `_re/server.py` with optional policies in
 | `.time [query]`, `.time set <day\|morning\|noon\|sunset\|evening\|night\|midnight\|dawn\|sunrise\|number>`, `.time add <number>`, `.time <day\|noon\|night\|...>` | emulator dot command | Set/query the local clock and send a matching `clock` frame. Day lock (`time=1000`, resynced every 0.5 s) is on by default; set `PEBBLE_DAY_LOCK=0` to disable. |
 | `.day`, `.day-on`, `.day-off`, `.night` | emulator dot command | Day/night helpers mirroring the proxy: `.day`/`.day-on` enable day lock at 1000, `.night` sets 13000 and disables it, `.day-off` disables it. |
 | `.hub` | emulator dot command | Join the Hall. With `slash-prefix`, `/hub` arms the Hall-spawn snap first and reaches this as `.hub`. |
+| `.killall`, `/killall` | emulator dot command | Kill all mobs in the current world: broadcasts the `\x01\x04killall` marker to every joined client in the realm; `chat-notice` clears the local mob Vec (`client+0x420`), the authority's next `mob_frame` syncs followers, and the command prints `Killed all mobs.`. |
 | `.pos` | emulator dot command | Report the player's current coordinates (`Position: x, y, z`) in chat; `/pos` reaches it after slash-prefix rewriting. |
 | `.tp <x> <y> <z>` | emulator dot command | Teleport with absolute or `~` relative coordinates and print `Teleported to x, y, z.`; `/tp` reaches it after slash-prefix rewriting (the `tp-command` client mod also teleports locally). |
 | `.setspawn`, `.spawnpoint` | emulator dot command | Save the current position as the current realm's spawn (`STATE/<realm>/spawn.json`, e.g. `STATE/hall/spawn.json`) and print `Hall spawn set to x, y, z.` (or `Spawn point set to ...`). With `slash-prefix`, the client first updates its canonical spawn `0x1474C`/`0x14754`, respawn copy `0x14404`/`0x1440C` and Hall spawn data, then forwards the dot command. |
@@ -478,14 +479,14 @@ path; these are local-emulator conveniences, not official-server mods.
 | `slash-prefix` | 0.5.0 | 14 | Single-`/` custom prefix, `//` vanilla escape, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/setspawn`/`/spawnpoint`, `/hub`, `/clearchat`, `/cc`, `/cls`, `/summon` routing, WorldEdit `//` routing. |
 | `pose-motion` | 0.1.0 | 1 | Always sends `pose_motion` with the packed motion u64 (head pitch). |
 | `chat-channels` | 0.1.0 | 1 | Forces channel-aware chat sending (`channel_chat` with Global/World/Friends flags) instead of untagged `chat`. |
-| `chat-notice` | 0.2.0 | 6 | Prints marked local-server notices/greetings through the chat printer with their requested color; handles the snowman marker. |
-| `styled-chat-format` | 0.1.0 | 4 | Rewrites native `styled_chat` entries to colored `Name >> Text` with portraits; marks `.rdata` executable and enables section-sign colors. |
+| `chat-notice` | 0.2.5 | 8 | Prints marked local-server notices/greetings through the chat printer with their requested color; handles the snowman marker/immunity and the `/killall` marker. |
+| `styled-chat-format` | 0.1.1 | 4 | Rewrites native `styled_chat` entries to colored `Name >> Text` with portraits; marks `.rdata` executable and enables section-sign colors. |
 | `summon-1602` | 0.1.0 | 3 | Client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26`, plus `SUMMON_SYNC` ping. |
-| `full-illumination` | 0.1.0 | 1 | Hall-only full terrain illumination (embedded WGSL curve); Home and normal dimensions keep the original curve. |
 
-Default total: **73 patches from 14 mods**. The obsolete 1207 `summon-unlocker`
+Default total: **79 patches from 14 mods**. The obsolete 1207 `summon-unlocker`
 (6 patches if exported) is not in the default set and is replaced by
-`summon-1602`.
+`summon-1602`. `full-illumination` is archived (off by default; opt in with
+`--archived`).
 
 See [`mods/clientside/README.md`](mods/clientside/README.md) for the docs hub,
 [`mods/clientside/PATCHES.md`](mods/clientside/PATCHES.md) for patch details,

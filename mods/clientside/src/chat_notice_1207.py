@@ -10,7 +10,12 @@ errors execute the original handler unchanged.
 A second marker `0x01 0x03` is handled by a helper in the same `.rdata` zero
 cave: when the client realm discriminant `client+0x8570` is 1 (Hall), it calls
 the local snowman spawn handler at 0x14262e500 with rcx=client. Outside the
-Hall the marker is consumed without spawning. The handler calls the 1602 NPC
+Hall the marker is consumed without spawning. A third marker `0x01 0x04`
+(`killall`) is handled by the same helper: it sets the local mob Vec length
+`client+0x420` to 0 (Vec header at client+0x400, cap/ptr/len at
++0x410/+0x418/+0x420), so every locally simulated mob disappears immediately;
+the server broadcasts it to all joined clients in the realm for `/killall`.
+The snowman handler calls the 1602 NPC
 actor constructor 0x140b85350(&client+0x130f8, 2, &pos, 0.0) to append a
 0x2f0-byte actor to the snowmen/NPC actor vector at client+0x130f8 (cap/ptr/len
 +0x130f8/+0x13100/+0x13108) 3 blocks east/south of the player. Argument 2
@@ -48,6 +53,8 @@ DEALLOC = 0x141777B20                          # Rust allocator dealloc
 NEXT_MESSAGE = 0x14033E290                     # continue message loop after error arm
 MARKER = b"\x01\x02"
 SUMMON_MARKER = b"\x01\x03"
+KILLALL_MARKER = b"\x01\x04"
+MOB_VEC_LEN_OFFSET = 0x420
 HELPER_ADDRESS = 0x14262E440
 SNOWMAN_HANDLER = 0x14262E500
 IMMUNE_STUB_ADDRESS = 0x14262E5D0
@@ -66,9 +73,12 @@ STUB = bytes.fromhex(
     "c8e8e44f73fd488b9424580200004885d27413488b8c246002000041b801000000e83493befee99ffa7afd488b8424c00100"
     "00e9ab327bfd"
 )
+# 102-byte helper: checks the 01 04 killall marker (clear mob Vec length at
+# client+0x420), then the 01 03 snowman marker, then falls back to the original
+# error handler. Fits before SNOWMAN_HANDLER at 0x14262e500.
 HELPER = bytes.fromhex(
-    "6641813a01037538488b4c247083b970850000017505e8a5000000488b9424580200004885d27413488b8c246002000041b8"
-    "01000000e8a59614ffe910fed0fd488b8424c0010000e91c36d1fd"
+    "6641813a01047511488b4c2470c7812004000000000000eb1b6641813a01037538488b4c247083b970850000017505e88c000000"
+    "488b9424580200004885d27413488b8c246002000041b801000000e88c9614ffe9f7fdd0fd488b8424c0010000e90336d1fd"
 )
 # rcx = client. Spawns a walking snowman villager 3 blocks east/south of the
 # player: calls 0x140b85350(&client+0x130f8, 2, &pos, 0.0) to append a

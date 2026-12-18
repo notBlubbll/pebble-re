@@ -42,7 +42,7 @@ class ChatNoticeValidationTests(unittest.TestCase):
 
 @unittest.skipIf(Uc is None, "unicorn package not installed")
 class ChatNoticeCodeTests(unittest.TestCase):
-    def run_stub(self, message, cap=0x100, realm=1):
+    def run_stub(self, message, cap=0x100, realm=1, mob_len=0):
         stub = bridge.STUB_ADDRESS
         client, stack = 0x30000000, 0x40001000
         msg = 0x50000000
@@ -65,6 +65,7 @@ class ChatNoticeCodeTests(unittest.TestCase):
         machine.mem_write(msg, message)
         machine.mem_write(stack + 0x70, struct.pack("<Q", client))
         machine.mem_write(client + 0x8570, struct.pack("<I", realm))
+        machine.mem_write(client + bridge.MOB_VEC_LEN_OFFSET, struct.pack("<I", mob_len))
         machine.mem_write(stack + 0x258, struct.pack("<Q", cap))  # cap
         machine.mem_write(stack + 0x260, struct.pack("<Q", msg))  # ptr
         machine.mem_write(stack + 0x268, struct.pack("<Q", len(message)))  # len
@@ -105,6 +106,8 @@ class ChatNoticeCodeTests(unittest.TestCase):
                 observed["rsp"] = uc.reg_read(UC_X86_REG_RSP)
                 observed["rsi"] = uc.reg_read(UC_X86_REG_RSI)
                 observed["rdi"] = uc.reg_read(UC_X86_REG_RDI)
+                observed["mob_len"] = struct.unpack(
+                    "<I", uc.mem_read(client + bridge.MOB_VEC_LEN_OFFSET, 4))[0]
                 uc.emu_stop()
 
         machine.hook_add(UC_HOOK_CODE, on_instruction)
@@ -153,6 +156,16 @@ class ChatNoticeCodeTests(unittest.TestCase):
         self.assertEqual(result["end"], bridge.NEXT_MESSAGE)
         self.assertEqual(result["summons"], [])
         self.assertEqual(result["frees"], [(0x50000000, 0x100, 1)])
+
+    def test_killall_marker_clears_mob_vec_length_in_any_realm(self):
+        for realm in (1, 0):
+            with self.subTest(realm=realm):
+                result = self.run_stub(b"\x01\x04killall", realm=realm, mob_len=7)
+                self.assertEqual(result["end"], bridge.NEXT_MESSAGE)
+                self.assertEqual(result["prints"], [])
+                self.assertEqual(result["summons"], [])
+                self.assertEqual(result["mob_len"], 0)
+                self.assertEqual(result["frees"], [(0x50000000, 0x100, 1)])
 
     def test_snowman_handler_spawns_walking_actor_without_shop_record(self):
         client, stack = 0x30000000, 0x40001000

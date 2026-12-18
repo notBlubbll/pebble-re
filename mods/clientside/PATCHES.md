@@ -373,8 +373,8 @@ friends-only to accepted friends. No cave bytes.
 
 ## `chat-notice` - colored local server notices and snowman marker
 
-Version 0.2.4, 8 patches. The 106-byte stub is in `.reloc` padding at
-`0x142B8E794` (`0x6C` = 108 bytes available). A 77-byte helper lives in the
+Version 0.2.5, 8 patches. The 106-byte stub is in `.reloc` padding at
+`0x142B8E794` (`0x6C` = 108 bytes available). A 102-byte helper lives in the
 `.rdata` zero run at `0x14262E440`, the 202-byte snowman handler at
 `0x14262E500`, and the 35-byte snowman immune stub at `0x14262E5D0`.
 
@@ -383,7 +383,7 @@ Version 0.2.4, 8 patches. The 106-byte stub is in `.reloc` padding at
 | `map-reloc-padding` | file offset `0x2F8` | `94 87 01 00` (`0x18794`) | `00 88 01 00` (`0x18800`) |
 | `reloc-executable` | file offset `0x314` | `40 00 00 42` | `40 00 00 62` (`\|= 0x20000000`) |
 | `stub` | file offset `0x2B87F94` (VA `0x142B8E794`) | 106 zero bytes | 106-byte stub |
-| `helper` | `0x14262E440` | 77 zero bytes | 77-byte helper |
+| `helper` | `0x14262E440` | 102 zero bytes | 102-byte helper |
 | `snowman-handler` | `0x14262E500` | 202 zero bytes | 202-byte snowman handler |
 | `immune-stub` | `0x14262E5D0` | 35 zero bytes | 35-byte snowman immune stub |
 | `snowman-immune` | `0x14031B44E` | `E8 FD 0E 86 00` | `E9 7D 31 31 02` |
@@ -398,8 +398,9 @@ the pointer, rewrites the marker to UTF-8 `§` (`C2 A7`), prints
 `[rsp+0x70]`), deallocates the string with `0x141777B20`, and continues the
 message loop at `0x14033E290`. Non-matching errors jump to the helper: it
 handles the `01 03` snowman marker by calling the snowman handler only when
-`client+0x8570 == 1` (Hall), consumes the string, and continues the loop;
-otherwise it replays the original instruction and resumes at `0x140341AA9`.
+`client+0x8570 == 1` (Hall), and the `01 04` killall marker by zeroing the local
+mob Vec length at `client+0x420`; both consume the string and continue the loop.
+Otherwise it replays the original instruction and resumes at `0x140341AA9`.
 The `0x14033E290` continuation (not `0x14033E27D`) matters because the latter
 re-polls the message queue mid-iteration and corrupts it. The arm is only
 reached on the `[client+0x8028]==0` dispatch path. 1602 has no snowman mob
@@ -551,7 +552,7 @@ region used below is zero-filled. File-backed caves:
 | `.tls` | `0x142B66010` | `0x1F0` (496) | `speed-command` | 417 | `0x4F` |
 | `.rsrc` | `0x142B75580` | `0x80` (128) | `slash-prefix` WorldEdit | 92 | `0x24` |
 | `.reloc` | `0x142B8E794` | `0x6C` (108) | `chat-notice` | 106 | `0x02` |
-| `.rdata` zero run | `0x14262DF00` | `0x720` (1824) | `styled-chat-format` / `summon-1602` / `chat-notice` | 544 + 432 + 304 + 77 + 202 + 35 | `0xE6` |
+| `.rdata` zero run | `0x14262DF00` | `0x720` (1824) | `styled-chat-format` / `summon-1602` / `chat-notice` | 544 + 432 + 304 + 102 + 202 + 35 | `0xCD` |
 
 Mapped zero tail of `.reloc` (RVA `0x2B8E800`..`0x2B8F000`, `0x800` bytes,
 memory-only):

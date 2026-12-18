@@ -162,6 +162,12 @@ following server-side mechanisms:
   logged and ignored pending their semantics (see Known limitations). The
   pickup sync fixes stay enabled by default as permanent improvements because
   the game's network sync is still flaky.
+- **`/killall` / `.killall`**: kills all mobs in the current world. The server
+  clears the realm's tracked living-mob state and broadcasts the
+  `\x01\x04killall` error marker to every joined client in that realm; the
+  `chat-notice` helper clears the client's local mob Vec length
+  (`client+0x420`), and the authority's next `mob_frame` is empty, syncing the
+  other clients. It prints `Killed all mobs.` to the requester.
 
 ## Known limitations
 

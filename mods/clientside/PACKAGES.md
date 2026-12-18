@@ -118,7 +118,7 @@ mods\launch.cmd --launch --copy         # build/run the cached copy
 ```
 
 For the default set the build line is `Created|Reused <path> (79 patches,
-5198 bytes changed)`. With `--archived` it is 80 patches / 5359 bytes changed
+5223 bytes changed)`. With `--archived` it is 80 patches / 5384 bytes changed
 (the extra 161-byte `full-illumination` WGSL patch).
 
 The copy is cached as

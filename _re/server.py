@@ -1673,6 +1673,28 @@ def cheat_notice(c, state, text):
         pass
 
 
+def kill_all_mobs(c, state):
+    """Ask every client in the current world to clear its local mob vector."""
+    if not state.get("joined"):
+        cheat_notice(c, state, "Join a world first.")
+        return
+    realm = state.get("realm") or {"kind": "hall"}
+    with lock:
+        sim = SIM_REALMS.get(realm_key(realm))
+        if isinstance(sim, dict):
+            sim["living"] = []
+            sim["living_by"] = state.get("id")
+            frame = sim.get("frame")
+            if isinstance(frame, dict) and "mobs" in frame:
+                frame = dict(frame)
+                frame.pop("mobs", None)
+                sim["frame"] = frame
+    # chat-notice consumes 0x01 0x04 and sets client+0x420 (mob Vec len) to 0;
+    # the authority's next mob_frame is then empty and syncs followers too.
+    broadcast_realm(realm, {"type": "error", "message": "\x01\x04killall"})
+    cheat_notice(c, state, "Killed all mobs.")
+
+
 def format_clock_value(value):
     if isinstance(value, (int, float)) and float(value).is_integer():
         return str(int(value))
@@ -2643,6 +2665,8 @@ def dot_command(c, state, text):
                          discord_explicit=head == ".global")
     elif head == ".hub" and len(parts) == 1:
         join_realm(c, state, {"kind": "hall"})
+    elif head == ".killall" and len(parts) == 1:
+        kill_all_mobs(c, state)
     elif head in (".d", ".drop") and len(parts) in (2, 3):
         try:
             item_id = int(parts[1])
@@ -4037,6 +4061,8 @@ def handle(c, addr):
                         teleport_player(c, state, parse_tp_position(slash_parts, state))
                     elif slash_cmd in ("tpa", "tpahere", "tpaccept", "tpdeny"):
                         dot_command(c, state, "." + slash_text[1:])
+                    elif slash_cmd == "killall" and len(slash_parts) == 1:
+                        kill_all_mobs(c, state)
                     elif parse_time_command("." + slash_text[1:]) is not None:
                         action, value = parse_time_command("." + slash_text[1:])
                         handle_time_command(c, state, action, value)
@@ -4077,6 +4103,8 @@ def handle(c, addr):
                         teleport_player(c, state, parse_tp_position(parts, state))
                     elif cmd in ("tpa", "tpahere", "tpaccept", "tpdeny"):
                         dot_command(c, state, "." + text[1:].strip())
+                    elif cmd == "killall" and len(parts) == 1:
+                        kill_all_mobs(c, state)
                     elif cmd in ("gamemode", "gm", "creative", "survival", "spectator"):
                         choice = cmd if cmd in MODES else (parts[1].lower() if len(parts) > 1 else "")
                         mode = {"0": "survival", "survival": "survival", "1": "creative",

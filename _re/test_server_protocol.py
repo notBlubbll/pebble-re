@@ -1613,6 +1613,42 @@ class ServerProtocol(unittest.TestCase):
         finally:
             other.close()
 
+    def test_killall_command_broadcasts_marker_to_realm(self):
+        self.stop_server()
+        self.extra_env = {"PEBBLE_SYNC_SIM": "1", "PEBBLE_JOIN_NOTICE": "styled"}
+        self.start_server()
+        self.join(HALL)
+        self.wire.until("mob_roles")
+        self.wire.until("clock")
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "OfflineTest2"})
+            other.until("welcome")
+            other.send({"type": "join", "realm": HALL})
+            other.until("joined")
+            other.until("mob_roles")
+            other.until("clock")
+            self.wire.until("mob_roles")
+            lives = [{"id": 4, "kind": 0, "kit": 0, "p": [1.0, 2.0, 3.0],
+                      "dungeon": False}]
+            self.wire.send({"type": "living_mobs", "realm": HALL, "lives": lives})
+            # slash-prefix turns /killall into .killall on channel_chat.
+            self.wire.send({"type": "channel_chat", "text": ".killall", "global": True})
+            self.assertEqual(self.wire.until("error")["message"], "\x01\x04killall")
+            self.assertEqual(other.until("error")["message"], "\x01\x04killall")
+            self.assertEqual(self.wire.until("styled_chat")["text"], "Killed all mobs.")
+            # Untagged /killall and channel_chat /killall also reach the handler.
+            self.wire.send({"type": "chat", "text": "/killall"})
+            self.assertEqual(self.wire.until("error")["message"], "\x01\x04killall")
+            self.assertEqual(other.until("error")["message"], "\x01\x04killall")
+            self.assertEqual(self.wire.until("styled_chat")["text"], "Killed all mobs.")
+            other.send({"type": "channel_chat", "text": "/killall", "global": True})
+            self.assertEqual(self.wire.until("error")["message"], "\x01\x04killall")
+            self.assertEqual(other.until("error")["message"], "\x01\x04killall")
+            self.assertEqual(other.until("styled_chat")["text"], "Killed all mobs.")
+        finally:
+            other.close()
+
     def test_summon_sync_ping_promotes_follower_to_authority(self):
         self.stop_server()
         self.extra_env = {"PEBBLE_SYNC_SIM": "1", "PEBBLE_JOIN_NOTICE": "styled"}
