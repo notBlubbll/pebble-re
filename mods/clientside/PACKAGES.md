@@ -65,7 +65,7 @@ current built-in set at any time:
 python -m mods.clientside.src.build_pbmod --out D:\tmp\pbmods
 ```
 
-This writes one `.pbmod` per mod in the default built-in set (14 files) and
+This writes one `.pbmod` per mod in the default built-in set (15 files) and
 refuses to overwrite existing files. Add `--archived` to also export archived
 mods (`full-illumination`, 1 extra file). The `packages/` directory is not
 needed for normal use and is not shipped.
@@ -117,8 +117,8 @@ mods\launch.cmd --copy                  # build only; print path
 mods\launch.cmd --launch --copy         # build/run the cached copy
 ```
 
-For the default set the build line is `Created|Reused <path> (79 patches,
-5223 bytes changed)`. With `--archived` it is 80 patches / 5384 bytes changed
+For the default set the build line is `Created|Reused <path> (84 patches,
+5412 bytes changed)`. With `--archived` it is 85 patches / 5573 bytes changed
 (the extra 161-byte `full-illumination` WGSL patch).
 
 The copy is cached as
@@ -136,7 +136,7 @@ The offline suite never starts a game. It covers:
 - manifest validation (minimal package accepted; extra files, bad format/name/
   hash/patch, non-ZIP and bad JSON rejected);
 - every built-in package reproduces its Python patcher byte for byte;
-- all 14 default built-in mods apply together: 79 patches, the file grows by `0x800`,
+- all 15 default built-in mods apply together: 84 patches, the file grows by `0x800`,
   and the `--copy` header ends at VirtualSize/raw size `0x19000`, marked
   executable and writable;
 - tail mods combine without overlap;

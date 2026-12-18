@@ -32,7 +32,7 @@ The rest of this file is the historical 1207 snapshot/checklist.
 - Git branch: `archive/sync-fixes-2026121207`
 - Commit: see `git rev-parse archive/sync-fixes-2026121207`
 - Source tree: `_re/` (local server, tests, state), `mods/clientside/src/`
-  (all 14 built-in clientside mods, 79 patches), `PROTOCOL.md`, `docs/`.
+  (all 15 built-in clientside mods, 84 patches), `PROTOCOL.md`, `docs/`.
 - Local runtime state (not committed): `_re/state/`, `_re/local-profile/`,
   `_re/captures/`; keep these when switching builds so worlds, portals, spawn,
   chests and graves can be compared.

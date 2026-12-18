@@ -16,7 +16,7 @@ private-server mods in this repository.
 ### Clientside mods (built-in Python memory patches)
 
 ```powershell
-# List every built-in mod and patch (73 patches from 14 mods)
+# List every built-in mod and patch (84 patches from 15 mods)
 mods\launch.cmd
 
 # Verify against the installed 2026121602 Pebble.exe (writes nothing)
@@ -33,8 +33,8 @@ mods\launch.cmd --launch
 mods\launch.cmd --launch --copy
 ```
 
-- Default mod set: all 14 built-in Python mods in `mods/clientside/src/`
-  (including `test-realm`, `styled-chat-format` and `summon-1602`). The 1207
+- Default mod set: all 15 built-in Python mods in `mods/clientside/src/`
+(including `test-realm`, `styled-chat-format`, `night-vision` and `summon-1602`). The 1207
   `summon-unlocker` is not enabled; `summon-1602` supplies 1602 `/summon <mob>`
   for the 27 known 1602 mob kinds. No `.pbmod` files are needed; `.pbmod` is
   an optional export format via `--mod FILE.pbmod` / `--mods-dir DIR` or

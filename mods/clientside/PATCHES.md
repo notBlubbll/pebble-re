@@ -13,7 +13,7 @@ clientside mods on **Pebble build 2026121602**.
   `summon_unlock_1207.py` is still pinned to it and is not loaded.
 - The names below are the built-in Python mods from
   `build_pbmod.default_mods`; `.pbmod` is only an optional export format.
-- The current default set is **14 mods / 79 patches**; `mods\launch.cmd --dry-run`
+- The current default set is **15 mods / 84 patches**; `mods\launch.cmd --dry-run`
   verifies it against the installed build. `full-illumination` is archived
   (1 patch, off by default, opt in with `--archived`).
 - Memory patching is the default: the installed executable is read, never
@@ -34,10 +34,30 @@ clientside mods on **Pebble build 2026121602**.
 | `chat-notice` | 0.2.4 | 8 | `.reloc` `0x142B8E794`, 106 B; `.rdata` helper `0x14262E440`, snowman `0x14262E500`, immune `0x14262E5D0` |
 | `styled-chat-format` | 0.1.1 | 4 | `.rdata` `0x14262DF00`, 544 B |
 | `online-list-style` | 0.1.0 | 5 | `.text` `0x1422A3F70`, 98 B; `.data` `0x14233B3B0`, 8 B |
+| `night-vision` | 1.0.0 | 5 | `.data` tail `0x14233B3B8`, 71 B; hook `0x1402D92B1`; duration constant `0x1423470E0`; `.data` header `0x1D4`; `.bss` VirtualSize `0x258` (state at `0x142B5F580`) |
 | `summon-1602` | 0.2.0 | 3 | `.rdata` `0x14262E120`, 461 B; table `0x14266A3C0`, 373 B |
 
 Archived (not in `default_mods`): `full-illumination` 0.1.0, 1 patch (in-place
 WGSL text patch, opt in with `--archived`).
+
+### `night-vision` (Hall automatic Night Vision)
+
+- Hook `0x1402D92B1` (8 bytes, `movss [rsi+0x145F0], xmm1`) is the per-tick
+  player-update store immediately before `slash-prefix`'s tick hook at
+  `0x1402D92B9`; the 71-byte stub at `.data` tail `0x14233B3B8` (after
+  `online-list-style`'s 8-byte colour globals) executes the original store,
+  counts ticks in a 16-bit state at extended `.bss` `0x142B5F580`, and when in
+  the Hall (`client+0x8570 == 1`) calls the client's effect apply routine
+  `0x1401AB430(client, 4)` twice every 1799 ticks (~30 s). The first call adds
+  Night Vision when missing; the second raises its duration to 30 s via the
+  generic effect refresh ceiling constant at `0x1423470E0` patched from 8.0 s
+  to 30.0 s. Leaving the Hall resets the counter so the next Hall entry applies
+  immediately.
+- `.data` header characteristics `0x1D4` get the executable bit
+  (`0xC0000040` -> `0xE0000040`); `.bss` VirtualSize `0x258` grows from `0x560`
+  to `0x600` so the zero-filled writable state exists. Effect id 4 is the
+  client's Night Vision effect (`ui/effect_night`), rendered by the normal
+  effect icon/brightness path.
 
 ## `creative-unlocker` - local command and creative-inventory gates
 

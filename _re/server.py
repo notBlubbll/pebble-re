@@ -519,7 +519,7 @@ SYNC_MOB = os.environ.get("PEBBLE_SYNC_MOB", "1") != "0"
 SYNC_SIM = os.environ.get("PEBBLE_SYNC_SIM", "1") != "0" and SYNC_MOB
 DAY_LOCK_DEFAULT = os.environ.get("PEBBLE_DAY_LOCK", "1") != "0"
 DAY_TIME = 1000.0
-DAY_LOCK_INTERVAL = 0.5
+DAY_LOCK_INTERVAL = 120.0
 PVP_ENABLED = os.environ.get("PEBBLE_PVP", "1") != "0"
 PRIVATE_VANISH = os.environ.get("PEBBLE_MOD_PRIVATE_VANISH") == "1"
 TEST_REALM = os.environ.get("PEBBLE_MOD_TEST_REALM") == "1"
@@ -1061,7 +1061,7 @@ def backfill_graves_from_progress():
             key = realm_key(r)
             top_key = pos_key(top)
             ed = load_edits(key)
-            if ed.get(top_key) in (None, 0):
+            if edit_state(ed.get(top_key)) in (None, 0):
                 ed[top_key] = grave_state
                 save_edits(key, ed, load_revision(key) + 1)
             data = load_chest_data(key)
@@ -1783,8 +1783,15 @@ def send_clock(c, state, target_time=None, *, snap=True):
     state["day_lock_last_sent"] = time.monotonic()
 
 
-def maybe_send_day_clock(c, state, force=False):
+def day_lock_active(state):
+    """Automatic day lock is off in the Hall and on elsewhere when enabled."""
     if not state.get("day_lock", DAY_LOCK_DEFAULT):
+        return False
+    return (state.get("realm") or {}).get("kind") != "hall"
+
+
+def maybe_send_day_clock(c, state, force=False):
+    if not day_lock_active(state):
         return
     now = time.monotonic()
     last = state.get("day_lock_last_sent", 0.0)
@@ -1848,8 +1855,11 @@ def _visible_blocks_edits(r, ident, edits, chest_cells):
             cell = chest_cells.get(pos_key(pos))
             owner = cell.get("owner") if isinstance(cell, dict) else None
             if isinstance(owner, str) and owner != ident:
-                visible.append({"position": pos,
-                                "state": base_block_state(r, pos)})
+                base_state, base_material = base_block_cell(r, pos)
+                hidden = {"position": pos, "state": base_state}
+                if base_material is not None:
+                    hidden["material"] = base_material
+                visible.append(hidden)
                 continue
         visible.append(edit)
     return visible
@@ -3847,7 +3857,7 @@ def handle(c, addr):
             elif t == "clock":
                 if SYNC_SIM:
                     relay_sim(state, msg)
-                elif state.get("day_lock", DAY_LOCK_DEFAULT):
+                elif day_lock_active(state):
                     send_clock(c, state, state.get("day_lock_target_time", DAY_TIME), snap=True)
                 else:
                     send(c, {"type": "clock", "realm": realm, "lead": True, "clock": None, "snap": True})
@@ -4221,7 +4231,10 @@ def handle(c, addr):
                         for edit in edits:
                             pos = list(edit["position"])
                             new_state = edit["state"]
-                            prev = current_block_state(r, tuple(pos))
+                            prev, prev_material = current_block_cell(r, tuple(pos))
+                            prev_edit = {"position": pos, "state": prev}
+                            if prev_material is not None:
+                                prev_edit["material"] = prev_material
                             if (isinstance(prev, int) and (prev >> 6) == GRAVESTONE_BLOCK_ID
                                     and new_state != prev):
                                 cell = chest_cells.get(pos_key(pos))
@@ -4230,7 +4243,7 @@ def handle(c, addr):
                                     # Non-owners cannot break or replace someone else's
                                     # gravestone; send the previous state back so the
                                     # breaker's client restores the block.
-                                    corrected.append({"position": pos, "state": prev})
+                                    corrected.append(prev_edit)
                                     continue
                             if new_state == 0 and isinstance(prev, int) and prev != 0:
                                 broken.append((pos, prev))
@@ -4244,12 +4257,15 @@ def handle(c, addr):
                                         or (r.get("kind") != "hall" and 0 <= above[1] <= 255)):
                                     above_state = current_block_state(r, above)
                                     if above_state in (None, 0):
-                                        corrected.append({"position": pos, "state": prev})
-                                        corrected.append({"position": list(above), "state": new_state})
+                                        corrected.append(prev_edit)
+                                        above_edit = dict(edit)
+                                        above_edit["position"] = list(above)
+                                        corrected.append(above_edit)
                                         continue
                             corrected.append(edit)
                         for edit in corrected:
-                            ed[pos_key(edit["position"])] = edit["state"]
+                            ed[pos_key(edit["position"])] = stored_edit(
+                                edit["state"], edit.get("material"), edit.get("w"))
                         revision = ent["revision"] + 1
                         save_edits(key, ed, revision)
                         ent["revision"] = revision
@@ -4268,7 +4284,7 @@ def handle(c, addr):
                         for edit in corrected:
                             pos = list(edit["position"])
                             pkey = pos_key(pos)
-                            block_id = edit["state"] >> 6
+                            block_id = edit_state(edit["state"]) >> 6
                             cell = chest_cells.get(pkey)
                             if cell is not None and block_id not in CHEST_BLOCK_IDS:
                                 removed_boxes.add(cell.get("box") or pkey)
@@ -4414,56 +4430,112 @@ def dimension_info(r):
                  "seed": ent["seed"], "terrain": ent["terrain"]})
     return info
 
+def edit_state(value):
+    """Return the packed block state from a stored edit value."""
+    if isinstance(value, dict):
+        value = value.get("state")
+    return value if type(value) is int else None
+
+
+def edit_material(value):
+    """Return the optional material metadata (u16) from a stored edit value."""
+    if isinstance(value, dict):
+        material = value.get("material")
+        if type(material) is int and 0 <= material <= 65535:
+            return material
+    return None
+
+
+def edit_w(value):
+    """Return the optional w flag from a stored edit value."""
+    if isinstance(value, dict) and isinstance(value.get("w"), bool):
+        return value["w"]
+    return None
+
+
+def stored_edit(state, material=None, w=None):
+    """Store ordinary edits as bare ints; keep metadata only when present."""
+    if material is None and w is None:
+        return int(state)
+    out = {"state": int(state)}
+    if material is not None:
+        out["material"] = int(material)
+    if w is not None:
+        out["w"] = bool(w)
+    return out
+
+
 def encode_cell(edit):
     pos = edit["position"]
     state = edit["state"]
+    material = edit.get("material")
+    w = edit.get("w")
     if (not isinstance(pos, list) or len(pos) != 3 or any(type(v) is not int for v in pos)
-            or type(state) is not int or "material" in edit):
+            or type(state) is not int
+            or (material is not None and (type(material) is not int or not 0 <= material <= 65535))
+            or (w is not None and type(w) is not bool)):
         raise ValueError("unsupported block edit")
     x, y, z = pos
     if not (0 <= x <= 65535 and 0 <= z <= 65535 and 0 <= y <= 255 and 0 <= state <= 65535):
         raise ValueError("block edit out of range")
+    if material is not None:
+        if y > 127:
+            raise ValueError("extended block edit y out of range")
+        # Extended cells carry the material u16 after state and set y's high bit.
+        return struct.pack("<HHBH", x, z, y | 0x80, state) + struct.pack("<H", material)
     # Captured ordinary cells: x:u16, z:u16, y:u8, state:u16 (little endian).
     return struct.pack("<HHBH", x, z, y, state)
 
-def current_block_state(r, pos):
-    """Return the current packed block state at pos, or None if unknown."""
+
+def current_block_cell(r, pos):
+    """Return (state, material) at pos, or (None, None) when unknown."""
     key = realm_key(r)
     k = ",".join(str(int(v)) for v in pos)
     ed = load_edits(key)
     if k in ed:
-        return ed[k]
+        value = ed[k]
+        return edit_state(value), edit_material(value)
     if (r or {}).get("kind") == "hall":
         _raw, decodable, ordered, _raw_mod = _hall_base()
         if decodable:
             i = bisect.bisect_left(ordered, tuple(pos), key=lambda item: item[0])
             if i < len(ordered) and ordered[i][0] == tuple(pos):
-                return ordered[i][1][0]
-            return 0
-    return None
+                state, extra = ordered[i][1]
+                return state, extra
+            return 0, None
+    return None, None
 
 
-def base_block_state(r, pos):
-    """Return the base (pre-edit) block state at pos, or 0 when absent."""
+def current_block_state(r, pos):
+    """Return the current packed block state at pos, or None if unknown."""
+    return current_block_cell(r, pos)[0]
+
+
+def base_block_cell(r, pos):
+    """Return (state, material) of the pre-edit base cell, or (0, None)."""
     key = realm_key(r)
     if (r or {}).get("kind") == "hall":
         _raw, decodable, ordered, _raw_mod = _hall_base()
         if decodable:
             i = bisect.bisect_left(ordered, tuple(pos), key=lambda item: item[0])
             if i < len(ordered) and ordered[i][0] == tuple(pos):
-                return ordered[i][1][0]
-        return 0
+                state, extra = ordered[i][1]
+                return state, extra
+        return 0, None
     ent = REALMS.get(key)
     if isinstance(ent, dict) and ent.get("cells"):
         try:
-            raw = base64.b64decode(ent["cells"])
-            if len(raw) % 7 == 0:
-                for x, z, y, value in struct.iter_unpack("<HHBH", raw):
-                    if (x, y, z) == tuple(pos):
-                        return value
+            cells = decode_snapshot_cells(base64.b64decode(ent["cells"]))
+            if tuple(pos) in cells:
+                return cells[tuple(pos)]
         except (ValueError, binascii.Error):
             pass
-    return 0
+    return 0, None
+
+
+def base_block_state(r, pos):
+    """Return the base (pre-edit) block state at pos, or 0 when absent."""
+    return base_block_cell(r, pos)[0]
 
 
 def hidden_grave_positions(r, viewer_id, chest_cells=None):
@@ -4485,20 +4557,28 @@ def hidden_grave_positions(r, viewer_id, chest_cells=None):
 def snapshot_edits(r, viewer_id=None):
     ent = REALMS.setdefault(realm_key(r), new_realm(r))
     raw = base64.b64decode(ent["cells"])
-    if len(raw) % 7:
-        raise ValueError("snapshot contains unsupported extended cells")
-    cells = {}
-    for x, z, y, value in struct.iter_unpack("<HHBH", raw):
-        cells[(x, y, z)] = value
+    cells = decode_snapshot_cells(raw)
     hidden = hidden_grave_positions(r, viewer_id) if viewer_id else set()
     for key, value in load_edits(realm_key(r)).items():
-        if key in hidden and (value >> 6) == GRAVESTONE_BLOCK_ID:
+        state = edit_state(value)
+        material = edit_material(value)
+        if state is None:
+            continue
+        if key in hidden and (state >> 6) == GRAVESTONE_BLOCK_ID:
             continue
         pos = tuple(int(v) for v in key.split(","))
-        edit = {"position": list(pos), "state": value}
+        edit = {"position": list(pos), "state": state}
+        if material is not None:
+            edit["material"] = material
         encode_cell(edit)
-        cells[pos] = value
-    return [{"position": list(pos), "state": value} for pos, value in sorted(cells.items())]
+        cells[pos] = (state, material)
+    out = []
+    for pos, (state, extra) in sorted(cells.items()):
+        edit = {"position": list(pos), "state": state}
+        if extra is not None:
+            edit["material"] = extra
+        out.append(edit)
+    return out
 
 def decode_snapshot_cells(raw):
     """Decode ordinary and extended snapshot cells into {(x,y,z): (state, extra)}."""
@@ -4614,21 +4694,33 @@ def _build_snapshot_chunks(r, revision, viewer_id=None):
     hidden = hidden_grave_positions(r, viewer_id) if viewer_id else set()
     if r.get("kind") == "hall":
         edit_map = {}
+        has_material = False
         for pos_key, value in load_edits(key).items():
-            if pos_key in hidden and (value >> 6) == GRAVESTONE_BLOCK_ID:
+            state = edit_state(value)
+            if state is None:
+                continue
+            if pos_key in hidden and (state >> 6) == GRAVESTONE_BLOCK_ID:
                 continue
             edit_map[tuple(int(v) for v in pos_key.split(","))] = value
+            if edit_material(value) is not None:
+                has_material = True
         raw, fast = _hall_raw()
-        if fast:
-            chunks = _build_hall_fast_chunks(raw, edit_map)
+        if fast and not has_material:
+            ordinary = {pos: edit_state(value) for pos, value in edit_map.items()}
+            chunks = _build_hall_fast_chunks(raw, ordinary)
         else:
             raw, decodable, base_ordered, raw_mod = _hall_base()
             if not decodable:
                 # Keep malformed/legacy fixture bytes byte-for-byte.
                 chunks = [raw]
                 if edit_map:
-                    edits = [{"position": list(pos), "state": state}
-                             for pos, state in sorted(edit_map.items())]
+                    edits = []
+                    for pos, value in sorted(edit_map.items()):
+                        edit = {"position": list(pos), "state": edit_state(value)}
+                        material = edit_material(value)
+                        if material is not None:
+                            edit["material"] = material
+                        edits.append(edit)
                     chunks += [b"".join(encode_cell(e) for e in edits[i:i + SNAPSHOT_PAGE_CELLS])
                                for i in range(0, len(edits), SNAPSHOT_PAGE_CELLS)]
             elif not edit_map and raw_mod != 0:
@@ -4637,8 +4729,8 @@ def _build_snapshot_chunks(r, revision, viewer_id=None):
             else:
                 if edit_map:
                     cells = dict(base_ordered)
-                    for pos, state in edit_map.items():
-                        cells[pos] = (state, None)
+                    for pos, value in edit_map.items():
+                        cells[pos] = (edit_state(value), edit_material(value))
                     ordered = sorted(cells.items())
                 else:
                     ordered = base_ordered

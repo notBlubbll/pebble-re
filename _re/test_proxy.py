@@ -30,6 +30,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               "parse_tpa_command", "resolve_player_query", "select_pending_teleport",
               "parse_time_command", "format_clock_value",
               "update_clock_sample", "clock_ticks_for_time", "day_target_time",
+              "day_lock_in_hall",
               "realm_info_text", "load_ignored_users", "save_ignored_users",
               "parse_ignore_command", "is_ignored_chat", "parse_block_spot",
               "decode_save_pages",
@@ -55,7 +56,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                "GHOST_KEEPALIVE": ghost, "GHOST_INTERVAL": 0.02,
                "RECONNECT_INTERVAL": reconnect_interval,
                "INJECT_SUPPORTER": inject_supporter,
-               "DAY_LOCK_INTERVAL": 0.5,
+               "DAY_LOCK_INTERVAL": 120.0,
                "DIMENSION_LOOKUP_REQUEST_BASE": 1_000_000,
                "OWNER_WARNING_ENABLED": True,
                "OWNER_WARNING_URL": "https://pebbleworlds.com/api/online",
@@ -2305,6 +2306,52 @@ class CheatCommands(unittest.TestCase):
         finally:
             for sock in (sender, src, dst, receiver):
                 sock.close()
+
+    def test_day_lock_skips_hall_and_throttles_resync_to_120s(self):
+        ctx = load_pump(inject_operator=False)
+        base = {
+            "day_lock": True, "ingame": True, "clock_lead": True,
+            "clock_slope": 1.0 / 3.0, "clock_time": 1000.0, "clock_ticks": 2100,
+            "day_lock_target_time": 1000.0, "day_lock_target_ticks": 2100,
+            "day_lock_last_sent": 0.0,
+            "clock": {"time": 1000.0, "ticks": 2100, "sky": 0,
+                      "left": 10.0, "spell": False, "spell_left": 0.0},
+        }
+        def run(session, messages):
+            sender, src = socket.socketpair()
+            dst, receiver = socket.socketpair()
+            for sock in (sender, src, dst, receiver):
+                sock.settimeout(3)
+            worker = threading.Thread(target=ctx["pump"], args=(src, dst, "S>C", None, session))
+            worker.start()
+            try:
+                for message in messages:
+                    sender.sendall(encode(message))
+                sender.shutdown(socket.SHUT_WR)
+                worker.join(timeout=3)
+                self.assertFalse(worker.is_alive())
+                return read_all(receiver)
+            finally:
+                for sock in (sender, src, dst, receiver):
+                    sock.close()
+        hall = dict(base, realm={"kind": "hall"}, clock_realm={"kind": "hall"})
+        frames = run(hall, [
+            {"type": "clock", "realm": {"kind": "hall"}, "lead": True, "snap": True,
+             "clock": {"time": 17120.0, "ticks": 50460, "sky": 0,
+                       "left": 10.0, "spell": False, "spell_left": 0.0}},
+            {"type": "poses_moving", "players": [], "motions": []},
+        ])
+        self.assertEqual([f["type"] for f in frames], ["clock", "poses_moving"])
+        self.assertEqual(frames[0]["clock"]["time"], 17120.0)
+        recent = dict(base, clock_realm={"kind": "dimension", "key": "book-x"},
+                      day_lock_last_sent=time.monotonic() - 60)
+        frames = run(recent, [{"type": "poses_moving", "players": [], "motions": []}])
+        self.assertEqual([f["type"] for f in frames], ["poses_moving"])
+        due = dict(base, clock_realm={"kind": "dimension", "key": "book-x"},
+                   day_lock_last_sent=time.monotonic() - 121)
+        frames = run(due, [{"type": "poses_moving", "players": [], "motions": []}])
+        self.assertEqual([f["type"] for f in frames], ["poses_moving", "clock"])
+        self.assertEqual(frames[1]["clock"]["time"], 1000.0)
 
     def test_day_lock_handles_home_clock_null_and_client_time(self):
         ctx = load_pump(inject_operator=False)

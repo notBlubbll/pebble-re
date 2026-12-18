@@ -541,6 +541,57 @@ def tpa_unlocker():
         ],
     }
 
+def night_vision(source):
+    """Package the automatic Hall Night Vision effect mod."""
+    import pefile
+    from . import night_vision_1602 as bridge
+
+    pe = pefile.PE(data=bytes(source), fast_load=True)
+    stub_off = pe.get_offset_from_rva(bridge.STUB_ADDRESS - bridge.IMAGE_BASE)
+    if source[stub_off:stub_off + len(bridge.STUB)] != bytes(len(bridge.STUB)):
+        raise ValueError("expected empty .data tail space is unavailable")
+    hook_off = pe.get_offset_from_rva(bridge.HOOK - bridge.IMAGE_BASE)
+    if source[hook_off:hook_off + len(bridge.HOOK_ORIGINAL)] != bridge.HOOK_ORIGINAL:
+        raise ValueError("unexpected original night-vision hook instructions")
+    max_off = pe.get_offset_from_rva(bridge.MAX_DURATION_VA - bridge.IMAGE_BASE)
+    if source[max_off:max_off + 4] != bridge.MAX_DURATION_ORIGINAL:
+        raise ValueError("unexpected effect duration constant")
+    if source[bridge.DATA_CHARS_OFFSET:bridge.DATA_CHARS_OFFSET + 4] != bridge.DATA_CHARS_ORIGINAL:
+        raise ValueError("unexpected .data characteristics")
+    if source[bridge.BSS_VSIZE_OFFSET:bridge.BSS_VSIZE_OFFSET + 4] != bridge.BSS_VSIZE_ORIGINAL:
+        raise ValueError("unexpected .bss VirtualSize")
+    return {
+        "name": "night-vision",
+        "version": "1.0.0",
+        "target_build": 2026121602,
+        "target_sha256": bridge.SOURCE_SHA256,
+        "description": ("Gives Night Vision (effect id 4) in the Hall, refreshed "
+                        "every ~30 s with a 30 s duration. Hooks the per-tick "
+                        "player update at 0x1402d92b1, calls the client's "
+                        "effect apply routine 0x1401ab430 twice, raises the "
+                        "generic effect refresh ceiling from 8 s to 30 s, and "
+                        "keeps its tick counter in extended .bss space. The "
+                        "effect is applied immediately on entering the Hall "
+                        "and does not run in Home/dimensions."),
+        "patches": [
+            {"name": "data-executable", "offset": bridge.DATA_CHARS_OFFSET,
+             "original": bridge.DATA_CHARS_ORIGINAL,
+             "patch": bridge.DATA_CHARS_PATCH},
+            {"name": "bss-state-space", "offset": bridge.BSS_VSIZE_OFFSET,
+             "original": bridge.BSS_VSIZE_ORIGINAL,
+             "patch": bridge.BSS_VSIZE_PATCH},
+            {"name": "max-effect-duration", "va": bridge.MAX_DURATION_VA,
+             "original": bridge.MAX_DURATION_ORIGINAL,
+             "patch": bridge.MAX_DURATION_PATCH},
+            {"name": "stub", "va": bridge.STUB_ADDRESS,
+             "original": bytes(len(bridge.STUB)), "patch": bridge.make_stub()},
+            {"name": "hook", "va": bridge.HOOK,
+             "original": bridge.HOOK_ORIGINAL,
+             "patch": bridge.make_hook_jump()},
+        ],
+    }
+
+
 def summon_1602(source):
     """Package the 1602 /summon (mob spawn + sim sync) hook."""
     import pefile
@@ -603,6 +654,7 @@ def default_mods(source):
         chat_notice(source),
         styled_chat_format(source),
         online_list_style(source),
+        night_vision(source),
         summon_1602(source),
     ]
 

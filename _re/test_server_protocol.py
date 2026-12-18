@@ -2122,6 +2122,25 @@ class ServerProtocol(unittest.TestCase):
         self.wire.until("progress_saved")
         self.assertEqual(self.progress(), gzip.decompress(new))
 
+    def test_material_edit_round_trips_extended_snapshot_and_survives_restart(self):
+        home = self.join(HOME)
+        edit = {"position": [124, 65, 457], "state": 2501,
+                "material": 24576, "w": False}
+        self.wire.send({"type": "edit_blocks", "realm": HOME, "edits": [edit]})
+        changed = self.wire.until("blocks_changed")
+        self.assertEqual(changed["revision"], home["revision"] + 1)
+        self.assertEqual(changed["edits"], [edit])
+        expected = struct.pack("<HHBH", 124, 457, 65 | 0x80, 2501) + struct.pack("<H", 24576)
+        self.assertIn(expected, self.snapshot(HOME)[1])
+        self.wire.send({"type": "peek_realm", "realm": HOME, "request": 3})
+        peek = self.wire.until("realm_peek")
+        self.assertIn({"position": [124, 65, 457], "state": 2501, "material": 24576},
+                      peek["page"]["edits"])
+        self.stop_server()
+        self.start_server()
+        self.assertEqual(self.join(HOME)["revision"], changed["revision"])
+        self.assertIn(expected, self.snapshot(HOME)[1])
+
     def test_dimension_edits_are_isolated_and_survive_restart(self):
         self.join(DIM)
         self.wire.send({"type": "edit_blocks", "realm": DIM,
@@ -2267,8 +2286,25 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(decoded[(3, 64, 3)], 64)
         self.assertEqual(len(decoded), 4)
 
-    def test_dot_time_commands_send_clock_and_notices(self):
+    def test_day_lock_skips_hall_and_throttles_other_realms(self):
         self.join(HALL)
+        self.assertNotIn("clock", [m["type"] for m in self.wire.pending])
+        self.wire.send({"type": "pose", "position": [0.0, 64.0, 0.0], "yaw": 0.0})
+        self.wire.send({"type": "ping", "nonce": 0x444159})
+        self.wire.wait_pong(0x444159)
+        self.assertNotIn("clock", [m["type"] for m in self.wire.pending])
+        self.wire.send({"type": "channel_chat", "text": ".day", "global": True})
+        self.assertEqual(self.wire.until("clock")["clock"]["time"], 1000.0)
+        self.assertIn("Time set to 1000", self.wire.until("styled_chat")["text"])
+        self.join(HOME)
+        self.assertEqual(self.wire.until("clock")["clock"]["time"], 1000.0)
+        self.wire.send({"type": "pose", "position": [0.0, 64.0, 0.0], "yaw": 0.0})
+        self.wire.send({"type": "ping", "nonce": 0x44415A})
+        self.wire.wait_pong(0x44415A)
+        self.assertNotIn("clock", [m["type"] for m in self.wire.pending])
+
+    def test_dot_time_commands_send_clock_and_notices(self):
+        self.join(HOME)
         self.assertEqual(self.wire.until("clock")["clock"]["time"], 1000.0)
         self.wire.send({"type": "channel_chat", "text": ".time set noon",
                         "global": True})
@@ -2664,7 +2700,7 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(self.wire.until("styled_chat")["text"], "Joining Hall")
 
     def test_day_and_time_slash_commands_via_chat_and_channel_chat(self):
-        self.join(HALL)
+        self.join(HOME)
         self.assertEqual(self.wire.until("clock")["clock"]["time"], 1000.0)
         self.wire.send({"type": "chat", "text": "/day"})
         clock = self.wire.until("clock")

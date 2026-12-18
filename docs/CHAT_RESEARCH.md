@@ -161,6 +161,9 @@ Chat-related patches:
 - `chat-notice` hooks the server-error arm at `0x140341AA1` (resume
   `0x140341AA9`), keeps its stub in `.reloc` padding, and prints through
   `0x1402C37B0`.
+- `night-vision` is a non-chat per-tick hook at `0x1402D92B1` that gives
+  Night Vision (effect id 4) in the Hall, refreshed every ~30 s with a 30 s
+  duration through the client's effect apply routine `0x1401AB430`.
 - `summon-1602` hooks the connected chat path at `0x14003FB7C` and handles
   `.s <mob>` (also `/summon <mob>` through `slash-prefix`) for the 27 known
   1602 mob kinds (0..26) or decimal ids, spawning through `0x140CD6670` and

@@ -21,7 +21,7 @@ were originally derived from.
 Run from the repository root in PowerShell or cmd:
 
 ```powershell
-# list the 14 built-in mods and their 79 patches
+# list the 15 built-in mods and their 84 patches
 mods\launch.cmd
 
 # verify patches against the installed 2026121602 build (writes nothing)
@@ -72,7 +72,7 @@ and `--saves` override these paths.
 
 ## Built-in mods
 
-The default launch loads all 14 mods (79 patches) from Python definitions in
+The default launch loads all 15 mods (84 patches) from Python definitions in
 `src/`. The `full-illumination` mod is archived in `archive/` and is not in the
 default roster (opt in with `--archived`):
 
@@ -91,6 +91,7 @@ default roster (opt in with `--archived`):
 | `chat-notice` | 8 | prints marked local-server error messages/greetings as colored local chat notices; handles the snowman marker/immunity and the `/killall` marker |
 | `styled-chat-format` | 4 | rewrites native `styled_chat` entries to colored `Name >> Text` with portraits; marks `.rdata` executable |
 | `online-list-style` | 5 | renders the viewer's own Online list name in donator orange `#FF8C00`; remote players keep the default yellow gold style |
+| `night-vision` | 5 | automatic Night Vision (effect id 4) in the Hall, refreshed every ~30 s with a 30 s duration |
 | `summon-1602` | 3 | client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26` plus `SUMMON_SYNC` ping |
 
 ### Archived mods

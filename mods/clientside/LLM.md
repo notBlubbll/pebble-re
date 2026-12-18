@@ -14,9 +14,9 @@ mods. Run commands from the repository root in PowerShell.
    python -m mods.clientside.src.launcher --dry-run
    ```
 
-   Expected: `Verified 79 patches from 14 mod(s) against ...\Pebble.exe`.
+   Expected: `Verified 84 patches from 15 mod(s) against ...\Pebble.exe`.
    `full-illumination` is archived and off by default; pass `--archived` to
-   include it (15 mods / 80 patches).
+   include it (16 mods / 85 patches).
    If it fails, check the installed executable path/hash
    (`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`).
    The launcher looks in `%APPDATA%\Pebble\updates\2026121602\Pebble` first,
@@ -63,7 +63,7 @@ mods. Run commands from the repository root in PowerShell.
        Select-Object -Last 5
    ```
 
-   The modded launch line prints `memory: 79 patches from 14 mod(s)`. The game
+   The modded launch line prints `memory: 84 patches from 15 mod(s)`. The game
    process is named `Pebble`; its window title may be `Loading Pebble.` briefly,
    then `Pebble`.
 

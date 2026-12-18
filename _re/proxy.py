@@ -46,7 +46,7 @@ FORCED_MODE = "creative"
 TRANSPARENT = os.environ.get("PEBBLE_PROXY_TRANSPARENT") == "1"
 INJECT_OPERATOR = os.environ.get("PEBBLE_PROXY_OPERATOR", "1") != "0"
 INJECT_SUPPORTER = os.environ.get("PEBBLE_PROXY_SUPPORTER") == "1"
-DAY_LOCK_INTERVAL = 0.5
+DAY_LOCK_INTERVAL = 120.0
 # Synthetic `lookup_dimensions` request ids start above the range the client
 # uses for its own lookup requests, so responses cannot be confused.
 DIMENSION_LOOKUP_REQUEST_BASE = 1_000_000
@@ -412,6 +412,14 @@ def day_target_time(current_time):
     """Return the current day's daytime timestamp (same day count, 1000)."""
     day = math.floor(float(current_time) / 24000.0)
     return float(day) * 24000.0 + 1000.0
+
+
+def day_lock_in_hall(session):
+    """Automatic day lock is disabled in the Hall/hub realm."""
+    realm = session.get("realm")
+    if not isinstance(realm, dict):
+        realm = session.get("clock_realm")
+    return isinstance(realm, dict) and realm.get("kind") == "hall"
 
 
 def select_pending_teleport(session, query=None):
@@ -1613,7 +1621,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                         if isinstance(clock.get("time"), (int, float)):
                             session["clock"] = dict(clock)
                             update_clock_sample(session, clock)
-                            if (session.get("day_lock")
+                            if (session.get("day_lock") and not day_lock_in_hall(session)
                                     and not isinstance(session.get("day_lock_target_time"),
                                                        (int, float))):
                                 target_time = day_target_time(clock["time"])
@@ -2991,7 +2999,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                         update_clock_sample(session, raw_clock)
                         clock = raw_clock
                         changed = False
-                        if (session.get("day_lock") and isinstance(raw_time, (int, float))
+                        if (session.get("day_lock") and not day_lock_in_hall(session)
+                                and isinstance(raw_time, (int, float))
                                 and type(raw_ticks) is int):
                             target_time = session.get("day_lock_target_time")
                             if not isinstance(target_time, (int, float)):
@@ -3477,7 +3486,8 @@ def pump(src, dst, tag, spectator=None, session=None):
                                 record("S>C", cosmetic)
                             log("inject local supporter appearance")
                     if (not TRANSPARENT and tag == "S>C"
-                            and session.get("day_lock") and session.get("ingame")
+                            and session.get("day_lock") and not day_lock_in_hall(session)
+                            and session.get("ingame")
                             and isinstance(session.get("day_lock_target_time"), (int, float))
                             and isinstance(session.get("clock_realm"), dict)):
                         now = time.monotonic()
