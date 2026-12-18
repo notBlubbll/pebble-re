@@ -54,17 +54,19 @@ the client's own grant parser, with `cape:snowfall` producing item 297 with
 `.s <mob|id> ...` is **client-side in 1602** too, via the
 `summon-1602` mod: it hooks the connected chat path at `0x14003fb7c`
 (resume `0x14003fb82`), matches the 27 known 1602 mob names or decimal kinds
-`0..26`, calls the 1602 spawn routine `0x140cd6670`, and sends the
-`ping` nonce `0x53594E43` so the local server promotes this client to mob
-authority. The 1602 client itself has no `/summon` literal, no 36-entry
-completion table and no native spawn command; `summon-1602` supplies the
-local behaviour.
+`0..26` (plus the critter/pig names `pig`, `skeleton`, `red_skeleton`,
+`goblin`, `mage`, `goblin_mage`, `horse`, `deer` via the separate 0x3b8
+critter spawner `0x140c9ded0`), and sends the `ping` nonce `0x53594E43` so
+the local server promotes this client to mob authority. The 1602 client
+itself has no `/summon` literal, no 36-entry completion table and no native
+spawn command; `summon-1602` supplies the local behaviour.
 
 In 1602 `.s <mob>` is therefore consumed locally when the first token matches
-a known mob name or `0..26`; `.s item <item> ...` (and other non-mob tokens)
-falls through to the proxy and the item-entity mirror above. Because mob names
-are matched first, `.s jelly` summons a jelly mob; use `.s item jelly` to
-drop the item. With `slash-prefix`, `/summon <...>` becomes `.s <...>`, so
+a known mob name, a critter name (`pig`, `skeleton`, `red_skeleton`, `goblin`,
+`mage`, `goblin_mage`, `horse`, `deer`), or `0..26`; `.s item <item> ...`
+(and other non-mob tokens) falls through to the proxy and the item-entity
+mirror above. Because mob names are matched first, `.s jelly` summons a jelly
+mob and `.s pig` spawns a local pig; use `.s item jelly` to drop the item. With `slash-prefix`, `/summon <...>` becomes `.s <...>`, so
 `/summon item <item> ...` reaches the proxy mirror while `/summon potling`
 spawns a mob. The 1207 `summon-unlocker` name/id tables are historical and not
 used by 1602. `.give`/`.g`/`.d` remain the item commands.

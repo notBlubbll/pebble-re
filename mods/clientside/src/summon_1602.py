@@ -1,4 +1,4 @@
-"""Client-side /summon for the 2026121602 client (mob spawn + sim sync).
+"""Client-side /summon for the 2026121602 client (mob + critter spawn + sim sync).
 
 The 1602 client removed the 1207 /summon command and its mob-name table, but
 its local mob simulation still spawns mobs through 0x140cd6670:
@@ -18,8 +18,16 @@ reserved ping nonce 0x53594E43 ("SYNC"), which asks the local server to make
 this client the realm's mob-sim authority so the new mob is included in the
 next mob_frame relay.
 
+The 1602 client also keeps the separate 0x3b8-byte critter/pig collection
+(manager at client+0x778, Vec cap/ptr/len at +0x790/+0x798/+0x7a0, records at
+0x140c9ded0(client+0x778, kind, &pos)).  Its kinds 3..8 are the classic
+pig / skeleton / red_skeleton / goblin / mage / goblin_mage plus the new
+horse and deer.  The same `.s` / `/summon` command accepts those names too;
+they spawn locally through 0x140c9ded0 instead of the mob spawner.  Table
+entries carry kind | 0x80 to select the critter path.
+
 The stub lives in the zero run inside .rdata at 0x14262e120 (after the
-styled-chat stub) and the name table at 0x14262e300.  .rdata is marked
+styled-chat stub) and the name table at 0x14266a3c0.  .rdata is marked
 executable by the styled-chat-format mod; memory mode maps the patched page
 RWX.  Exact 2026121602 build only (SHA-256 ddda...23bd).
 """
@@ -32,8 +40,10 @@ HOOK = 0x14003FB7C
 ORIGINAL = bytes.fromhex("4c89f94889fa")  # mov rcx,r15 ; mov rdx,rdi
 RESUME = 0x14003FB82
 STUB_ADDRESS = 0x14262E120
-TABLE_ADDRESS = 0x14262E300
+TABLE_ADDRESS = 0x14266A3C0
 SPAWN = 0x140CD6670
+SPAWN_CRITTER = 0x140C9DED0
+CRITTER_MANAGER_OFFSET = 0x778
 SEND = 0x1406BF720
 EPILOGUE = 0x140046DB7
 SUMMON_SYNC_NONCE = 0x53594E43
@@ -55,17 +65,23 @@ NAMES = (
     (23, "spiderling"), (24, "gazer"), (25, "bat"), (26, "paintling"),
 )
 
-STUB = bytes.fromhex(
+# Separate critter collection (client+0x778) kinds 3..8.
+CRITTER_NAMES = (
+    (3, "pig"), (4, "skeleton"), (4, "red_skeleton"), (5, "goblin"),
+    (6, "mage"), (6, "goblin_mage"), (7, "horse"), (8, "deer"),
+)
+
+# Existing prefix: input parsing + mob-name table lookup (ends at 0x14262e26e).
+_PREFIX = bytes.fromhex(
     "4883ff040f829b01000041803f2e0f8591010000418a47010c203c730f8583010000418a47023c2074083c090f8573010000"
     "498d77034d8d0c3f4c39ce0f83620100008a063c2074043c09750548ffc6ebe84889f24c39ca730f8a023c2074093c097405"
     "48ffc2ebec4829f24885d20f84300100000fb60683e83083f80977344531db4889d14989f0410fb60083e83083f8090f870c"
     "010000456bdb0a4101c349ffc048ffc975e14183fb1a0f87f3000000eb514c8d0525010000909090410fb60885c90f84db00"
     "00004839d1752b4989f14d8d5002450fb619453a1a74094183cb20453a1a751249ffc149ffc248ffc975e3450fb65801eb0b"
     "410fb6084d8d440802ebb94883ec204c8b942490000000b80000c03f660f6ed8f3410f108250450100f30f58c3f30f110424"
-    "f3410f108a54450100f30f114c2404f3410f109258450100f30f58d3f30f115424084c8d0c24498d8a00040000498d92c029"
-    "00004589d8e8e8836afe4883c4204c8b5424704883ec2048c704245600000048b8434e5953000000004889442408488d1424"
-    "498d8af0410000e8641409fe4883c420e9f28aa1fd4c89f94889fae9b218a1fd"
+    "f3410f108a54450100f30f114c2404f3410f109258450100f30f58d3f30f11542408"
 )
+_OLD_FALLBACK = 0x14262E2C5
 
 
 def make_table():
@@ -73,6 +89,9 @@ def make_table():
     for kind, name in NAMES:
         raw = name.encode("ascii")
         table += bytes((len(raw), kind)) + raw
+    for kind, name in CRITTER_NAMES:
+        raw = name.encode("ascii")
+        table += bytes((len(raw), 0x80 | kind)) + raw
     table += b"\x00"
     return bytes(table)
 
@@ -80,6 +99,80 @@ def make_table():
 def relative(opcode, at, target):
     size = len(opcode) + 4
     return opcode + struct.pack("<i", target - (at + size))
+
+
+def _build_stub(address=STUB_ADDRESS):
+    if address != STUB_ADDRESS:
+        raise ValueError("summon stub is assembled for the fixed .rdata cave")
+    code = bytearray(_PREFIX)
+    # Fix the table lookup lea and all branches that jumped to the old
+    # fallthrough at 0x14262e2c5 (the appended critter block moved it).
+    table_disp = TABLE_ADDRESS - (STUB_ADDRESS + 0xb4 + 7)
+    struct.pack_into("<i", code, 0xb4 + 3, table_disp)
+    for offset, target in (
+        (0x04, _OLD_FALLBACK), (0x0e, _OLD_FALLBACK), (0x1c, _OLD_FALLBACK),
+        (0x2c, _OLD_FALLBACK), (0x3d, _OLD_FALLBACK), (0x6f, _OLD_FALLBACK),
+        (0x93, _OLD_FALLBACK), (0xac, _OLD_FALLBACK), (0xc4, _OLD_FALLBACK),
+    ):
+        # Each is a 6-byte 0f 8x rel32 branch in the prefix.
+        rel = struct.unpack_from("<i", code, offset + 2)[0]
+        if STUB_ADDRESS + offset + 6 + rel != target:
+            raise ValueError(f"unexpected prefix branch at {STUB_ADDRESS + offset:#x}")
+    # The old fallthrough address is only known after the appended code is
+    # laid out; placeholder offsets are patched at the end.
+    old_fallback_offsets = (0x04, 0x0e, 0x1c, 0x2c, 0x3d, 0x6f, 0x93, 0xac, 0xc4)
+
+    def addr():
+        return STUB_ADDRESS + len(code)
+
+    def emit(raw):
+        code.extend(raw)
+
+    # lea r9, [rsp] ; test r11b, 0x80 ; jnz critter
+    emit(bytes.fromhex("4c8d0c24"))
+    emit(bytes.fromhex("41f6c380"))
+    jnz_at = addr()
+    emit(b"\x75\x00")
+    # mob path
+    emit(bytes.fromhex("498d8a00040000"))  # lea rcx, [r10+0x400]
+    emit(bytes.fromhex("498d92c0290000"))  # lea rdx, [r10+0x29c0]
+    emit(bytes.fromhex("4589d8"))          # mov r8d, r11d
+    emit(relative(b"\xe8", addr(), SPAWN))
+    jmp_at = addr()
+    emit(b"\xeb\x00")
+    critter_addr = addr()
+    code[jnz_at - STUB_ADDRESS + 1] = critter_addr - (jnz_at + 2)
+    # critter path: 0x140c9ded0(client+0x778, kind & 0x7f, &pos)
+    emit(bytes.fromhex("498d8a78070000"))  # lea rcx, [r10+0x778]
+    emit(bytes.fromhex("4489da"))          # mov edx, r11d
+    emit(bytes.fromhex("83e27f"))          # and edx, 0x7f
+    emit(bytes.fromhex("4d89c8"))          # mov r8, r9
+    emit(relative(b"\xe8", addr(), SPAWN_CRITTER))
+    after_addr = addr()
+    code[jmp_at - STUB_ADDRESS + 1] = after_addr - (jmp_at + 2)
+    # shared epilogue + SYNC ping
+    emit(bytes.fromhex("4883c420"))          # add rsp, 0x20
+    emit(bytes.fromhex("4c8b542470"))        # mov r10, [rsp+0x70]
+    emit(bytes.fromhex("4883ec20"))          # sub rsp, 0x20
+    emit(bytes.fromhex("48c7042456000000"))  # mov qword [rsp], 0x56
+    emit(bytes.fromhex("48b8434e595300000000"))  # movabs rax, 0x53594e43
+    emit(bytes.fromhex("4889442408"))        # mov [rsp+8], rax
+    emit(bytes.fromhex("488d1424"))          # lea rdx, [rsp]
+    emit(bytes.fromhex("498d8af0410000"))    # lea rcx, [r10+0x41f0]
+    emit(relative(b"\xe8", addr(), SEND))
+    emit(bytes.fromhex("4883c420"))          # add rsp, 0x20
+    emit(relative(b"\xe9", addr(), EPILOGUE))
+    fallback = addr()
+    emit(bytes.fromhex("4c89f9"))            # mov rcx, r15
+    emit(bytes.fromhex("4889fa"))            # mov rdx, rdi
+    emit(relative(b"\xe9", addr(), RESUME))
+    for offset in old_fallback_offsets:
+        disp = fallback - (STUB_ADDRESS + offset + 6)
+        struct.pack_into("<i", code, offset + 2, disp)
+    return bytes(code)
+
+
+STUB = _build_stub(STUB_ADDRESS)
 
 
 def make_stub(address=STUB_ADDRESS):

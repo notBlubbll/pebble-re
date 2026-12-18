@@ -34,7 +34,7 @@ clientside mods on **Pebble build 2026121602**.
 | `chat-notice` | 0.2.4 | 8 | `.reloc` `0x142B8E794`, 106 B; `.rdata` helper `0x14262E440`, snowman `0x14262E500`, immune `0x14262E5D0` |
 | `styled-chat-format` | 0.1.1 | 4 | `.rdata` `0x14262DF00`, 544 B |
 | `online-list-style` | 0.1.0 | 5 | `.text` `0x1422A3F70`, 98 B; `.data` `0x14233B3B0`, 8 B |
-| `summon-1602` | 0.1.0 | 3 | `.rdata` `0x14262E120`, 432 B; table `0x14262E300`, 304 B |
+| `summon-1602` | 0.2.0 | 3 | `.rdata` `0x14262E120`, 461 B; table `0x14266A3C0`, 373 B |
 
 Archived (not in `default_mods`): `full-illumination` 0.1.0, 1 patch (in-place
 WGSL text patch, opt in with `--archived`).
@@ -478,16 +478,16 @@ donator orange `#FF8C00` (`0xFF008CFF`, BGRA) and shadow `#3F2300`
 (`0xFFFFFFFF`/`0xFF3F3F3F`). Styles `0` and `1` tail-jump to `0x1407F2340`
 unchanged, so remote names stay yellow and chat/overhead styles are untouched.
 
-## `summon-1602` - client-side `/summon <mob>`
+## `summon-1602` - client-side `/summon <mob|critter>`
 
-Version 0.1.0, 3 patches. The 432-byte stub is in `.rdata` at
-`0x14262E120` and the 304-byte mob-name table at `0x14262E300`; `.rdata` is
+Version 0.2.0, 3 patches. The 461-byte stub is in `.rdata` at
+`0x14262E120` and the 373-byte name table at `0x14266A3C0`; `.rdata` is
 made executable by `styled-chat-format`.
 
 | patch | location | original | replacement |
 |---|---|---|---|
-| `stub` | `0x14262E120` | 432 zero bytes | 432-byte stub |
-| `name-table` | `0x14262E300` | 304 zero bytes | 27 kind/name entries |
+| `stub` | `0x14262E120` | 461 zero bytes | 461-byte stub |
+| `name-table` | `0x14266A3C0` | 373 zero bytes | 27 mob + 8 critter name entries |
 | `hook` | `0x14003FB7C` | `4C 89 F9 48 89 FA` | `E9 9F E5 5E 02 90` |
 
 The hook intercepts the connected chat path after the `.tp`, `.god` and
@@ -497,8 +497,11 @@ spawns the mob 1.5 units east/south through `0x140CD6670` (container
 `client+0x400`, registry `client+0x29c0`, position from
 `client+0x14550`), and sends the `SUMMON_SYNC` ping nonce `0x53594E43`
 through `0x1406BF720` so the server promotes this client to mob authority.
-Anything else (notably `.s item ...`) resumes the original path
-(`0x14003FB82`).
+Critter names (pig 3, skeleton/red_skeleton 4, goblin 5, mage/goblin_mage 6,
+horse 7, deer 8) are table entries with kind | 0x80 and spawn locally through
+the 0x3b8-byte critter collection spawner `0x140C9DED0` (manager
+`client+0x778`). Anything else (notably `.s item ...`) resumes the original
+path (`0x14003FB82`).
 
 ## `summon-unlocker` - obsolete 1207 mod
 

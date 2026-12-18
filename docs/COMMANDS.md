@@ -56,10 +56,12 @@ native handler). Their functions are supplied by clientside mods:
 `/spawnpoint`, `/hub`, `/summon`->`.s`, `/clearchat`, `/cc`, `/cls`),
 `god-mode` (`.godmode`/`.god`/`.heal`), `speed-command` (`.speed 1-5`,
 admin creative gate, 2x in the Hall), `tp-command` (`.tp`/`/tp`
-coordinates), `summon-1602` (`.s <mob>` for 27 known 1602 mob kinds) and the
-proxy (the `.s item` mirror still works for item specs). The obsolete 1207
-`summon-unlocker` is not shipped; `summon-1602` handles known mob names and
-decimal kinds `0..26`, while `.s item ...` falls through to the proxy.
+coordinates), `summon-1602` (`.s <mob>` for 27 known 1602 mob kinds plus the
+critter/pig names `pig`, `skeleton`, `red_skeleton`, `goblin`, `mage`,
+`goblin_mage`, `horse`, `deer`) and the proxy (the `.s item` mirror still
+works for item specs). The obsolete 1207 `summon-unlocker` is not shipped;
+`summon-1602` handles known mob names, critter names and decimal kinds
+`0..26`, while `.s item ...` falls through to the proxy.
 
 **The help describes intended behavior; it does not prove availability, side
 effects, server authorization, or safety in a particular session.** Some

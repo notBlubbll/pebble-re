@@ -558,13 +558,16 @@ def summon_1602(source):
         raise ValueError("unexpected original chat hook instructions")
     return {
         "name": "summon-1602",
-        "version": "0.1.0",
+        "version": "0.2.0",
         "target_build": 2026121602,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Implements /summon <mob> (via the .s prefix rewritten by "
                         "slash-prefix) and .s <mob> by spawning a mob into the 1602 "
-                        "local simulation (0x140cd6670) and sending the SUMMON_SYNC "
-                        "ping so the server promotes this client to mob authority."),
+                        "local simulation (0x140cd6670), or a critter/pig through "
+                        "the 0x3b8 collection spawner (0x140c9ded0), and sending the "
+                        "SUMMON_SYNC ping so the server promotes this client to mob "
+                        "authority. Critter names: pig, skeleton, red_skeleton, "
+                        "goblin, mage, goblin_mage, horse, deer."),
         "patches": [
             {"name": "stub", "va": bridge.STUB_ADDRESS,
              "original": bytes(len(bridge.STUB)), "patch": bridge.STUB},

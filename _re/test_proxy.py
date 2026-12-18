@@ -1034,7 +1034,8 @@ class CheatCommands(unittest.TestCase):
                 self.assertEqual(replies[0]["text"], "Use /speed <1-5>.")
 
     def test_invalid_dot_forms_are_swallowed(self):
-        for text in (".g", ".g abc", ".g 0", ".d 1 999", ".dupe 0"):
+        for text in (".g", ".g abc", ".g 0", ".d 1 999", ".dupe 0",
+                     "/g", "/nope", "/s 1 2 3 4"):
             with self.subTest(text=text):
                 _, upstream, replies = self.run_pump([{"type": "chat", "text": text}],
                                                      drop_reply="cheats")
@@ -1252,6 +1253,8 @@ class CheatCommands(unittest.TestCase):
         ctx = load_pump()
         parse = ctx["parse_ct_command"]
         self.assertEqual(parse(".ct"), ("toggle",))
+        self.assertEqual(parse("/ct"), ("toggle",))
+        self.assertEqual(parse("/ct 1 2 0.5"), ("start", 1, 2, 0, 0.5, None))
         self.assertEqual(parse(".CT on"), ("toggle",))
         self.assertEqual(parse(".ct off"), ("off",))
         self.assertEqual(parse(".ct stop"), ("off",))

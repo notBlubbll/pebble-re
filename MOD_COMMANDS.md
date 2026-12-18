@@ -176,13 +176,17 @@ validation, world state, and damage it chooses to send.
 
 **Default 1602 behaviour:** `slash-prefix` rewrites `/summon <...>` to
 `.s <...>`. The `summon-1602` mod handles `.s <mob>` for the 27 known 1602
-mob names/kinds `0..26` and spawns locally; `.s item <item> ...` (and any
-other non-mob token) falls through to the proxy's item-entity mirror.
+mob names/kinds `0..26` and the critter/pig names `pig`, `skeleton`,
+`red_skeleton`, `goblin`, `mage`, `goblin_mage`, `horse`, `deer` (spawned
+through the separate 0x3b8-byte critter collection) and spawns locally;
+`.s item <item> ...` (and any other non-mob token) falls through to the
+proxy's item-entity mirror.
 
 ```text
 /summon potling          # summon-1602 spawns mob kind 15
 /summon 16               # decimal kind 16 = angler
 .s jelly                 # mob name match: summons kind 4 jelly
+.s pig                   # critter collection: spawns a local pig
 .s item jelly 3          # proxy item mirror: drops 3 jelly items
 /summon item jelly 3
 .s 212:34 3 10 70 20

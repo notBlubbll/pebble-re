@@ -786,11 +786,11 @@ def parse_block_spot(tokens, origin):
 
 
 def parse_ct_command(text, origin=None):
-    """Parse `.ct` (toggle), `.ct off`, or `.ct <item>[:data] [count] [interval] [x y z]`."""
+    """Parse `.ct` / `/ct` (toggle, off, or `<item>[:data] [count] [interval] [x y z]`)."""
     if not isinstance(text, str):
         return None
     parts = text.strip().split()
-    if not parts or parts[0].lower() != ".ct":
+    if not parts or parts[0].lower() not in (".ct", "/ct"):
         return None
     if len(parts) == 1:
         return ("toggle",)
@@ -2087,7 +2087,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                         txt = (m.get("text") or "").strip().lower()
                         # ".c" is plain chat, so it reaches the proxy where a
                         # slash command never would. Toggle the local view.
-                        if txt == ".c":
+                        if txt in (".c", "/c"):
                             current = spectator.get_local_mode() if spectator is not None else FORCED_MODE
                             mode = "survival" if current == "creative" else "creative"
                         elif txt in ("/creative", "/survival", "/spectator",
@@ -2799,11 +2799,12 @@ def pump(src, dst, tag, spectator=None, session=None):
                             record("S>C", data)
                         log(f"cheat reply: {text}")
                         handled = True
-                    # Fail closed: a dot-prefixed chat line is our namespace, so
-                    # it must never reach the server even when it does not parse.
+                    # Fail closed: dot- and slash-prefixed chat lines are our
+                    # namespace, so they must never reach the server even when
+                    # they do not parse.
                     if (not handled and m.get("type") in ("chat", "channel_chat")
                             and isinstance(m.get("text"), str)
-                            and m["text"].strip().startswith(".")):
+                            and m["text"].strip().startswith((".", "/"))):
                         realm = session.get("realm") or last_realm
                         hint = ("Unknown cheat command: /give <item>[:data] [count] (/g alias), "
                                  "/d /drop <item>[:data] [count], "
@@ -2820,7 +2821,7 @@ def pump(src, dst, tag, spectator=None, session=None):
                             data = json.dumps(reply, separators=(",", ":")).encode()
                             send_client(src, struct.pack(">I", len(data)) + data)
                             record("S>C", data)
-                        log(f"swallowed dot command: {m['text'].strip()[:40]}")
+                        log(f"swallowed dot/slash command: {m['text'].strip()[:40]}")
                         handled = True
                 if not TRANSPARENT and tag == "S>C":
                     try:
