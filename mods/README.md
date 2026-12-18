@@ -53,7 +53,7 @@ alias, and the root `launch.cmd` forwards to `mods\launch.cmd`.
 | `pose-motion` | 1 | always send packed `pose_motion` |
 | `tpa-unlocker` | 6 | Magic Mirror gates for `/tpa`, `/visit`, `/home`, friends panel |
 | `chat-channels` | 1 | channel-aware chat send |
-| `chat-notice` | 6 | colored local-server notices/greetings, snowman marker and `/killall` marker handling |
+| `chat-notice` | 8 | colored local-server notices/greetings, snowman marker/immunity and `/killall` marker handling |
 | `styled-chat-format` | 4 | colored `Name >> Text` styled chat with portraits; marks `.rdata` executable |
 | `summon-1602` | 3 | client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26` |
 
