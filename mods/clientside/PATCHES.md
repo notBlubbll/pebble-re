@@ -13,8 +13,9 @@ clientside mods on **Pebble build 2026121602**.
   `summon_unlock_1207.py` is still pinned to it and is not loaded.
 - The names below are the built-in Python mods from
   `build_pbmod.default_mods`; `.pbmod` is only an optional export format.
-- The current set is **15 mods / 80 patches**; `mods\launch.cmd --dry-run`
-  verifies it against the installed build.
+- The current default set is **14 mods / 79 patches**; `mods\launch.cmd --dry-run`
+  verifies it against the installed build. `full-illumination` is archived
+  (1 patch, off by default, opt in with `--archived`).
 - Memory patching is the default: the installed executable is read, never
   modified, and the patches are applied to the suspended child's mapped image.
 
@@ -34,7 +35,9 @@ clientside mods on **Pebble build 2026121602**.
 | `styled-chat-format` | 0.1.1 | 4 | `.rdata` `0x14262DF00`, 544 B |
 | `online-list-style` | 0.1.0 | 5 | `.text` `0x1422A3F70`, 98 B; `.data` `0x14233B3B0`, 8 B |
 | `summon-1602` | 0.1.0 | 3 | `.rdata` `0x14262E120`, 432 B; table `0x14262E300`, 304 B |
-| `full-illumination` | 0.1.0 | 1 | none (in-place text patch) |
+
+Archived (not in `default_mods`): `full-illumination` 0.1.0, 1 patch (in-place
+WGSL text patch, opt in with `--archived`).
 
 ## `creative-unlocker` - local command and creative-inventory gates
 
@@ -501,7 +504,10 @@ Anything else (notably `.s item ...`) resumes the original path
 The 1207 `summon-unlocker` (`summon_unlock_1207.py`, still pinned to the 1207
 hash) is not in `default_mods`; it was replaced by `summon-1602`.
 
-## `full-illumination` - Hall-only terrain illumination
+## Archived: `full-illumination` - Hall-only terrain illumination
+
+Archived and disabled by default: no longer in `build_pbmod.default_mods`; use
+`--archived` (or `build_pbmod --archived`) to opt in.
 
 Version 0.1.0, 1 patch: a 161-byte in-place WGSL text replacement at
 `0x1425F6FAB` in `.rdata`. The replacement has exactly the same length, so no

@@ -19,7 +19,7 @@ server/client pair:
 | Magic Mirror capability | `PBFRTV\0\x03` -> v4 sets `client+0x8568`; `/tpa`, `/visit`, friends panel gates pass | `tpa-unlocker` mod **mostly redundant**; `/home` still checks `client+0x8570` or item 500 (guest mirror injection covers saved profiles) |
 | Chat formatting/portraits | Native `styled_chat` renders `Name >> Text` and portraits; server sends `look`/`style` | `styled-chat-format` optional cosmetic |
 | Join/leave and snowman | Server uses `error` markers `\x01\x02<color>` and `\x01\x03snowman`; 1602 has no snowman mob kind, so `chat-notice` spawns a kind-0 walking NPC actor in the Hall | `chat-notice` **keep** |
-| Hall illumination | WGSL curve unchanged | `full-illumination` optional cosmetic |
+| Hall illumination | WGSL curve unchanged | `full-illumination` archived optional cosmetic (off by default) |
 | Custom slash commands | 1602 removed `/heal`, `/fly`, `/spawnpoint`, `/speed`, `/summon` and most 1207 commands | `slash-prefix`, `god-mode`, `speed-command`, `tp-command`, `summon-1602` **keep** |
 | Creative/test gates | 14-gate creative-inventory cluster, operator/time/visit gates | `creative-unlocker` **keep**; `test-realm`, `v-trigger` opt-in |
 | Ground items | `PBGRND` +1 still required; three new 1602 ground variants are logged/ignored | keep ledger; implement new variants after semantics are known |
@@ -51,7 +51,7 @@ Treat each item as *verify first, then retire* after the new build connects:
 | Hall snowman | server sends `error` marker `\x01\x03snowman`; client helper spawns a walking snowman actor only when `client+0x8570 == 1` | `_re/server.py`, `chat-notice` helper | native mob sync or hub population replaces the marker |
 | Hall portals | 600 s rotation via `hub_portals.py`, progress overlay, Hall-client RST refresh | `_re/hub_portals.py`, `_re/server.py` | native portal/progress handling matches or rotation is unneeded |
 | Hall snapshot | sorted 7-byte cell cache, paged `block_snapshot_cells` | `_re/server.py`, `_re/hub_template.py` | new snapshot format/layout is supported natively |
-| Hall illumination | WGSL `fn curve` patch for Hall void sky | `full-illumination` mod | new build lights the Hall correctly |
+| Hall illumination | WGSL `fn curve` patch for Hall void sky | `full-illumination` archived mod | new build lights the Hall correctly |
 | Hall spawn/commands | `/hub`, `/spawn`, `/setspawn`, `/spawnpoint`, auto speed/godmode | `slash-prefix`, `god-mode`, `speed-command` mods + server | client implements the commands or realm behavior natively |
 | Mob authority | ping nonce `0x53594e43` requests simulation authority; sorted peer/clock snapshots | `_re/server.py` | new client syncs mobs without local authority handoff |
 | Appearance/outfit sync | `outfit`, `outfits`, `wearing`, `name_styles`, complete per-viewer roster | `_re/server.py` | new build handles appearance/roster natively |

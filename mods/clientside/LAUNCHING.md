@@ -36,7 +36,7 @@ mods\launch.cmd --dry-run
 Expected:
 
 ```text
-Verified 73 patches from 14 mod(s) against C:\Users\<you>\AppData\Local\Programs\Pebble\Pebble.exe
+Verified 79 patches from 14 mod(s) against C:\Users\<you>\AppData\Local\Programs\Pebble\Pebble.exe
 Nothing written; no game process started.
 ```
 
@@ -63,7 +63,8 @@ pose-motion 0.1.0  target build 2026121602
   pose-motion-branch               0x1403b786d       750e -> 9090
 ```
 
-The default set is 14 mods with 73 patches. `--list` writes nothing.
+The default set is 14 mods with 79 patches. `--list` writes nothing.
+`--archived` appends the archived `full-illumination` mod (15 mods / 80 patches).
 
 ## 3. Memory mode vs `--copy`
 
@@ -217,5 +218,5 @@ pass explicitly.
   `28443` (proxy), or pass different ports to the server and launcher.
 - **Title screen stays open**: press Play, or use `--autologin`.
 - **No mods appear to work**: `mods\launch.cmd --dry-run` should print
-  `Verified 73 patches from 14 mod(s)`; a launch prints
-  `memory: 73 patches from 14 mod(s)`.
+  `Verified 79 patches from 14 mod(s)`; a launch prints
+  `memory: 79 patches from 14 mod(s)`.

@@ -305,8 +305,8 @@ def chat_channels(source):
 
 
 def full_illumination(source):
-    """Package the embedded terrain shader full-illumination patch."""
-    from . import full_illumination_1207 as bridge
+    """Package the archived embedded terrain shader full-illumination patch."""
+    from ..archive import full_illumination_1207 as bridge
 
     if source.count(bridge.CURVE_ORIGINAL) != 1:
         raise ValueError("expected exactly one embedded shader curve function")
@@ -577,11 +577,13 @@ def summon_1602(source):
 
 
 def default_mods(source):
-    """Return every built-in clientside mod for the 2026121602 executable.
+    """Return the default built-in clientside mod roster for 2026121602.
 
     The old 1207 summon-unlocker is replaced by the 1602 `summon-1602` mod,
     which spawns mobs through the local simulation and sends the SUMMON_SYNC
     ping.  `.s item ...` still reaches the proxy's summon-item mirror.
+    `full-illumination` is archived and no longer in the default roster; use
+    `archived_mods(source)` or `--archived` to opt in.
     """
     return [
         creative_unlocker(),
@@ -598,8 +600,12 @@ def default_mods(source):
         styled_chat_format(source),
         online_list_style(source),
         summon_1602(source),
-        full_illumination(source),
     ]
+
+
+def archived_mods(source):
+    """Return archived mods kept available but excluded from the default roster."""
+    return [full_illumination(source)]
 
 
 def main(argv=None):
@@ -607,6 +613,8 @@ def main(argv=None):
     parser.add_argument("--out", type=Path, default=Path(__file__).resolve().parent.parent / "packages")
     parser.add_argument("--game", type=Path, default=None,
                         help="pristine 2026121602 Pebble.exe")
+    parser.add_argument("--archived", action="store_true",
+                        help="also export archived mods (not in the default roster)")
     args = parser.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
     game = args.game
@@ -615,7 +623,10 @@ def main(argv=None):
         game = launcher.DEFAULT_GAME
     if not game.is_file():
         raise SystemExit(f"Game executable not found: {game}")
-    mods = default_mods(game.read_bytes())
+    source = game.read_bytes()
+    mods = default_mods(source)
+    if args.archived:
+        mods += archived_mods(source)
     for mod in mods:
         target = args.out / f"{mod['name']}.pbmod"
         if target.exists():

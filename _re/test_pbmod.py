@@ -157,10 +157,10 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
             "creative-unlocker", "test-realm", "v-trigger", "tp-command",
             "god-mode", "speed-command", "tpa-unlocker",
             "slash-prefix", "pose-motion", "chat-channels", "chat-notice",
-            "styled-chat-format", "online-list-style", "summon-1602",
-            "full-illumination"})
+            "styled-chat-format", "online-list-style", "summon-1602"})
+        self.assertNotIn("full-illumination", {m["name"] for m in mods})
         combined, report = pbmod.apply_mods(self.source, mods)
-        self.assertEqual(len(report), 80)
+        self.assertEqual(len(report), 79)
         self.assertEqual(len(report), sum(len(m["patches"]) for m in mods))
         self.assertEqual(len(combined), len(self.source) + 0x800)
         pe = unlock_1207.pefile.PE(data=self.source, fast_load=True)
@@ -229,7 +229,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
                          bridge.CHAT_BRANCH_PATCH)
 
     def test_full_illumination_package_patches_the_embedded_shader(self):
-        from mods.clientside.src import full_illumination_1207 as bridge
+        from mods.clientside.archive import full_illumination_1207 as bridge
         target = self.dir / "full-illumination.pbmod"
         pbmod.write(target, build_pbmod.full_illumination(self.source))
         mod = pbmod.load(target)
@@ -241,6 +241,14 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         self.assertNotEqual(off, -1)
         self.assertEqual(patched[off:off + len(bridge.CURVE_ORIGINAL)],
                          bridge.CURVE_REPLACEMENT)
+
+    def test_full_illumination_is_archived_not_in_default_roster(self):
+        default = build_pbmod.default_mods(self.source)
+        archived = build_pbmod.archived_mods(self.source)
+        self.assertNotIn("full-illumination", {m["name"] for m in default})
+        self.assertEqual([m["name"] for m in archived], ["full-illumination"])
+        _combined, report = pbmod.apply_mods(self.source, default + archived)
+        self.assertEqual(len(report), 80)
 
     def test_chat_notice_package_reproduces_the_bridge_exactly(self):
         target = self.dir / "chat-notice.pbmod"
@@ -320,7 +328,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         expected, report = pbmod.apply_mods(self.source, mods)
         plan = memory_patch.memory_patch_plan(self.source, mods)
         self.assertEqual(len(plan), len(report))
-        self.assertEqual(len(plan), 80)
+        self.assertEqual(len(plan), 79)
         # Every mapped RVA must hit the same file bytes the on-disk patcher
         # validates, and writing the plan through the PE section map must
         # reproduce the on-disk result byte for byte.
@@ -385,9 +393,17 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
             launch.assert_called_once()
             popen.assert_not_called()
             mods = launch.call_args.args[1]
+            self.assertEqual(len(mods), 14)
+            self.assertEqual(sum(len(m["patches"]) for m in mods), 79)
+            self.assertNotIn("full-illumination", {m["name"] for m in mods})
+            self.assertFalse(cache.exists())
+        with mock.patch.object(memory_patch, "launch_patched", return_value=fake) as launch:
+            self.assertEqual(launcher.main(["--game", str(INSTALLED), "--launch",
+                                            "--archived", "--cache", str(cache)]), 0)
+            mods = launch.call_args.args[1]
             self.assertEqual(len(mods), 15)
             self.assertEqual(sum(len(m["patches"]) for m in mods), 80)
-            self.assertFalse(cache.exists())
+            self.assertIn("full-illumination", {m["name"] for m in mods})
         with mock.patch.object(launcher.subprocess, "Popen", return_value=fake) as popen:
             self.assertEqual(launcher.main(["--game", str(INSTALLED), "--copy",
                                             "--cache", str(cache)]), 0)

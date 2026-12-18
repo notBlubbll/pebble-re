@@ -158,13 +158,13 @@ hang/crash; `use vulkan` with Mesa lavapipe works (`docs/NO_GPU.md`).
 ## Launch with mods (quick)
 
 ```powershell
-mods\launch.cmd                   # list the 14 built-in mods and their 73 patches
+mods\launch.cmd                   # list the 14 built-in mods and their 79 patches
 mods\launch.cmd --dry-run          # verify every patch against the installed 2026121602 build
 mods\launch.cmd --launch --local   # local emulator + mods (memory patched)
 mods\launch.cmd --launch --proxy   # local proxy + mods
 ```
 
-The built-in Python mods now target `2026121602` (14 mods, 73 patches) and
+The built-in Python mods now target `2026121602` (14 mods, 79 patches) and
 `--dry-run` verifies every patch against the installed executable. The launcher
 defaults to `%APPDATA%\Pebble\updates\2026121602\Pebble\Pebble.exe` when that
 self-updated copy exists, otherwise

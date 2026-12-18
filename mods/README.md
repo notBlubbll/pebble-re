@@ -17,7 +17,7 @@ launcher checks `%APPDATA%\Pebble\updates\2026121602\Pebble` first, then
 `Pebble.exe` and `assets`):
 
 ```powershell
-mods\launch.cmd                    # list the 14 built-in mods and their 73 patches
+mods\launch.cmd                    # list the 14 built-in mods and their 79 patches
 mods\launch.cmd --dry-run           # verify the patches against the installed build
 mods\launch.cmd --launch --local    # local emulator + mods (memory patched)
 mods\launch.cmd --launch --proxy    # local proxy + mods
@@ -27,7 +27,7 @@ mods\launch.cmd --launch           # official server + mods
 `--dry-run` is expected to print:
 
 ```text
-Verified 73 patches from 14 mod(s) against D:\Users\Administrator\AppData\Local\Programs\Pebble\Pebble.exe
+Verified 79 patches from 14 mod(s) against D:\Users\Administrator\AppData\Local\Programs\Pebble\Pebble.exe
 Nothing written; no game process started.
 ```
 
@@ -39,7 +39,7 @@ files are required and the installed executable is not modified. `--copy` is
 the optional on-disk patched-exe mode. `mods\pbmod.cmd` remains a compatibility
 alias, and the root `launch.cmd` forwards to `mods\launch.cmd`.
 
-## Built-in mods (14 mods, 73 patches)
+## Built-in mods (14 mods, 79 patches)
 
 | mod | patches | what it adds |
 |---|---:|---|
@@ -56,7 +56,9 @@ alias, and the root `launch.cmd` forwards to `mods\launch.cmd`.
 | `chat-notice` | 6 | colored local-server notices/greetings and snowman marker handling |
 | `styled-chat-format` | 4 | colored `Name >> Text` styled chat with portraits; marks `.rdata` executable |
 | `summon-1602` | 3 | client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26` |
-| `full-illumination` | 1 | Hall terrain illumination curve |
+
+`full-illumination` (fullbright) is archived in `clientside/archive/` and is not
+in the default roster; opt in with `--archived` or `build_pbmod --archived`.
 
 The 1207 `summon-unlocker` is obsolete for 2026121602 and is not in the default
 set; `summon-1602` replaces it. `/summon <mob>` is rewritten to `.s <mob>` by

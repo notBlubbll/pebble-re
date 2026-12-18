@@ -54,12 +54,18 @@ def discover(explicit, directory):
 
 
 def load_mods(args, source):
-    if args.mod or args.mods_dir:
-        return [pbmod.load(p) for p in discover(args.mod, args.mods_dir)]
-    if source is None:
-        raise SystemExit(f"Game executable not found: {args.game}")
     from . import build_pbmod
-    return build_pbmod.default_mods(source)
+    if args.mod or args.mods_dir:
+        mods = [pbmod.load(p) for p in discover(args.mod, args.mods_dir)]
+    else:
+        if source is None:
+            raise SystemExit(f"Game executable not found: {args.game}")
+        mods = build_pbmod.default_mods(source)
+    if getattr(args, "archived", False):
+        if source is None:
+            raise SystemExit(f"Game executable not found: {args.game}")
+        mods = mods + build_pbmod.archived_mods(source)
+    return mods
 
 
 def build(game, mods, cache):
@@ -121,6 +127,8 @@ def main(argv=None):
                         help="window title substring for the automation (default Pebble)")
     parser.add_argument("--dry-run", action="store_true", help="verify everything, write nothing")
     parser.add_argument("--list", action="store_true", help="show the patches in each mod")
+    parser.add_argument("--archived", action="store_true",
+                        help="also load archived mods (not in the default roster)")
     args = parser.parse_args(argv)
     if args.local and args.proxy:
         parser.error("choose either --local or --proxy")

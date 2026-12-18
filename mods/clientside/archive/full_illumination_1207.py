@@ -1,4 +1,7 @@
-"""Hall-only full terrain illumination for the 2026121602 client (shader text patch).
+"""Archived Hall-only full terrain illumination for the 2026121602 client.
+
+Archived: disabled by default and not in `build_pbmod.default_mods`; opt in via
+`--archived` (or package export with `build_pbmod --archived`).
 
 The Hall dimension renders with a dark fixed void sky/lighting: its Globals
 uniform has `g.extra.y = -1` (void sky) and `g.fog.z = 11` (sky light taken

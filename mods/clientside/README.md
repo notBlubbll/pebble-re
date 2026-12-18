@@ -21,7 +21,7 @@ were originally derived from.
 Run from the repository root in PowerShell or cmd:
 
 ```powershell
-# list the 15 built-in mods and their 80 patches
+# list the 14 built-in mods and their 79 patches
 mods\launch.cmd
 
 # verify patches against the installed 2026121602 build (writes nothing)
@@ -72,8 +72,9 @@ and `--saves` override these paths.
 
 ## Built-in mods
 
-The default launch loads all 15 mods (80 patches) from Python definitions in
-`src/`:
+The default launch loads all 14 mods (79 patches) from Python definitions in
+`src/`. The `full-illumination` mod is archived in `archive/` and is not in the
+default roster (opt in with `--archived`):
 
 | mod | patches | what it adds |
 |---|---|---|
@@ -91,7 +92,14 @@ The default launch loads all 15 mods (80 patches) from Python definitions in
 | `styled-chat-format` | 4 | rewrites native `styled_chat` entries to colored `Name >> Text` with portraits; marks `.rdata` executable |
 | `online-list-style` | 5 | renders the viewer's own Online list name in donator orange `#FF8C00`; remote players keep the default yellow gold style |
 | `summon-1602` | 3 | client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26` plus `SUMMON_SYNC` ping |
-| `full-illumination` | 1 | Hall-only full terrain illumination (Home/normal dimensions keep their light curve) |
+
+### Archived mods
+
+Archived mods are kept available but are not loaded by the default launch:
+
+| mod | patches | what it adds |
+|---|---|---|
+| `full-illumination` | 1 | Hall-only full terrain illumination (fullbright); disabled by default; opt in with `--archived` |
 
 With the **local 1602 server**, the +1 pong replies set the `PBMOTN` and
 `PBCHST` latches and the `PBFRTV` mirror byte, so `pose-motion` and
@@ -100,8 +108,9 @@ With the **local 1602 server**, the +1 pong replies set the `PBMOTN` and
 covers saved profiles). Keep `chat-notice` for colored notices and the Hall
 snowman marker, and keep `slash-prefix`, `god-mode`, `speed-command`,
 `tp-command`, `summon-1602` and `creative-unlocker` for functions/gates that
-1602 does not provide natively. `styled-chat-format` and `full-illumination`
-are cosmetic; `test-realm` and `v-trigger` are opt-in.
+1602 does not provide natively. `styled-chat-format` is cosmetic;
+`full-illumination` is archived/off by default; `test-realm` and `v-trigger`
+are opt-in.
 
 ## What changed in 2026121602
 
@@ -149,9 +158,11 @@ mods/
     PATCHES.md               per-mod technical details
     PACKAGES.md              optional .pbmod format + optional --copy mode
     REHARVEST.md             offset re-harvesting after client updates
+    archive/
+      full_illumination_1207.py  archived fullbright mod (off by default)
     src/
       launcher.py            launch + --list/--dry-run + optional --copy
-      build_pbmod.py         built-in Python mod definitions (default_mods)
+      build_pbmod.py         built-in Python mod definitions (default_mods, archived_mods)
       memory_patch.py        suspended-process memory patcher
       *_1207.py              per-mod patch definitions (target 2026121602;
                              suffix is historical)
