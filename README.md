@@ -46,12 +46,18 @@ verified static deltas from the 2026121602 offset reports; docs that still cite
   `eyeball_arrow` has no adjacent display name (UNKNOWN; `_re/item_names.py`
   uses `Eyeball Arrow` as a proxy fallback). `_re/item_names.py` now carries
   all 1602 names 650-749 so proxy `.give`/`.d`/`.s item` resolve them.
-- **Blocks**: new registry names include `conveyor`, `magnet`, `iron_block`,
-  `assembly_table`, `steam_battery`, `pressure_plate`, `magnetic_fuse`,
-  `gold_block`, `copper_pipe`, `copper_operator`, `jelly_red`, `jelly_green`
-  and `crusher`. `magma_crystal`/`magma_crystal_block` now display as
-  Magnetic Crystal/Block, `genie_chest` as Dimensional Chest, and the red/green
-  jelly displays became Liquid Jelly/Bouncy Jelly.
+- **Blocks**: the 1602 registry has **331 records**; `_re/block_names.py` now
+  carries the complete 1602 lookup (`state = id << 6 | data`). New IDs include
+  `conveyor` 217, `magnet` 218, **`iron_block` 221** (state 14144),
+  `assembly_table` 233, `steam_battery` 239, `pressure_plate` 240,
+  `magnetic_switch` 241, `magnetic_fuse` 242, `gold_block` 243,
+  `copper_pipe` 244, `copper_operator` 245, `copper_block` 247 and `crusher`
+  253. **ID 220 is an empty placeholder** (not iron_block; 221 is).
+  `grey_oak_planks`/Ash Planks is record 320 (ID 6 data 4) and
+  `grey_oak_sapling`/Ash Sapling is record 324 (ID 80 data 8); records
+  325–330 shifted accordingly. `magma_crystal`/`magma_crystal_block` display
+  as Magnetic Crystal/Block, `genie_chest` as Dimensional Chest, and
+  `jelly_red` as Liquid Jelly. See `docs/BLOCKS.md` for the full table.
 - **Mobs/entities**: death causes grew 42 -> 43 (`dwarf` inserted at index 3);
   model keys went 161 -> 159: 7 were added (`horse`, `deer`, `crusher`,
   `copper_pipe`, `stone_furnace`, `held_fishing_rod`, `fishing_bobber`) and 9

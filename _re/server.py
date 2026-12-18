@@ -2444,8 +2444,10 @@ def worldedit_set(c, state, arg_text):
                > WORLDEDIT_MAX_UNDO_CELLS):
             undo_stack.pop(0)
     for i in range(0, len(edits), 160):
+        # Empty `by` marks server-initiated world state; the client only
+        # treats by == own id as an ack for a pending edit_blocks batch.
         broadcast_realm(realm, {"type": "blocks_changed", "realm": realm,
-                                "revision": revision, "by": state["id"],
+                                "revision": revision, "by": "",
                                 "edits": edits[i:i + 160]})
     label = lookup_block_name(block_id, data) or arg_text
     cheat_notice(c, state, f"Set {len(edits)} block(s) to {label} ({block_state}).")
@@ -2497,7 +2499,7 @@ def worldedit_undo(c, state, arg_text):
             ent["revision"] = revision
         for i in range(0, len(restore_edits), 160):
             broadcast_realm(realm, {"type": "blocks_changed", "realm": realm,
-                                    "revision": revision, "by": state["id"],
+                                    "revision": revision, "by": "",
                                     "edits": restore_edits[i:i + 160]})
         restored_total += len(restore_edits)
     cheat_notice(c, state,

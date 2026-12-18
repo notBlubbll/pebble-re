@@ -2727,7 +2727,7 @@ class ServerProtocol(unittest.TestCase):
         changed = self.wire.until("blocks_changed")
         self.assertTrue(all(e["state"] == 14080 for e in changed["edits"]))
         self.assertEqual(self.wire.until("styled_chat")["text"],
-                         "Set 8 block(s) to Lollipop Swirl (14080).")
+                         "Set 8 block(s) to 220 (14080).")
         self.wire.send({"type": "channel_chat", "text": "//set 1", "global": True})
         changed = self.wire.until("blocks_changed")
         self.assertTrue(all(e["state"] == 64 for e in changed["edits"]))

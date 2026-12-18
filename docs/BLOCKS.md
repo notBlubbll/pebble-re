@@ -22,101 +22,484 @@ build; do not reuse these addresses for it.
 
 The installed build is now **2026121602**, SHA256
 `ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`,
-45,645,824 bytes, PE32+ x86-64. The per-state tables above remain 1207
-results; this section records what was verified statically against 1602. The
-1602 block IDs are **UNKNOWN** because the modelled lookup was not re-run on
-this build.
+45,645,824 bytes, PE32+ x86-64. The per-state tables below remain 1207
+results; this section records what was verified against 1602.
 
 Address mapping: `.text` `VA = file_offset + 0x140000C00` (same delta as
 1207); `.rdata` `VA = file_offset + 0x140001800` (1207 used `+0x140002400`).
-The `state = (block_id << 6) | data` encoding is a 1207 finding; the 1602
-lookup address was not re-derived in the available analysis, so the encoding is
-unverified for 1602.
 
 Block constructor: starts at **`0x140814980`** (function
-`0x140814980`–`0x14082A59D`, size `0x15C1D`); the stop point is
+`0x140814980`-`0x14082A59D`, size `0x15C1D`); the stop point is
 **UNKNOWN** for 1602 (the 1207 stop was `0x1410d4cdd`). The air record is
 built first from `air` at `0x1425259B0` and `Air` at `0x1425259B3`
-(length 3 each; stores `0x1408149F2`–`0x140814A3C`). The 256-entry vector
+(length 3 each; stores `0x1408149F2`-`0x140814A3C`). The 256-entry vector
 check is at `0x14082616F`; the following copy loop is driven by the 38-entry
-u16 index list at `0x142527138` (values 11, 12, 13, 14, 19–33, 145–163).
+u16 index list at `0x142527138` (values 11, 12, 13, 14, 19-33, 145-163).
 
 Block registry string pool: starts at **`0x1425259B0`** with `airAir`, split
 into text chunks around **`0x142525F78`**, **`0x14252634B`** and
 **`0x142527077`** (all `.rdata`).
 
-### New block tokens and display names in 1602
+### Verified 1602 block registry and lookup
 
-Relative to the documented 1207 catalogue. The 1207 catalogue is explicitly
-partial, so "new" means "not previously documented"; it is not proof that the
-entry is absent from 1207. IDs in 1602 are **UNKNOWN**.
+The live 1602 client keeps a vector of **331** 64-byte block records at
+global `0x1422a4ac0` (the vector pointer observed during the scan was
+`0x1bd81f41650`). The lookup function is **`0x1403ef090`**. It decodes
+`data = state & 0x3f` and `block_id = state >> 6` at `0x1403ef0a4`-`0x1403ef0af`,
+then applies the same style of data/ID remapping as 1207. The
+constructor-written late-base global at **`0x142b5f208`** is **325**; the
+ID 46 data variants use it to select records 325-330. All `331 x 64` inputs
+were executed in Unicorn against the live registry vector and live
+`.data`/`.bss`, and the resulting display-name ranges are in
+`_re/block_names.py` (`lookup(block_id, data)`).
 
-| Token (VA) | Display (display VA) | Notes |
-|---|---|---|
-| `conveyor` (`0x142526DF8`) | Conveyor Belt (`0x142526E00`) | preceded by texture `belt_0` |
-| `magnet` (`0x142526E20`) | Magnetic Field Block (`0x142526E26`) | |
-| `iron_block` (`0x142526E42`) | Iron Block (`0x142526E4C`) | preceded by texture `lab_iron` |
-| `assembly_table` (`0x142526E8F`) | Assembly Table (`0x142526E9D`) | preceded by texture `copper_block` |
-| `steam_battery` (`0x142526F63`) | Steam Tank (`0x142526F70`) | preceded by textures `battery_glass` / `lab_copper_0` |
-| `pressure_plate` (`0x142526F7A`) | Copper Pressure Plate (`0x142526F88`) | |
-| `magnetic_fuse` (`0x142526FAC`) | Magnetic Dust (`0x142526FB9`) | preceded by texture `magnetic_switch` |
-| `gold_block` (`0x142526FC6`) | Gold Block (`0x142526FD0`) | |
-| `copper_pipe` (`0x142526FDA`) | Copper Pipe (`0x142526FE5`) | |
-| `copper_operator` (`0x142527044`) | Copper Machine (`0x142527053`) | preceded by `machine_*` textures |
-| `jelly_red` (`0x142527098`) | Liquid Jelly (`0x1425270A1`) | 1207 display was Red Jelly |
-| `jelly_green` (`0x1425270AD`) | Bouncy Jelly (`0x1425270B8`) | 1207 display was already Bouncy Jelly |
-| `crusher` (`0x1425270E2`) | Crusher (`0x1425270E9`) | |
+**ID 220 vs ID 221 (iron_block).** The binary lookup maps **ID 221** to
+record 221, token `iron_block`, display **Iron Block**; its packed state is
+`(221 << 6) = 14144`. **ID 220** maps to record 220, which is an **empty
+placeholder** (no token or display name; its texture index is 134, the same
+fallback texture as dirt) and packed state `14080`. ID 221 replaces the 1207
+Sugar Block. If an external list says "220 = iron_block", it is off by one
+(or 0-based / excludes air); the 1602 lookup result is 221. The 1207 ID 221
+was `sugar_block` / Sugar Block.
 
-`copper_block` (`0x142526E83`, used as a texture) and `Copper Block`
-(`0x14252708C`, a display with no clear lowercase token before it) are
-ambiguous and are **not** claimed as block tokens. `pouch_brown`
-(`0x142525F8F`, a texture next to `Chest`) is also undocumented.
+#### New and replaced block tokens in 1602
 
-### Changed display names
+| ID | Record | Token | Display | Notes |
+|---:|---:|---|---|---|
+| 37 | 37 | `genie_chest` | Dimensional Chest | display renamed from Genie's Chest |
+| 76 | 76 | `magma_crystal` | Magnetic Crystal | display renamed from Magma Crystal |
+| 84 | 84 | `magma_crystal_block` | Magnetic Crystal Block | display renamed from Magma Crystal Block |
+| 217 | 217 | `conveyor` | Conveyor Belt | replaces 1207 Gumdrop |
+| 218 | 218 | `magnet` | Magnetic Field Block | replaces 1207 Gumdrop Bush |
+| 221 | 221 | `iron_block` | Iron Block | replaces 1207 Sugar Block; state 14144 |
+| 233 | 233 | `assembly_table` | Assembly Table | replaces 1207 Wreath |
+| 239 | 239 | `steam_battery` | Steam Tank | replaces 1207 Spooky Glow |
+| 240 | 240 | `pressure_plate` | Copper Pressure Plate | empty in 1207 |
+| 241 | 241 | `magnetic_switch` | Magnetic Crystal | replaces 1207 Red Felt |
+| 242 | 242 | `magnetic_fuse` | Magnetic Dust | replaces 1207 Green Felt |
+| 243 | 243 | `gold_block` | Gold Block | replaces 1207 Gold Trim |
+| 244 | 244 | `copper_pipe` | Copper Pipe | replaces 1207 Chip Stack |
+| 245 | 245 | `copper_operator` | Copper Machine | replaces 1207 Slot Machine |
+| 247 | 247 | `copper_block` | Copper Block | replaces 1207 Checker Floor |
+| 248 | 248 | `jelly_red` | Liquid Jelly | display renamed from Red Jelly |
+| 253 | 253 | `crusher` | Crusher | replaces 1207 Silver Lining |
+| 320 | 320 | `grey_oak_planks` | Ash Planks | selected by ID 6 data 4; direct ID 320 also resolves |
+| 324 | 324 | `grey_oak_sapling` | Ash Sapling | selected by ID 80 data 8-9/24-25/40-41/56-57; direct ID 324 also resolves |
 
-| Token | 1207 display | 1602 display |
-|---|---|---|
-| `magma_crystal` | Magma Crystal | **Magnetic Crystal** |
-| `magma_crystal_block` | Magma Crystal Block | **Magnetic Crystal Block** |
-| `genie_chest` (1207 ID 37) | Genie's Chest | **Dimensional Chest** (token not found in the pool text) |
-| `jelly_red` (1207 ID 248) | Red Jelly | **Liquid Jelly** |
+`grey_oak_planks` and `grey_oak_sapling` are also reachable through the
+existing planks/sapling IDs: **ID 6 data 4** gives record 320 (Ash Planks),
+and **ID 80 data 8** gives record 324 (Ash Sapling). ID 7 data 4 now gives
+record 173 `pale_log` / Pale Log (in 1207 data 4 was Oak Log).
 
-The `magma_crystal` changes are quoted from `magma_crystalMagnetic Crystal`
-at `0x142525F78` and `magma_crystal_blockMagnetic Crystal Block` at
-`0x14252634B`. The ID annotations are 1207 IDs; the corresponding 1602 IDs are
-**UNKNOWN**. The analysis report also paired `jelly_green` with 1207 ID 250
-(Blue Jelly), which conflicts with the 1207 table above (ID 249
-`jelly_green` = Bouncy Jelly, ID 250 `jelly_blue` = Blue Jelly); only the
-quoted token/display bytes are treated as verified.
+#### Removed / empty data-zero slots in 1602
 
-### 1207 tokens not found in the 1602 pool
+The following 1207 named IDs now resolve to empty placeholder records:
+**213, 214, 216, 219, 220, 222, 223, 224, 225, 226, 227, 228, 231, 232, 235,
+250** (Red Hard Candy, Blue Hard Candy, Chocolate Block, Candy Stick,
+Lollipop Swirl, Vanilla/Chocolate Sponge, the five Frostings, String Lights,
+Gingerbread, Jack o'Lantern, Blue Jelly). The 1207 names absent from the 1602
+string pool are listed under "1207 tokens not found in the 1602 pool" below.
+Other placeholder IDs present in both builds include 121-124, 129-164,
+171-172, 230, 275-293.
 
-Candidates for removal or rename only: the 1207 catalogue is partial and a
-rename is indistinguishable from a removal in this test.
+The 1207 tokens absent from the 1602 pool text are: `candy_red`, `candy_blue`,
+`chocolate_block`, `gumdrop`, `gumdrop_bush`, `candy_stick`, `lollipop`,
+`sugar_block`, `sponge_vanilla`, `sponge_chocolate`, `frosting_white`,
+`frosting_pink`, `frosting_chocolate`, `frosting_lemon`, `frosting_mint`,
+`string_lights`, `gingerbread`, `wreath`, `jack_o_lantern`, `spooky_glow`,
+`felt_red`, `felt_green`, `gold_trim`, `chip_stack`, `slot_machine`,
+`checker_floor`, `jelly_blue`, `silver_lining`. The 1602 pool also contains
+`clayClay Pot`, `Sulfur Block` without a matching lowercase token, and
+`placed_lantern` without the display `Lantern`; `pouch_brown` is a texture
+name next to Chest, not a separate block token.
 
-`candy_red, candy_blue, chocolate_block, gumdrop, gumdrop_bush, candy_stick,
-lollipop, sugar_block, sponge_vanilla, sponge_chocolate, frosting_white,
-frosting_pink, frosting_chocolate, frosting_lemon, frosting_mint,
-string_lights, gingerbread, wreath, jack_o_lantern, spooky_glow, felt_red,
-felt_green, gold_trim, chip_stack, slot_machine, checker_floor, jelly_blue,
-silver_lining`
+#### Shifted records at 320-330
 
-Also absent from the inspected run: `clay_pot` (the pool has
-`clayClay Pot`), `sulfur` (the pool has `Sulfur Block` without a matching
-lowercase token), and the display `Lantern` for `placed_lantern`.
-`wreath` is also gone from the 1602 model-key table and the installed asset
-tree, which supports a real removal; `gold_trim.png` still exists as a
-texture, which argues against a simple removal there. Other pool strings absent
-from this document include `grey_oak_planks` (display `Ash Planks`),
-`grey_oak_sapling` (display `Ash Sapling`), `flint_nodule` (`Loose
-Flint`), `ground_stick` (`Fallen Sticks`), `cauldron_metal`,
-`coral_rainbow` and `neon_yellow`.
+Because `grey_oak_planks` (record 320) and `grey_oak_sapling` (record 324)
+were inserted, the late records moved by two:
+
+| 1207 ID / display | 1602 ID / display |
+|---:|---|
+| 320 Pine Sapling | 321 Pine Sapling |
+| 321 Redwood Sapling | 322 Redwood Sapling |
+| 322 Mangrove Sapling | 323 Mangrove Sapling |
+| 323 Spikes | 325 Spikes |
+| 324 Iron Bars | 326 Iron Bars |
+| 325 Chain | 327 Chain |
+| 326 Rope | 328 Rope |
+| 327 Skull on a Stake | 329 Skull on a Stake |
+| 328 Explosive Barrel | 330 Explosive Barrel |
+| - | 320 Ash Planks (ID 6 data 4) |
+| - | 324 Ash Sapling (ID 80 data 8) |
+
+#### Data-variant changes in 1602
+
+- **ID 6**: data 0 Oak Planks; 1 Maple Planks; 2 Redwood Planks; 3 Mangrove
+  Planks; **4 Ash Planks** (record 320); 5-63 Oak Planks.
+- **ID 7**: data 0 Oak Log; 1 Maple Log; 2 Redwood Log; 3 Mangrove Log;
+  **4 Pale Log** (record 173); 5-63 Oak Log.
+- **ID 46**: data 0-3 Minecart; 4-7 Spikes (325); 8-11 Iron Bars (326);
+  12-19 Chain (327); 20-23 Rope (328); 24-27 Skull on a Stake (329);
+  28-31 Explosive Barrel (330); 32-35 Minecart; 36-39 Rope (328);
+  40-63 Iron Bars (326). (The 1207 model's 36-39 Minecart and 40-63 Iron
+  Bars differ at 36-39.)
+- **ID 80**: data 0-1 Oak Sapling; 2-3 Pine; 4-5 Redwood; 6-7 Mangrove;
+  **8-9 Ash Sapling** (repeated at 18-19/24-25/34-35/40-41/50-51/56-57
+  modulo 16); other values Oak Sapling.
+- **ID 42**: data 0-31, 53, 63 Anvil; 32-52 and 54-62 Cauldron (48-49 are
+  Cauldron in 1602, Anvil in the 1207 table).
+- **ID 10, 18, 48, 58, 76, 85, 98, 212**: same selection structure as the
+  1207 table, with the 1602 display names (Magnetic Crystal for ID 76, etc.).
+- **ID 53/54/175** (water/lava/icy_lava): all 64 data values still select
+  the same record.
+
+#### Full 1602 data-zero lookup
+
+<!-- BEGIN 1602 ZERO-DATA TABLE -->
+| Block ID | Definition index | Token | Display name |
+|---:|---:|---|---|
+| 0 | 0 | `air` | Air |
+| 1 | 1 | `stone` | Stone |
+| 2 | 2 | `cobble` | Cobblestone |
+| 3 | 3 | `dirt` | Dirt |
+| 4 | 4 | `grass` | Grass Block |
+| 5 | 5 | `sand` | Sand |
+| 6 | 6 | `planks` | Oak Planks |
+| 7 | 7 | `log` | Oak Log |
+| 8 | 8 | `glass` | Glass |
+| 9 | 9 | `bedrock` | Bedrock |
+| 10 | 10 | `torch` | Torch |
+| 11 | 256 | `red_torch` | Red Torch |
+| 12 | 257 | `green_torch` | Green Torch |
+| 13 | 258 | `blue_torch` | Blue Torch |
+| 14 | 259 | `purple_torch` | Purple Torch |
+| 15 | 15 | `box` | Storage Pouch |
+| 16 | 16 | `clay_pot` | Clay Pot |
+| 17 | 17 | `crate` | Crate |
+| 18 | 18 | `white_pouch` | White Pouch |
+| 19 | 260 | `light_gray_pouch` | Light Gray Pouch |
+| 20 | 261 | `gray_pouch` | Gray Pouch |
+| 21 | 262 | `black_pouch` | Black Pouch |
+| 22 | 263 | `brown_pouch` | Brown Pouch |
+| 23 | 264 | `red_pouch` | Red Pouch |
+| 24 | 265 | `orange_pouch` | Orange Pouch |
+| 25 | 266 | `yellow_pouch` | Yellow Pouch |
+| 26 | 267 | `lime_pouch` | Lime Pouch |
+| 27 | 268 | `green_pouch` | Green Pouch |
+| 28 | 269 | `cyan_pouch` | Cyan Pouch |
+| 29 | 270 | `light_blue_pouch` | Light Blue Pouch |
+| 30 | 271 | `blue_pouch` | Blue Pouch |
+| 31 | 272 | `purple_pouch` | Purple Pouch |
+| 32 | 273 | `magenta_pouch` | Magenta Pouch |
+| 33 | 274 | `pink_pouch` | Pink Pouch |
+| 34 | 34 | `placed_backpack` | Backpack |
+| 35 | 35 | `chest` | Chest |
+| 36 | 36 | `campfire` | Campfire |
+| 37 | 37 | `genie_chest` | Dimensional Chest |
+| 38 | 38 | `farmland` | Farmland |
+| 39 | 39 | `wheat_crop` | Wheat Crop |
+| 40 | 40 | `mushroom` | Mushroom |
+| 41 | 41 | `workbench` | Workbench |
+| 42 | 42 | `anvil` | Anvil |
+| 43 | 43 | `placed_lantern` | Lantern |
+| 44 | 44 | `mob_ice` | Block of Ice |
+| 45 | 45 | `rail` | Rail |
+| 46 | 46 | `minecart_model` | Minecart |
+| 47 | 47 | `bone_cage` | Bone Cage |
+| 48 | 48 | `mossy_cobble` | Mossy Cobblestone |
+| 49 | 49 | `canvas` | Canvas |
+| 50 | 50 | `door` | Wooden Door |
+| 51 | 51 | `portal_stand` | Portal Stand |
+| 52 | 52 | `portal_stand_lit` | Portal Stand |
+| 53 | 53 | `water` | Water |
+| 54 | 54 | `lava` | Lava |
+| 55 | 55 | `hardened_clay` | Hardened Clay |
+| 56 | 56 | `clay` | Clay |
+| 57 | 57 | `sandstone` | Sandstone |
+| 58 | 58 | `gravel` | Gravel |
+| 59 | 59 | `magma_stone` | Magma Stone |
+| 60 | 60 | `blue_mushroom` | Blue Mushroom |
+| 61 | 61 | `mud` | Mud |
+| 62 | 62 | `giant_mushroom` | Giant Mushroom |
+| 63 | 63 | `iron_ore` | Iron Ore |
+| 64 | 64 | `gold_ore` | Gold Ore |
+| 65 | 65 | `copper_ore` | Copper Ore |
+| 66 | 66 | `mycelium` | Mycelium |
+| 67 | 67 | `cave_foliage` | Cave Foliage |
+| 68 | 68 | `vine` | Cave Vine |
+| 69 | 69 | `mycelium_vine` | Mycelium Vine |
+| 70 | 70 | `coal_ore` | Coal Ore |
+| 71 | 71 | `purple_lichen` | Purple Lichen |
+| 72 | 72 | `purple_mushroom` | Purple Mushroom |
+| 73 | 73 | `giant_purple_mushroom` | Giant Purple Mushroom |
+| 74 | 74 | `purple_vine` | Purple Vine |
+| 75 | 75 | `purple_foliage` | Purple Foliage |
+| 76 | 76 | `magma_crystal` | Magnetic Crystal |
+| 77 | 77 | `lichen_grass` | Lichen Grass |
+| 78 | 78 | `tree_log` | Log |
+| 79 | 79 | `leaves` | Oak Leaves |
+| 80 | 80 | `sapling` | Oak Sapling |
+| 81 | 81 | `short_grass` | Short Grass |
+| 82 | 82 | `maple_leaves` | Purple Maple Leaves |
+| 83 | 83 | `maple_sapling` | Maple Sapling |
+| 84 | 84 | `magma_crystal_block` | Magnetic Crystal Block |
+| 85 | 85 | `snow_layer` | Snow |
+| 86 | 86 | `snowy_grass` | Snowy Grass Block |
+| 87 | 87 | `pine_leaves` | Pine Needles |
+| 88 | 88 | `frost_grass` | Frosty Grass |
+| 89 | 89 | `redwood_log` | Redwood Log |
+| 90 | 90 | `redwood_leaves` | Redwood Leaves |
+| 91 | 91 | `mangrove_log` | Mangrove Log |
+| 92 | 92 | `hanging_vine` | Hanging Vine |
+| 93 | 93 | `lily_pad` | Lily Pad |
+| 94 | 94 | `lily_flower` | Flowering Lily Pad |
+| 95 | 95 | `giant_lily_pad` | Giant Lily Pad |
+| 96 | 96 | `wool` | Wool |
+| 97 | 97 | `cactus` | Cactus |
+| 98 | 98 | `fallen_log` | Fallen Log |
+| 99 | 99 | `roots` | Roots |
+| 100 | 100 | `ice` | Ice |
+| 101 | 101 | `mushroom_cap` | Mushroom Cap |
+| 102 | 102 | `snow_block` | Snow Block |
+| 103 | 103 | *empty* | Oak Planks |
+| 104 | 104 | `mushroom_stem` | Mushroom Stem |
+| 105 | 105 | `stone_bricks` | Stone Bricks |
+| 106 | 106 | `sandstone_bricks` | Sandstone Bricks |
+| 107 | 107 | `polished_stone` | Polished Stone |
+| 108 | 108 | `clay_bricks` | Clay Bricks |
+| 109 | 109 | `campfire_out` | Campfire |
+| 110 | 110 | `chest_back` | Chest |
+| 111 | 111 | `wool_red` | Red Wool |
+| 112 | 112 | `wool_blue` | Blue Wool |
+| 113 | 113 | `wool_yellow` | Yellow Wool |
+| 114 | 114 | `wool_green` | Green Wool |
+| 115 | 115 | `wool_light_blue` | Light Blue Wool |
+| 116 | 116 | `wool_purple` | Purple Wool |
+| 117 | 117 | `wool_orange` | Orange Wool |
+| 118 | 118 | `bed` | Bed |
+| 119 | 119 | `chalkstone` | Chalkstone |
+| 120 | 120 | `cinderstone` | Cinderstone |
+| 121 | 121 | *empty* | *empty* |
+| 122 | 122 | *empty* | *empty* |
+| 123 | 123 | *empty* | *empty* |
+| 124 | 124 | *empty* | *empty* |
+| 125 | 125 | `cloudbloom` | Cloudbloom |
+| 126 | 126 | `honeyreed` | Honeyreed |
+| 127 | 127 | `glowsprout` | Glowsprout |
+| 128 | 128 | `cinderfern` | Cinderfern |
+| 129 | 129 | *empty* | *empty* |
+| 130 | 130 | *empty* | *empty* |
+| 131 | 131 | *empty* | *empty* |
+| 132 | 132 | *empty* | *empty* |
+| 133 | 133 | *empty* | *empty* |
+| 134 | 134 | *empty* | *empty* |
+| 135 | 135 | *empty* | *empty* |
+| 136 | 136 | *empty* | *empty* |
+| 137 | 137 | *empty* | *empty* |
+| 138 | 138 | *empty* | *empty* |
+| 139 | 139 | *empty* | *empty* |
+| 140 | 140 | *empty* | *empty* |
+| 141 | 141 | *empty* | *empty* |
+| 142 | 142 | *empty* | *empty* |
+| 143 | 143 | *empty* | *empty* |
+| 144 | 144 | *empty* | *empty* |
+| 145 | 275 | *empty* | *empty* |
+| 146 | 276 | *empty* | *empty* |
+| 147 | 277 | *empty* | *empty* |
+| 148 | 278 | *empty* | *empty* |
+| 149 | 279 | *empty* | *empty* |
+| 150 | 280 | *empty* | *empty* |
+| 151 | 281 | *empty* | *empty* |
+| 152 | 282 | *empty* | *empty* |
+| 153 | 283 | *empty* | *empty* |
+| 154 | 284 | *empty* | *empty* |
+| 155 | 285 | *empty* | *empty* |
+| 156 | 286 | *empty* | *empty* |
+| 157 | 287 | *empty* | *empty* |
+| 158 | 288 | *empty* | *empty* |
+| 159 | 289 | *empty* | *empty* |
+| 160 | 290 | *empty* | *empty* |
+| 161 | 291 | *empty* | *empty* |
+| 162 | 292 | *empty* | *empty* |
+| 163 | 293 | *empty* | *empty* |
+| 164 | 164 | *empty* | *empty* |
+| 165 | 165 | `glow_vine` | Glow Vine |
+| 166 | 166 | `green_mushroom` | Green Mushroom |
+| 167 | 167 | `giant_green_mushroom` | Giant Green Mushroom |
+| 168 | 168 | `mycelium_leaves` | Mycelium Leaves |
+| 169 | 169 | `cold_stone` | Cold Stone |
+| 170 | 170 | `ice_stone` | Ice Stone |
+| 171 | 171 | *empty* | *empty* |
+| 172 | 172 | *empty* | *empty* |
+| 173 | 173 | `pale_log` | Pale Log |
+| 174 | 174 | `black_ice` | Black Ice |
+| 175 | 175 | `icy_lava` | Icy Lava |
+| 176 | 176 | `black_snow` | Black Snow |
+| 177 | 177 | `crimson_stem` | Crimson Stem |
+| 178 | 178 | `crimson_cap` | Crimson Leaves |
+| 179 | 179 | `crimson_moss` | Crimson Moss |
+| 180 | 180 | `sulfur` | Sulfur Block |
+| 181 | 181 | `basalt` | Basalt |
+| 182 | 182 | `keep_bricks` | Keep Bricks |
+| 183 | 183 | `ember_bricks` | Ember Bricks |
+| 184 | 184 | `rime_crystal_block` | Crystal Block |
+| 185 | 185 | `bone_block` | Bone Block |
+| 186 | 186 | `soot` | Soot |
+| 187 | 187 | `red_cactus` | Red Cactus |
+| 188 | 188 | `coral` | Coral |
+| 189 | 189 | `coral_green` | Green Coral |
+| 190 | 190 | `coral_blue` | Blue Coral |
+| 191 | 191 | `coral_red` | Red Coral |
+| 192 | 192 | `coral_yellow` | Yellow Coral |
+| 193 | 193 | `coral_orange` | Orange Coral |
+| 194 | 194 | `kelp` | Kelp |
+| 195 | 195 | `seagrass` | Seagrass |
+| 196 | 196 | `urchin` | Urchin |
+| 197 | 197 | `coral_fan` | Coral Fan |
+| 198 | 198 | `anemone` | Anemone |
+| 199 | 199 | `blue_stone` | Blue Stone Bricks |
+| 200 | 200 | `white_stone` | White Stone Bricks |
+| 201 | 201 | `glass_red` | Red Stained Glass |
+| 202 | 202 | `glass_blue` | Blue Stained Glass |
+| 203 | 203 | `glass_yellow` | Yellow Stained Glass |
+| 204 | 204 | `glass_green` | Green Stained Glass |
+| 205 | 205 | `glass_purple` | Purple Stained Glass |
+| 206 | 206 | `obsidian` | Obsidian |
+| 207 | 207 | `wild_bloom` | Bloom |
+| 208 | 208 | `wild_reed` | Reed |
+| 209 | 209 | `wild_bell` | Bells |
+| 210 | 210 | `wild_puff` | Puff |
+| 211 | 211 | `flower_pink` | Pink Flower |
+| 212 | 212 | `flower_red` | Red Flower |
+| 213 | 213 | *empty* | *empty* |
+| 214 | 214 | *empty* | *empty* |
+| 215 | 215 | `candy_cane` | Candy Cane Block |
+| 216 | 216 | *empty* | *empty* |
+| 217 | 217 | `conveyor` | Conveyor Belt |
+| 218 | 218 | `magnet` | Magnetic Field Block |
+| 219 | 219 | *empty* | *empty* |
+| 220 | 220 | *empty* | *empty* |
+| 221 | 221 | `iron_block` | Iron Block |
+| 222 | 222 | *empty* | *empty* |
+| 223 | 223 | *empty* | *empty* |
+| 224 | 224 | *empty* | *empty* |
+| 225 | 225 | *empty* | *empty* |
+| 226 | 226 | *empty* | *empty* |
+| 227 | 227 | *empty* | *empty* |
+| 228 | 228 | *empty* | *empty* |
+| 229 | 229 | `present` | Present |
+| 230 | 230 | *empty* | *empty* |
+| 231 | 231 | *empty* | *empty* |
+| 232 | 232 | *empty* | *empty* |
+| 233 | 233 | `assembly_table` | Assembly Table |
+| 234 | 234 | `pumpkin` | Pumpkin |
+| 235 | 235 | *empty* | *empty* |
+| 236 | 236 | `cobweb` | Cobweb |
+| 237 | 237 | `gravestone` | Gravestone |
+| 238 | 238 | `dead_log` | Dead Log |
+| 239 | 239 | `steam_battery` | Steam Tank |
+| 240 | 240 | `pressure_plate` | Copper Pressure Plate |
+| 241 | 241 | `magnetic_switch` | Magnetic Crystal |
+| 242 | 242 | `magnetic_fuse` | Magnetic Dust |
+| 243 | 243 | `gold_block` | Gold Block |
+| 244 | 244 | `copper_pipe` | Copper Pipe |
+| 245 | 245 | `copper_operator` | Copper Machine |
+| 246 | 246 | `neon` | Yellow Neon Light |
+| 247 | 247 | `copper_block` | Copper Block |
+| 248 | 248 | `jelly_red` | Liquid Jelly |
+| 249 | 249 | `jelly_green` | Bouncy Jelly |
+| 250 | 250 | *empty* | *empty* |
+| 251 | 251 | `cloud` | Cloud |
+| 252 | 252 | `rain_cloud` | Rain Cloud |
+| 253 | 253 | `crusher` | Crusher |
+| 254 | 254 | `fire_block` | Fire |
+| 255 | 255 | `silver_chest` | Silver Chest |
+| 256 | 256 | `red_torch` | Red Torch |
+| 257 | 257 | `green_torch` | Green Torch |
+| 258 | 258 | `blue_torch` | Blue Torch |
+| 259 | 259 | `purple_torch` | Purple Torch |
+| 260 | 260 | `light_gray_pouch` | Light Gray Pouch |
+| 261 | 261 | `gray_pouch` | Gray Pouch |
+| 262 | 262 | `black_pouch` | Black Pouch |
+| 263 | 263 | `brown_pouch` | Brown Pouch |
+| 264 | 264 | `red_pouch` | Red Pouch |
+| 265 | 265 | `orange_pouch` | Orange Pouch |
+| 266 | 266 | `yellow_pouch` | Yellow Pouch |
+| 267 | 267 | `lime_pouch` | Lime Pouch |
+| 268 | 268 | `green_pouch` | Green Pouch |
+| 269 | 269 | `cyan_pouch` | Cyan Pouch |
+| 270 | 270 | `light_blue_pouch` | Light Blue Pouch |
+| 271 | 271 | `blue_pouch` | Blue Pouch |
+| 272 | 272 | `purple_pouch` | Purple Pouch |
+| 273 | 273 | `magenta_pouch` | Magenta Pouch |
+| 274 | 274 | `pink_pouch` | Pink Pouch |
+| 275 | 275 | *empty* | *empty* |
+| 276 | 276 | *empty* | *empty* |
+| 277 | 277 | *empty* | *empty* |
+| 278 | 278 | *empty* | *empty* |
+| 279 | 279 | *empty* | *empty* |
+| 280 | 280 | *empty* | *empty* |
+| 281 | 281 | *empty* | *empty* |
+| 282 | 282 | *empty* | *empty* |
+| 283 | 283 | *empty* | *empty* |
+| 284 | 284 | *empty* | *empty* |
+| 285 | 285 | *empty* | *empty* |
+| 286 | 286 | *empty* | *empty* |
+| 287 | 287 | *empty* | *empty* |
+| 288 | 288 | *empty* | *empty* |
+| 289 | 289 | *empty* | *empty* |
+| 290 | 290 | *empty* | *empty* |
+| 291 | 291 | *empty* | *empty* |
+| 292 | 292 | *empty* | *empty* |
+| 293 | 293 | *empty* | *empty* |
+| 294 | 294 | `pink_torch` | Pink Torch |
+| 295 | 295 | `orange_torch` | Orange Torch |
+| 296 | 296 | `cyan_torch` | Cyan Torch |
+| 297 | 297 | `burnt_log` | Burnt Log |
+| 298 | 298 | `ash_block` | Ash Block |
+| 299 | 299 | `ash_pile` | Ash Pile |
+| 300 | 300 | `purple_maple_log` | Maple Log |
+| 301 | 301 | `moss_block` | Moss Block |
+| 302 | 302 | `heart_crystal` | Heart Crystal |
+| 303 | 303 | `mana_crystal` | Mana Crystal |
+| 304 | 304 | `poppy` | Poppy |
+| 305 | 305 | `emberspire` | Emberspire |
+| 306 | 306 | `mintfrost` | Mintfrost |
+| 307 | 307 | `velvet_spur` | Velvet Spur |
+| 308 | 308 | `flower` | Flower |
+| 309 | 309 | `oasis_crown` | Oasis Crown |
+| 310 | 310 | `meadow_freckles` | Meadow Freckles |
+| 311 | 311 | `duskcap` | Duskcap |
+| 312 | 312 | `ambercap` | Ambercap |
+| 313 | 313 | `peachplume` | Peachplume |
+| 314 | 314 | `butter_ruffle` | Butter Ruffle |
+| 315 | 315 | `nightbriar` | Nightbriar |
+| 316 | 316 | `sunflower` | Sunflower |
+| 317 | 317 | `maple_planks` | Maple Planks |
+| 318 | 318 | `redwood_planks` | Redwood Planks |
+| 319 | 319 | `mangrove_planks` | Mangrove Planks |
+| 320 | 320 | `grey_oak_planks` | Ash Planks |
+| 321 | 321 | `pine_sapling` | Pine Sapling |
+| 322 | 322 | `redwood_sapling` | Redwood Sapling |
+| 323 | 323 | `mangrove_sapling` | Mangrove Sapling |
+| 324 | 324 | `grey_oak_sapling` | Ash Sapling |
+| 325 | 325 | `spikes` | Spikes |
+| 326 | 326 | `iron_bars` | Iron Bars |
+| 327 | 327 | `chain` | Chain |
+| 328 | 328 | `ladder` | Rope |
+| 329 | 329 | `skull_post` | Skull on a Stake |
+| 330 | 330 | `tnt_barrel` | Explosive Barrel |
+<!-- END 1602 ZERO-DATA TABLE -->
 
 ### UNKNOWN in 1602
 
-The 1602 block IDs of new, changed and missing entries; the constructor stop;
-the complete 1602 block registry count; and whether undocumented 1207 tokens
-were removed or renamed.
+The 1602 constructor stop point and later initialization are not modeled
+here; the registry vector and lookup results above are live-runtime
+measurements. Whether a state can be placed/rendered is separate from
+lookup: in live local tests the test client ignored some new record states in
+`blocks_changed` and disconnected on some snapshots containing them (see the
+world docs); treat in-game renderability of the new IDs as unverified until
+the matching 1602 assets are confirmed.
 
 ## Encoding and limitations
 

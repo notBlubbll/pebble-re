@@ -384,27 +384,29 @@ Gzip does appear elsewhere in the pipeline: `progress` page `data` is base64 gzi
 
 ### Block registry changes (build 2026121602)
 
-Static analysis of the `2026121602` binary compared its block-name pool with the
-1207 catalogue in [BLOCKS.md](BLOCKS.md) (itself a partial reconstruction). The 1602
-registry pool starts at VA `0x1425259B0` (file offset `0x25241B0`) with `airAir`.
-New lowercase token/display pairs in the pool include `conveyor`/Conveyor Belt,
-`magnet`/Magnetic Field Block, `iron_block`/Iron Block, `assembly_table`/Assembly Table,
-`steam_battery`/Steam Tank, `pressure_plate`/Copper Pressure Plate,
-`magnetic_fuse`/Magnetic Dust, `gold_block`/Gold Block, `copper_pipe`/Copper Pipe,
-`copper_operator`/Copper Machine and `crusher`/Crusher. Same-token display renames
-include `magma_crystal` ->
-Magnetic Crystal, `magma_crystal_block` -> Magnetic Crystal Block, `genie_chest`
-(ID 37) -> Dimensional Chest, `jelly_red` -> Liquid Jelly and `jelly_green` ->
-Bouncy Jelly. Matching installed models exist for `crusher`, `copper_pipe` and
-`stone_furnace`.
+The 1602 block registry is now mapped in [BLOCKS.md](BLOCKS.md) and
+`_re/block_names.py`: **331 records**, vector global `0x1422a4ac0`, lookup
+`0x1403ef090`, with the late-base global `0x142b5f208 = 325`. New tokens/IDs
+include `conveyor` (217), `magnet` (218), `iron_block` (**221**, state
+`14144`), `assembly_table` (233), `steam_battery` (239), `pressure_plate` (240),
+`magnetic_switch` (241), `magnetic_fuse` (242), `gold_block` (243),
+`copper_pipe` (244), `copper_operator` (245), `copper_block` (247) and
+`crusher` (253). **ID 220 is an empty placeholder**; ID 221 is `iron_block`
+(replacing the 1207 Sugar Block). Display renames include `genie_chest` (37) ->
+Dimensional Chest, `magma_crystal` (76) -> Magnetic Crystal,
+`magma_crystal_block` (84) -> Magnetic Crystal Block and `jelly_red` (248) ->
+Liquid Jelly. `grey_oak_planks`/Ash Planks is record 320 (selected by ID 6
+data 4) and `grey_oak_sapling`/Ash Sapling is record 324 (ID 80 data 8); the
+late records 325-330 are correspondingly shifted (see BLOCKS.md). The 1207
+tokens `wreath`, `checker_floor`, `jelly_blue`, `silver_lining` and others are
+now empty placeholders; the full removed list is in BLOCKS.md.
 
-Several 1207 tokens are absent from the 1602 pool text (for example `wreath`,
-`checker_floor`, `jelly_blue` and `silver_lining`). Because a rename and a removal
-look the same in this test, and the 1207 catalogue is partial, their 1602 fate and
-IDs are **UNKNOWN**. Extra flower/texture names (`allium`, `azure_bluet`,
-`blue_orchid`, `oxeye_daisy`, `cactus_flower`, `wildflowers`, `lilac`, `peony`,
-`rose_bush`, …) look like variants of the flower block rather than separate block
-IDs. The complete 1602 block ID mapping has not been rebuilt.
+Live local tests also showed that the test client ignored `blocks_changed`
+frames whose `by` equals the sender's own id when no `edit_blocks` batch was
+pending; WorldEdit now sends `by: ""` so server-initiated edits apply. Some
+new 1602 record states were still not visually applied by the local client
+(its assets tree lacks e.g. `lab_iron`/`belt_0` textures); lookup vs
+renderability is noted in BLOCKS.md.
 
 ## 6. Structures, dungeons, villages, portals
 

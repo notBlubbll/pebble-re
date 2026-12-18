@@ -56,7 +56,10 @@ dot commands are available locally (explicit commands still work in the Hall). `
 saved to the realm edits file and broadcast in batches; Hall selection is
 clamped to x/z `0..127`, y `1..127`, rejects bedrock/ids >=304, and is capped
 at 262144 blocks; numeric block arguments are block IDs, and each `//set`
-records the previous state/material in memory for repeated undo).
+records the previous state/material in memory for repeated undo). WorldEdit
+`blocks_changed` frames use `by: ""` rather than the sender's id: the client
+treats `by == own id` as an acknowledgement for a pending `edit_blocks` batch
+and ignores it when the server initiated the edit.
 Hall NPCs/items from the official server are
 suppressed (`realm_props` entries are empty), but client-side `ambient_life`
 critters and static Hall portals are controlled by the client (set
