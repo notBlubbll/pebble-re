@@ -2402,11 +2402,23 @@ class ServerProtocol(unittest.TestCase):
         self.wire.send({"type": "channel_chat", "text": ".pos", "global": True})
         self.assertEqual(self.wire.until("styled_chat")["text"],
                          "Position: 10.500, 65.000, 20.250")
+        self.wire.send({"type": "channel_chat", "text": "/coords", "global": True})
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Position: 10.500, 65.000, 20.250")
+        self.wire.send({"type": "channel_chat", "text": ".coords", "global": True})
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Position: 10.500, 65.000, 20.250")
         self.wire.send({"type": "channel_chat", "text": "/tp 20 70 30", "global": True})
         self.assertEqual(self.wire.until("teleported")["target"], [20.0, 70.0, 30.0])
         self.assertEqual(self.wire.until("styled_chat")["text"],
                          "Teleported to 20.000, 70.000, 30.000.")
         self.wire.send({"type": "chat", "text": "/pos"})
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Position: 20.000, 70.000, 30.000")
+        self.wire.send({"type": "chat", "text": "/coords"})
+        self.assertEqual(self.wire.until("styled_chat")["text"],
+                         "Position: 20.000, 70.000, 30.000")
+        self.wire.send({"type": "chat", "text": ".coords"})
         self.assertEqual(self.wire.until("styled_chat")["text"],
                          "Position: 20.000, 70.000, 30.000")
         self.wire.send({"type": "chat", "text": "/tp ~ ~1 ~-2"})

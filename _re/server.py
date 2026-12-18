@@ -2588,7 +2588,7 @@ def dot_command(c, state, text):
         handle_time_command(c, state, action, value)
     elif head == ".seed" and len(parts) == 1:
         cheat_notice(c, state, current_seed_text(state))
-    elif head == ".pos" and len(parts) == 1:
+    elif head in (".pos", ".coords") and len(parts) == 1:
         cheat_notice(c, state, position_text(state))
     elif head in (".setspawn", ".spawnpoint") and len(parts) == 1:
         set_spawn_here(c, state)
@@ -4131,7 +4131,7 @@ def handle(c, addr):
                     slash_text = chat_text.strip()
                     slash_parts = slash_text[1:].split()
                     slash_cmd = slash_parts[0].lower() if slash_parts else ""
-                    if slash_cmd == "pos" and len(slash_parts) == 1:
+                    if slash_cmd in ("pos", "coords") and len(slash_parts) == 1:
                         cheat_notice(c, state, position_text(state))
                     elif slash_cmd in ("setspawn", "spawnpoint") and len(slash_parts) == 1:
                         set_spawn_here(c, state)
@@ -4173,7 +4173,7 @@ def handle(c, addr):
                         handle_time_command(c, state, action, value)
                     elif cmd == "seed" and len(parts) == 1:
                         cheat_notice(c, state, current_seed_text(state))
-                    elif cmd == "pos" and len(parts) == 1:
+                    elif cmd in ("pos", "coords") and len(parts) == 1:
                         cheat_notice(c, state, position_text(state))
                     elif cmd in ("setspawn", "spawnpoint") and len(parts) == 1:
                         set_spawn_here(c, state)

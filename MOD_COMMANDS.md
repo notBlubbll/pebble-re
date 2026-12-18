@@ -437,7 +437,7 @@ These are implemented by `_re/server.py` with optional policies in
 | `.day`, `.day-on`, `.day-off`, `.night` | emulator dot command | Day/night helpers mirroring the proxy: `.day`/`.day-on` enable day lock at 1000, `.night` sets 13000 and disables it, `.day-off` disables it. |
 | `.hub` | emulator dot command | Join the Hall. With `slash-prefix`, `/hub` arms the Hall-spawn snap first and reaches this as `.hub`. |
 | `.killall`, `/killall` | emulator dot command | Kill all mobs in the current world: broadcasts the `\x01\x04killall` marker to every joined client in the realm; `chat-notice` clears the local mob Vec (`client+0x420`), the authority's next `mob_frame` syncs followers, and the command prints `Killed all mobs.`. |
-| `.pos` | emulator dot command | Report the player's current coordinates (`Position: x, y, z`) in chat; `/pos` reaches it after slash-prefix rewriting. |
+| `.pos`, `.coords` | emulator dot command | Report the player's current coordinates (`Position: x, y, z`) in chat; `/pos` and `/coords` reach it after slash-prefix rewriting. |
 | `.tp <x> <y> <z>` | emulator dot command | Teleport with absolute or `~` relative coordinates and print `Teleported to x, y, z.`; `/tp` reaches it after slash-prefix rewriting (the `tp-command` client mod also teleports locally). |
 | `.setspawn`, `.spawnpoint` | emulator dot command | Save the current position as the current realm's spawn (`STATE/<realm>/spawn.json`, e.g. `STATE/hall/spawn.json`) and print `Hall spawn set to x, y, z.` (or `Spawn point set to ...`). With `slash-prefix`, the client first updates its canonical spawn `0x1474C`/`0x14754`, respawn copy `0x14404`/`0x1440C` and Hall spawn data, then forwards the dot command. |
 | `//pos1`, `//pos2` | emulator dot command (admin-only) | Set WorldEdit corner 1/2 to the block under your current pose (`floor(x/y/z)`). The client slash-prefix mod rewrites these to `.pos1`/`.pos2`; the server also accepts raw `//` chat. Both corners must be set in the current realm. |
@@ -465,7 +465,7 @@ pose/`poses_moving` relay. The clientside `pose-motion` mod is now redundant
 Extend ground-item handling for the new 1602 variants (see section 3).
 
 The emulator also handles server-side `/gamemode`, `/gm`, `/creative`,
-`/survival`, `/spectator`, `/seed`, `/pos`, `/tp <x> <y> <z>`, `/setspawn`,
+`/survival`, `/spectator`, `/seed`, `/pos`, `/coords`, `/tp <x> <y> <z>`, `/setspawn`,
 `/spawnpoint`, `/op`, `/home`, `/visit <player>` and `/go <player>` on its chat
 path; these are local-emulator conveniences, not official-server mods.
 
