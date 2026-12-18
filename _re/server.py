@@ -1748,6 +1748,25 @@ def vehicle_store(key):
     return VEHICLES[key]
 
 
+def clear_vehicle_rider(r, ident):
+    """Drop a leaving player from any vehicle rider field and notify the realm."""
+    if not isinstance(r, dict) or not ident:
+        return
+    key = realm_key(r)
+    changed = []
+    with lock:
+        store = vehicle_store(key)
+        for vehicle in store.values():
+            if isinstance(vehicle, dict) and vehicle.get("rider") == ident:
+                vehicle.pop("rider", None)
+                changed.append(dict(vehicle))
+        if changed:
+            save_vehicle_data(key, VEHICLE_SEQ.get(key, 0), store)
+    if changed:
+        broadcast_realm(r, {"type": "vehicle_news", "realm": r,
+                            "vehicles": changed, "gone": []})
+
+
 def cheat_notice(c, state, text):
     """Senderless system chat line, prefixed like the proxy's replies."""
     realm = state.get("realm") or {"kind": "hall"}
@@ -4727,6 +4746,8 @@ def handle(c, addr):
                 state["notice_queue"] = []
                 CLIENTS.pop(state["id"], None)
                 SESSIONS.pop(state["id"], None)
+                if state.get("joined"):
+                    clear_vehicle_rider(state.get("realm"), state["id"])
                 reset_hall_snowman_if_empty()
                 refresh_friend_presence(state["id"])
                 for key in list(TELEPORT_REQUESTS):
@@ -5126,6 +5147,8 @@ def join_realm(c, state, r):
         state["realm"] = r
         if previous != r:
             state["pos"] = None
+            if previous is not None:
+                clear_vehicle_rider(previous, state["id"])
         broadcast_roster()
         ent = REALMS.setdefault(realm_key(r), new_realm(r))
         reset_notice_window(state)

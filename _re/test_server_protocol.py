@@ -903,6 +903,39 @@ class ServerProtocol(unittest.TestCase):
         self.wire.send({"type": "get_vehicles", "realm": HOME, "after": None})
         self.assertEqual(self.wire.until("vehicles")["vehicles"], [])
 
+    def test_vehicle_rider_clears_on_realm_leave(self):
+        self.join(HOME)
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+            other.until("welcome")
+            other.send({"type": "join", "realm": HOME})
+            other.until("joined")
+            vehicle = {"id": 424242,
+                       "state": {"kind": 0,
+                                 "stack": {"id": 315, "n": 1},
+                                 "p": [1.0, 2.0, 3.0],
+                                 "cell": [1, 2, 3]}}
+            self.wire.send({"type": "place_vehicle", "realm": HOME, "vehicle": vehicle})
+            for wire in (self.wire, other):
+                wire.until("vehicle_placed")
+                wire.until("vehicle_news")
+            self.wire.send({"type": "ride_vehicle", "realm": HOME, "id": 424242,
+                            "on": True, "state": None})
+            self.assertEqual(self.wire.until("vehicle_ride")["ok"], True)
+            news = self.wire.until("vehicle_news")
+            self.assertEqual(news["vehicles"][0]["rider"], PLAYER)
+            other.until("vehicle_news")
+            self.wire.send({"type": "join", "realm": HALL})
+            self.wire.until("joined")
+            cleared = other.until("vehicle_news")
+            self.assertEqual(len(cleared["vehicles"]), 1)
+            self.assertNotIn("rider", cleared["vehicles"][0])
+            other.send({"type": "get_vehicles", "realm": HOME, "after": None})
+            self.assertNotIn("rider", other.until("vehicles")["vehicles"][0])
+        finally:
+            other.close()
+
     def test_vehicle_frames_relay_to_peers_and_serve_the_snapshot(self):
         self.join(HALL)
         other = Wire(self.port)

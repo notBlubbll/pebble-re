@@ -445,6 +445,14 @@ and `take_vehicle` (`realm`, `request`, `id`) removes the vehicle and returns
 `vehicle_news` gone update. The local servers persist the per-realm vehicle
 table (`STATE/<realm>/vehicles.json` in Python, `dbo.world_vehicles` in C#),
 including cart/boat `state` payloads such as stack items and positions.
+Live 1602 placement of a Minecart sends `place_vehicle` with
+`vehicle.state.kind:0`, `stack:{id:315,n:1}`, `p`, `yaw` and `cell`;
+`ride_vehicle` uses `on:true,state:null`; riding then emits `move_vehicle`
+updates with `along`, `off_rail`, `tilt` and `v`. Rails are ordinary block
+edits: placing a Rail sends `edit_blocks` with block id 45 states such as
+`2896` (`data 16`) or `2881` (`data 1`). The local servers clear a vehicle's
+`rider` field when that player leaves the realm or disconnects, broadcasting
+an updated `vehicle_news` to the remaining peers.
 
 ### Signs (build 2026121602 live verification)
 
