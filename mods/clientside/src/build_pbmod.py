@@ -566,10 +566,10 @@ def night_vision(source):
         "target_build": 2026121602,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Gives Night Vision (effect id 4) in the Hall, refreshed "
-                        "every ~30 s with a 30 s duration. Hooks the per-tick "
+                        "every ~30 s with a 60 s duration. Hooks the per-tick "
                         "player update at 0x1402d92b1, calls the client's "
                         "effect apply routine 0x1401ab430 twice, raises the "
-                        "generic effect refresh ceiling from 8 s to 30 s, and "
+                        "generic effect refresh ceiling from 8 s to 60 s, and "
                         "keeps its tick counter in extended .bss space. The "
                         "effect is applied immediately on entering the Hall "
                         "and does not run in Home/dimensions."),

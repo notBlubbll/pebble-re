@@ -18,7 +18,7 @@ xmm1``) with a small stub in the free ``.data`` tail after online-list-style's
   0x560 to 0x600; no file bytes exist for .bss, so the counter starts at 0);
 * every 1799 ticks (~30 s at the client's 1/60 s tick) calls the effect apply
   routine twice, then sets the shared generic-effect refresh ceiling from
-  8.0 s to 30.0 s, so the second call raises Night Vision's duration to 30 s
+  8.0 s to 60.0 s, so the second call raises Night Vision's duration to 60 s
   (the first call adds an entry with 8 s when missing; the refresh ceiling is
   at 0x1423470e0, read by ``maxss`` in the apply routine);
 * resets the counter to 0 when not in the Hall, so re-entering the Hall applies
@@ -47,7 +47,7 @@ STUB_ADDRESS = 0x14233B3B8                         # free .data tail after color
 STATE_ADDRESS = 0x142B5F580                         # extended zero-filled .bss
 MAX_DURATION_VA = 0x1423470E0
 MAX_DURATION_ORIGINAL = bytes.fromhex("00000041")   # 8.0f
-MAX_DURATION_PATCH = bytes.fromhex("0000f041")      # 30.0f
+MAX_DURATION_PATCH = bytes.fromhex("00007042")      # 60.0f
 DATA_CHARS_OFFSET = 0x1D4
 DATA_CHARS_ORIGINAL = bytes.fromhex("400000c0")
 DATA_CHARS_PATCH = bytes.fromhex("400000e0")

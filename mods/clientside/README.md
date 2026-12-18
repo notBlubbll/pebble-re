@@ -91,7 +91,7 @@ default roster (opt in with `--archived`):
 | `chat-notice` | 8 | prints marked local-server error messages/greetings as colored local chat notices; handles the snowman marker/immunity and the `/killall` marker |
 | `styled-chat-format` | 4 | rewrites native `styled_chat` entries to colored `Name >> Text` with portraits; marks `.rdata` executable |
 | `online-list-style` | 5 | renders the viewer's own Online list name in donator orange `#FF8C00`; remote players keep the default yellow gold style |
-| `night-vision` | 5 | automatic Night Vision (effect id 4) in the Hall, refreshed every ~30 s with a 30 s duration |
+| `night-vision` | 5 | automatic Night Vision (effect id 4) in the Hall, refreshed every ~30 s with a 60 s duration |
 | `summon-1602` | 3 | client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26` plus `SUMMON_SYNC` ping |
 
 ### Archived mods

@@ -48,10 +48,10 @@ WGSL text patch, opt in with `--archived`).
   `online-list-style`'s 8-byte colour globals) executes the original store,
   counts ticks in a 16-bit state at extended `.bss` `0x142B5F580`, and when in
   the Hall (`client+0x8570 == 1`) calls the client's effect apply routine
-  `0x1401AB430(client, 4)` twice every 1799 ticks (~30 s). The first call adds
-  Night Vision when missing; the second raises its duration to 30 s via the
+`0x1401AB430(client, 4)` twice every 1799 ticks (~30 s). The first call adds
+  Night Vision when missing; the second raises its duration to 60 s via the
   generic effect refresh ceiling constant at `0x1423470E0` patched from 8.0 s
-  to 30.0 s. Leaving the Hall resets the counter so the next Hall entry applies
+  to 60.0 s. Leaving the Hall resets the counter so the next Hall entry applies
   immediately.
 - `.data` header characteristics `0x1D4` get the executable bit
   (`0xC0000040` -> `0xE0000040`); `.bss` VirtualSize `0x258` grows from `0x560`
