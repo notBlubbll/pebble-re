@@ -23,7 +23,9 @@ initialises the actor's live flag (+0x190=1), position (+0x194), yaw (+0x1A0)
 and home position (+0x218). A second small `.rdata` stub hooks the actor-hit
 call at 0x14031b44e (call to 0x140b7c350) and returns 0 without damage when
 the client is in the Hall (`client+0x8570 == 1`, rsi) and the actor kind
-`+0x2E2` is 0, making Hall snowmen immune to damage. The main stub lives in
+`+0x2E2` is 0, making Hall snowmen immune to damage; it returns to
+`0x14031B453` (the instruction after the replaced call) rather than using
+`ret`, because the hook is entered through a 5-byte `jmp`. The main stub lives in
 the unused `.reloc` padding at 0x142b8e794 (106 of 108 bytes); the helper,
 snowman handler and immune stub live in the `.rdata` zero run at
 0x14262e440 / 0x14262e500 / 0x14262e5d0 (executable via styled-chat-format;
@@ -51,6 +53,7 @@ SNOWMAN_HANDLER = 0x14262E500
 IMMUNE_STUB_ADDRESS = 0x14262E5D0
 IMMUNE_HOOK = 0x14031B44E                      # call 0x140b7c350 (actor hit)
 IMMUNE_ORIGINAL = bytes.fromhex("e8fd0e8600")
+IMMUNE_RESUME = 0x14031B453                    # after the replaced call
 ACTOR_HIT = 0x140B7C350
 REALM_OFFSET = 0x8570
 ACTOR_SPAWN = 0x140B85350                      # 1602 NPC actor constructor
@@ -85,10 +88,13 @@ SNOWMAN = bytes.fromhex(
 )
 # Entered by the 5-byte jump replacing the actor-hit call at 0x14031b44e.
 # rcx = actor record, rsi = client. In the Hall (client+0x8570 == 1) a kind-0
-# snowman actor returns 0 without calling 0x140b7c350, so its hit counter
+# snowman actor returns al=0 without calling 0x140b7c350, so its hit counter
 # (+0x2ED) and dead flag (+0x2E7) never change. All other hits call the
-# original actor-hit function and return its result.
-IMMUNE_STUB = bytes.fromhex("83be7085000001750c80b9e202000000750331c0c3e866dd54fec3")
+# original actor-hit function and return its result. The stub was entered via
+# jmp (not call), so it jumps back to 0x14031b453 instead of executing ret.
+IMMUNE_STUB = bytes.fromhex(
+    "83be7085000001751080b9e202000000750731c0e96acecefde862dd54fee960cecefd"
+)
 
 
 def relative(opcode, at, target):

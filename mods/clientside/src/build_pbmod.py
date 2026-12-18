@@ -345,11 +345,12 @@ def styled_chat_format(source):
         raise ValueError("unexpected original text color-parse instructions")
     return {
         "name": "styled-chat-format",
-        "version": "0.1.0",
+        "version": "0.1.1",
         "target_build": 2026121602,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Rewrites native styled_chat entries to the custom colored "
                         "Name >> Text format while preserving the real look portrait; "
+                        "keeps pebble-style names uncolored for the gradient; "
                         "also marks .rdata executable for the shared .rdata stubs."),
         "patches": [
             {"name": "rdata-executable", "offset": rdata.get_file_offset() + 0x24,
@@ -404,7 +405,7 @@ def chat_notice(source):
     header = reloc.get_file_offset()
     return {
         "name": "chat-notice",
-        "version": "0.2.3",
+        "version": "0.2.4",
         "target_build": 2026121602,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Intercepts marked error messages from the local server and "

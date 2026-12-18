@@ -30,8 +30,8 @@ clientside mods on **Pebble build 2026121602**.
 | `pose-motion` | 0.1.0 | 1 | none |
 | `tpa-unlocker` | 1.2.0 | 6 | none |
 | `chat-channels` | 0.1.0 | 1 | none |
-| `chat-notice` | 0.2.3 | 8 | `.reloc` `0x142B8E794`, 106 B; `.rdata` helper `0x14262E440`, snowman `0x14262E500`, immune `0x14262E5D0` |
-| `styled-chat-format` | 0.1.0 | 4 | `.rdata` `0x14262DF00`, 544 B |
+| `chat-notice` | 0.2.4 | 8 | `.reloc` `0x142B8E794`, 106 B; `.rdata` helper `0x14262E440`, snowman `0x14262E500`, immune `0x14262E5D0` |
+| `styled-chat-format` | 0.1.1 | 4 | `.rdata` `0x14262DF00`, 544 B |
 | `summon-1602` | 0.1.0 | 3 | `.rdata` `0x14262E120`, 432 B; table `0x14262E300`, 304 B |
 | `full-illumination` | 0.1.0 | 1 | none (in-place text patch) |
 
@@ -369,10 +369,10 @@ friends-only to accepted friends. No cave bytes.
 
 ## `chat-notice` - colored local server notices and snowman marker
 
-Version 0.2.3, 8 patches. The 106-byte stub is in `.reloc` padding at
+Version 0.2.4, 8 patches. The 106-byte stub is in `.reloc` padding at
 `0x142B8E794` (`0x6C` = 108 bytes available). A 77-byte helper lives in the
 `.rdata` zero run at `0x14262E440`, the 202-byte snowman handler at
-`0x14262E500`, and the 27-byte snowman immune stub at `0x14262E5D0`.
+`0x14262E500`, and the 35-byte snowman immune stub at `0x14262E5D0`.
 
 | patch | location | original | replacement |
 |---|---|---|---|
@@ -381,7 +381,7 @@ Version 0.2.3, 8 patches. The 106-byte stub is in `.reloc` padding at
 | `stub` | file offset `0x2B87F94` (VA `0x142B8E794`) | 106 zero bytes | 106-byte stub |
 | `helper` | `0x14262E440` | 77 zero bytes | 77-byte helper |
 | `snowman-handler` | `0x14262E500` | 202 zero bytes | 202-byte snowman handler |
-| `immune-stub` | `0x14262E5D0` | 27 zero bytes | 27-byte snowman immune stub |
+| `immune-stub` | `0x14262E5D0` | 35 zero bytes | 35-byte snowman immune stub |
 | `snowman-immune` | `0x14031B44E` | `E8 FD 0E 86 00` | `E9 7D 31 31 02` |
 | `hook` | `0x140341AA1` | `48 8B 84 24 C0 01 00 00` | `E9 EE CC 84 02 90 90 90` |
 
@@ -412,13 +412,17 @@ the Hall instead of standing as a shopkeeper. The position is the player's
 feet position at `client+0x14550` plus 3 blocks east and south. The
 `snowman-immune` hook replaces the actor-hit call at `0x14031B44E` (to
 `0x140B7C350`) with a jump to the immune stub: when `rsi` (client) has
-`client+0x8570 == 1` and `rcx` (actor) has kind `+0x2E2 == 0`, it returns 0
-without calling the hit function, so Hall snowmen take no damage and never set
-their dead flag `+0x2E7`; all other hits call the original function.
+`client+0x8570 == 1` and `rcx` (actor) has kind `+0x2E2 == 0`, it returns
+`al=0` without calling the hit function, so Hall snowmen take no damage and
+never set their dead flag `+0x2E7`; all other hits call the original function.
+Because the hook is entered with a `jmp` (no return address pushed), both paths
+end with `jmp 0x14031B453` (the instruction after the replaced call) instead
+of `ret`. Live-verified: attacking the Hall snowman 20 times leaves `+0x2ED=0`
+and `+0x2E7=0` and does not crash the client.
 
 ## `styled-chat-format` - colored `Name >> Text` styled chat
 
-Version 0.1.0, 4 patches. The 544-byte stub lives in the `.rdata` zero run at
+Version 0.1.1, 4 patches. The 544-byte stub lives in the `.rdata` zero run at
 `0x14262DF00`; the mod marks `.rdata` executable and combines with
 `summon-1602` and `chat-notice`.
 
@@ -434,8 +438,12 @@ The hook runs right after the styled-chat entry copy in the 1602 handler at
 `client+0x13848/+0x13850/+0x13858`, allocates new from-name and text strings
 with `0x141777B10`, rewrites the entry to
 `§eName §8>> §fText` for both own (`style: "gold"`, `entry+0x39 == 1`) and
-other players (`style: "plain"`), sets `entry+0x38 = 1`, and
-frees the old strings with `0x141777B20`. The entry's look at
+other players (`style: "plain"`, `entry+0x39 == 0`), and to
+`Name §8>> §fText` (plain from-name) for `style: "pebble"`
+(`entry+0x39 == 2`), sets `entry+0x38 = 1`, and frees the old strings with
+`0x141777B20`. The pebble style draws the from-name with a per-character
+gradient that does not parse section-sign codes; prefixing it with `§e` would
+render the literal `e` (previously `7`) in the gradient. The entry's look at
 `+0x30/+0x34` is left intact for the head portrait. The color gate at
 `0x140B90578` in draw routine `0x140B900B0` is NOPed so section-sign colors
 render in styled chat text and names.
@@ -509,7 +517,7 @@ region used below is zero-filled. File-backed caves:
 | `.tls` | `0x142B66010` | `0x1F0` (496) | `speed-command` | 417 | `0x4F` |
 | `.rsrc` | `0x142B75580` | `0x80` (128) | `slash-prefix` WorldEdit | 92 | `0x24` |
 | `.reloc` | `0x142B8E794` | `0x6C` (108) | `chat-notice` | 106 | `0x02` |
-| `.rdata` zero run | `0x14262DF00` | `0x720` (1824) | `styled-chat-format` / `summon-1602` / `chat-notice` | 544 + 432 + 304 + 77 + 202 + 27 | `0xEE` |
+| `.rdata` zero run | `0x14262DF00` | `0x720` (1824) | `styled-chat-format` / `summon-1602` / `chat-notice` | 544 + 432 + 304 + 77 + 202 + 35 | `0xE6` |
 
 Mapped zero tail of `.reloc` (RVA `0x2B8E800`..`0x2B8F000`, `0x800` bytes,
 memory-only):

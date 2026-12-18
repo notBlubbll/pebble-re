@@ -642,11 +642,13 @@ fn curve(l: vec3<f32>) -> vec3<f32> {
   at `+0x218`. No `0x90`-byte Snowman Shopkeeper snowfolk record is created.
   Live-verified in the Hall: the snowman wanders near its spawn point and does
   not open the shopkeeper shop.
-- Snowman immunity stub `0x14262E5D0` (27 bytes) hooks the actor-hit call at
+- Snowman immunity stub `0x14262E5D0` (35 bytes) hooks the actor-hit call at
   `0x14031B44E` (original `call 0x140B7C350`): when client `rsi` has
-  `+0x8570 == 1` (Hall) and actor `rcx` has kind `+0x2E2 == 0`, it returns 0
-  without calling `0x140B7C350`, so the actor's hit counter `+0x2ED` and dead
-  flag `+0x2E7` never change. Other hits call the original function.
+  `+0x8570 == 1` (Hall) and actor `rcx` has kind `+0x2E2 == 0`, it returns
+  `al=0` without calling `0x140B7C350`, so the actor's hit counter `+0x2ED`
+  and dead flag `+0x2E7` never change. Other hits call the original function.
+  Both paths jump back to `0x14031B453` (after the replaced call), because the
+  5-byte hook jump does not push a return address.
 
 ## Anchor reference
 

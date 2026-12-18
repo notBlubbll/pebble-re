@@ -3,16 +3,20 @@
 The client's styled_chat handler 0x14031e290 formats each line as
 `Name \u00bb Text` and appends a chat entry (0xb8 bytes) to the chat Vec at
 client+0x13848 (cap) / +0x13850 (ptr) / +0x13858 (len).  Its style byte
-(entry+0x39) is set by the server: gold=1 for the viewer's own line and
-plain=0 for other players.  This hook runs right after the entry is copied
-and rewrites the entry's text String (entry+0x00 cap, +0x08 ptr, +0x10 len)
-and from-name String (entry+0x18 cap, +0x20 ptr, +0x28 len) to:
+(entry+0x39) is set by the server: gold=1 for the viewer's own line,
+plain=0 for other players and pebble=2 for the gradient-name cheat notice
+lines.  This hook runs right after the entry is copied and rewrites the
+entry's text String (entry+0x00 cap, +0x08 ptr, +0x10 len) and from-name
+String (entry+0x18 cap, +0x20 ptr, +0x28 len) to:
 
-    own:   \u00a7eName\u00a78>> \u00a7fText
-    other: \u00a7eName\u00a78>> \u00a7fText
+    own/other (gold/plain): \u00a7eName\u00a78>> \u00a7fText
+    pebble (2):             Name\u00a78>> \u00a7fText
 
-while leaving the entry's look/from fields intact so the client still draws
-the actual head portrait in front.  The hook replaces the 5-byte
+The pebble style draws the from-name with a per-character gradient that does
+not parse section-sign codes, so its from-name stays plain `Name` (no `\u00a7e`
+prefix; otherwise the literal colour code letter would render in the
+gradient).  The hook leaves the entry's look/from fields intact so the client
+still draws the actual head portrait in front.  The hook replaces the 5-byte
 `lea rdx,[r12+1]` at 0x14031e4a6 and lives in zero padding inside .rdata at
 0x14262df00 (the .rdata section is marked executable).  A second patch NOPs
 the six-byte color-parse gate at 0x140b90578 in the text draw routine
@@ -31,18 +35,17 @@ STUB_ADDRESS = 0x14262DF00  # zero padding inside .rdata
 ALLOC = 0x141777B10         # Rust allocator alloc
 DEALLOC = 0x141777B20       # Rust allocator dealloc
 STUB = bytes.fromhex(
-    "498b86503801004969d4b80000004801d04881ec8000000048894424204c8b4008448b48104183f9040f82e001000041"
-    "83e90431c94439c90f87d101000041803c0820751841807c0801c2751041807c0802bb750841807c0803207404ffc1eb"
-    "d44489c829c84c8944242848894c2430498d540804488954243848894424404c8b542420b06541b36641807a39017505"
-    "b06541b3668844245844885c2459488b4c24304883c10348894c2448ba01000000e85a9b14ff4885c00f845001000048"
-    "894424604989c241c602c241c64201a78a442458418842024983c2034c8b442428488b4c24304885c97411418a004188"
-    "0249ffc049ffc248ffc9ebea488b442440488b4c2448488d54010948895424504889d1ba01000000e8f39a14ff4885c0"
-    "0f84e900000048894424684989c24c8b442460488b4c24484885c97411418a0041880249ffc049ffc248ffc9ebea41c6"
-    "02c241c64201a741c642023841c642033e41c642043e41c642052041c64206c241c64207a78a442459418842084983c2"
-    "094c8b442438488b4c24404885c97411418a0041880249ffc049ffc248ffc9ebea4c8b442420498b50184885d27e0f49"
-    "8b482041b801000000e8629a14ff4c8b442420498b104885d27e0f498b480841b801000000e8469a14ff4c8b44242048"
-    "8b442460488b4c2448498948184989402049894828488b442468488b4c2450498908498940084989481041c640380148"
-    "81c480000000498d542401e98b03cffd"
+    "498b86503801004969d4b80000004801d04881ec8000000048894424204c8b4008448b48104183f9040f82dd0100004183e9"
+    "0431c94439c90f87ce01000041803c0820751841807c0801c2751041807c0802bb750841807c0803207404ffc1ebd44489c8"
+    "29c84c8944242848894c2430498d540804488954243848894424404c8b54242031c941807a39027405b903000000884c245a"
+    "488b4c24300fb654245a4801d148894c2448ba01000000e85e9b14ff4885c00f845101000048894424604989c2807c245a00"
+    "741241c602c241c64201a741c64202654983c2034c8b442428488b4c24304885c97411418a0041880249ffc049ffc248ffc9"
+    "ebea488b442440488b4c2448488d54010948895424504889d1ba01000000e8f39a14ff4885c00f84e6000000488944246849"
+    "89c24c8b442460488b4c24484885c97411418a0041880249ffc049ffc248ffc9ebea41c602c241c64201a741c642023841c6"
+    "42033e41c642043e41c642052041c64206c241c64207a741c64208664983c2094c8b442438488b4c24404885c97411418a00"
+    "41880249ffc049ffc248ffc9ebea4c8b442420498b50184885d27e0f498b482041b801000000e8659a14ff4c8b442420498b"
+    "104885d27e0f498b480841b801000000e8499a14ff4c8b442420488b442460488b4c2448498948184989402049894828488b"
+    "442468488b4c2450498908498940084989481041c64038014881c480000000498d542401e98e03cffd909090"
 )
 
 COLOR_PARSE_VA = 0x140B90578

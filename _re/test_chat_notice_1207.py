@@ -204,7 +204,6 @@ class ChatNoticeCodeTests(unittest.TestCase):
         self.assertEqual(bytes(machine.mem_read(client + 0x10A58, 0x18)), bytes(0x18))
 
     def test_snowman_immune_stub_skips_hall_snowman_hits_only(self):
-        sentinel = 0x32000000
         cases = [
             # realm, kind, expect hit function called, expected al
             (1, 0, False, 0),
@@ -216,7 +215,7 @@ class ChatNoticeCodeTests(unittest.TestCase):
             for address, size in ((0x30000000, 0x10000),
                                   (bridge.SNOWMAN_HANDLER & ~0xfff, 0x2000),
                                   (bridge.ACTOR_HIT & ~0xfff, 0x2000),
-                                  (sentinel & ~0xfff, 0x2000),
+                                  (bridge.IMMUNE_RESUME & ~0xfff, 0x2000),
                                   (0x40000000, 0x2000)):
                 try:
                     machine.mem_map(address, size)
@@ -227,25 +226,27 @@ class ChatNoticeCodeTests(unittest.TestCase):
             machine.mem_write(0x30000000 + bridge.REALM_OFFSET, struct.pack("<I", realm))
             machine.mem_write(0x30000000 + 0x2e2, bytes([kind]))
             stack = 0x40001000
-            machine.mem_write(stack, struct.pack("<Q", sentinel))
             machine.reg_write(UC_X86_REG_RSP, stack)
             machine.reg_write(UC_X86_REG_RSI, 0x30000000)
             machine.reg_write(UC_X86_REG_RCX, 0x30000000)
-            seen = {"hits": 0}
+            seen = {"hits": 0, "resumed": False}
 
             def on_instruction(uc, address, size, userdata):
                 if address == bridge.ACTOR_HIT:
                     seen["hits"] += 1
                     uc.reg_write(UC_X86_REG_RAX, 0x5A)
-                elif address == sentinel:
+                elif address == bridge.IMMUNE_RESUME:
+                    seen["resumed"] = True
                     uc.emu_stop()
 
             machine.hook_add(UC_HOOK_CODE, on_instruction)
             machine.emu_start(bridge.IMMUNE_STUB_ADDRESS, 0, count=50)
+            self.assertTrue(seen["resumed"], (realm, kind))
             self.assertEqual(seen["hits"], 1 if called else 0,
                              (realm, kind))
             self.assertEqual(machine.reg_read(UC_X86_REG_RAX) & 0xFF, expected_al,
                              (realm, kind))
+            self.assertEqual(machine.reg_read(UC_X86_REG_RSP), stack)
 
 
 if __name__ == "__main__":
