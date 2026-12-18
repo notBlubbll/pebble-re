@@ -182,15 +182,12 @@ Build 2026121602 still carries the ground-item vocabulary (`ground_items`,
 it on the `PBGRND` v4 latch. Its client message enum adds three variants:
 `portal_ground_item` (fields `realm`, `id`, `maker`, `portal`, `reverse`),
 `throw_ground_coins` (`realm`, `coins`) and `take_ground_items` (`realm`,
-`claims`). The local server logs these three
-variants and otherwise ignores them (no reply) pending verified semantics; if
-1602 uses `take_ground_items` for pickup, a server that only handles
-`take_ground_item` silently ignores the request. Their authority and
-partial-take semantics are UNKNOWN. The local server does implement the
-`get_ground_items`, `drop_ground_item`, `throw_ground_item`, `mine_ground_item`,
-`settle_ground_item`, `release_ground_items` and `take_ground_item` handlers
-over a `GROUND_ITEMS` store. Do not assume the illustrative examples above
-constitute a full working transaction.
+`claims`). The local server implements `take_ground_items` claim-by-claim
+(`[request, id, n]`, same partial-take/retry/`ground_news`/`ground_taken`
+semantics as `take_ground_item`) and logs/ignores `portal_ground_item` and
+`throw_ground_coins`. Ground drops are also pruned after 300 s (stale items
+without a timestamp expire immediately). Do not assume the illustrative
+examples above constitute a full working transaction.
 
 ### Local service limitations
 

@@ -186,13 +186,13 @@ following server-side mechanisms:
 - Ground-item drop/pickup **is implemented**: the server keeps a per-realm
   `GROUND_ITEMS` ledger, persisted under `STATE`, for `get_ground_items`,
   `drop_ground_item`, `throw_ground_item`, `mine_ground_item`,
-  `settle_ground_item`, `release_ground_items` and `take_ground_item` (partial
-  takes and a take-request cache are handled). The 2026121602 client adds
-  `portal_ground_item`, `throw_ground_coins` and `take_ground_items`; the
-  server now logs and ignores them explicitly instead of dropping them silently,
-  and their authority/partial-take semantics remain **UNKNOWN**. If 1602 uses
-  `take_ground_items` for pickup, the request is logged but not applied.
-  Do not treat empty snapshots as proof that inventory transactions succeeded.
+  `settle_ground_item`, `release_ground_items`, `take_ground_item` and the
+  1602 `take_ground_items` claims list (`[[request, id, n], ...]`, processed
+  claim-by-claim with partial takes, retry cache, `ground_news` and
+  `ground_taken` replies). `portal_ground_item` and `throw_ground_coins` are
+  still logged/ignored pending verified semantics. Ground drops expire after
+  300 s (`PEBBLE_GROUND_TTL`); items loaded without an `at` timestamp are
+  treated as stale and pruned on the next snapshot/pose.
 - Current movement, teleports, notices, appearance and simulation behavior are
   partial; the real client may enforce its own checks. See the protocol notes.
 - New 1602 client message variants are mostly unhandled: `magic_lock`,

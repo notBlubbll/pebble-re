@@ -240,12 +240,41 @@ class ServerProtocol(unittest.TestCase):
         for variant in (
                 {"type": "portal_ground_item", "realm": HOME, "maker": 1,
                  "reverse": False},
-                {"type": "throw_ground_coins", "realm": HOME, "coins": 5},
-                {"type": "take_ground_items", "realm": HOME, "claim": [1]}):
+                {"type": "throw_ground_coins", "realm": HOME, "coins": 5}):
             self.wire.send(variant)
         self.wire.send({"type": "get_ground_items", "realm": HOME, "after": None})
         self.assertEqual(self.wire.until("ground_items"),
                          {"type": "ground_items", "realm": HOME, "items": [], "next": None})
+
+    def test_1602_take_ground_items_claims_partial_full_and_retry(self):
+        self.join(HOME)
+        item = {"id": 123456789, "stack": {"id": 5, "n": 5},
+                "p": [1.0, 2.0, 3.0], "delay": 0.0}
+        self.wire.send({"type": "drop_ground_item", "realm": HOME, "item": item})
+        self.wire.until("ground_dropped")
+        self.assertEqual(self.wire.until("ground_news")["items"][0]["id"], item["id"])
+        self.wire.send({"type": "take_ground_items", "realm": HOME,
+                        "claims": [[10, item["id"], 2]]})
+        partial_news = self.wire.until("ground_news")
+        self.assertEqual(partial_news["items"][0]["stack"], {"id": 5, "n": 3})
+        self.assertEqual(partial_news["gone"], [])
+        partial = self.wire.until("ground_taken")
+        self.assertEqual((partial["request"], partial["stack"]), (10, {"id": 5, "n": 2}))
+        # Retrying the same claim request resends the same response without
+        # taking more items.
+        self.wire.send({"type": "take_ground_items", "realm": HOME,
+                        "claims": [[10, item["id"], 2]]})
+        self.assertEqual(self.wire.until("ground_taken"), partial)
+        self.wire.send({"type": "get_ground_items", "realm": HOME, "after": None})
+        self.assertEqual(self.wire.until("ground_items")["items"][0]["stack"],
+                         {"id": 5, "n": 3})
+        self.wire.send({"type": "take_ground_items", "realm": HOME,
+                        "claims": [[11, item["id"], 5]]})
+        gone = self.wire.until("ground_news")
+        self.assertEqual((gone["items"], gone["gone"]), ([], [item["id"]]))
+        self.assertEqual(self.wire.until("ground_taken")["stack"], {"id": 5, "n": 3})
+        self.wire.send({"type": "get_ground_items", "realm": HOME, "after": None})
+        self.assertEqual(self.wire.until("ground_items")["items"], [])
 
     def test_ground_item_drop_settle_release_partial_take_and_retry(self):
         self.join(HOME)

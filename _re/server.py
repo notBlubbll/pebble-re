@@ -1658,6 +1658,7 @@ GROUND_META = {}
 GROUND_MAX_ITEMS = 2048
 GROUND_MAX_PACKET = 12000
 GROUND_TAKE_CACHE = 512
+GROUND_ITEM_TTL = float(os.environ.get("PEBBLE_GROUND_TTL", "300"))
 VEHICLES = {}
 VEHICLE_SEQ = {}
 
@@ -1938,6 +1939,7 @@ def valid_ground_pos(value):
 def _ground_wire_item(item):
     """Return a client-facing copy, matching the official default omission."""
     out = dict(item)
+    out.pop("at", None)
     stack = out.get("stack")
     if isinstance(stack, dict):
         out["stack"] = dict(stack)
@@ -1993,6 +1995,11 @@ def normalize_ground_item(raw):
         item["max"] = raw["max"]
     if "carried" in raw:
         item["carried"] = raw["carried"]
+    if "at" in raw:
+        at = raw.get("at")
+        if not finite_number(at) or float(at) < 0.0:
+            return None
+        item["at"] = float(at)
     try:
         if len(json.dumps(item, separators=(",", ":"))) > 65536:
             return None
@@ -2007,7 +2014,7 @@ def ground_state(key):
     meta = GROUND_META.get(key)
     if meta is not None and meta.get("loaded"):
         return items, meta
-    meta = {"loaded": True, "seq": 0, "taken": {}, "drop_seq": {}}
+    meta = {"loaded": True, "seq": 0, "taken": {}, "drop_seq": {}, "prune_at": 0.0}
     try:
         with open(ground_path(key), encoding="utf-8") as f:
             data = json.load(f)
@@ -2033,17 +2040,109 @@ def save_ground(key):
     path = ground_path(key)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
-    payload = {"seq": meta["seq"],
-               "items": [_ground_wire_item(item) for item in items.values()]}
+    saved_items = []
+    for item in items.values():
+        saved = _ground_wire_item(item)
+        if "at" in item:
+            saved["at"] = item["at"]
+        saved_items.append(saved)
+    payload = {"seq": meta["seq"], "items": saved_items}
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(payload, f, separators=(",", ":"))
     os.replace(tmp, path)
+
+
+def prune_ground_items(key):
+    """Drop expired items (lock held); items without a timestamp are stale."""
+    items, meta = ground_state(key)
+    now = time.time()
+    gone = []
+    for gid in list(items):
+        at = items[gid].get("at")
+        if (type(at) not in (int, float) or not math.isfinite(at)
+                or now - float(at) >= GROUND_ITEM_TTL):
+            items.pop(gid, None)
+            meta["drop_seq"].pop(gid, None)
+            gone.append(gid)
+    if gone:
+        save_ground(key)
+    return gone
+
+
+def broadcast_ground_gone(realm, gone):
+    if gone:
+        broadcast_realm(realm, {"type": "ground_news", "realm": realm,
+                                "items": [], "gone": list(gone)})
+
+
+def maybe_prune_ground(realm):
+    if not isinstance(realm, dict):
+        return
+    key = realm_key(realm)
+    now = time.monotonic()
+    with lock:
+        meta = GROUND_META.get(key)
+        if meta is None or not meta.get("loaded"):
+            return
+        if now - meta.get("prune_at", 0.0) < 1.0:
+            return
+        meta["prune_at"] = now
+        gone = prune_ground_items(key)
+    broadcast_ground_gone(realm, gone)
+
+
+def apply_ground_take(state, realm, key, request, gid, requested):
+    """Apply one pickup claim (lock held); returns (mutated, news, taken)."""
+    items, meta = ground_state(key)
+    req_key = (state.get("id"), request) if type(request) is int else None
+    if req_key is not None:
+        cached = meta["taken"].get(req_key)
+        if cached is not None and cached.get("id") == gid:
+            return False, None, cached.get("packet")
+    if type(gid) is not int:
+        return False, None, None
+    ground = items.get(gid)
+    if ground is None:
+        return False, None, None
+    stack = ground.get("stack") or {}
+    available = stack.get("n")
+    if type(available) is not int or available <= 0:
+        return False, None, None
+    if type(requested) is not int or requested <= 0:
+        take = available
+    else:
+        take = min(requested, available)
+    taken_stack = dict(stack)
+    taken_stack["n"] = take
+    if take >= available:
+        items.pop(gid, None)
+        meta["drop_seq"].pop(gid, None)
+        broadcast_packet = {"type": "ground_news", "realm": realm,
+                            "items": [], "gone": [gid]}
+    else:
+        stack["n"] = available - take
+        broadcast_packet = {"type": "ground_news", "realm": realm,
+                            "items": [_ground_wire_item(ground)], "gone": []}
+    meta["seq"] += 1
+    seq = meta["seq"]
+    taken_packet = {"type": "ground_taken", "realm": realm,
+                    "request": request, "id": gid,
+                    "stack": taken_stack, "seq": seq}
+    if "carried" in ground:
+        taken_packet["carried"] = ground["carried"]
+    if req_key is not None:
+        meta["taken"][req_key] = {"id": gid, "packet": taken_packet}
+        while len(meta["taken"]) > GROUND_TAKE_CACHE:
+            meta["taken"].pop(next(iter(meta["taken"])), None)
+    save_ground(key)
+    return True, broadcast_packet, taken_packet
 
 
 def send_ground_snapshot(c, req_realm, after=None):
     key = realm_key(req_realm)
     with lock:
         items, _meta = ground_state(key)
+        gone = prune_ground_items(key)
         ordered = sorted(items.values(), key=lambda it: it.get("id", 0))
     if type(after) is int:
         ordered = [it for it in ordered if it.get("id", 0) > after]
@@ -2058,6 +2157,7 @@ def send_ground_snapshot(c, req_realm, after=None):
         size += entry_size
     send(c, {"type": "ground_items", "realm": req_realm,
              "items": batch, "next": next_cursor})
+    broadcast_ground_gone(req_realm, gone)
 
 
 def spawn_ground_item(c, state, item_id, count):
@@ -2077,6 +2177,7 @@ def spawn_ground_item(c, state, item_id, count):
     if item is None:
         cheat_notice(c, state, "invalid ground item")
         return
+    item["at"] = time.time()
     with lock:
         items, meta = ground_state(key)
         meta["seq"] += 1
@@ -3391,6 +3492,7 @@ def handle(c, addr):
                         arm_notice_window(state)
                     broadcast_pose(state, motion)
                     maybe_send_day_clock(c, state)
+                    maybe_prune_ground(state.get("realm"))
                     if (state.get("realm") or {}).get("kind") == "hall":
                         maybe_spawn_hall_snowman(c, state, state.get("realm"))
             elif t == "portal_lead":
@@ -3903,6 +4005,7 @@ def handle(c, addr):
                         meta["seq"] += 1
                         seq = meta["seq"]
                         meta["drop_seq"][gid] = seq
+                        item.setdefault("at", time.time())
                         items[gid] = item
                         if len(items) > GROUND_MAX_ITEMS:
                             items.pop(next(iter(items)), None)
@@ -3952,70 +4055,35 @@ def handle(c, addr):
                     if released:
                         broadcast_realm(realm, {"type": "ground_news", "realm": realm,
                                                 "items": released, "gone": []})
-            elif t in ("portal_ground_item", "throw_ground_coins", "take_ground_items"):
-                # 1602 client vocabulary additions. Their exact authority and
-                # partial-take semantics are not established yet; log them so
-                # captures can confirm the wire shapes instead of silently
-                # dropping the frames.
+            elif t in ("portal_ground_item", "throw_ground_coins"):
+                # 1602 client vocabulary additions whose authority/partial-take
+                # semantics are not established yet; log them explicitly.
                 log(f"  unhandled 1602 ground variant {t}: "
                     f"{json.dumps(msg, separators=(',', ':'))[:240]}")
-            elif t == "take_ground_item":
+            elif t in ("take_ground_item", "take_ground_items"):
                 if not SYNC_PICKUP:
-                    log(f"  pickup sync isolated; ignoring take_ground_item: "
+                    log(f"  pickup sync isolated; ignoring {t}: "
                         f"{json.dumps(msg, separators=(',', ':'))[:240]}")
                     continue
-                gid = msg.get("id")
-                request = msg.get("request")
-                requested = msg.get("n")
                 key = realm_key(realm)
-                req_key = (state.get("id"), request) if type(request) is int else None
-                cached_packet = None
-                broadcast_packet = None
-                taken_packet = None
-                with lock:
-                    items, meta = ground_state(key)
-                    if req_key is not None:
-                        cached = meta["taken"].get(req_key)
-                        if cached is not None and cached.get("id") == gid:
-                            cached_packet = cached.get("packet")
-                    if cached_packet is None and type(gid) is int:
-                        ground = items.get(gid)
-                        if ground is not None:
-                            stack = ground.get("stack") or {}
-                            available = stack.get("n")
-                            if type(available) is int and available > 0:
-                                if type(requested) is not int or requested <= 0:
-                                    take = available
-                                else:
-                                    take = min(requested, available)
-                                taken_stack = dict(stack)
-                                taken_stack["n"] = take
-                                if take >= available:
-                                    items.pop(gid, None)
-                                    broadcast_packet = {"type": "ground_news", "realm": realm,
-                                                        "items": [], "gone": [gid]}
-                                else:
-                                    stack["n"] = available - take
-                                    broadcast_packet = {"type": "ground_news", "realm": realm,
-                                                        "items": [_ground_wire_item(ground)],
-                                                        "gone": []}
-                                meta["seq"] += 1
-                                seq = meta["seq"]
-                                taken_packet = {"type": "ground_taken", "realm": realm,
-                                                "request": request, "id": gid,
-                                                "stack": taken_stack, "seq": seq}
-                                if "carried" in ground:
-                                    taken_packet["carried"] = ground["carried"]
-                                if req_key is not None:
-                                    meta["taken"][req_key] = {"id": gid, "packet": taken_packet}
-                                    while len(meta["taken"]) > GROUND_TAKE_CACHE:
-                                        meta["taken"].pop(next(iter(meta["taken"])), None)
-                                save_ground(key)
-                if cached_packet is not None:
-                    send(c, dict(cached_packet))
-                elif taken_packet is not None:
-                    broadcast_realm(realm, broadcast_packet)
-                    send(c, taken_packet)
+                if t == "take_ground_item":
+                    claims = [(msg.get("request"), msg.get("id"), msg.get("n"))]
+                else:
+                    raw_claims = msg.get("claims")
+                    claims = []
+                    if isinstance(raw_claims, list):
+                        for claim in raw_claims[:64]:
+                            if (isinstance(claim, list) and len(claim) >= 3):
+                                claims.append((claim[0], claim[1], claim[2]))
+                for request, gid, requested in claims:
+                    with lock:
+                        mutated, broadcast_packet, taken_packet = apply_ground_take(
+                            state, realm, key, request, gid, requested)
+                    if taken_packet is None:
+                        continue
+                    if mutated:
+                        broadcast_realm(realm, broadcast_packet)
+                    send(c, dict(taken_packet))
             elif t == "died":
                 if state.get("joined") and not state.get("dead"):
                     state["dead"] = True
