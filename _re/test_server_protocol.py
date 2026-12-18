@@ -389,6 +389,69 @@ class ServerProtocol(unittest.TestCase):
                 self.wire.send({"type": "ping", "nonce": ping})
                 self.assertEqual(self.wire.until("pong")["nonce"], pong)
 
+    def test_sync_fix_isolation_toggles_disable_pickup_pitch_and_mob_fixes(self):
+        self.stop_server()
+        self.extra_env = {
+            "PEBBLE_SYNC_PICKUP": "0", "PEBBLE_SYNC_PITCH": "0",
+            "PEBBLE_SYNC_MOB": "0", "PEBBLE_SYNC_SIM": "1",
+            "PEBBLE_JOIN_NOTICE": "styled",
+        }
+        self.start_server()
+        self.join(HALL)
+        # The three v4 record requests are echoed unchanged; unrelated tags
+        # still advance one version.
+        for ping in (0x504247524E440003, 0x50424D4F544E0003, 0x50424D4F4253000B):
+            self.wire.send({"type": "ping", "nonce": ping})
+            self.assertEqual(self.wire.until("pong")["nonce"], ping)
+        self.wire.send({"type": "ping", "nonce": 0x5042434853540003})
+        self.assertEqual(self.wire.until("pong")["nonce"], 0x5042434853540004)
+
+        # Pickup sync is isolated: take_ground_item is ignored and the item stays.
+        item = {"id": 555001, "stack": {"id": 3, "n": 1},
+                "p": [1.0, 2.0, 3.0], "delay": 0.0}
+        self.wire.send({"type": "drop_ground_item", "realm": HALL, "item": item})
+        self.wire.until("ground_dropped")
+        self.wire.until("ground_news")
+        self.wire.send({"type": "take_ground_item", "realm": HALL,
+                        "request": 1, "id": item["id"], "n": 1, "lost": False})
+        self.wire.send({"type": "ping", "nonce": 901})
+        while True:
+            msg = self.wire.recv()
+            self.assertNotIn(msg["type"], ("ground_news", "ground_taken"))
+            if msg["type"] == "pong" and msg["nonce"] == 901:
+                break
+        self.wire.send({"type": "get_ground_items", "realm": HALL, "after": None})
+        self.assertEqual([it["id"] for it in self.wire.until("ground_items")["items"]],
+                         [item["id"]])
+
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "OfflineTest2"})
+            other.until("welcome")
+            other.send({"type": "join", "realm": HALL})
+            other.until("joined")
+            other.send({"type": "ping", "nonce": 902})
+            while True:
+                msg = other.recv()
+                if msg["type"] == "pong" and msg["nonce"] == 902:
+                    break
+            # Pitch sync is isolated: pose_motion is downgraded to legacy poses.
+            self.wire.send({"type": "pose_motion", "position": [4.0, 5.0, 6.0],
+                            "yaw": 0.5, "motion": 42})
+            relayed = other.until("poses")
+            self.assertEqual(relayed["players"][0]["id"], PLAYER)
+            self.assertNotIn("motions", relayed)
+            # Mob sync is isolated: mob_frame is not relayed.
+            other.send({"type": "mob_frame", "frame": {"t": 9, "town": True}})
+            self.wire.send({"type": "ping", "nonce": 903})
+            while True:
+                msg = self.wire.recv()
+                self.assertNotEqual(msg["type"], "mob_frame")
+                if msg["type"] == "pong" and msg["nonce"] == 903:
+                    break
+        finally:
+            other.close()
+
     def test_test_realm_pages_are_rejected_once_without_mutating_progress(self):
         payload = b'{"inventory":{"main":["synthetic stone"]}}'
         self.wire.send({"type": "save_progress", "index": 0, "total": 1,

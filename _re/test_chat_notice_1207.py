@@ -31,7 +31,13 @@ class ChatNoticeValidationTests(unittest.TestCase):
         self.assertLessEqual(bridge.HELPER_ADDRESS + len(bridge.make_helper()),
                              bridge.SNOWMAN_HANDLER)
         self.assertLessEqual(bridge.SNOWMAN_HANDLER + len(bridge.make_snowman()),
+                             bridge.IMMUNE_STUB_ADDRESS)
+        self.assertLessEqual(bridge.IMMUNE_STUB_ADDRESS + len(bridge.make_immune_stub()),
                              0x14262E620)
+        jump = bridge.make_immune_jump()
+        self.assertEqual(len(jump), len(bridge.IMMUNE_ORIGINAL))
+        self.assertEqual(bridge.IMMUNE_HOOK + 5 + struct.unpack_from("<i", jump, 1)[0],
+                         bridge.IMMUNE_STUB_ADDRESS)
 
 
 @unittest.skipIf(Uc is None, "unicorn package not installed")
@@ -147,6 +153,99 @@ class ChatNoticeCodeTests(unittest.TestCase):
         self.assertEqual(result["end"], bridge.NEXT_MESSAGE)
         self.assertEqual(result["summons"], [])
         self.assertEqual(result["frees"], [(0x50000000, 0x100, 1)])
+
+    def test_snowman_handler_spawns_walking_actor_without_shop_record(self):
+        client, stack = 0x30000000, 0x40001000
+        actor_base, sentinel = 0x31000000, 0x32000000
+        machine = Uc(UC_ARCH_X86, UC_MODE_64)
+        for address, size in ((client, 0x20000), (stack - 0x1000, 0x4000),
+                              (actor_base, 0x4000),
+                              (bridge.SNOWMAN_HANDLER & ~0xfff, 0x2000),
+                              (bridge.ACTOR_SPAWN & ~0xfff, 0x2000),
+                              (sentinel & ~0xfff, 0x2000)):
+            try:
+                machine.mem_map(address, size)
+            except Exception:
+                pass
+        machine.mem_write(bridge.SNOWMAN_HANDLER, bridge.make_snowman())
+        machine.mem_write(bridge.ACTOR_SPAWN, b"\xc3")  # ret; hooked below
+        machine.mem_write(client + 0x14550, struct.pack("<fff", 10.0, 65.0, 20.0))
+        machine.mem_write(client + bridge.ACTOR_PTR, struct.pack("<Q", actor_base))
+        machine.mem_write(stack, struct.pack("<Q", sentinel))
+        machine.reg_write(UC_X86_REG_RSP, stack)
+        machine.reg_write(UC_X86_REG_RCX, client)
+        seen = {}
+
+        def on_instruction(uc, address, size, userdata):
+            if address == bridge.ACTOR_SPAWN:
+                seen["rcx"] = uc.reg_read(UC_X86_REG_RCX)
+                seen["rdx"] = uc.reg_read(UC_X86_REG_RDX)
+                seen["r8"] = uc.reg_read(UC_X86_REG_R8)
+                seen["pos"] = struct.unpack("<fff", uc.mem_read(seen["r8"], 12))
+                uc.reg_write(UC_X86_REG_RAX, 2)
+            elif address == sentinel:
+                uc.emu_stop()
+
+        machine.hook_add(UC_HOOK_CODE, on_instruction)
+        machine.emu_start(bridge.SNOWMAN_HANDLER, 0, count=200)
+        self.assertEqual(seen["rcx"], client + bridge.ACTOR_VECTOR)
+        self.assertEqual(seen["rdx"], 2)  # randomised appearance path
+        self.assertEqual(seen["pos"], (13.0, 65.0, 23.0))
+        record = actor_base + 2 * bridge.ACTOR_STRIDE
+        self.assertEqual(machine.mem_read(record + 0x2e2, 1)[0], 0)  # snowman
+        self.assertEqual(machine.mem_read(record + 0x2dc, 1)[0], 1)  # walks
+        self.assertEqual(struct.unpack("<I", machine.mem_read(record + 0x190, 4))[0], 1)
+        self.assertEqual(struct.unpack("<fff", machine.mem_read(record + 0x194, 12)),
+                         (13.0, 65.0, 23.0))
+        self.assertEqual(struct.unpack("<f", machine.mem_read(record + 0x1a0, 4))[0], 0.0)
+        self.assertEqual(struct.unpack("<fff", machine.mem_read(record + 0x218, 12)),
+                         (13.0, 65.0, 23.0))
+        # The 0x90-byte shopkeeper/snowfolk vector is untouched.
+        self.assertEqual(bytes(machine.mem_read(client + 0x10A58, 0x18)), bytes(0x18))
+
+    def test_snowman_immune_stub_skips_hall_snowman_hits_only(self):
+        sentinel = 0x32000000
+        cases = [
+            # realm, kind, expect hit function called, expected al
+            (1, 0, False, 0),
+            (1, 1, True, 0x5A),
+            (0, 0, True, 0x5A),
+        ]
+        for realm, kind, called, expected_al in cases:
+            machine = Uc(UC_ARCH_X86, UC_MODE_64)
+            for address, size in ((0x30000000, 0x10000),
+                                  (bridge.SNOWMAN_HANDLER & ~0xfff, 0x2000),
+                                  (bridge.ACTOR_HIT & ~0xfff, 0x2000),
+                                  (sentinel & ~0xfff, 0x2000),
+                                  (0x40000000, 0x2000)):
+                try:
+                    machine.mem_map(address, size)
+                except Exception:
+                    pass
+            machine.mem_write(bridge.IMMUNE_STUB_ADDRESS, bridge.make_immune_stub())
+            machine.mem_write(bridge.ACTOR_HIT, b"\xc3")
+            machine.mem_write(0x30000000 + bridge.REALM_OFFSET, struct.pack("<I", realm))
+            machine.mem_write(0x30000000 + 0x2e2, bytes([kind]))
+            stack = 0x40001000
+            machine.mem_write(stack, struct.pack("<Q", sentinel))
+            machine.reg_write(UC_X86_REG_RSP, stack)
+            machine.reg_write(UC_X86_REG_RSI, 0x30000000)
+            machine.reg_write(UC_X86_REG_RCX, 0x30000000)
+            seen = {"hits": 0}
+
+            def on_instruction(uc, address, size, userdata):
+                if address == bridge.ACTOR_HIT:
+                    seen["hits"] += 1
+                    uc.reg_write(UC_X86_REG_RAX, 0x5A)
+                elif address == sentinel:
+                    uc.emu_stop()
+
+            machine.hook_add(UC_HOOK_CODE, on_instruction)
+            machine.emu_start(bridge.IMMUNE_STUB_ADDRESS, 0, count=50)
+            self.assertEqual(seen["hits"], 1 if called else 0,
+                             (realm, kind))
+            self.assertEqual(machine.reg_read(UC_X86_REG_RAX) & 0xFF, expected_al,
+                             (realm, kind))
 
 
 if __name__ == "__main__":

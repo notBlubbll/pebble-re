@@ -10,15 +10,24 @@ errors execute the original handler unchanged.
 A second marker `0x01 0x03` is handled by a helper in the same `.rdata` zero
 cave: when the client realm discriminant `client+0x8570` is 1 (Hall), it calls
 the local snowman spawn handler at 0x14262e500 with rcx=client. Outside the
-Hall the marker is consumed without spawning. The handler calls the 1602
-snowfolk record helper 0x1400dad00(client, &pos) to append a 0x90-byte record
-to the snowman/trader vector at client+0x10a58 (cap/ptr/len
-+0x10a58/+0x10a60/+0x10a68), then rewrites the new record as snowman kind 1,
-variant 0 (0x1400dad00 otherwise creates goblin kind 3, variant 5). The main
-stub lives in the unused `.reloc` padding at 0x142b8e794 (106 of 108 bytes);
-the helper and snowman handler live in the `.rdata` zero run at
-0x14262e440 / 0x14262e500 (executable via styled-chat-format; memory mode maps
-the patched page RWX).
+Hall the marker is consumed without spawning. The handler calls the 1602 NPC
+actor constructor 0x140b85350(&client+0x130f8, 2, &pos, 0.0) to append a
+0x2f0-byte actor to the snowmen/NPC actor vector at client+0x130f8 (cap/ptr/len
++0x130f8/+0x13100/+0x13108) 3 blocks east/south of the player. Argument 2
+selects the constructor's randomised snowman appearance (varied models) while
+the handler sets actor kind +0x2E2=0 (snowman model and snowman sounds) and
+walk flag +0x2DC=1, so the snowman uses the wandering snowman-villager AI
+instead of the stationary Snowman Shopkeeper record (kind 1 in the separate
+0x90-byte snowfolk/trader vector at client+0x10a58). The handler also
+initialises the actor's live flag (+0x190=1), position (+0x194), yaw (+0x1A0)
+and home position (+0x218). A second small `.rdata` stub hooks the actor-hit
+call at 0x14031b44e (call to 0x140b7c350) and returns 0 without damage when
+the client is in the Hall (`client+0x8570 == 1`, rsi) and the actor kind
+`+0x2E2` is 0, making Hall snowmen immune to damage. The main stub lives in
+the unused `.reloc` padding at 0x142b8e794 (106 of 108 bytes); the helper,
+snowman handler and immune stub live in the `.rdata` zero run at
+0x14262e440 / 0x14262e500 / 0x14262e5d0 (executable via styled-chat-format;
+memory mode maps the patched page RWX).
 Exact 2026121602 build only (SHA-256 ddda...23bd).
 """
 import hashlib
@@ -39,7 +48,15 @@ MARKER = b"\x01\x02"
 SUMMON_MARKER = b"\x01\x03"
 HELPER_ADDRESS = 0x14262E440
 SNOWMAN_HANDLER = 0x14262E500
+IMMUNE_STUB_ADDRESS = 0x14262E5D0
+IMMUNE_HOOK = 0x14031B44E                      # call 0x140b7c350 (actor hit)
+IMMUNE_ORIGINAL = bytes.fromhex("e8fd0e8600")
+ACTOR_HIT = 0x140B7C350
 REALM_OFFSET = 0x8570
+ACTOR_SPAWN = 0x140B85350                      # 1602 NPC actor constructor
+ACTOR_VECTOR = 0x130F8                         # snowmen/NPC actor vector header
+ACTOR_PTR = 0x13100                            # actor vector data pointer
+ACTOR_STRIDE = 0x2F0                           # actor record size
 
 STUB = bytes.fromhex(
     "4c8b8c24680200004983f903724f4c8b9424600200006641813a01020f858afca9ff6641c702c2a7488b4c24704c89d24d89"
@@ -50,17 +67,28 @@ HELPER = bytes.fromhex(
     "6641813a01037538488b4c247083b970850000017505e8a5000000488b9424580200004885d27413488b8c246002000041b8"
     "01000000e8a59614ffe910fed0fd488b8424c0010000e91c36d1fd"
 )
-# rcx = client. Spawns a snowman NPC 3 blocks east/south of the player:
-# calls 0x1400dad00(client, &pos) to append a 0x90-byte record to the snowfolk
-# vector at client+0x10a58, then patches the new record to kind 1 (snowman),
-# variant 0, state 0. 1602 has no snowman monster mob kind (see
-# docs/ENTITIES.md); snowmen are 0x90-byte snowfolk records rendered from the
-# snowman model key.
+# rcx = client. Spawns a walking snowman villager 3 blocks east/south of the
+# player: calls 0x140b85350(&client+0x130f8, 2, &pos, 0.0) to append a
+# 0x2f0-byte actor to the snowmen/NPC actor vector at client+0x130f8.
+# Argument 2 asks the constructor for randomised snowman appearance fields
+# (varied models). The handler then forces actor kind +0x2E2=0 (snowman model
+# and snowman sounds) and walk flag +0x2DC=1 (wandering snowman-villager AI),
+# and initialises the live flag (+0x190=1), position (+0x194), yaw (+0x1A0=0)
+# and home position (+0x218). No 0x90-byte Snowman Shopkeeper snowfolk record
+# is created, so the snowman does not open the shopkeeper shop.
 SNOWMAN = bytes.fromhex(
     "4989ca4883ec384c89542430b800004040660f6ec8f3410f108250450100f30f58c1f30f11442420f3410f108254450100f3"
-    "0f11442424f3410f108258450100f30f58c1f30f11442428488d5424204c89d1e8a9c7aafd4c8b542430498b8a600a0100"
-    "4869c0900000004801c1c6818c00000001c6818d00000000c78188000000000000004883c438c3"
+    "0f11442424f3410f108258450100f30f58c1f30f11442428498d8af8300100ba020000004c8d4424200f57dbe8ed6d55"
+    "fe4c8b542430498b8a003101004869c0f00200004801c1c681e202000000c681dc02000001c7819001000001000000f2"
+    "0f104424200f138194010000f30f104c2428f30f11899c010000c781a0010000000000000f138118020000f30f1189"
+    "200200004883c438c3"
 )
+# Entered by the 5-byte jump replacing the actor-hit call at 0x14031b44e.
+# rcx = actor record, rsi = client. In the Hall (client+0x8570 == 1) a kind-0
+# snowman actor returns 0 without calling 0x140b7c350, so its hit counter
+# (+0x2ED) and dead flag (+0x2E7) never change. All other hits call the
+# original actor-hit function and return its result.
+IMMUNE_STUB = bytes.fromhex("83be7085000001750c80b9e202000000750331c0c3e866dd54fec3")
 
 
 def relative(opcode, at, target):
@@ -86,6 +114,16 @@ def make_snowman(address=SNOWMAN_HANDLER):
     return SNOWMAN
 
 
+def make_immune_stub(address=IMMUNE_STUB_ADDRESS):
+    if address != IMMUNE_STUB_ADDRESS:
+        raise ValueError("snowman immune stub is assembled for the fixed .rdata address")
+    return IMMUNE_STUB
+
+
+def make_immune_jump(address=IMMUNE_STUB_ADDRESS):
+    return relative(b"\xe9", IMMUNE_HOOK, address)
+
+
 def make_hook_jump(address=STUB_ADDRESS):
     jump = relative(b"\xe9", HOOK, address)
     return jump + b"\x90" * (len(ORIGINAL) - len(jump))
@@ -108,6 +146,7 @@ def patch_image(source):
     stub = make_stub(stub_address)
     helper = make_helper()
     snowman = make_snowman()
+    immune = make_immune_stub()
     cave = reloc.PointerToRawData + old_size
     if len(stub) > spare:
         raise ValueError("chat-notice stub does not fit reloc padding")
@@ -115,17 +154,25 @@ def patch_image(source):
         raise ValueError("expected empty reloc padding is unavailable")
     helper_off = pe.get_offset_from_rva(HELPER_ADDRESS - IMAGE_BASE)
     snowman_off = pe.get_offset_from_rva(SNOWMAN_HANDLER - IMAGE_BASE)
+    immune_off = pe.get_offset_from_rva(IMMUNE_STUB_ADDRESS - IMAGE_BASE)
     if source[helper_off:helper_off + len(helper)] != bytes(len(helper)):
         raise ValueError("expected empty .rdata helper space is unavailable")
     if source[snowman_off:snowman_off + len(snowman)] != bytes(len(snowman)):
         raise ValueError("expected empty .rdata snowman space is unavailable")
+    if source[immune_off:immune_off + len(immune)] != bytes(len(immune)):
+        raise ValueError("expected empty .rdata immune stub space is unavailable")
     hook = pe.get_offset_from_rva(HOOK - IMAGE_BASE)
     if source[hook:hook + len(ORIGINAL)] != ORIGINAL:
         raise ValueError("unexpected original error-handler instructions")
+    immune_hook = pe.get_offset_from_rva(IMMUNE_HOOK - IMAGE_BASE)
+    if source[immune_hook:immune_hook + len(IMMUNE_ORIGINAL)] != IMMUNE_ORIGINAL:
+        raise ValueError("unexpected original actor-hit call")
     result = bytearray(source)
     result[cave:cave + len(stub)] = stub
     result[helper_off:helper_off + len(helper)] = helper
     result[snowman_off:snowman_off + len(snowman)] = snowman
+    result[immune_off:immune_off + len(immune)] = immune
+    result[immune_hook:immune_hook + len(IMMUNE_ORIGINAL)] = make_immune_jump()
     header = reloc.get_file_offset()
     struct.pack_into("<I", result, header + 8, reloc.SizeOfRawData)
     struct.pack_into("<I", result, header + 0x24,

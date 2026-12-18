@@ -521,9 +521,12 @@ is unchanged.
 | pose-motion latch | 0xB94A | PBMOTN v4 writer 0x14034F649; reader 0x1403B7866 |
 | chat-channel latch | 0xB982 | PBCHST v4 writer 0x1403417FD; reader 0x140047CF6 |
 | chat vector cap/ptr/len | 0x13848 / 0x13850 / 0x13858 | chat printer 0x1402C39AA; `/clearchat` handler |
-| snowfolk vector cap/ptr/len | 0x10A58 / 0x10A60 / 0x10A68 | 0x1400DAD00 push helper; live Home/Hall snowman records |
+| snowfolk vector cap/ptr/len | 0x10A58 / 0x10A60 / 0x10A68 | 0x1400DAD00 push helper; live Home/Hall shopkeeper records |
 | snowfolk record position/yaw | +0x78 / +0x84 | live 0x90-byte snowman records |
-| snowfolk record kind/variant/state | +0x8C / +0x8D / +0x88 | live records; kind 1 / variant 0 / state 0 = snowman |
+| snowfolk record kind/variant/state | +0x8C / +0x8D / +0x88 | live records; kind 1 / variant 0 / state 0 = Snowman Shopkeeper |
+| NPC actor vector cap/ptr/len | 0x130F8 / 0x13100 / 0x13108 | 0x140B85350 actor constructor; 0x2F0-byte actors |
+| NPC actor position/home | +0x194 / +0x1EC / +0x218 | live 0x2F0-byte actors; +0x1EC is the moving position |
+| NPC actor live/kind/walk | +0x190 / +0x2E2 / +0x2DC | kind 0 = snowman model; +0x2DC=1 enables wandering AI |
 
 ## String tables and catalogue anchors
 
@@ -629,13 +632,21 @@ fn curve(l: vec3<f32>) -> vec3<f32> {
   handles marker `0x01 0x03`, checks `client+0x8570 == 1`, calls the snowman
   handler at `0x14262E500`, and continues at `0x14033E290`; for other errors it
   replays `mov rax,[rsp+0x1C0]` and resumes at `0x140341AA9`.
-- Snowman handler `0x14262E500` (138 bytes): computes player feet
-  `[client+0x14550] + (3, 0, 3)`, calls the snowfolk record helper
-  `0x1400DAD00(client, &pos)`, then patches the appended `0x90`-byte record
-  (`[client+0x10A60] + index*0x90`) to kind `1` at `+0x8C`, variant `0` at
-  `+0x8D`, and state `0` at `+0x88`. `0x1400DAD00` normally writes goblin
-  kind 3 / variant 5; it grows the vector via `0x140B182A0`. Live-verified in
-  the Hall (snowman appears, client survives).
+- Snowman handler `0x14262E500` (202 bytes): computes player feet
+  `[client+0x14550] + (3, 0, 3)`, calls the NPC actor constructor
+  `0x140B85350(&client+0x130F8, 2, &pos, 0.0)` to append a `0x2F0`-byte actor
+  (`[client+0x13100] + index*0x2F0`) with randomised snowman appearance
+  (varied models), then forces kind `0` (`+0x2E2`, snowman model and sounds)
+  and walk flag `1` (`+0x2DC`, wandering snowman-villager AI), and writes live
+  `1` at `+0x190`, position at `+0x194`, yaw `0` at `+0x1A0`, and home position
+  at `+0x218`. No `0x90`-byte Snowman Shopkeeper snowfolk record is created.
+  Live-verified in the Hall: the snowman wanders near its spawn point and does
+  not open the shopkeeper shop.
+- Snowman immunity stub `0x14262E5D0` (27 bytes) hooks the actor-hit call at
+  `0x14031B44E` (original `call 0x140B7C350`): when client `rsi` has
+  `+0x8570 == 1` (Hall) and actor `rcx` has kind `+0x2E2 == 0`, it returns 0
+  without calling `0x140B7C350`, so the actor's hit counter `+0x2ED` and dead
+  flag `+0x2E7` never change. Other hits call the original function.
 
 ## Anchor reference
 

@@ -159,7 +159,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
             "slash-prefix", "pose-motion", "chat-channels", "chat-notice",
             "styled-chat-format", "summon-1602", "full-illumination"})
         combined, report = pbmod.apply_mods(self.source, mods)
-        self.assertEqual(len(report), 73)
+        self.assertEqual(len(report), 75)
         self.assertEqual(len(report), sum(len(m["patches"]) for m in mods))
         self.assertEqual(len(combined), len(self.source) + 0x800)
         pe = unlock_1207.pefile.PE(data=self.source, fast_load=True)
@@ -248,7 +248,8 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         self.assertEqual(from_package, chat_notice_1207.patch_image(self.source))
         self.assertEqual([name for _, name, _ in report],
                          ["map-reloc-padding", "reloc-executable", "stub",
-                          "helper", "snowman-handler", "hook"])
+                          "helper", "snowman-handler", "immune-stub",
+                          "snowman-immune", "hook"])
 
     def test_pose_motion_package_matches_python_patcher(self):
         from mods.clientside.src import pose_motion_1207 as bridge
@@ -318,7 +319,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         expected, report = pbmod.apply_mods(self.source, mods)
         plan = memory_patch.memory_patch_plan(self.source, mods)
         self.assertEqual(len(plan), len(report))
-        self.assertEqual(len(plan), 73)
+        self.assertEqual(len(plan), 75)
         # Every mapped RVA must hit the same file bytes the on-disk patcher
         # validates, and writing the plan through the PE section map must
         # reproduce the on-disk result byte for byte.
@@ -384,7 +385,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
             popen.assert_not_called()
             mods = launch.call_args.args[1]
             self.assertEqual(len(mods), 14)
-            self.assertEqual(sum(len(m["patches"]) for m in mods), 73)
+            self.assertEqual(sum(len(m["patches"]) for m in mods), 75)
             self.assertFalse(cache.exists())
         with mock.patch.object(launcher.subprocess, "Popen", return_value=fake) as popen:
             self.assertEqual(launcher.main(["--game", str(INSTALLED), "--copy",

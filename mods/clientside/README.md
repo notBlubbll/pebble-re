@@ -21,7 +21,7 @@ were originally derived from.
 Run from the repository root in PowerShell or cmd:
 
 ```powershell
-# list the 14 built-in mods and their 73 patches
+# list the 14 built-in mods and their 75 patches
 mods\launch.cmd
 
 # verify patches against the installed 2026121602 build (writes nothing)
@@ -72,7 +72,7 @@ and `--saves` override these paths.
 
 ## Built-in mods
 
-The default launch loads all 14 mods (73 patches) from Python definitions in
+The default launch loads all 14 mods (75 patches) from Python definitions in
 `src/`:
 
 | mod | patches | what it adds |
@@ -113,8 +113,9 @@ are cosmetic; `test-realm` and `v-trigger` are opt-in.
   proxy's summon-item mirror.
 - **New 1602 mods**: `styled-chat-format` (colored styled chat with portraits;
   marks `.rdata` executable), `summon-1602`, and the updated `chat-notice`
-  0.2.0 (colored server notices/greetings, snowman marker helper, fixed
-  message-loop continuation `0x14033E290`). The server also ships default
+  0.2.3 (colored server notices/greetings, snowman marker helper spawning a
+  varied-appearance kind-0 walking snowman actor immune to damage in the Hall,
+  fixed message-loop continuation `0x14033E290`). The server also ships default
   darkblue greeting notices (`Enjoy your time here :)` and first-time
   `Welcome to our server!`).
 - **`creative-unlocker`**: the rewritten creative-inventory give path

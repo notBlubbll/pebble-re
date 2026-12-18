@@ -133,10 +133,13 @@ following server-side mechanisms:
   the server sends the `\x01\x03snowman` notice to one client; the 1602
   `chat-notice` helper consumes it and calls its snowman handler only when
   `client+0x8570 == 1`. 1602 has no snowman mob kind; the handler calls the
-  snowfolk record helper `0x1400DAD00(client, &pos)` and rewrites the new
-  `0x90`-byte record in the vector at `client+0x10A58` to snowman kind 1 /
-  variant 0 at the player's feet plus 3 blocks east/south. Live-verified in
-  the Hall: the snowman NPC appears and the client survives.
+  NPC actor constructor `0x140B85350(&client+0x130F8, 2, &pos, 0.0)` to append
+  a `0x2F0`-byte snowman actor at the player's feet plus 3 blocks east/south,
+  with randomised snowman appearance (varied models), kind 0 (snowman model)
+  and walk flag 1 (wandering snowman-villager AI), and no Snowman Shopkeeper
+  `0x90`-byte record. The `chat-notice` mod also hooks actor hits so kind-0
+  snowmen in the Hall cannot be damaged. Live-verified in the Hall: the
+  snowman wanders, survives hits, and the client survives.
 - Pose/`poses_moving` relay: **keep**. Both `pose` and `pose_motion` still
   exist in 1602 and head pitch travels in `motion`. With the server's +1
   `PBMOTN` reply the clientside `pose-motion` NOP mod is **redundant**.

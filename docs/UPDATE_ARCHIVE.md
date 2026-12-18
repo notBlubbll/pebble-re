@@ -18,7 +18,7 @@ server/client pair:
 | Pose/pitch/motion | `PBMOTN\0\x03` -> v4 sets `client+0xB94A`; client emits `pose_motion` | `pose-motion` mod **redundant** |
 | Magic Mirror capability | `PBFRTV\0\x03` -> v4 sets `client+0x8568`; `/tpa`, `/visit`, friends panel gates pass | `tpa-unlocker` mod **mostly redundant**; `/home` still checks `client+0x8570` or item 500 (guest mirror injection covers saved profiles) |
 | Chat formatting/portraits | Native `styled_chat` renders `Name >> Text` and portraits; server sends `look`/`style` | `styled-chat-format` optional cosmetic |
-| Join/leave and snowman | Server uses `error` markers `\x01\x02<color>` and `\x01\x03snowman`; 1602 has no snowman mob kind | `chat-notice` **keep** |
+| Join/leave and snowman | Server uses `error` markers `\x01\x02<color>` and `\x01\x03snowman`; 1602 has no snowman mob kind, so `chat-notice` spawns a kind-0 walking NPC actor in the Hall | `chat-notice` **keep** |
 | Hall illumination | WGSL curve unchanged | `full-illumination` optional cosmetic |
 | Custom slash commands | 1602 removed `/heal`, `/fly`, `/spawnpoint`, `/speed`, `/summon` and most 1207 commands | `slash-prefix`, `god-mode`, `speed-command`, `tp-command`, `summon-1602` **keep** |
 | Creative/test gates | 14-gate creative-inventory cluster, operator/time/visit gates | `creative-unlocker` **keep**; `test-realm`, `v-trigger` opt-in |
@@ -48,7 +48,7 @@ Treat each item as *verify first, then retire* after the new build connects:
 | Chat send path | `chat-channels` NOPs the latch branch so `channel_chat` carries channel flags | `chat-channels` mod | sends channel-aware `channel_chat` natively |
 | Chat formatting/portraits | server sends native `styled_chat` with `look` and `style` gold/plain; `styled-chat-format` rewrites from-name + text, sets `entry+0x38=1`, forces ? parsing | `_re/server.py` `channel_chat`, `styled-chat-format` mod | renders colored `Name >> Text` with portraits natively |
 | Join/leave notices | server sends queued `error` marker `\x01\x02<color><text>`; `chat-notice` prints locally | `_re/server.py`, `chat-notice` mod | native `join_leave` is visible and styled correctly |
-| Hall snowman | server sends `error` marker `\x01\x03snowman`; client helper only summons when `client+0x3bc8 == 1` | `_re/server.py`, `chat-notice` helper | native mob sync or hub population replaces the marker |
+| Hall snowman | server sends `error` marker `\x01\x03snowman`; client helper spawns a walking snowman actor only when `client+0x8570 == 1` | `_re/server.py`, `chat-notice` helper | native mob sync or hub population replaces the marker |
 | Hall portals | 600 s rotation via `hub_portals.py`, progress overlay, Hall-client RST refresh | `_re/hub_portals.py`, `_re/server.py` | native portal/progress handling matches or rotation is unneeded |
 | Hall snapshot | sorted 7-byte cell cache, paged `block_snapshot_cells` | `_re/server.py`, `_re/hub_template.py` | new snapshot format/layout is supported natively |
 | Hall illumination | WGSL `fn curve` patch for Hall void sky | `full-illumination` mod | new build lights the Hall correctly |

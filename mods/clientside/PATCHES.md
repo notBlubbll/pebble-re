@@ -13,7 +13,7 @@ clientside mods on **Pebble build 2026121602**.
   `summon_unlock_1207.py` is still pinned to it and is not loaded.
 - The names below are the built-in Python mods from
   `build_pbmod.default_mods`; `.pbmod` is only an optional export format.
-- The current set is **14 mods / 73 patches**; `mods\launch.cmd --dry-run`
+- The current set is **14 mods / 75 patches**; `mods\launch.cmd --dry-run`
   verifies it against the installed build.
 - Memory patching is the default: the installed executable is read, never
   modified, and the patches are applied to the suspended child's mapped image.
@@ -30,7 +30,7 @@ clientside mods on **Pebble build 2026121602**.
 | `pose-motion` | 0.1.0 | 1 | none |
 | `tpa-unlocker` | 1.2.0 | 6 | none |
 | `chat-channels` | 0.1.0 | 1 | none |
-| `chat-notice` | 0.2.1 | 6 | `.reloc` `0x142B8E794`, 106 B; `.rdata` helper `0x14262E440`, snowman `0x14262E500` |
+| `chat-notice` | 0.2.3 | 8 | `.reloc` `0x142B8E794`, 106 B; `.rdata` helper `0x14262E440`, snowman `0x14262E500`, immune `0x14262E5D0` |
 | `styled-chat-format` | 0.1.0 | 4 | `.rdata` `0x14262DF00`, 544 B |
 | `summon-1602` | 0.1.0 | 3 | `.rdata` `0x14262E120`, 432 B; table `0x14262E300`, 304 B |
 | `full-illumination` | 0.1.0 | 1 | none (in-place text patch) |
@@ -369,10 +369,10 @@ friends-only to accepted friends. No cave bytes.
 
 ## `chat-notice` - colored local server notices and snowman marker
 
-Version 0.2.1, 6 patches. The 106-byte stub is in `.reloc` padding at
+Version 0.2.3, 8 patches. The 106-byte stub is in `.reloc` padding at
 `0x142B8E794` (`0x6C` = 108 bytes available). A 77-byte helper lives in the
-`.rdata` zero run at `0x14262E440` and the 138-byte snowman handler at
-`0x14262E500`.
+`.rdata` zero run at `0x14262E440`, the 202-byte snowman handler at
+`0x14262E500`, and the 27-byte snowman immune stub at `0x14262E5D0`.
 
 | patch | location | original | replacement |
 |---|---|---|---|
@@ -380,7 +380,9 @@ Version 0.2.1, 6 patches. The 106-byte stub is in `.reloc` padding at
 | `reloc-executable` | file offset `0x314` | `40 00 00 42` | `40 00 00 62` (`\|= 0x20000000`) |
 | `stub` | file offset `0x2B87F94` (VA `0x142B8E794`) | 106 zero bytes | 106-byte stub |
 | `helper` | `0x14262E440` | 77 zero bytes | 77-byte helper |
-| `snowman-handler` | `0x14262E500` | 138 zero bytes | 138-byte snowman handler |
+| `snowman-handler` | `0x14262E500` | 202 zero bytes | 202-byte snowman handler |
+| `immune-stub` | `0x14262E5D0` | 27 zero bytes | 27-byte snowman immune stub |
+| `snowman-immune` | `0x14031B44E` | `E8 FD 0E 86 00` | `E9 7D 31 31 02` |
 | `hook` | `0x140341AA1` | `48 8B 84 24 C0 01 00 00` | `E9 EE CC 84 02 90 90 90` |
 
 The hook is the Error-message arm of the server-message dispatcher (Error
@@ -397,14 +399,22 @@ otherwise it replays the original instruction and resumes at `0x140341AA9`.
 The `0x14033E290` continuation (not `0x14033E27D`) matters because the latter
 re-polls the message queue mid-iteration and corrupts it. The arm is only
 reached on the `[client+0x8028]==0` dispatch path. 1602 has no snowman mob
-kind: the handler calls the 1602 snowfolk record helper `0x1400DAD00(client,
-&pos)` to append a `0x90`-byte record to the vector at `client+0x10A58`
-(cap/ptr/len `+0x10A58/+0x10A60/+0x10A68`), then rewrites the new record to
-snowman kind `1` (`+0x8C`), variant `0` (`+0x8D`) and state `0` (`+0x88`).
-The position is the player's feet position at `client+0x14550` plus 3 blocks
-east and south. `0x1400DAD00` normally creates goblin kind 3 / variant 5
-records; the snowman model is selected by kind/variant and rendered from the
-model key `snowman` (index 11).
+kind: the handler calls the 1602 NPC actor constructor `0x140B85350(&client+
+0x130F8, 2, &pos, 0.0)` to append a `0x2F0`-byte actor to the snowmen/NPC
+actor vector at `client+0x130F8` (cap/ptr/len `+0x130F8/+0x13100/+0x13108`).
+Argument `2` uses the constructor's randomised snowman appearance path (varied
+models); the handler then sets actor kind `+0x2E2=0` (snowman model and snowman
+sounds) and walk flag `+0x2DC=1` (wandering snowman-villager AI), and
+initialises the live flag `+0x190=1`, position `+0x194`, yaw `+0x1A0=0` and
+home position `+0x218`. No `0x90`-byte Snowman Shopkeeper record is created in
+the separate snowfolk vector at `client+0x10A58`, so the snowman wanders in
+the Hall instead of standing as a shopkeeper. The position is the player's
+feet position at `client+0x14550` plus 3 blocks east and south. The
+`snowman-immune` hook replaces the actor-hit call at `0x14031B44E` (to
+`0x140B7C350`) with a jump to the immune stub: when `rsi` (client) has
+`client+0x8570 == 1` and `rcx` (actor) has kind `+0x2E2 == 0`, it returns 0
+without calling the hit function, so Hall snowmen take no damage and never set
+their dead flag `+0x2E7`; all other hits call the original function.
 
 ## `styled-chat-format` - colored `Name >> Text` styled chat
 
@@ -499,7 +509,7 @@ region used below is zero-filled. File-backed caves:
 | `.tls` | `0x142B66010` | `0x1F0` (496) | `speed-command` | 417 | `0x4F` |
 | `.rsrc` | `0x142B75580` | `0x80` (128) | `slash-prefix` WorldEdit | 92 | `0x24` |
 | `.reloc` | `0x142B8E794` | `0x6C` (108) | `chat-notice` | 106 | `0x02` |
-| `.rdata` zero run | `0x14262DF00` | `0x720` (1824) | `styled-chat-format` / `summon-1602` / `chat-notice` | 544 + 432 + 304 + 77 + 138 | `0x149` |
+| `.rdata` zero run | `0x14262DF00` | `0x720` (1824) | `styled-chat-format` / `summon-1602` / `chat-notice` | 544 + 432 + 304 + 77 + 202 + 27 | `0xEE` |
 
 Mapped zero tail of `.reloc` (RVA `0x2B8E800`..`0x2B8F000`, `0x800` bytes,
 memory-only):

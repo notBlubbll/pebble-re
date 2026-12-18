@@ -228,7 +228,13 @@ UNTAGGED_CHAT_MODE = os.environ.get("PEBBLE_UNTAGGED_CHAT", "world").strip().low
 if UNTAGGED_CHAT_MODE not in ("world", "global", "error"):
     UNTAGGED_CHAT_MODE = "world"
 NOTICE_TEST = os.environ.get("PEBBLE_NOTICE_TEST") == "1"
-SYNC_SIM = os.environ.get("PEBBLE_SYNC_SIM", "1") != "0"
+# Sync-fix isolation toggles: each can be disabled independently so a new
+# client build can be tested with the corresponding server-side workaround
+# isolated out. PEBBLE_SYNC_SIM remains the legacy master switch for mob/sim.
+SYNC_PICKUP = os.environ.get("PEBBLE_SYNC_PICKUP", "1") != "0"
+SYNC_PITCH = os.environ.get("PEBBLE_SYNC_PITCH", "1") != "0"
+SYNC_MOB = os.environ.get("PEBBLE_SYNC_MOB", "1") != "0"
+SYNC_SIM = os.environ.get("PEBBLE_SYNC_SIM", "1") != "0" and SYNC_MOB
 DAY_LOCK_DEFAULT = os.environ.get("PEBBLE_DAY_LOCK", "1") != "0"
 DAY_TIME = 1000.0
 DAY_LOCK_INTERVAL = 0.5
@@ -1141,6 +1147,15 @@ def pong_nonce(nonce):
     if (type(nonce) is int and 0 <= nonce < 2**64 and nonce & 1
             and nonce not in PB_ECHO_NONCES
             and nonce.to_bytes(8, "big").startswith(b"PB")):
+        tag = nonce.to_bytes(8, "big")
+        # Isolated sync fixes: leave the matching v3 record requests unanswered
+        # (echoed unchanged) so the client does not enable that v4 record.
+        if not SYNC_PICKUP and tag.startswith(b"PBGR"):
+            return nonce
+        if not SYNC_PITCH and tag.startswith(b"PBMOTN"):
+            return nonce
+        if not SYNC_MOB and tag.startswith(b"PBMOBS"):
+            return nonce
         return nonce + 1
     return nonce
 
@@ -2543,7 +2558,7 @@ def reset_hall_snowman_if_empty():
 
 
 def maybe_spawn_hall_snowman(c, state, realm):
-    """Ask one Hall client to summon the single hub snowman (mob 33)."""
+    """Ask one Hall client to spawn the single walking hub snowman actor."""
     global HALL_SNOWMAN_ACTIVE
     if (not isinstance(realm, dict) or realm.get("kind") != "hall"
             or not state.get("client_info") or not state.get("joined")
@@ -3035,8 +3050,8 @@ def handle(c, addr):
                     send(c, {"type": "error", "message": "Realm preview is not available locally."})
             elif t in ("pose", "pose_motion"):
                 pos = msg.get("position")
-                motion = msg.get("motion") if t == "pose_motion" else None
-                if t == "pose_motion":
+                motion = msg.get("motion") if t == "pose_motion" and SYNC_PITCH else None
+                if t == "pose_motion" and SYNC_PITCH:
                     yaw = msg.get("yaw", 0.0)
                     try:
                         valid_yaw = type(yaw) in (int, float) and math.isfinite(yaw)
@@ -3617,6 +3632,10 @@ def handle(c, addr):
                 log(f"  unhandled 1602 ground variant {t}: "
                     f"{json.dumps(msg, separators=(',', ':'))[:240]}")
             elif t == "take_ground_item":
+                if not SYNC_PICKUP:
+                    log(f"  pickup sync isolated; ignoring take_ground_item: "
+                        f"{json.dumps(msg, separators=(',', ':'))[:240]}")
+                    continue
                 gid = msg.get("id")
                 request = msg.get("request")
                 requested = msg.get("n")
