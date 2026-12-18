@@ -2698,6 +2698,135 @@ class ServerProtocol(unittest.TestCase):
         self.wire.send({"type": "list_realms"})
         self.assertEqual(self.wire.until("realms")["dimensions"], [DIM["key"]])
 
+    def test_auction_list_buy_cancel_and_claim(self):
+        self.join(HALL)
+        buyer = Wire(self.port)
+        try:
+            buyer.send({"type": "hello", "version": 4, "name": "Buyer"})
+            buyer.until("welcome")
+            buyer.send({"type": "join", "realm": HALL})
+            buyer.until("joined")
+
+            self.wire.send({"type": "get_auction"})
+            board = self.wire.until("auction_board")
+            self.assertEqual(board["lots"], [])
+            self.assertEqual(board["receipts"], [])
+
+            item = {"id": 45, "n": 64, "data": 0, "trim": 0, "mat": 0,
+                    "armor_style": None, "surface_style": 0}
+            list_id = list(range(16))
+            list_order = {"type": "auction_order", "order": {
+                "id": list_id, "action": {"action": "list", "item": item,
+                                           "price": 64, "hours": 12}}}
+            self.wire.send(list_order)
+            board = self.wire.until("auction_board")
+            buyer.until("auction_board")
+            self.assertEqual(len(board["lots"]), 1)
+            lot = board["lots"][0]
+            self.assertNotEqual(lot["id"], list_id)
+            self.assertEqual(lot["seller"], "Test")
+            self.assertEqual(lot["item"], item)
+            self.assertEqual(lot["price"], 64)
+            self.assertTrue(lot["mine"])
+            self.assertLessEqual(abs(lot["ends"] - board["now"] - 600), 1)
+            self.assertEqual(board["receipts"],
+                             [{"id": list_id, "item": None, "coins": 0}])
+
+            self.wire.send(list_order)
+            again = self.wire.until("auction_board")
+            buyer.until("auction_board")
+            self.assertEqual(again["lots"], board["lots"])
+            self.assertEqual(again["receipts"], board["receipts"])
+
+            self.wire.send({"type": "auction_claimed", "receipts": [list_id]})
+            self.assertEqual(self.wire.until("auction_board")["receipts"], [])
+            self.wire.send({"type": "auction_claimed", "receipts": [list_id]})
+            self.assertEqual(self.wire.until("auction_board")["receipts"], [])
+
+            buy_id = list(range(16, 32))
+            buy_order = {"type": "auction_order", "order": {
+                "id": buy_id, "action": {"action": "buy", "lot": lot["id"],
+                                          "price": 64}}}
+            buyer.send(buy_order)
+            buyer_board = buyer.until("auction_board")
+            seller_board = self.wire.until("auction_board")
+            self.assertEqual(seller_board["lots"], [])
+            self.assertEqual(seller_board["receipts"],
+                             [{"id": lot["id"], "item": None, "coins": 64}])
+            self.assertEqual(buyer_board["receipts"],
+                             [{"id": buy_id, "item": item, "coins": 0}])
+
+            buyer.send(buy_order)
+            buyer_again = buyer.until("auction_board")
+            seller_again = self.wire.until("auction_board")
+            self.assertEqual(seller_again["receipts"], seller_board["receipts"])
+            self.assertEqual(buyer_again["receipts"], buyer_board["receipts"])
+
+            self.wire.send({"type": "auction_claimed", "receipts": [lot["id"]]})
+            self.assertEqual(self.wire.until("auction_board")["receipts"], [])
+            buyer.send({"type": "auction_claimed", "receipts": [buy_id]})
+            self.assertEqual(buyer.until("auction_board")["receipts"], [])
+
+            second_item = {"id": 3, "n": 64, "data": 0, "trim": 0, "mat": 0,
+                           "armor_style": None, "surface_style": 0}
+            list_id2 = list(range(32, 48))
+            self.wire.send({"type": "auction_order", "order": {
+                "id": list_id2, "action": {"action": "list", "item": second_item,
+                                            "price": 3, "hours": 1}}})
+            board = self.wire.until("auction_board")
+            buyer.until("auction_board")
+            lot2 = board["lots"][0]
+            self.wire.send({"type": "auction_claimed", "receipts": [list_id2]})
+            self.assertEqual(self.wire.until("auction_board")["receipts"], [])
+
+            cancel_id = list(range(48, 64))
+            cancel_order = {"type": "auction_order", "order": {
+                "id": cancel_id, "action": {"action": "cancel", "lot": lot2["id"]}}}
+            self.wire.send(cancel_order)
+            board = self.wire.until("auction_board")
+            buyer.until("auction_board")
+            self.assertEqual(board["lots"], [])
+            self.assertEqual(board["receipts"],
+                             [{"id": cancel_id, "item": second_item, "coins": 0}])
+            self.wire.send(cancel_order)
+            again = self.wire.until("auction_board")
+            buyer.until("auction_board")
+            self.assertEqual(again["receipts"], board["receipts"])
+            self.wire.send({"type": "auction_claimed", "receipts": [cancel_id]})
+            self.assertEqual(self.wire.until("auction_board")["receipts"], [])
+        finally:
+            buyer.close()
+
+    def test_auction_expiry_moves_lot_to_seller_receipt(self):
+        self.join(HALL)
+        item = {"id": 45, "n": 64, "data": 0, "trim": 0, "mat": 0,
+                "armor_style": None, "surface_style": 0}
+        list_id = list(range(64, 80))
+        self.wire.send({"type": "auction_order", "order": {
+            "id": list_id, "action": {"action": "list", "item": item,
+                                       "price": 64, "hours": 12}}})
+        board = self.wire.until("auction_board")
+        lot = board["lots"][0]
+        self.wire.send({"type": "auction_claimed", "receipts": [list_id]})
+        self.assertEqual(self.wire.until("auction_board")["receipts"], [])
+
+        self.stop_server()
+        state_path = Path(self.tmp.name) / "auction.json"
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        self.assertEqual(len(state["lots"]), 1)
+        state["lots"][0]["ends"] = int(time.time()) - 1
+        state_path.write_text(json.dumps(state), encoding="utf-8")
+        self.start_server()
+        self.join(HALL)
+
+        self.wire.send({"type": "get_auction"})
+        board = self.wire.until("auction_board")
+        self.assertEqual(board["lots"], [])
+        self.assertEqual(board["receipts"],
+                         [{"id": lot["id"], "item": item, "coins": 0}])
+        self.wire.send({"type": "auction_claimed", "receipts": [lot["id"]]})
+        self.assertEqual(self.wire.until("auction_board")["receipts"], [])
+
     def test_real_capture_world_and_shop_frames(self):
         capture = ROOT / "captures" / "session-20261213-041729.jsonl"
         if not capture.exists():

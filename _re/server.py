@@ -144,6 +144,285 @@ def save_paintings():
     os.replace(tmp, PAINTINGS_PATH)
 
 
+AUCTION_PATH = os.path.join(STATE, "auction.json")
+AUCTION_MAX_LISTINGS = 8
+AUCTION_MAX_HOURS = 168
+
+
+def _valid_auction_id(value):
+    return (isinstance(value, list) and len(value) == 16
+            and all(type(v) is int and 0 <= v <= 255 for v in value))
+
+
+def _normalize_auction_item(raw, allow_empty=False):
+    if raw is None and allow_empty:
+        return None
+    if not isinstance(raw, dict):
+        return None
+    item_id, count = raw.get("id"), raw.get("n")
+    if type(item_id) is not int or not 0 <= item_id <= 65535:
+        return None
+    if type(count) is not int or not 0 <= count <= 65535:
+        return None
+    if not allow_empty and count < 1:
+        return None
+    numbers = []
+    for key, default in (("data", 0), ("trim", 0), ("mat", 0),
+                         ("surface_style", 0)):
+        value = raw.get(key, default)
+        if type(value) is not int or not 0 <= value <= 2**32 - 1:
+            return None
+        numbers.append(value)
+    armor = raw.get("armor_style")
+    if armor is not None and (type(armor) is not int or armor < 0):
+        return None
+    cosmetic = raw.get("cosmetic")
+    if cosmetic is not None and (type(cosmetic) is not int or cosmetic < 0):
+        return None
+    item = {"id": item_id, "n": count, "data": numbers[0],
+            "trim": numbers[1], "mat": numbers[2], "armor_style": armor,
+            "surface_style": numbers[3]}
+    if cosmetic is not None:
+        item["cosmetic"] = cosmetic
+    return item
+
+
+def load_auction():
+    try:
+        with open(AUCTION_PATH, encoding="utf-8") as f:
+            raw = json.load(f)
+    except (OSError, ValueError):
+        raw = {}
+    lots, receipts = [], []
+    if isinstance(raw, dict):
+        for entry in raw.get("lots", []) if isinstance(raw.get("lots"), list) else []:
+            if not isinstance(entry, dict):
+                continue
+            item = _normalize_auction_item(entry.get("item"))
+            price, ends = entry.get("price"), entry.get("ends")
+            if (not _valid_auction_id(entry.get("id"))
+                    or not isinstance(entry.get("seller_id"), str)
+                    or not isinstance(entry.get("seller"), str)
+                    or item is None or type(price) is not int or price < 1
+                    or type(ends) is not int):
+                continue
+            order_id = entry.get("order_id")
+            lots.append({"id": list(entry["id"]),
+                         "order_id": list(order_id) if _valid_auction_id(order_id) else list(entry["id"]),
+                         "seller_id": entry["seller_id"],
+                         "seller": entry["seller"], "item": item,
+                         "price": price, "ends": ends})
+        for entry in raw.get("receipts", []) if isinstance(raw.get("receipts"), list) else []:
+            if not isinstance(entry, dict):
+                continue
+            raw_item = entry.get("item")
+            item = _normalize_auction_item(raw_item, allow_empty=True)
+            coins = entry.get("coins", 0)
+            if (not _valid_auction_id(entry.get("id"))
+                    or not isinstance(entry.get("owner"), str)
+                    or (raw_item is not None and item is None)
+                    or type(coins) is not int or coins < 0):
+                continue
+            receipts.append({"id": list(entry["id"]),
+                             "owner": entry["owner"], "item": item,
+                             "coins": coins})
+    return {"lots": lots, "receipts": receipts}
+
+
+AUCTION = load_auction()
+
+
+def save_auction():
+    tmp = AUCTION_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(AUCTION, f, separators=(",", ":"))
+    os.replace(tmp, AUCTION_PATH)
+
+
+def expire_auction_lots(now):
+    """Move ended listings into their seller's receipts (lock held)."""
+    changed = False
+    kept = []
+    for lot in AUCTION["lots"]:
+        if lot["ends"] <= now:
+            AUCTION["receipts"].append({
+                "id": list(lot["id"]), "owner": lot["seller_id"],
+                "item": dict(lot["item"]) if lot["item"] is not None else None, "coins": 0})
+            changed = True
+        else:
+            kept.append(lot)
+    if changed:
+        AUCTION["lots"] = kept
+        save_auction()
+
+
+def auction_board_for(ident):
+    now = int(time.time())
+    with lock:
+        expire_auction_lots(now)
+        lots = [{"id": list(lot["id"]), "seller": lot["seller"],
+                 "item": dict(lot["item"]), "price": lot["price"],
+                 "ends": lot["ends"], "mine": lot["seller_id"] == ident}
+                for lot in AUCTION["lots"]]
+        receipts = [{"id": list(receipt["id"]),
+                     "item": dict(receipt["item"]) if receipt["item"] is not None else None,
+                     "coins": receipt["coins"]}
+                    for receipt in AUCTION["receipts"]
+                    if receipt["owner"] == ident]
+    return {"type": "auction_board", "now": now, "lots": lots,
+            "receipts": receipts}
+
+
+def broadcast_auction():
+    with lock:
+        targets = [(ident, CLIENTS.get(ident)) for ident, peer in SESSIONS.items()
+                   if peer.get("joined")]
+    for ident, sock in targets:
+        if sock is None:
+            continue
+        try:
+            send(sock, auction_board_for(ident))
+        except OSError:
+            pass
+
+
+def auction_decline(c, order_id, reason):
+    try:
+        send(c, {"type": "auction_declined", "id": order_id, "reason": reason})
+    except OSError:
+        pass
+
+
+def handle_auction_order(c, state, msg):
+    order = msg.get("order")
+    if not isinstance(order, dict):
+        return
+    order_id = order.get("id")
+    if not _valid_auction_id(order_id):
+        return
+    action = order.get("action")
+    if not isinstance(action, dict):
+        auction_decline(c, order_id, "Invalid auction order.")
+        return
+    kind = action.get("action")
+    now = int(time.time())
+    result = None
+    with lock:
+        expire_auction_lots(now)
+        if kind == "list":
+            item = _normalize_auction_item(action.get("item"))
+            price, hours = action.get("price"), action.get("hours")
+            if (item is None or type(price) is not int or not 1 <= price <= 10**9
+                    or type(hours) is not int or not 1 <= hours <= AUCTION_MAX_HOURS):
+                result = ("decline", "Invalid listing.")
+            elif any(lot.get("order_id") == order_id for lot in AUCTION["lots"]):
+                result = ("board", None)
+            else:
+                mine = [lot for lot in AUCTION["lots"]
+                        if lot["seller_id"] == state["id"]]
+                if len(mine) >= AUCTION_MAX_LISTINGS:
+                    result = ("decline",
+                              f"You can have {AUCTION_MAX_LISTINGS} listings up at once.")
+                else:
+                    AUCTION["lots"].append({
+                        "id": list(os.urandom(16)), "order_id": list(order_id),
+                        "seller_id": state["id"],
+                        "seller": state["name"], "item": item,
+                        # The client renders remaining time as (ends - now) * 20 / 1000
+                        # hours, so 50 seconds per listed hour matches the official
+                        # server's board values.
+                        "price": price, "ends": now + hours * 50})
+                    AUCTION["receipts"].append({
+                        "id": list(order_id), "owner": state["id"],
+                        "item": None, "coins": 0})
+                    save_auction()
+                    result = ("board", None)
+        elif kind == "buy":
+            lot_id, price = action.get("lot"), action.get("price")
+            if not _valid_auction_id(lot_id) or type(price) is not int or price < 1:
+                result = ("decline", "Invalid purchase.")
+            elif any(receipt["owner"] == state["id"]
+                     and receipt["id"] == order_id
+                     for receipt in AUCTION["receipts"]):
+                result = ("board", None)
+            else:
+                lot = next((entry for entry in AUCTION["lots"]
+                            if entry["id"] == lot_id), None)
+                if lot is None:
+                    result = ("decline", "That listing is no longer available.")
+                elif lot["seller_id"] == state["id"]:
+                    result = ("decline",
+                              "That's yours. Take it down on the Sell page.")
+                elif lot["price"] != price:
+                    result = ("decline", "The price has changed.")
+                else:
+                    AUCTION["lots"].remove(lot)
+                    AUCTION["receipts"].append({
+                        "id": list(order_id), "owner": state["id"],
+                        "item": dict(lot["item"]), "coins": 0})
+                    AUCTION["receipts"].append({
+                        "id": list(lot["id"]), "owner": lot["seller_id"],
+                        "item": None,
+                        "coins": lot["price"]})
+                    save_auction()
+                    result = ("board", None)
+        elif kind == "cancel":
+            lot_id = action.get("lot") if _valid_auction_id(action.get("lot")) else action.get("id")
+            slot = action.get("slot")
+            lot = None
+            if _valid_auction_id(lot_id):
+                lot = next((entry for entry in AUCTION["lots"]
+                            if entry["id"] == lot_id
+                            and entry["seller_id"] == state["id"]), None)
+            elif type(slot) is int and slot >= 0:
+                mine = [entry for entry in AUCTION["lots"]
+                        if entry["seller_id"] == state["id"]]
+                if slot < len(mine):
+                    lot = mine[slot]
+            if lot is None:
+                if any(receipt["owner"] == state["id"]
+                       and (receipt["id"] == order_id
+                            or (_valid_auction_id(lot_id) and receipt["id"] == lot_id))
+                       for receipt in AUCTION["receipts"]):
+                    result = ("board", None)
+                else:
+                    result = ("decline", "That listing is no longer available.")
+            else:
+                AUCTION["lots"].remove(lot)
+                AUCTION["receipts"].append({
+                    "id": list(order_id), "owner": state["id"],
+                    "item": dict(lot["item"]), "coins": 0})
+                save_auction()
+                result = ("board", None)
+        else:
+            result = ("decline", "Unknown auction action.")
+    if result[0] == "decline":
+        auction_decline(c, order_id, result[1])
+    else:
+        broadcast_auction()
+
+
+def handle_auction_claimed(c, state, msg):
+    raw_ids = msg.get("receipts")
+    keys = set()
+    if isinstance(raw_ids, list):
+        for value in raw_ids:
+            if _valid_auction_id(value):
+                keys.add(bytes(value).hex())
+    with lock:
+        before = len(AUCTION["receipts"])
+        AUCTION["receipts"] = [
+            receipt for receipt in AUCTION["receipts"]
+            if not (receipt["owner"] == state["id"]
+                    and bytes(receipt["id"]).hex() in keys)]
+        if len(AUCTION["receipts"]) != before:
+            save_auction()
+    try:
+        send(c, auction_board_for(state["id"]))
+    except OSError:
+        pass
+
+
 def wire_painting(painting):
     """Client-facing shared painting record (realm stays server/disk-only)."""
     return {"id": painting["id"], "author": painting["author"],
@@ -3474,7 +3753,11 @@ def handle(c, addr):
             elif t == "get_realm_props":
                 send(c, {"type": "realm_props", "realm": realm, "entries": []})
             elif t == "get_auction":
-                send(c, {"type": "auction_board", "now": int(time.time()), "lots": [], "receipts": []})
+                send(c, auction_board_for(state["id"]))
+            elif t == "auction_order":
+                handle_auction_order(c, state, msg)
+            elif t == "auction_claimed":
+                handle_auction_claimed(c, state, msg)
             elif t == "publish_painting":
                 painting = make_shared_painting(msg.get("painting"), state)
                 if painting is None:
