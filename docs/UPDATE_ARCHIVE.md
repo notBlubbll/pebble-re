@@ -22,7 +22,7 @@ server/client pair:
 | Hall illumination | WGSL curve unchanged | `full-illumination` archived optional cosmetic (off by default) |
 | Custom slash commands | 1602 removed `/heal`, `/fly`, `/spawnpoint`, `/speed`, `/summon` and most 1207 commands | `slash-prefix`, `god-mode`, `speed-command`, `tp-command`, `summon-1602` **keep** |
 | Creative/test gates | 14-gate creative-inventory cluster, operator/time/visit gates | `creative-unlocker` **keep**; `test-realm`, `v-trigger` opt-in |
-| Ground items | `PBGRND` +1 still required; three new 1602 ground variants are logged/ignored | keep ledger; implement new variants after semantics are known |
+| Ground items | `PBGRND` +1 still required; three new 1602 ground variants are logged/ignored | keep ledger + pickup sync fixes enabled by default (1602 network sync still flaky); implement new variants after semantics are known |
 
 The rest of this file is the historical 1207 snapshot/checklist.
 

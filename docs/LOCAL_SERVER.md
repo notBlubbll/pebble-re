@@ -121,6 +121,11 @@ following server-side mechanisms:
   Without the +1 replies the ground ledger (`PBGRND`), `pose_motion`
   (`PBMOTN`), mob frames (`PBMOBS`), channel chat (`PBCHST`) and mirror
   capability (`PBFRTV`, writes `client+0x8568`) stay disabled.
+- **Pickup sync fixes: keep enabled by default.** The 1602 network sync code is
+  still flaky, so retain our server-side pickup improvements: the +1 `PBGRND`
+  reply that enables the v4 ground ledger, and `take_ground_item` partial-take,
+  idempotent request-cache and `ground_news`/`ground_taken` handling. Keep
+  `PEBBLE_SYNC_PICKUP=1` (the default); `=0` is only for isolation testing.
 - `PEBBLE_SYNC_SIM`: **keep**. The 2026121602 client still speaks
   `mob_frame`, `mob_roles`, `living_mobs`, `clock` and `shots`; this is a
   multi-client emulation feature, not a client workaround.
@@ -154,7 +159,9 @@ following server-side mechanisms:
   for saved profiles. The clientside `tpa-unlocker` mod is therefore mostly
   redundant for 1602 but remains a safe fallback.
 - Ground-item ledger: **keep**. The three 1602 ground variants are now
-  logged and ignored pending their semantics (see Known limitations).
+  logged and ignored pending their semantics (see Known limitations). The
+  pickup sync fixes stay enabled by default as permanent improvements because
+  the game's network sync is still flaky.
 
 ## Known limitations
 

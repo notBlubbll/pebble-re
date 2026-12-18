@@ -510,6 +510,9 @@ NOTICE_TEST = os.environ.get("PEBBLE_NOTICE_TEST") == "1"
 # Sync-fix isolation toggles: each can be disabled independently so a new
 # client build can be tested with the corresponding server-side workaround
 # isolated out. PEBBLE_SYNC_SIM remains the legacy master switch for mob/sim.
+# Keep pickup sync fixes enabled by default: 1602 network sync is still flaky,
+# so PBGRND +1 and take_ground_item partial/idempotent handling stay in as
+# permanent improvements; set PEBBLE_SYNC_PICKUP=0 only for isolation tests.
 SYNC_PICKUP = os.environ.get("PEBBLE_SYNC_PICKUP", "1") != "0"
 SYNC_PITCH = os.environ.get("PEBBLE_SYNC_PITCH", "1") != "0"
 SYNC_MOB = os.environ.get("PEBBLE_SYNC_MOB", "1") != "0"
