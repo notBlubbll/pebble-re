@@ -191,8 +191,8 @@ the entry text String (`entry+0x00/+0x08/+0x10`), sets `entry+0x38 = 1` so
 the builder uses the from-name-only prefix with a space separator, and NOPs
 the six-byte text color-code gate at `0x140B90578` so section-sign colors are
 parsed in styled entries. Own lines use `style: "gold"` (`entry+0x39 == 1`)
-and become `§eName §8>> §eText`; other players use `style: "plain"` and become
-`§7Name §8>> §fText`. The 1207 hook was `0x140268bb6` with the color gate at
+and other players use `style: "plain"`; both become `§eName §8>> §fText` (yellow
+name, dark-gray `>>`, white message text). The 1207 hook was `0x140268bb6` with the color gate at
 `0x14109bbf8`; two 1207 live clients verified the real head portrait and both
 color schemes.
 

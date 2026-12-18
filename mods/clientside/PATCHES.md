@@ -433,8 +433,8 @@ The hook runs right after the styled-chat entry copy in the 1602 handler at
 `0x14031E290` (resume `0x14031E4AB`). The stub finds the chat Vec at
 `client+0x13848/+0x13850/+0x13858`, allocates new from-name and text strings
 with `0x141777B10`, rewrites the entry to
-`§eName §8>> §eText` (own, `style: "gold"`, `entry+0x39 == 1`) or
-`§7Name §8>> §fText` (other, `style: "plain"`), sets `entry+0x38 = 1`, and
+`§eName §8>> §fText` for both own (`style: "gold"`, `entry+0x39 == 1`) and
+other players (`style: "plain"`), sets `entry+0x38 = 1`, and
 frees the old strings with `0x141777B20`. The entry's look at
 `+0x30/+0x34` is left intact for the head portrait. The color gate at
 `0x140B90578` in draw routine `0x140B900B0` is NOPed so section-sign colors

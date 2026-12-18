@@ -175,8 +175,8 @@ class ServerProtocol(unittest.TestCase):
         self.assertIn("from", msg)
         style = msg.get("style")
         if style == "gold":
-            return f"\u00a7e{msg['from']['name']} \u00a78>> \u00a7e{msg['text']}"
-        return f"\u00a77{msg['from']['name']} \u00a78>> \u00a7f{msg['text']}"
+            return f"\u00a7e{msg['from']['name']} \u00a78>> \u00a7f{msg['text']}"
+        return f"\u00a7e{msg['from']['name']} \u00a78>> \u00a7f{msg['text']}"
 
     def progress(self):
         self.wire.send({"type": "get_progress"})
@@ -659,7 +659,7 @@ class ServerProtocol(unittest.TestCase):
             other.until("welcome")
             notice = self.wire.until("error")
             self.assertEqual(notice["message"],
-                             "" + "7" + "RegularGuest joined the world")
+                             "" + "7" + "§eRegularGuest§7 joined the world")
             self.wire.send({"type": "ping", "nonce": 94})
             while True:
                 msg = self.wire.recv()
@@ -669,7 +669,7 @@ class ServerProtocol(unittest.TestCase):
         finally:
             other.close()
         self.assertEqual(self.wire.until("error")["message"],
-                         "" + "7" + "RegularGuest left the world")
+                         "" + "7" + "§eRegularGuest§7 left the world")
 
     def test_custom_greeting_for_new_and_returning_players(self):
         self.stop_server()
@@ -739,7 +739,7 @@ class ServerProtocol(unittest.TestCase):
             time.sleep(0.4)
             notice = self.wire.until("error")
             self.assertEqual(notice["message"],
-                             "" + "a" + "RegularGuest joined the world")
+                             "" + "a" + "§eRegularGuest§a joined the world")
         finally:
             other.close()
 
@@ -944,7 +944,7 @@ class ServerProtocol(unittest.TestCase):
             other.until("joined")
             other.send({"type": "channel_chat", "text": "style test", "global": True})
             self.assertEqual(self.chat_line(other),
-                             "§eRegularGuest §8>> §estyle test")
+                             "§eRegularGuest §8>> §fstyle test")
         finally:
             other.close()
 
@@ -1053,27 +1053,27 @@ class ServerProtocol(unittest.TestCase):
             other.until("joined")
             self.wire.send({"type": "channel_chat", "text": "hello global", "global": True, "look": 123})
             self.assertEqual(self.chat_line(self.wire),
-                             "§eTest §8>> §ehello global")
+                             "§eTest §8>> §fhello global")
             self.assertEqual(self.chat_line(other),
-                             "§7Test §8>> §fhello global")
+                             "§eTest §8>> §fhello global")
             self.wire.send({"type": "chat", "text": "/global explicit global"})
             self.assertEqual(self.chat_line(self.wire),
-                             "§eTest §8>> §eexplicit global")
+                             "§eTest §8>> §fexplicit global")
             self.assertEqual(self.chat_line(other),
-                             "§7Test §8>> §fexplicit global")
+                             "§eTest §8>> §fexplicit global")
             self.wire.send({"type": "chat", "text": "/world explicit world"})
             self.assertEqual(self.chat_line(self.wire),
-                             "§eTest §8>> §eexplicit world")
+                             "§eTest §8>> §fexplicit world")
             self.wire.send({"type": "chat", "text": "untagged world chat"})
             self.assertEqual(self.chat_line(self.wire),
-                             "§eTest §8>> §euntagged world chat")
+                             "§eTest §8>> §funtagged world chat")
             self.wire.send({"type": "channel_chat", "text": ".world dot world chat",
                             "global": True})
             self.assertEqual(self.chat_line(self.wire),
-                             "§eTest §8>> §edot world chat")
+                             "§eTest §8>> §fdot world chat")
             self.wire.send({"type": "channel_chat", "text": "hall only", "global": False, "look": 123})
             self.assertEqual(self.chat_line(self.wire),
-                             "§eTest §8>> §ehall only")
+                             "§eTest §8>> §fhall only")
             other.send({"type": "ping", "nonce": 81})
             while True:
                 msg = other.recv()
@@ -1084,13 +1084,13 @@ class ServerProtocol(unittest.TestCase):
             other.until("joined")
             self.wire.send({"type": "channel_chat", "text": "same realm", "global": False, "look": 123})
             self.assertEqual(self.chat_line(other),
-                             "§7Test §8>> §fsame realm")
+                             "§eTest §8>> §fsame realm")
             self.wire.send({"type": "ping", "nonce": 80})
             self.wire.until("pong")
             self.wire.send({"type": "channel_chat", "text": "private", "global": False,
                             "friends": True, "look": 123})
             self.assertEqual(self.chat_line(self.wire),
-                             "§eTest §8>> §eprivate")
+                             "§eTest §8>> §fprivate")
             self.wire.send({"type": "ping", "nonce": 83})
             self.wire.until("pong")
             other.send({"type": "ping", "nonce": 82})
@@ -1107,15 +1107,15 @@ class ServerProtocol(unittest.TestCase):
         self.wire.send({"type": "channel_chat", "text": ".world dot world",
                         "global": True})
         self.assertEqual(self.chat_line(self.wire),
-                         "§eTest §8>> §edot world")
+                         "§eTest §8>> §fdot world")
         self.wire.send({"type": "channel_chat", "text": ".global dot global",
                         "global": False})
         self.assertEqual(self.chat_line(self.wire),
-                         "§eTest §8>> §edot global")
+                         "§eTest §8>> §fdot global")
         self.wire.send({"type": "channel_chat", "text": ".friends dot friends",
                         "global": True})
         self.assertEqual(self.chat_line(self.wire),
-                         "§eTest §8>> §edot friends")
+                         "§eTest §8>> §fdot friends")
 
     def test_untagged_chat_global_requires_explicit_opt_in(self):
         self.stop_server()
@@ -1131,13 +1131,13 @@ class ServerProtocol(unittest.TestCase):
             other.until("joined")
             self.wire.send({"type": "chat", "text": "fallback global"})
             self.assertEqual(self.chat_line(self.wire),
-                             "§eTest §8>> §efallback global")
+                             "§eTest §8>> §ffallback global")
             self.assertEqual(self.chat_line(other),
-                             "§7Test §8>> §ffallback global")
+                             "§eTest §8>> §ffallback global")
             self.wire.send({"type": "channel_chat", "text": "private", "global": False,
                             "friends": True})
             self.assertEqual(self.chat_line(self.wire),
-                             "§eTest §8>> §eprivate")
+                             "§eTest §8>> §fprivate")
             self.wire.send({"type": "ping", "nonce": 85})
             self.wire.until("pong")
             other.send({"type": "ping", "nonce": 84})
@@ -1177,11 +1177,11 @@ class ServerProtocol(unittest.TestCase):
             self.wire.send({"type": "channel_chat", "text": "friends secret", "global": False,
                             "friends": True})
             self.assertEqual(self.chat_line(self.wire),
-                             "§eTest §8>> §efriends secret")
+                             "§eTest §8>> §ffriends secret")
             self.wire.send({"type": "ping", "nonce": 203})
             self.wire.until("pong")
             self.assertEqual(self.chat_line(clients[0]),
-                             "§7Test §8>> §ffriends secret")
+                             "§eTest §8>> §ffriends secret")
             clients[1].send({"type": "ping", "nonce": 204})
             while True:
                 message = clients[1].recv()
@@ -1190,9 +1190,9 @@ class ServerProtocol(unittest.TestCase):
                     break
             self.wire.send({"type": "chat", "text": "/friends explicit private"})
             self.assertEqual(self.chat_line(self.wire),
-                             "§eTest §8>> §eexplicit private")
+                             "§eTest §8>> §fexplicit private")
             self.assertEqual(self.chat_line(clients[0]),
-                             "§7Test §8>> §fexplicit private")
+                             "§eTest §8>> §fexplicit private")
             clients[1].send({"type": "ping", "nonce": 208})
             while True:
                 message = clients[1].recv()
@@ -1205,7 +1205,7 @@ class ServerProtocol(unittest.TestCase):
             self.wire.send({"type": "channel_chat", "text": "after removal", "global": True,
                             "friends": True})
             self.assertEqual(self.chat_line(self.wire),
-                             "§eTest §8>> §eafter removal")
+                             "§eTest §8>> §fafter removal")
             self.wire.send({"type": "ping", "nonce": 205})
             self.wire.until("pong")
             for client in clients:
@@ -1276,7 +1276,7 @@ class ServerProtocol(unittest.TestCase):
             self.wire.send({"type": "channel_chat", "text": "after restart", "global": False,
                             "friends": True})
             self.assertEqual(self.chat_line(other),
-                             "§7Test §8>> §fafter restart")
+                             "§eTest §8>> §fafter restart")
         finally:
             other.close()
 
@@ -1295,16 +1295,16 @@ class ServerProtocol(unittest.TestCase):
             self.wire.send({"type": "outfit", "outfit": {"look": 123456}})
             self.wire.send({"type": "chat", "text": "with avatar"})
             self.assertEqual(self.chat_line(self.wire),
-                             "§eTest §8>> §ewith avatar")
+                             "§eTest §8>> §fwith avatar")
             self.assertEqual(self.chat_line(other),
-                             "§7Test §8>> §fwith avatar")
+                             "§eTest §8>> §fwith avatar")
             self.wire.send({"type": "publish_head_look", "look": 42})
             self.wire.send({"type": "publish_head_look", "look": True})
             self.wire.send({"type": "chat", "text": "updated avatar"})
             self.assertEqual(self.chat_line(self.wire),
-                             "§eTest §8>> §eupdated avatar")
+                             "§eTest §8>> §fupdated avatar")
             self.assertEqual(self.chat_line(other),
-                             "§7Test §8>> §fupdated avatar")
+                             "§eTest §8>> §fupdated avatar")
         finally:
             other.close()
 
@@ -1324,14 +1324,14 @@ class ServerProtocol(unittest.TestCase):
                 wire.until("pong")
             other.send({"type": "chat", "text": "unknown look"})
             self.assertEqual(self.chat_line(self.wire),
-                             "§7RegularGuest §8>> §funknown look")
+                             "§eRegularGuest §8>> §funknown look")
             self.assertEqual(self.chat_line(other),
-                             "§eRegularGuest §8>> §eunknown look")
+                             "§eRegularGuest §8>> §funknown look")
             self.wire.send({"type": "channel_chat", "text": "own look", "global": True, "look": 0})
             self.assertEqual(self.chat_line(self.wire),
-                             "§eTest §8>> §eown look")
+                             "§eTest §8>> §fown look")
             self.assertEqual(self.chat_line(other),
-                             "§7Test §8>> §fown look")
+                             "§eTest §8>> §fown look")
             other.send({"type": "publish_head_look", "look": 4321})
             other.send({"type": "ping", "nonce": 310})
             other.until("pong")
@@ -1342,7 +1342,7 @@ class ServerProtocol(unittest.TestCase):
         self.join(HALL)
         self.wire.send({"type": "chat", "text": "stored look"})
         self.assertEqual(self.chat_line(self.wire),
-                         "§eTest §8>> §estored look")
+                         "§eTest §8>> §fstored look")
         other = Wire(self.port)
         try:
             other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
@@ -1353,9 +1353,9 @@ class ServerProtocol(unittest.TestCase):
             self.wire.until("pong")
             other.send({"type": "chat", "text": "other look"})
             self.assertEqual(self.chat_line(other),
-                             "§eRegularGuest §8>> §eother look")
+                             "§eRegularGuest §8>> §fother look")
             self.assertEqual(self.chat_line(self.wire),
-                             "§7RegularGuest §8>> §fother look")
+                             "§eRegularGuest §8>> §fother look")
         finally:
             other.close()
 
@@ -1414,7 +1414,7 @@ class ServerProtocol(unittest.TestCase):
             self.assertEqual(update["players"], [{"id": PLAYER, "outfit": outfit}])
             self.wire.send({"type": "channel_chat", "text": "outfit look", "global": True})
             self.assertEqual(self.chat_line(other),
-                             "§7Test §8>> §foutfit look")
+                             "§eTest §8>> §foutfit look")
             self.wire.send({"type": "outfit", "outfit": {"look": True}})
             self.wire.send({"type": "outfit", "outfit": {"look": 2, "held": {"id": 2**16}}})
             self.wire.send({"type": "ping", "nonce": 313})

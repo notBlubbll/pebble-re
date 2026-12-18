@@ -1356,7 +1356,15 @@ def announce_connection(state, joined):
                   "realm": state.get("realm") if isinstance(state.get("realm"), dict)
                            else {"kind": "hall"}}
     else:
-        notice = notice_packet(text)
+        marker_styles = ("green", "success", "lightgray", "gray", "grey",
+                         "local", "mod", "custom")
+        if JOIN_NOTICE in marker_styles:
+            color = ("a" if JOIN_NOTICE in ("green", "success")
+                     else JOIN_NOTICE_COLOR)
+            notice = notice_packet(
+                f"\u00a7e{state['name']}\u00a7{color} {action} the world")
+        else:
+            notice = notice_packet(text)
     with lock:
         targets = [peer for ident, peer in SESSIONS.items()
                    if ident != state["id"] and peer.get("joined")]
