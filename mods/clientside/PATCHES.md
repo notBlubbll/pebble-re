@@ -13,7 +13,7 @@ clientside mods on **Pebble build 2026121602**.
   `summon_unlock_1207.py` is still pinned to it and is not loaded.
 - The names below are the built-in Python mods from
   `build_pbmod.default_mods`; `.pbmod` is only an optional export format.
-- The current set is **14 mods / 75 patches**; `mods\launch.cmd --dry-run`
+- The current set is **15 mods / 80 patches**; `mods\launch.cmd --dry-run`
   verifies it against the installed build.
 - Memory patching is the default: the installed executable is read, never
   modified, and the patches are applied to the suspended child's mapped image.
@@ -32,6 +32,7 @@ clientside mods on **Pebble build 2026121602**.
 | `chat-channels` | 0.1.0 | 1 | none |
 | `chat-notice` | 0.2.4 | 8 | `.reloc` `0x142B8E794`, 106 B; `.rdata` helper `0x14262E440`, snowman `0x14262E500`, immune `0x14262E5D0` |
 | `styled-chat-format` | 0.1.1 | 4 | `.rdata` `0x14262DF00`, 544 B |
+| `online-list-style` | 0.1.0 | 5 | `.text` `0x1422A3F70`, 98 B; `.data` `0x14233B3B0`, 8 B |
 | `summon-1602` | 0.1.0 | 3 | `.rdata` `0x14262E120`, 432 B; table `0x14262E300`, 304 B |
 | `full-illumination` | 0.1.0 | 1 | none (in-place text patch) |
 
@@ -448,6 +449,31 @@ render the literal `e` (previously `7`) in the gradient. The entry's look at
 `0x140B90578` in draw routine `0x140B900B0` is NOPed so section-sign colors
 render in styled chat text and names.
 
+## `online-list-style` - donator-orange own name in the Online list
+
+Version 0.1.0, 5 patches. The 98-byte wrapper lives in the unused `.text`
+padding at `0x1422A3F70` (0x90 bytes available) and the two colour globals
+live in the `.data` padding at `0x14233B3B0` (0x50 bytes available).
+
+| patch | location | original | replacement |
+|---|---|---|---|
+| `wrapper` | `0x1422A3F70` | 98 zero bytes | 98-byte wrapper |
+| `call-hook` | `0x1400AE255` | `E8 E6 40 74 00` | `E8 16 5D 1F 02` |
+| `main-color` | `0x1407F27D4` | `41 8D 9F FF FF FF 00` | `8B 1D D6 8B B4 01 90` |
+| `shadow-color` | `0x1407F2849` | `41 81 CF 3F 3F 3F 00` | `44 8B 3D 64 8B B4 01` |
+| `color-globals` | `0x14233B3B0` | 8 zero bytes | `FF FF FF FF 3F 3F 3F FF` |
+
+The Online list row loop calls the shared name-style routine `0x1407F2340`
+at `0x1400AE255` with the player's `name_styles` byte: `0=plain`, `1=gold`
+(remote players, default yellow `#FFBF26`), `2=pebble` (the viewer's own name,
+cyan/purple gradient). The wrapper checks the style argument on the caller
+stack: for style `2` it redraws through the plain path (`style 0`) with the
+plain-path main/shadow colours redirected to the two globals, setting them to
+donator orange `#FF8C00` (`0xFF008CFF`, BGRA) and shadow `#3F2300`
+(`0xFF00233F`) for the call, then restoring the white/gray defaults
+(`0xFFFFFFFF`/`0xFF3F3F3F`). Styles `0` and `1` tail-jump to `0x1407F2340`
+unchanged, so remote names stay yellow and chat/overhead styles are untouched.
+
 ## `summon-1602` - client-side `/summon <mob>`
 
 Version 0.1.0, 3 patches. The 432-byte stub is in `.rdata` at
@@ -512,6 +538,8 @@ region used below is zero-filled. File-backed caves:
 | region | cave VA | spare | user | stub size | left |
 |---|---|---|---:|---:|---:|
 | PE headers | `0x140000318` | `0xE8` (232) | `v-trigger` | 102 | `0x82` |
+| `.text` | `0x1422A3F70` | `0x90` (144) | `online-list-style` | 98 | `0x2E` |
+| `.data` | `0x14233B3B0` | `0x50` (80) | `online-list-style` globals | 8 | `0x48` |
 | `.xdata` | `0x142B5E640` | `0x1C0` (448) | `slash-prefix` main | 411 | `0x25` |
 | `.idata` | `0x142B6525C` | `0x1A4` (420) | `slash-prefix` spawn + gold | 253 + 100 | `0x43` |
 | `.tls` | `0x142B66010` | `0x1F0` (496) | `speed-command` | 417 | `0x4F` |

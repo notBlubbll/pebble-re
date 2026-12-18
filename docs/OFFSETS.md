@@ -649,6 +649,16 @@ fn curve(l: vec3<f32>) -> vec3<f32> {
   and dead flag `+0x2E7` never change. Other hits call the original function.
   Both paths jump back to `0x14031B453` (after the replaced call), because the
   5-byte hook jump does not push a return address.
+- Online list name style: the Tab player-list row loop calls the shared
+  name-style routine `0x1407F2340` at `0x1400AE255` with the roster entry's
+  `name_styles` byte (`0=plain`, `1=gold`/yellow, `2=pebble`/gradient). The
+  `online-list-style` mod hooks that call with a wrapper at `0x1422A3F70`
+  (`.text` padding) that maps style `2` to the plain path (`0`) with colours
+  from globals at `0x14233B3B0`/`0x14233B3B4` (`.data` padding): main
+  `#FF8C00` (donator orange, `0xFF008CFF` BGRA), shadow `#3F2300`
+  (`0xFF00233F`). The plain path colour instructions at `0x1407F27D4` and
+  `0x1407F2849` load from those globals (defaults white `#FFFFFF` / gray
+  `#3F3F3F`, restored after the orange call).
 
 ## Anchor reference
 

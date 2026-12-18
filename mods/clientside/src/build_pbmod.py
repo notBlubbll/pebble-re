@@ -369,6 +369,48 @@ def styled_chat_format(source):
     }
 
 
+def online_list_style(source):
+    """Package the Online-list donator-orange self-name style patch."""
+    import pefile
+    from . import online_list_style_1207 as bridge
+    pe = pefile.PE(data=bytes(source), fast_load=True)
+    checks = (
+        (bridge.WRAPPER_VA, bridge.WRAPPER_ORIGINAL, "wrapper padding"),
+        (bridge.CALL_VA, bridge.CALL_ORIGINAL, "Online-list call"),
+        (bridge.MAIN_COLOR_VA, bridge.MAIN_COLOR_ORIGINAL, "plain main colour"),
+        (bridge.SHADOW_COLOR_VA, bridge.SHADOW_COLOR_ORIGINAL, "plain shadow colour"),
+        (bridge.GLOBALS_VA, bridge.GLOBALS_ORIGINAL, "colour globals padding"),
+    )
+    for va, original, label in checks:
+        offset = pe.get_offset_from_rva(va - bridge.IMAGE_BASE)
+        if source[offset:offset + len(original)] != original:
+            raise ValueError(f"unexpected original {label} bytes")
+    return {
+        "name": "online-list-style",
+        "version": "0.1.0",
+        "target_build": 2026121602,
+        "target_sha256": bridge.SOURCE_SHA256,
+        "description": ("Renders the viewer's own Online list name (style pebble) "
+                        "in donator orange #FF8C00; remote players keep the default "
+                        "yellow gold style."),
+        "patches": [
+            {"name": "wrapper", "va": bridge.WRAPPER_VA,
+             "original": bridge.WRAPPER_ORIGINAL, "patch": bridge.WRAPPER},
+            {"name": "call-hook", "va": bridge.CALL_VA,
+             "original": bridge.CALL_ORIGINAL, "patch": bridge.make_call_patch()},
+            {"name": "main-color", "va": bridge.MAIN_COLOR_VA,
+             "original": bridge.MAIN_COLOR_ORIGINAL,
+             "patch": bridge.MAIN_COLOR_PATCH},
+            {"name": "shadow-color", "va": bridge.SHADOW_COLOR_VA,
+             "original": bridge.SHADOW_COLOR_ORIGINAL,
+             "patch": bridge.SHADOW_COLOR_PATCH},
+            {"name": "color-globals", "va": bridge.GLOBALS_VA,
+             "original": bridge.GLOBALS_ORIGINAL,
+             "patch": bridge.make_globals_patch()},
+        ],
+    }
+
+
 def chat_notice(source):
     """Package the local colored chat-notice injection hook."""
     import pefile
@@ -554,6 +596,7 @@ def default_mods(source):
         chat_channels(source),
         chat_notice(source),
         styled_chat_format(source),
+        online_list_style(source),
         summon_1602(source),
         full_illumination(source),
     ]

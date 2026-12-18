@@ -157,9 +157,10 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
             "creative-unlocker", "test-realm", "v-trigger", "tp-command",
             "god-mode", "speed-command", "tpa-unlocker",
             "slash-prefix", "pose-motion", "chat-channels", "chat-notice",
-            "styled-chat-format", "summon-1602", "full-illumination"})
+            "styled-chat-format", "online-list-style", "summon-1602",
+            "full-illumination"})
         combined, report = pbmod.apply_mods(self.source, mods)
-        self.assertEqual(len(report), 75)
+        self.assertEqual(len(report), 80)
         self.assertEqual(len(report), sum(len(m["patches"]) for m in mods))
         self.assertEqual(len(combined), len(self.source) + 0x800)
         pe = unlock_1207.pefile.PE(data=self.source, fast_load=True)
@@ -319,7 +320,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         expected, report = pbmod.apply_mods(self.source, mods)
         plan = memory_patch.memory_patch_plan(self.source, mods)
         self.assertEqual(len(plan), len(report))
-        self.assertEqual(len(plan), 75)
+        self.assertEqual(len(plan), 80)
         # Every mapped RVA must hit the same file bytes the on-disk patcher
         # validates, and writing the plan through the PE section map must
         # reproduce the on-disk result byte for byte.
@@ -384,8 +385,8 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
             launch.assert_called_once()
             popen.assert_not_called()
             mods = launch.call_args.args[1]
-            self.assertEqual(len(mods), 14)
-            self.assertEqual(sum(len(m["patches"]) for m in mods), 75)
+            self.assertEqual(len(mods), 15)
+            self.assertEqual(sum(len(m["patches"]) for m in mods), 80)
             self.assertFalse(cache.exists())
         with mock.patch.object(launcher.subprocess, "Popen", return_value=fake) as popen:
             self.assertEqual(launcher.main(["--game", str(INSTALLED), "--copy",
