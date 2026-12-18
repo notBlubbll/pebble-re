@@ -184,13 +184,15 @@ following server-side mechanisms:
   `dbo.world_chests`. Live 1602 verification in Home confirmed the client
   sends `edit_sign` on sign placement and Done, renders `signs`/`sign_changed`
   including `sign:null` deletion, and that a Hall sign is client-local only.
-- **Rails and minecarts:** live 1602 testing confirmed rail placement uses
-  `edit_blocks` (block id 45) and minecarts use `place_vehicle` with
-  `state.kind:0`, `stack:{id:315}` and `cell`, followed by `ride_vehicle` and
-  `move_vehicle` updates while riding. Both the C# and Python servers persist
-  rails in the block edit overlay and carts in the per-realm vehicle table, so
-  reconnecting/rejoining clients and other clients in the realm receive the
-  same rails and cart state. Disconnecting or changing realms clears the
+- **Rails, minecarts and shell boats:** live 1602 testing confirmed rail
+  placement uses `edit_blocks` (block id 45) and minecarts use `place_vehicle`
+  with `state.kind:0`, `stack:{id:315}` and `cell`, followed by `ride_vehicle`
+  and `move_vehicle` updates while riding. Shell Boats (items `558` Red Shell
+  / `559` Green Shell, UI action `Launch Boat`) use the same flow with
+  `state.kind:1`, `stack:{id:558}` and `p`/`yaw` (no `cell`), and also persist
+  across rejoin/restart and sync to other clients. Both the C# and Python
+  servers persist rails in the block edit overlay and vehicles in the
+  per-realm vehicle table. Disconnecting or changing realms clears the
   player's `rider` field on any vehicle and broadcasts `vehicle_news`.
 
 ## Known limitations

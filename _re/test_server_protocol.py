@@ -903,6 +903,43 @@ class ServerProtocol(unittest.TestCase):
         self.wire.send({"type": "get_vehicles", "realm": HOME, "after": None})
         self.assertEqual(self.wire.until("vehicles")["vehicles"], [])
 
+    def test_boat_vehicle_kind_persists_like_cart(self):
+        self.join(HOME)
+        boat = {"id": 777001,
+                "state": {"kind": 1, "stack": {"id": 558, "n": 1},
+                          "p": [10.5, 63.88, 12.5], "yaw": 0.25}}
+        self.wire.send({"type": "place_vehicle", "realm": HOME, "vehicle": boat})
+        placed = self.wire.until("vehicle_placed")
+        self.assertEqual((placed["realm"], placed["id"]), (HOME, 777001))
+        self.assertEqual(self.wire.until("vehicle_news")["vehicles"], [boat])
+        self.wire.send({"type": "ride_vehicle", "realm": HOME, "id": 777001,
+                        "on": True, "state": None})
+        self.assertEqual(self.wire.until("vehicle_ride")["ok"], True)
+        news = self.wire.until("vehicle_news")
+        self.assertEqual(news["vehicles"][0]["rider"], PLAYER)
+        self.wire.send({"type": "ride_vehicle", "realm": HOME, "id": 777001,
+                        "on": False})
+        self.assertEqual(self.wire.until("vehicle_ride")["ok"], True)
+        self.assertNotIn("rider", self.wire.until("vehicle_news")["vehicles"][0])
+        moved = dict(boat["state"], p=[10.2, 63.88, 8.5],
+                     v=[-0.1, 0.0, -6.5])
+        self.wire.send({"type": "move_vehicle", "realm": HOME, "id": 777001,
+                        "state": moved})
+        self.assertEqual(self.wire.until("vehicle_moved")["state"], moved)
+        self.stop_server()
+        self.start_server()
+        self.join(HOME)
+        self.wire.send({"type": "get_vehicles", "realm": HOME, "after": None})
+        vehicles = self.wire.until("vehicles")["vehicles"]
+        self.assertEqual(len(vehicles), 1)
+        self.assertEqual(vehicles[0]["state"], moved)
+        self.assertNotIn("rider", vehicles[0])
+        self.wire.send({"type": "take_vehicle", "realm": HOME, "request": 9,
+                        "id": 777001})
+        self.wire.until("vehicle_news")
+        self.assertEqual(self.wire.until("vehicle_taken")["stack"],
+                         boat["state"]["stack"])
+
     def test_vehicle_rider_clears_on_realm_leave(self):
         self.join(HOME)
         other = Wire(self.port)

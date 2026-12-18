@@ -450,9 +450,12 @@ Live 1602 placement of a Minecart sends `place_vehicle` with
 `ride_vehicle` uses `on:true,state:null`; riding then emits `move_vehicle`
 updates with `along`, `off_rail`, `tilt` and `v`. Rails are ordinary block
 edits: placing a Rail sends `edit_blocks` with block id 45 states such as
-`2896` (`data 16`) or `2881` (`data 1`). The local servers clear a vehicle's
-`rider` field when that player leaves the realm or disconnects, broadcasting
-an updated `vehicle_news` to the remaining peers.
+`2896` (`data 16`) or `2881` (`data 1`). Shell Boats (items `558` Red Shell
+and `559` Green Shell; the action label is `Launch Boat`) use the same
+vehicle flow with `state.kind:1`, `stack:{id:558,n:1}`, `p` and `yaw` (no
+`cell`); riding/moving emits `move_vehicle` with `kind:1` and `v`. The local
+servers clear a vehicle's `rider` field when that player leaves the realm or
+disconnects, broadcasting an updated `vehicle_news` to the remaining peers.
 
 ### Signs (build 2026121602 live verification)
 
