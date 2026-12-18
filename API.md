@@ -3,13 +3,12 @@
 Reverse-engineered from the installed **2026121602** Windows client
 (`Pebble.exe`, SHA-256
 `ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`), plus
-public endpoint checks made on 2026-12-16 against the earlier **2026121207**
-build (SHA-256
-`8ade0046db32508823d699e5fdaf936ad945e6850a4a7be91f7b71146d535610`). No live
-endpoint checks were made for 2026121602.
+public endpoint checks made on 2026-12-16 and 2026-12-18 (the `/api/online`
+shape was re-checked live on 2026-12-18).
 
 The website base URL is the `website` field in `assets/shared-server.json`
 (default `https://pebbleworlds.com`; override with `PEBBLE_WEB_URL`). Website
+checks for `/api/online` were refreshed on 2026-12-18; website
 requests are ordinary HTTP(S) and separate from the game socket
 (`tls://pebbleworlds.com:28443` by default). In the table below, offsets are
 file offsets in the installed 2026121602 `Pebble.exe`, not image-base VAs.
@@ -134,22 +133,33 @@ these telemetry endpoints.
 
 `/api/online` is **not referenced by the 2026121602 client** (the literal is
 absent from the 45,645,824-byte image; it was also absent from 2026121207). It is a public
-website endpoint used by `_re/proxy.py`'s owner-warning poller. `GET
-https://pebbleworlds.com/api/online` returned JSON on 2026-12-16 with this
-shape:
+website endpoint used by the website's `online-bar.js` and by `_re/proxy.py`'s
+owner-warning poller. `GET https://pebbleworlds.com/api/online` returned JSON on
+2026-12-16 and again on 2026-12-18 with this shape:
 
 ```json
 {
   "online": [
-    {"name": "ABuREmdet_orange6", "style": "plain"},
-    {"name": "AstraFortuna", "style": "plain"}
+    {"name": "88Fruits", "style": "plain"},
+    {"name": "pebble", "style": "pebble"}
   ],
   "counts": {"online": 14, "guests": 8, "bots": 4},
   "users": 3583,
   "active": 3583,
-  "latest": {"name": "MIKKUT", "style": "plain"}
+  "latest": {"name": "roadkillr", "style": "plain"}
 }
 ```
+
+Live 2026-12-18 checks: `counts.online` matched the length of the `online`
+array (for example 14 online / `counts.online: 14`), `online` is sorted
+case-insensitively by name and uses `style` values `plain` and `pebble`,
+`counts` also carries `guests` and `bots`, and `users`/`active` were equal in
+the observed responses. Query strings such as `?count=1` or `?simple` are
+ignored and return the same document. `GET /api/online` is the only public
+website endpoint found that reports an online count; `/api/online/`,
+`/api/online/count`, `/api/status`, `/api/stats` and similar paths return 404,
+while `/api/session` returns website/server configuration (`serverName`,
+`serverAddress`) rather than counts.
 
 The proxy polls this endpoint immediately on connection and then every 300
 seconds by default. If an `online[].name` matches the configured owner name
@@ -170,17 +180,50 @@ The poller never forwards anything upstream. It is controlled by:
 | `PEBBLE_PROXY_OWNER_WARNING_TIMEOUT` | `10` | HTTP timeout in seconds |
 | `PEBBLE_PROXY_OWNER_NAME` | `pebble` | account name to watch for |
 
-## Local bridges and emulators
+## Local server online-count API
 
-- `_re/local_auth.py` implements only `POST /api/game-login` for loopback
-  testing (guest or optional SQLite password accounts). It does not implement
-  device-code or telemetry endpoints.
-- `_re/legacy_web_bridge.py` forwards `/api/game-login`, `/api/device/start`,
-  `/api/device/poll`, `/api/game-start`, `/api/game-crash` and
-  `/api/game-report` to the official website over HTTPS, and returns `404` for
-  `/api/latest`.
+Our local server implementations expose the same online-count information:
+
+- **C# `znw_pb-server` admin API** (loopback, bearer token from
+  `runtime/<profile>/admin-api-token.txt`):
+  - `GET /v1/status` → `{"players": ["test"], "online": 1}`
+  - `GET /v1/online` (alias `GET /api/online`) → official-compatible document:
+    ```json
+    {
+      "online": [{"name": "test", "style": "pebble"}],
+      "counts": {"online": 1, "guests": 0, "bots": 0},
+      "users": 12,
+      "active": 12,
+      "latest": {"name": "test", "style": "pebble"}
+    }
+    ```
+    `online` is sorted case-insensitively and includes only joined sessions;
+    `counts.online` is its length; `guests` and `bots` are `0` (the server has
+    no separate guest/bot pool); `users` and `active` are counts from
+    `dbo.players`; `latest` is the newest `dbo.players` row by `first_seen`.
+  - `POST /v1/chat` remains the local chat/notice control.
+- **Python `_re/server.py` admin API** (loopback, bearer token from
+  `PEBBLE_ADMIN_API_PORT` / `PEBBLE_ADMIN_API_TOKEN_FILE`):
+  - `GET /v1/status` → `{"players": [...], "online": N}`
+  - `GET /v1/online` (alias `GET /api/online`) → the same official-compatible
+    shape; `users`/`active` count local `player*.json` state files and
+    `latest` is best-effort when the newest player is online.
+  - `POST /v1/chat` remains unchanged.
+- **`_re/local_auth.py` website API** (`http://127.0.0.1:28081`):
+  - `POST /api/game-login` (guest or optional SQLite password accounts).
+  - `GET /api/online` returns the official-compatible document. By default it
+    is empty (`online: []`, zero counts); set `PEBBLE_ONLINE_URL` (for example
+    `http://127.0.0.1:28086/v1/online`) and
+    `PEBBLE_ADMIN_API_TOKEN_FILE` to bridge it to a local game server's admin
+    API.
+  - It does not implement device-code or telemetry endpoints.
+- **`_re/legacy_web_bridge.py`** forwards `/api/game-login`,
+  `/api/device/start`, `/api/device/poll`, `/api/game-start`,
+  `/api/game-crash`, `/api/game-report` and `/api/online` to the official
+  website over HTTPS, and returns `404` for `/api/latest`.
 - `_re/server.py` is a game-protocol emulator; it does not validate website
-  tickets on the socket and does not serve website `/api/` endpoints.
+  tickets on the socket and does not serve website `/api/` endpoints directly
+  (use its admin API or `_re/local_auth.py`).
 
 ## Open / unverified
 

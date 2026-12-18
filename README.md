@@ -85,8 +85,11 @@ verified static deltas from the 2026121602 offset reports; docs that still cite
   `portal_ground_item` (maker, portal, reverse), `throw_ground_coins`
   (coins) and `take_ground_items` (claims). Most new client variants are not
   handled by the local server yet; see [`PROTOCOL.md`](PROTOCOL.md#build-2026121602-enum-rescan).
-  The website `/api/` endpoint set is unchanged (same seven client endpoints;
-  `/api/online` remains proxy-only).
+  The official website `/api/` endpoint set is unchanged (same seven client
+  endpoints; `/api/online` is website/proxy-only, not called by the client).
+  Our local servers now expose online counts through the admin API
+  (`/v1/online`, `/api/online`) and `_re/local_auth.py` can serve `/api/online`;
+  see [`API.md`](API.md).
 - **Sync / patch status**: the 1602 client sends its own `PB...` v3 pings
   (89 distinct tags live). The local server's +1 pongs set `PBMOTN` (pose
   motion), `PBCHST` (channel chat), `PBGRND` (ground ledger), `PBMOBS`

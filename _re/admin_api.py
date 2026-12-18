@@ -34,9 +34,13 @@ class AdminHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.authorized():
             return
-        if self.path != "/v1/status":
-            return self.reply(404, {"error": "not found"})
-        self.reply(200, self.server.game_status())
+        if self.path == "/v1/status":
+            return self.reply(200, self.server.game_status())
+        if self.path in ("/v1/online", "/api/online"):
+            if getattr(self.server, "game_online", None) is None:
+                return self.reply(404, {"error": "not found"})
+            return self.reply(200, self.server.game_online())
+        self.reply(404, {"error": "not found"})
 
     def do_POST(self):
         if not self.authorized():
@@ -73,7 +77,7 @@ class AdminHandler(BaseHTTPRequestHandler):
                          "rendering_verified": False})
 
 
-def start(port, token, game_status, game_message):
+def start(port, token, game_status, game_message, game_online=None):
     """Start the authenticated API; binding failures are fatal to startup."""
     if (not 1 <= port <= 65535 or not isinstance(token, str) or len(token) < 32
             or not token.isascii() or not all(33 <= ord(c) <= 126 for c in token)):
@@ -83,5 +87,6 @@ def start(port, token, game_status, game_message):
     server.admin_token = token
     server.game_status = game_status
     server.game_message = game_message
+    server.game_online = game_online
     threading.Thread(target=server.serve_forever, name="pebble-admin-api", daemon=True).start()
     return server

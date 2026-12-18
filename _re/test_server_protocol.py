@@ -1489,7 +1489,18 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(request("GET", "/v1/status")[0], 401)
         self.assertEqual(request("GET", "/v1/status", headers={**auth, "Origin": "https://example.invalid"})[0], 403)
         status, payload = request("GET", "/v1/status", headers=auth)
-        self.assertEqual((status, payload["players"]), (200, ["Test"]))
+        self.assertEqual((status, payload["players"], payload["online"]),
+                         (200, ["Test"], 1))
+        for path in ("/v1/online", "/api/online"):
+            status, payload = request("GET", path, headers=auth)
+            self.assertEqual(status, 200)
+            self.assertEqual(payload["online"],
+                             [{"name": "Test", "style": "pebble"}])
+            self.assertEqual(payload["counts"],
+                             {"online": 1, "guests": 0, "bots": 0})
+            self.assertIn("users", payload)
+            self.assertIn("active", payload)
+            self.assertIn("latest", payload)
         status, payload = request("POST", "/v1/chat", json.dumps({"text": "server notice"}), auth)
         self.assertEqual((status, payload["sent"], payload["rendering_verified"]), (200, 1, False))
         self.assertEqual(self.wire.until("error")["message"], "server notice")

@@ -17,6 +17,12 @@ except ImportError:
     import accounts
 
 
+def default_online_payload():
+    return {"online": [],
+            "counts": {"online": 0, "guests": 0, "bots": 0},
+            "users": 0, "active": 0, "latest": None}
+
+
 class GuestLogin(BaseHTTPRequestHandler):
     def log_message(self, *args):
         # Never write login requests, usernames, passwords or tokens to logs.
@@ -44,6 +50,19 @@ class GuestLogin(BaseHTTPRequestHandler):
             pass
         self.close_connection = True
         return self.reply(status, payload)
+
+    def do_GET(self):
+        if self.path.split("?", 1)[0] != "/api/online":
+            return self.reply(404, {"error": "not found"})
+        if (self.headers.get("Origin")
+                or self.headers.get("Host", "").split(":")[0] not in ("127.0.0.1", "localhost")):
+            return self.reply(403, {"error": "local client only"})
+        provider = getattr(self.server, "online_provider", None)
+        try:
+            payload = provider() if provider else default_online_payload()
+        except Exception:
+            return self.reply(503, {"error": "online status unavailable"})
+        return self.reply(200, payload)
 
     def do_POST(self):
         if self.path != "/api/game-login":
@@ -79,6 +98,18 @@ def main():
     args = parser.parse_args()
     server = ThreadingHTTPServer(("127.0.0.1", args.port), GuestLogin)
     server.account_db = os.environ.get("PEBBLE_ACCOUNT_DB")
+    online_url = os.environ.get("PEBBLE_ONLINE_URL")
+    token_file = os.environ.get("PEBBLE_ADMIN_API_TOKEN_FILE")
+    if online_url and token_file:
+        import urllib.request
+        def online_provider():
+            with open(token_file, encoding="utf-8") as f:
+                token = f.read().strip()
+            request = urllib.request.Request(
+                online_url, headers={"Authorization": "Bearer " + token})
+            with urllib.request.urlopen(request, timeout=3) as response:
+                return json.loads(response.read(65536).decode("utf-8"))
+        server.online_provider = online_provider
     try:
         server.serve_forever()
     except KeyboardInterrupt:

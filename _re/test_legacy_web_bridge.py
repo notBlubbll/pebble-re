@@ -71,6 +71,12 @@ class LegacyWebBridgeTest(unittest.TestCase):
         self.assertEqual(self.requests[0][:3], ("POST", "/api/game-login", body))
         self.assertEqual(self.requests[0][3]["Content-Type"], "application/json")
 
+    def test_online_endpoint_is_forwarded(self):
+        status, result = self.request("GET", "/api/online")
+        self.assertEqual(status, 200)
+        self.assertEqual(result, b'{"ticket":"synthetic"}')
+        self.assertEqual(self.requests[0][:3], ("GET", "/api/online", None))
+
     def test_foreign_origins_and_redirects_are_blocked(self):
         self.assertEqual(self.request("POST", "/api/game-login", b"{}",
                                       {"Origin": "https://example.invalid"})[0], 403)

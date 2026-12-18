@@ -3373,7 +3373,42 @@ def handle_friend_action(c, state, msg):
 
 def admin_status():
     with lock:
-        return {"players": [s["name"] for s in SESSIONS.values() if s.get("joined")]}
+        players = sorted((s["name"] for s in SESSIONS.values() if s.get("joined")),
+                         key=str.casefold)
+        return {"players": players, "online": len(players)}
+
+
+def admin_online():
+    with lock:
+        entries = []
+        for s in SESSIONS.values():
+            if not s.get("joined") or not isinstance(s.get("name"), str):
+                continue
+            entries.append({"name": s["name"],
+                            "style": "pebble" if name_style(s) == "pebble" else "plain"})
+        entries.sort(key=lambda entry: entry["name"].casefold())
+    users = active = 0
+    latest = None
+    try:
+        names = os.listdir(STATE)
+        files = [name for name in names
+                 if name == "player.json"
+                 or (name.startswith("player-") and name.endswith(".json"))]
+        users = active = len(files)
+        if files:
+            newest = max(files, key=lambda name: os.path.getmtime(os.path.join(STATE, name)))
+            ident = (FIXED if newest == "player.json"
+                     else newest[len("player-"):-len(".json")])
+            with lock:
+                peer = SESSIONS.get(ident)
+                if peer and isinstance(peer.get("name"), str):
+                    latest = {"name": peer["name"],
+                              "style": "pebble" if name_style(peer) == "pebble" else "plain"}
+    except OSError:
+        pass
+    return {"online": entries,
+            "counts": {"online": len(entries), "guests": 0, "bots": 0},
+            "users": users, "active": active, "latest": latest}
 
 def admin_message(kind, text, target, style="plain", from_name=""):
     if kind == "notice":
@@ -4974,7 +5009,8 @@ srv.bind(("127.0.0.1", PORT)); srv.listen(8)
 if os.environ.get("PEBBLE_ADMIN_API_PORT"):
     with open(os.environ["PEBBLE_ADMIN_API_TOKEN_FILE"], encoding="utf-8") as f:
         token = f.read().strip()
-    admin_api.start(int(os.environ["PEBBLE_ADMIN_API_PORT"]), token, admin_status, admin_message)
+    admin_api.start(int(os.environ["PEBBLE_ADMIN_API_PORT"]), token,
+                    admin_status, admin_message, admin_online)
 log("listening")
 while True:
     try:

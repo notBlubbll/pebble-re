@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 FORWARDED = {
     "/api/game-login", "/api/device/start", "/api/device/poll",
     "/api/game-start", "/api/game-crash", "/api/game-report",
+    "/api/online",
 }
 MAX_BODY = 1024 * 1024
 

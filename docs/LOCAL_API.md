@@ -18,7 +18,13 @@ mod now renders the local server's marked `error` notices/greetings locally
 `styled_chat` lines with gold/plain styles. Other 1207 observations below
 remain historical unless noted.
 
-- `GET /v1/status`: names of currently joined local players.
+- `GET /v1/status`: names of currently joined local players plus `online`
+  count: `{"players": ["Test"], "online": 1}`.
+- `GET /v1/online` (alias `GET /api/online`): official-compatible online
+  document with `online` entries (`name`, `style`), `counts`
+  (`online`, `guests`, `bots`), `users`, `active` and `latest`. `counts.online`
+  equals the online list length. The C# `znw_pb-server` admin API exposes the
+  same paths with the same response shape.
 - `POST /v1/chat`: JSON `{ "text": "...", "kind": "notice" }` sends the
   captured senderless `error` packet. It displays as an error, not necessarily
   normal chat. `kind` defaults to `notice`.
