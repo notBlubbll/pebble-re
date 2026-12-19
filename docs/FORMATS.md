@@ -195,7 +195,7 @@ offline **`PlayerSave`** record (`struct PlayerSave with 39 elements`):
 | source | `home_layout` present? |
 |---|---|
 | progress saves (`Snapshot`) - Python state and dev DB, `test` = `a4baae40d69a21f45fbd2ae9262bc2c9` | no |
-| `dbo.players.player_json` for `test` | no - `{"home_seed":9463094174888386366,"mode":"spectator"}` |
+| `dbo.players.player_json` for `test` | no - only `home_seed` (u64) and `mode` are stored |
 | `dbo.worlds` columns | no layout column (`realm_key, kind, owner, dimension_key, seed, terrain, revision, chest_revision`) |
 | Python `STATE/player-<id>.json` | no - `{"home_seed": ...}` only |
 | all JSON under `_re/local-profile` | no occurrence of `home_layout` |
