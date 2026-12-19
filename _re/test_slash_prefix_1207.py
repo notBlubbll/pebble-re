@@ -303,7 +303,13 @@ class SlashPrefixCodeTests(unittest.TestCase):
         got = self._run_chat(b"/hub")
         self.assertEqual(got["end"], 0x14003FB60)
         self.assertEqual(got["text"][:4], b".hub")
-        self.assertEqual(got["pending"], 0xFFFF)
+        self.assertEqual(got["pending"], bridge.ARM_TICKS)
+
+    def test_hub_arm_value_is_bounded(self):
+        self.assertLessEqual(bridge.ARM_TICKS, 0x1000)
+        helper = bridge.make_helper()
+        self.assertEqual(struct.unpack_from("<H", helper, bridge.ARM_OFFSET)[0],
+                         bridge.ARM_TICKS)
 
     def test_clear_chat_and_aliases(self):
         got = self._run_chat(b"/clearchat")
@@ -324,42 +330,69 @@ class SlashPrefixCodeTests(unittest.TestCase):
                 self.assertEqual(got["text"][:len(text)], text)
                 self.assertEqual(got["rdi"], len(text))
 
-    def test_tick_helper_snaps_or_decrements(self):
+    def _run_ticks(self, machine, client, ticks, stack=0x40001000):
+        machine.reg_write(UC_X86_REG_RSI, client)
+        machine.reg_write(UC_X86_REG_RSP, stack)
+        for _ in range(ticks):
+            machine.emu_start(bridge.TICK_ADDRESS, bridge.TICK_RESUME, count=200)
+            self.assertEqual(machine.reg_read(UC_X86_REG_RIP), bridge.TICK_RESUME)
+
+    def _pending(self, machine):
+        return struct.unpack("<H", bytes(machine.mem_read(
+            bridge.HELPER_ADDRESS + bridge.PENDING_OFFSET, 2)))[0]
+
+    def test_tick_helper_snaps_once_then_disarms(self):
         machine = self._machine()
-        client, stack = 0x30000000, 0x40001000
-        # pending armed, player away from Hall spawn -> snap and disarm
+        client = 0x30000000
         machine.mem_write(bridge.HELPER_ADDRESS + bridge.PENDING_OFFSET, struct.pack("<H", 5))
         machine.mem_write(client + 0x8570, struct.pack("<i", 1))
         machine.mem_write(client + 0x14550, struct.pack("<fff", 1.0, 2.0, 3.0))
         machine.mem_write(client + 0x1455C, struct.pack("<fff", 4.0, 5.0, 6.0))
         machine.mem_write(client + 0x14568, struct.pack("<fff", 7.0, 8.0, 9.0))
-        machine.reg_write(UC_X86_REG_RSI, client)
-        machine.reg_write(UC_X86_REG_RSP, stack)
-        ends = []
-        def hook(uc, address, size, userdata):
-            if address == bridge.TICK_RESUME:
-                ends.append(address); uc.emu_stop()
-        machine.hook_add(UC_HOOK_CODE, hook)
-        machine.emu_start(bridge.TICK_ADDRESS, 0, count=200)
-        self.assertEqual(ends, [bridge.TICK_RESUME])
+        machine.mem_write(client + 0x14574, struct.pack("<f", 0.25))
+        machine.mem_write(client + 0x14578, struct.pack("<f", 0.5))
+        self._run_ticks(machine, client, 1)
         pos = struct.unpack("<fff", bytes(machine.mem_read(client + 0x14550, 12)))
         for a, b in zip(pos, HALL_SPAWN):
             self.assertAlmostEqual(a, b, places=3)
-        self.assertEqual(struct.unpack("<H", bytes(machine.mem_read(
-            bridge.HELPER_ADDRESS + bridge.PENDING_OFFSET, 2)))[0], 0)
         self.assertEqual(struct.unpack("<fff", bytes(machine.mem_read(client + 0x14568, 12))),
                          (0.0, 0.0, 0.0))
-        # already at Hall spawn -> decrement pending only
+        # the camera belongs to the player: the /hub snap must not force yaw/pitch
+        self.assertEqual(struct.unpack("<f", bytes(machine.mem_read(client + 0x14574, 4)))[0], 0.25)
+        self.assertEqual(struct.unpack("<f", bytes(machine.mem_read(client + 0x14578, 4)))[0], 0.5)
+        self.assertEqual(self._pending(machine), 0)
+        # with the counter cleared a later tick must not touch the player
+        machine.mem_write(client + 0x14550, struct.pack("<fff", 9.0, 9.0, 9.0))
+        self._run_ticks(machine, client, 1)
+        self.assertEqual(struct.unpack("<fff", bytes(machine.mem_read(client + 0x14550, 12))),
+                         (9.0, 9.0, 9.0))
+
+    def test_tick_helper_counter_drains_and_expires(self):
         machine = self._machine()
-        machine.mem_write(bridge.HELPER_ADDRESS + bridge.PENDING_OFFSET, struct.pack("<H", 5))
+        client = 0x30000000
+        machine.mem_write(bridge.HELPER_ADDRESS + bridge.PENDING_OFFSET, struct.pack("<H", 3))
         machine.mem_write(client + 0x8570, struct.pack("<i", 1))
         machine.mem_write(client + 0x14550, struct.pack("<fff", *HALL_SPAWN))
-        machine.reg_write(UC_X86_REG_RSI, client)
-        machine.reg_write(UC_X86_REG_RSP, stack)
-        machine.hook_add(UC_HOOK_CODE, hook)
-        machine.emu_start(bridge.TICK_ADDRESS, 0, count=200)
-        self.assertEqual(struct.unpack("<H", bytes(machine.mem_read(
-            bridge.HELPER_ADDRESS + bridge.PENDING_OFFSET, 2)))[0], 4)
+        # standing on the spawn point drains the counter one tick at a time
+        for expected in (2, 1, 0):
+            self._run_ticks(machine, client, 1)
+            self.assertEqual(self._pending(machine), expected)
+        # expired: stepping away no longer snaps the player back
+        machine.mem_write(client + 0x14550, struct.pack("<fff", 1.0, 2.0, 3.0))
+        self._run_ticks(machine, client, 1)
+        self.assertEqual(struct.unpack("<fff", bytes(machine.mem_read(client + 0x14550, 12))),
+                         (1.0, 2.0, 3.0))
+
+    def test_tick_helper_ignores_other_realms(self):
+        machine = self._machine()
+        client = 0x30000000
+        machine.mem_write(bridge.HELPER_ADDRESS + bridge.PENDING_OFFSET, struct.pack("<H", 5))
+        machine.mem_write(client + 0x8570, struct.pack("<i", 0))
+        machine.mem_write(client + 0x14550, struct.pack("<fff", 1.0, 2.0, 3.0))
+        self._run_ticks(machine, client, 1)
+        self.assertEqual(self._pending(machine), 5)
+        self.assertEqual(struct.unpack("<fff", bytes(machine.mem_read(client + 0x14550, 12))),
+                         (1.0, 2.0, 3.0))
 
 
 if __name__ == "__main__":

@@ -215,7 +215,7 @@ proxy's item-entity mirror.
 
 ### Slash-prefix direct commands
 
-**Mod:** `slash-prefix` (0.5.0, 14 patches)
+**Mod:** `slash-prefix` (0.5.3, 14 patches)
 
 | Command | Behavior |
 |---|---|
@@ -226,7 +226,7 @@ proxy's item-entity mirror.
 | `/gold <n>` | Parse a non-negative decimal amount, write the client coins field `client+0x12F68`, and print `Gold set.`. Local only. |
 | `/spawn` | In the Hall (`client+0x8570 == 1`) copy the Hall spawn into the canonical spawn `client+0x1474C`/`0x14754` and the respawn copy `0x14404`/`0x1440C`; otherwise use the canonical spawn. Reset position/previous/velocity state and print `Respawned.`. |
 | `/setspawn`, `/spawnpoint` | Copy the current position to the canonical spawn `0x1474C`/`0x14754`, the respawn copy `0x14404`/`0x1440C` and the Hall spawn data, then forward `.setspawn`/`.spawnpoint` so the local server persists it and confirms in chat. |
-| `/hub` | Arm a pending Hall-spawn snap (2-byte counter) and rewrite to `.hub`; the proxy or local server joins the Hall, and the per-tick helper snaps position to the Hall spawn once the join settles. |
+| `/hub` | Arm a bounded Hall-spawn snap (2-byte counter, 600 ticks) and rewrite to `.hub`; the proxy or local server joins the Hall, and the per-tick helper drains the counter and snaps position to the Hall spawn once, leaving the look direction alone. |
 | `/clearchat` | Left as stock `/clearchat`; the stock client clears the chat window. |
 | `/cc`, `/cls` | Exact aliases (no arguments) that call the stock slash dispatcher with `/clearchat` directly. |
 
@@ -481,7 +481,7 @@ path; these are local-emulator conveniences, not official-server mods.
 | `tp-command` | 0.2.0 | 2 | `.tp` / `/tp` coordinate teleport. |
 | `god-mode` | 0.4.0 | 3 | `.godmode` (alias `.god`) damage immunity and `.heal`. |
 | `speed-command` | 0.2.0 | 5 | `.speed <1-5>` admin-only speed multiplier; automatic 2x in Hall and 1x outside. |
-| `slash-prefix` | 0.5.0 | 14 | Single-`/` custom prefix, `//` vanilla escape, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/setspawn`/`/spawnpoint`, `/hub`, `/clearchat`, `/cc`, `/cls`, `/summon` routing, WorldEdit `//` routing. |
+| `slash-prefix` | 0.5.3 | 14 | Single-`/` custom prefix, `//` vanilla escape, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/setspawn`/`/spawnpoint`, `/hub`, `/clearchat`, `/cc`, `/cls`, `/summon` routing, WorldEdit `//` routing. |
 | `pose-motion` | 0.1.0 | 1 | Always sends `pose_motion` with the packed motion u64 (head pitch). |
 | `chat-channels` | 0.1.0 | 1 | Forces channel-aware chat sending (`channel_chat` with Global/World/Friends flags) instead of untagged `chat`. |
 | `chat-notice` | 0.2.5 | 8 | Prints marked local-server notices/greetings through the chat printer with their requested color; handles the snowman marker/immunity and the `/killall` marker. |
