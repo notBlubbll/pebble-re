@@ -49,14 +49,79 @@ The venv is not in either repo and must never be committed.
 - **Fast static xref discovery** without a CFG (`xrefs-to`), e.g. memory operands
   with displacement `0x14df9`.
 
+## 2b. Oxidizer (Rust decompiler) - shipped in angr 10.0.9
+
+Oxidizer (SEFCOM, IEEE S&P 2026) is merged into angr master (PR #6283) and is
+present in our 10.0.9 wheel: `angr/rust/` (analyses: `RustcVersionIdentification`,
+`RustSymbolRecovery`, `TypeDBLoader`, `RustTypeHintsAnalysis`, `StructBuilder`,
+`FlirtSigPropagation`, `CleanupFunctionIdentification`), `angr/analyses/
+decompiler/structured_codegen/rust.py` (`RustStructuredCodeGenerator`), and the
+native `angr/rustylib.pyd`. It is selected with `Decompiler(..., flavor=
+Flavors.RUST_FLAVOR)` (`angr.enums`); angr's CLI exposes the whole pipeline as
+`python -m angr --rust`. The pipeline is exactly `demo.py`: CFG ->
+CompleteCallingConventions -> RustSymbolRecovery -> TypeDBLoader -> Decompiler.
+
+`_re/angr_tool.py rust-decompile` runs it on a region:
+`... rust-decompile --addr 0x14171f4e0 --region 0x2000 [--rustc-version 1.93.0]`.
+Options `--no-symbol-recovery` / `--no-type-db` skip stages for triage.
+
+### Windows PE (MSVC) support verdict
+
+It runs on our PE and produces Rust pseudocode, but the *Rust metadata* pipeline is
+effectively Linux-only:
+
+- FLIRT signature cache: only `x86_64/linux/rust` exists (angr's
+  `get_default_sig_dir()` defaults to platform `linux`); `RustSymbolRecovery`
+  matched **0 std functions** on our binary.
+- Rustc version detection therefore has no signal: it reported **1.93.0**, the
+  newest version it has signatures for. The binary's real toolchain is
+  **Rust 1.100.1 (2026-11-25)**, read from the sole `/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/`
+  path hash (corroborated by web sources quoting that commit; 482 path strings,
+  1 unique hash).
+- The type DB (`angr_data/rust/type_db`) covers 1.39.0-1.93.0 only, so TypeDBLoader
+  loads 1.93.0 types for a 1.100.1 binary: treat recovered std types as approximate.
+- Calling conventions: the Rust ABI analyses ran, but MSVC x64 differs from the
+  Linux evidence they were built on; prototypes are hints, not truth.
+
+Verdict: usable as a Rust-flavoured *view*, not as a trustworthy Rust decompiler
+for this build. Do not quote its `rustc_version`; verify with the `/rustc/` hash.
+
+### Cost (function-scoped, measured under load)
+
+Region CFG 0x2000 bytes: 17-25 s; RustSymbolRecovery 7.1 s; TypeDBLoader 9.2-10.3 s;
+Rust codegen 2.7 s (selector) / 8.4 s (47-block parser). Total **48-58 s per
+function, ~400-450 MB peak RSS**. A whole-program CFGFast was not attempted (30 min
+box): the regions already cost tens of seconds for 8 KB, BN's own full analysis took
+910.9 s, and angr's CFG cost grows with function count - it is hours, not minutes.
+Function-scoped runs are the only practical mode.
+
+### Quality vs BN HLIL
+
+| function | Oxidizer | BN HLIL | verdict |
+|---|---|---|---|
+| selector `0x14171f4e0` | 67 lines; `sub_14224a2a0(&v2, "PEBBLE_LAYOUT")`, `a2` as arg3, `a0[1486].field_5944 = 33` (recovered offset 0x1738), but magic constants (7234308641521824883 instead of `"streamed"`), `_INSERT` noise | 36 lines; compact, shows arg3 and the `"normal"`/`"streamed"` decision | BN more readable; Oxidizer better types |
+| parser `0x140a48014` | 158 lines; shows `if v21 == 0xff { v21 = 0; }` (matches absent -> 0), huge arg list | no function at that address | Oxidizer wins by default |
+| builder `0x14171bf00` | 32 lines; ends `goto (g_142680d6c[v14] + ...) as i64;` - jump table unresolved | reconstructs `switch (jump_table_142680d6c[...])` with cases | BN decisively better |
+
+### Decision rule
+
+Prefer angr/Oxidizer for Rust decompilation when it is practical: a one-off
+function-level dump, a cold machine (no BN database), or when you want type/field
+and prototype hints on a function BN calls "no function". Prefer BN for interactive
+navigation, jump tables and indirect dispatch, and any work on a warm database.
+Never trust Oxidizer's version/type recovery on this binary - pass
+`--rustc-version` only as a hint and cross-check with BN.
+
 ## 3. What it is not
 
 - **Not a live debugger.** Use x64dbg/WinDbg, Frida or Cheat Engine MCP for runtime
   state, breakpoints, memory dumps. angr has no real process.
 - **Not a whole-program decompiler for a 45 MB Rust binary.** Full CFGFast is hours
   of CPU/RAM; the helper always works on a region.
-- **Not Rust-aware.** Native code only: no Rust typeinfo, enum layout recovery or
-  unwinding. Panic paths and `Result`/`Option` chains explode the state space unless
+- **Rust awareness is partial.** Oxidizer (section 2b) adds Rust types/macros on top
+  of angr, but on this Windows PE it cannot identify the rustc version and its type
+  DB stops at 1.93.0 (we are on 1.100.1). Plain C codegen has no Rust typeinfo at
+  all. Panic paths and `Result`/`Option` chains still explode the state space unless
   pruned (`--avoid`, bounded `--max-steps`).
 - Not a PE silver bullet: imports are not loaded (`auto_load_libs=False`), WinAPI
   calls return unconstrained values.
@@ -117,10 +182,11 @@ in the main tree):
    (`0x14171f4e0` dump). angr shows the same string compares but a much less
    readable inlined env path. Agreement on the decision structure, BN far more legible.
 2. `0x140a48014` `home_size` parser - slot initialised to `0xff`; absent becomes 0
-   (`0x140a4841a`..`0x140a4844a`). *Result*: angr decompiles it (47 blocks) and
-   shows the `0xff` handling and the Joined struct writes; BN has no function there.
-   angr's output is too noisy to prove the exact `cmove`, so this remains
-   "consistent, not independently proven".
+   (`0x140a4841a`..`0x140a4844a`).    *Result*: angr decompiles it (47 blocks) and
+   shows the `0xff` handling and the Joined struct writes; Oxidizer additionally
+   renders `if v21 == 0xff { v21 = 0; }`, matching the documented absent -> 0 rule.
+   BN has no function there. Still "consistent, not independently proven" (the exact
+   `cmove` is not shown).
 3. `0x14171bf00` layout builder - jump-table dispatch to S immediates 78/24/156/156.
    *Result*: BN reconstructs the switch (committed dump); angr does not follow the
    jump table at all (2 blocks). BN wins decisively.
