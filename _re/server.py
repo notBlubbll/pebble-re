@@ -553,6 +553,13 @@ if GREETING_STYLE not in STYLED_CHAT_STYLES:
     GREETING_STYLE = "pebble"
 ACCOUNT_DB = os.environ.get("PEBBLE_ACCOUNT_DB")
 HUB_PORTAL_INTERVAL = float(os.environ.get("PEBBLE_HUB_PORTAL_INTERVAL", str(hub_portals.DEFAULT_INTERVAL)))
+# home_size on joined: parity with the official server, which always sends
+# "streamed". Empty or "none" omits the field.
+HOME_SIZE = os.environ.get("PEBBLE_HOME_SIZE", "streamed").strip().lower()
+if HOME_SIZE in ("", "none"):
+    HOME_SIZE = None
+elif HOME_SIZE not in ("legacy", "wide", "streamed"):
+    raise SystemExit("PEBBLE_HOME_SIZE must be legacy, wide, streamed, none or empty")
 if not math.isfinite(HUB_PORTAL_INTERVAL) or HUB_PORTAL_INTERVAL < 0:
     raise ValueError("invalid hub portal interval")
 HUB_PORTALS_ENABLED = HUB_PORTAL_INTERVAL > 0
@@ -5385,9 +5392,10 @@ def join_realm(c, state, r):
             state["greeted"] = True
             for packet in greeting_packets(state):
                 deliver_notice(state, packet)
+        home_size = {"home_size": HOME_SIZE} if HOME_SIZE else {}
         if r.get("kind") == "hall":
             send(c, {"type": "joined", "realm": r, "seed": None,
-                     "revision": ent["revision"], "editable": True})
+                     "revision": ent["revision"], "editable": True, **home_size})
             # The 1602 client does not send get_signs in the Hall, so push the
             # current sign snapshot proactively (Home/Dimension still request it).
             key = realm_key(r)
@@ -5404,7 +5412,7 @@ def join_realm(c, state, r):
         else:
             send(c, {"type": "joined", "realm": r, "seed": ent["seed"],
                      "terrain": ent["terrain"], "revision": ent["revision"],
-                     "editable": True})
+                     "editable": True, **home_size})
         send(c, {"type": "operator", "op": is_admin(state)})
         # Joining a world must not enforce a game mode; the client keeps its
         # own current mode unless an explicit /gamemode arrives.

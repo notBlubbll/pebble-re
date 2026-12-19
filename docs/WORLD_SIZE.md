@@ -25,8 +25,8 @@ constructor (`0x140e8176f`, call `0x140e81788`); mode 3 goes through
 **Default:** with no `PEBBLE_LAYOUT` and no legacy flag, mode 3 is selected, so
 the default network world is **2496 blocks** wide and wraps there. The legacy
 path is **384 blocks**, which is also the Python GUI client's default wire wrap
-(`client/README.md`). Our servers do not send the official `joined.home_size`
-field (`"streamed"` in every official capture); both servers omit it.
+(`client/README.md`). Both servers now send the official `joined.home_size`
+field (default `streamed`); see the parity section below.
 
 ## Option
 
@@ -40,6 +40,25 @@ python -m mods.clientside.src.launcher --launch --local --world-size 32
 It appends a `world-size` mod that patches every layout-mode immediate that
 differs from the requested value. Without the flag the roster is untouched
 (15 mods / 91 patches).
+
+`--layout streamed|normal|none` controls `PEBBLE_LAYOUT` for the launched
+client. The default is `streamed`, the proven mode-3 lever (2496-block wrap)
+regardless of the client's legacy flag; `normal` selects mode 0 (1248) and
+`none` leaves the variable unset (the pre-option behaviour).
+
+## `joined.home_size` parity
+
+Official captures always send `home_size` on `joined` (13/13 are
+`"streamed"`), while an absent value parses as `HomeSize::legacy`. Both
+servers now send the field on Home, Hall and dimension joins:
+
+- Python `_re/server.py`: `PEBBLE_HOME_SIZE` (default `streamed`; allowed
+  `legacy`, `wide`, `streamed`; empty or `none` omits the field).
+- C# `znw_pb-server`: profile key `homeSize` (same default and allowed
+  values, validated in `ServerProfile.Validate`).
+
+This is protocol parity only: the HomeSize -> layout mapping above remains
+**unproven**.
 
 ## `home_size` evidence (static follow-up)
 
@@ -69,8 +88,9 @@ field whose origin was not established. `home_layout` exists in the player
 save record (`0x142684f9b`) and is field tag 15 in its deserializer
 (`0x14163778c`), but its runtime use was not traced. Rows mapping
 absent/legacy/wide/streamed to a mode are therefore unproven; only the
-`arg3` table above is proven. Our launcher sets no `PEBBLE_LAYOUT`, so the
-launcher itself never forces the 384-block mode.
+`arg3` table above is proven. The launcher now defaults `PEBBLE_LAYOUT` to
+`streamed`, which forces mode 3 whatever the client flag is; that is not
+evidence for how HomeSize maps to `arg3`.
 
 ## Risks
 

@@ -71,6 +71,9 @@ and the server sends `joined`:
 after which the client requests `get_block_snapshot` → `block_snapshot_cells`.
 The `cells` field is base64-encoded packed binary, **not gzip**. `progress`
 pages use the `index`/`total`/`data` shape described below.
+`joined.home_size` (`legacy`, `wide` or `streamed`; official captures use
+`streamed`) is appended on Home, Hall and dimension joins, and an absent value
+parses as `legacy` in the 1602 client (see [docs/WORLD_SIZE.md](docs/WORLD_SIZE.md)).
 
 ## Recorded progress and realm switching (build 2026121206)
 

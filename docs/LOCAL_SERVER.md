@@ -39,6 +39,12 @@ distributed. `PEBBLE_HOME_CELLS` and `PEBBLE_HALL_CELLS` can point to other
 base64-encoded cell snapshots. Do not substitute test fixtures for existing
 world geometry: that would change what a client sees.
 
+`joined.home_size` is sent on Home, Hall and dimension joins, defaulting to
+`streamed` like the official server; `PEBBLE_HOME_SIZE` accepts `legacy`,
+`wide`, `streamed`, or `none`/empty to omit the field. This is protocol parity
+only - the client's HomeSize-to-layout mapping is unproven. See
+[`WORLD_SIZE.md`](WORLD_SIZE.md).
+
 `/hall` (wire `.hall`) joins the real official Hall read-only. It keeps the
 Hall wire shape, so the client still renders its built-in Hall base, but the
 session uses the separate storage key `hall:real-hall`: no edits, signs,
