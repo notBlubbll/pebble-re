@@ -7,7 +7,8 @@ for notes about the client. Counts are labelled functions / panic sites from
 files, 6665 labelled functions, 12246 Location statics). Exact panic lines are
 the `src_<module>_rs_<line>` names in that JSON; decompiled output, when
 generated, goes to `_re/decompiled/rust/src__<module>.c` (see
-[`../tooling/RUST_SOURCE_MAP.md`](../tooling/RUST_SOURCE_MAP.md)).
+[`../tooling/RUST_SOURCE_MAP.md`](../tooling/RUST_SOURCE_MAP.md) for the method and
+[`../tooling/RUST_MODULES.md`](../tooling/RUST_MODULES.md) for the per-module HLIL dumps).
 
 | Rust source (1602) | funcs | panic sites | Our docs | Decompiled output |
 |---|---:|---:|---|---|

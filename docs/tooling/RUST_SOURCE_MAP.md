@@ -207,3 +207,7 @@ targeting and use BN only on the few functions you actually read.
 - No types, no struct layouts, no variable names, no source text: serde field
   names and embedded data tables remain separate recovery tracks
   (`_re/extracted/`).
+
+## Extended module map
+
+The map is extended to unlabelled functions by address runs (_re/rust_module_map.py, 6 665 -> 7 709 of 49 595) and the first-party modules are decompiled to per-file pseudocode under `_re/decompiled/rust/` - see `docs/tooling/RUST_MODULES.md`.

@@ -9,6 +9,7 @@
 /_re/local-profile/
 /_re/private-legacy.json
 /_re/decompiled/current/
+/_re/decompiled/rust/.cache/
 *.bndb
 
 # external Binary Ninja crack repo, cloned locally
