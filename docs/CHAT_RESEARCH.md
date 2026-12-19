@@ -198,11 +198,15 @@ the six-byte text color-code gate at `0x140B90578` so section-sign colors are
 parsed in styled entries. Own lines use `style: "gold"` (`entry+0x39 == 1`)
 and other players use `style: "plain"` (`entry+0x39 == 0`); both become
 `§eName §8>> §fText` (yellow name, dark-gray `>>`, white message text).
-`style: "pebble"` (`entry+0x39 == 2`, used by the local server's `CHEATS`
-notices) renders the from-name with a per-character gradient that does not
+`style: "pebble"` (`entry+0x39 == 2`, used by the proxy's `CHEATS` replies on
+the official server - `PEBBLE_PROXY_DROP_REPLY=cheats`, the default - and by
+the local server's legacy `PEBBLE_COMMAND_NOTICE=cheats` mode) renders the
+from-name with a per-character gradient that does not
 parse section-sign colour codes, so the stub keeps that from-name plain
 (`Name`, without the `§e` prefix) and rewrites the line as
-`Name §8>> §fText`. For an empty-text pebble line (the `Enjoy your time here :)`
+`Name §8>> §fText`. The local server's default command replies are head-less
+`chat-notice` marker lines instead (`0x01 0x02` + color + text).
+For an empty-text pebble line (the `Enjoy your time here :)`
 greeting) the stub copies the name into the text String so the prefix-strip
 leaves nothing after the gradient name and sets `entry+0x3a = 0xff`, which
 suppresses the channel icon and its reserved width; the result is the native

@@ -363,6 +363,17 @@ In 1602 the error arm is hooked at `0x140341AA1` (resume `0x140341AA9`), the
 stub sits in `.reloc` padding, and the printer is `0x1402C37B0`.
 The local policies are covered by wire tests but still need a multi-client
 rendering test.
+
+Command replies from the local server use the same marker carrier: by default
+an `error` message whose text is `0x01 0x02`, one color byte (default `7`),
+then the reply text, so the clientside mod prints `.hub`, `.home`, `.seed`,
+`/tp`, WorldEdit and similar replies as head-less local command lines. The
+`CHEATS` sender line stays on the official-server proxy. `PEBBLE_COMMAND_NOTICE`
+selects `local` (default), `cheats` (legacy pebble `styled_chat` with sender
+`CHEATS`), `styled` (senderless plain `styled_chat`) or `error` (plain error);
+`PEBBLE_COMMAND_NOTICE_COLOR` overrides the local color byte. Without the mod
+the marker line renders as a red error line.
+
 The official recording's `styled_chat` messages include a packed `look` for the
 speaker. The local server saves a player's own reported `look` from
 `channel_chat`, `outfit` or `publish_head_look` in its private state directory,

@@ -138,6 +138,21 @@ following server-side mechanisms:
   codes set the visible colors. `styled` and `error` carrier shapes carry the
   same colored text.
 
+- **Command replies:** every private-server command reply (`.hub`, `.home`,
+  `.go`, `.realm`, `.seed`, `.pos`, `/tp`, `/time`, WorldEdit, `/killall`,
+  `.tpa`, ...) is a head-less local command line: an `error` message carrying
+  `\x01\x02` + a color code + the text, printed by the `chat-notice` mod
+  through the chat printer exactly like native command output (native `/tp`,
+  `/gamemode` and `/time` print light gray `§7`; usage errors are red `§c`).
+  There is no `CHEATS` name and no head. `PEBBLE_COMMAND_NOTICE` selects
+  `local` (default), `cheats` (legacy pebble `CHEATS` line), `styled`
+  (senderless `styled_chat`) or `error` (plain error line);
+  `PEBBLE_COMMAND_NOTICE_COLOR` sets the local color code (default `7`). The
+  C# server mirrors this with the profile keys `commandNotice` /
+  `commandNoticeColor`. `.hub` replies `Joining Hall`. The `CHEATS` line
+  remains only on the official-server proxy. Without the clientside mod the
+  marker line shows as a red error line (same fallback as the join notices).
+
 - `pong_nonce`: **keep**. A live 2026121602 client sent 89 distinct v3 `PB...`
   record requests; odd `PB...` ping nonces must still get `nonce + 1` so the
   client applies the v4 record. The four echo-only tags (`PBHEAR\0\x01`,

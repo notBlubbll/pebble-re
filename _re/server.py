@@ -530,6 +530,15 @@ if len(JOIN_NOTICE_COLOR) != 1 or JOIN_NOTICE_COLOR not in "0123456789abcdef":
 JOIN_NOTICE_DELAY = float(os.environ.get("PEBBLE_JOIN_NOTICE_DELAY", "3"))
 if not math.isfinite(JOIN_NOTICE_DELAY) or not 0 <= JOIN_NOTICE_DELAY <= 600:
     raise ValueError("invalid join notice delay")
+# Command replies (`.hub`, `.home`, `.seed`, `/tp`, WorldEdit, ...) are
+# head-less local command lines by default: an error frame carrying the
+# chat-notice marker, printed by the clientside mod like native output.
+COMMAND_NOTICE = os.environ.get("PEBBLE_COMMAND_NOTICE", "local").strip().lower()
+if COMMAND_NOTICE not in ("cheats", "styled", "error"):
+    COMMAND_NOTICE = "local"
+COMMAND_NOTICE_COLOR = os.environ.get("PEBBLE_COMMAND_NOTICE_COLOR", "7").strip().lower()
+if len(COMMAND_NOTICE_COLOR) != 1 or COMMAND_NOTICE_COLOR not in "0123456789abcdef":
+    COMMAND_NOTICE_COLOR = "7"
 NOTICE_GRACE = float(os.environ.get("PEBBLE_NOTICE_GRACE_SECONDS", "5"))
 if not math.isfinite(NOTICE_GRACE) or not 0 <= NOTICE_GRACE <= 600:
     raise ValueError("invalid server leave notice delay")
@@ -1792,13 +1801,32 @@ def clear_vehicle_rider(r, ident):
                             "vehicles": changed, "gone": []})
 
 
-def cheat_notice(c, state, text):
-    """Senderless system chat line, prefixed like the proxy's replies."""
-    realm = state.get("realm") or {"kind": "hall"}
+def command_notice_packet(state, text):
+    """Command reply packet in the configured shape.
+
+    The default is a head-less local command line: an error frame carrying the
+    chat-notice marker, which the clientside mod rewrites to a colored section
+    and prints through the client's local chat printer (no sender, no head).
+    """
+    if COMMAND_NOTICE == "cheats":
+        realm = state.get("realm") or {"kind": "hall"}
+        return {"type": "styled_chat",
+                "from": {"id": "f" * 32, "name": "CHEATS", "realm": realm},
+                "text": text, "global": False, "style": "pebble"}
+    if COMMAND_NOTICE == "styled":
+        return {"type": "styled_chat",
+                "from": {"id": "f" * 32, "name": "", "realm": {"kind": "hall"}},
+                "text": text, "global": False, "style": "plain"}
+    if COMMAND_NOTICE == "error":
+        return {"type": "error", "message": text}
+    # Control-byte marker consumed by the clientside chat-notice mod, which
+    # prints the text through the local chat printer with this color code.
+    return {"type": "error", "message": "\x01\x02" + COMMAND_NOTICE_COLOR + text}
+
+
+def command_notice(c, state, text):
     try:
-        send(c, {"type": "styled_chat",
-                 "from": {"id": "f" * 32, "name": "CHEATS", "realm": realm},
-                 "text": text, "global": False, "style": "pebble"})
+        send(c, command_notice_packet(state, text))
     except OSError:
         pass
 
@@ -1806,7 +1834,7 @@ def cheat_notice(c, state, text):
 def kill_all_mobs(c, state):
     """Ask every client in the current world to clear its local mob vector."""
     if not state.get("joined"):
-        cheat_notice(c, state, "Join a world first.")
+        command_notice(c, state, "Join a world first.")
         return
     realm = state.get("realm") or {"kind": "hall"}
     with lock:
@@ -1822,7 +1850,7 @@ def kill_all_mobs(c, state):
     # chat-notice consumes 0x01 0x04 and sets client+0x420 (mob Vec len) to 0;
     # the authority's next mob_frame is then empty and syncs followers too.
     broadcast_realm(realm, {"type": "error", "message": "\x01\x04killall"})
-    cheat_notice(c, state, "Killed all mobs.")
+    command_notice(c, state, "Killed all mobs.")
 
 
 def format_clock_value(value):
@@ -1936,17 +1964,17 @@ def handle_time_command(c, state, action, value):
         current = DAY_TIME
     current = float(current)
     if action == "error":
-        cheat_notice(c, state, value)
+        command_notice(c, state, value)
         return
     if action == "query":
         day = math.floor(current / 24000.0)
         tod = current - day * 24000.0
-        cheat_notice(c, state, f"Day {int(day)}, time {format_clock_value(tod)}.")
+        command_notice(c, state, f"Day {int(day)}, time {format_clock_value(tod)}.")
         return
     if action == "day_off":
         state["day_lock"] = False
         state.pop("day_lock_target_time", None)
-        cheat_notice(c, state, "Day lock off.")
+        command_notice(c, state, "Day lock off.")
         return
     if action in ("day", "day_on"):
         target = day_target_time(current)
@@ -1972,7 +2000,7 @@ def handle_time_command(c, state, action, value):
         state.pop("day_lock_target_time", None)
         text = f"Added {format_clock_value(delta)} to the time."
     send_clock(c, state, target, snap=True)
-    cheat_notice(c, state, text)
+    command_notice(c, state, text)
 
 
 def _visible_blocks_edits(r, ident, edits, chest_cells):
@@ -2304,7 +2332,7 @@ def spawn_ground_item(c, state, item_id, count):
         "id": ground_id, "stack": {"id": item_id, "n": count},
         "p": position, "delay": 0.0})
     if item is None:
-        cheat_notice(c, state, "invalid ground item")
+        command_notice(c, state, "invalid ground item")
         return
     item["at"] = time.time()
     with lock:
@@ -2322,7 +2350,7 @@ def spawn_ground_item(c, state, item_id, count):
                             "id": ground_id, "seq": seq})
     broadcast_realm(realm, {"type": "ground_news", "realm": realm,
                             "items": [wire], "gone": []})
-    cheat_notice(c, state, f"dropped {count} item {item_id} at your feet")
+    command_notice(c, state, f"dropped {count} item {item_id} at your feet")
 
 
 def realm_catalog():
@@ -2479,36 +2507,36 @@ def worldedit_bounds(realm):
 
 def worldedit_select(c, state, slot):
     if not is_admin(state):
-        cheat_notice(c, state, "WorldEdit is admin-only.")
+        command_notice(c, state, "WorldEdit is admin-only.")
         return
     pos = state.get("pos")
     if not (isinstance(pos, list) and len(pos) == 3):
-        cheat_notice(c, state, "Position is not available yet.")
+        command_notice(c, state, "Position is not available yet.")
         return
     try:
         values = [float(v) for v in pos]
     except (TypeError, ValueError):
-        cheat_notice(c, state, "Position is not available yet.")
+        command_notice(c, state, "Position is not available yet.")
         return
     if not all(math.isfinite(v) for v in values):
-        cheat_notice(c, state, "Position is not available yet.")
+        command_notice(c, state, "Position is not available yet.")
         return
     block = [math.floor(v) for v in values]
     state[f"we_pos{slot}"] = block
     state["we_realm"] = realm_key(state.get("realm") or {"kind": "hall"})
-    cheat_notice(c, state, f"Position {slot} set to ({block[0]}, {block[1]}, {block[2]}).")
+    command_notice(c, state, f"Position {slot} set to ({block[0]}, {block[1]}, {block[2]}).")
 
 
 def worldedit_set(c, state, arg_text):
     if not is_admin(state):
-        cheat_notice(c, state, "WorldEdit is admin-only.")
+        command_notice(c, state, "WorldEdit is admin-only.")
         return
     if not arg_text:
-        cheat_notice(c, state, "Use //set <block>.")
+        command_notice(c, state, "Use //set <block>.")
         return
     block_state = parse_block_state(arg_text)
     if block_state is None:
-        cheat_notice(c, state, f"Unknown block: {arg_text}")
+        command_notice(c, state, f"Unknown block: {arg_text}")
         return
     realm = state.get("realm") or {"kind": "hall"}
     key = realm_key(realm)
@@ -2516,11 +2544,11 @@ def worldedit_set(c, state, arg_text):
     if not (isinstance(pos1, list) and len(pos1) == 3
             and isinstance(pos2, list) and len(pos2) == 3
             and state.get("we_realm") == key):
-        cheat_notice(c, state, "Set both positions in this realm first with //pos1 and //pos2.")
+        command_notice(c, state, "Set both positions in this realm first with //pos1 and //pos2.")
         return
     block_id, data = block_state >> 6, block_state & 63
     if realm.get("kind") == "hall" and (block_id == 9 or block_id >= 304):
-        cheat_notice(c, state, f"Block id {block_id} is not allowed in the Hall "
+        command_notice(c, state, f"Block id {block_id} is not allowed in the Hall "
                                f"(bedrock/ids >=304 reset the client).")
         return
     xmin, xmax, ymin, ymax, zmin, zmax = worldedit_bounds(realm)
@@ -2529,11 +2557,11 @@ def worldedit_set(c, state, arg_text):
     hi = [min(max(pos1[0], pos2[0]), xmax), min(max(pos1[1], pos2[1]), ymax),
           min(max(pos1[2], pos2[2]), zmax)]
     if lo[0] > hi[0] or lo[1] > hi[1] or lo[2] > hi[2]:
-        cheat_notice(c, state, "Selection is outside this realm.")
+        command_notice(c, state, "Selection is outside this realm.")
         return
     volume = (hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * (hi[2] - lo[2] + 1)
     if volume > WORLDEDIT_MAX_VOLUME:
-        cheat_notice(c, state, f"Selection too large: {volume} blocks "
+        command_notice(c, state, f"Selection too large: {volume} blocks "
                                f"(max {WORLDEDIT_MAX_VOLUME}).")
         return
     edits = []
@@ -2579,12 +2607,12 @@ def worldedit_set(c, state, arg_text):
                                 "revision": revision, "by": "",
                                 "edits": edits[i:i + 160]})
     label = lookup_block_name(block_id, data) or arg_text
-    cheat_notice(c, state, f"Set {len(edits)} block(s) to {label} ({block_state}).")
+    command_notice(c, state, f"Set {len(edits)} block(s) to {label} ({block_state}).")
 
 
 def worldedit_undo(c, state, arg_text):
     if not is_admin(state):
-        cheat_notice(c, state, "WorldEdit is admin-only.")
+        command_notice(c, state, "WorldEdit is admin-only.")
         return
     count = 1
     if arg_text:
@@ -2593,11 +2621,11 @@ def worldedit_undo(c, state, arg_text):
         except ValueError:
             count = 0
         if not 1 <= count <= 100:
-            cheat_notice(c, state, "Use //undo [count].")
+            command_notice(c, state, "Use //undo [count].")
             return
     undo_stack = state.setdefault("we_undo", [])
     if not undo_stack:
-        cheat_notice(c, state, "Nothing to undo.")
+        command_notice(c, state, "Nothing to undo.")
         return
     count = min(count, len(undo_stack))
     restored_total = 0
@@ -2631,7 +2659,7 @@ def worldedit_undo(c, state, arg_text):
                                     "revision": revision, "by": "",
                                     "edits": restore_edits[i:i + 160]})
         restored_total += len(restore_edits)
-    cheat_notice(c, state,
+    command_notice(c, state,
                  f"Undid {count} edit(s) ({restored_total} block(s)).")
 
 
@@ -2741,13 +2769,13 @@ def parse_tp_position(parts, state):
 def teleport_player(c, state, pos):
     if not (isinstance(pos, list) and len(pos) == 3
             and all(isinstance(v, (int, float)) and math.isfinite(v) for v in pos)):
-        cheat_notice(c, state, "Use /tp <x> <y> <z> (~ for here)")
+        command_notice(c, state, "Use /tp <x> <y> <z> (~ for here)")
         return False
     pos = [float(v) for v in pos]
     state["pos"] = pos
     send(c, {"type": "teleported", "target": pos})
     broadcast_pose(state)
-    cheat_notice(c, state, f"Teleported to {_format_position(pos)}.")
+    command_notice(c, state, f"Teleported to {_format_position(pos)}.")
     return True
 
 
@@ -2764,17 +2792,17 @@ def set_spawn_here(c, state):
     if not (isinstance(pos, list) and len(pos) == 3
             and all(isinstance(v, (int, float)) and not isinstance(v, bool)
                     and math.isfinite(v) for v in pos)):
-        cheat_notice(c, state, "Position is not available yet.")
+        command_notice(c, state, "Position is not available yet.")
         return
     key = realm_key(state.get("realm") or {"kind": "hall"})
     try:
         with lock:
             save_realm_spawn(key, pos)
     except OSError:
-        cheat_notice(c, state, "Could not save spawn point.")
+        command_notice(c, state, "Could not save spawn point.")
         return
     label = "Hall spawn" if key == "hall" else "Spawn point"
-    cheat_notice(c, state, f"{label} set to {_format_position(pos)}.")
+    command_notice(c, state, f"{label} set to {_format_position(pos)}.")
 
 
 def dot_command(c, state, text):
@@ -2795,23 +2823,23 @@ def dot_command(c, state, text):
         if mode:
             set_player_mode(c, state, mode)
         else:
-            cheat_notice(c, state, "Use /gamemode survival, creative, or spectator.")
+            command_notice(c, state, "Use /gamemode survival, creative, or spectator.")
     elif head in (".creative", ".survival", ".spectator") and len(parts) == 1:
         set_player_mode(c, state, head[1:])
     elif parse_time_command(text) is not None:
         action, value = parse_time_command(text)
         handle_time_command(c, state, action, value)
     elif head == ".seed" and len(parts) == 1:
-        cheat_notice(c, state, current_seed_text(state))
+        command_notice(c, state, current_seed_text(state))
     elif head in (".pos", ".coords") and len(parts) == 1:
-        cheat_notice(c, state, position_text(state))
+        command_notice(c, state, position_text(state))
     elif head in (".setspawn", ".spawnpoint") and len(parts) == 1:
         set_spawn_here(c, state)
     elif head == ".tp":
         teleport_player(c, state, parse_tp_position(parts, state))
     elif head in (".tpa", ".tpahere"):
         if not arg_text:
-            cheat_notice(c, state, f"Use {head} <player>")
+            command_notice(c, state, f"Use {head} <player>")
         else:
             wanted = arg_text.lstrip("@").casefold()
             with lock:
@@ -2825,11 +2853,11 @@ def dot_command(c, state, text):
                 if len(matches) == 1:
                     target = matches[0]
             if target is None:
-                cheat_notice(c, state, f"No online player named {arg_text}.")
+                command_notice(c, state, f"No online player named {arg_text}.")
             elif target["id"] == state["id"]:
-                cheat_notice(c, state, "You cannot teleport to yourself.")
+                command_notice(c, state, "You cannot teleport to yourself.")
             elif request_teleport(c, state, target["id"], here=head == ".tpahere"):
-                cheat_notice(c, state, f"Teleport request sent to {target['name']}.")
+                command_notice(c, state, f"Teleport request sent to {target['name']}.")
     elif head in (".tpaccept", ".tpyes"):
         requester_id = None
         if arg_text:
@@ -2855,7 +2883,7 @@ def dot_command(c, state, text):
             if pending:
                 requester_id = max(pending)[1]
         if requester_id is None:
-            cheat_notice(c, state, "No pending teleport request.")
+            command_notice(c, state, "No pending teleport request.")
         else:
             accept_teleport(c, state, requester_id)
     elif head in (".tpdeny", ".tpno"):
@@ -2882,7 +2910,7 @@ def dot_command(c, state, text):
             if requester_id is not None:
                 TELEPORT_REQUESTS.pop((requester_id, state["id"]), None)
         if requester_id is None:
-            cheat_notice(c, state, "No pending teleport request.")
+            command_notice(c, state, "No pending teleport request.")
         else:
             requester = SESSIONS.get(requester_id)
             if requester is not None:
@@ -2891,14 +2919,14 @@ def dot_command(c, state, text):
                                                  "message": f"{state['name']} denied the teleport request."})
                 except (OSError, KeyError):
                     pass
-            cheat_notice(c, state, "Teleport request denied.")
+            command_notice(c, state, "Teleport request denied.")
     elif head == ".speed":
         if not is_admin(state):
-            cheat_notice(c, state, "Speed is admin-only.")
+            command_notice(c, state, "Speed is admin-only.")
         elif len(parts) != 2 or parts[1] not in ("1", "2", "3", "4", "5"):
-            cheat_notice(c, state, "Use /speed <1-5>.")
+            command_notice(c, state, "Use /speed <1-5>.")
         else:
-            cheat_notice(c, state, "Speed is handled by the clientside mod.")
+            command_notice(c, state, "Speed is handled by the clientside mod.")
     elif head == ".pos1" and len(parts) == 1:
         worldedit_select(c, state, 1)
     elif head == ".pos2" and len(parts) == 1:
@@ -2912,48 +2940,48 @@ def dot_command(c, state, text):
             if arg_text.casefold() == "list":
                 send_realm_list(c)
                 for line in realm_list_lines():
-                    cheat_notice(c, state, line)
+                    command_notice(c, state, line)
             else:
-                cheat_notice(c, state, realm_info_text(state))
+                command_notice(c, state, realm_info_text(state))
         elif arg_text.casefold() == "random":
             dimensions = realm_catalog()
             current = (state.get("realm") or {}).get("key")
             candidates = [d for d in dimensions if d.get("key") != current] or dimensions
             if not candidates:
-                cheat_notice(c, state, "No realms in the realm list yet.")
+                command_notice(c, state, "No realms in the realm list yet.")
             else:
                 entry = random.choice(candidates)
                 join_realm(c, state, {"kind": "dimension", "key": entry["key"]})
-                cheat_notice(c, state, f"Joining {entry.get('title') or entry['key']}")
+                command_notice(c, state, f"Joining {entry.get('title') or entry['key']}")
         else:
             target, label, kind = resolve_local_realm(state, arg_text)
             if target is None:
-                cheat_notice(c, state, f"Unknown realm: {arg_text}")
+                command_notice(c, state, f"Unknown realm: {arg_text}")
             else:
                 join_realm(c, state, target)
                 suffix = "'s realm" if kind == "player" else ""
-                cheat_notice(c, state, f"Joining {label}{suffix}")
+                command_notice(c, state, f"Joining {label}{suffix}")
     elif head == ".realms":
         send_realm_list(c)
         for line in realm_list_lines(arg_text):
-            cheat_notice(c, state, line)
+            command_notice(c, state, line)
     elif head in (".go", ".goto", ".join"):
         if not arg_text:
-            cheat_notice(c, state, "Use /go <realm name>")
+            command_notice(c, state, "Use /go <realm name>")
         else:
             target, label, kind = resolve_local_realm(state, arg_text)
             if target is None:
-                cheat_notice(c, state, f"Unknown realm: {arg_text}")
+                command_notice(c, state, f"Unknown realm: {arg_text}")
             else:
                 join_realm(c, state, target)
                 suffix = "'s realm" if kind == "player" else ""
-                cheat_notice(c, state, f"Joining {label}{suffix}")
+                command_notice(c, state, f"Joining {label}{suffix}")
     elif head == ".home" and len(parts) == 1:
         join_realm(c, state, {"kind": "home", "owner": state["id"]})
-        cheat_notice(c, state, "Joining Home")
+        command_notice(c, state, "Joining Home")
     elif head == ".visit":
         if not arg_text:
-            cheat_notice(c, state, "Use /visit <player>")
+            command_notice(c, state, "Use /visit <player>")
         else:
             wanted = arg_text.lstrip("@").casefold()
             with lock:
@@ -2967,25 +2995,25 @@ def dot_command(c, state, text):
                 if len(matches) == 1:
                     target = matches[0]
             if target is None:
-                cheat_notice(c, state, f"No online player named {arg_text}.")
+                command_notice(c, state, f"No online player named {arg_text}.")
             elif target["id"] == state["id"]:
-                cheat_notice(c, state, "That is your own Home.")
+                command_notice(c, state, "That is your own Home.")
             else:
                 join_realm(c, state, {"kind": "home", "owner": target["id"]})
-                cheat_notice(c, state, f"Joining {target['name']}'s home")
+                command_notice(c, state, f"Joining {target['name']}'s home")
     elif head == ".random" and len(parts) == 1:
         dimensions = realm_catalog()
         current = (state.get("realm") or {}).get("key")
         candidates = [d for d in dimensions if d.get("key") != current] or dimensions
         if not candidates:
-            cheat_notice(c, state, "No realms in the realm list yet.")
+            command_notice(c, state, "No realms in the realm list yet.")
         else:
             entry = random.choice(candidates)
             join_realm(c, state, {"kind": "dimension", "key": entry["key"]})
-            cheat_notice(c, state, f"Joining {entry.get('title') or entry['key']}")
+            command_notice(c, state, f"Joining {entry.get('title') or entry['key']}")
     elif head in (".global", ".world", ".friends"):
         if not arg_text:
-            cheat_notice(c, state, f"Use {head} <message>")
+            command_notice(c, state, f"Use {head} <message>")
         else:
             channel_chat(c, state, {"text": arg_text,
                                     "global": head == ".global",
@@ -2993,6 +3021,7 @@ def dot_command(c, state, text):
                          discord_explicit=head == ".global")
     elif head == ".hub" and len(parts) == 1:
         join_realm(c, state, {"kind": "hall"})
+        command_notice(c, state, "Joining Hall")
     elif head == ".killall" and len(parts) == 1:
         kill_all_mobs(c, state)
     elif head in (".d", ".drop") and len(parts) in (2, 3):
@@ -3000,22 +3029,22 @@ def dot_command(c, state, text):
             item_id = int(parts[1])
             count = int(parts[2]) if len(parts) == 3 else 1
         except ValueError:
-            cheat_notice(c, state, "use .d <item> [count]")
+            command_notice(c, state, "use .d <item> [count]")
             return
         if not (1 <= item_id <= 65535 and 1 <= count <= 64):
-            cheat_notice(c, state, "use .d <item> [count]")
+            command_notice(c, state, "use .d <item> [count]")
             return
         spawn_ground_item(c, state, item_id, count)
     elif head in (".heads", ".head") and len(parts) == 1:
-        cheat_notice(c, state, "sending head1..head5")
+        command_notice(c, state, "sending head1..head5")
         send_head_tests(c, state)
     elif head in (".tests", ".test") and len(parts) == 1:
-        cheat_notice(c, state, "sending test1..test15")
+        command_notice(c, state, "sending test1..test15")
         send_notice_tests(c, state, reset=True)
     elif head in (".g", ".dupe"):
-        cheat_notice(c, state, "inventory grants need the proxy; the local server can .d")
+        command_notice(c, state, "inventory grants need the proxy; the local server can .d")
     else:
-        cheat_notice(c, state, f"unknown cheat command: {head}")
+        command_notice(c, state, f"unknown cheat command: {head}")
 
 
 BATTERY_NEXT = [0]
@@ -4483,13 +4512,13 @@ def handle(c, addr):
                 elif isinstance(chat_text, str) and chat_text.strip().startswith("."):
                     dot_command(c, state, chat_text.strip())
                 elif (isinstance(chat_text, str) and chat_text.strip().lower() == "/seed"):
-                    cheat_notice(c, state, current_seed_text(state))
+                    command_notice(c, state, current_seed_text(state))
                 elif (isinstance(chat_text, str) and chat_text.strip().startswith("/")):
                     slash_text = chat_text.strip()
                     slash_parts = slash_text[1:].split()
                     slash_cmd = slash_parts[0].lower() if slash_parts else ""
                     if slash_cmd in ("pos", "coords") and len(slash_parts) == 1:
-                        cheat_notice(c, state, position_text(state))
+                        command_notice(c, state, position_text(state))
                     elif slash_cmd in ("setspawn", "spawnpoint") and len(slash_parts) == 1:
                         set_spawn_here(c, state)
                     elif slash_cmd == "tp":
@@ -4531,9 +4560,9 @@ def handle(c, addr):
                         action, value = parse_time_command("." + text[1:].strip())
                         handle_time_command(c, state, action, value)
                     elif cmd == "seed" and len(parts) == 1:
-                        cheat_notice(c, state, current_seed_text(state))
+                        command_notice(c, state, current_seed_text(state))
                     elif cmd in ("pos", "coords") and len(parts) == 1:
-                        cheat_notice(c, state, position_text(state))
+                        command_notice(c, state, position_text(state))
                     elif cmd in ("setspawn", "spawnpoint") and len(parts) == 1:
                         set_spawn_here(c, state)
                     elif cmd == "tp":

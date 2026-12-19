@@ -129,11 +129,14 @@ save has been seen yet it falls back to replaying the last real
 `drop_ground_item`/`throw_ground_item`, including its `carried` record, because that opaque record
 can only come from the client.
 
-Replies default to a **senderless system chat line**: `styled_chat` with the
-system id and an empty name, so it appears in chat with no player name and no
-head. `PEBBLE_PROXY_DROP_REPLY` selects the shape: `styled` (default),
-`cheats` (pebble-styled CHEATS line), `notice` (`death_notice` line), `self`
-(your own player), `error` (fatal to the client - avoid).
+Replies default to a **pebble-styled `CHEATS` chat line** (official server
+only): `styled_chat` with the system id and sender name `CHEATS`, so it appears
+as a gradient cheat notice with no head. `PEBBLE_PROXY_DROP_REPLY` selects the
+shape: `cheats` (default), `styled` (senderless system chat line: no player
+name and no head), `notice` (`death_notice` line), `self` (your own player),
+`error` (fatal to the client - avoid). The local private server answers its
+commands with head-less local command lines instead (see
+[`LOCAL_SERVER.md`](LOCAL_SERVER.md)).
 
 Item names come from the reverse-engineered catalogue in
 [`docs/ITEMS.md`](../docs/ITEMS.md) (`_re/item_names.py`, ids >= 256) plus the

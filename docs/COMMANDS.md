@@ -43,7 +43,9 @@ persists it and prints the confirmation; `/summon <...>` becomes `.s <...>`;
 `/hub` arms the Hall-spawn snap and becomes `.hub`; `/clearchat` stays stock,
 while `/cc` and `/cls` call the stock `/clearchat`. `/hub`, `/home`, `/goto`,
 `/realm`, `/dimension` and `/random` also reach the corresponding proxy
-commands. `/help` lists the custom commands with `/` prefixes. The complete
+commands. On the local server these reply as head-less command lines
+(`Joining Hall` / `Joining Home`), while the proxy keeps its `CHEATS` reply.
+`/help` lists the custom commands with `/` prefixes. The complete
 mod command reference is [`../MOD_COMMANDS.md`](../MOD_COMMANDS.md).
 `/creative` (and `/survival`/`/spectator`) are handled by the proxy's local
 game-mode injection.

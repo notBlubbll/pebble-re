@@ -398,7 +398,10 @@ Version 0.2.6, 10 patches. The 106-byte stub is in `.reloc` padding at
 `0x142B8E794` (`0x6C` = 108 bytes available). A 102-byte helper lives in the
 `.rdata` zero run at `0x14262E440`, the 202-byte snowman handler at
 `0x14262E500`, the 35-byte snowman immune stub at `0x14262E5D0`, and the
-39-byte snowman right-click nop stub at `0x14262E5F3`.
+39-byte snowman right-click nop stub at `0x14262E5F3`. The same hook prints
+the private server's command replies (`.hub`, `.home`, `.seed`, `/tp`,
+WorldEdit, ...): they arrive as `01 02` + color + text error strings and print
+as head-less local command lines.
 
 | patch | location | original | replacement |
 |---|---|---|---|
