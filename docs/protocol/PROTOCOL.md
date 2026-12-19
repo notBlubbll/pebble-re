@@ -606,20 +606,22 @@ Hub's `hall`: snapshots are OVERLAY-ONLY - the configured official capture
 `hub.realHallCellsFile`) or an empty overlay, which is one completing page and
 leaves the client's baked-in Hall - with none of our saved edits, and an empty
 `signs` snapshot is pushed on join. `block_snapshot_cells` frames also carry
-`realm: {"kind":"hall"}`. The spawn `teleported` frame is sent only after the
-first snapshot completes: sending it directly after `joined` made the 1602
-client close the connection. `edit_blocks` is acknowledged to the sender with
+`realm: {"kind":"hall"}`. No `teleported` is sent for the real Hall: both an
+immediate one and one after the snapshot made the 1602 client close the
+connection, so spawn placement is client-side (the `slash-prefix` `/hall` arm
+snaps to the Hall spawn). `edit_blocks` is acknowledged to the sender with
 the exact batch and then reverted with a corrected `blocks_changed` (`by: ""`);
 nothing is persisted. Replies: `Joining the real Hall` on join and
 `The real Hall is read-only.` for rejected edits.
 
-The Hub portal inside the real Hall names `{"kind":"hall"}`. While a session is
-in the real Hall, `peek_realm` for that destination is answered with a bounded
-`realm_peek` of OUR Hub (one page, `next:null`, so the preview always
-terminates), and the following `join` enters OUR Hub (the normal Hall join with
-our `hall` storage key, signs and snowman included). Explicit commands
-(`/hub`, `.home`, `.go ...`) are not redirected, and every peek/join still gets
-a terminating reply.
+The Hub portal names `{"kind":"hall"}`. A `peek_realm` for that destination is
+answered with a bounded `realm_peek` of OUR Hub (one page around the arrival
+point, `next:null`, so the preview always terminates) from EVERY session,
+including one inside the real Hall, and the following `join` enters OUR Hub
+(the normal Hall join with our `hall` storage key, signs and snowman
+included). The real Hall itself is only reachable through the explicit `.hall`
+command; explicit commands (`/hub`, `.home`, `.go ...`) are not redirected, and
+every peek/join still gets a terminating reply.
 
 ### Hall portal rotation
 

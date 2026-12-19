@@ -204,8 +204,11 @@ class HallCommand(unittest.TestCase):
         self.assertEqual(signs["entries"], [])
         self.assertEqual(self.notice(), "Joining the real Hall")
         self.assertEqual(self.snapshot(), REAL_RAW)
-        self.assertEqual(self.wire.until("teleported")["target"],
-                         [70.7053, 65.0, 64.4698])
+        # The server sends no teleport at all: the spawn snap is client-side.
+        self.wire.send({"type": "ping", "nonce": 0x4E4F5450})
+        self.wire.wait_pong(0x4E4F5450)
+        self.assertNotIn("teleported", [m["type"] for m in self.wire.pending])
+        self.wire.pending.clear()
 
         self.join(".hub")
         self.assertEqual(self.notice(), "Joining Hall")
@@ -220,7 +223,6 @@ class HallCommand(unittest.TestCase):
         self.join(".hall")
         self.notice()
         self.assertEqual(self.snapshot(), REAL_RAW)
-        self.wire.until("teleported")
 
         # No overlay configured: EMPTY, never our Hub base.
         wire, _proc = self.start({"PEBBLE_REAL_HALL_CELLS": ""}, name="empty")
@@ -271,7 +273,10 @@ class HallCommand(unittest.TestCase):
                         "after": None, "cached": None})
         peek = self.wire.until("realm_peek")
         self.assertEqual(peek["realm"], HALL)
-        self.assertLessEqual(len(peek["page"]["edits"]), 64)
+        positions = [e["position"] for e in peek["page"]["edits"]]
+        self.assertIn([1, 64, 1], positions)          # marker only in our Hub base
+        self.assertNotIn([5, 64, 5], positions)       # never the real Hall overlay
+        self.assertLessEqual(len(positions), 64)
         self.assertIsNone(peek["page"]["next"])
 
         # Walking into the portal joins OUR Hub, not the real Hall again.
@@ -287,6 +292,19 @@ class HallCommand(unittest.TestCase):
         self.wire.send({"type": "chat", "text": ".home"})
         home = self.wire.until("joined")
         self.assertEqual(home["realm"], {"kind": "home", "owner": PLAYER})
+
+    def test_hall_peek_from_dimension_is_bounded_hub(self):
+        self.wire.send({"type": "join", "realm": {"kind": "dimension", "key": "book-test"}})
+        joined = self.wire.until("joined")
+        self.assertEqual(joined["realm"]["kind"], "dimension")
+        self.wire.send({"type": "peek_realm", "request": 42, "realm": HALL,
+                        "after": None, "cached": None})
+        peek = self.wire.until("realm_peek")
+        self.assertEqual((peek["request"], peek["realm"]), (42, HALL))
+        positions = [e["position"] for e in peek["page"]["edits"]]
+        self.assertIn([1, 64, 1], positions)          # OUR Hub content
+        self.assertNotIn([5, 64, 5], positions)       # not the real Hall overlay
+        self.assertIsNone(peek["page"]["next"])
 
     def test_unknown_peek_in_real_hall_terminates(self):
         self.join(".hall")

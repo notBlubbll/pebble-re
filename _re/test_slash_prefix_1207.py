@@ -43,6 +43,9 @@ class SlashPrefixValidationTests(unittest.TestCase):
                              bridge.HELPER_ADDRESS)
         self.assertEqual(len(bridge.make_replace_jump()), len(bridge.REPLACE_ORIGINAL))
         self.assertEqual(len(bridge.make_helper()), 0x3A0)
+        # The /hall token check sits in the gap before the /fly handler.
+        self.assertLessEqual(bridge.HALL_CHECK_OFFSET + len(bridge.make_hall_check()),
+                             bridge.FLY_ADDRESS - bridge.HELPER_ADDRESS)
         self.assertEqual(bridge.make_stub(), bridge.STUB)
         self.assertEqual(bridge.make_spawn_stub(), bridge.SPAWN_STUB)
         self.assertEqual(bridge.make_gold_stub(), bridge.GOLD_STUB)
@@ -361,6 +364,27 @@ class SlashPrefixCodeTests(unittest.TestCase):
         self.assertEqual(got["end"], 0x14003FB60)
         self.assertEqual(got["text"][:4], b".hub")
         self.assertEqual(got["pending"], bridge.ARM_TICKS)
+
+    def test_hall_arms_pending_snap_and_becomes_dot_hall(self):
+        for text in (b"/hall", b"/HALL", b"/Hall"):
+            with self.subTest(text=text):
+                got = self._run_chat(text)
+                self.assertEqual(got["end"], 0x14003FB60)
+                # Like /hub, only the first byte is rewritten; the server
+                # lowercases dot commands.
+                self.assertEqual(got["text"][:5].lower(), b".hall")
+                self.assertEqual(got["pending"], bridge.ARM_TICKS)
+
+    def test_hall_token_must_match_exactly(self):
+        for text in (b"/hallx", b"/hal", b"/hubx", b"/hell"):
+            with self.subTest(text=text):
+                got = self._run_chat(text)
+                self.assertEqual(got["pending"], 0)
+
+    def test_double_slash_hall_is_left_to_vanilla(self):
+        got = self._run_chat(b"//hall")
+        self.assertEqual(got["text"][:5], b"/hall")
+        self.assertEqual(got["pending"], 0)
 
     def test_hub_arm_value_is_bounded(self):
         self.assertLessEqual(bridge.ARM_TICKS, 0x1000)

@@ -57,14 +57,14 @@ session uses the separate storage key `hall:real-hall`: no edits, signs,
 chests, snowman or hub portals are shared with our Hub. Its base snapshot is
 only an overlay: `PEBBLE_REAL_HALL_CELLS` (default `_re/hall_cells.txt` when that
 capture exists, otherwise empty, which leaves the client's baked-in Hall) -
-never our Hub map. `joined` mirrors the official Hall (`editable:false`), and
-the spawn teleport (`STATE/realm_hall_real-hall/spawn.json` or the default Hall
-spawn) is sent only after the first snapshot finishes, because an immediate
-`teleported` makes the client drop the connection before it loads the realm.
-Block edits are acknowledged and then reverted with `The real Hall is
-read-only.`. The Hub portal inside the real Hall previews OUR Hub (one bounded
-`realm_peek` page) and entering it joins OUR Hall exactly like `.hub`; `/hub`,
-`.home` and `.go hall` keep their normal meaning.
+never our Hub map. `joined` mirrors the official Hall (`editable:false`) and
+the server sends NO `teleported`: a teleport into the real Hall makes the
+client drop the connection, so spawn placement is client-side (the
+`slash-prefix` `/hall` arm snaps to the Hall spawn). Block edits are
+acknowledged and then reverted with `The real Hall is read-only.`. The Hub
+portal previews OUR Hub (one bounded `realm_peek` page around the arrival
+point) from any session and entering it joins OUR Hall exactly like `.hub`;
+`/hub`, `.home` and `.go hall` keep their normal meaning.
 
 The client's Hall world is 128x128x127: Hall snapshot cells must stay within
 x/z `0..127` and y `1..127`, sorted by x/y/z, and avoid block id 9 (bedrock)

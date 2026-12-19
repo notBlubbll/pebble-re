@@ -35,6 +35,9 @@ and rewrites input before the existing dot-command hooks run:
   handles `.hub` directly), and the per-tick helper snaps the player to the
   Hall spawn once and clears the counter. The counter drains on every Hall
   tick, so a stale arm cannot pin the player later.
+- `/hall` arms the same bounded Hall-spawn snap and becomes `.hall` (the
+  read-only real Hall join). The real Hall is the same realm kind as our Hub,
+  so the same tick helper applies; the server sends no teleport of its own.
 
 The main stub lives in the unused `.xdata` padding at `0x142B5E640`; the
 `/spawn` and `/gold` helpers live in the unused `.idata` padding at
@@ -83,6 +86,9 @@ REPLACE_STUB_ADDRESS = 0x142B8EB98             # .reloc mapped zero tail gap bef
 HALL_SPAWN_OFFSET = 0x300
 PENDING_OFFSET = 0x310
 ARM_OFFSET = 0x9E + 4                          # mov word [r11], ARM_TICKS in the /hub stub
+ARM_ENTRY_OFFSET = 0x94                        # shared arm: lea r11, [pending]
+DISPATCH_OFFSET = 0x12                         # jmp fallthrough at the helper entry
+HALL_CHECK_OFFSET = 0x113                      # free gap before the /fly handler
 ARM_TICKS = 0x258                             # bounded snap window (ticks in the Hall)
 TICK_HOOK = 0x1402D92B9
 TICK_ORIGINAL = bytes.fromhex("488d8c2490020000")  # lea rcx, [rsp+0x290]
@@ -184,12 +190,50 @@ def make_helper(spawn=DEFAULT_HALL_SPAWN):
         raise ValueError("invalid Hall spawn point")
     helper = bytearray(HELPER_TEMPLATE)
     struct.pack_into("<3f", helper, HALL_SPAWN_OFFSET, *values)
+    hall_check = make_hall_check()
+    helper[HALL_CHECK_OFFSET:HALL_CHECK_OFFSET + len(hall_check)] = hall_check
+    # Five-byte commands now go through the /hall token check instead of
+    # dropping straight to the clear stub.
+    struct.pack_into("<i", helper, DISPATCH_OFFSET + 1,
+                     HELPER_ADDRESS + HALL_CHECK_OFFSET
+                     - (HELPER_ADDRESS + DISPATCH_OFFSET + 5))
     return bytes(helper)
 
 
 def relative(opcode, at, target):
     size = len(opcode) + 4
     return opcode + struct.pack("<i", target - (at + size))
+
+
+def make_hall_check():
+    """`/hall` arm: match the token, then reuse the `/hub` snap arm.
+
+    Reached from the helper dispatcher for five-byte commands. A miss falls
+    back to the clear stub (which still rewrites a single `/` to `.`), so
+    `/hallx` and friends keep their old behaviour.
+    """
+    at = HELPER_ADDRESS + HALL_CHECK_OFFSET
+    code = bytes.fromhex("4883ff05")              # cmp rdi, 5
+    misses = [len(code)]
+    code += b"\x75\x00"                            # jne clear
+    code += bytes.fromhex("418b07")                # mov eax, [r15]
+    code += bytes.fromhex("0d20202020")            # or eax, 0x20202020
+    code += bytes.fromhex("3d2f68616c")            # cmp eax, '/hal'
+    misses.append(len(code))
+    code += b"\x75\x00"                            # jne clear
+    code += bytes.fromhex("418a4704")              # mov al, [r15+4]
+    code += bytes.fromhex("0c20")                  # or al, 0x20
+    code += bytes.fromhex("3c6c")                  # cmp al, 'l'
+    misses.append(len(code))
+    code += b"\x75\x00"                            # jne clear
+    code += relative(b"\xe9", at + len(code),
+                     HELPER_ADDRESS + ARM_ENTRY_OFFSET)
+    clear = len(code)
+    code += relative(b"\xe9", at + len(code), CLEAR_STUB_ADDRESS)
+    code = bytearray(code)
+    for field in misses:
+        code[field + 1] = (clear - (field + 2)) & 0xFF
+    return bytes(code)
 
 
 def make_stub():

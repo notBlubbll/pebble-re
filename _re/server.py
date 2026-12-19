@@ -4316,9 +4316,8 @@ def handle(c, addr):
                 join_realm(c, state, msg.get("realm") or realm)
             elif t == "peek_realm":
                 r = msg.get("realm") or realm
-                if (is_real_hall(state.get("realm"))
-                        and isinstance(r, dict) and r.get("kind") == "hall"):
-                    send_real_hall_hub_peek(c, state, msg)
+                if isinstance(r, dict) and r.get("kind") == "hall":
+                    send_hub_peek(c, state, msg)
                     continue
                 try:
                     with lock:
@@ -4423,14 +4422,6 @@ def handle(c, addr):
                 r = msg.get("realm") or realm
                 send_snapshot(c, r, state.get("id"))
                 maybe_send_day_clock(c, state, force=True)
-                if is_real_hall(r) and not state.get("real_hall_spawned"):
-                    # Safe point for the spawn teleport: the completing snapshot
-                    # page is out, so the client is loading the realm. Sending it
-                    # right after `joined` made the client drop the connection.
-                    state["real_hall_spawned"] = True
-                    pos = load_realm_spawn(realm_key(r)) or list(DEFAULT_HALL_SPAWN)
-                    state["pos"] = pos
-                    send(c, {"type": "teleported", "target": pos})
             elif t == "get_progress":
                 saved = load_progress(state["id"], state.get("inventory_slot", "normal"))
                 # The official server uses this sentinel for a first login;
@@ -5656,21 +5647,38 @@ def is_real_hall(r):
     return isinstance(r, HallRealm) and r.key is not None
 
 
+HUB_PREVIEW_CACHE = {}
+
+
 def _hub_preview_cells(limit=64):
-    """First ordinary Hub cells without merging the whole 675k-cell map."""
+    """Hub cells around the arrival point, without merging the whole map."""
+    spawn = tuple(load_realm_spawn("hall") or DEFAULT_HALL_SPAWN)
+    cached = HUB_PREVIEW_CACHE.get(spawn)
+    if cached is not None:
+        return cached[:limit]
     raw, fast = _hall_raw(HALL_CELLS)
-    if not fast:
-        return snapshot_edits({"kind": "hall"})[:limit]
-    return [{"position": [x, y, z], "state": state}
-            for x, z, y, state in struct.iter_unpack("<HHBH", raw[:limit * 7])]
+    picked = []
+    if fast:
+        for x, z, y, state in struct.iter_unpack("<HHBH", raw):
+            dx, dy, dz = x - spawn[0], y - spawn[1], z - spawn[2]
+            if -32 <= dx <= 32 and -32 <= dy <= 32 and -32 <= dz <= 32:
+                picked.append((dx * dx + dy * dy + dz * dz, x, y, z, state))
+        picked.sort()
+    cells = [{"position": [x, y, z], "state": state}
+             for _dist, x, y, z, state in picked]
+    if not cells:
+        cells = snapshot_edits({"kind": "hall"})
+    HUB_PREVIEW_CACHE[spawn] = cells
+    return cells[:limit]
 
 
-def send_real_hall_hub_peek(c, state, msg):
-    """Bounded peek of our Hub for the hub portal inside the real Hall.
+def send_hub_peek(c, state, msg):
+    """Bounded peek of our Hub for Hub portals.
 
     The Hub is a 675k-cell server-side map; paging it 64 cells at a time would
-    never finish, so the portal preview gets one page and the full structure
-    streams when the player joins.
+    never finish, so the portal preview gets one page around the arrival point
+    and the full structure streams when the player joins. The real Hall is only
+    reachable through the explicit ``.hall`` command, never through a peek.
     """
     with lock:
         ent = REALMS.setdefault("hall", new_realm({"kind": "hall"}))
@@ -6123,8 +6131,6 @@ def join_realm(c, state, r):
         home_size = {"home_size": HOME_SIZE} if HOME_SIZE else {}
         if r.get("kind") == "hall":
             real = is_real_hall(r)
-            if real:
-                state["real_hall_spawned"] = False
             send(c, {"type": "joined", "realm": r, "seed": None,
                      "revision": ent["revision"], "editable": not real, **home_size})
             # The 1602 client does not send get_signs in the Hall, so push the
