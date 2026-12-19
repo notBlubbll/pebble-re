@@ -32,13 +32,21 @@ the client is in the Hall (`client+0x8570 == 1`, rsi) and the actor kind
 `0x14031B453` (the instruction after the replaced call) rather than using
 `ret`, because the hook is entered through a 5-byte `jmp`. A third hook replaces
 the right-click actor speech call at `0x14031c544` (`call 0x140b83e80`) with a
-jump to a stub that checks the targeted actor kind: kind-0 snowmen skip the
-call entirely, so right-clicking the Hall snowman is a no-op (no speech event,
-sound or dialogue); all other actors still call the original function. The main stub lives in
-the unused `.reloc` padding at 0x142b8e794 (106 of 108 bytes); the helper,
-snowman handler and immune stub live in the `.rdata` zero run at
-0x14262e440 / 0x14262e500 / 0x14262e5d0 (executable via styled-chat-format;
-memory mode maps the patched page RWX).
+jump to a stub that first validates the actor vector header (`rcx`), its data
+pointer (`[rcx+8]`) and the actor index (`rdx < [rcx+0x10]`); invalid input
+takes the skip path. For a valid actor of kind 0 (snowman) it skips the call,
+so right-clicking the Hall snowman is a no-op (no speech event, sound or
+dialogue); all other actors still call the original function. The stub is
+enabled by default; set `PEBBLE_CHAT_NOTICE_RIGHTCLICK=0` to leave it out.
+The main stub lives in the unused `.reloc` padding at 0x142b8e794 (106 of 108
+bytes); the helper, the 60-byte right-click stub, the snowman handler and the
+immune stub live in the `.rdata` zero run at 0x14262e440 / 0x14262e4a6 /
+0x14262e500 / 0x14262e5d0 (executable via styled-chat-format; memory mode maps
+the patched page RWX). The right-click stub was originally 39 bytes at .rdata
+0x14262e5f3; that location is not inert during startup - the bytes written
+there change loading-bar behaviour and panicked the client
+(`src/loadbar.rs:246` "RefCell already mutably borrowed") even though the hook
+never executed before the menu - so it moved next to the helper.
 Exact 2026121602 build only (SHA-256 ddda...23bd).
 """
 import hashlib
@@ -72,23 +80,21 @@ ACTOR_SPAWN = 0x140B85350                      # 1602 NPC actor constructor
 ACTOR_VECTOR = 0x130F8                         # snowmen/NPC actor vector header
 ACTOR_PTR = 0x13100                            # actor vector data pointer
 ACTOR_STRIDE = 0x2F0                           # actor record size
-RIGHTCLICK_STUB_ADDRESS = 0x14262E5F3          # after the immune stub in .rdata
+RIGHTCLICK_STUB_ADDRESS = 0x14262E4A6          # .rdata zero run, after the helper
 RIGHTCLICK_HOOK = 0x14031C544                  # call 0x140b83e80 (right-click actor speech)
 RIGHTCLICK_ORIGINAL = bytes.fromhex("e837798600")
 RIGHTCLICK_RESUME = 0x14031C549                # after the replaced call
 ACTOR_SPEECH = 0x140B83E80                     # generic actor speech/right-click action
 
-# The right-click nop is OPT-IN and OFF by default: it is not live-verified and
-# a client with it applied panics at startup (src/loadbar.rs:246:33 "RefCell
-# already mutably borrowed"). Do not enable it until the cause is fixed and the
-# launch is verified.
+# The right-click nop is ON by default; set PEBBLE_CHAT_NOTICE_RIGHTCLICK=0
+# (false/no/off) to leave it out of the roster.
 RIGHTCLICK_ENV = "PEBBLE_CHAT_NOTICE_RIGHTCLICK"
 
 
 def rightclick_enabled(environ=None):
-    """True only when the right-click nop opt-in is explicitly enabled."""
+    """True unless the right-click nop is explicitly disabled."""
     value = (os.environ if environ is None else environ).get(RIGHTCLICK_ENV, "")
-    return value.strip().lower() in ("1", "true", "yes", "on")
+    return value.strip().lower() not in ("0", "false", "no", "off")
 
 STUB = bytes.fromhex(
     "4c8b8c24680200004983f903724f4c8b9424600200006641813a01020f858afca9ff6641c702c2a7488b4c24704c89d24d89"
@@ -129,15 +135,25 @@ IMMUNE_STUB = bytes.fromhex(
 )
 # Entered by the 5-byte jump replacing the right-click actor speech call at
 # 0x14031c544. rcx = &client+0x130f8 (actor vector header), rdx = actor index,
-# r8 = output event Vec. If the targeted actor kind (+0x2E2) is 0 (snowman),
-# skip the call and return to 0x14031c549 with an empty event Vec (no speech,
-# sound or dialogue). All other actors call 0x140b83e80 normally. The hook is
-# entered via jmp, so both paths jump back to 0x14031c549.
+# r8 = output event Vec. Guards: a null header, a null data pointer or an
+# out-of-range index take the skip path, so the stub never dereferences an
+# uninitialised vector. A valid kind-0 actor (snowman) also skips the call:
+# the caller already initialised r8 to an empty Vec, so no speech, sound or
+# dialogue is produced. All other kinds call 0x140b83e80 normally. The hook is
+# entered via jmp, so every path jumps back to 0x14031c549.
+#   0x00 test rcx,rcx / jz skip        0x0e cmp rdx,[rcx+0x10] / jae skip
+#   0x05 mov rax,[rcx+8] / test / jz   0x14 rax = [rcx+8] + rdx*0x2f0
+#   0x22 cmp byte [rax+0x2e2],0 / jne call
+#   0x2b skip: xor eax,eax / jmp      0x32 call: call 0x140b83e80 / jmp
 RIGHTCLICK_STUB = (
-    bytes.fromhex("8bc24869c0f00200004803410880b8e202000000750731c0")
-    + b"\xe9" + struct.pack("<i", RIGHTCLICK_RESUME - (RIGHTCLICK_STUB_ADDRESS + 0x1d))
-    + b"\xe8" + struct.pack("<i", ACTOR_SPEECH - (RIGHTCLICK_STUB_ADDRESS + 0x22))
-    + b"\xe9" + struct.pack("<i", RIGHTCLICK_RESUME - (RIGHTCLICK_STUB_ADDRESS + 0x27))
+    bytes.fromhex("4885c97426488b41084885c0741d483b51107317"
+                  "4889d04869c0f002000048034108"
+                  "80b8e202000000")
+    + b"\x75\x07"
+    + b"\x31\xc0"
+    + b"\xe9" + struct.pack("<i", RIGHTCLICK_RESUME - (RIGHTCLICK_STUB_ADDRESS + 0x32))
+    + b"\xe8" + struct.pack("<i", ACTOR_SPEECH - (RIGHTCLICK_STUB_ADDRESS + 0x37))
+    + b"\xe9" + struct.pack("<i", RIGHTCLICK_RESUME - (RIGHTCLICK_STUB_ADDRESS + 0x3C))
 )
 
 
@@ -251,3 +267,4 @@ def patch_image(source, rightclick=None):
                      reloc.Characteristics | 0x20000000)
     result[hook:hook + len(ORIGINAL)] = make_hook_jump(stub_address)
     return bytes(result)
+

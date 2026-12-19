@@ -18,9 +18,10 @@ class ChatNoticeValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exact supported"):
             bridge.patch_image(b"not a Pebble executable")
 
-    def test_rightclick_nop_is_opt_in(self):
-        self.assertFalse(bridge.rightclick_enabled(environ={}))
-        self.assertFalse(bridge.rightclick_enabled(environ={bridge.RIGHTCLICK_ENV: "0"}))
+    def test_rightclick_nop_is_on_by_default(self):
+        self.assertTrue(bridge.rightclick_enabled(environ={}))
+        for value in ("0", "false", "NO", " off "):
+            self.assertFalse(bridge.rightclick_enabled(environ={bridge.RIGHTCLICK_ENV: value}))
         for value in ("1", "true", "YES", " on "):
             self.assertTrue(bridge.rightclick_enabled(environ={bridge.RIGHTCLICK_ENV: value}))
 
@@ -35,13 +36,13 @@ class ChatNoticeValidationTests(unittest.TestCase):
     def test_helper_and_snowman_fit_shared_rdata_cave(self):
         self.assertEqual(len(bridge.make_helper()), len(bridge.HELPER))
         self.assertLessEqual(bridge.HELPER_ADDRESS + len(bridge.make_helper()),
+                             bridge.RIGHTCLICK_STUB_ADDRESS)
+        self.assertLessEqual(bridge.RIGHTCLICK_STUB_ADDRESS + len(bridge.make_rightclick_stub()),
                              bridge.SNOWMAN_HANDLER)
         self.assertLessEqual(bridge.SNOWMAN_HANDLER + len(bridge.make_snowman()),
                              bridge.IMMUNE_STUB_ADDRESS)
         self.assertLessEqual(bridge.IMMUNE_STUB_ADDRESS + len(bridge.make_immune_stub()),
-                             bridge.RIGHTCLICK_STUB_ADDRESS)
-        self.assertLessEqual(bridge.RIGHTCLICK_STUB_ADDRESS + len(bridge.make_rightclick_stub()),
-                             0x14262E620)
+                             0x14262E5F3)
         jump = bridge.make_immune_jump()
         self.assertEqual(len(jump), len(bridge.IMMUNE_ORIGINAL))
         self.assertEqual(bridge.IMMUNE_HOOK + 5 + struct.unpack_from("<i", jump, 1)[0],
@@ -273,13 +274,20 @@ class ChatNoticeCodeTests(unittest.TestCase):
                              (realm, kind))
             self.assertEqual(machine.reg_read(UC_X86_REG_RSP), stack)
 
-    @unittest.skipUnless(bridge.rightclick_enabled(),
-                         "right-click nop is opt-in (PEBBLE_CHAT_NOTICE_RIGHTCLICK=1)")
     def test_snowman_rightclick_stub_nops_speech_only_for_kind_zero(self):
-        for kind, called in ((0, False), (1, True), (7, True)):
-            with self.subTest(kind=kind):
+        header, actor_base, events = 0x30000000, 0x31000000, 0x32000000
+        cases = (
+            # label, header, data pointer, length, index, kind, speech expected
+            ("kind0", header, actor_base, 3, 2, 0, False),
+            ("kind1", header, actor_base, 3, 2, 1, True),
+            ("kind7", header, actor_base, 3, 2, 7, True),
+            ("null-header", 0, actor_base, 3, 0, 1, False),
+            ("null-data", header, 0, 3, 0, 1, False),
+            ("index-oob", header, actor_base, 3, 5, 1, False),
+        )
+        for label, hdr, data, length, index, kind, called in cases:
+            with self.subTest(label=label):
                 machine = Uc(UC_ARCH_X86, UC_MODE_64)
-                header, actor_base, events = 0x30000000, 0x31000000, 0x32000000
                 for address, size in ((header, 0x2000),
                                       (actor_base, 0x4000),
                                       (events, 0x2000),
@@ -294,14 +302,15 @@ class ChatNoticeCodeTests(unittest.TestCase):
                 machine.mem_write(bridge.RIGHTCLICK_STUB_ADDRESS,
                                   bridge.make_rightclick_stub())
                 machine.mem_write(bridge.ACTOR_SPEECH, b"\xc3")
-                machine.mem_write(header + 8, struct.pack("<Q", actor_base))
-                machine.mem_write(header + 0x10, struct.pack("<Q", 3))
-                index = 2
-                machine.mem_write(actor_base + index * bridge.ACTOR_STRIDE + 0x2e2,
-                                  bytes([kind]))
+                if hdr:
+                    machine.mem_write(hdr + 8, struct.pack("<Q", data))
+                    machine.mem_write(hdr + 0x10, struct.pack("<Q", length))
+                if data:
+                    machine.mem_write(data + index * bridge.ACTOR_STRIDE + 0x2e2,
+                                      bytes([kind]))
                 stack = 0x40001000
                 machine.reg_write(UC_X86_REG_RSP, stack)
-                machine.reg_write(UC_X86_REG_RCX, header)
+                machine.reg_write(UC_X86_REG_RCX, hdr)
                 machine.reg_write(UC_X86_REG_RDX, index)
                 machine.reg_write(UC_X86_REG_R8, events)
                 seen = {"speech": 0, "resumed": False}
@@ -309,7 +318,7 @@ class ChatNoticeCodeTests(unittest.TestCase):
                 def on_instruction(uc, address, size, userdata):
                     if address == bridge.ACTOR_SPEECH:
                         seen["speech"] += 1
-                        self.assertEqual(uc.reg_read(UC_X86_REG_RCX), header)
+                        self.assertEqual(uc.reg_read(UC_X86_REG_RCX), hdr)
                         self.assertEqual(uc.reg_read(UC_X86_REG_RDX), index)
                         self.assertEqual(uc.reg_read(UC_X86_REG_R8), events)
                         uc.reg_write(UC_X86_REG_RAX, 0x5A)
@@ -319,12 +328,16 @@ class ChatNoticeCodeTests(unittest.TestCase):
 
                 machine.hook_add(UC_HOOK_CODE, on_instruction)
                 machine.emu_start(bridge.RIGHTCLICK_STUB_ADDRESS, 0, count=50)
-                self.assertTrue(seen["resumed"], kind)
-                self.assertEqual(seen["speech"], 1 if called else 0, kind)
+                self.assertTrue(seen["resumed"], label)
+                self.assertEqual(seen["speech"], 1 if called else 0, label)
                 if not called:
                     self.assertEqual(machine.reg_read(UC_X86_REG_RAX), 0)
+                    self.assertEqual(machine.mem_read(events, 8), bytes(8), label)
                 else:
                     self.assertEqual(machine.reg_read(UC_X86_REG_RAX), 0x5A)
+                self.assertEqual(machine.reg_read(UC_X86_REG_RCX), hdr, label)
+                self.assertEqual(machine.reg_read(UC_X86_REG_RDX), index, label)
+                self.assertEqual(machine.reg_read(UC_X86_REG_R8), events, label)
                 self.assertEqual(machine.reg_read(UC_X86_REG_RSP), stack)
 
 

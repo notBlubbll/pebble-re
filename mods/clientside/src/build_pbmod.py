@@ -456,9 +456,8 @@ def online_list_style(source):
 def chat_notice(source, rightclick=None):
     """Package the local colored chat-notice injection hook.
 
-    The snowman right-click nop is opt-in (``PEBBLE_CHAT_NOTICE_RIGHTCLICK=1``)
-    and off by default: it is not live-verified and panics the client at startup
-    (``src/loadbar.rs:246`` "RefCell already mutably borrowed").
+    The snowman right-click nop is enabled by default; set
+    ``PEBBLE_CHAT_NOTICE_RIGHTCLICK=0`` to leave it out.
     """
     import pefile
     from . import chat_notice_1207 as bridge
@@ -503,7 +502,7 @@ def chat_notice(source, rightclick=None):
     header = reloc.get_file_offset()
     return {
         "name": "chat-notice",
-        "version": "0.2.7",
+        "version": "0.2.8",
         "target_build": 2026121602,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Intercepts marked error messages from the local server and "
@@ -512,8 +511,8 @@ def chat_notice(source, rightclick=None):
                         "marker spawns the wandering, damage-immune Hall snowman "
                         "villager actor with varied appearance; a third marker clears "
                         "the local mob vector for /killall. The right-click speech nop "
-                        "is opt-in (PEBBLE_CHAT_NOTICE_RIGHTCLICK=1), disabled by "
-                        "default and currently crashes the client at startup."),
+                        "skips speech/sound/dialogue for snowmen and is enabled by "
+                        "default (PEBBLE_CHAT_NOTICE_RIGHTCLICK=0 disables it)."),
         "patches": [
             {"name": "map-reloc-padding", "offset": header + 8,
              "original": struct.pack("<I", reloc.Misc_VirtualSize),
@@ -760,3 +759,4 @@ def main(argv=None):
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

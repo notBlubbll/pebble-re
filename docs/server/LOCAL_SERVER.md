@@ -218,10 +218,12 @@ following server-side mechanisms:
   and walk flag 1 (wandering snowman-villager AI), and no Snowman Shopkeeper
   `0x90`-byte record. The `chat-notice` mod also hooks actor hits so kind-0
   snowmen in the Hall cannot be damaged. Its right-click actor speech hook
-  (`0x14031C544`) is opt-in and disabled by default because it crashes the
-  client at startup (`src/loadbar.rs:246`); when enabled it skips the call for
-  kind-0 snowmen. Live-verified in the Hall: the snowman wanders, survives
-  hits, and the client survives.
+  (`0x14031C544`) is enabled by default and skips the call for kind-0 snowmen
+  (the stub validates the actor vector first), so right-clicking the snowman
+  shows no dialogue and plays no speech or sound. Live-verified in the Hall:
+  the snowman wanders, survives hits, and the client survives; the startup of
+  the default roster with the right-click nop is verified (6/6 launches reach
+  the menu), and the in-game right-click itself awaits the user's check.
 - Pose/`poses_moving` relay: **keep**. Both `pose` and `pose_motion` still
   exist in 1602 and head pitch travels in `motion`. With the server's +1
   `PBMOTN` reply the clientside `pose-motion` NOP mod is **redundant**.

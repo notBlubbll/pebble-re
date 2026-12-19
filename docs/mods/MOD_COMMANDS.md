@@ -16,7 +16,7 @@ private-server mods in this repository.
 ### Clientside mods (built-in Python memory patches)
 
 ```powershell
-# List every built-in mod and patch (91 patches from 15 mods)
+# List every built-in mod and patch (93 patches from 15 mods)
 mods\launch.cmd
 
 # Verify against the installed 2026121602 Pebble.exe (writes nothing)
@@ -314,7 +314,7 @@ exercised in a real client. Use only with a throwaway profile.
 
 ### Chat notice and channels
 
-**Mod:** `chat-notice` (0.2.7, 8 patches) - no user command.
+**Mod:** `chat-notice` (0.2.8, 8 patches) - no user command.
 
 - The local server sends colored notices as `error` messages whose text
   starts with the two-byte marker `0x01 0x02`, a one-byte color code, then the
@@ -503,14 +503,14 @@ path; these are local-emulator conveniences, not official-server mods.
 | `pose-motion` | 0.1.0 | 1 | Always sends `pose_motion` with the packed motion u64 (head pitch). |
 | `tpa-unlocker` | 1.2.0 | 6 | Bypasses Magic Mirror gates for `/tpa`, `/visit`, `/home` and the friends panel. |
 | `chat-channels` | 0.1.0 | 1 | Forces channel-aware chat sending (`channel_chat` with Global/World/Friends flags) instead of untagged `chat`. |
-| `chat-notice` | 0.2.7 | 8 | Prints marked local-server notices/greetings and command replies through the chat printer with their requested color; handles the snowman marker/immunity and the `/killall` marker. The right-click nop is opt-in and disabled by default (it crashes the client at startup). |
+| `chat-notice` | 0.2.8 | 8 | Prints marked local-server notices/greetings and command replies through the chat printer with their requested color; handles the snowman marker/immunity and the `/killall` marker. The validated right-click nop (no dialogue/speech/sound for Hall snowmen) is enabled by default; `PEBBLE_CHAT_NOTICE_RIGHTCLICK=0` leaves it out. |
 | `styled-chat-format` | 0.3.0 | 9 | Rewrites native `styled_chat` entries to colored `Name >> Text` with portraits; adds four native gradient palettes; marks `.rdata` executable and enables section-sign colors. |
 | `online-list-style` | 0.1.0 | 5 | Renders the viewer's own Online list name in donator orange `#FF8C00`; remote players keep the default yellow gold style. |
 | `night-vision` | 1.0.0 | 5 | Automatic Night Vision (effect id 4) in the Hall, refreshed every ~30 s with a 60 s duration. |
 | `summon-1602` | 0.2.0 | 3 | Client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26`, plus `SUMMON_SYNC` ping. |
 | `native-rust` (experimental) | 0.1.0 | 1 hook | Opt-in compiled Rust native mods from `mods/native/pebble_native` (`--native-mods`): the `chat_notice.immune` template replaces the chat-notice Hall snowman immune assembly stub. Off by default; `--copy` unsupported. |
 
-Default total: **91 patches from 15 mods**. The obsolete 1207 `summon-unlocker`
+Default total: **93 patches from 15 mods**. The obsolete 1207 `summon-unlocker`
 (6 patches if exported) is not in the default set and is replaced by
 `summon-1602`. `full-illumination` is archived (off by default; opt in with
 `--archived`).
@@ -647,3 +647,4 @@ handlers may exist in another form, but the mods provide the local behaviour:
 - `chat-notice` only catches the Error arm on the `[client+0x8028] == 0`
   dispatcher path; the other path drops Error strings.
 - Static analysis only: no command or patch was run against a live server.
+

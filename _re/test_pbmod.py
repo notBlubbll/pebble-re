@@ -161,7 +161,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
             "summon-1602"})
         self.assertNotIn("full-illumination", {m["name"] for m in mods})
         combined, report = pbmod.apply_mods(self.source, mods)
-        self.assertEqual(len(report), 91)
+        self.assertEqual(len(report), 93)
         self.assertEqual(len(report), sum(len(m["patches"]) for m in mods))
         self.assertEqual(len(combined), len(self.source) + 0x800)
         pe = unlock_1207.pefile.PE(data=self.source, fast_load=True)

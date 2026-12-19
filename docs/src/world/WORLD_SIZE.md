@@ -39,7 +39,7 @@ python -m mods.clientside.src.launcher --launch --local --world-size 128
 `--world-size BLOCKS` is a multiple of 16 in 112..4096 blocks (7..256 chunks).
 It appends a `world-size` mod that patches every layout-mode immediate that
 differs from the requested value. Without the flag the roster is untouched
-(15 mods / 91 patches).
+(15 mods / 93 patches).
 
 ### Minimum safe size
 
@@ -120,3 +120,4 @@ evidence for how HomeSize maps to `arg3`.
   outside the only proven range.
 - **Not covered:** the Hall's fixed 128x128 template and offline PBW1 saves
   (their header carries its own `S`).
+
