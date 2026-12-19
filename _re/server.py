@@ -2839,6 +2839,27 @@ def teleport_player(c, state, pos):
     return True
 
 
+def teleport_vertical(c, state, parts, direction):
+    """`/up <n>` / `/down <n>`: vertical `/tp ~ ~±n ~` from the latest pose."""
+    name = "/up" if direction > 0 else "/down"
+    blocks = None
+    if len(parts) == 2:
+        try:
+            blocks = int(parts[1])
+        except (TypeError, ValueError):
+            blocks = None
+    if blocks is None or not 1 <= blocks <= 1024:
+        command_notice(c, state, f"Use {name} <blocks> (1-1024).")
+        return
+    base = state.get("pos")
+    if not (isinstance(base, list) and len(base) == 3
+            and all(isinstance(v, (int, float)) and math.isfinite(v) for v in base)):
+        command_notice(c, state, "Position is not available yet.")
+        return
+    teleport_player(c, state, [float(base[0]), float(base[1]) + direction * blocks,
+                               float(base[2])])
+
+
 def position_text(state):
     pos = state.get("pos")
     if not (isinstance(pos, list) and len(pos) == 3
@@ -2897,6 +2918,8 @@ def dot_command(c, state, text):
         set_spawn_here(c, state)
     elif head == ".tp":
         teleport_player(c, state, parse_tp_position(parts, state))
+    elif head in (".up", ".down"):
+        teleport_vertical(c, state, parts, 1 if head == ".up" else -1)
     elif head in (".tpa", ".tpahere"):
         if not arg_text:
             command_notice(c, state, f"Use {head} <player>")
@@ -4594,6 +4617,8 @@ def handle(c, addr):
                         set_spawn_here(c, state)
                     elif slash_cmd == "tp":
                         teleport_player(c, state, parse_tp_position(slash_parts, state))
+                    elif slash_cmd in ("up", "down"):
+                        teleport_vertical(c, state, slash_parts, 1 if slash_cmd == "up" else -1)
                     elif slash_cmd in ("tpa", "tpahere", "tpaccept", "tpdeny"):
                         dot_command(c, state, "." + slash_text[1:])
                     elif slash_cmd == "killall" and len(slash_parts) == 1:
@@ -4638,6 +4663,8 @@ def handle(c, addr):
                         set_spawn_here(c, state)
                     elif cmd == "tp":
                         teleport_player(c, state, parse_tp_position(parts, state))
+                    elif cmd in ("up", "down"):
+                        teleport_vertical(c, state, parts, 1 if cmd == "up" else -1)
                     elif cmd in ("tpa", "tpahere", "tpaccept", "tpdeny"):
                         dot_command(c, state, "." + text[1:].strip())
                     elif cmd == "killall" and len(parts) == 1:
