@@ -61,6 +61,9 @@ Rules:
 - Never commit `Pebble.exe`, `.bndb` files, or anything under `BinaryNinjaCrack/`.
 - If the server reports `License is not valid`, run `_re\bn.py status`; a `BNInitUI -> 0`
   means the DLL was replaced by an update — re-apply the crack (see above).
+- Before decompiling unknown code, label functions from `_re/rust_source_map.json`
+  (`_re/bn_name_from_map.py`, see `docs/RUST_SOURCE_MAP.md`): panic `Location`
+  statics give exact `src/<module>.rs:line` names, e.g. `src_loadbar_rs_246`.
 
 ### angr (secondary tool, not a debugger)
 

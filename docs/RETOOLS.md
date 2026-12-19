@@ -164,3 +164,20 @@ when more evidence is needed.
 - Output is only as good as the region: on "no output", widen `--region` or start at
   the function entry. Region CFG still discovers ~70-90 neighbouring functions in
   0x2000 bytes, so keep regions small.
+
+## 9. Rust source map (`_re/rust_panic_map.py`)
+
+Companion to angr for Rust: the binary embeds a `core::panic::Location` static per
+panic site, so source file/line/col and crate versions can be recovered exactly
+without any decompiler. `docs/RUST_SOURCE_MAP.md` documents the method and stats;
+the short version:
+
+```powershell
+python _re\rust_panic_map.py            # -> _re/rust_source_map.json + .md (~3.5 min)
+python _re\rust_panic_map.py --no-refs   # Location statics only (seconds)
+```
+
+`angr_tool.py xrefs-to --addr <Location static>` is the independent cross-check of
+the reference pass (angr is good at that scan; it is not a Rust source recovery
+tool). For Binary Ninja, `_re/bn_name_from_map.py` applies the JSON names and
+per-function comments to an open database (see `AGENTS.md`).
