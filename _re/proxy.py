@@ -582,6 +582,28 @@ def is_ignored_chat(message):
     return False
 
 
+def local_server_command(text):
+    """Head of a dot command handled by our local emulator, or None.
+
+    Mirrors the command names in `_re/server.py:dot_command` (and the time
+    helpers): these only make sense against our own server, so the proxy
+    answers them locally instead of letting them reach an official server.
+    """
+    if not isinstance(text, str):
+        return None
+    stripped = text.strip()
+    if not stripped.startswith("."):
+        return None
+    head = stripped.split(None, 1)[0].lower()
+    local = (
+        ".pos1", ".pos2", ".set", ".replace", ".undo", ".lock", ".flat",
+        ".up", ".down", ".setspawn", ".spawnpoint", ".visit", ".realms",
+        ".hall", ".killall", ".heads", ".head", ".tests", ".test",
+        ".global", ".world", ".friends",
+    )
+    return head if head in local else None
+
+
 def decode_save_pages(pages, total):
     """Decode one complete save_progress batch into its JSON object."""
     if not pages or not total:
@@ -2810,23 +2832,27 @@ def pump(src, dst, tag, spectator=None, session=None):
                             record("S>C", data)
                         log(f"cheat reply: {text}")
                         handled = True
-                    # Fail closed: dot- and slash-prefixed chat lines are our
+                    # Fail closed: dot and single-slash chat lines are our
                     # namespace, so they must never reach the server even when
-                    # they do not parse.
+                    # they do not parse. `//` belongs to the server's WorldEdit
+                    # and is forwarded verbatim.
                     if (not handled and m.get("type") in ("chat", "channel_chat")
                             and isinstance(m.get("text"), str)
-                            and m["text"].strip().startswith((".", "/"))):
+                            and m["text"].strip().startswith((".", "/"))
+                            and not m["text"].strip().startswith("//")):
                         realm = session.get("realm") or last_realm
-                        hint = ("Unknown cheat command: /give <item>[:data] [count] (/g alias), "
-                                 "/d /drop <item>[:data] [count], "
-                                 "/id, /s <mob|id>, /ct, /dupe [count], /go|/goto|/join <realm>, /hub, "
-                                 "/home, /realm|/dimension [realm|player], /random, /seed, /hub-template, "
-                                 "/tpa <player>, /tpaccept, /tpdeny, "
-                                 "/time set|add, /day, /day-on, /day-off, /night, "
-                                 "/setslot <1-13|slot> <item|clear>, "
-                                 "/ignore <user>, /unignore <user>, /clone <player>, "
-                                 "/reconnect, /c, /creative, /survival, /fly, /speed, "
-                                 "/godmode (/god alias), /heal, /spawn, /gold, /help")
+                        local = local_server_command(m["text"])
+                        hint = (f"{local} is a local-server command." if local
+                                else ("Unknown cheat command: /give <item>[:data] [count] (/g alias), "
+                                      "/d /drop <item>[:data] [count], "
+                                      "/id, /s <mob|id>, /ct, /dupe [count], /go|/goto|/join <realm>, /hub, "
+                                      "/home, /realm|/dimension [realm|player], /random, /seed, /hub-template, "
+                                      "/tpa <player>, /tpaccept, /tpdeny, "
+                                      "/time set|add, /day, /day-on, /day-off, /night, "
+                                      "/setslot <1-13|slot> <item|clear>, "
+                                      "/ignore <user>, /unignore <user>, /clone <player>, "
+                                      "/reconnect, /c, /creative, /survival, /fly, /speed, "
+                                      "/godmode (/god alias), /heal, /spawn, /gold, /help"))
                         for reply in drop_replies(hint, session.get("player"), realm,
                                                   session.get("look")):
                             data = json.dumps(reply, separators=(",", ":")).encode()

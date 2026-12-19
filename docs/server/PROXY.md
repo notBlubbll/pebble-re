@@ -165,9 +165,14 @@ connection so later `.give`/`.g` calls for it drop directly. Ids outside the
 client whitelist and data-bearing stacks drop at the feet without asking the
 server. `.d` uses the same drop path directly, three blocks ahead.
 
-Anything starting with `.` is **fail-closed**: even a line that does not parse
-(`.d dirt 10`, `.nope`) is swallowed at the proxy and answered with
-"Unknown cheat command" instead of being forwarded to chat. Only the dot forms
+Anything starting with `.` (and any single-`/` line) is **fail-closed**: even a
+line that does not parse (`.d dirt 10`, `.nope`) is swallowed at the proxy and
+answered with "Unknown cheat command" instead of being forwarded to chat.
+Known local-server-only dot commands (`.pos1`, `.pos2`, `.set`, `.undo`,
+`.lock`, `.flat`, ...) are answered with "`<cmd>` is a local-server command."
+through the same local reply path. Double-slash `//...` lines are **not**
+swallowed: they belong to the server's WorldEdit, so they are forwarded
+verbatim (the official server's `//pos1` depends on it). Only the dot forms
 are guaranteed; the bare `g`/`d`/`drop` words need `PEBBLE_PROXY_DROP_PLAIN=1`.
 
 Honest limits: all three are requests, not grants. The server decides whether a

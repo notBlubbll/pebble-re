@@ -46,6 +46,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               "resolve_hub_template_path", "hub_template_load",
               "hub_template_active", "current_seed_text",
               "next_drop_id", "drop_replies", "held_item", "item_max_stack",
+              "local_server_command",
               "fetch_online_json", "owner_online_names", "owner_warning_packet",
               "send_local_packet", "start_owner_warning_poller"}
     body = [node for node in tree.body
@@ -1013,6 +1014,41 @@ class CheatCommands(unittest.TestCase):
                 self.assertIn("/g alias", replies[0]["text"])
                 self.assertIn("/d /drop", replies[0]["text"])
                 self.assertNotIn(".g/.d", replies[0]["text"])
+
+    def test_local_server_dot_commands_get_a_local_reply(self):
+        for command in (".pos1", ".pos2", ".set stone", ".undo 2",
+                        ".lock", ".flat", ".up 3"):
+            with self.subTest(command=command):
+                _, upstream, replies = self.run_pump(
+                    [{"type": "chat", "text": command}], drop_reply="cheats")
+                self.assertEqual(upstream, [])
+                head = command.split()[0]
+                self.assertEqual(replies[0]["text"],
+                                 f"{head} is a local-server command.")
+
+    def test_proxy_native_dot_commands_still_run(self):
+        _, upstream, replies = self.run_pump(
+            [{"type": "chat", "text": ".d 343"}], drop_reply="cheats")
+        self.assertEqual(upstream[-1]["type"], "throw_ground_item")
+        self.assertEqual(upstream[-1]["item"]["stack"]["id"], 343)
+        self.assertTrue(replies[0]["text"].startswith("Dropped "))
+        _, upstream, replies = self.run_pump([{"type": "chat", "text": ".hub"}],
+                                             drop_reply="cheats")
+        self.assertFalse(any(m.get("type") in ("chat", "channel_chat")
+                             for m in upstream))
+        self.assertEqual(replies[0]["text"], "Joining Hall")
+        _, upstream, replies = self.run_pump([{"type": "chat", "text": ".realm"}],
+                                             drop_reply="cheats")
+        self.assertEqual(upstream, [])
+        self.assertTrue(replies)
+
+    def test_double_slash_is_forwarded_verbatim(self):
+        for text in ("//pos1", "//set stone", "//replace stone dirt"):
+            with self.subTest(text=text):
+                message = {"type": "chat", "text": text}
+                _, upstream, replies = self.run_pump([message])
+                self.assertEqual(upstream, [message])
+                self.assertEqual(replies, [])
 
     def test_help_lists_slash_prefixed_commands(self):
         for command in ("/help", ".help"):

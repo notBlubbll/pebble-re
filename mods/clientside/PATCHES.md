@@ -27,7 +27,7 @@ clientside mods on **Pebble build 2026121602**.
 | `tp-command` | 0.2.0 | 2 | `.reloc` tail `0x142B8E800`, 252 B |
 | `god-mode` | 0.4.0 | 3 | `.reloc` tail `0x142B8E910`, 412 B |
 | `speed-command` | 0.2.0 | 5 | `.tls` `0x142B66010`, 417 B |
-| `slash-prefix` | 0.6.1 | 16 | `.xdata` `0x142B5E640`; `.idata` `0x142B6525C`; `.rsrc` `0x142B75580`; `.reloc` tail `0x142B8EB00` / `0x142B8EB98` / `0x142B8EC60` |
+| `slash-prefix` | 0.6.2 | 16 | `.xdata` `0x142B5E640`; `.idata` `0x142B6525C`; `.rsrc` `0x142B75580`; `.reloc` tail `0x142B8EB00` / `0x142B8EB98` / `0x142B8EC60` |
 | `pose-motion` | 0.1.0 | 1 | none |
 | `tpa-unlocker` | 1.2.0 | 6 | none |
 | `chat-channels` | 0.1.0 | 1 | none |
@@ -244,13 +244,24 @@ when the client restarts.
 
 ## `slash-prefix` - `/` as the custom-command prefix
 
-Version 0.6.1, 16 patches. The main 411-byte stub is in `.xdata` padding at
+Version 0.6.2, 16 patches. The main 411-byte stub is in `.xdata` padding at
 `0x142B5E640`; the other stubs are in `.idata` (`0x142B6525C`, `0x142B65359`),
 `.rsrc` (`0x142B75580`) and the `.reloc` mapped zero tail (`0x142B8EB00`,
 `0x142B8EB98`, `0x142B8EC60`). Section virtual sizes are raised to raw sizes and
 the code sections are marked executable. The hook at `0x14003FB58` replaces
 `mov rdi,[rsp+0x680]`; the main stub starts with that displaced load and
 rewrites the line before the dot-command hooks (tp, god-mode, speed) run.
+
+The `//` WorldEdit routing is a launch mode, selected by
+`--worldedit-routing <auto|local|server>` (`auto` follows the preset:
+`--local` -> local, `--proxy` or any non-emulator server -> server). In
+`local` mode the stub shifts `//x` to `/x` and the `.rsrc` helper rewrites the
+four WorldEdit forms to dot commands. In `server` mode the same 16 patches are
+applied but two stubs differ: the main stub's shift block becomes
+`mov rax,[rsp+0x70]; jmp 0x14003FB60` (the text and length are untouched), and
+the `//replace` router becomes an inert `mov rcx,[rsp+0x70]; jmp 0x1400416AE`
+(replay + resume). The `.rsrc` helper is therefore unreachable in server mode
+and `//pos1` reaches the server's own WorldEdit verbatim.
 
 | patch | location | original | replacement |
 |---|---|---|---|
@@ -296,18 +307,23 @@ Behaviour:
 - `/foo ...` becomes `.foo ...` and continues through the normal dot chain
   (`.tp`, `.godmode`/`.god`, `.heal`, `.speed`, proxy dot commands). For
   example `/d <item>` becomes `.d <item>`.
-- `//foo ...` has one leading `/` stripped in place, so the stock slash
-  dispatcher receives `/foo ...`. `//pos1`, `//pos2`, `//set <block>` and
-  `//undo [count]` are rewritten to `.pos1`, `.pos2`, `.set <block>` and
-  `.undo [count]` by the `.rsrc` stub so the local server's WorldEdit dot
-  commands run; other `//` commands stay vanilla. `//replace <from> <to>` is
-  routed to `.replace <from> <to>` by the separate `.reloc` tail stub, which
-  hooks the stock slash-dispatch entry `0x1400416A9` (`mov rcx,[rsp+0x70]`):
-  at that point a leading `/` can only come from the `//` shift, so the stub
-  matches the exact token `replace` (case-insensitive, followed by
-  space/tab/end of line), rewrites the first byte to `.` and jumps back to the
-  plain-chat path `0x14003FB7C`; anything else re-executes the displaced load
-  and resumes at `0x1400416AE`.
+- `//foo ...` in **local routing** has one leading `/` stripped in place, so
+  the stock slash dispatcher receives `/foo ...`. `//pos1`, `//pos2`,
+  `//set <block>` and `//undo [count]` are rewritten to `.pos1`, `.pos2`,
+  `.set <block>` and `.undo [count]` by the `.rsrc` stub so the local server's
+  WorldEdit dot commands run; other `//` commands stay vanilla.
+  `//replace <from> <to>` is routed to `.replace <from> <to>` by the separate
+  `.reloc` tail stub, which hooks the stock slash-dispatch entry
+  `0x1400416A9` (`mov rcx,[rsp+0x70]`): at that point a leading `/` can only
+  come from the `//` shift, so the stub matches the exact token `replace`
+  (case-insensitive, followed by space/tab/end of line), rewrites the first
+  byte to `.` and jumps back to the plain-chat path `0x14003FB7C`; anything
+  else re-executes the displaced load and resumes at `0x1400416AE`.
+- In **server routing** (`--proxy`, official server, or any non-emulator
+  server) every `//...` line is left completely untouched - no shift, no dot
+  rewrite, no replace router - so the stock client sends `//pos1` and friends
+  verbatim to the server's own WorldEdit. Single-slash `/foo` -> `.foo` and
+  all the direct commands below still apply.
 - `/c` and `/s` (exactly) switch the local game mode by calling `0x14031E5D0`
   with creative or survival and clearing the spectator flag `client+0xB551`.
   `/s <mob ...>` still becomes `.s <mob ...>`.

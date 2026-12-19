@@ -42,6 +42,25 @@ DEFAULT_ASSETS = _INSTALLED / "assets"
 DEFAULT_GAME = _INSTALLED / "Pebble.exe"
 DEFAULT_CACHE = Path(os.environ.get("TEMP", ".")) / "opencode" / "pbmod-cache"
 REPO_ROOT = Path(__file__).resolve().parents[3]
+LOCAL_EMULATOR_PORT = "28444"
+LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
+
+
+def worldedit_routing_for(args):
+    """Resolve --worldedit-routing: explicit choice, else by launch preset."""
+    choice = getattr(args, "worldedit_routing", "auto")
+    if choice in ("local", "server"):
+        return choice
+    if getattr(args, "local", False):
+        return "local"
+    if getattr(args, "proxy", False):
+        return "server"
+    server = args.server or os.environ.get("PEBBLE_SERVER") or ""
+    host, sep, port = server.rpartition(":")
+    if (sep and port == LOCAL_EMULATOR_PORT
+            and host.strip("[]") in LOOPBACK_HOSTS):
+        return "local"
+    return "server"
 
 
 def discover(explicit, directory):
@@ -60,7 +79,8 @@ def load_mods(args, source):
     else:
         if source is None:
             raise SystemExit(f"Game executable not found: {args.game}")
-        mods = build_pbmod.default_mods(source)
+        mods = build_pbmod.default_mods(
+            source, getattr(args, "worldedit_routing", "local"))
     if getattr(args, "archived", False):
         if source is None:
             raise SystemExit(f"Game executable not found: {args.game}")
@@ -113,6 +133,13 @@ def main(argv=None):
                         help="preset: local emulator 127.0.0.1:28444 + web 28081 + _re/local-profile saves")
     parser.add_argument("--proxy", action="store_true",
                         help="preset: local proxy 127.0.0.1:28443 + official website")
+    parser.add_argument("--worldedit-routing", "--worledit-routing",
+                        choices=("auto", "local", "server"), default="auto",
+                        help="how `//` lines are handled: local routes WorldEdit "
+                             "`//pos1`, `//set`, `//undo`, `//replace` to our "
+                             "emulator's dot commands, server leaves them untouched "
+                             "for the server's own WorldEdit, auto picks by preset "
+                             "(default: auto)")
     parser.add_argument("--launch", action="store_true", help="start the patched client")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--memory", action="store_true",
@@ -155,6 +182,7 @@ def main(argv=None):
         args.server = args.server or "127.0.0.1:28443"
         args.server_name = args.server_name or "Pebble proxy"
         args.web_url = args.web_url or "https://pebbleworlds.com"
+    args.worldedit_routing = worldedit_routing_for(args)
     if not (args.launch or args.copy or args.list or args.dry_run):
         args.list = True
     source = args.game.read_bytes() if args.game.is_file() else None
@@ -187,6 +215,7 @@ def main(argv=None):
             raise SystemExit(f"Game executable not found: {args.game}")
         _patched, report = pbmod.apply_mods(source, mods)
         print(f"Verified {len(report)} patches from {len(mods)} mod(s) against {args.game}")
+        print(f"WorldEdit routing: {args.worldedit_routing}")
         if native_hooks:
             print(f"native: {len(native_hooks)} hooks from "
                   f"{len({hook['mod'] for hook in native_hooks})} mods; "

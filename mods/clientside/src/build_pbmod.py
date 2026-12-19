@@ -181,11 +181,13 @@ def speed_command(source):
     }
 
 
-def slash_prefix(source):
+def slash_prefix(source, worldedit_routing="local"):
     """Package the `/` custom-command prefix hook, `/spawn` and Hall spawn helper."""
     import pefile
     from . import slash_prefix_1207 as bridge
 
+    if worldedit_routing not in bridge.ROUTINGS:
+        raise ValueError(f"unknown WorldEdit routing: {worldedit_routing!r}")
     pe = pefile.PE(data=bytes(source), fast_load=True)
     xdata = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".xdata")
     idata = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".idata")
@@ -196,12 +198,12 @@ def slash_prefix(source):
     xspare = xdata.SizeOfRawData - xdata.Misc_VirtualSize
     ispare = idata.SizeOfRawData - idata.Misc_VirtualSize
     rspare = rsrc.SizeOfRawData - rsrc.Misc_VirtualSize
-    stub = bridge.make_stub()
+    stub = bridge.make_stub(worldedit_routing)
     spawn_stub = bridge.make_spawn_stub()
     gold_stub = bridge.make_gold_stub()
     clear_stub = bridge.make_clear_stub()
     we_stub = bridge.make_we_stub()
-    replace_stub = bridge.make_replace_stub()
+    replace_stub = bridge.make_replace_stub(worldedit_routing)
     helper = bridge.make_helper(bridge.load_hall_spawn())
     if len(stub) > xspare:
         raise ValueError("slash-prefix stub does not fit .xdata padding")
@@ -225,7 +227,7 @@ def slash_prefix(source):
         raise ValueError("unexpected spawn helper size")
     return {
         "name": "slash-prefix",
-        "version": "0.6.2",
+        "version": "0.6.3",
         "target_build": 2026121602,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Makes single `/` a custom-command prefix: `/foo` becomes "
@@ -239,7 +241,9 @@ def slash_prefix(source):
                         "spawn snap and becomes `.hub` for the proxy's Hall join, "
                         "`/hall` arms the same snap and becomes `.hall` for the "
                         "read-only real Hall join, "
-                        "and `//replace` is routed to `.replace` for WorldEdit."),
+                        "and `//replace` is routed to `.replace` for WorldEdit in "
+                        "local routing mode. With server routing (proxy/official), "
+                        "`//` lines are left untouched for the server's WorldEdit."),
         "patches": [
             {"name": "map-xdata-padding", "offset": xdata.get_file_offset() + 8,
              "original": struct.pack("<I", xdata.Misc_VirtualSize),
@@ -691,9 +695,12 @@ def summon_1602(source):
     }
 
 
-def default_mods(source):
+def default_mods(source, worldedit_routing="local"):
     """Return the default built-in clientside mod roster for 2026121602.
 
+    `worldedit_routing` is "local" for our emulator (// WorldEdit is routed to
+    dot commands) or "server" when playing through the proxy/official server
+    (// lines are left untouched for the server's own WorldEdit).
     The old 1207 summon-unlocker is replaced by the 1602 `summon-1602` mod,
     which spawns mobs through the local simulation and sends the SUMMON_SYNC
     ping.  `.s item ...` still reaches the proxy's summon-item mirror.
@@ -707,7 +714,7 @@ def default_mods(source):
         tp_command(source),
         god_mode(source),
         speed_command(source),
-        slash_prefix(source),
+        slash_prefix(source, worldedit_routing),
         pose_motion(source),
         tpa_unlocker(),
         chat_channels(source),

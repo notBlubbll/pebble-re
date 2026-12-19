@@ -71,10 +71,24 @@ class SlashPrefixValidationTests(unittest.TestCase):
         self.assertEqual(struct.unpack_from("<fff", helper, bridge.HALL_SPAWN_OFFSET),
                          (11.0, 22.0, 33.0))
 
+    def test_routing_variants_have_the_same_size(self):
+        self.assertEqual(len(bridge.make_stub(bridge.ROUTING_SERVER)),
+                         len(bridge.STUB))
+        self.assertNotEqual(bridge.make_stub(bridge.ROUTING_SERVER), bridge.STUB)
+        self.assertEqual(bridge.make_stub(bridge.ROUTING_LOCAL), bridge.STUB)
+        self.assertLessEqual(len(bridge.make_replace_stub(bridge.ROUTING_SERVER)),
+                             bridge.HELPER_ADDRESS - bridge.REPLACE_STUB_ADDRESS)
+
+    def test_unknown_routing_is_rejected(self):
+        with self.assertRaises(ValueError):
+            bridge.make_stub("bogus")
+        with self.assertRaises(ValueError):
+            bridge.make_replace_stub("bogus")
+
 
 @unittest.skipIf(Uc is None, "unicorn package not installed")
 class SlashPrefixCodeTests(unittest.TestCase):
-    def _machine(self):
+    def _machine(self, routing="local"):
         machine = Uc(UC_ARCH_X86, UC_MODE_64)
         for address, size in (
                 (bridge.STUB_ADDRESS & ~0xFFF, 0x2000),
@@ -88,7 +102,7 @@ class SlashPrefixCodeTests(unittest.TestCase):
                 (0x1402D9000, 0x2000), (0x14031E000, 0x2000),
                 (0x142511000, 0x2000)):
             machine.mem_map(address, size)
-        machine.mem_write(bridge.STUB_ADDRESS, bridge.make_stub())
+        machine.mem_write(bridge.STUB_ADDRESS, bridge.make_stub(routing))
         machine.mem_write(bridge.SPAWN_STUB_ADDRESS, bridge.make_spawn_stub())
         machine.mem_write(bridge.GOLD_STUB_ADDRESS, bridge.make_gold_stub())
         machine.mem_write(bridge.CLEAR_STUB_ADDRESS, bridge.make_clear_stub())
@@ -97,8 +111,9 @@ class SlashPrefixCodeTests(unittest.TestCase):
         machine.mem_write(bridge.CLEARCHAT_STR, b"/clearchat\0")
         return machine
 
-    def _run_chat(self, text, spawn=(12.5, 65.0, 34.5), realm=0, fly_cap=1):
-        machine = self._machine()
+    def _run_chat(self, text, spawn=(12.5, 65.0, 34.5), realm=0, fly_cap=1,
+                  routing="local"):
+        machine = self._machine(routing)
         client, input_ptr, stack = 0x30000000, 0x50000000, 0x40001000
         machine.mem_write(input_ptr, text)
         machine.mem_write(client + 0x1474C, struct.pack("<fff", *spawn))
@@ -219,18 +234,37 @@ class SlashPrefixCodeTests(unittest.TestCase):
                 self.assertEqual(got["text"][:len(expected)], expected)
                 self.assertEqual(got["rdi"], len(expected))
 
-    def _replace_machine(self):
+    def test_server_routing_leaves_double_slash_untouched(self):
+        for text in (b"//pos1", b"//pos2", b"//set stone", b"//undo 2",
+                     b"//replace stone dirt", b"//foo", b"//pos10", b"//"):
+            with self.subTest(text=text):
+                got = self._run_chat(text, routing="server")
+                self.assertEqual(got["end"], 0x14003FB60)
+                self.assertEqual(got["text"][:len(text)], text)
+                self.assertEqual(got["rdi"], len(text))
+
+    def test_server_routing_keeps_single_slash_prefix(self):
+        for text, expected in ((b"/foo", b".foo"), (b"/tp 1 2 3", b".tp 1 2 3"),
+                               (b"/pos1", b".pos1"), (b"/hub", b".hub")):
+            with self.subTest(text=text):
+                got = self._run_chat(text, routing="server")
+                self.assertEqual(got["end"], 0x14003FB60)
+                self.assertEqual(got["text"][:len(expected)], expected)
+                self.assertEqual(got["rdi"], len(expected))
+
+    def _replace_machine(self, routing="local"):
         machine = Uc(UC_ARCH_X86, UC_MODE_64)
         for address, size in ((0x140041000, 0x2000), (0x14003F000, 0x2000),
                               (bridge.REPLACE_STUB_ADDRESS & ~0xFFF, 0x2000),
                               (0x40000000, 0x4000), (0x50000000, 0x1000)):
             machine.mem_map(address, size)
         machine.mem_write(bridge.REPLACE_HOOK, bridge.make_replace_jump())
-        machine.mem_write(bridge.REPLACE_STUB_ADDRESS, bridge.make_replace_stub())
+        machine.mem_write(bridge.REPLACE_STUB_ADDRESS,
+                          bridge.make_replace_stub(routing))
         return machine
 
-    def _run_replace(self, text):
-        machine = self._replace_machine()
+    def _run_replace(self, text, routing="local"):
+        machine = self._replace_machine(routing)
         input_ptr, stack = 0x50000000, 0x40001000
         machine.mem_write(input_ptr, text + b"\0")
         machine.mem_write(stack + 0x70, struct.pack("<Q", 0x1234))
@@ -265,6 +299,14 @@ class SlashPrefixCodeTests(unittest.TestCase):
                      b"/foo", b"/undone"):
             with self.subTest(text=text):
                 got = self._run_replace(text)
+                self.assertEqual(got["end"], bridge.REPLACE_RESUME)
+                self.assertEqual(got["rcx"], 0x1234)
+                self.assertEqual(got["text"][:len(text)], text)
+
+    def test_server_routing_replace_router_is_inert(self):
+        for text in (b"/replace stone oak", b"/replacex", b"/set stone"):
+            with self.subTest(text=text):
+                got = self._run_replace(text, routing="server")
                 self.assertEqual(got["end"], bridge.REPLACE_RESUME)
                 self.assertEqual(got["rcx"], 0x1234)
                 self.assertEqual(got["text"][:len(text)], text)

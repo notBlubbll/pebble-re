@@ -87,7 +87,7 @@ default roster (opt in with `--archived`):
 | `tp-command` | 2 | `.tp` / `/tp` coordinate teleport (including `~` relative coordinates) |
 | `god-mode` | 3 | `.godmode` / `.god` damage immunity + `.heal` |
 | `speed-command` | 5 | `.speed <1-5>` local speed multiplier; automatic 2x in the Hall, 1x outside |
-| `slash-prefix` | 16 | single `/` custom-command prefix, `//` vanilla escape, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/setspawn`/`/spawnpoint`, `/clearchat`/`/cc`/`/cls`, `/summon` -> `.s`, `/hub` routing, `//replace` -> `.replace` |
+| `slash-prefix` | 16 | single `/` custom-command prefix, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/setspawn`/`/spawnpoint`, `/clearchat`/`/cc`/`/cls`, `/summon` -> `.s`, `/hub` routing; `//` WorldEdit routing (incl. `//replace`) only in local routing - server routing leaves `//` untouched |
 | `pose-motion` | 1 | always sends `pose_motion` with the packed motion u64 (including head pitch) |
 | `tpa-unlocker` | 6 | Magic Mirror gates for `/tpa`, the `/visit` helper, `/home` and the friends panel |
 | `chat-channels` | 1 | forces the channel-aware send branch so Global/World/Friends selections send `channel_chat` with flags |
