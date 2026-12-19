@@ -47,6 +47,8 @@ commands. On the local server these reply as head-less command lines
 (`Joining Hall` / `Joining Home`), while the proxy keeps its `CHEATS` reply.
 `/help` lists the custom commands with `/` prefixes. The complete
 mod command reference is [`../MOD_COMMANDS.md`](../MOD_COMMANDS.md).
+`/up <n>` and `/down <n>` reuse the `.tp` coordinate path for vertical moves of
+1-1024 blocks.
 `/creative` (and `/survival`/`/spectator`) are handled by the proxy's local
 game-mode injection.
 
