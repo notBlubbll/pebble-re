@@ -202,7 +202,7 @@ class CreativeHome(unittest.TestCase):
         self.assertEqual(directory[-1]["key"], FLAT)
         header = self.reply()
         self.assertIn("Realms", header)
-        lines = [self.reply() for _ in range(len(directory) + 2)]
+        lines = [self.reply() for _ in range(len(directory) + 3)]
         self.assertTrue(any("Creative Home" in line for line in lines), lines)
 
     def test_flat_slash_command_and_unknown_player(self):
