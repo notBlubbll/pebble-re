@@ -761,6 +761,31 @@ class ServerProtocol(unittest.TestCase):
         finally:
             again.close()
 
+    def test_custom_greeting_style_selects_gradient_palette(self):
+        self.stop_server()
+        self.extra_env = {"PEBBLE_SERVER_GREETING": "1",
+                          "PEBBLE_GREETING_STYLE": "blue_cyan"}
+        self.start_server()
+        fresh = Wire(self.port)
+        try:
+            fresh.send({"type": "hello", "version": 4, "name": "StyleGuest"})
+            fresh.until("welcome")
+            fresh.send({"type": "join", "realm": HALL})
+            fresh.until("joined")
+            fresh.send({"type": "pose", "position": [0.0, 64.0, 0.0], "yaw": 0.0})
+            fresh.send({"type": "ping", "nonce": 84})
+            fresh.wait_pong(84)
+            self.assertEqual(fresh.until("error")["message"],
+                             "\x01\x02" + "1" + "Welcome to our server!")
+            self.assertEqual(fresh.until("styled_chat"),
+                             {"type": "styled_chat",
+                              "from": {"id": "f" * 32,
+                                       "name": "\ue0003Enjoy your time here :)",
+                                       "realm": {"kind": "hall"}},
+                              "text": "", "global": True, "style": "pebble"})
+        finally:
+            fresh.close()
+
     def test_join_notice_color_override_and_delay_window(self):
         self.stop_server()
         self.extra_env = {"PEBBLE_JOIN_NOTICE": "lightgray",
@@ -825,6 +850,32 @@ class ServerProtocol(unittest.TestCase):
             if third is not None:
                 third.close()
             other.close()
+
+    def test_hall_join_pushes_signs_and_accepts_hall_edits(self):
+        self.join(HALL)
+        self.assertEqual(self.wire.until("signs"),
+                         {"type": "signs", "realm": HALL,
+                          "revision": 0, "entries": [], "next": None})
+        self.wire.send({"type": "get_chests", "realm": HALL, "after": None})
+        self.assertEqual(self.wire.until("chests")["type"], "chests")
+        self.assertEqual(self.wire.until("signs"),
+                         {"type": "signs", "realm": HALL,
+                          "revision": 0, "entries": [], "next": None})
+        pos = [20, 66, 20]
+        sign = {"facing": 5, "mount": 0, "elevation": 0,
+                "front": ["hall", "", "", ""], "back": ["", "", "", ""]}
+        self.wire.send({"type": "edit_sign", "realm": HALL, "position": pos,
+                        "expected": 0, "sign": sign})
+        changed = self.wire.until("sign_changed")
+        self.assertEqual(changed, {"type": "sign_changed", "realm": HALL,
+                                   "by": PLAYER,
+                                   "entry": {"position": pos, "revision": 1,
+                                             "sign": sign}})
+        self.wire.send({"type": "edit_sign", "realm": HALL, "position": pos,
+                        "expected": 1, "sign": None})
+        changed = self.wire.until("sign_changed")
+        self.assertEqual(changed["entry"], {"position": pos, "revision": 2,
+                                            "sign": None})
 
     def test_signs_crud_sync_reject_delete_and_persist(self):
         self.join(HOME)
@@ -1688,10 +1739,23 @@ class ServerProtocol(unittest.TestCase):
         status, payload = request("POST", "/v1/chat", json.dumps({"text": "visible chat", "kind": "chat"}), auth)
         msg = self.wire.until("styled_chat")
         self.assertEqual((status, payload["sent"], msg["from"]["name"], msg["style"]), (200, 1, "", "plain"))
-        for style in ("gold", "pebble"):
+        style_sentinels = {"blue_cyan": "\ue0003", "sunset": "\ue0004",
+                           "emerald": "\ue0005", "red_gold": "\ue0006"}
+        for style in ("gold", "pebble", *style_sentinels):
             status, payload = request("POST", "/v1/chat", json.dumps({"text": "style test", "kind": "chat", "style": style}), auth)
             msg = self.wire.until("styled_chat")
-            self.assertEqual((status, payload["sent"], msg["from"]["name"], msg["style"]), (200, 1, "", style))
+            wire_style = "pebble" if style in ("pebble", *style_sentinels) else style
+            wire_name = style_sentinels.get(style, "")
+            self.assertEqual((status, payload["sent"], msg["from"]["name"], msg["style"]),
+                             (200, 1, wire_name, wire_style))
+        status, payload = request("POST", "/v1/chat", json.dumps({
+            "text": "", "kind": "chat", "style": "blue_cyan",
+            "from_name": "Enjoy your time here :)"}), auth)
+        msg = self.wire.until("styled_chat")
+        self.assertEqual((status, payload["sent"], msg["text"], msg["style"],
+                          msg["from"]["name"]),
+                         (200, 1, "", "pebble", "\ue0003Enjoy your time here :)"))
+        self.assertEqual(request("POST", "/v1/chat", json.dumps({"text": "", "kind": "notice"}), auth)[0], 400)
         self.assertEqual(request("POST", "/v1/chat", json.dumps({"text": "test", "kind": "chat", "style": "red"}), auth)[0], 400)
         self.assertEqual(request("POST", "/v1/chat", json.dumps({"text": "test", "kind": "senderless"}), auth)[0], 400)
         status, payload = request("POST", "/v1/chat", json.dumps({"text": "test", "kind": "senderless", "player": "Test"}), auth)
@@ -2354,6 +2418,9 @@ class ServerProtocol(unittest.TestCase):
         expected = struct.pack("<HHBH", 124, 457, 65 | 0x80, 2501) + struct.pack("<H", 24576)
         self.assertIn(expected, self.snapshot(HOME)[1])
         self.wire.send({"type": "peek_realm", "realm": HOME, "request": 3})
+        portal = self.wire.until("home_portal_opened")
+        self.assertEqual(portal["request"], 3)
+        self.assertEqual(portal["owner"], PLAYER)
         peek = self.wire.until("realm_peek")
         self.assertIn({"position": [124, 65, 457], "state": 2501, "material": 24576},
                       peek["page"]["edits"])

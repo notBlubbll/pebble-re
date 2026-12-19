@@ -537,6 +537,11 @@ SERVER_GREETING = os.environ.get("PEBBLE_SERVER_GREETING", "1") != "0"
 GREETING_COLOR = os.environ.get("PEBBLE_GREETING_COLOR", "1").strip().lower()
 if len(GREETING_COLOR) != 1 or GREETING_COLOR not in "0123456789abcdef":
     GREETING_COLOR = "1"
+GRADIENT_STYLES = {"pebble": 2, "blue_cyan": 3, "sunset": 4, "emerald": 5, "red_gold": 6}
+STYLED_CHAT_STYLES = ("plain", "gold", *GRADIENT_STYLES)
+GREETING_STYLE = os.environ.get("PEBBLE_GREETING_STYLE", "pebble").strip().lower()
+if GREETING_STYLE not in STYLED_CHAT_STYLES:
+    GREETING_STYLE = "pebble"
 ACCOUNT_DB = os.environ.get("PEBBLE_ACCOUNT_DB")
 HUB_PORTAL_INTERVAL = float(os.environ.get("PEBBLE_HUB_PORTAL_INTERVAL", str(hub_portals.DEFAULT_INTERVAL)))
 if not math.isfinite(HUB_PORTAL_INTERVAL) or HUB_PORTAL_INTERVAL < 0:
@@ -1656,23 +1661,35 @@ def join_leave_notice(name, joined, action):
     return f"\u00a78[\u00a7{sign_color}{sign}\u00a78] \u00a7f{name} \u00a77{action}"
 
 
+def encode_styled_chat_style(style, from_name):
+    """Map extra gradient style names to wire style pebble + a name sentinel."""
+    style = style.strip().lower() if isinstance(style, str) else "plain"
+    style_id = GRADIENT_STYLES.get(style)
+    if style_id is not None and style_id != 2:
+        return "pebble", "\ue000" + chr(0x30 + style_id) + from_name
+    return style, from_name
+
+
 def greeting_packets(state):
     """Custom-server chat greeting.
 
     The returning line uses native styled_chat style pebble so the client's
     real per-character gradient draws the whole text (empty text keeps it a
-    clean gradient line without a channel icon or `>>` separator)."""
+    clean gradient line without a channel icon or `>>` separator).  The
+    optional PEBBLE_GREETING_STYLE selects another gradient palette."""
     if not SERVER_GREETING:
         return []
     prefix = "\x01\x02" + GREETING_COLOR
     packets = []
     if state.get("new_player"):
         packets.append({"type": "error", "message": prefix + "Welcome to our server!"})
+    wire_style, greeting_name = encode_styled_chat_style(
+        GREETING_STYLE, "Enjoy your time here :)")
     packets.append({
         "type": "styled_chat",
-        "from": {"id": "f" * 32, "name": "Enjoy your time here :)",
+        "from": {"id": "f" * 32, "name": greeting_name,
                  "realm": {"kind": "hall"}},
-        "text": "", "global": True, "style": "pebble"})
+        "text": "", "global": True, "style": wire_style})
     return packets
 
 
@@ -3529,10 +3546,11 @@ def admin_message(kind, text, target, style="plain", from_name=""):
         # Captured server error packet: senderless, but visually an error.
         packet = {"type": "error", "message": text}
     elif kind == "chat":
+        wire_style, wire_from_name = encode_styled_chat_style(style, from_name)
         packet = {"type": "styled_chat",
-                  "from": {"id": "ffffffffffffffffffffffffffffffff", "name": from_name,
+                  "from": {"id": "ffffffffffffffffffffffffffffffff", "name": wire_from_name,
                            "realm": {"kind": "hall"}},
-                  "text": text, "global": True, "style": style}
+                  "text": text, "global": True, "style": wire_style}
     else:
         # Explicit experiment: missing `from` is not verified and may be
         # rejected or disconnect the targeted client. Never broadcast it.
@@ -3703,11 +3721,40 @@ def handle(c, addr):
                                 "next": batch[-1]["position"] if len(edits) > len(batch) else None}
                         if ent["terrain"] is not None:
                             page["terrain"] = ent["terrain"]
+                    if r.get("kind") == "home" and not (
+                            isinstance(after, list) and len(after) > 0):
+                        owner = r.get("owner") or state["id"]
+                        peer = SESSIONS.get(owner) or {}
+                        send(c, {"type": "home_portal_opened",
+                                 "request": msg.get("request"),
+                                 "owner": owner,
+                                 "name": peer.get("name") or "Home",
+                                 "seed": ent["seed"],
+                                 "terrain": ent["terrain"]})
                     send(c, {"type": "realm_peek", "request": msg.get("request"),
                              "realm": r, "page": page})
+                    first_page = not (isinstance(after, list) and len(after) > 0)
+                    pos = state.get("pos")
+                    near_portal = (isinstance(pos, list) and len(pos) >= 3
+                                   and 63.5 <= pos[1] <= 68.5
+                                   and any((pos[0] - px) ** 2 + (pos[2] - pz) ** 2 <= 4.0
+                                           for px, pz in ((64.0, 64.0), (67.0, 64.0))))
+                    if (r.get("kind") == "home" and first_page
+                            and (state.get("realm") or {}).get("kind") == "hall"
+                            and near_portal):
+                        join_realm(c, state, r)
                 except ValueError as exc:
                     log(f"realm peek unavailable: {exc!r}")
                     send(c, {"type": "error", "message": "Realm preview is not available locally."})
+            elif t == "mirror_glow":
+                charge = msg.get("charge")
+                realm_now = state.get("realm") or {}
+                if (type(charge) is int and charge == 255
+                        and not (realm_now.get("kind") == "home"
+                                 and realm_now.get("owner") == state.get("id"))):
+                    home = {"kind": "home", "owner": state.get("id")}
+                    if realm_now != home:
+                        join_realm(c, state, home)
             elif t in ("pose", "pose_motion"):
                 pos = msg.get("position")
                 motion = msg.get("motion") if t == "pose_motion" and SYNC_PITCH else None
@@ -3841,6 +3888,13 @@ def handle(c, addr):
                     send(c, {"type": "chests", "realm": r,
                              "entries": chest_entries_wire(cells, viewer_id=state["id"]),
                              "next": None})
+                if r.get("kind") == "hall":
+                    data = load_sign_data(key)
+                    entries = sorted(data["entries"].values(),
+                                     key=lambda e: tuple(e["position"]))
+                    send(c, {"type": "signs", "realm": r,
+                             "revision": data["revision"],
+                             "entries": entries, "next": None})
             elif t == "open_chest":
                 r = msg.get("realm") if isinstance(msg.get("realm"), dict) else realm
                 if r != state.get("realm"):
@@ -5167,6 +5221,15 @@ def join_realm(c, state, r):
         if r.get("kind") == "hall":
             send(c, {"type": "joined", "realm": r, "seed": None,
                      "revision": ent["revision"], "editable": True})
+            # The 1602 client does not send get_signs in the Hall, so push the
+            # current sign snapshot proactively (Home/Dimension still request it).
+            key = realm_key(r)
+            data = load_sign_data(key)
+            entries = sorted(data["entries"].values(),
+                             key=lambda e: tuple(e["position"]))
+            send(c, {"type": "signs", "realm": r,
+                     "revision": data["revision"],
+                     "entries": entries, "next": None})
         else:
             send(c, {"type": "joined", "realm": r, "seed": ent["seed"],
                      "terrain": ent["terrain"], "revision": ent["revision"],

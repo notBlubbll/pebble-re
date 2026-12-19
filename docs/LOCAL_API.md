@@ -29,11 +29,19 @@ remain historical unless noted.
   captured senderless `error` packet. It displays as an error, not necessarily
   normal chat. `kind` defaults to `notice`.
 - `kind: "chat"`: send a global chat message with an empty synthetic sender
-  name. Optional `style` is `plain` (default), `gold`, or `pebble`; other colors
-  have not been established. The user reported targeted empty-name style tests
-  visible in the then-installed 1207 client; exact color and punctuation of
-  arbitrary API chat styles remain unverified on 1602. The
-  `from` field remains present, so this is not senderless.
+  name (or an optional `from_name`, max 24 chars). Optional `style` is `plain`
+  (default), `gold`, `pebble`, `blue_cyan`, `sunset`, `emerald`, or `red_gold`
+  (case-insensitive, trimmed). The four extra gradient palettes use the native
+  `"pebble"` wire style plus a `"\ue000<id>"` sentinel prefix on `from.name`;
+  the `styled-chat-format` mod consumes the sentinel and selects the palette
+  (`3` blue→cyan, `4` sunset, `5` emerald, `6` red→gold). `text` may be empty
+  for `kind: "chat"` (renders the gradient-only line); `notice` and
+  `senderless` still require non-empty text. The user reported targeted
+  empty-name style tests visible in the then-installed 1207 client; exact
+  color and punctuation of arbitrary API chat styles remain unverified on
+  1602. The `from` field remains present, so this is not senderless. The C#
+  `znw_pb-server` admin API accepts the same style names and empty `chat`
+  text.
 - `kind: "senderless"`: test a `styled_chat` packet with `from` omitted. A
   `player` name is required to limit this unverified experiment to one client.
   **The client may reject the packet or disconnect.** This is not known to be

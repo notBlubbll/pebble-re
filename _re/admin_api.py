@@ -61,10 +61,15 @@ class AdminHandler(BaseHTTPRequestHandler):
             target = request.get("player")
             style = request.get("style", "plain")
             from_name = request.get("from_name", "")
-            if (not isinstance(text, str) or not text.strip() or len(text) > 500
+            if not isinstance(style, str):
+                raise ValueError("invalid request")
+            style = style.strip().lower()
+            if (not isinstance(text, str) or len(text) > 500
+                    or (kind != "chat" and not text.strip())
                     or not isinstance(from_name, str) or len(from_name) > 24
                     or kind not in ("notice", "chat", "senderless")
-                    or style not in ("plain", "gold", "pebble")
+                    or style not in ("plain", "gold", "pebble", "blue_cyan",
+                                     "sunset", "emerald", "red_gold")
                     or (kind != "chat" and "style" in request)
                     or (target is not None and (not isinstance(target, str) or not target.strip()))
                     or (kind == "senderless" and target is None)):

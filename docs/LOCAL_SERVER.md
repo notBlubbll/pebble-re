@@ -118,7 +118,13 @@ following server-side mechanisms:
   the greeting as `from.name`, so the client draws its real cyan→violet pebble
   gradient across the whole line (the `styled-chat-format` mod renders an
   empty-text pebble entry as a clean gradient line without the channel icon or
-  `>>`). First-time players also receive `Welcome to our server!` through the
+  `>>`). `PEBBLE_GREETING_STYLE` / `greetingStyle` (default `pebble`) selects
+  another style: `plain`, `gold`, `pebble`, `blue_cyan`, `sunset`, `emerald`
+  or `red_gold`. The extra gradient palettes use the native `"pebble"` wire
+  style with a `"\ue000<id>"` sentinel on `from.name`; the 0.3.0
+  `styled-chat-format` mod selects palette 3 blue→cyan, 4 sunset, 5 emerald or
+  6 red→gold and renders it through the client's real gradient path (no `§`
+  approximation). First-time players also receive `Welcome to our server!` through the
   clientside `chat-notice` marker (`\x01\x02` + color code, default `1`
   darkblue; override with `PEBBLE_GREETING_COLOR`). New-player detection checks
   for existing player, progress or home-edit files before the welcome writes
@@ -193,8 +199,18 @@ following server-side mechanisms:
   checks, `sign_changed` broadcasts and `sign_rejected` replies. The C# server
   stores the same state in `dbo.world_signs`/`dbo.world_vehicles` and
   `dbo.world_chests`. Live 1602 verification in Home confirmed the client
-  sends `edit_sign` on sign placement and Done, renders `signs`/`sign_changed`
-  including `sign:null` deletion, and that a Hall sign is client-local only.
+  sends `edit_sign` on sign placement and Done and renders
+  `signs`/`sign_changed` including `sign:null` deletion. Because the 1602
+  client does not request `get_signs` in the Hall, both servers proactively
+  push the current `signs` snapshot on Hall join and again after
+  `get_chests`, so existing Hall signs populate; Hall `edit_sign` delivery is
+  still awaiting live confirmation. Chest request IDs are parsed as unsigned
+  32-bit values (C# `ulong`) for `open_chest`, `chest_part`, `close_chest`,
+  `open_live_chest` and ground-item claims, so IDs above `int.MaxValue` no
+  longer lose their `chest_opened`/`ground_taken` replies. The C# vehicle
+  store saves on a background worker with latest-snapshot-wins (tests call
+  `FlushVehicleSaves()` before reading SQL) so minecart move/break handling
+  does not wait for a SQL round-trip.
 - **Rails, minecarts and shell boats:** live 1602 testing confirmed rail
   placement uses `edit_blocks` (block id 45) and minecarts use `place_vehicle`
   with `state.kind:0`, `stack:{id:315}` and `cell`, followed by `ride_vehicle`
@@ -233,12 +249,15 @@ following server-side mechanisms:
 - New 1602 client message variants are mostly unhandled: `magic_lock`,
   `couple_carts`, `teleport_arrived`, `friend_decline`, `realm_fire`,
   `teleport_ready`, `take_shelf_item`, `reclaim_gear`, `share_protection`,
-  `lay_track`, `get_protection`, `mirror_glow`, `view_player`,
-  `recall_item`, `place_gold_bag`, `wearing_gear`, `drive_cart`,
-  `cage_exit`, `lay_field` and `balloon_intent` have no handler yet;
-  `creative_stack`, `portal_ground_item`, `throw_ground_coins` and
-  `take_ground_items` are logged and ignored. See PROTOCOL.md's 1602 enum
-  rescan.
+  `lay_track`, `get_protection`, `view_player`, `recall_item`,
+  `place_gold_bag`, `wearing_gear`, `drive_cart`, `cage_exit`, `lay_field`
+  and `balloon_intent` have no handler yet; `creative_stack`,
+  `portal_ground_item` and `throw_ground_coins` are logged and ignored,
+  while `take_ground_items` implements the claim flow and `mirror_glow`
+  (`charge:255`) joins the player's own Home. The Hall home portal is entered
+  server-side on the first Home `peek_realm` page while near the portal cells
+  `(64,64,64)`/`(67,64,64)`, which sends `home_portal_opened` and joins Home.
+  See PROTOCOL.md's 1602 enum rescan.
 - The optional Discord bridge forwards only explicit global chat and is disabled
   without private configuration; see [`DISCORD.md`](DISCORD.md). The optional
   control API is described in [`LOCAL_API.md`](LOCAL_API.md).

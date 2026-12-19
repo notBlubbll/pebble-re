@@ -161,7 +161,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
             "summon-1602"})
         self.assertNotIn("full-illumination", {m["name"] for m in mods})
         combined, report = pbmod.apply_mods(self.source, mods)
-        self.assertEqual(len(report), 85)
+        self.assertEqual(len(report), 89)
         self.assertEqual(len(report), sum(len(m["patches"]) for m in mods))
         self.assertEqual(len(combined), len(self.source) + 0x800)
         pe = unlock_1207.pefile.PE(data=self.source, fast_load=True)
@@ -249,7 +249,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         self.assertNotIn("full-illumination", {m["name"] for m in default})
         self.assertEqual([m["name"] for m in archived], ["full-illumination"])
         _combined, report = pbmod.apply_mods(self.source, default + archived)
-        self.assertEqual(len(report), 86)
+        self.assertEqual(len(report), 90)
 
     def test_chat_notice_package_reproduces_the_bridge_exactly(self):
         target = self.dir / "chat-notice.pbmod"

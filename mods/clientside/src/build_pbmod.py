@@ -346,16 +346,29 @@ def styled_chat_format(source):
     color = pe.get_offset_from_rva(bridge.COLOR_PARSE_VA - bridge.IMAGE_BASE)
     if source[color:color + len(bridge.COLOR_PARSE_ORIGINAL)] != bridge.COLOR_PARSE_ORIGINAL:
         raise ValueError("unexpected original text color-parse instructions")
+    style_hook = pe.get_offset_from_rva(bridge.GRADIENT_STYLE_HOOK_VA - bridge.IMAGE_BASE)
+    if source[style_hook:style_hook + len(bridge.GRADIENT_STYLE_HOOK_ORIGINAL)] != bridge.GRADIENT_STYLE_HOOK_ORIGINAL:
+        raise ValueError("unexpected original gradient style hook")
+    color_hook = pe.get_offset_from_rva(bridge.GRADIENT_COLOR_HOOK_VA - bridge.IMAGE_BASE)
+    if source[color_hook:color_hook + len(bridge.GRADIENT_COLOR_HOOK_ORIGINAL)] != bridge.GRADIENT_COLOR_HOOK_ORIGINAL:
+        raise ValueError("unexpected original gradient color hook")
+    gradient_cave = pe.get_offset_from_rva(bridge.GRADIENT_CAVE_ADDRESS - bridge.IMAGE_BASE)
+    if source[gradient_cave:gradient_cave + len(bridge.GRADIENT_CODE)] != bytes(len(bridge.GRADIENT_CODE)):
+        raise ValueError("expected empty gradient .rdata space is unavailable")
+    selector = pe.get_offset_from_rva(bridge.GRADIENT_SELECTOR_ADDRESS - bridge.IMAGE_BASE)
+    if source[selector:selector + 1] != b"\x00":
+        raise ValueError("expected empty gradient selector byte is unavailable")
     return {
         "name": "styled-chat-format",
-        "version": "0.2.0",
+        "version": "0.3.0",
         "target_build": 2026121602,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Rewrites native styled_chat entries to the custom colored "
                         "Name >> Text format while preserving the real look portrait; "
                         "keeps pebble-style names uncolored for the gradient and "
-                        "renders empty-text pebble lines as a clean gradient line "
-                        "without the channel icon; also marks .rdata executable "
+                        "renders empty-text gradient lines as a clean gradient line "
+                        "without the channel icon; adds blue->cyan, sunset, emerald "
+                        "and red->gold gradient palettes; also marks .rdata executable "
                         "for the shared .rdata stubs."),
         "patches": [
             {"name": "rdata-executable", "offset": rdata.get_file_offset() + 0x24,
@@ -373,6 +386,17 @@ def styled_chat_format(source):
             {"name": "color-parse", "va": bridge.COLOR_PARSE_VA,
              "original": bridge.COLOR_PARSE_ORIGINAL,
              "patch": bridge.COLOR_PARSE_PATCH},
+            {"name": "gradient-style-hook", "va": bridge.GRADIENT_STYLE_HOOK_VA,
+             "original": bridge.GRADIENT_STYLE_HOOK_ORIGINAL,
+             "patch": bridge.GRADIENT_STYLE_HOOK_PATCH},
+            {"name": "gradient-color-hook", "va": bridge.GRADIENT_COLOR_HOOK_VA,
+             "original": bridge.GRADIENT_COLOR_HOOK_ORIGINAL,
+             "patch": bridge.GRADIENT_COLOR_HOOK_PATCH},
+            {"name": "gradient-selector", "va": bridge.GRADIENT_SELECTOR_ADDRESS,
+             "original": b"\x00", "patch": b"\x00"},
+            {"name": "gradient-code", "va": bridge.GRADIENT_CAVE_ADDRESS,
+             "original": bytes(len(bridge.GRADIENT_CODE)),
+             "patch": bridge.GRADIENT_CODE},
         ],
     }
 

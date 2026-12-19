@@ -15,10 +15,16 @@ String (entry+0x18 cap, +0x20 ptr, +0x28 len) to:
 The pebble style draws the from-name with a per-character gradient that does
 not parse section-sign codes, so its from-name stays plain `Name` (no `\u00a7e`
 prefix; otherwise the literal colour code letter would render in the
-gradient).  An empty-text pebble line (the server's `Enjoy your time here :)`
-greeting) keeps the gradient from-name only: the stub copies the name into the
-text String so the layout prefix-strip leaves no `>>`, and sets entry+0x3a to
-0xff so the renderer skips the channel icon and reserves no icon width.  The
+gradient).  A `\ue000<id>` sentinel on the from-name selects extra gradient
+palettes (blue->cyan, sunset, emerald, red->gold) by rewriting entry+0x39 to
+the palette id; the native gradient path then stores that id and a palette
+stub at 0x14278ed7f draws the matching RGB ramp.  U+E000 (3 UTF-8 bytes) is
+used instead of a control byte because the client's styled_chat formatter
+strips control characters from the line.  An empty-text gradient line
+(the server's `Enjoy your time here :)` greeting) keeps the gradient
+from-name only: the stub copies the name into the text String so the layout
+prefix-strip leaves no `>>`, and sets entry+0x3a to 0xff so the renderer skips
+the channel icon and reserves no icon width.  The
 hook leaves the entry's look/from fields intact so the client still draws the
 actual head portrait in front.  The hook replaces the 5-byte
 `lea rdx,[r12+1]` at 0x14031e4a6 and lives in zero padding inside .rdata at
@@ -57,14 +63,61 @@ _STUB_BASE = bytes.fromhex(
 _STUB_DISPATCH_OFFSET = 0x84
 _STUB_DISPATCH = bytes.fromhex("e96703000090909090")  # jmp 0x14262e2f0 + nops
 _STUB_EXTRA = bytes.fromhex(
-    "41807a3902751348837c244000741931c9884c245ae988fcffffb903000000884c245ae97afcffff"
-    "488b4c243048894c244848894c2450ba01000000e8df9714ff4885c00f84d2fdffff4889442460"
-    "4989c24c8b442428488b4c24304885c97411418a0041880249ffc049ffc248ffc9ebea488b4c24"
-    "30ba01000000e89f9714ff4885c00f8492fdffff48894424684989c24c8b442460488b4c243048"
-    "85c97411418a0041880249ffc049ffc248ffc9ebea4c8b54242041c6423affe9edfcffff"
+    "48837c24300472394c8b442428418038ee752e4180780180752741807802807520410fb64003"
+    "3c3272173c36771348834424280448836c24300483e8304188423941807a3902721348837c24"
+    "4000741931c9884c245ae947fcffffb903000000884c245ae939fcffff488b4c243048894c24"
+    "4848894c2450ba01000000e89e9714ff4885c00f8491fdffff48894424604989c24c8b442428"
+    "488b4c24304885c97411418a0041880249ffc049ffc248ffc9ebea488b4c2430ba01000000"
+    "e85e9714ff4885c00f8451fdffff48894424684989c24c8b442460488b4c24304885c97411"
+    "418a0041880249ffc049ffc248ffc9ebea4c8b54242041c6423affe9acfcffff"
 )
 STUB = (_STUB_BASE[:_STUB_DISPATCH_OFFSET] + _STUB_DISPATCH
         + _STUB_BASE[_STUB_DISPATCH_OFFSET + len(_STUB_DISPATCH):])
+
+# Additional gradient palettes: the server sends style "pebble" with a
+# "\ue000<id>" sentinel prefix on from.name; the styled_chat stub strips it and
+# writes the style id into entry+0x39.  The native gradient path stores the
+# style byte in GRADIENT_SELECTOR_ADDRESS and the palette stub below draws
+# linear RGB gradients from GRADIENT_PALETTES.
+GRADIENT_SELECTOR_ADDRESS = 0x14233B3FF  # last spare .data byte after night-vision
+GRADIENT_STYLE_HOOK_VA = 0x1407F28EB
+GRADIENT_STYLE_HOOK_ORIGINAL = bytes.fromhex("c744247400000000")
+GRADIENT_STYLE_HOOK_PATCH = bytes.fromhex("e98fc4f901909090")
+GRADIENT_COLOR_HOOK_VA = 0x1404C0C78
+GRADIENT_COLOR_HOOK_ORIGINAL = bytes.fromhex("0f57ff0f57c9f30f5fc8")
+GRADIENT_COLOR_HOOK_PATCH = bytes.fromhex("e943e12c029090909090")
+GRADIENT_CAVE_ADDRESS = 0x14278ED7F
+GRADIENT_PALETTES = {
+    2: ((92, 232, 255), (196, 132, 255)),    # pebble cyan -> violet
+    3: ((48, 104, 255), (0, 240, 255)),      # blue -> cyan
+    4: ((255, 140, 0), (255, 61, 127)),      # sunset orange -> pink
+    5: ((92, 255, 122), (0, 207, 255)),      # emerald green -> cyan
+    6: ((255, 77, 77), (255, 210, 74)),      # red -> gold
+}
+# `mov [rip-0x453996], al` (88 05 ...) is used instead of `movabs [0x14233b3ff], al`
+# (a2 ...) because the image is ASLR-relocated at runtime; an absolute address
+# would fault on every launch whose base is not 0x140000000.
+_STYLE_HOOK = bytes.fromhex(
+    "c7442474000000000fb684241002000088056ac6baff90909090e9553b06fe"
+)
+_PALETTE_STUB = bytes.fromhex(
+    "0f57c9f30f5fc8f30f10156137befff30f5dd10fb60525c6baff83e80283f804760231c06bc018"
+    "488d35d20100004801c6f30f1006f30f105e0cf30f5cd8f30f59daf30f58c3e81d3db1ff0f57c9"
+    "f30f5fc8f30f10252237beff0f28c4f30f5dc1f30f2cc0890424f30f104604f30f105e10f30f5c"
+    "d8f30f59daf30f58c3e8e53cb1ff0f57c9f30f5fc8f30f1025ea36beff0f28c4f30f5dc1f30f2c"
+    "c089442404f30f104608f30f105e14f30f5cd8f30f59daf30f58c3e8ac3cb1ff0f57c9f30f5fc8"
+    "f30f1025b136beff0f28c4f30f5dc1f30f2cc0894424088b442408c1e0188b4c2404c1e11009c8"
+    "8b0c24c1e10809c883c801e96b1ed3fd"
+)
+_GRADIENT_TABLE = b"".join(
+    struct.pack("<6f", *start, *end)
+    for _style, (start, end) in sorted(GRADIENT_PALETTES.items())
+)
+GRADIENT_CODE = (
+    _STYLE_HOOK.ljust(0x41, b"\0")
+    + _PALETTE_STUB.ljust(0x200, b"\0")
+    + _GRADIENT_TABLE
+)
 
 COLOR_PARSE_VA = 0x140B90578
 COLOR_PARSE_ORIGINAL = bytes.fromhex("0f84b2000000")

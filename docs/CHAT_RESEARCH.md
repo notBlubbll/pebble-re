@@ -210,6 +210,23 @@ gradient drawn across the whole line with no `>>` or icon. The 1207 hook was
 `0x140268bb6` with the color gate at `0x14109bbf8`; two 1207 live clients
 verified the real head portrait and both color schemes.
 
+The 1602 `styled-chat-format` mod (version `0.3.0`) extends the native
+gradient path with four extra palettes while keeping wire compatibility. The
+server sends `style: "pebble"` and prefixes `from.name` with `"\ue000<id>"`
+(U+E000, 3 UTF-8 bytes, because the client's styled_chat formatter strips
+control bytes); palette IDs are `2` pebble cyan→violet `(92,232,255)→(196,132,255)`,
+`3` blue→cyan `(48,104,255)→(0,240,255)`, `4` sunset orange→pink
+`(255,140,0)→(255,61,127)`, `5` emerald green→cyan `(92,255,122)→(0,207,255)`
+and `6` red→gold `(255,77,77)→(255,210,74)`. The styled_chat stub strips the
+sentinel and rewrites `entry+0x39` to the palette ID. A new hook at
+`0x1407F28EB` (`mov dword [rsp+0x74],0` patched to a RIP-relative style store
+in spare `.data` byte `0x14233B3FF`) records the style, and the gradient color
+hook at `0x1404C0C78` jumps to a palette stub in `.rdata` at `0x14278ED7F`
+that lerps the selected RGB ramp with `roundf` before resuming at
+`0x1404C0D25`. The mod packages `gradient-style-hook`, `gradient-color-hook`,
+`gradient-selector` and `gradient-code` patches; dry-run verification covers
+89 patches.
+
 The server relays only a player's own reported appearance; it does not copy
 appearances from captures. Supplying a made-up look would not be a valid fix.
 In one transparent session, none of 22,805 outfit entries received with the

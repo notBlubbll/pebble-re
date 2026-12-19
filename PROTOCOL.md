@@ -320,9 +320,17 @@ server-join notice. Join/leave notices are colored `[+] Name joined the world`
 / `[-] Name left the world` lines (darkgray brackets, lime/red sign, white
 name, lightgray action text). The first realm join sends the returning
 `Enjoy your time here :)` line as native `styled_chat` with `style: "pebble"`
-and empty text so the client draws its real gradient. Realm changes send no
-extra world-entry notice (the server-connect `joined the world` line already
-covers joining).
+and empty text so the client draws its real gradient. The optional
+`PEBBLE_GREETING_STYLE` / `greetingStyle` setting (default `pebble`) selects
+another palette: `plain`, `gold`, `pebble`, `blue_cyan`, `sunset`, `emerald`
+or `red_gold`. The extra palettes use the native gradient path rather than
+`§` color approximations: the wire `style` stays `"pebble"` and `from.name`
+gets a `"\ue000<id>"` sentinel prefix (palette IDs `2` pebble, `3` blue→cyan,
+`4` sunset, `5` emerald, `6` red→gold). The `styled-chat-format` clientside mod
+strips the sentinel and writes the palette ID into the entry style byte; a
+native gradient hook and `.rdata` palette stub then lerp the matching RGB
+ramp. Realm changes send no extra world-entry notice (the server-connect
+`joined the world` line already covers joining).
 Server notices are local-server policies, not verified official logic.
 
 In a transparent 1207 capture, the client connected with `hello` and received
@@ -484,16 +492,23 @@ broadcasts `sign_changed` with `entry.sign:null` and the next revision.
 A mismatched `expected` receives `sign_rejected` (`realm`, `entry`,
 `reason`), e.g. `reason:"stale"` with the current entry. The client renders
 signs from `signs` and applies `sign_changed` live (verified with two
-clients). In the Hall the 1602 client did not send `get_signs`/`edit_sign`
-and a locally placed sign vanished on reconnect; Home/Dimension realms use
-the synced flow.
+clients). In the Hall the 1602 client does not send `get_signs`, so the local
+servers proactively push the current `signs` snapshot on Hall join and again
+after `get_chests` (after the Hall snapshot load) so existing signs populate.
+Whether the client then sends `edit_sign` in the Hall is still unverified;
+Home/Dimension realms use the request/sync flow.
 
 Per-realm chest and gravestone state is persisted in
 `STATE/<realm>/chests.json` (cells with slot-indexed item stacks, owner, grave
-flag and box id). The server answers `get_chests` with `grave_owned` followed
-by `chests`, handles `open_chest` / `chest_part` / `close_chest` for grave
-creation (`chest_opened` → `chest_prepared` → `chests_changed` →
-`chest_committed`), and supports `open_live_chest`, `edit_chest`,
+flag and box id). Chest request IDs are unsigned 32-bit values on the wire
+(the 1602 client sends values above `int.MaxValue`); the local servers parse
+`request` as unsigned (`ulong` in C#) for `open_chest`, `chest_part`,
+`close_chest`, `open_live_chest` and `take_ground_item`/`take_ground_items`,
+and echo the exact value in `chest_opened`/`ground_taken`. The server answers
+`get_chests` with `grave_owned` followed by `chests`, handles `open_chest` /
+`chest_part` / `close_chest` for grave creation (`chest_opened` →
+`chest_prepared` → `chests_changed` → `chest_committed`), and supports
+`open_live_chest`, `edit_chest`,
 `shut_live_chest` and `chests_changed` for ordinary chests. Gravestone block
 edits broadcast `blocks_changed` to both players, notify the owner with
 `grave_owned`, and breaking a gravestone removes its whole box and broadcasts
@@ -563,7 +578,12 @@ stored file directly, though the client can later save the changed inventory.
 If a client forwards `/home` as a chat command,
 the server sends a join to that player's own home; that fallback has wire tests
 but has not been verified in-game. The client can instead intercept `/home`
-itself before sending anything, including when its mirror check fails.
+itself before sending anything, including when its mirror check fails. The
+Hall's built-in home portal is handled server-side: on the first `peek_realm`
+page for Home while the player is in the Hall within distance 4 of the portal
+cells `(64,64,64)` or `67,64,64` and `y` in `63.5..68.5`, the server sends
+`home_portal_opened` and joins the Home realm; a `mirror_glow` with
+`charge:255` while not already in the player's own Home also joins Home.
 
 Build 2026121207 limits which items can be requested from live creative inventory
 inside the client, before it sends a packet; this is separate from the `/test`
@@ -858,15 +878,17 @@ the client pool (including the new names `realm_fire`/`mirror_glow`;
 `realm_fire`, `mirror_glow`); the remaining 131 tags are in the server string
 run at `0x14237F1E0..0x14237F8B3`.
 
-Local-server handling: of the 24 new client variants, only `creative_stack`,
+Local-server handling: of the 24 new client variants, `mirror_glow` is
+handled as the Home teleport described above, while `creative_stack`,
 `portal_ground_item`, `throw_ground_coins` and `take_ground_items` are
-explicitly recognized today (logged and ignored). The other 20
+explicitly recognized (logged and ignored, except the implemented
+`take_ground_items` claim flow). The other 19
 (`magic_lock`, `couple_carts`, `teleport_arrived`, `friend_decline`,
 `realm_fire`, `teleport_ready`, `take_shelf_item`, `reclaim_gear`,
-`share_protection`, `lay_track`, `get_protection`, `mirror_glow`,
-`view_player`, `recall_item`, `place_gold_bag`, `wearing_gear`,
-`drive_cart`, `cage_exit`, `lay_field`, `balloon_intent`) have no
-handler yet; their semantics are not established.
+`share_protection`, `lay_track`, `get_protection`, `view_player`,
+`recall_item`, `place_gold_bag`, `wearing_gear`, `drive_cart`, `cage_exit`,
+`lay_field`, `balloon_intent`) have no handler yet; their semantics are not
+established.
 
 ## Open questions
 

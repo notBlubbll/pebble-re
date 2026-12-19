@@ -16,9 +16,14 @@ class StyledChatStubTests(unittest.TestCase):
         self.assertEqual(len(bridge.STUB), 544)
         self.assertEqual(bridge.STUB_ADDRESS + len(bridge.STUB), 0x14262E120)
         self.assertEqual(bridge.STUB_EXTRA_ADDRESS, 0x14262E2F0)
-        self.assertEqual(len(bridge._STUB_EXTRA), 193)
+        self.assertEqual(len(bridge._STUB_EXTRA), 258)
         self.assertLessEqual(bridge.STUB_EXTRA_ADDRESS + len(bridge._STUB_EXTRA),
                              0x14262E440)
+        self.assertEqual(bridge.GRADIENT_CAVE_ADDRESS, 0x14278ED7F)
+        self.assertEqual(len(bridge.GRADIENT_CODE), 697)
+        self.assertEqual(bridge.GRADIENT_CAVE_ADDRESS + len(bridge.GRADIENT_CODE),
+                         0x14278F038)
+        self.assertEqual(sorted(bridge.GRADIENT_PALETTES), [2, 3, 4, 5, 6])
 
     def _run(self, text_bytes, style):
         machine = Uc(UC_ARCH_X86, UC_MODE_64)
@@ -109,6 +114,31 @@ class StyledChatStubTests(unittest.TestCase):
         self.assertEqual(text, expected)
         self.assertEqual(selector, bytes([1, 2, 0xff]))
         self.assertEqual(allocs, [len(expected), len(expected)])
+
+    def test_gradient_sentinel_selects_palette_and_is_stripped(self):
+        name, text, selector, allocs = self._run(
+            "\ue0003BlueGuest \u00bb hello".encode(), 2)
+        self.assertEqual(name, b"BlueGuest")
+        self.assertEqual(text, b"BlueGuest\xc2\xa78>> \xc2\xa7fhello")
+        self.assertEqual(selector, bytes([1, 3, 0]))
+        self.assertEqual(allocs, [len(b"BlueGuest"), len(text)])
+
+    def test_gradient_sentinel_empty_text_keeps_palette_and_clean_line(self):
+        name, text, selector, allocs = self._run(
+            "\ue0004Enjoy your time here :) \u00bb ".encode(), 2)
+        expected = "Enjoy your time here :)".encode()
+        self.assertEqual(name, expected)
+        self.assertEqual(text, expected)
+        self.assertEqual(selector, bytes([1, 4, 0xff]))
+        self.assertEqual(allocs, [len(expected), len(expected)])
+
+    def test_plain_and_gold_still_get_yellow_prefix(self):
+        for style in (0, 1):
+            name, text, selector, allocs = self._run(
+                "WireGuest \u00bb hi".encode(), style)
+            self.assertEqual(name, b"\xc2\xa7eWireGuest")
+            self.assertEqual(text, b"\xc2\xa7eWireGuest\xc2\xa78>> \xc2\xa7fhi")
+            self.assertEqual(selector, bytes([1, style, 0]))
 
 
 if __name__ == "__main__":
