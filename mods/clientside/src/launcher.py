@@ -23,7 +23,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from . import memory_patch, pbmod, world_size_1602
+from . import memory_patch, native_mods, pbmod, world_size_1602
 
 BUILD = "2026121602"
 
@@ -134,6 +134,11 @@ def main(argv=None):
                              f"({world_size_1602.MIN_BLOCKS}..{world_size_1602.MAX_BLOCKS} "
                              "blocks, multiple of 16) so the horizontal wrap moves; "
                              "not part of the default roster")
+    parser.add_argument("--native-mods", default=None, metavar="IDS",
+                        help="experimental opt-in: compiled Rust native mods "
+                             "(comma list of hook ids, or 'all'; env "
+                             f"{native_mods.ENV}). Default off: the historical "
+                             "byte-patch roster is used unchanged.")
     parser.add_argument("--layout", choices=("streamed", "normal", "none"), default="streamed",
                         help="PEBBLE_LAYOUT for the launched client: streamed (default, "
                              "2496-block wrap), normal (1248-block wrap) or none (leave it "
@@ -158,6 +163,11 @@ def main(argv=None):
         if source is None:
             raise SystemExit(f"Game executable not found: {args.game}")
         mods = mods + [world_size_1602.make_mod(source, args.world_size)]
+    native_hooks = native_mods.select(native_mods.requested(args.native_mods))
+    if native_hooks:
+        mods = native_mods.filter_mods(mods, native_mods.excluded_patches(native_hooks))
+    if native_hooks and args.copy:
+        parser.error("--native-mods needs memory mode (--launch without --copy)")
     if args.list:
         for mod in mods:
             print(f"{mod['name']} {mod['version']}  target build {mod['target_build']}")
@@ -168,6 +178,8 @@ def main(argv=None):
                             else f"off {patch.get('offset', 0):#x}")
                 print(f"  {patch['name']:32} {location:16}  "
                       f"{patch['original'].hex()} -> {patch['patch'].hex()}")
+        for hook in native_hooks:
+            print(f"native {hook['id']}  hook {hook['hook_va']}  -> {hook['trampoline_export']}")
         return 0
 
     if args.dry_run:
@@ -175,6 +187,17 @@ def main(argv=None):
             raise SystemExit(f"Game executable not found: {args.game}")
         _patched, report = pbmod.apply_mods(source, mods)
         print(f"Verified {len(report)} patches from {len(mods)} mod(s) against {args.game}")
+        if native_hooks:
+            print(f"native: {len(native_hooks)} hooks from "
+                  f"{len({hook['mod'] for hook in native_hooks})} mods; "
+                  f"byte patches: {len(report)}")
+            for hook in native_hooks:
+                omitted = ", ".join(f"{mod}/{patch}"
+                                    for mod, patch in hook["exclude_patches"])
+                print(f"native hook {hook['id']} at {hook['hook_va']} -> "
+                      f"{hook['trampoline_export']} (omits: {omitted or 'none'})")
+            if any(hook["id"] == "chat_notice.immune" for hook in native_hooks):
+                print("native actor-hit hook active (chat_notice.immune -> pebble_native.dll)")
         print("Nothing written; no game process started.")
         return 0
 
@@ -220,10 +243,21 @@ def main(argv=None):
         if source is None:
             raise SystemExit(f"Game executable not found: {args.game}")
         _patched, report = pbmod.apply_mods(source, mods)
+        plan = native_mods.prepare(native_hooks) if native_hooks else None
         game = memory_patch.launch_patched(
-            args.game, mods, env, cwd=args.game.parent, startupinfo=startup)
+            args.game, mods, env, cwd=args.game.parent, startupinfo=startup,
+            native=plan)
         print(f"Started {args.game.name} pid {game.pid} "
               f"(memory: {len(report)} patches from {len(mods)} mod(s))")
+        native_report = getattr(game, "native_report", None)
+        if plan and native_report:
+            print(f"native: injected {Path(plan['dll']).name} at "
+                  f"{native_report['dll_base']:#x} "
+                  f"({len(native_report['hooks'])} hook(s), "
+                  f"thunk page {native_report['thunk_base']:#x})")
+            for hook in native_report["hooks"]:
+                print(f"native: hook {hook['id']} at {hook['hook_va']:#x} -> thunk "
+                      f"{hook['thunk_va']:#x} -> trampoline {hook['trampoline_va']:#x}")
     elif args.launch:
         game = subprocess.Popen([str(target)], cwd=str(target.parent), env=env,
                                 startupinfo=startup)

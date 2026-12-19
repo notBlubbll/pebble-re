@@ -23,4 +23,4 @@ Related notes:
 - [`../tooling/RUST_SOURCE_MAP.md`](../tooling/RUST_SOURCE_MAP.md) - how the
   `src/loadbar.rs:246:33` Location was mapped to a function.
 
-Decompiled output, when generated: `_re/decompiled/rust/src__loadbar.c`.
+Decompiled output, when generated: `_re/decompiled/rust/src/loadbar.rs.c`.

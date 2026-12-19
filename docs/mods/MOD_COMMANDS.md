@@ -505,6 +505,7 @@ path; these are local-emulator conveniences, not official-server mods.
 | `online-list-style` | 0.1.0 | 5 | Renders the viewer's own Online list name in donator orange `#FF8C00`; remote players keep the default yellow gold style. |
 | `night-vision` | 1.0.0 | 5 | Automatic Night Vision (effect id 4) in the Hall, refreshed every ~30 s with a 60 s duration. |
 | `summon-1602` | 0.2.0 | 3 | Client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26`, plus `SUMMON_SYNC` ping. |
+| `native-rust` (experimental) | 0.1.0 | 1 hook | Opt-in compiled Rust native mods from `mods/native/pebble_native` (`--native-mods`): the `chat_notice.immune` template replaces the chat-notice Hall snowman immune assembly stub. Off by default; `--copy` unsupported. |
 
 Default total: **93 patches from 15 mods**. The obsolete 1207 `summon-unlocker`
 (6 patches if exported) is not in the default set and is replaced by

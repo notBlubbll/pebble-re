@@ -56,11 +56,24 @@ Rules:
 
 - Decompiled output goes to `_re/decompiled/<name>__<addr>.c` (same naming as the
   existing Ghidra dumps), one function per file.
+- Per-module Rust pseudocode under `_re/decompiled/rust/` mirrors the real
+  source tree (`src/dims/cache.rs.c`, third-party under `vendor/`);
+  `module_filename` in `_re/rust_decompile_modules.py` owns the mapping and its
+  `plan` / `check` subcommands verify it without Binary Ninja.
 - Addresses in notes/findings use `module!RVA` or the image-base VA already used by
   `_re/FINDINGS.md` — keep that convention.
 - Never commit `Pebble.exe`, `.bndb` files, or anything under `BinaryNinjaCrack/`.
 - If the server reports `License is not valid`, run `_re\bn.py status`; a `BNInitUI -> 0`
-  means the DLL was replaced by an update — re-apply the crack (see above).
+  means the DLL was replaced by an update - re-apply the crack (see above).
+
+### Native Rust mods (compiled stubs)
+
+Once a stub's behaviour is understood, prefer a compiled Rust native mod over a new
+hand-assembled stub: `mods/native/pebble_native` (cdylib, `--native-mods`) replaces the
+assembly hook with reviewed Rust, keeps the assembly mod as the oracle, and is
+differentially tested (`_re/native_check.py`) against the unicorn tests. The pipeline is
+verified with the `chat_notice.immune` template; the remaining logic-bearing mods are
+pending. See `docs/tooling/NATIVE_MODS.md`.
 - Before decompiling unknown code, label functions from `_re/rust_source_map.json`
   (`_re/bn_name_from_map.py`, see `docs/tooling/RUST_SOURCE_MAP.md`): panic `Location`
   statics give exact `src/<module>.rs:line` names, e.g. `src_loadbar_rs_246`.

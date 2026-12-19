@@ -22,7 +22,7 @@ not the order in which the notes happened to be written.
 docs/
   README.md                  this index
   src/                       client internals, by Rust module path
-    README.md                Rust source file -> docs -> decompiled output -> panic sites
+    README.md                Rust source file -> docs -> decompiled output (mirrored tree) -> panic sites
     ENGINE.md                engine stack, crate and module map
     loadbar.md               src/loadbar.rs startup panic notes
     world/                   src/world.rs, src/world/streamed.rs, src/dims*, src/terrain/streaming.rs
@@ -39,7 +39,8 @@ docs/
   server/                    LOCAL_SERVER.md, LOCAL_API.md, API.md, LOGIN.md, PROXY.md,
                              CHESTS.md, CREATIVE_HOME.md, DISCORD.md
   mods/                      MOD_COMMANDS.md, COMMANDS.md, CHAT_RESEARCH.md, MINECRAFT_LOOK.md
-  tooling/                   OFFSETS.md, RETOOLS.md, RUST_SOURCE_MAP.md, RUST_MODULES.md
+  tooling/                   OFFSETS.md, RETOOLS.md, RUST_SOURCE_MAP.md, RUST_MODULES.md,
+                             NATIVE_MODS.md
 ```
 
 `mods/clientside/*.md` stays under `mods/`: those files document the patch

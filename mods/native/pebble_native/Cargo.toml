@@ -1,0 +1,22 @@
+[package]
+name = "pebble_native"
+version = "0.1.0"
+edition = "2021"
+description = "Compiled Rust native mods for the 2026121602 Pebble client"
+publish = false
+
+[lib]
+name = "pebble_native"
+# cdylib: the DLL the launcher injects. rlib: lets `cargo test` run the unit
+# tests without a second crate.
+crate-type = ["cdylib", "rlib"]
+
+# No external dependencies on purpose: the DLL only needs kernel32, and a
+# dependency-free crate builds offline on a fresh machine.
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

@@ -93,6 +93,25 @@ never overwritten. `--copy` is the only mode that writes an `.exe`.
 Every launched client gets `PEBBLE_HANDED_OFF=1` (so the updater cannot hand off
 to the installed build) and `PEBBLE_BROWSER_LOGIN=0`.
 
+## 3b. Native Rust mods (experimental, opt-in)
+
+`--native-mods <ids>` (or `PEBBLE_NATIVE_MODS`) replaces selected assembly
+stubs with compiled Rust from `mods/native/pebble_native`. It is off by
+default; without it nothing changes. The launcher injects
+`pebble_native.dll` into the suspended client, writes a `call` to a thunk for
+each selected hook, and omits the byte patches that hook replaces:
+
+```powershell
+python -m mods.clientside.src.launcher --dry-run --native-mods chat_notice.immune
+python -m mods.clientside.src.launcher --launch --local --native-mods chat_notice.immune
+```
+
+The DLL is built on first use (`cargo build --release` in the crate; Rust
+toolchain required) and is never committed. `--native-mods` requires memory
+mode (not `--copy`). Hook ids are listed in
+`mods/native/pebble_native/manifest.json`. See
+[`../../docs/tooling/NATIVE_MODS.md`](../../docs/tooling/NATIVE_MODS.md).
+
 ## 4. Local server + mods
 
 `--local` is a preset that fills only values you did not pass explicitly:
@@ -205,6 +224,7 @@ stops after the first press. It foregrounds the window before sending any keys.
 | `--mods-dir DIR` | directory of `*.pbmod` packages instead of the built-in set |
 | `--layout streamed/normal/none` | `PEBBLE_LAYOUT` for the launched client (default `streamed`, 2496-block wrap; `normal` = 1248; `none` leaves it unset) |
 | `--world-size BLOCKS` | experimental opt-in: patch the world chunk-grid width (112..4096, multiple of 16); see `../../docs/src/world/WORLD_SIZE.md` |
+| `--native-mods IDS` | experimental opt-in: compiled Rust native mods (comma list or `all`, env `PEBBLE_NATIVE_MODS`); replaces selected assembly stubs; memory mode only |
 
 `--local` and `--proxy` are mutually exclusive and only fill values you did not
 pass explicitly.

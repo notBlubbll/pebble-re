@@ -1,0 +1,6 @@
+[toolchain]
+# The 1602 client was built with Rust 1.100.1 (commit 20ddd0171); pin the same
+# compiler so the native mods see the same codegen and ABI.
+channel = "1.100.1"
+targets = ["x86_64-pc-windows-msvc"]
+profile = "minimal"

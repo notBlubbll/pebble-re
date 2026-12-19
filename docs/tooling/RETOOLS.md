@@ -249,5 +249,15 @@ tool). For Binary Ninja, `_re/bn_name_from_map.py` applies the JSON names and
 per-function comments to an open database (see `AGENTS.md`).
 
 The map is extended to unlabelled functions by address runs and dumped to
-per-module HLIL under `_re/decompiled/rust/` - see
+per-module HLIL under `_re/decompiled/rust/` (mirroring the source tree) - see
 [`RUST_MODULES.md`](RUST_MODULES.md) for the tooling and output index.
+
+## 10. Native Rust mods (compiled stubs)
+
+The logic-bearing clientside stubs can be re-implemented as compiled Rust and
+injected as a DLL instead of hand-assembled into PE caves: see
+[`NATIVE_MODS.md`](NATIVE_MODS.md). This does not replace Binary Ninja/angr for
+understanding the client - it is where a finished RE result goes once the
+behaviour is known. The pipeline is verified with one template port
+(`chat_notice.immune`); the remaining mods are pending. Prefer a native Rust
+port for new stub logic once the hook you need is in the manifest.

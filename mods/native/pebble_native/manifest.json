@@ -1,0 +1,21 @@
+{
+  "name": "pebble_native",
+  "version": "0.1.0",
+  "comment": "Generated from src/lib.rs registry(). Keep in sync: cargo test checks every registered hook id, trampoline export and exclude patch appears here.",
+  "hooks": [
+    {
+      "id": "chat_notice.immune",
+      "mod": "chat-notice",
+      "hook_va": "0x14031B44E",
+      "original": "e8fd0e8600",
+      "entry": "call",
+      "resume_va": "0x14031B453",
+      "trampoline_export": "PEBBLE_TRAMP_CHAT_NOTICE_IMMUNE",
+      "exclude_patches": [
+        ["chat-notice", "snowman-immune"],
+        ["chat-notice", "immune-stub"]
+      ],
+      "description": "Hall snowman damage immunity: in the Hall (client+0x8570 == 1) a kind-0 actor (+0x2E2) is not hit; every other actor calls the original actor-hit function."
+    }
+  ]
+}
