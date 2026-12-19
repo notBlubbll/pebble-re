@@ -39,6 +39,15 @@ distributed. `PEBBLE_HOME_CELLS` and `PEBBLE_HALL_CELLS` can point to other
 base64-encoded cell snapshots. Do not substitute test fixtures for existing
 world geometry: that would change what a client sees.
 
+`/hall` (wire `.hall`) joins the real official Hall read-only. It keeps the
+Hall wire shape, so the client still renders its built-in Hall base, but the
+session uses the separate storage key `hall:real-hall`: no edits, signs,
+chests, snowman or hub portals are shared with our Hub. Its base snapshot is
+`PEBBLE_REAL_HALL_CELLS` (default `_re/hall_cells.txt`, the captured official
+snapshot); block edits are acknowledged and then reverted with
+`The real Hall is read-only.`; spawn is `STATE/realm_hall_real-hall/spawn.json`
+or the default Hall spawn. `/hub` and `.go hall` still join OUR Hall.
+
 The client's Hall world is 128x128x127: Hall snapshot cells must stay within
 x/z `0..127` and y `1..127`, sorted by x/y/z, and avoid block id 9 (bedrock)
 and block ids >= 304, which reset the client connection. The server decodes
@@ -139,7 +148,7 @@ following server-side mechanisms:
   same colored text.
 
 - **Command replies:** every private-server command reply (`.hub`, `.home`,
-  `.go`, `.realm`, `.seed`, `.pos`, `/tp`, `/time`, WorldEdit, `/killall`,
+  `.go`, `.realm`, `.seed`, `.pos`, `/tp`, `/up`, `/down`, `/time`, WorldEdit, `/killall`,
   `.tpa`, ...) is a head-less local command line: an `error` message carrying
   `\x01\x02` + a color code + the text, printed by the `chat-notice` mod
   through the chat printer exactly like native command output (native `/tp`,
