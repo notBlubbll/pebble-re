@@ -2506,10 +2506,13 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(revision, hall["revision"])
         self.assertEqual(cells, base64.b64decode(self.hall_cells.read_text().strip()))
         self.assertTrue(cells)
-        # The hall snapshot contains extended cells, which cannot yet be decoded
-        # into the individual edits required for a realm preview.
+        # The Hall preview is one bounded Hub page: the full 675k-cell Hub
+        # would never finish paging, so the server sends a single page that
+        # always terminates (empty when the base cannot be decoded).
         self.wire.send({"type": "peek_realm", "realm": HALL, "request": 10, "after": None})
-        self.assertIn("not available", self.wire.until("error")["message"])
+        preview = self.wire.until("realm_peek")
+        self.assertEqual(preview["request"], 10)
+        self.assertIsNone(preview["page"]["next"])
         self.wire.send({"type": "ping", "nonce": 17})
         self.assertEqual(self.wire.until("pong")["nonce"], 17)
         self.assertEqual(self.join(HOME)["realm"], HOME)

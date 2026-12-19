@@ -5667,7 +5667,12 @@ def _hub_preview_cells(limit=64):
     cells = [{"position": [x, y, z], "state": state}
              for _dist, x, y, z, state in picked]
     if not cells:
-        cells = snapshot_edits({"kind": "hall"})
+        try:
+            cells = snapshot_edits({"kind": "hall"})
+        except ValueError:
+            # Undecodable legacy snapshot: still answer the preview with an
+            # empty terminating page instead of dropping the connection.
+            cells = []
     HUB_PREVIEW_CACHE[spawn] = cells
     return cells[:limit]
 
