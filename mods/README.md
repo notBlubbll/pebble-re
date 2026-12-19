@@ -17,7 +17,7 @@ launcher checks `%APPDATA%\Pebble\updates\2026121602\Pebble` first, then
 `Pebble.exe` and `assets`):
 
 ```powershell
-mods\launch.cmd                    # list the 14 built-in mods and their 79 patches
+mods\launch.cmd                    # list the 15 built-in mods and their 91 patches
 mods\launch.cmd --dry-run           # verify the patches against the installed build
 mods\launch.cmd --launch --local    # local emulator + mods (memory patched)
 mods\launch.cmd --launch --proxy    # local proxy + mods
@@ -27,7 +27,7 @@ mods\launch.cmd --launch           # official server + mods
 `--dry-run` is expected to print:
 
 ```text
-Verified 79 patches from 14 mod(s) against D:\Users\Administrator\AppData\Local\Programs\Pebble\Pebble.exe
+Verified 91 patches from 15 mod(s) against D:\Users\Administrator\AppData\Local\Programs\Pebble\Pebble.exe
 Nothing written; no game process started.
 ```
 
@@ -39,7 +39,7 @@ files are required and the installed executable is not modified. `--copy` is
 the optional on-disk patched-exe mode. `mods\pbmod.cmd` remains a compatibility
 alias, and the root `launch.cmd` forwards to `mods\launch.cmd`.
 
-## Built-in mods (14 mods, 79 patches)
+## Built-in mods (15 mods, 91 patches)
 
 | mod | patches | what it adds |
 |---|---:|---|
@@ -53,8 +53,8 @@ alias, and the root `launch.cmd` forwards to `mods\launch.cmd`.
 | `pose-motion` | 1 | always send packed `pose_motion` |
 | `tpa-unlocker` | 6 | Magic Mirror gates for `/tpa`, `/visit`, `/home`, friends panel |
 | `chat-channels` | 1 | channel-aware chat send |
-| `chat-notice` | 8 | colored local-server notices/greetings, snowman marker/immunity and `/killall` marker handling |
-| `styled-chat-format` | 4 | colored `Name >> Text` styled chat with portraits; marks `.rdata` executable |
+| `chat-notice` | 10 | colored local-server notices/greetings, snowman marker/immunity/right-click noop and `/killall` marker handling |
+| `styled-chat-format` | 9 | colored `Name >> Text` styled chat with portraits and four native gradient palettes; marks `.rdata` executable |
 | `summon-1602` | 3 | client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26` |
 
 `full-illumination` (fullbright) is archived in `clientside/archive/` and is not

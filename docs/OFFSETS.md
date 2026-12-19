@@ -649,6 +649,14 @@ fn curve(l: vec3<f32>) -> vec3<f32> {
   and dead flag `+0x2E7` never change. Other hits call the original function.
   Both paths jump back to `0x14031B453` (after the replaced call), because the
   5-byte hook jump does not push a return address.
+- Snowman right-click nop stub `0x14262E5F3` (39 bytes) hooks the right-click
+  actor speech call at `0x14031C544` (original `call 0x140B83E80`). `rcx` is
+  `&client+0x130F8` (actor vector header), `rdx` is the actor index and `r8`
+  is the output event Vec. If the targeted actor kind `+0x2E2 == 0` (snowman),
+  the stub skips the call and resumes at `0x14031C549` with an empty event
+  Vec, so right-clicking the Hall snowman does nothing (no speech, sound or
+  dialogue). Other actor kinds call `0x140B83E80` and then resume at
+  `0x14031C549`.
 - Online list name style: the Tab player-list row loop calls the shared
   name-style routine `0x1407F2340` at `0x1400AE255` with the roster entry's
   `name_styles` byte (`0=plain`, `1=gold`/yellow, `2=pebble`/gradient). The

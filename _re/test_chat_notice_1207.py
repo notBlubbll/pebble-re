@@ -33,11 +33,17 @@ class ChatNoticeValidationTests(unittest.TestCase):
         self.assertLessEqual(bridge.SNOWMAN_HANDLER + len(bridge.make_snowman()),
                              bridge.IMMUNE_STUB_ADDRESS)
         self.assertLessEqual(bridge.IMMUNE_STUB_ADDRESS + len(bridge.make_immune_stub()),
+                             bridge.RIGHTCLICK_STUB_ADDRESS)
+        self.assertLessEqual(bridge.RIGHTCLICK_STUB_ADDRESS + len(bridge.make_rightclick_stub()),
                              0x14262E620)
         jump = bridge.make_immune_jump()
         self.assertEqual(len(jump), len(bridge.IMMUNE_ORIGINAL))
         self.assertEqual(bridge.IMMUNE_HOOK + 5 + struct.unpack_from("<i", jump, 1)[0],
                          bridge.IMMUNE_STUB_ADDRESS)
+        rc_jump = bridge.make_rightclick_jump()
+        self.assertEqual(len(rc_jump), len(bridge.RIGHTCLICK_ORIGINAL))
+        self.assertEqual(bridge.RIGHTCLICK_HOOK + 5 + struct.unpack_from("<i", rc_jump, 1)[0],
+                         bridge.RIGHTCLICK_STUB_ADDRESS)
 
 
 @unittest.skipIf(Uc is None, "unicorn package not installed")
@@ -260,6 +266,58 @@ class ChatNoticeCodeTests(unittest.TestCase):
             self.assertEqual(machine.reg_read(UC_X86_REG_RAX) & 0xFF, expected_al,
                              (realm, kind))
             self.assertEqual(machine.reg_read(UC_X86_REG_RSP), stack)
+
+    def test_snowman_rightclick_stub_nops_speech_only_for_kind_zero(self):
+        for kind, called in ((0, False), (1, True), (7, True)):
+            with self.subTest(kind=kind):
+                machine = Uc(UC_ARCH_X86, UC_MODE_64)
+                header, actor_base, events = 0x30000000, 0x31000000, 0x32000000
+                for address, size in ((header, 0x2000),
+                                      (actor_base, 0x4000),
+                                      (events, 0x2000),
+                                      (bridge.RIGHTCLICK_STUB_ADDRESS & ~0xfff, 0x2000),
+                                      (bridge.ACTOR_SPEECH & ~0xfff, 0x2000),
+                                      (bridge.RIGHTCLICK_RESUME & ~0xfff, 0x2000),
+                                      (0x40000000, 0x2000)):
+                    try:
+                        machine.mem_map(address, size)
+                    except Exception:
+                        pass
+                machine.mem_write(bridge.RIGHTCLICK_STUB_ADDRESS,
+                                  bridge.make_rightclick_stub())
+                machine.mem_write(bridge.ACTOR_SPEECH, b"\xc3")
+                machine.mem_write(header + 8, struct.pack("<Q", actor_base))
+                machine.mem_write(header + 0x10, struct.pack("<Q", 3))
+                index = 2
+                machine.mem_write(actor_base + index * bridge.ACTOR_STRIDE + 0x2e2,
+                                  bytes([kind]))
+                stack = 0x40001000
+                machine.reg_write(UC_X86_REG_RSP, stack)
+                machine.reg_write(UC_X86_REG_RCX, header)
+                machine.reg_write(UC_X86_REG_RDX, index)
+                machine.reg_write(UC_X86_REG_R8, events)
+                seen = {"speech": 0, "resumed": False}
+
+                def on_instruction(uc, address, size, userdata):
+                    if address == bridge.ACTOR_SPEECH:
+                        seen["speech"] += 1
+                        self.assertEqual(uc.reg_read(UC_X86_REG_RCX), header)
+                        self.assertEqual(uc.reg_read(UC_X86_REG_RDX), index)
+                        self.assertEqual(uc.reg_read(UC_X86_REG_R8), events)
+                        uc.reg_write(UC_X86_REG_RAX, 0x5A)
+                    elif address == bridge.RIGHTCLICK_RESUME:
+                        seen["resumed"] = True
+                        uc.emu_stop()
+
+                machine.hook_add(UC_HOOK_CODE, on_instruction)
+                machine.emu_start(bridge.RIGHTCLICK_STUB_ADDRESS, 0, count=50)
+                self.assertTrue(seen["resumed"], kind)
+                self.assertEqual(seen["speech"], 1 if called else 0, kind)
+                if not called:
+                    self.assertEqual(machine.reg_read(UC_X86_REG_RAX), 0)
+                else:
+                    self.assertEqual(machine.reg_read(UC_X86_REG_RAX), 0x5A)
+                self.assertEqual(machine.reg_read(UC_X86_REG_RSP), stack)
 
 
 if __name__ == "__main__":

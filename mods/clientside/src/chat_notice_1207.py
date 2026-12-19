@@ -30,7 +30,11 @@ call at 0x14031b44e (call to 0x140b7c350) and returns 0 without damage when
 the client is in the Hall (`client+0x8570 == 1`, rsi) and the actor kind
 `+0x2E2` is 0, making Hall snowmen immune to damage; it returns to
 `0x14031B453` (the instruction after the replaced call) rather than using
-`ret`, because the hook is entered through a 5-byte `jmp`. The main stub lives in
+`ret`, because the hook is entered through a 5-byte `jmp`. A third hook replaces
+the right-click actor speech call at `0x14031c544` (`call 0x140b83e80`) with a
+jump to a stub that checks the targeted actor kind: kind-0 snowmen skip the
+call entirely, so right-clicking the Hall snowman is a no-op (no speech event,
+sound or dialogue); all other actors still call the original function. The main stub lives in
 the unused `.reloc` padding at 0x142b8e794 (106 of 108 bytes); the helper,
 snowman handler and immune stub live in the `.rdata` zero run at
 0x14262e440 / 0x14262e500 / 0x14262e5d0 (executable via styled-chat-format;
@@ -67,6 +71,11 @@ ACTOR_SPAWN = 0x140B85350                      # 1602 NPC actor constructor
 ACTOR_VECTOR = 0x130F8                         # snowmen/NPC actor vector header
 ACTOR_PTR = 0x13100                            # actor vector data pointer
 ACTOR_STRIDE = 0x2F0                           # actor record size
+RIGHTCLICK_STUB_ADDRESS = 0x14262E5F3          # after the immune stub in .rdata
+RIGHTCLICK_HOOK = 0x14031C544                  # call 0x140b83e80 (right-click actor speech)
+RIGHTCLICK_ORIGINAL = bytes.fromhex("e837798600")
+RIGHTCLICK_RESUME = 0x14031C549                # after the replaced call
+ACTOR_SPEECH = 0x140B83E80                     # generic actor speech/right-click action
 
 STUB = bytes.fromhex(
     "4c8b8c24680200004983f903724f4c8b9424600200006641813a01020f858afca9ff6641c702c2a7488b4c24704c89d24d89"
@@ -105,6 +114,18 @@ SNOWMAN = bytes.fromhex(
 IMMUNE_STUB = bytes.fromhex(
     "83be7085000001751080b9e202000000750731c0e96acecefde862dd54fee960cecefd"
 )
+# Entered by the 5-byte jump replacing the right-click actor speech call at
+# 0x14031c544. rcx = &client+0x130f8 (actor vector header), rdx = actor index,
+# r8 = output event Vec. If the targeted actor kind (+0x2E2) is 0 (snowman),
+# skip the call and return to 0x14031c549 with an empty event Vec (no speech,
+# sound or dialogue). All other actors call 0x140b83e80 normally. The hook is
+# entered via jmp, so both paths jump back to 0x14031c549.
+RIGHTCLICK_STUB = (
+    bytes.fromhex("8bc24869c0f00200004803410880b8e202000000750731c0")
+    + b"\xe9" + struct.pack("<i", RIGHTCLICK_RESUME - (RIGHTCLICK_STUB_ADDRESS + 0x1d))
+    + b"\xe8" + struct.pack("<i", ACTOR_SPEECH - (RIGHTCLICK_STUB_ADDRESS + 0x22))
+    + b"\xe9" + struct.pack("<i", RIGHTCLICK_RESUME - (RIGHTCLICK_STUB_ADDRESS + 0x27))
+)
 
 
 def relative(opcode, at, target):
@@ -140,6 +161,16 @@ def make_immune_jump(address=IMMUNE_STUB_ADDRESS):
     return relative(b"\xe9", IMMUNE_HOOK, address)
 
 
+def make_rightclick_stub(address=RIGHTCLICK_STUB_ADDRESS):
+    if address != RIGHTCLICK_STUB_ADDRESS:
+        raise ValueError("snowman right-click stub is assembled for the fixed .rdata address")
+    return RIGHTCLICK_STUB
+
+
+def make_rightclick_jump(address=RIGHTCLICK_STUB_ADDRESS):
+    return relative(b"\xe9", RIGHTCLICK_HOOK, address)
+
+
 def make_hook_jump(address=STUB_ADDRESS):
     jump = relative(b"\xe9", HOOK, address)
     return jump + b"\x90" * (len(ORIGINAL) - len(jump))
@@ -163,6 +194,7 @@ def patch_image(source):
     helper = make_helper()
     snowman = make_snowman()
     immune = make_immune_stub()
+    rightclick = make_rightclick_stub()
     cave = reloc.PointerToRawData + old_size
     if len(stub) > spare:
         raise ValueError("chat-notice stub does not fit reloc padding")
@@ -171,24 +203,32 @@ def patch_image(source):
     helper_off = pe.get_offset_from_rva(HELPER_ADDRESS - IMAGE_BASE)
     snowman_off = pe.get_offset_from_rva(SNOWMAN_HANDLER - IMAGE_BASE)
     immune_off = pe.get_offset_from_rva(IMMUNE_STUB_ADDRESS - IMAGE_BASE)
+    rightclick_off = pe.get_offset_from_rva(RIGHTCLICK_STUB_ADDRESS - IMAGE_BASE)
     if source[helper_off:helper_off + len(helper)] != bytes(len(helper)):
         raise ValueError("expected empty .rdata helper space is unavailable")
     if source[snowman_off:snowman_off + len(snowman)] != bytes(len(snowman)):
         raise ValueError("expected empty .rdata snowman space is unavailable")
     if source[immune_off:immune_off + len(immune)] != bytes(len(immune)):
         raise ValueError("expected empty .rdata immune stub space is unavailable")
+    if source[rightclick_off:rightclick_off + len(rightclick)] != bytes(len(rightclick)):
+        raise ValueError("expected empty .rdata right-click stub space is unavailable")
     hook = pe.get_offset_from_rva(HOOK - IMAGE_BASE)
     if source[hook:hook + len(ORIGINAL)] != ORIGINAL:
         raise ValueError("unexpected original error-handler instructions")
     immune_hook = pe.get_offset_from_rva(IMMUNE_HOOK - IMAGE_BASE)
     if source[immune_hook:immune_hook + len(IMMUNE_ORIGINAL)] != IMMUNE_ORIGINAL:
         raise ValueError("unexpected original actor-hit call")
+    rightclick_hook = pe.get_offset_from_rva(RIGHTCLICK_HOOK - IMAGE_BASE)
+    if source[rightclick_hook:rightclick_hook + len(RIGHTCLICK_ORIGINAL)] != RIGHTCLICK_ORIGINAL:
+        raise ValueError("unexpected original right-click actor speech call")
     result = bytearray(source)
     result[cave:cave + len(stub)] = stub
     result[helper_off:helper_off + len(helper)] = helper
     result[snowman_off:snowman_off + len(snowman)] = snowman
     result[immune_off:immune_off + len(immune)] = immune
+    result[rightclick_off:rightclick_off + len(rightclick)] = rightclick
     result[immune_hook:immune_hook + len(IMMUNE_ORIGINAL)] = make_immune_jump()
+    result[rightclick_hook:rightclick_hook + len(RIGHTCLICK_ORIGINAL)] = make_rightclick_jump()
     header = reloc.get_file_offset()
     struct.pack_into("<I", result, header + 8, reloc.SizeOfRawData)
     struct.pack_into("<I", result, header + 0x24,
