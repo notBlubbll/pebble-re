@@ -39,6 +39,15 @@ distributed. `PEBBLE_HOME_CELLS` and `PEBBLE_HALL_CELLS` can point to other
 base64-encoded cell snapshots. Do not substitute test fixtures for existing
 world geometry: that would change what a client sees.
 
+`/hall` (wire `.hall`) joins the real official Hall read-only. It keeps the
+Hall wire shape, so the client still renders its built-in Hall base, but the
+session uses the separate storage key `hall:real-hall`: no edits, signs,
+chests, snowman or hub portals are shared with our Hub. Its base snapshot is
+`PEBBLE_REAL_HALL_CELLS` (default `_re/hall_cells.txt`, the captured official
+snapshot); block edits are acknowledged and then reverted with
+`The real Hall is read-only.`; spawn is `STATE/realm_hall_real-hall/spawn.json`
+or the default Hall spawn. `/hub` and `.go hall` still join OUR Hall.
+
 The client's Hall world is 128x128x127: Hall snapshot cells must stay within
 x/z `0..127` and y `1..127`, sorted by x/y/z, and avoid block id 9 (bedrock)
 and block ids >= 304, which reset the client connection. The server decodes
@@ -238,6 +247,14 @@ following server-side mechanisms:
   servers persist rails in the block edit overlay and vehicles in the
   per-realm vehicle table. Disconnecting or changing realms clears the
   player's `rider` field on any vehicle and broadcasts `vehicle_news`.
+  Dismounting used to stop a moving cart dead: the private servers answered
+  `ride_vehicle on:false` with a `vehicle_ride` reply and a bare
+  `vehicle_news`, while the official server sends no reply on a successful
+  dismount, marks the parked vehicle `held:true` in `vehicle_news`, and then
+  sends `vehicle_moved` with `state:null` to release network authority. The
+  client needs that handshake to keep simulating the riderless cart's
+  momentum. Both servers now mirror the official sequence, and riderless
+  carts keep relaying `move_vehicle` updates.
 
 ## Known limitations
 

@@ -480,6 +480,13 @@ vehicle flow with `state.kind:1`, `stack:{id:558,n:1}`, `p` and `yaw` (no
 `cell`); riding/moving emits `move_vehicle` with `kind:1` and `v`. The local
 servers clear a vehicle's `rider` field when that player leaves the realm or
 disconnects, broadcasting an updated `vehicle_news` to the remaining peers.
+World vehicle entries in `vehicle_news` (and `vehicles` snapshots) carry
+`held:true`. A successful dismount (`ride_vehicle` with `on:false`) gets no
+`vehicle_ride` reply from the official server: it broadcasts `vehicle_news`
+for the parked vehicle (rider cleared, state from the request) and then a
+final `vehicle_moved` with `state:null` that releases network authority, so
+the client keeps simulating the cart's momentum instead of stopping it dead.
+The local servers mirror that handshake.
 
 ### Signs (build 2026121602 live verification)
 
@@ -554,6 +561,21 @@ bytes with binary search, and slices 1024-cell pages directly instead of
 decoding, sorting and re-encoding 675k cells on every revision change; this
 removes the multi-second delay when entering the Hall through a portal or
 `/hub`.
+
+### Real Hall peek (`/hall`)
+
+`/hall` (server dot command `.hall`) visits the real official Hall read-only.
+On the wire it is deliberately indistinguishable from our Hub: `joined` carries
+`realm: {"kind":"hall"}`, `seed: null` and no `terrain` field, so the client
+renders its hardcoded Hall base template. Internally the session is keyed
+`hall:real-hall`, separate from our Hub's `hall`: snapshots use the configured
+official capture (`PEBBLE_REAL_HALL_CELLS`, default `_re/hall_cells.txt`;
+C# `hub.realHallCellsFile`) with none of our saved edits, and an empty `signs`
+snapshot is pushed on join. `block_snapshot_cells` frames also carry
+`realm: {"kind":"hall"}`. `edit_blocks` is acknowledged to the sender with the
+exact batch and then reverted with a corrected `blocks_changed` (`by: ""`);
+nothing is persisted. Replies: `Joining the real Hall` on join and
+`The real Hall is read-only.` for rejected edits.
 
 ### Hall portal rotation
 

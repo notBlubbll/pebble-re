@@ -982,7 +982,8 @@ class ServerProtocol(unittest.TestCase):
         self.wire.send({"type": "place_vehicle", "realm": HOME, "vehicle": boat})
         placed = self.wire.until("vehicle_placed")
         self.assertEqual((placed["realm"], placed["id"]), (HOME, 777001))
-        self.assertEqual(self.wire.until("vehicle_news")["vehicles"], [boat])
+        self.assertEqual(self.wire.until("vehicle_news")["vehicles"],
+                         [dict(boat, held=True)])
         self.wire.send({"type": "ride_vehicle", "realm": HOME, "id": 777001,
                         "on": True, "state": None})
         self.assertEqual(self.wire.until("vehicle_ride")["ok"], True)
@@ -990,8 +991,8 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(news["vehicles"][0]["rider"], PLAYER)
         self.wire.send({"type": "ride_vehicle", "realm": HOME, "id": 777001,
                         "on": False})
-        self.assertEqual(self.wire.until("vehicle_ride")["ok"], True)
         self.assertNotIn("rider", self.wire.until("vehicle_news")["vehicles"][0])
+        self.assertIsNone(self.wire.until("vehicle_moved")["state"])
         moved = dict(boat["state"], p=[10.2, 63.88, 8.5],
                      v=[-0.1, 0.0, -6.5])
         self.wire.send({"type": "move_vehicle", "realm": HOME, "id": 777001,
@@ -1086,10 +1087,11 @@ class ServerProtocol(unittest.TestCase):
             other.until("vehicle_news")
             other.send({"type": "ride_vehicle", "realm": HALL, "id": 424242,
                         "on": False})
-            self.assertEqual(other.until("vehicle_ride")["ok"], True)
             news = self.wire.until("vehicle_news")
             self.assertNotIn("rider", news["vehicles"][0])
+            self.assertIsNone(self.wire.until("vehicle_moved")["state"])
             other.until("vehicle_news")
+            other.until("vehicle_moved")
             other.send({"type": "get_vehicles", "realm": HALL, "after": None})
             stored = other.until("vehicles")["vehicles"][0]
             self.assertEqual(stored["state"], ride_state)
