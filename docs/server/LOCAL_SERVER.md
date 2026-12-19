@@ -157,8 +157,15 @@ following server-side mechanisms:
   lightgray action text (`§8[§a+§8] §fName §7joined the world`, etc.). The
   marker carrier still starts with `\x01\x02` + `PEBBLE_JOIN_NOTICE_COLOR` so
   the `chat-notice` mod prints it through the chat printer; the embedded color
-  codes set the visible colors. `styled` and `error` carrier shapes carry the
+    codes set the visible colors. `styled` and `error` carrier shapes carry the
   same colored text.
+- **y=0 overlay cells are never applied or served:** the 1602 client drops the
+  connection right after the first snapshot page when a non-Hall overlay
+  contains a y=0 cell (live: a Home air edit at [243, 0, 160]). `edit_blocks`
+  silently drops y=0 cells for every realm and logs
+  `dropped N y=0 cell(s)`; Home/dimension snapshots skip stored y=0 rows, so old
+  data is harmless without migrating it. Bedrock/ids >=304 restrictions remain
+  Hall-only.
 
 - **Command replies:** every private-server command reply (`.hub`, `.home`,
   `.go`, `.realm`, `.seed`, `.pos`, `/tp`, `/up`, `/down`, `/time`, WorldEdit, `/killall`,

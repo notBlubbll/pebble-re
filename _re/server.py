@@ -5361,6 +5361,15 @@ def handle(c, addr):
                         raise ValueError("realm not editable or empty edit batch")
                     for edit in edits:
                         encode_cell(edit)
+                    dropped = [e for e in edits if e["position"][1] == 0]
+                    if dropped:
+                        # A y=0 cell in an overlay resets the 1602 client
+                        # (live: a Home join dropped after the first snapshot
+                        # page), so never apply, store or broadcast them.
+                        edits = [e for e in edits if e["position"][1] != 0]
+                        log(f"dropped {len(dropped)} y=0 cell(s)")
+                        if not edits:
+                            continue
                     with lock:
                         ent = REALMS.setdefault(key, new_realm(r))
                         ed = load_edits(key)
@@ -5811,6 +5820,10 @@ def snapshot_edits(r, viewer_id=None):
         if key in hidden and (state >> 6) == GRAVESTONE_BLOCK_ID:
             continue
         pos = tuple(int(v) for v in key.split(","))
+        if pos[1] == 0 and (r or {}).get("kind") != "hall":
+            # Old stored y=0 rows are never served outside the Hall; the
+            # client resets its connection on a y=0 overlay cell.
+            continue
         edit = {"position": list(pos), "state": state}
         if material is not None:
             edit["material"] = material
@@ -5818,6 +5831,8 @@ def snapshot_edits(r, viewer_id=None):
         cells[pos] = (state, material)
     out = []
     for pos, (state, extra) in sorted(cells.items()):
+        if pos[1] == 0 and (r or {}).get("kind") != "hall":
+            continue
         edit = {"position": list(pos), "state": state}
         if extra is not None:
             edit["material"] = extra
