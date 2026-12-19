@@ -32,10 +32,16 @@ class SlashPrefixValidationTests(unittest.TestCase):
         self.assertEqual(bridge.CLEAR_STUB_ADDRESS, 0x142B8EB00)
         self.assertEqual(bridge.WE_STUB_ADDRESS, 0x142B75580)
         self.assertEqual(bridge.HELPER_ADDRESS, 0x142B8EC60)
+        self.assertEqual(bridge.REPLACE_STUB_ADDRESS, 0x142B8EB98)
         self.assertLessEqual(len(bridge.make_stub()), 0x1C0)
         self.assertLessEqual(len(bridge.make_spawn_stub()) + len(bridge.make_gold_stub()), 0x1A4)
         self.assertLessEqual(len(bridge.make_clear_stub()), 0x200)
         self.assertLessEqual(len(bridge.make_we_stub()), 0x80)
+        # The //replace router sits in the gap between the clear stub and the
+        # helper in the .reloc mapped zero tail.
+        self.assertLessEqual(bridge.REPLACE_STUB_ADDRESS + len(bridge.make_replace_stub()),
+                             bridge.HELPER_ADDRESS)
+        self.assertEqual(len(bridge.make_replace_jump()), len(bridge.REPLACE_ORIGINAL))
         self.assertEqual(len(bridge.make_helper()), 0x3A0)
         self.assertEqual(bridge.make_stub(), bridge.STUB)
         self.assertEqual(bridge.make_spawn_stub(), bridge.SPAWN_STUB)
@@ -190,6 +196,7 @@ class SlashPrefixCodeTests(unittest.TestCase):
         for text, expected in ((b"//foo", b"/foo"), (b"//tp 1 2 3", b"/tp 1 2 3"),
                                (b"//setblock 1 2 3 stone", b"/setblock 1 2 3 stone"),
                                (b"//pos10", b"/pos10"), (b"//undone", b"/undone"),
+                               (b"//replace stone", b"/replace stone"),
                                (b"//", b"/")):
             with self.subTest(text=text):
                 got = self._run_chat(text)
@@ -208,6 +215,56 @@ class SlashPrefixCodeTests(unittest.TestCase):
                 self.assertEqual(got["end"], 0x14003FB60)
                 self.assertEqual(got["text"][:len(expected)], expected)
                 self.assertEqual(got["rdi"], len(expected))
+
+    def _replace_machine(self):
+        machine = Uc(UC_ARCH_X86, UC_MODE_64)
+        for address, size in ((0x140041000, 0x2000), (0x14003F000, 0x2000),
+                              (bridge.REPLACE_STUB_ADDRESS & ~0xFFF, 0x2000),
+                              (0x40000000, 0x4000), (0x50000000, 0x1000)):
+            machine.mem_map(address, size)
+        machine.mem_write(bridge.REPLACE_HOOK, bridge.make_replace_jump())
+        machine.mem_write(bridge.REPLACE_STUB_ADDRESS, bridge.make_replace_stub())
+        return machine
+
+    def _run_replace(self, text):
+        machine = self._replace_machine()
+        input_ptr, stack = 0x50000000, 0x40001000
+        machine.mem_write(input_ptr, text + b"\0")
+        machine.mem_write(stack + 0x70, struct.pack("<Q", 0x1234))
+        machine.reg_write(UC_X86_REG_R15, input_ptr)
+        machine.reg_write(UC_X86_REG_RDI, len(text))
+        machine.reg_write(UC_X86_REG_RSP, stack)
+        ends = []
+        def hook(uc, address, size, userdata):
+            if address in (bridge.CHAT_PATH, bridge.REPLACE_RESUME):
+                ends.append(address)
+                uc.emu_stop()
+        machine.hook_add(UC_HOOK_CODE, hook)
+        machine.emu_start(bridge.REPLACE_HOOK, 0, count=200)
+        return {"end": ends[0] if ends else None,
+                "text": bytes(machine.mem_read(input_ptr, len(text) + 1)),
+                "rcx": machine.reg_read(UC_X86_REG_RCX),
+                "rdi": machine.reg_read(UC_X86_REG_RDI)}
+
+    def test_replace_hook_routes_double_slash_replace(self):
+        for text, expected in ((b"/replace stone oak_planks", b".replace stone oak_planks"),
+                               (b"/replace 1:0 45:22", b".replace 1:0 45:22"),
+                               (b"/REPLACE", b".REPLACE"),
+                               (b"/replace", b".replace")):
+            with self.subTest(text=text):
+                got = self._run_replace(text)
+                self.assertEqual(got["end"], bridge.CHAT_PATH)
+                self.assertEqual(got["text"][:len(expected)], expected)
+                self.assertEqual(got["rdi"], len(text))
+
+    def test_replace_hook_leaves_other_slash_commands_alone(self):
+        for text in (b"/replacex", b"/replace-me", b"/set stone", b"/pos10",
+                     b"/foo", b"/undone"):
+            with self.subTest(text=text):
+                got = self._run_replace(text)
+                self.assertEqual(got["end"], bridge.REPLACE_RESUME)
+                self.assertEqual(got["rcx"], 0x1234)
+                self.assertEqual(got["text"][:len(text)], text)
 
     def test_summon_token_is_rewritten_to_dot_s(self):
         for text, expected in ((b"/summon pig", b".s pig"),
