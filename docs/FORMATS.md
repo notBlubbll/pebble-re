@@ -183,11 +183,15 @@ offline **`PlayerSave`** record (`struct PlayerSave with 39 elements`):
   `0x14163778C`.
 - The adjacent variant-name pool at `0x142684E18` reads
   `NormalSmallOnlineWideStreamedVillageDungeonMineFlatTerrain`; the dispatcher
-  at `0x1416323A0` (jump table `[rip+0x1046EB0]` = `0x142679260`) references
-  `Normal` (len 6, `0x1416323BD`), `Small` (5), `Streamed` (8), `Village` (7),
-  `Dungeon` (7), `Mine` (4) and others. The pool mixes neighbouring enums, so
-  the exact `HomeLayout` variant set is **not** established; it is definitely an
-  enum, not a string or integer.
+  at `0x1416323A0` (jump table `[rip+0x1046EB0]` = `0x142679260`) resolves its
+  entries to `Normal` (len 6, `0x1416323BD`), `Small` (5), `OnlineWide` (10),
+  `Streamed` (8), `Flat` (4, data variant), `Village` (7), `Dungeon` (7),
+  `Mine` (4) and `Terrain` (7, data variant). That is a neighbouring enum's
+  partition - the pool is shared, and the dispatcher is in the same generated
+  code region as the `home_layout` visitor but is not proven to be its parser.
+  So the representation of `HomeLayout` (enum vs string vs integer) and its
+  exact variants are **not established** from strings alone; the serde-tag
+  accessor at `0x14163778C` only proves the field index is 15.
 
 **The stored value for `test` does not exist in any available data.** Checked
 (read-only):
@@ -201,9 +205,9 @@ offline **`PlayerSave`** record (`struct PlayerSave with 39 elements`):
 | all JSON under `_re/local-profile` | no occurrence of `home_layout` |
 | offline world saves (`worlds/<name>/player.json`) | none exist on this machine |
 
-So the only honest statement is: `home_layout` is an enum field (serde tag 15)
-of the offline `PlayerSave`; its runtime value for the `test` account was never
-written to any data source available here. The network `joined.home_size` enum
+So the only honest statement is: `home_layout` is a field (serde tag 15) of the
+offline `PlayerSave`, most likely an enum; its runtime value for the `test`
+account was never written to any data source available here. The network `joined.home_size` enum
 (`legacy`, `wide`, `streamed`; variant table `0x14237EC70`) is a *different*
 enum and must not be conflated with it (see `docs/WORLD_SIZE.md`).
 
