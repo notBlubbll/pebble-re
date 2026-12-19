@@ -363,6 +363,17 @@ In 1602 the error arm is hooked at `0x140341AA1` (resume `0x140341AA9`), the
 stub sits in `.reloc` padding, and the printer is `0x1402C37B0`.
 The local policies are covered by wire tests but still need a multi-client
 rendering test.
+
+Command replies from the local server use the same marker carrier: by default
+an `error` message whose text is `0x01 0x02`, one color byte (default `7`),
+then the reply text, so the clientside mod prints `.hub`, `.home`, `.seed`,
+`/tp`, WorldEdit and similar replies as head-less local command lines. The
+`CHEATS` sender line stays on the official-server proxy. `PEBBLE_COMMAND_NOTICE`
+selects `local` (default), `cheats` (legacy pebble `styled_chat` with sender
+`CHEATS`), `styled` (senderless plain `styled_chat`) or `error` (plain error);
+`PEBBLE_COMMAND_NOTICE_COLOR` overrides the local color byte. Without the mod
+the marker line renders as a red error line.
+
 The official recording's `styled_chat` messages include a packed `look` for the
 speaker. The local server saves a player's own reported `look` from
 `channel_chat`, `outfit` or `publish_head_look` in its private state directory,
@@ -469,6 +480,13 @@ vehicle flow with `state.kind:1`, `stack:{id:558,n:1}`, `p` and `yaw` (no
 `cell`); riding/moving emits `move_vehicle` with `kind:1` and `v`. The local
 servers clear a vehicle's `rider` field when that player leaves the realm or
 disconnects, broadcasting an updated `vehicle_news` to the remaining peers.
+World vehicle entries in `vehicle_news` (and `vehicles` snapshots) carry
+`held:true`. A successful dismount (`ride_vehicle` with `on:false`) gets no
+`vehicle_ride` reply from the official server: it broadcasts `vehicle_news`
+for the parked vehicle (rider cleared, state from the request) and then a
+final `vehicle_moved` with `state:null` that releases network authority, so
+the client keeps simulating the cart's momentum instead of stopping it dead.
+The local servers mirror that handshake.
 
 ### Signs (build 2026121602 live verification)
 
@@ -522,6 +540,18 @@ halfblock placement correction only applies when placing a non-zero block onto
 a non-gravestone shape cell, so breaking gravestones and other shaped blocks
 removes them instead of moving the break one cell up.
 
+Chest locks (`/lock`, wire form `.lock`) are stored in the same per-cell chest
+record as `lock: {"id": <player id>, "name": <name at lock time>}` and apply to
+the whole multi-cell box; they are not exposed in `chests`/`chests_changed`
+entries. A locked chest refuses every other player (the locker and admins are
+exempt): `open_chest`/`open_live_chest` answer `chest_opened` with empty stores
+plus a head-less command notice, `edit_chest` answers `chest_edited` with
+`kept:true`, and `edit_blocks` is acknowledged with the sender's exact batch
+and then followed by a `blocks_changed` carrying the current cell so the
+client restores it (the same ack-then-correct flow used for denied gravestone
+breaks). A refusal never persists or broadcasts the refused edit. Bulk air
+batches (explosions/TNT) cannot remove chest cells either.
+
 The client keeps an edit batch pending and retries the whole batch every ~3.2 s
 until a `blocks_changed` with `by` equal to its own player id echoes the exact
 batch it sent (same edit count, positions and states). When the server corrects
@@ -543,6 +573,21 @@ bytes with binary search, and slices 1024-cell pages directly instead of
 decoding, sorting and re-encoding 675k cells on every revision change; this
 removes the multi-second delay when entering the Hall through a portal or
 `/hub`.
+
+### Real Hall peek (`/hall`)
+
+`/hall` (server dot command `.hall`) visits the real official Hall read-only.
+On the wire it is deliberately indistinguishable from our Hub: `joined` carries
+`realm: {"kind":"hall"}`, `seed: null` and no `terrain` field, so the client
+renders its hardcoded Hall base template. Internally the session is keyed
+`hall:real-hall`, separate from our Hub's `hall`: snapshots use the configured
+official capture (`PEBBLE_REAL_HALL_CELLS`, default `_re/hall_cells.txt`;
+C# `hub.realHallCellsFile`) with none of our saved edits, and an empty `signs`
+snapshot is pushed on join. `block_snapshot_cells` frames also carry
+`realm: {"kind":"hall"}`. `edit_blocks` is acknowledged to the sender with the
+exact batch and then reverted with a corrected `blocks_changed` (`by: ""`);
+nothing is persisted. Replies: `Joining the real Hall` on join and
+`The real Hall is read-only.` for rejected edits.
 
 ### Hall portal rotation
 
@@ -584,6 +629,11 @@ page for Home while the player is in the Hall within distance 4 of the portal
 cells `(64,64,64)` or `67,64,64` and `y` in `63.5..68.5`, the server sends
 `home_portal_opened` and joins the Home realm; a `mirror_glow` with
 `charge:255` while not already in the player's own Home also joins Home.
+
+A `mirror_glow` charge is also relayed to the other players in the same realm as
+`{"type":"mirror_glow","realm":…,"feet":…,"charge":…}` (the captured official
+S>C shape adds the sender's realm and feet position), and the latest charge is
+kept on the session. Charges outside `0..255` are ignored.
 
 Build 2026121207 limits which items can be requested from live creative inventory
 inside the client, before it sends a packet; this is separate from the `/test`
@@ -889,6 +939,15 @@ explicitly recognized (logged and ignored, except the implemented
 `recall_item`, `place_gold_bag`, `wearing_gear`, `drive_cart`, `cage_exit`,
 `lay_field`, `balloon_intent`) have no handler yet; their semantics are not
 established.
+
+`watch_realms` replaces the session's watched-realm list (up to 64 realm refs)
+and streams `watched_poses` snapshots (`realm`, `players`, `motions`) for those
+realms, refreshed on every pose update; an empty list unsubscribes. This matches
+the captured official reaction. `take_player_head` validates
+`realm`/`request`/`position` and answers `player_head_edit_rejected` with the
+same realm and request: the Hall rejection uses the captured official reason,
+while other realms report that no head is placed there because the local server
+stores no player heads.
 
 ## Open questions
 

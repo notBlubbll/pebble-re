@@ -102,8 +102,8 @@ verified static deltas from the 2026121602 offset reports; docs that still cite
   (mob frames) and `PBFRTV` (mirror capability `client+0x8568`), so the
   `pose-motion` and `chat-channels` mods are redundant for our custom
   server/client pair and `tpa-unlocker` is mostly redundant. `chat-notice`
-  (colored notices + Hall snowman marker) and the command mods
-  (`slash-prefix`, `god-mode`, `speed-command`, `tp-command`,
+  (colored notices, command replies and the Hall snowman marker) and the
+  command mods (`slash-prefix`, `god-mode`, `speed-command`, `tp-command`,
   `summon-1602`, `creative-unlocker`) are still needed; see
   [`docs/UPDATE_ARCHIVE.md`](docs/UPDATE_ARCHIVE.md#2026121602-sync-fix-status-researched).
 - **Offsets**: re-derived 1602 anchors include item registry init

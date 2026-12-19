@@ -226,7 +226,7 @@ proxy's item-entity mirror.
 | `/gold <n>` | Parse a non-negative decimal amount, write the client coins field `client+0x12F68`, and print `Gold set.`. Local only. |
 | `/spawn` | In the Hall (`client+0x8570 == 1`) copy the Hall spawn into the canonical spawn `client+0x1474C`/`0x14754` and the respawn copy `0x14404`/`0x1440C`; otherwise use the canonical spawn. Reset position/previous/velocity state and print `Respawned.`. |
 | `/setspawn`, `/spawnpoint` | Copy the current position to the canonical spawn `0x1474C`/`0x14754`, the respawn copy `0x14404`/`0x1440C` and the Hall spawn data, then forward `.setspawn`/`.spawnpoint` so the local server persists it and confirms in chat. |
-| `/hub` | Arm a bounded Hall-spawn snap (2-byte counter, 600 ticks) and rewrite to `.hub`; the proxy or local server joins the Hall, and the per-tick helper drains the counter and snaps position to the Hall spawn once, leaving the look direction alone. |
+| `/hub` | Arm a bounded Hall-spawn snap (2-byte counter, 600 ticks) and rewrite to `.hub`; the proxy or local server joins OUR Hub Hall, and the per-tick helper drains the counter and snaps position to the Hall spawn once, leaving the look direction alone. `/hall` (wire `.hall`) is different: it peeks at the real official Hall read-only. |
 | `/clearchat` | Left as stock `/clearchat`; the stock client clears the chat window. |
 | `/cc`, `/cls` | Exact aliases (no arguments) that call the stock slash dispatcher with `/clearchat` directly. |
 
@@ -310,13 +310,15 @@ exercised in a real client. Use only with a throwaway profile.
 
 ### Chat notice and channels
 
-**Mod:** `chat-notice` (0.1.0, 4 patches) - no user command.
+**Mod:** `chat-notice` (0.2.6, 10 patches) - no user command.
 
 - The local server sends colored notices as `error` messages whose text
   starts with the two-byte marker `0x01 0x02`, a one-byte color code, then the
   text. The mod rewrites the marker to UTF-8 `§<color>`, prints the line
   through the client chat printer `0x1402C37B0`, and skips the original red
   error handling. Non-matching errors run the original handler unchanged.
+  The same path prints the private server's command replies (head-less local
+  command lines, see section 4).
 - **1602 anchors:** hook `0x140341AA1`, resume `0x140341AA9`, stub in
   `.reloc` padding at `0x142B8E794`; Error discriminant `0x69`. Only the
   dispatcher path with `[client+0x8028] == 0` reaches this arm; the other
@@ -369,7 +371,7 @@ reaches the proxy.
 | Command | Syntax / aliases | Notes |
 |---|---|---|
 | Go / join realm | `.go <realm\|player>`, `/go`, `.goto`, `/goto`, `.join`, `/join` | Joins `hall`/`home`, a cached dimension title/key, or a known player's realm. Uncached dimension titles trigger an on-demand `lookup_dimensions` lookup and then join when the server returns `dimension_entries`. |
-| Hall / home shortcuts | `.hub`, `/hub`, `.home`, `/home` | Aliases for `.go hall` and `.go home`. With `slash-prefix`, `/hub` first arms the Hall-spawn snap and arrives here as `.hub`. |
+| Hall / home shortcuts | `.hub`, `/hub`, `.home`, `/home` | `.hub`/`/hub` join OUR Hub Hall (`.go hall`) and `.home`/`/home` your home. With `slash-prefix`, `/hub` first arms the Hall-spawn snap and arrives here as `.hub`. `/hall` is separate: it joins the real official Hall read-only (see the `.hall` row below). |
 | Realm info / join | `.realm [target]`, `/realm`, `.dimension [target]`, `/dimension` | Without a target reports the current realm/world name. With a target joins it using the same resolver as `.go`/`.goto` (including on-demand lookup). |
 | Random realm | `.random`, `/random` | Picks a random dimension from the cached `realms`/`dimension_directory` list and joins it; excludes the current dimension when another is available. Reply: `Joining <title>` / `No realms in the realm list yet.`. |
 | World seed | `.seed`, `/seed` | Reports the current realm seed from the last `joined` frame (fallbacks: `welcome.home_seed` for home, cached dimension seed metadata). Hall reports no seed. |
@@ -418,14 +420,21 @@ reaches the proxy.
 - The proxy also has opt-in background behavior with no command: owner online
   warning polling `/api/online` every 5 minutes (see
   [`docs/PROXY.md`](docs/PROXY.md)).
-- `PEBBLE_PROXY_DROP_REPLY` selects local reply shape (`styled` default,
-  `cheats`, `notice`, `self`, `error`); `PEBBLE_PROXY_DROP_PLAIN=1` enables
+- `PEBBLE_PROXY_DROP_REPLY` selects the local reply shape (`cheats` default,
+  `styled`, `notice`, `self`, `error`); the `CHEATS` line is official-server
+  only. `PEBBLE_PROXY_DROP_PLAIN=1` enables
   bare `g`/`d`/`drop` forms for unpatched clients.
 
 ## 4. Private-server / emulator commands
 
 These are implemented by `_re/server.py` with optional policies in
 `mods/private_server/commands/` and `mods/mitm/commands/`.
+
+All emulator command replies are head-less `chat-notice` marker lines by
+default: an `error` message with `\x01\x02` + color `7` + text, printed
+locally like native command output. `PEBBLE_COMMAND_NOTICE` (`local` default,
+`cheats`, `styled`, `error`) and `PEBBLE_COMMAND_NOTICE_COLOR` (default `7`)
+select the shape; see [`docs/LOCAL_SERVER.md`](docs/LOCAL_SERVER.md).
 
 | Command / trigger | Enablement | Behavior |
 |---|---|---|
@@ -435,20 +444,22 @@ These are implemented by `_re/server.py` with optional policies in
 | `.gamemode <0\|1\|2\|survival\|creative\|spectator>`, `.gm ...`, `.creative`, `.survival`, `.spectator` | emulator dot command | Set local player mode after slash-prefix rewriting (for example `/gamemode 2` becomes `.gamemode 2`). |
 | `.time [query]`, `.time set <day\|morning\|noon\|sunset\|evening\|night\|midnight\|dawn\|sunrise\|number>`, `.time add <number>`, `.time <day\|noon\|night\|...>` | emulator dot command | Set/query the local clock and send a matching `clock` frame. Day lock (`time=1000`, resynced every 0.5 s) is on by default; set `PEBBLE_DAY_LOCK=0` to disable. |
 | `.day`, `.day-on`, `.day-off`, `.night` | emulator dot command | Day/night helpers mirroring the proxy: `.day`/`.day-on` enable day lock at 1000, `.night` sets 13000 and disables it, `.day-off` disables it. |
-| `.hub` | emulator dot command | Join the Hall. With `slash-prefix`, `/hub` arms the Hall-spawn snap first and reaches this as `.hub`. |
+| `.hub` | emulator dot command | Join OUR Hub Hall and reply `Joining Hall`. With `slash-prefix`, `/hub` arms the Hall-spawn snap first and reaches this as `.hub`. |
+| `.hall`, `/hall` | emulator dot command | Join the real (official) Hall read-only, replying `Joining the real Hall`. Same Hall wire shape as `.hub` (the client renders its built-in Hall base) but a separate `hall:real-hall` storage key, so it shows the official snapshot (`PEBBLE_REAL_HALL_CELLS`, default `_re/hall_cells.txt`) with none of our edits, signs or portals. Block and sign edits are rejected with `The real Hall is read-only.` and the client's change is reverted; the spawn is `STATE/realm_hall_real-hall/spawn.json` or the default Hall spawn. |
 | `.killall`, `/killall` | emulator dot command | Kill all mobs in the current world: broadcasts the `\x01\x04killall` marker to every joined client in the realm; `chat-notice` clears the local mob Vec (`client+0x420`), the authority's next `mob_frame` syncs followers, and the command prints `Killed all mobs.`. |
 | `.pos`, `.coords` | emulator dot command | Report the player's current coordinates (`Position: x, y, z`) in chat; `/pos` and `/coords` reach it after slash-prefix rewriting. |
 | `.tp <x> <y> <z>` | emulator dot command | Teleport with absolute or `~` relative coordinates and print `Teleported to x, y, z.`; `/tp` reaches it after slash-prefix rewriting (the `tp-command` client mod also teleports locally). |
+| `.up <n>`, `.down <n>` | emulator dot command | Move `n` blocks straight up/down (1-1024) from the latest position through the `.tp` path: same `teleported` frame and `Teleported to x, y, z.` reply. `/up <n>` and `/down <n>` reach it after slash-prefix rewriting. |
 | `.setspawn`, `.spawnpoint` | emulator dot command | Save the current position as the current realm's spawn (`STATE/<realm>/spawn.json`, e.g. `STATE/hall/spawn.json`) and print `Hall spawn set to x, y, z.` (or `Spawn point set to ...`). With `slash-prefix`, the client first updates its canonical spawn `0x1474C`/`0x14754`, respawn copy `0x14404`/`0x1440C` and Hall spawn data, then forwards the dot command. |
 | `//pos1`, `//pos2` | emulator dot command (admin-only) | Set WorldEdit corner 1/2 to the block under your current pose (`floor(x/y/z)`). The client slash-prefix mod rewrites these to `.pos1`/`.pos2`; the server also accepts raw `//` chat. Both corners must be set in the current realm. |
 | `//set <block>` | emulator dot command (admin-only) | Fill the inclusive cuboid between `//pos1` and `//pos2` with a block. `<block>` accepts names (`stone`, `oak_planks`, `crystal_block`, `poppy`, `minecraft:glass`), numeric block IDs (`1` = Stone, `220` = Lollipop Swirl), `id:data` (`1:0`), packed hex states (`0x40` = Stone), or `state:<n>` / `packed:<n>`. Hall bounds are x/z `0..127`, y `1..127`; Hall rejects bedrock (id 9) and ids >=304. Max volume 262144 blocks. Edits are saved and broadcast in `blocks_changed` batches; the previous cells (state + material metadata) are kept in memory per player for `//undo`. |
 | `//undo [count]` | emulator dot command (admin-only) | Roll back the most recent `//set` edit for your session, or the last `count` edits (default 1). Restores the previous state and full material metadata in memory, removes edits that only existed because of `//set`, saves the realm, and broadcasts the restored cells in `blocks_changed` batches. Can be used repeatedly to walk back through earlier `//set` operations. |
 | `.speed` | emulator fallback | Replies `Speed is admin-only.` for non-admins, `Use /speed <1-5>.` for invalid values, or `Speed is handled by the clientside mod.` for a valid admin value. |
-| `.realm`, `.dimension` | emulator dot command | Report the current realm (Hall, your home, or dimension title + key). |
+| `.realm`, `.dimension` | emulator dot command | Report the current realm (Hall, the real Hall, your home, or dimension title + key). In the real Hall it prints `Realm: the real Hall (official snapshot, read-only)`. |
 | `.seed`, `/seed` | emulator dot command | Report the current realm seed: `Seed: <n>` for home/dimension realms, `Seed: none (the Hall has no seed).` for Hall. `/seed` reaches this after slash-prefix rewriting or via the local `/seed` chat path. |
 | `.realm <name\|key>`, `.dimension <name\|key>` | emulator dot command | Join the Hall/home, a dimension by title/key/unique prefix, or an online player's realm. `.realm list` also lists realms; `.realm random` joins a random dimension. |
 | `.go <realm>`, `.goto <realm>`, `.join <realm>` | emulator dot command | Same resolver/join path as `.realm <name\|key>`; `/go`, `/goto`, `/join` reach these after slash-prefix rewriting. |
-| `.home` | emulator dot command | Join your own Home realm. |
+| `.home` | emulator dot command | Join your own Home realm and reply `Joining Home`. |
 | `.visit <player>` | emulator dot command | Join an online player's Home realm by exact name or unique prefix; `/visit` reaches this after slash-prefix rewriting. |
 | `.random` | emulator dot command | Join a random generated dimension (excluding the current one when possible). |
 | `.realms [filter]` | emulator dot command | Refresh the client realm list (`realms` + `dimension_directory`) and print one `- ` bullet per realm in chat: Hall, your home, then every generated dimension (title, or title + key when duplicate titles exist). Optional filter shows only matching lines. `/realms` reaches this after slash-prefix rewriting. |
@@ -457,6 +468,7 @@ These are implemented by `_re/server.py` with optional policies in
 | `.g`, `.dupe` | emulator dot command | Print a notice that inventory grants need the proxy; the local server can only drop items. |
 | `.heads` / `.head` | emulator dot command | Send the head-test notice battery. |
 | `.tests` / `.test` | emulator dot command | Send the notice-test battery. |
+| `.lock`, `.lock <x> <y> <z>` | emulator dot command | Toggle a lock on one whole chest: the chest cell you are looking at (reach 6 blocks) or the nearest one within 4 blocks, or the explicit cell. The locking player (or an admin) can unlock it; other players are refused when opening, editing or breaking a locked chest, and locked chests survive explosions. In a Home realm only the Home owner (or an admin) may lock. `/lock` reaches this after slash-prefix rewriting. |
 
 **1602 server verdicts (static):** keep `pong_nonce`/`PB_ECHO_NONCES` (the v4
 reply +1 still latches ground ledger, pose motion, mob frames and channel chat),
@@ -466,7 +478,8 @@ pose/`poses_moving` relay. The clientside `pose-motion` mod is now redundant
 Extend ground-item handling for the new 1602 variants (see section 3).
 
 The emulator also handles server-side `/gamemode`, `/gm`, `/creative`,
-`/survival`, `/spectator`, `/seed`, `/pos`, `/coords`, `/tp <x> <y> <z>`, `/setspawn`,
+`/survival`, `/spectator`, `/seed`, `/pos`, `/coords`, `/tp <x> <y> <z>`, `/up <n>`,
+`/down <n>`, `/setspawn`,
 `/spawnpoint`, `/op`, `/home`, `/visit <player>` and `/go <player>` on its chat
 path; these are local-emulator conveniences, not official-server mods.
 
@@ -475,7 +488,6 @@ path; these are local-emulator conveniences, not official-server mods.
 | Mod | Version | Patches | Main purpose / commands |
 |---|---|---:|---|
 | `creative-unlocker` | 1.3.0 | 24 | Removes local command/creative-inventory gates: operator block, `/day`, `/night`, `/time`, `/weather`, `/visit`, test-realm dispatch, `/time set`, 14 creative-inventory gates and 2 hard-denied ids. |
-| `tpa-unlocker` | 1.2.0 | 6 | Bypasses Magic Mirror gates for `/tpa`, `/visit`, `/home` and the friends panel. |
 | `test-realm` | 0.1.0 | 1 | Optional `/test` owner-gate bypass (unverified). |
 | `v-trigger` | 0.3.0 | 2 | Experimental `/v` proxy/emulator spectator trigger. |
 | `tp-command` | 0.2.0 | 2 | `.tp` / `/tp` coordinate teleport. |
@@ -483,12 +495,15 @@ path; these are local-emulator conveniences, not official-server mods.
 | `speed-command` | 0.2.0 | 5 | `.speed <1-5>` admin-only speed multiplier; automatic 2x in Hall and 1x outside. |
 | `slash-prefix` | 0.5.3 | 14 | Single-`/` custom prefix, `//` vanilla escape, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/setspawn`/`/spawnpoint`, `/hub`, `/clearchat`, `/cc`, `/cls`, `/summon` routing, WorldEdit `//` routing. |
 | `pose-motion` | 0.1.0 | 1 | Always sends `pose_motion` with the packed motion u64 (head pitch). |
+| `tpa-unlocker` | 1.2.0 | 6 | Bypasses Magic Mirror gates for `/tpa`, `/visit`, `/home` and the friends panel. |
 | `chat-channels` | 0.1.0 | 1 | Forces channel-aware chat sending (`channel_chat` with Global/World/Friends flags) instead of untagged `chat`. |
-| `chat-notice` | 0.2.5 | 8 | Prints marked local-server notices/greetings through the chat printer with their requested color; handles the snowman marker/immunity and the `/killall` marker. |
-| `styled-chat-format` | 0.1.1 | 4 | Rewrites native `styled_chat` entries to colored `Name >> Text` with portraits; marks `.rdata` executable and enables section-sign colors. |
-| `summon-1602` | 0.1.0 | 3 | Client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26`, plus `SUMMON_SYNC` ping. |
+| `chat-notice` | 0.2.6 | 10 | Prints marked local-server notices/greetings and command replies through the chat printer with their requested color; handles the snowman marker/immunity and the `/killall` marker. |
+| `styled-chat-format` | 0.3.0 | 9 | Rewrites native `styled_chat` entries to colored `Name >> Text` with portraits; adds four native gradient palettes; marks `.rdata` executable and enables section-sign colors. |
+| `online-list-style` | 0.1.0 | 5 | Renders the viewer's own Online list name in donator orange `#FF8C00`; remote players keep the default yellow gold style. |
+| `night-vision` | 1.0.0 | 5 | Automatic Night Vision (effect id 4) in the Hall, refreshed every ~30 s with a 60 s duration. |
+| `summon-1602` | 0.2.0 | 3 | Client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26`, plus `SUMMON_SYNC` ping. |
 
-Default total: **79 patches from 14 mods**. The obsolete 1207 `summon-unlocker`
+Default total: **91 patches from 15 mods**. The obsolete 1207 `summon-unlocker`
 (6 patches if exported) is not in the default set and is replaced by
 `summon-1602`. `full-illumination` is archived (off by default; opt in with
 `--archived`).

@@ -88,7 +88,7 @@ default roster (opt in with `--archived`):
 | `pose-motion` | 1 | always sends `pose_motion` with the packed motion u64 (including head pitch) |
 | `tpa-unlocker` | 6 | Magic Mirror gates for `/tpa`, the `/visit` helper, `/home` and the friends panel |
 | `chat-channels` | 1 | forces the channel-aware send branch so Global/World/Friends selections send `channel_chat` with flags |
-| `chat-notice` | 10 | prints marked local-server error messages/greetings as colored local chat notices; handles the snowman marker/immunity/right-click noop and the `/killall` marker |
+| `chat-notice` | 10 | prints marked local-server error messages/greetings/command replies as colored local chat notices; handles the snowman marker/immunity/right-click noop and the `/killall` marker |
 | `styled-chat-format` | 9 | rewrites native `styled_chat` entries to colored `Name >> Text` with portraits, adds four native gradient palettes; marks `.rdata` executable |
 | `online-list-style` | 5 | renders the viewer's own Online list name in donator orange `#FF8C00`; remote players keep the default yellow gold style |
 | `night-vision` | 5 | automatic Night Vision (effect id 4) in the Hall, refreshed every ~30 s with a 60 s duration |

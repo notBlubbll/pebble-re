@@ -165,6 +165,11 @@ class ServerProtocol(unittest.TestCase):
         self.wire.wait_pong(0x4A4F494E)
         return msg
 
+    def reply(self, wire=None):
+        msg = (wire or self.wire).until("error")
+        self.assertTrue(msg["message"].startswith("\x01\x02"), msg)
+        return msg["message"][3:]
+
     def snapshot(self, realm):
         self.wire.send({"type": "get_block_snapshot", "realm": realm})
         data = b""
@@ -977,7 +982,8 @@ class ServerProtocol(unittest.TestCase):
         self.wire.send({"type": "place_vehicle", "realm": HOME, "vehicle": boat})
         placed = self.wire.until("vehicle_placed")
         self.assertEqual((placed["realm"], placed["id"]), (HOME, 777001))
-        self.assertEqual(self.wire.until("vehicle_news")["vehicles"], [boat])
+        self.assertEqual(self.wire.until("vehicle_news")["vehicles"],
+                         [dict(boat, held=True)])
         self.wire.send({"type": "ride_vehicle", "realm": HOME, "id": 777001,
                         "on": True, "state": None})
         self.assertEqual(self.wire.until("vehicle_ride")["ok"], True)
@@ -985,8 +991,8 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(news["vehicles"][0]["rider"], PLAYER)
         self.wire.send({"type": "ride_vehicle", "realm": HOME, "id": 777001,
                         "on": False})
-        self.assertEqual(self.wire.until("vehicle_ride")["ok"], True)
         self.assertNotIn("rider", self.wire.until("vehicle_news")["vehicles"][0])
+        self.assertIsNone(self.wire.until("vehicle_moved")["state"])
         moved = dict(boat["state"], p=[10.2, 63.88, 8.5],
                      v=[-0.1, 0.0, -6.5])
         self.wire.send({"type": "move_vehicle", "realm": HOME, "id": 777001,
@@ -1081,10 +1087,11 @@ class ServerProtocol(unittest.TestCase):
             other.until("vehicle_news")
             other.send({"type": "ride_vehicle", "realm": HALL, "id": 424242,
                         "on": False})
-            self.assertEqual(other.until("vehicle_ride")["ok"], True)
             news = self.wire.until("vehicle_news")
             self.assertNotIn("rider", news["vehicles"][0])
+            self.assertIsNone(self.wire.until("vehicle_moved")["state"])
             other.until("vehicle_news")
+            other.until("vehicle_moved")
             other.send({"type": "get_vehicles", "realm": HALL, "after": None})
             stored = other.until("vehicles")["vehicles"][0]
             self.assertEqual(stored["state"], ride_state)
@@ -1921,16 +1928,16 @@ class ServerProtocol(unittest.TestCase):
             self.wire.send({"type": "channel_chat", "text": ".killall", "global": True})
             self.assertEqual(self.wire.until("error")["message"], "\x01\x04killall")
             self.assertEqual(other.until("error")["message"], "\x01\x04killall")
-            self.assertEqual(self.wire.until("styled_chat")["text"], "Killed all mobs.")
+            self.assertEqual(self.reply(), "Killed all mobs.")
             # Untagged /killall and channel_chat /killall also reach the handler.
             self.wire.send({"type": "chat", "text": "/killall"})
             self.assertEqual(self.wire.until("error")["message"], "\x01\x04killall")
             self.assertEqual(other.until("error")["message"], "\x01\x04killall")
-            self.assertEqual(self.wire.until("styled_chat")["text"], "Killed all mobs.")
+            self.assertEqual(self.reply(), "Killed all mobs.")
             other.send({"type": "channel_chat", "text": "/killall", "global": True})
             self.assertEqual(self.wire.until("error")["message"], "\x01\x04killall")
             self.assertEqual(other.until("error")["message"], "\x01\x04killall")
-            self.assertEqual(other.until("styled_chat")["text"], "Killed all mobs.")
+            self.assertEqual(self.reply(other), "Killed all mobs.")
         finally:
             other.close()
 
@@ -2284,8 +2291,8 @@ class ServerProtocol(unittest.TestCase):
             other.send({"type": "pose", "position": [10.0, 20.0, 30.0], "yaw": 1.0})
             self.wire.send({"type": "channel_chat", "text": ".tpa OfflineTest2",
                             "global": True, "look": 0})
-            notice = self.wire.until("styled_chat")
-            self.assertIn("Teleport request sent", notice["text"])
+            notice = self.reply()
+            self.assertIn("Teleport request sent", notice)
             request = other.until("teleport_request")
             self.assertEqual(request["from"]["id"], PLAYER)
             other.send({"type": "channel_chat", "text": ".tpaccept",
@@ -2308,8 +2315,8 @@ class ServerProtocol(unittest.TestCase):
             other.until("pong")
             self.wire.send({"type": "channel_chat", "text": ".tpahere OfflineTest2",
                             "global": True, "look": 0})
-            notice = self.wire.until("styled_chat")
-            self.assertIn("Teleport request sent", notice["text"])
+            notice = self.reply()
+            self.assertIn("Teleport request sent", notice)
             request = other.until("teleport_request")
             self.assertEqual(request["from"]["id"], PLAYER)
             other.send({"type": "channel_chat", "text": ".tpaccept",
@@ -2583,7 +2590,7 @@ class ServerProtocol(unittest.TestCase):
         self.assertNotIn("clock", [m["type"] for m in self.wire.pending])
         self.wire.send({"type": "channel_chat", "text": ".day", "global": True})
         self.assertEqual(self.wire.until("clock")["clock"]["time"], 1000.0)
-        self.assertIn("Time set to 1000", self.wire.until("styled_chat")["text"])
+        self.assertIn("Time set to 1000", self.reply())
         self.join(HOME)
         self.assertEqual(self.wire.until("clock")["clock"]["time"], 1000.0)
         self.wire.send({"type": "pose", "position": [0.0, 64.0, 0.0], "yaw": 0.0})
@@ -2599,33 +2606,33 @@ class ServerProtocol(unittest.TestCase):
         clock = self.wire.until("clock")
         self.assertEqual(clock["clock"]["time"], 6000.0)
         self.assertEqual(clock["clock"]["ticks"], 18000)
-        notice = self.wire.until("styled_chat")
-        self.assertIn("Time set to 6000", notice["text"])
+        notice = self.reply()
+        self.assertIn("Time set to 6000", notice)
         self.wire.send({"type": "channel_chat", "text": ".day", "global": True})
         clock = self.wire.until("clock")
         self.assertEqual(clock["clock"]["time"], 1000.0)
-        notice = self.wire.until("styled_chat")
-        self.assertIn("Time set to 1000", notice["text"])
+        notice = self.reply()
+        self.assertIn("Time set to 1000", notice)
 
     def test_seed_command_reports_current_realm_seed(self):
         self.join(HALL)
         self.wire.send({"type": "channel_chat", "text": ".seed", "global": True})
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Seed: none (the Hall has no seed).")
         self.wire.send({"type": "channel_chat", "text": ".realm Test realm", "global": True})
         self.wire.until("joined")
-        self.wire.until("styled_chat")
+        self.reply()
         self.wire.send({"type": "channel_chat", "text": ".seed", "global": True})
-        self.assertEqual(self.wire.until("styled_chat")["text"], "Seed: 42")
+        self.assertEqual(self.reply(), "Seed: 42")
         self.wire.send({"type": "channel_chat", "text": "/seed", "global": True})
-        self.assertEqual(self.wire.until("styled_chat")["text"], "Seed: 42")
+        self.assertEqual(self.reply(), "Seed: 42")
         self.wire.send({"type": "chat", "text": "/seed"})
-        self.assertEqual(self.wire.until("styled_chat")["text"], "Seed: 42")
+        self.assertEqual(self.reply(), "Seed: 42")
         self.wire.send({"type": "channel_chat", "text": ".home", "global": True})
         self.wire.until("joined")
-        self.wire.until("styled_chat")
+        self.reply()
         self.wire.send({"type": "channel_chat", "text": ".seed", "global": True})
-        self.assertEqual(self.wire.until("styled_chat")["text"], "Seed: 42")
+        self.assertEqual(self.reply(), "Seed: 42")
 
     def test_realm_edits_are_stored_in_per_realm_folders(self):
         self.join(HALL)
@@ -2656,52 +2663,52 @@ class ServerProtocol(unittest.TestCase):
         self.join(HALL)
         self.wire.send({"type": "pose", "position": [10.5, 65.0, 20.25], "yaw": 0})
         self.wire.send({"type": "channel_chat", "text": "/pos", "global": True})
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Position: 10.500, 65.000, 20.250")
         self.wire.send({"type": "channel_chat", "text": ".pos", "global": True})
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Position: 10.500, 65.000, 20.250")
         self.wire.send({"type": "channel_chat", "text": "/coords", "global": True})
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Position: 10.500, 65.000, 20.250")
         self.wire.send({"type": "channel_chat", "text": ".coords", "global": True})
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Position: 10.500, 65.000, 20.250")
         self.wire.send({"type": "channel_chat", "text": "/tp 20 70 30", "global": True})
         self.assertEqual(self.wire.until("teleported")["target"], [20.0, 70.0, 30.0])
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Teleported to 20.000, 70.000, 30.000.")
         self.wire.send({"type": "chat", "text": "/pos"})
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Position: 20.000, 70.000, 30.000")
         self.wire.send({"type": "chat", "text": "/coords"})
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Position: 20.000, 70.000, 30.000")
         self.wire.send({"type": "chat", "text": ".coords"})
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Position: 20.000, 70.000, 30.000")
         self.wire.send({"type": "chat", "text": "/tp ~ ~1 ~-2"})
         self.assertEqual(self.wire.until("teleported")["target"], [20.0, 71.0, 28.0])
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Teleported to 20.000, 71.000, 28.000.")
         self.wire.send({"type": "chat", "text": "/tp bad"})
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Use /tp <x> <y> <z> (~ for here)")
 
     def test_setspawn_saves_realm_spawn_and_confirms(self):
         self.join(HALL)
         self.wire.send({"type": "pose", "position": [70.7053, 65.0, 64.4698], "yaw": 0})
         self.wire.send({"type": "channel_chat", "text": ".setSpawn", "global": True})
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Hall spawn set to 70.705, 65.000, 64.470.")
         path = Path(self.tmp.name) / "hall" / "spawn.json"
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")),
                          {"position": [70.7053, 65.0, 64.4698]})
         self.wire.send({"type": "chat", "text": "/spawnpoint"})
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Hall spawn set to 70.705, 65.000, 64.470.")
         self.wire.send({"type": "channel_chat", "text": "/setspawn", "global": True})
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Hall spawn set to 70.705, 65.000, 64.470.")
 
     def test_chest_grave_creation_sync_and_mining(self):
@@ -2937,10 +2944,10 @@ class ServerProtocol(unittest.TestCase):
     def test_speed_fallback_notice(self):
         self.join(HALL)
         self.wire.send({"type": "channel_chat", "text": ".speed 2", "global": True})
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Speed is handled by the clientside mod.")
         self.wire.send({"type": "channel_chat", "text": ".speed 9", "global": True})
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Use /speed <1-5>.")
 
     def test_worldedit_pos_and_set_commands(self):
@@ -2950,11 +2957,11 @@ class ServerProtocol(unittest.TestCase):
         self.wire.until("blocks_changed")
         self.wire.send({"type": "pose", "position": [1.2, 2.8, 3.1], "yaw": 0})
         self.wire.send({"type": "channel_chat", "text": "//pos1", "global": True})
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Position 1 set to (1, 2, 3).")
         self.wire.send({"type": "pose", "position": [2.9, 3.2, 4.1], "yaw": 0})
         self.wire.send({"type": "channel_chat", "text": ".pos2", "global": True})
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Position 2 set to (2, 3, 4).")
         self.wire.send({"type": "channel_chat", "text": "//set stone", "global": True})
         changed = self.wire.until("blocks_changed")
@@ -2963,34 +2970,34 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual({tuple(e["position"]) for e in changed["edits"]},
                          {(x, y, z) for x in (1, 2) for y in (2, 3) for z in (3, 4)})
         self.assertTrue(all(e["state"] == 64 for e in changed["edits"]))
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Set 8 block(s) to Stone (64).")
         self.wire.send({"type": "channel_chat", "text": "//set poppy", "global": True})
         changed = self.wire.until("blocks_changed")
         self.assertTrue(all(e["state"] == 13600 for e in changed["edits"]))
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Set 8 block(s) to Poppy (13600).")
         # Numeric arguments are block IDs, not packed states.
         self.wire.send({"type": "channel_chat", "text": "//set 220", "global": True})
         changed = self.wire.until("blocks_changed")
         self.assertTrue(all(e["state"] == 14080 for e in changed["edits"]))
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Set 8 block(s) to 220 (14080).")
         self.wire.send({"type": "channel_chat", "text": "//set 1", "global": True})
         changed = self.wire.until("blocks_changed")
         self.assertTrue(all(e["state"] == 64 for e in changed["edits"]))
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Set 8 block(s) to Stone (64).")
         # Undo restores the previous edit, then earlier edits in LIFO order.
         self.wire.send({"type": "channel_chat", "text": "//undo", "global": True})
         changed = self.wire.until("blocks_changed")
         self.assertTrue(all(e["state"] == 14080 for e in changed["edits"]))
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Undid 1 edit(s) (8 block(s)).")
         self.wire.send({"type": "chat", "text": "//undo"})
         changed = self.wire.until("blocks_changed")
         self.assertTrue(all(e["state"] == 13600 for e in changed["edits"]))
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Undid 1 edit(s) (8 block(s)).")
         self.wire.send({"type": "chat", "text": "//undo 2"})
         changed = self.wire.until("blocks_changed")
@@ -3001,48 +3008,48 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(by_pos[(1, 2, 3)]["material"], 56320)
         self.assertEqual(by_pos[(2, 2, 3)]["state"], 0)
         self.assertNotIn("material", by_pos[(2, 2, 3)])
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Undid 2 edit(s) (16 block(s)).")
         self.wire.send({"type": "channel_chat", "text": "//undo", "global": True})
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Nothing to undo.")
         saved = json.loads((Path(self.tmp.name) / "hall" / "edits.json")
                            .read_text(encoding="utf-8"))["edits"]
         self.assertEqual(saved, {"1,2,3": {"state": 13600, "material": 56320}})
         self.wire.send({"type": "channel_chat", "text": "//set bedrock", "global": True})
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Block id 9 is not allowed in the Hall (bedrock/ids >=304 reset the client).")
         self.wire.send({"type": "chat", "text": "//set nope"})
-        self.assertEqual(self.wire.until("styled_chat")["text"], "Unknown block: nope")
+        self.assertEqual(self.reply(), "Unknown block: nope")
         self.wire.send({"type": "chat", "text": "//undo nope"})
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "Use //undo [count].")
 
     def test_dot_realm_and_realms_commands(self):
         self.join(HALL)
         self.wire.send({"type": "channel_chat", "text": ".realm", "global": True})
-        self.assertEqual(self.wire.until("styled_chat")["text"], "Realm: the Hall")
+        self.assertEqual(self.reply(), "Realm: the Hall")
         self.wire.send({"type": "channel_chat", "text": ".realm nope", "global": True})
-        self.assertEqual(self.wire.until("styled_chat")["text"], "Unknown realm: nope")
+        self.assertEqual(self.reply(), "Unknown realm: nope")
         self.wire.send({"type": "channel_chat", "text": ".realms Test", "global": True})
         self.assertEqual(self.wire.until("realms")["dimensions"], [DIM["key"]])
         directory = self.wire.until("dimension_directory")
         self.assertEqual(directory["dimensions"][0]["key"], DIM["key"])
-        header = self.wire.until("styled_chat")
-        self.assertIn("Realms matching 'test'", header["text"])
-        notice = self.wire.until("styled_chat")
-        self.assertIn("Test realm", notice["text"])
-        self.assertTrue(notice["text"].startswith("- "), notice["text"])
+        header = self.reply()
+        self.assertIn("Realms matching 'test'", header)
+        notice = self.reply()
+        self.assertIn("Test realm", notice)
+        self.assertTrue(notice.startswith("- "), notice)
         self.wire.send({"type": "channel_chat", "text": ".realm Test realm", "global": True})
         joined = self.wire.until("joined")
         self.assertEqual(joined["realm"], DIM)
-        self.assertEqual(self.wire.until("styled_chat")["text"], "Joining Test realm")
+        self.assertEqual(self.reply(), "Joining Test realm")
         self.wire.send({"type": "channel_chat", "text": ".realm", "global": True})
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          f"Realm: Test realm ({DIM['key']})")
         self.wire.send({"type": "channel_chat", "text": ".dimension hall", "global": True})
         self.assertEqual(self.wire.until("joined")["realm"], HALL)
-        self.assertEqual(self.wire.until("styled_chat")["text"], "Joining Hall")
+        self.assertEqual(self.reply(), "Joining Hall")
 
     def test_day_and_time_slash_commands_via_chat_and_channel_chat(self):
         self.join(HOME)
@@ -3050,15 +3057,15 @@ class ServerProtocol(unittest.TestCase):
         self.wire.send({"type": "chat", "text": "/day"})
         clock = self.wire.until("clock")
         self.assertEqual(clock["clock"]["time"], 1000.0)
-        self.assertIn("Time set to 1000", self.wire.until("styled_chat")["text"])
+        self.assertIn("Time set to 1000", self.reply())
         self.wire.send({"type": "channel_chat", "text": "/night", "global": True})
         clock = self.wire.until("clock")
         self.assertEqual(clock["clock"]["time"], 13000.0)
-        self.assertIn("Time set to 13000", self.wire.until("styled_chat")["text"])
+        self.assertIn("Time set to 13000", self.reply())
         self.wire.send({"type": "channel_chat", "text": ".day-on", "global": True})
         clock = self.wire.until("clock")
         self.assertEqual(clock["clock"]["time"], 1000.0)
-        self.assertEqual(self.wire.until("styled_chat")["text"], "Day lock on.")
+        self.assertEqual(self.reply(), "Day lock on.")
 
     def test_dot_go_goto_join_visit_home_and_random(self):
         self.join(HALL)
@@ -3066,22 +3073,81 @@ class ServerProtocol(unittest.TestCase):
             with self.subTest(command=command):
                 self.wire.send({"type": "channel_chat", "text": command, "global": True})
                 self.assertEqual(self.wire.until("joined")["realm"], DIM)
-                self.assertEqual(self.wire.until("styled_chat")["text"],
+                self.assertEqual(self.reply(),
                                  "Joining Test realm")
         self.wire.send({"type": "channel_chat", "text": ".home", "global": True})
         self.assertEqual(self.wire.until("joined")["realm"], HOME)
-        self.assertEqual(self.wire.until("styled_chat")["text"], "Joining Home")
+        self.assertEqual(self.reply(), "Joining Home")
         self.wire.send({"type": "channel_chat", "text": ".visit Test", "global": True})
-        self.assertEqual(self.wire.until("styled_chat")["text"], "That is your own Home.")
+        self.assertEqual(self.reply(), "That is your own Home.")
         self.wire.send({"type": "channel_chat", "text": ".visit Nobody", "global": True})
-        self.assertEqual(self.wire.until("styled_chat")["text"],
+        self.assertEqual(self.reply(),
                          "No online player named Nobody.")
         self.wire.send({"type": "channel_chat", "text": ".random", "global": True})
         joined = self.wire.until("joined")
         self.assertEqual(joined["realm"]["kind"], "dimension")
-        self.assertEqual(self.wire.until("styled_chat")["text"], "Joining Test realm")
+        self.assertEqual(self.reply(), "Joining Test realm")
         self.wire.send({"type": "channel_chat", "text": ".go nope", "global": True})
-        self.assertEqual(self.wire.until("styled_chat")["text"], "Unknown realm: nope")
+        self.assertEqual(self.reply(), "Unknown realm: nope")
+
+    def test_hub_and_home_replies_are_headless_command_lines(self):
+        self.join(HALL)
+        self.wire.send({"type": "channel_chat", "text": ".home", "global": True})
+        self.assertEqual(self.wire.until("joined")["realm"], HOME)
+        self.assertEqual(self.wire.until("error"),
+                         {"type": "error", "message": "\x01\x027Joining Home"})
+        self.wire.send({"type": "channel_chat", "text": ".hub", "global": True})
+        self.assertEqual(self.wire.until("joined")["realm"], HALL)
+        self.assertEqual(self.wire.until("error"),
+                         {"type": "error", "message": "\x01\x027Joining Hall"})
+        self.wire.send({"type": "channel_chat", "text": ".seed", "global": True})
+        self.assertEqual(self.wire.until("error"),
+                         {"type": "error",
+                          "message": "\x01\x027Seed: none (the Hall has no seed)."})
+        # Command replies never carry the legacy CHEATS sender name.
+        self.wire.send({"type": "ping", "nonce": 0x48454144})
+        self.wire.wait_pong(0x48454144)
+        self.assertFalse([m for m in self.wire.pending
+                          if m["type"] == "styled_chat"
+                          and m.get("from", {}).get("name") == "CHEATS"])
+
+    def test_command_notice_modes(self):
+        seed_none = "Seed: none (the Hall has no seed)."
+        cases = [
+            ({"PEBBLE_COMMAND_NOTICE": "cheats"}, "styled_chat",
+             {"type": "styled_chat",
+              "from": {"id": "f" * 32, "name": "CHEATS", "realm": HALL},
+              "text": seed_none, "global": False, "style": "pebble"}),
+            ({"PEBBLE_COMMAND_NOTICE": "styled"}, "styled_chat",
+             {"type": "styled_chat",
+              "from": {"id": "f" * 32, "name": "", "realm": {"kind": "hall"}},
+              "text": seed_none, "global": False, "style": "plain"}),
+            ({"PEBBLE_COMMAND_NOTICE": "error"}, "error",
+             {"type": "error", "message": seed_none}),
+            ({"PEBBLE_COMMAND_NOTICE_COLOR": "a"}, "error",
+             {"type": "error", "message": "\x01\x02a" + seed_none}),
+            # Invalid values fall back to the local line and color 7.
+            ({"PEBBLE_COMMAND_NOTICE_COLOR": "zz"}, "error",
+             {"type": "error", "message": "\x01\x027" + seed_none}),
+            ({"PEBBLE_COMMAND_NOTICE": "bogus", "PEBBLE_COMMAND_NOTICE_COLOR": "a"}, "error",
+             {"type": "error", "message": "\x01\x02a" + seed_none}),
+        ]
+        for env, frame_type, frame in cases:
+            with self.subTest(env=env):
+                self.stop_server()
+                self.extra_env = env
+                self.start_server()
+                self.join(HALL)
+                self.wire.send({"type": "channel_chat", "text": ".seed", "global": True})
+                self.assertEqual(self.wire.until(frame_type), frame)
+                if env.get("PEBBLE_COMMAND_NOTICE") == "cheats":
+                    self.wire.send({"type": "channel_chat", "text": ".hub", "global": True})
+                    self.assertEqual(self.wire.until("joined")["realm"], HALL)
+                    self.assertEqual(self.wire.until("styled_chat"),
+                                     {"type": "styled_chat",
+                                      "from": {"id": "f" * 32, "name": "CHEATS", "realm": HALL},
+                                      "text": "Joining Hall", "global": False,
+                                      "style": "pebble"})
 
     def test_reference_worlds_shop_and_leaderboard(self):
         self.wire.send({"type": "list_realms"})
