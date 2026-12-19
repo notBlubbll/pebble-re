@@ -594,16 +594,28 @@ removes the multi-second delay when entering the Hall through a portal or
 
 `/hall` (server dot command `.hall`) visits the real official Hall read-only.
 On the wire it is deliberately indistinguishable from our Hub: `joined` carries
-`realm: {"kind":"hall"}`, `seed: null` and no `terrain` field, so the client
-renders its hardcoded Hall base template. Internally the session is keyed
-`hall:real-hall`, separate from our Hub's `hall`: snapshots use the configured
-official capture (`PEBBLE_REAL_HALL_CELLS`, default `_re/hall_cells.txt`;
-C# `hub.realHallCellsFile`) with none of our saved edits, and an empty `signs`
-snapshot is pushed on join. `block_snapshot_cells` frames also carry
-`realm: {"kind":"hall"}`. `edit_blocks` is acknowledged to the sender with the
-exact batch and then reverted with a corrected `blocks_changed` (`by: ""`);
+`realm: {"kind":"hall"}`, `seed: null`, `editable: false` (the official Hall
+shape) and no `terrain` field, so the client renders its hardcoded Hall base
+template. Internally the session is keyed `hall:real-hall`, separate from our
+Hub's `hall`: snapshots are OVERLAY-ONLY - the configured official capture
+(`PEBBLE_REAL_HALL_CELLS`, default `_re/hall_cells.txt` when present; C#
+`hub.realHallCellsFile`) or an empty overlay, which is one completing page and
+leaves the client's baked-in Hall - with none of our saved edits, and an empty
+`signs` snapshot is pushed on join. `block_snapshot_cells` frames also carry
+`realm: {"kind":"hall"}`. The spawn `teleported` frame is sent only after the
+first snapshot completes: sending it directly after `joined` made the 1602
+client close the connection. `edit_blocks` is acknowledged to the sender with
+the exact batch and then reverted with a corrected `blocks_changed` (`by: ""`);
 nothing is persisted. Replies: `Joining the real Hall` on join and
 `The real Hall is read-only.` for rejected edits.
+
+The Hub portal inside the real Hall names `{"kind":"hall"}`. While a session is
+in the real Hall, `peek_realm` for that destination is answered with a bounded
+`realm_peek` of OUR Hub (one page, `next:null`, so the preview always
+terminates), and the following `join` enters OUR Hub (the normal Hall join with
+our `hall` storage key, signs and snowman included). Explicit commands
+(`/hub`, `.home`, `.go ...`) are not redirected, and every peek/join still gets
+a terminating reply.
 
 ### Hall portal rotation
 
