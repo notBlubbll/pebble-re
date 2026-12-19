@@ -105,6 +105,15 @@ class ProgressRoundTripTests(unittest.TestCase):
         finally:
             os.unlink(path)
 
+    def test_plain_base64_page_array(self):
+        obj = {"plain": True}
+        pages = make_pages(obj, page_bytes=6)
+        blob = b"".join(base64.b64decode(p["data"]) for p in pages)
+        strings = [base64.b64encode(blob[i:i + 6]).decode()
+                   for i in range(0, len(blob), 6)]
+        self.assertEqual(decode_progress.decode_blob(
+            decode_progress.assemble_pages(strings)), [obj])
+
     def test_stored_page_file(self):
         obj = {"stored": True}
         pages = make_pages(obj, page_bytes=11)

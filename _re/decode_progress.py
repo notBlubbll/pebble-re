@@ -92,9 +92,14 @@ def _b64(data):
 
 def assemble_pages(pages):
     """Concatenate the decoded page payloads in index order."""
+    def key(p):
+        return int(p.get("index", 0)) if isinstance(p, dict) else 0
+
     out = []
-    for page in sorted(pages, key=lambda p: int(p.get("index", 0))):
-        if page.get("raw") is not None:
+    for page in sorted(pages, key=key):
+        if isinstance(page, str):
+            out.append(_b64(page))
+        elif page.get("raw") is not None:
             out.append(bytes(page["raw"]))
         else:
             out.append(_b64(str(page.get("data", ""))))
