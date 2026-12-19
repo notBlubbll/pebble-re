@@ -27,7 +27,7 @@ clientside mods on **Pebble build 2026121602**.
 | `tp-command` | 0.2.0 | 2 | `.reloc` tail `0x142B8E800`, 252 B |
 | `god-mode` | 0.4.0 | 3 | `.reloc` tail `0x142B8E910`, 412 B |
 | `speed-command` | 0.2.0 | 5 | `.tls` `0x142B66010`, 417 B |
-| `slash-prefix` | 0.5.2 | 14 | `.xdata` `0x142B5E640`; `.idata` `0x142B6525C`; `.rsrc` `0x142B75580`; `.reloc` tail `0x142B8EB00` / `0x142B8EC60` |
+| `slash-prefix` | 0.6.0 | 16 | `.xdata` `0x142B5E640`; `.idata` `0x142B6525C`; `.rsrc` `0x142B75580`; `.reloc` tail `0x142B8EB00` / `0x142B8EB98` / `0x142B8EC60` |
 | `pose-motion` | 0.1.0 | 1 | none |
 | `tpa-unlocker` | 1.2.0 | 6 | none |
 | `chat-channels` | 0.1.0 | 1 | none |
@@ -244,11 +244,11 @@ when the client restarts.
 
 ## `slash-prefix` - `/` as the custom-command prefix
 
-Version 0.5.2, 14 patches. The main 411-byte stub is in `.xdata` padding at
+Version 0.6.0, 16 patches. The main 411-byte stub is in `.xdata` padding at
 `0x142B5E640`; the other stubs are in `.idata` (`0x142B6525C`, `0x142B65359`),
 `.rsrc` (`0x142B75580`) and the `.reloc` mapped zero tail (`0x142B8EB00`,
-`0x142B8EC60`). Section virtual sizes are raised to raw sizes and the code
-sections are marked executable. The hook at `0x14003FB58` replaces
+`0x142B8EB98`, `0x142B8EC60`). Section virtual sizes are raised to raw sizes and
+the code sections are marked executable. The hook at `0x14003FB58` replaces
 `mov rdi,[rsp+0x680]`; the main stub starts with that displaced load and
 rewrites the line before the dot-command hooks (tp, god-mode, speed) run.
 
@@ -264,6 +264,8 @@ rewrites the line before the dot-command hooks (tp, god-mode, speed) run.
 | `map-rsrc-padding` | file offset `0x2D0` | `80 E5 00 00` (`0xE580`) | `00 E6 00 00` (`0xE600`) |
 | `rsrc-executable` | file offset `0x2EC` | `40 00 00 40` | `40 00 00 60` |
 | `worldedit-stub` | `0x142B75580` | 127 zero bytes | `//pos1` `//pos2` `//set` `//undo` rewrite |
+| `slash-we-replace` | `0x142B8EB98` | 75 zero bytes | `//replace` router stub |
+| `slash-we-replace-hook` | `0x1400416A9` | `48 8B 4C 24 70` | `E9 <rel32 to 0x142B8EB98>` |
 | `clear-stub` | `0x142B8EB00` | 152 zero bytes | `/clearchat`, `/cc`, `/cls` helper |
 | `spawn-helper` | `0x142B8EC60` | 928 zero bytes | `/setspawn`, `/spawnpoint`, `/hub`, `/spawn` wrapper, `/fly`, tick snap |
 | `tick-hook` | `0x1402D92B9` | `48 8D 8C 24 90 02 00 00` | `E9 C2 5B 8B 02 90 90 90` |
@@ -298,7 +300,14 @@ Behaviour:
   dispatcher receives `/foo ...`. `//pos1`, `//pos2`, `//set <block>` and
   `//undo [count]` are rewritten to `.pos1`, `.pos2`, `.set <block>` and
   `.undo [count]` by the `.rsrc` stub so the local server's WorldEdit dot
-  commands run; other `//` commands stay vanilla.
+  commands run; other `//` commands stay vanilla. `//replace <from> <to>` is
+  routed to `.replace <from> <to>` by the separate `.reloc` tail stub, which
+  hooks the stock slash-dispatch entry `0x1400416A9` (`mov rcx,[rsp+0x70]`):
+  at that point a leading `/` can only come from the `//` shift, so the stub
+  matches the exact token `replace` (case-insensitive, followed by
+  space/tab/end of line), rewrites the first byte to `.` and jumps back to the
+  plain-chat path `0x14003FB7C`; anything else re-executes the displaced load
+  and resumes at `0x1400416AE`.
 - `/c` and `/s` (exactly) switch the local game mode by calling `0x14031E5D0`
   with creative or survival and clearing the spectator flag `client+0xB551`.
   `/s <mob ...>` still becomes `.s <mob ...>`.
@@ -600,9 +609,10 @@ memory-only):
 | `tp-command` | `0x142B8E800` | 252 | `0x142B8E8FC` |
 | `god-mode` | `0x142B8E910` | 412 | `0x142B8EAAC` |
 | `slash-prefix` clear stub | `0x142B8EB00` | 152 | `0x142B8EB98` |
+| `slash-prefix` `//replace` router | `0x142B8EB98` | 75 | `0x142B8EBE3` |
 | `slash-prefix` helper | `0x142B8EC60` | 928 (`0x3A0`) | `0x142B8F000` |
 
-`0x130` bytes remain in the gaps. The file ends at RVA `0x2B8E800`; the
+`0xE5` bytes remain in the gaps. The file ends at RVA `0x2B8E800`; the
 following `0x800` bytes up to `SizeOfImage` `0x2B8F000` are the mapped zero
 tail. They are not file-backed, so they are used only in memory mode, where
 `memory_patch.py` makes the suspended process's pages RWX. For `--copy`,

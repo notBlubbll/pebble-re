@@ -2485,8 +2485,32 @@ def parse_block_state(text):
     return BLOCK_STATE_NAMES.get(key)
 
 
+def parse_block_source(text):
+    """Resolve a //replace source to (block_id, data or None).
+
+    A spec with a sub-value (`id:data`, `state:`, `packed:`, hex) matches that
+    exact packed state; a name or bare id matches every sub-value of the id.
+    """
+    if not isinstance(text, str):
+        return None
+    raw = text.strip()
+    state = parse_block_state(raw)
+    if state is None:
+        return None
+    exact = (re.fullmatch(r"\d+:\d+", raw)
+             or re.fullmatch(r"(?:state|packed):\d+", raw, re.I)
+             or re.fullmatch(r"0[xX][0-9a-fA-F]+", raw))
+    return state >> 6, (state & 63) if exact else None
+
+
+def block_source_matches(state, source):
+    """True when a packed cell state matches a //replace source."""
+    block_id, data = source
+    return state >> 6 == block_id and (data is None or state & 63 == data)
+
+
 def parse_double_slash_command(text):
-    """Map `//pos1`, `//pos2`, `//set ...` and `//undo ...` onto dot commands."""
+    """Map `//pos1`, `//pos2`, `//set ...`, `//replace ...` and `//undo ...` onto dot commands."""
     if not isinstance(text, str):
         return None
     stripped = text.strip()
@@ -2494,7 +2518,7 @@ def parse_double_slash_command(text):
         return None
     body = stripped[2:]
     head = body.split(None, 1)[0].casefold() if body.split(None, 1) else ""
-    if head in ("pos1", "pos2", "set", "undo"):
+    if head in ("pos1", "pos2", "set", "replace", "undo"):
         return "." + body
     return None
 
@@ -2608,6 +2632,111 @@ def worldedit_set(c, state, arg_text):
                                 "edits": edits[i:i + 160]})
     label = lookup_block_name(block_id, data) or arg_text
     command_notice(c, state, f"Set {len(edits)} block(s) to {label} ({block_state}).")
+
+
+def worldedit_replace(c, state, arg_text):
+    """Replace matching blocks inside the selection (Minecraft `//replace`)."""
+    if not is_admin(state):
+        command_notice(c, state, "WorldEdit is admin-only.")
+        return
+    args = arg_text.split() if arg_text else []
+    if len(args) < 2:
+        command_notice(c, state, "Use //replace <from> <to>.")
+        return
+    sources = []
+    for chunk in args[:-1]:
+        for part in chunk.split(","):
+            if not part:
+                continue
+            source = parse_block_source(part)
+            if source is None:
+                command_notice(c, state, f"Unknown block: {part}")
+                return
+            sources.append(source)
+    if not sources:
+        command_notice(c, state, "Use //replace <from> <to>.")
+        return
+    dest_text = args[-1]
+    block_state = parse_block_state(dest_text)
+    if block_state is None:
+        command_notice(c, state, f"Unknown block: {dest_text}")
+        return
+    realm = state.get("realm") or {"kind": "hall"}
+    key = realm_key(realm)
+    pos1, pos2 = state.get("we_pos1"), state.get("we_pos2")
+    if not (isinstance(pos1, list) and len(pos1) == 3
+            and isinstance(pos2, list) and len(pos2) == 3
+            and state.get("we_realm") == key):
+        command_notice(c, state, "Set both positions in this realm first with //pos1 and //pos2.")
+        return
+    block_id, data = block_state >> 6, block_state & 63
+    if realm.get("kind") == "hall" and (block_id == 9 or block_id >= 304):
+        command_notice(c, state, f"Block id {block_id} is not allowed in the Hall "
+                               f"(bedrock/ids >=304 reset the client).")
+        return
+    xmin, xmax, ymin, ymax, zmin, zmax = worldedit_bounds(realm)
+    lo = [max(min(pos1[0], pos2[0]), xmin), max(min(pos1[1], pos2[1]), ymin),
+          max(min(pos1[2], pos2[2]), zmin)]
+    hi = [min(max(pos1[0], pos2[0]), xmax), min(max(pos1[1], pos2[1]), ymax),
+          min(max(pos1[2], pos2[2]), zmax)]
+    if lo[0] > hi[0] or lo[1] > hi[1] or lo[2] > hi[2]:
+        command_notice(c, state, "Selection is outside this realm.")
+        return
+    volume = (hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * (hi[2] - lo[2] + 1)
+    if volume > WORLDEDIT_MAX_VOLUME:
+        command_notice(c, state, f"Selection too large: {volume} blocks "
+                               f"(max {WORLDEDIT_MAX_VOLUME}).")
+        return
+    edits = []
+    undo_cells = []
+    with lock:
+        ed = load_edits(key)
+        for x in range(lo[0], hi[0] + 1):
+            for y in range(lo[1], hi[1] + 1):
+                for z in range(lo[2], hi[2] + 1):
+                    k = pos_key((x, y, z))
+                    had_edit = k in ed
+                    old_value = ed.get(k)
+                    if had_edit:
+                        old_state = edit_state(old_value)
+                        old_material = edit_material(old_value)
+                    else:
+                        old_state, old_material = base_block_cell(realm, (x, y, z))
+                    if old_state is None:
+                        old_state = 0
+                    if not any(block_source_matches(old_state, source)
+                               for source in sources):
+                        continue
+                    undo_cells.append({
+                        "position": [x, y, z],
+                        "state": old_state,
+                        "material": old_material,
+                        "had_edit": had_edit,
+                        "old_edit": old_value,
+                    })
+                    ed[k] = block_state
+                    edits.append({"position": [x, y, z], "state": block_state})
+        if edits:
+            ent = REALMS.setdefault(key, new_realm(realm))
+            revision = ent["revision"] + 1
+            save_edits(key, ed, revision)
+            ent["revision"] = revision
+            undo_stack = state.setdefault("we_undo", [])
+            undo_stack.append({"realm": realm, "cells": undo_cells})
+            while (len(undo_stack) > WORLDEDIT_MAX_UNDO
+                   or sum(len(entry["cells"]) for entry in undo_stack)
+                   > WORLDEDIT_MAX_UNDO_CELLS):
+                undo_stack.pop(0)
+    if not edits:
+        command_notice(c, state, "No matching blocks in the selection.")
+        return
+    for i in range(0, len(edits), 160):
+        broadcast_realm(realm, {"type": "blocks_changed", "realm": realm,
+                                "revision": revision, "by": "",
+                                "edits": edits[i:i + 160]})
+    label = lookup_block_name(block_id, data) or dest_text
+    command_notice(c, state,
+                   f"Replaced {len(edits)} block(s) with {label} (state {block_state}).")
 
 
 def worldedit_undo(c, state, arg_text):
@@ -2933,6 +3062,8 @@ def dot_command(c, state, text):
         worldedit_select(c, state, 2)
     elif head == ".set":
         worldedit_set(c, state, arg_text)
+    elif head == ".replace":
+        worldedit_replace(c, state, arg_text)
     elif head == ".undo":
         worldedit_undo(c, state, arg_text)
     elif head in (".realm", ".dimension"):

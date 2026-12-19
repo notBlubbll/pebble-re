@@ -63,8 +63,8 @@ pose-motion 0.1.0  target build 2026121602
   pose-motion-branch               0x1403b786d       750e -> 9090
 ```
 
-The default set is 15 mods with 84 patches. `--list` writes nothing.
-`--archived` appends the archived `full-illumination` mod (16 mods / 85 patches).
+The default set is 15 mods with 93 patches. `--list` writes nothing.
+`--archived` appends the archived `full-illumination` mod (16 mods / 94 patches).
 
 ## 3. Memory mode vs `--copy`
 

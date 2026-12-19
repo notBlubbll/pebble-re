@@ -52,7 +52,8 @@ pays snapshot build time. Day lock is on by default outside the Hall
 other realms only re-send the day clock every 120 s. `.time`/`.day`/`.night`
 dot commands are available locally (explicit commands still work in the Hall). `PEBBLE_ADMIN_USERS` (default `test` in
 `start_local.ps1`) controls the operator/admin flag; admin-only commands include
-`/speed` and WorldEdit (`//pos1`, `//pos2`, `//set <block>`, `//undo [count]`,
+`/speed` and WorldEdit (`//pos1`, `//pos2`, `//set <block>`, `//replace <from> <to>`,
+`//undo [count]`,
 saved to the realm edits file and broadcast in batches; Hall selection is
 clamped to x/z `0..127`, y `1..127`, rejects bedrock/ids >=304, and is capped
 at 262144 blocks; numeric block arguments are block IDs, and each `//set`
