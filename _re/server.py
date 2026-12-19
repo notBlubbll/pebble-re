@@ -1782,6 +1782,13 @@ def vehicle_store(key):
     return VEHICLES[key]
 
 
+def vehicle_entry(vehicle):
+    """Wire form of a stored vehicle; the official server marks world vehicles held."""
+    entry = dict(vehicle)
+    entry.setdefault("held", True)
+    return entry
+
+
 def clear_vehicle_rider(r, ident):
     """Drop a leaving player from any vehicle rider field and notify the realm."""
     if not isinstance(r, dict) or not ident:
@@ -1793,7 +1800,7 @@ def clear_vehicle_rider(r, ident):
         for vehicle in store.values():
             if isinstance(vehicle, dict) and vehicle.get("rider") == ident:
                 vehicle.pop("rider", None)
-                changed.append(dict(vehicle))
+                changed.append(vehicle_entry(vehicle))
         if changed:
             save_vehicle_data(key, VEHICLE_SEQ.get(key, 0), store)
     if changed:
@@ -4154,7 +4161,7 @@ def handle(c, addr):
             elif t == "get_vehicles":
                 key = realm_key(realm)
                 with lock:
-                    vehicles = list(vehicle_store(key).values())
+                    vehicles = [vehicle_entry(v) for v in vehicle_store(key).values()]
                 send(c, {"type": "vehicles", "realm": realm,
                          "vehicles": vehicles, "next": None})
             elif t in ("place_vehicle", "move_vehicle", "take_vehicle", "ride_vehicle"):
@@ -4182,7 +4189,7 @@ def handle(c, addr):
                             "id": vid, "seq": seq})
                         broadcast_realm(packet_realm, {
                             "type": "vehicle_news", "realm": packet_realm,
-                            "vehicles": [vehicle], "gone": []})
+                            "vehicles": [vehicle_entry(vehicle)], "gone": []})
                 elif t == "move_vehicle":
                     vid = msg.get("id")
                     new_state = msg.get("state") if isinstance(msg.get("state"), dict) else None
@@ -4229,15 +4236,28 @@ def handle(c, addr):
                                 if ok:
                                     save_vehicle_data(key, VEHICLE_SEQ.get(key, 0), store)
                                     updated = target
-                        try:
-                            send(c, {"type": "vehicle_ride", "realm": packet_realm,
-                                     "id": vid, "ok": ok})
-                        except OSError:
-                            pass
-                        if updated is not None:
+                        if ok and on is False:
+                            # The official server does not answer a dismount with
+                            # vehicle_ride: it re-broadcasts the parked vehicle
+                            # (held) and then releases network authority with a
+                            # vehicle_moved state:null so the client keeps
+                            # simulating the cart's momentum.
                             broadcast_realm(packet_realm, {
                                 "type": "vehicle_news", "realm": packet_realm,
-                                "vehicles": [updated], "gone": []})
+                                "vehicles": [vehicle_entry(updated)], "gone": []})
+                            broadcast_realm(packet_realm, {
+                                "type": "vehicle_moved", "realm": packet_realm,
+                                "id": vid, "by": state["id"], "state": None})
+                        else:
+                            try:
+                                send(c, {"type": "vehicle_ride", "realm": packet_realm,
+                                         "id": vid, "ok": ok})
+                            except OSError:
+                                pass
+                            if updated is not None:
+                                broadcast_realm(packet_realm, {
+                                    "type": "vehicle_news", "realm": packet_realm,
+                                    "vehicles": [vehicle_entry(updated)], "gone": []})
                 elif t == "take_vehicle":
                     vid = msg.get("id")
                     request = msg.get("request")

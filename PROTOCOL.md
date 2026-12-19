@@ -480,6 +480,13 @@ vehicle flow with `state.kind:1`, `stack:{id:558,n:1}`, `p` and `yaw` (no
 `cell`); riding/moving emits `move_vehicle` with `kind:1` and `v`. The local
 servers clear a vehicle's `rider` field when that player leaves the realm or
 disconnects, broadcasting an updated `vehicle_news` to the remaining peers.
+World vehicle entries in `vehicle_news` (and `vehicles` snapshots) carry
+`held:true`. A successful dismount (`ride_vehicle` with `on:false`) gets no
+`vehicle_ride` reply from the official server: it broadcasts `vehicle_news`
+for the parked vehicle (rider cleared, state from the request) and then a
+final `vehicle_moved` with `state:null` that releases network authority, so
+the client keeps simulating the cart's momentum instead of stopping it dead.
+The local servers mirror that handshake.
 
 ### Signs (build 2026121602 live verification)
 

@@ -238,6 +238,14 @@ following server-side mechanisms:
   servers persist rails in the block edit overlay and vehicles in the
   per-realm vehicle table. Disconnecting or changing realms clears the
   player's `rider` field on any vehicle and broadcasts `vehicle_news`.
+  Dismounting used to stop a moving cart dead: the private servers answered
+  `ride_vehicle on:false` with a `vehicle_ride` reply and a bare
+  `vehicle_news`, while the official server sends no reply on a successful
+  dismount, marks the parked vehicle `held:true` in `vehicle_news`, and then
+  sends `vehicle_moved` with `state:null` to release network authority. The
+  client needs that handshake to keep simulating the riderless cart's
+  momentum. Both servers now mirror the official sequence, and riderless
+  carts keep relaying `move_vehicle` updates.
 
 ## Known limitations
 
