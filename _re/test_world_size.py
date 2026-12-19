@@ -148,6 +148,26 @@ class ImagePatchTests(unittest.TestCase):
         self.assertEqual(len(mods[-1]["patches"]), 5)
         self.assertEqual(sum(len(mod["patches"]) for mod in mods), 96)
 
+    def test_launcher_layout_environment(self):
+        class FakeGame:
+            pid = 4242
+
+            def wait(self):
+                return 0
+
+        def env_for(argv):
+            with mock.patch.object(memory_patch, "launch_patched",
+                                   return_value=FakeGame()) as launch:
+                self.assertEqual(launcher.main(["--game", str(INSTALLED), "--launch"] + argv), 0)
+            return launch.call_args.args[2]
+
+        with mock.patch.dict(os.environ, {"PEBBLE_LAYOUT": "normal"}):
+            # The default overrides an inherited value.
+            self.assertEqual(env_for([])["PEBBLE_LAYOUT"], "streamed")
+            self.assertEqual(env_for(["--layout", "normal"])["PEBBLE_LAYOUT"], "normal")
+            self.assertEqual(env_for(["--layout", "streamed"])["PEBBLE_LAYOUT"], "streamed")
+            self.assertNotIn("PEBBLE_LAYOUT", env_for(["--layout", "none"]))
+
 
 if __name__ == "__main__":
     unittest.main()

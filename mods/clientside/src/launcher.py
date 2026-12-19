@@ -134,6 +134,10 @@ def main(argv=None):
                              f"({world_size_1602.MIN_BLOCKS}..{world_size_1602.MAX_BLOCKS} "
                              "blocks, multiple of 16) so the horizontal wrap moves; "
                              "not part of the default roster")
+    parser.add_argument("--layout", choices=("streamed", "normal", "none"), default="streamed",
+                        help="PEBBLE_LAYOUT for the launched client: streamed (default, "
+                             "2496-block wrap), normal (1248-block wrap) or none (leave it "
+                             "unset)")
     args = parser.parse_args(argv)
     if args.local and args.proxy:
         parser.error("choose either --local or --proxy")
@@ -196,6 +200,12 @@ def main(argv=None):
                        ("PEBBLE_SAVES", str(args.saves) if args.saves else None)):
         if value:
             env[key] = value
+    # The layout selector (0x14171f4e0) reads PEBBLE_LAYOUT; streamed forces the
+    # 156-chunk/2496-block mode 3 whatever the client's legacy flag is.
+    if args.layout == "none":
+        env.pop("PEBBLE_LAYOUT", None)
+    else:
+        env["PEBBLE_LAYOUT"] = args.layout
     # A hidden parent passes SW_HIDE down through STARTUPINFO, so the game's
     # window starts hidden and can never be focused - which is why pressing did
     # nothing. Force a normal show state for the child.
