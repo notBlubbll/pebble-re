@@ -583,6 +583,10 @@ Hallway block editing is enabled in the server code. On reload, the original
 unparsed snapshot is followed by additional pages containing saved ordinary
 edits. Wire tests cover persistence, but real-client replay and duplicate-cell
 precedence are not yet verified. Material-bearing edits are unsupported.
+A y=0 cell in a snapshot overlay resets the 1602 client (live: a Home air edit
+at [243, 0, 160] dropped the connection right after the first
+`block_snapshot_cells` page), so `edit_blocks` silently drops y=0 cells and logs
+`dropped N y=0 cell(s)`, and non-Hall snapshots never serve stored y=0 rows.
 For a sorted all-ordinary Hall snapshot (the fitted Hub Terraform map), the
 server validates the raw 7-byte cells once, overlays saved edits onto the raw
 bytes with binary search, and slices 1024-cell pages directly instead of
