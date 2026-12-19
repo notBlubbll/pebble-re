@@ -7,7 +7,7 @@ answers it with a pong. A vanished player stays in spectator on the server
 while the client is told to render creative, and roster/pose/outfit broadcasts
 are reduced. This cannot guarantee that a client discards an already rendered
 avatar or that every other information channel hides the player; it is not
-complete invisibility. See `docs/PROXY.md`.
+complete invisibility. See `docs/server/PROXY.md`.
 
 `test_realm.py` is the opt-in `/test` realm-switch policy. The default is
 fail-closed: snapshot pages are rejected so a client cannot be moved into a

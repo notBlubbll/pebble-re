@@ -24,7 +24,7 @@ fail closed instead of writing an incomplete numeric block.
 Usage:
     python _re/item_catalog.py --exe PATH
     python _re/item_catalog.py --exe PATH --check
-    python _re/item_catalog.py --exe PATH --update docs/ITEMS.md
+    python _re/item_catalog.py --exe PATH --update docs/src/items/ITEMS.md
 
 `--update` replaces the marked blocks in the given file and leaves everything
 outside the markers untouched.
@@ -54,7 +54,7 @@ INIT_END = 0x1410B94AA
 TABLE_LEN = 0x1730
 
 # Separately reviewed static evidence, not output of numeric_candidates().
-# The /home item-count check corroborates the record; see docs/ITEMS.md §2.5.3.
+# The /home item-count check corroborates the record; see docs/src/items/ITEMS.md §2.5.3.
 REVIEWED_ITEM_HINTS = {"magic_mirror": 500}
 
 GARBAGE_NAMES = {"IX B", "aX B"}

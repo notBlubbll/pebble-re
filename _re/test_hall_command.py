@@ -1,7 +1,8 @@
 """Wire-level tests for `/hall`: read-only peek at the real Hall.
 
 `/hub` keeps joining OUR customized Hall; `/hall` joins a Hall-shaped realm
-backed by the captured official snapshot under a separate storage key.
+backed by the captured official overlay under a separate storage key, and its
+Hub portal resolves back into OUR Hub.
 """
 import base64
 import json
@@ -81,57 +82,88 @@ class Wire:
                 return
             self.pending.append(msg)
 
+    def drain(self, idle=0.3):
+        """Collect frames until the stream has been idle for `idle` seconds."""
+        out = []
+        end = time.time() + idle
+        while time.time() < end:
+            try:
+                out.append(self.recv())
+            except socket.timeout:
+                break
+            end = time.time() + 0.1
+        return out
+
     def close(self):
         self.sock.close()
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def boot(root, name, overrides=None):
+    """Start a server in its own state dir and log in a Test guest."""
+    state = Path(root) / name
+    state.mkdir()
+    legacy = state / "legacy.json"
+    home = state / "home-cells.txt"
+    hub = state / "hub-cells.txt"
+    real = state / "real-hall-cells.txt"
+    legacy.write_text(json.dumps({"player_id": PLAYER, "home_seed": 42}), encoding="utf-8")
+    home.write_text(base64.b64encode(cell(1, 2, 3, 4)).decode(), encoding="utf-8")
+    hub.write_text(base64.b64encode(HUB_RAW).decode(), encoding="utf-8")
+    real.write_text(base64.b64encode(REAL_RAW).decode(), encoding="utf-8")
+    port = free_port()
+    env = dict(os.environ, PEBBLE_PORT=str(port), PEBBLE_STATE_DIR=str(state),
+               PEBBLE_CAPTURE_DIR=str(state),
+               PEBBLE_LEGACY_CONFIG=str(legacy),
+               PEBBLE_HOME_CELLS=str(home), PEBBLE_HALL_CELLS=str(hub),
+               PEBBLE_REAL_HALL_CELLS=str(real),
+               PEBBLE_LEGACY_PLAYER="Test", PEBBLE_GUEST_MIRROR="0",
+               PEBBLE_SERVER_MIRROR="1", PEBBLE_ACCOUNT_DB="",
+               PEBBLE_ADMIN_USERS="Test", PEBBLE_UNTAGGED_CHAT="",
+               PEBBLE_PEBBLE_STYLE_USERS="", PEBBLE_ADMIN_API_PORT="",
+               PEBBLE_ADMIN_API_TOKEN_FILE="", PEBBLE_SYNC_SIM="0",
+               PEBBLE_NOTICE_GRACE_SECONDS="0.1", PEBBLE_JOIN_NOTICE_DELAY="0",
+               PEBBLE_SERVER_GREETING="0", PEBBLE_HUB_PORTAL_INTERVAL="0")
+    env.update(overrides or {})
+    proc = subprocess.Popen([sys.executable, str(ROOT / "server.py")], env=env,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    for _ in range(100):
+        try:
+            wire = Wire(port)
+            break
+        except OSError:
+            if proc.poll() is not None:
+                raise AssertionError(proc.stderr.read().decode())
+            time.sleep(.05)
+    else:
+        raise AssertionError("server did not start")
+    wire.send({"type": "hello", "version": 4, "name": "Test"})
+    wire.until("welcome")
+    return wire, proc
 
 
 class HallCommand(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        root = Path(self.tmp.name)
-        legacy = root / "legacy.json"
-        home = root / "home-cells.txt"
-        hub = root / "hub-cells.txt"
-        real = root / "real-hall-cells.txt"
-        legacy.write_text(json.dumps({"player_id": PLAYER, "home_seed": 42}), encoding="utf-8")
-        home.write_text(base64.b64encode(cell(1, 2, 3, 4)).decode(), encoding="utf-8")
-        hub.write_text(base64.b64encode(HUB_RAW).decode(), encoding="utf-8")
-        real.write_text(base64.b64encode(REAL_RAW).decode(), encoding="utf-8")
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            self.port = s.getsockname()[1]
-        env = dict(os.environ, PEBBLE_PORT=str(self.port), PEBBLE_STATE_DIR=self.tmp.name,
-                   PEBBLE_CAPTURE_DIR=self.tmp.name,
-                   PEBBLE_LEGACY_CONFIG=str(legacy),
-                   PEBBLE_HOME_CELLS=str(home), PEBBLE_HALL_CELLS=str(hub),
-                   PEBBLE_REAL_HALL_CELLS=str(real),
-                   PEBBLE_LEGACY_PLAYER="Test", PEBBLE_GUEST_MIRROR="0",
-                   PEBBLE_SERVER_MIRROR="1", PEBBLE_ACCOUNT_DB="",
-                   PEBBLE_ADMIN_USERS="Test", PEBBLE_UNTAGGED_CHAT="",
-                   PEBBLE_PEBBLE_STYLE_USERS="", PEBBLE_ADMIN_API_PORT="",
-                   PEBBLE_ADMIN_API_TOKEN_FILE="", PEBBLE_SYNC_SIM="0",
-                   PEBBLE_NOTICE_GRACE_SECONDS="0.1", PEBBLE_JOIN_NOTICE_DELAY="0",
-                   PEBBLE_SERVER_GREETING="0", PEBBLE_HUB_PORTAL_INTERVAL="0")
-        self.proc = subprocess.Popen([sys.executable, str(ROOT / "server.py")], env=env,
-                                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        for _ in range(100):
-            try:
-                self.wire = Wire(self.port)
-                break
-            except OSError:
-                if self.proc.poll() is not None:
-                    self.fail(self.proc.stderr.read().decode())
-                time.sleep(.05)
-        else:
-            self.fail("server did not start")
-        self.wire.send({"type": "hello", "version": 4, "name": "Test"})
-        self.wire.until("welcome")
+        self.servers = []
+        self.wire, self.proc = self.start()
+
+    def start(self, overrides=None, name=None):
+        wire, proc = boot(self.tmp.name, name or f"s{len(self.servers)}", overrides)
+        self.servers.append((wire, proc))
+        return wire, proc
 
     def tearDown(self):
-        self.wire.close()
-        self.proc.terminate()
-        self.proc.wait(timeout=5)
-        self.proc.stderr.close()
+        for wire, proc in self.servers:
+            wire.close()
+            proc.terminate()
+            proc.wait(timeout=5)
+            proc.stderr.close()
         self.tmp.cleanup()
 
     def settle(self):
@@ -166,10 +198,14 @@ class HallCommand(unittest.TestCase):
         joined = self.join(".hall")
         self.assertIsNone(joined["seed"])
         self.assertNotIn("terrain", joined)
-        self.assertEqual(self.wire.until("teleported")["target"],
-                         [70.7053, 65.0, 64.4698])
+        self.assertFalse(joined["editable"])
+        # No teleport before the client loads the realm: it drops the connection.
+        signs = self.wire.until("signs")
+        self.assertEqual(signs["entries"], [])
         self.assertEqual(self.notice(), "Joining the real Hall")
         self.assertEqual(self.snapshot(), REAL_RAW)
+        self.assertEqual(self.wire.until("teleported")["target"],
+                         [70.7053, 65.0, 64.4698])
 
         self.join(".hub")
         self.assertEqual(self.notice(), "Joining Hall")
@@ -178,6 +214,25 @@ class HallCommand(unittest.TestCase):
         # Slash form without the slash-prefix mod reaches the same command.
         self.join("/hall")
         self.assertEqual(self.notice(), "Joining the real Hall")
+
+    def test_real_hall_overlay_only(self):
+        # Configured overlay: exactly its cells.
+        self.join(".hall")
+        self.notice()
+        self.assertEqual(self.snapshot(), REAL_RAW)
+        self.wire.until("teleported")
+
+        # No overlay configured: EMPTY, never our Hub base.
+        wire, _proc = self.start({"PEBBLE_REAL_HALL_CELLS": ""}, name="empty")
+        wire.send({"type": "chat", "text": ".hall"})
+        self.assertEqual(wire.until("joined")["realm"], HALL)
+        wire.send({"type": "pose", "position": [0.0, 64.0, 0.0], "yaw": 0.0})
+        wire.send({"type": "ping", "nonce": 0x454D5054})
+        wire.wait_pong(0x454D5054)
+        wire.send({"type": "get_block_snapshot", "realm": HALL})
+        page = wire.until("block_snapshot_cells")
+        self.assertEqual((page["complete"], page["cells"]), (True, ""))
+        self.assertEqual(decode_cells(base64.b64decode(page["cells"])), {})
 
     def test_real_hall_is_read_only(self):
         self.join(".hall")
@@ -195,7 +250,7 @@ class HallCommand(unittest.TestCase):
         self.notice()
         hub_raw = self.snapshot()
         self.assertNotIn((5, 64, 5), decode_cells(hub_raw))
-        self.assertFalse((Path(self.tmp.name) / "realm_hall_real-hall" / "edits.json").exists())
+        self.assertFalse((Path(self.tmp.name) / "s0" / "realm_hall_real-hall" / "edits.json").exists())
 
     def test_realm_descriptions_and_aliases(self):
         self.join(".hall")
@@ -207,6 +262,53 @@ class HallCommand(unittest.TestCase):
         self.assertEqual(self.notice(), "Joining the real Hall")
         self.wire.send({"type": "chat", "text": ".hall now"})
         self.assertEqual(self.notice(), "Use /hall")
+
+    def test_hub_portal_from_real_hall_resolves_to_our_hub(self):
+        self.join(".hall")
+        self.notice()
+        # The portal lead the client sees in the real Hall names {"kind":"hall"}.
+        self.wire.send({"type": "peek_realm", "request": 1, "realm": HALL,
+                        "after": None, "cached": None})
+        peek = self.wire.until("realm_peek")
+        self.assertEqual(peek["realm"], HALL)
+        self.assertLessEqual(len(peek["page"]["edits"]), 64)
+        self.assertIsNone(peek["page"]["next"])
+
+        # Walking into the portal joins OUR Hub, not the real Hall again.
+        self.wire.send({"type": "join", "realm": HALL})
+        joined = self.wire.until("joined")
+        self.assertEqual(joined["realm"], HALL)
+        self.assertTrue(joined["editable"])
+        self.assertEqual(self.snapshot(), HUB_RAW)
+
+        # Explicit commands still work from the real Hall.
+        self.join(".hall")
+        self.notice()
+        self.wire.send({"type": "chat", "text": ".home"})
+        home = self.wire.until("joined")
+        self.assertEqual(home["realm"], {"kind": "home", "owner": PLAYER})
+
+    def test_unknown_peek_in_real_hall_terminates(self):
+        self.join(".hall")
+        self.notice()
+        self.wire.send({"type": "peek_realm", "request": 9,
+                        "realm": {"kind": "dimension", "key": "no-such-dimension"},
+                        "after": None, "cached": None})
+        peek = self.wire.until("realm_peek")
+        self.assertEqual(peek["request"], 9)
+        self.assertIsNone(peek["page"]["next"])
+
+    def test_no_snowman_marker_in_real_hall(self):
+        self.join(".hall")
+        self.notice()
+        self.wire.send({"type": "client_info", "platform": "test"})
+        self.wire.send({"type": "pose", "position": [70.0, 65.0, 64.0], "yaw": 0.0})
+        self.wire.send({"type": "ping", "nonce": 0x534E4F57})
+        self.wire.wait_pong(0x534E4F57)
+        snowmen = [m for m in self.wire.pending
+                   if m.get("type") == "error" and "snowman" in (m.get("message") or "")]
+        self.assertEqual(snowmen, [])
+        self.wire.pending.clear()
 
 
 if __name__ == "__main__":

@@ -68,10 +68,10 @@ and `--saves` override these paths.
 | [`PATCHES.md`](PATCHES.md) | Per-mod behavior, patch addresses and technical notes |
 | [`PACKAGES.md`](PACKAGES.md) | Optional `.pbmod` export format, custom packages and on-disk `--copy` cache |
 | [`REHARVEST.md`](REHARVEST.md) | Re-deriving offsets after a Pebble client update |
-| [`../../MOD_COMMANDS.md`](../../MOD_COMMANDS.md) | Complete command reference for clientside, proxy and local-server commands |
+| [`../../docs/mods/MOD_COMMANDS.md`](../../docs/mods/MOD_COMMANDS.md) | Complete command reference for clientside, proxy and local-server commands |
 
 The opt-in `--world-size` experiment (moving the horizontal wrap; not part of
-the roster) is documented in [`../../docs/WORLD_SIZE.md`](../../docs/WORLD_SIZE.md).
+the roster) is documented in [`../../docs/src/world/WORLD_SIZE.md`](../../docs/src/world/WORLD_SIZE.md).
 
 ## Built-in mods
 

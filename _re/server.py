@@ -4239,10 +4239,12 @@ def handle(c, addr):
                 continue
             realm = state.get("realm") or {"kind": "home", "owner": state["id"]}
             if (is_real_hall(state.get("realm"))
+                    and t not in ("join", "peek_realm")
                     and isinstance(msg.get("realm"), dict)
                     and msg["realm"].get("kind") == "hall"):
                 # The client only knows {"kind":"hall"}; keep the real Hall's
-                # private storage key for this session.
+                # private storage key for snapshots and per-realm stores. join
+                # and peek_realm are the Hub portal and resolve to our Hub.
                 msg["realm"] = state["realm"]
 
             if t == "hello":
@@ -4314,6 +4316,10 @@ def handle(c, addr):
                 join_realm(c, state, msg.get("realm") or realm)
             elif t == "peek_realm":
                 r = msg.get("realm") or realm
+                if (is_real_hall(state.get("realm"))
+                        and isinstance(r, dict) and r.get("kind") == "hall"):
+                    send_real_hall_hub_peek(c, state, msg)
+                    continue
                 try:
                     with lock:
                         ent = REALMS.setdefault(realm_key(r), new_realm(r))
@@ -4417,6 +4423,14 @@ def handle(c, addr):
                 r = msg.get("realm") or realm
                 send_snapshot(c, r, state.get("id"))
                 maybe_send_day_clock(c, state, force=True)
+                if is_real_hall(r) and not state.get("real_hall_spawned"):
+                    # Safe point for the spawn teleport: the completing snapshot
+                    # page is out, so the client is loading the realm. Sending it
+                    # right after `joined` made the client drop the connection.
+                    state["real_hall_spawned"] = True
+                    pos = load_realm_spawn(realm_key(r)) or list(DEFAULT_HALL_SPAWN)
+                    state["pos"] = pos
+                    send(c, {"type": "teleported", "target": pos})
             elif t == "get_progress":
                 saved = load_progress(state["id"], state.get("inventory_slot", "normal"))
                 # The official server uses this sentinel for a first login;
@@ -5361,6 +5375,15 @@ def handle(c, addr):
                         raise ValueError("realm not editable or empty edit batch")
                     for edit in edits:
                         encode_cell(edit)
+                    dropped = [e for e in edits if e["position"][1] == 0]
+                    if dropped:
+                        # A y=0 cell in an overlay resets the 1602 client
+                        # (live: a Home join dropped after the first snapshot
+                        # page), so never apply, store or broadcast them.
+                        edits = [e for e in edits if e["position"][1] != 0]
+                        log(f"dropped {len(dropped)} y=0 cell(s)")
+                        if not edits:
+                            continue
                     with lock:
                         ent = REALMS.setdefault(key, new_realm(r))
                         ed = load_edits(key)
@@ -5586,17 +5609,21 @@ HALL_CELLS = open(os.environ.get("PEBBLE_HALL_CELLS", os.path.join(
 
 
 def _real_hall_path():
-    """Captured official Hall snapshot: explicit setting, else the Hall base."""
+    """Captured official Hall overlay: explicit setting, else the default capture."""
     explicit = os.environ.get("PEBBLE_REAL_HALL_CELLS")
-    if explicit:
-        return explicit
+    if explicit is not None:
+        # An explicitly empty setting disables the overlay entirely.
+        return explicit or None
     default = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hall_cells.txt")
     return default if os.path.isfile(default) else None
 
 
 _REAL_HALL_PATH = _real_hall_path()
+# The official Hall is a client-side base template plus this small edit
+# overlay. Never fall back to our Hub map: without a capture the overlay is
+# empty and the client renders its baked-in Hall.
 REAL_HALL_CELLS = (open(_REAL_HALL_PATH).read().strip()
-                   if _REAL_HALL_PATH else HALL_CELLS)
+                   if _REAL_HALL_PATH else "")
 EMPTY_CELLS = base64.b64encode(gzip.compress(b"")).decode()
 REALMS = {}
 DEFAULT_HALL_SPAWN = [70.7053, 65.0, 64.4698]
@@ -5627,6 +5654,30 @@ REAL_HALL = HallRealm(REAL_HALL_KEY)
 
 def is_real_hall(r):
     return isinstance(r, HallRealm) and r.key is not None
+
+
+def _hub_preview_cells(limit=64):
+    """First ordinary Hub cells without merging the whole 675k-cell map."""
+    raw, fast = _hall_raw(HALL_CELLS)
+    if not fast:
+        return snapshot_edits({"kind": "hall"})[:limit]
+    return [{"position": [x, y, z], "state": state}
+            for x, z, y, state in struct.iter_unpack("<HHBH", raw[:limit * 7])]
+
+
+def send_real_hall_hub_peek(c, state, msg):
+    """Bounded peek of our Hub for the hub portal inside the real Hall.
+
+    The Hub is a 675k-cell server-side map; paging it 64 cells at a time would
+    never finish, so the portal preview gets one page and the full structure
+    streams when the player joins.
+    """
+    with lock:
+        ent = REALMS.setdefault("hall", new_realm({"kind": "hall"}))
+        page = {"seed": ent["seed"], "revision": ent["revision"],
+                "unchanged": False, "edits": _hub_preview_cells(), "next": None}
+    send(c, {"type": "realm_peek", "request": msg.get("request"),
+             "realm": {"kind": "hall"}, "page": page})
 
 
 def realm_key(r):
@@ -5811,6 +5862,10 @@ def snapshot_edits(r, viewer_id=None):
         if key in hidden and (state >> 6) == GRAVESTONE_BLOCK_ID:
             continue
         pos = tuple(int(v) for v in key.split(","))
+        if pos[1] == 0 and (r or {}).get("kind") != "hall":
+            # Old stored y=0 rows are never served outside the Hall; the
+            # client resets its connection on a y=0 overlay cell.
+            continue
         edit = {"position": list(pos), "state": state}
         if material is not None:
             edit["material"] = material
@@ -5818,6 +5873,8 @@ def snapshot_edits(r, viewer_id=None):
         cells[pos] = (state, material)
     out = []
     for pos, (state, extra) in sorted(cells.items()):
+        if pos[1] == 0 and (r or {}).get("kind") != "hall":
+            continue
         edit = {"position": list(pos), "state": state}
         if extra is not None:
             edit["material"] = extra
@@ -6065,8 +6122,11 @@ def join_realm(c, state, r):
                 deliver_notice(state, packet)
         home_size = {"home_size": HOME_SIZE} if HOME_SIZE else {}
         if r.get("kind") == "hall":
+            real = is_real_hall(r)
+            if real:
+                state["real_hall_spawned"] = False
             send(c, {"type": "joined", "realm": r, "seed": None,
-                     "revision": ent["revision"], "editable": True, **home_size})
+                     "revision": ent["revision"], "editable": not real, **home_size})
             # The 1602 client does not send get_signs in the Hall, so push the
             # current sign snapshot proactively (Home/Dimension still request it).
             key = realm_key(r)
@@ -6076,10 +6136,6 @@ def join_realm(c, state, r):
             send(c, {"type": "signs", "realm": r,
                      "revision": data["revision"],
                      "entries": entries, "next": None})
-            if is_real_hall(r):
-                pos = load_realm_spawn(realm_key(r)) or list(DEFAULT_HALL_SPAWN)
-                state["pos"] = pos
-                send(c, {"type": "teleported", "target": pos})
         else:
             send(c, {"type": "joined", "realm": r, "seed": ent["seed"],
                      "terrain": ent["terrain"], "revision": ent["revision"],

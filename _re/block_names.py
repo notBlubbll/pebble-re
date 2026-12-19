@@ -3,7 +3,7 @@
 Generated from the live 1602 block registry vector (331 records at
 global 0x1422a4ac0) and lookup function 0x1403ef090; state =
 (block_id << 6) | data.  This is the current client mapping; the
-historical 1207 model remains documented in docs/BLOCKS.md.
+historical 1207 model remains documented in docs/src/blocks/BLOCKS.md.
 """
 
 RANGES = {

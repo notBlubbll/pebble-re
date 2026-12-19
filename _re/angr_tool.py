@@ -5,7 +5,7 @@ angr is a *symbolic/static* toolkit, not a live debugger. This helper keeps ever
 analysis scoped (auto_load_libs=False, region-limited CFG) so it can be used on a
 large Rust binary without a whole-program CFGFast.
 
-Requires the dedicated venv (see docs/RETOOLS.md):
+Requires the dedicated venv (see docs/tooling/RETOOLS.md):
     C:\\Users\\User\\Desktop\\EXPERIMENTS\\PEBBLE\\tools\\angr-venv\\Scripts\\python.exe
 
 Examples:

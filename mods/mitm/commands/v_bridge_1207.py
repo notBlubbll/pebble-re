@@ -2,7 +2,7 @@
 
 Never modifies the source executable or overwrites an output file. The trigger
 is encoded as an experimental reserved ping nonce, which the opted-in proxy
-recognizes. See docs/PROXY.md.
+recognizes. See docs/server/PROXY.md.
 """
 import argparse
 import hashlib

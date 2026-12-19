@@ -1,7 +1,7 @@
 # AGENTS.md — pebble-re
 
 Working notes for agents in this repo. Project overview is in `README.md`, wire format in
-`PROTOCOL.md`, decompilation assessment in `_re/FINDINGS.md`.
+`docs/protocol/PROTOCOL.md`, decompilation assessment in `_re/FINDINGS.md`.
 
 ## Binary Ninja (primary RE tool)
 
@@ -62,7 +62,7 @@ Rules:
 - If the server reports `License is not valid`, run `_re\bn.py status`; a `BNInitUI -> 0`
   means the DLL was replaced by an update — re-apply the crack (see above).
 - Before decompiling unknown code, label functions from `_re/rust_source_map.json`
-  (`_re/bn_name_from_map.py`, see `docs/RUST_SOURCE_MAP.md`): panic `Location`
+  (`_re/bn_name_from_map.py`, see `docs/tooling/RUST_SOURCE_MAP.md`): panic `Location`
   statics give exact `src/<module>.rs:line` names, e.g. `src_loadbar_rs_246`.
 
 ### angr / Oxidizer (secondary tool, not a debugger)
@@ -75,5 +75,5 @@ region-limited, timeout + peak-RSS reporting). Prefer angr/Oxidizer for Rust
 decompilation where practical; BN for interactive navigation, jump tables and speed on
 warm databases. On this PE Oxidizer cannot identify the rustc version (real 1.100.1;
 its DB stops at 1.93.0), so treat Rust types as hints. For live state keep
-x64dbg/WinDbg, Frida or Cheat Engine. Details: `docs/RETOOLS.md`. Never run a
+x64dbg/WinDbg, Frida or Cheat Engine. Details: `docs/tooling/RETOOLS.md`. Never run a
 whole-program CFGFast.

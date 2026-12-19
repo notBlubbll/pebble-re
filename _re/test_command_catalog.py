@@ -16,7 +16,7 @@ class BoundsTests(unittest.TestCase):
             catalog.extract(b"not the pinned executable")
 
     def test_restrictions_cover_each_help_entry_once(self):
-        document = (catalog.ROOT / "docs" / "COMMANDS.md").read_text(encoding="utf-8")
+        document = (catalog.ROOT / "docs" / "mods" / "COMMANDS.md").read_text(encoding="utf-8")
         section = document.split("<!-- BEGIN COMMAND-RESTRICTIONS -->", 1)[1]
         section = section.split("Additional multiplayer names", 1)[0]
         indices = []
@@ -56,11 +56,11 @@ class BinaryTests(unittest.TestCase):
         self.assertEqual(self.names[-1], "/clearchat")
 
     def test_document_matches(self):
-        document = (catalog.ROOT / "docs" / "COMMANDS.md").read_text(encoding="utf-8")
+        document = (catalog.ROOT / "docs" / "mods" / "COMMANDS.md").read_text(encoding="utf-8")
         catalog.verify_document(document, self.pairs, self.names)
 
     def test_multiplayer_names_have_restriction_entries(self):
-        document = (catalog.ROOT / "docs" / "COMMANDS.md").read_text(encoding="utf-8")
+        document = (catalog.ROOT / "docs" / "mods" / "COMMANDS.md").read_text(encoding="utf-8")
         section = document.split("<!-- BEGIN COMMAND-RESTRICTIONS -->", 1)[1]
         section = section.split("<!-- END COMMAND-RESTRICTIONS -->", 1)[0]
         for name in self.names:

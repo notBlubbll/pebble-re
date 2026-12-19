@@ -1,0 +1,334 @@
+# Experimental local server
+
+`_re/server.py` and `_re/local_auth.py` implement a partial independent local
+Pebble server and password-login endpoint. They are **not production services**:
+bind them to loopback only, use synthetic local credentials, and back up any
+existing profiles and worlds before testing. Never reuse an official password.
+See [`LOGIN.md`](LOGIN.md) for the launcher and account flow, and
+[`../PROTOCOL.md`](../protocol/PROTOCOL.md) for implemented and unverified protocol behavior.
+
+Client and server state, captured packets, login tokens, webhook configuration,
+and real player appearances must remain private. The client can make writes
+outside its configured save root; complete isolation is not established.
+
+Realm saves live in one folder per realm under `STATE`: `STATE/hall/edits.json`,
+`STATE/home_<owner>/edits.json`, and `STATE/realm_<dimension-key>/edits.json`
+(legacy flat `STATE/edits-*.json` files are migrated automatically on startup).
+Progress saves have two slots per player: `STATE/progress-<id>.json` (normal) and
+`STATE/progress-<id>-creative.json` (used inside the private Creative Home).
+`/flat` swaps the slot and forces a client reconnect (the client only applies
+progress at login), then a pending realm join puts the player in the Creative
+Home; any realm switch leaves it, restores the previous mode and reconnects
+again. See [`CREATIVE_HOME.md`](CREATIVE_HOME.md).
+Realm spawn points saved with `/setspawn` (or `.setspawn` / `.spawnpoint`) use
+the same folders, e.g. `STATE/hall/spawn.json` with `{"position": [x, y, z]}`.
+The built-in clientside `/spawn` and `/hub` read the Hall spawn from
+`_re/state/hall/spawn.json` at launch; `/setspawn` updates the client and server
+live, and the server persists it to that file.
+
+Published player paintings (`publish_painting`) are stored newest-first in
+`STATE/paintings.json`, broadcast as `painting_shared` to joined clients, and
+returned (all stored records plus the newest 9 ids in `recent_paintings`) when a
+client sends `get_paintings`. Each record carries the publishing realm as
+`realm` (for example `{"kind":"hall"}` or `{"kind":"dimension","key":"..."}`),
+and palettes are written compactly as `"zlib:<base64>"` (decoded transparently
+on load and by the PNG renderer). Render any painting draft to PNG for moderation
+with `python -m _re.painting_png STATE/paintings.json OUTDIR` (all game sizes
+`1x1` through `3x3` and any server-accepted `1..16` cell grid; 16x16 pixels per
+cell; built-in 64-colour palette from `assets/textures/fx/palette.png`).
+
+## Geometry and isolated tests
+
+The experimental server defaults to reading `_re/snapshot_cells.txt` and
+`_re/hall_cells.txt`. These are private captured geometry, intentionally not
+distributed. `PEBBLE_HOME_CELLS` and `PEBBLE_HALL_CELLS` can point to other
+base64-encoded cell snapshots. Do not substitute test fixtures for existing
+world geometry: that would change what a client sees.
+
+`joined.home_size` is sent on Home, Hall and dimension joins, defaulting to
+`streamed` like the official server; `PEBBLE_HOME_SIZE` accepts `legacy`,
+`wide`, `streamed`, or `none`/empty to omit the field. This is protocol parity
+only - the client's HomeSize-to-layout mapping is unproven. See
+[`WORLD_SIZE.md`](../src/world/WORLD_SIZE.md).
+
+`/hall` (wire `.hall`) joins the real official Hall read-only. It keeps the
+Hall wire shape, so the client still renders its built-in Hall base, but the
+session uses the separate storage key `hall:real-hall`: no edits, signs,
+chests, snowman or hub portals are shared with our Hub. Its base snapshot is
+only an overlay: `PEBBLE_REAL_HALL_CELLS` (default `_re/hall_cells.txt` when that
+capture exists, otherwise empty, which leaves the client's baked-in Hall) -
+never our Hub map. `joined` mirrors the official Hall (`editable:false`), and
+the spawn teleport (`STATE/realm_hall_real-hall/spawn.json` or the default Hall
+spawn) is sent only after the first snapshot finishes, because an immediate
+`teleported` makes the client drop the connection before it loads the realm.
+Block edits are acknowledged and then reverted with `The real Hall is
+read-only.`. The Hub portal inside the real Hall previews OUR Hub (one bounded
+`realm_peek` page) and entering it joins OUR Hall exactly like `.hub`; `/hub`,
+`.home` and `.go hall` keep their normal meaning.
+
+The client's Hall world is 128x128x127: Hall snapshot cells must stay within
+x/z `0..127` and y `1..127`, sorted by x/y/z, and avoid block id 9 (bedrock)
+and block ids >= 304, which reset the client connection. The server decodes
+ordinary and extended snapshots, merges persisted edits, re-sorts them, and
+pages at 1024 cells so each frame stays under the 16 KiB cap (larger pages
+such as 1500/1700 cells make the client reset the connection). Prepared
+snapshot pages are cached per realm revision, and the decoded Hall base is
+cached once per server process, so only the first join after a restart/edit
+pays snapshot build time. Day lock is on by default outside the Hall
+(`PEBBLE_DAY_LOCK=0` disables it); the Hall has no automatic day-lock loop and
+other realms only re-send the day clock every 120 s. `.time`/`.day`/`.night`
+dot commands are available locally (explicit commands still work in the Hall). `PEBBLE_ADMIN_USERS` (default `test` in
+`start_local.ps1`) controls the operator/admin flag; admin-only commands include
+`/speed` and WorldEdit (`//pos1`, `//pos2`, `//set <block>`, `//replace <from> <to>`,
+`//undo [count]`,
+saved to the realm edits file and broadcast in batches; Hall selection is
+clamped to x/z `0..127`, y `1..127`, rejects bedrock/ids >=304, and is capped
+at 262144 blocks; numeric block arguments are block IDs, and each `//set`
+records the previous state/material in memory for repeated undo). WorldEdit
+`blocks_changed` frames use `by: ""` rather than the sender's id: the client
+treats `by == own id` as an acknowledgement for a pending `edit_blocks` batch
+and ignores it when the server initiated the edit.
+Hall NPCs/items from the official server are
+suppressed (`realm_props` entries are empty), but client-side `ambient_life`
+critters and static Hall portals are controlled by the client (set
+`ambient_life: false` in the save root's `settings.json` to hide critters).
+
+## Teleport requests and the Magic Mirror
+
+The stock 2026121602 client gates `/tpa` on an internal mirror-capability byte
+(`client+0x8568` in 2026121602; it was `0x3bc0` in 2026121207) or inventory item 500
+(Magic Mirror); `welcome.mirror` does not set that byte.
+For existing saved progress, the server adds a Magic Mirror to an empty main
+slot in the login progress pages by default (set `PEBBLE_GUEST_MIRROR=0` to
+disable; first logins with empty progress are not injected). This lets a stock
+client use `/tpa <online player>` against the emulator without the client-side
+`tpa-unlocker` patch, at the cost of the mirror being visible in inventory and
+possibly being written back by a later client save. `/tpaccept` has no mirror
+gate.
+
+The protocol, account and webhook tests generate small **synthetic** geometry
+and use disposable directories and loopback ports; they do not require those
+private geometry files. The optional real-capture test is skipped if its
+private capture is absent.
+
+```powershell
+python -m unittest _re.test_server_protocol _re.test_accounts _re.test_friends _re.test_discord_webhook _re.test_local_auth
+```
+
+## Existing legacy worlds
+
+Older versions used a shared player ID and home seed. Those values are private
+and no longer belong in the source. An existing installation can place them in
+the gitignored `_re/private-legacy.json`, or point `PEBBLE_LEGACY_CONFIG` at a
+private JSON file. Example values below are synthetic, **not** a replacement
+for an existing installation's values:
+
+```json
+{"player_id":"00000000000000000000000000000002","home_seed":42}
+```
+
+The ID must be 32 lowercase hexadecimal characters and the seed an unsigned
+64-bit integer. If an older profile has no saved home seed and no legacy seed
+is configured, the server refuses that login instead of silently assigning a
+different world. Fresh profiles get separate persisted seeds. Do not change an
+existing world's ID or seed merely to match this example.
+
+## Build 2026121602 review
+
+Static review plus live local-server smoke tests of the installed 2026121602
+client (`Pebble.exe`, SHA-256
+`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`) keep the
+following server-side mechanisms:
+
+- **Custom server greeting:** enabled by default (`PEBBLE_SERVER_GREETING=0`
+  disables). On a player's first realm join the server queues `Enjoy your time
+  here :)` as a native `styled_chat` with `style: "pebble"`, empty `text` and
+  the greeting as `from.name`, so the client draws its real cyan→violet pebble
+  gradient across the whole line (the `styled-chat-format` mod renders an
+  empty-text pebble entry as a clean gradient line without the channel icon or
+  `>>`). `PEBBLE_GREETING_STYLE` / `greetingStyle` (default `pebble`) selects
+  another style: `plain`, `gold`, `pebble`, `blue_cyan`, `sunset`, `emerald`
+  or `red_gold`. The extra gradient palettes use the native `"pebble"` wire
+  style with a `"\ue000<id>"` sentinel on `from.name`; the 0.3.0
+  `styled-chat-format` mod selects palette 3 blue→cyan, 4 sunset, 5 emerald or
+  6 red→gold and renders it through the client's real gradient path (no `§`
+  approximation). First-time players also receive `Welcome to our server!` through the
+  clientside `chat-notice` marker (`\x01\x02` + color code, default `1`
+  darkblue; override with `PEBBLE_GREETING_COLOR`). New-player detection checks
+  for existing player, progress or home-edit files before the welcome writes
+  one. The notices wait in the per-client notice window until the first pose +
+  `PEBBLE_JOIN_NOTICE_DELAY`.
+- **Join/leave notices:** `[+] Name joined the world` / `[-] Name left the
+  world` with darkgray brackets, a lime `+` or red `-`, a white name and
+  lightgray action text (`§8[§a+§8] §fName §7joined the world`, etc.). The
+  marker carrier still starts with `\x01\x02` + `PEBBLE_JOIN_NOTICE_COLOR` so
+  the `chat-notice` mod prints it through the chat printer; the embedded color
+    codes set the visible colors. `styled` and `error` carrier shapes carry the
+  same colored text.
+- **y=0 overlay cells are never applied or served:** the 1602 client drops the
+  connection right after the first snapshot page when a non-Hall overlay
+  contains a y=0 cell (live: a Home air edit at [243, 0, 160]). `edit_blocks`
+  silently drops y=0 cells for every realm and logs
+  `dropped N y=0 cell(s)`; Home/dimension snapshots skip stored y=0 rows, so old
+  data is harmless without migrating it. Bedrock/ids >=304 restrictions remain
+  Hall-only.
+
+- **Command replies:** every private-server command reply (`.hub`, `.home`,
+  `.go`, `.realm`, `.seed`, `.pos`, `/tp`, `/up`, `/down`, `/time`, WorldEdit, `/killall`,
+  `.tpa`, ...) is a head-less local command line: an `error` message carrying
+  `\x01\x02` + a color code + the text, printed by the `chat-notice` mod
+  through the chat printer exactly like native command output (native `/tp`,
+  `/gamemode` and `/time` print light gray `§7`; usage errors are red `§c`).
+  There is no `CHEATS` name and no head. `PEBBLE_COMMAND_NOTICE` selects
+  `local` (default), `cheats` (legacy pebble `CHEATS` line), `styled`
+  (senderless `styled_chat`) or `error` (plain error line);
+  `PEBBLE_COMMAND_NOTICE_COLOR` sets the local color code (default `7`). The
+  C# server mirrors this with the profile keys `commandNotice` /
+  `commandNoticeColor`. `.hub` replies `Joining Hall`. The `CHEATS` line
+  remains only on the official-server proxy. Without the clientside mod the
+  marker line shows as a red error line (same fallback as the join notices).
+
+- `pong_nonce`: **keep**. A live 2026121602 client sent 89 distinct v3 `PB...`
+  record requests; odd `PB...` ping nonces must still get `nonce + 1` so the
+  client applies the v4 record. The four echo-only tags (`PBHEAR\0\x01`,
+  `PBPCLK\0\x01`, `PBTEST\0\x03`, `PBMUSE\0\x01`) are echoed unchanged.
+  Without the +1 replies the ground ledger (`PBGRND`), `pose_motion`
+  (`PBMOTN`), mob frames (`PBMOBS`), channel chat (`PBCHST`) and mirror
+  capability (`PBFRTV`, writes `client+0x8568`) stay disabled.
+- **Pickup sync fixes: keep enabled by default.** The 1602 network sync code is
+  still flaky, so retain our server-side pickup improvements: the +1 `PBGRND`
+  reply that enables the v4 ground ledger, and `take_ground_item` partial-take,
+  idempotent request-cache and `ground_news`/`ground_taken` handling. Keep
+  `PEBBLE_SYNC_PICKUP=1` (the default); `=0` is only for isolation testing.
+- `PEBBLE_SYNC_SIM`: **keep**. The 2026121602 client still speaks
+  `mob_frame`, `mob_roles`, `living_mobs`, `clock` and `shots`; this is a
+  multi-client emulation feature, not a client workaround.
+- `SUMMON_SYNC_NONCE`: **keep the server-side nonce**. The 1602
+  `summon-1602` clientside mod handles `/summon <mob>` / `.s <mob>` for the
+  27 known 1602 mob kinds `0..26`, spawns locally through `0x140CD6670` and
+  sends this ping so the server promotes the sender to realm mob authority.
+  `.s item ...` still reaches the proxy's summon-item mirror.
+- **Hall snowman marker:** when a real client (`client_info`) is in the Hall,
+  the server sends the `\x01\x03snowman` notice to one client; the 1602
+  `chat-notice` helper consumes it and calls its snowman handler only when
+  `client+0x8570 == 1`. 1602 has no snowman mob kind; the handler calls the
+  NPC actor constructor `0x140B85350(&client+0x130F8, 2, &pos, 0.0)` to append
+  a `0x2F0`-byte snowman actor at the player's feet plus 3 blocks east/south,
+  with randomised snowman appearance (varied models), kind 0 (snowman model)
+  and walk flag 1 (wandering snowman-villager AI), and no Snowman Shopkeeper
+  `0x90`-byte record. The `chat-notice` mod also hooks actor hits so kind-0
+  snowmen in the Hall cannot be damaged. Its right-click actor speech hook
+  (`0x14031C544`) is opt-in and disabled by default because it crashes the
+  client at startup (`src/loadbar.rs:246`); when enabled it skips the call for
+  kind-0 snowmen. Live-verified in the Hall: the snowman wanders, survives
+  hits, and the client survives.
+- Pose/`poses_moving` relay: **keep**. Both `pose` and `pose_motion` still
+  exist in 1602 and head pitch travels in `motion`. With the server's +1
+  `PBMOTN` reply the clientside `pose-motion` NOP mod is **redundant**.
+- Chat channels: **keep the server-side +1 `PBCHST` reply**. It sets the
+  1602 channel-chat latch (`client+0xB982`), so the clientside `chat-channels`
+  NOP mod is **redundant** with this server; the untagged `chat` fallback is
+  still accepted as realm World chat by default (`PEBBLE_UNTAGGED_CHAT`).
+- Magic Mirror capability: **keep the +1 `PBFRTV` reply**. It writes
+  `client+0x8568`, so `/tpa`, `/visit` and the friends-panel mirror gates pass
+  without `tpa-unlocker` on 1602; `/home` still checks the Hall/realm value
+  `client+0x8570` or item 500, which the guest-mirror progress injection covers
+  for saved profiles. The clientside `tpa-unlocker` mod is therefore mostly
+  redundant for 1602 but remains a safe fallback.
+- Ground-item ledger: **keep**. The three 1602 ground variants are now
+  logged and ignored pending their semantics (see Known limitations). The
+  pickup sync fixes stay enabled by default as permanent improvements because
+  the game's network sync is still flaky.
+- **`/killall` / `.killall`**: kills all mobs in the current world. The server
+  clears the realm's tracked living-mob state and broadcasts the
+  `\x01\x04killall` error marker to every joined client in that realm; the
+  `chat-notice` helper clears the client's local mob Vec length
+  (`client+0x420`), and the authority's next `mob_frame` is empty, syncing the
+  other clients. It prints `Killed all mobs.` to the requester.
+- **Signs, chests and vehicles are persisted per realm.** The Python parity
+  server stores signs in `STATE/<realm>/signs.json` and vehicles in
+  `STATE/<realm>/vehicles.json` (alongside the existing `chests.json`), with
+  `get_signs`/`edit_sign` supporting create/update/delete, `expected` revision
+  checks, `sign_changed` broadcasts and `sign_rejected` replies. The C# server
+  stores the same state in `dbo.world_signs`/`dbo.world_vehicles` and
+  `dbo.world_chests`. Live 1602 verification in Home confirmed the client
+  sends `edit_sign` on sign placement and Done and renders
+  `signs`/`sign_changed` including `sign:null` deletion. Because the 1602
+  client does not request `get_signs` in the Hall, both servers proactively
+  push the current `signs` snapshot on Hall join and again after
+  `get_chests`, so existing Hall signs populate; Hall `edit_sign` delivery is
+  still awaiting live confirmation. Chest request IDs are parsed as unsigned
+  32-bit values (C# `ulong`) for `open_chest`, `chest_part`, `close_chest`,
+  `open_live_chest` and ground-item claims, so IDs above `int.MaxValue` no
+  longer lose their `chest_opened`/`ground_taken` replies. The C# vehicle
+  store saves on a background worker with latest-snapshot-wins (tests call
+  `FlushVehicleSaves()` before reading SQL) so minecart move/break handling
+  does not wait for a SQL round-trip.
+- **Chest locks and explosion protection:** `.lock` (the wire form of `/lock`)
+  stores the locking player on the chest and refuses other players' open,
+  edit and break requests; chests also survive explosion-style bulk edits.
+  See [`CHESTS.md`](CHESTS.md) for the semantics, persistence and the
+  TNT/dimension analysis.
+- **Rails, minecarts and shell boats:** live 1602 testing confirmed rail
+  placement uses `edit_blocks` (block id 45) and minecarts use `place_vehicle`
+  with `state.kind:0`, `stack:{id:315}` and `cell`, followed by `ride_vehicle`
+  and `move_vehicle` updates while riding. Shell Boats (items `558` Red Shell
+  / `559` Green Shell, UI action `Launch Boat`) use the same flow with
+  `state.kind:1`, `stack:{id:558}` and `p`/`yaw` (no `cell`), and also persist
+  across rejoin/restart and sync to other clients. Both the C# and Python
+  servers persist rails in the block edit overlay and vehicles in the
+  per-realm vehicle table. Disconnecting or changing realms clears the
+  player's `rider` field on any vehicle and broadcasts `vehicle_news`.
+  Dismounting used to stop a moving cart dead: the private servers answered
+  `ride_vehicle on:false` with a `vehicle_ride` reply and a bare
+  `vehicle_news`, while the official server sends no reply on a successful
+  dismount, marks the parked vehicle `held:true` in `vehicle_news`, and then
+  sends `vehicle_moved` with `state:null` to release network authority. The
+  client needs that handshake to keep simulating the riderless cart's
+  momentum. Both servers now mirror the official sequence, and riderless
+  carts keep relaying `move_vehicle` updates.
+
+## Known limitations
+
+- Private `/test` realm switching is **not implemented**. The local server
+  rejects `switch_test_realm` instead of acknowledging or saving its supplied
+  snapshot, and it does not grant the client owner flag. It sends one rejection
+  for a sequential page batch; malformed or reordered batches are not a supported
+  transaction protocol. The rejection behavior has wire tests, but has not been
+  verified with a real client.
+- Untagged chat does not reveal the selected audience. The server accepts it as
+  current-realm World chat by default; `PEBBLE_UNTAGGED_CHAT=global` is a test
+  override that can expose private intent, and `=error` restores rejection.
+  Friends and world chat need multi-client verification.
+- Ground-item drop/pickup **is implemented**: the server keeps a per-realm
+  `GROUND_ITEMS` ledger, persisted under `STATE`, for `get_ground_items`,
+  `drop_ground_item`, `throw_ground_item`, `mine_ground_item`,
+  `settle_ground_item`, `release_ground_items`, `take_ground_item` and the
+  1602 `take_ground_items` claims list (`[[request, id, n], ...]`, processed
+  claim-by-claim with partial takes, retry cache, `ground_news` and
+  `ground_taken` replies). `portal_ground_item` and `throw_ground_coins` are
+  still logged/ignored pending verified semantics. Ground drops expire after
+  300 s (`PEBBLE_GROUND_TTL`); items loaded without an `at` timestamp are
+  treated as stale and pruned on the next snapshot/pose.
+- Current movement, teleports, notices, appearance and simulation behavior are
+  partial; the real client may enforce its own checks. See the protocol notes.
+- New 1602 client message variants are mostly unhandled: `magic_lock`,
+  `couple_carts`, `teleport_arrived`, `friend_decline`, `realm_fire`,
+  `teleport_ready`, `take_shelf_item`, `reclaim_gear`, `share_protection`,
+  `lay_track`, `get_protection`, `view_player`, `recall_item`,
+  `place_gold_bag`, `wearing_gear`, `drive_cart`, `cage_exit`, `lay_field`
+  and `balloon_intent` have no handler yet; `creative_stack`,
+  `portal_ground_item` and `throw_ground_coins` are logged and ignored,
+  while `take_ground_items` implements the claim flow and `mirror_glow`
+  (`charge:255`) joins the player's own Home. The Hall home portal is entered
+  server-side on the first Home `peek_realm` page while near the portal cells
+  `(64,64,64)`/`(67,64,64)`, which sends `home_portal_opened` and joins Home.
+  See docs/protocol/PROTOCOL.md's 1602 enum rescan.
+- `watch_realms` streams `watched_poses` for the watched realms until an empty
+  list unsubscribes; `take_player_head` is answered with
+  `player_head_edit_rejected` because no player heads are stored locally; and
+  `mirror_glow` still triggers the Home teleport at charge 255 while now also
+  relaying the charge to realm peers. See docs/protocol/PROTOCOL.md.
+- The optional Discord bridge forwards only explicit global chat and is disabled
+  without private configuration; see [`DISCORD.md`](DISCORD.md). The optional
+  control API is described in [`LOCAL_API.md`](LOCAL_API.md).
