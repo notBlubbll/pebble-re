@@ -39,7 +39,8 @@ docs/
   server/                    LOCAL_SERVER.md, LOCAL_API.md, API.md, LOGIN.md, PROXY.md,
                              CHESTS.md, CREATIVE_HOME.md, DISCORD.md
   mods/                      MOD_COMMANDS.md, COMMANDS.md, CHAT_RESEARCH.md, MINECRAFT_LOOK.md
-  tooling/                   OFFSETS.md, RETOOLS.md, RUST_SOURCE_MAP.md, RUST_MODULES.md
+  tooling/                   OFFSETS.md, RETOOLS.md, RUST_SOURCE_MAP.md, RUST_MODULES.md,
+                             NATIVE_MODS.md
 ```
 
 `mods/clientside/*.md` stays under `mods/`: those files document the patch

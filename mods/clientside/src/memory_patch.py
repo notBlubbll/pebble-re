@@ -26,11 +26,16 @@ from . import pbmod
 
 CREATE_SUSPENDED = 0x00000004
 PAGE_EXECUTE_READWRITE = 0x40
+PAGE_READWRITE = 0x04
 PROCESS_VM_OPERATION = 0x0008
 PROCESS_VM_READ = 0x0010
 PROCESS_VM_WRITE = 0x0020
 PROCESS_QUERY_INFORMATION = 0x0400
 PROCESS_SUSPEND_RESUME = 0x0800
+PROCESS_CREATE_THREAD = 0x0002
+MEM_COMMIT = 0x1000
+MEM_RESERVE = 0x2000
+MEM_RELEASE = 0x8000
 
 if os.name == "nt":
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -51,6 +56,20 @@ if os.name == "nt":
         wintypes.HANDLE, wintypes.LPVOID, ctypes.c_size_t,
         wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
     kernel32.VirtualProtectEx.restype = wintypes.BOOL
+    kernel32.VirtualAllocEx.argtypes = [
+        wintypes.HANDLE, wintypes.LPVOID, ctypes.c_size_t,
+        wintypes.DWORD, wintypes.DWORD]
+    kernel32.VirtualAllocEx.restype = wintypes.LPVOID
+    kernel32.VirtualFreeEx.argtypes = [
+        wintypes.HANDLE, wintypes.LPVOID, ctypes.c_size_t, wintypes.DWORD]
+    kernel32.VirtualFreeEx.restype = wintypes.BOOL
+    kernel32.CreateRemoteThread.argtypes = [
+        wintypes.HANDLE, wintypes.LPVOID, ctypes.c_size_t,
+        wintypes.LPVOID, wintypes.LPVOID, wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD)]
+    kernel32.CreateRemoteThread.restype = wintypes.HANDLE
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
     kernel32.FlushInstructionCache.argtypes = [
         wintypes.HANDLE, wintypes.LPCVOID, ctypes.c_size_t]
     kernel32.FlushInstructionCache.restype = wintypes.BOOL
@@ -96,24 +115,29 @@ def _write_memory(handle, address: int, data: bytes):
         raise MemoryPatchError(_last_error(f"WriteProcessMemory({address:#x})"))
 
 
+def _peb(handle) -> int:
+    """PEB address of an open process handle."""
+    # PROCESS_BASIC_INFORMATION on x64: PebBaseAddress is the second
+    # pointer-sized field.
+    pbi = (ctypes.c_void_p * 6)()
+    returned = ctypes.c_ulong(0)
+    status = ntdll.NtQueryInformationProcess(
+        handle, 0, ctypes.byref(pbi), ctypes.sizeof(pbi),
+        ctypes.byref(returned))
+    if status != 0:
+        raise MemoryPatchError(f"NtQueryInformationProcess failed: {status:#x}")
+    peb = pbi[1]
+    if not peb:
+        raise MemoryPatchError("NtQueryInformationProcess returned no PEB")
+    return peb
+
+
 def module_base(pid: int) -> int:
     """Return the main image base of a suspended child process (ASLR-safe)."""
     handle = _open_process(
         pid, PROCESS_QUERY_INFORMATION | PROCESS_VM_READ)
     try:
-        # PROCESS_BASIC_INFORMATION on x64: PebBaseAddress is the second
-        # pointer-sized field.  PEB.ImageBaseAddress is at PEB+0x10.
-        pbi = (ctypes.c_void_p * 6)()
-        returned = ctypes.c_ulong(0)
-        status = ntdll.NtQueryInformationProcess(
-            handle, 0, ctypes.byref(pbi), ctypes.sizeof(pbi),
-            ctypes.byref(returned))
-        if status != 0:
-            raise MemoryPatchError(f"NtQueryInformationProcess failed: {status:#x}")
-        peb = pbi[1]
-        if not peb:
-            raise MemoryPatchError("NtQueryInformationProcess returned no PEB")
-        raw = _read_memory(handle, peb + 0x10, 8)
+        raw = _read_memory(handle, _peb(handle) + 0x10, 8)
         base = struct.unpack("<Q", raw)[0]
         if not base:
             raise MemoryPatchError("PEB ImageBaseAddress is zero")
@@ -193,6 +217,141 @@ def apply_memory_patches(pid: int, game_bytes: bytes, mods) -> int:
         kernel32.CloseHandle(handle)
 
 
+def _remote_load_library(handle, dll_path, timeout_ms: int = 60000) -> int:
+    """Load `dll_path` in the suspended child and return its module base.
+
+    A remote stub calls `LoadLibraryW` and stores the returned HMODULE in a
+    remote output slot: `GetExitCodeThread` would truncate the pointer to 32
+    bits, and the child's PEB loader list is not initialized yet (its first
+    thread has never run), so the module cannot be found by name before the
+    process is resumed.
+
+    kernel32 is a KnownDLL: Windows maps it at one address shared by every
+    process of the boot session, so our local ``LoadLibraryW`` address is
+    valid in the child.
+    """
+    path = str(Path(dll_path).resolve())
+    payload = (path + "\0").encode("utf-16-le")
+    remote_path = kernel32.VirtualAllocEx(
+        handle, None, len(payload), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE)
+    remote_out = kernel32.VirtualAllocEx(
+        handle, None, 8, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE)
+    # mov rax, LoadLibraryW; mov rcx, path; sub rsp, 0x28; call rax;
+    # add rsp, 0x28; mov rcx, out; mov [rcx], rax; ret
+    code = (b"\x48\xb8" + struct.pack("<Q", int(ctypes.cast(
+                kernel32.LoadLibraryW, ctypes.c_void_p).value))
+            + b"\x48\xb9" + struct.pack("<Q", remote_path or 0)
+            + b"\x48\x83\xec\x28\xff\xd0\x48\x83\xc4\x28"
+            + b"\x48\xb9" + struct.pack("<Q", remote_out or 0)
+            + b"\x48\x89\x01\xc3")
+    remote_code = kernel32.VirtualAllocEx(
+        handle, None, len(code), MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE)
+    if not remote_path or not remote_out or not remote_code:
+        raise MemoryPatchError(_last_error("VirtualAllocEx(remote loader)"))
+    try:
+        _write_memory(handle, remote_path, payload)
+        _write_memory(handle, remote_out, bytes(8))
+        _write_memory(handle, remote_code, code)
+        thread = kernel32.CreateRemoteThread(
+            handle, None, 0, ctypes.c_void_p(remote_code), None, 0, None)
+        if not thread:
+            raise MemoryPatchError(_last_error("CreateRemoteThread(LoadLibraryW)"))
+        try:
+            if kernel32.WaitForSingleObject(thread, timeout_ms) != 0:
+                raise MemoryPatchError("LoadLibraryW thread did not finish")
+        finally:
+            kernel32.CloseHandle(thread)
+        base = struct.unpack("<Q", _read_memory(handle, remote_out, 8))[0]
+        if not base:
+            raise MemoryPatchError("LoadLibraryW returned a null module handle")
+        return base
+    finally:
+        for address in (remote_path, remote_out, remote_code):
+            if address:
+                kernel32.VirtualFreeEx(handle, address, 0, MEM_RELEASE)
+
+
+def _allocate_thunks(handle, hook_vas, image_base: int, count: int) -> int:
+    """Allocate one RWX page within rel32 range of every hook site."""
+    size = 0x1000
+    stride = 16
+    candidates = [image_base + 0x02000000, image_base + 0x08000000,
+                  image_base + 0x10000000, image_base + 0x20000000,
+                  image_base - 0x08000000, image_base + 0x40000000]
+    for hint in candidates:
+        address = kernel32.VirtualAllocEx(
+            handle, ctypes.c_void_p(hint & ~0xFFFF), size,
+            MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE)
+        if not address:
+            continue
+        if all(-2**31 <= (address + index * stride) - (va + 5) < 2**31
+               for index, va in enumerate(hook_vas)):
+            return address
+        kernel32.VirtualFreeEx(handle, address, 0, MEM_RELEASE)
+    raise MemoryPatchError(
+        f"could not allocate a thunk page within rel32 range of {len(hook_vas)} hook(s)")
+
+
+def install_native(pid: int, plan: dict, image_base: int) -> dict:
+    """Inject ``plan['dll']`` and write its hooks into the suspended process.
+
+    ``plan`` is ``native_mods.prepare(...)``: ``{dll, hooks, exports}``.
+    Returns a report used by the launcher log.
+    """
+    from . import native_mods
+
+    handle = _open_process(
+        pid, PROCESS_CREATE_THREAD | PROCESS_VM_OPERATION | PROCESS_VM_READ
+        | PROCESS_VM_WRITE | PROCESS_QUERY_INFORMATION)
+    try:
+        dll_base = _remote_load_library(handle, plan["dll"])
+        hooks = plan["hooks"]
+        exports = plan["exports"]
+        trampolines = []
+        for hook in hooks:
+            raw = _read_memory(handle, dll_base + exports[hook["trampoline_export"]], 8)
+            trampoline = struct.unpack("<Q", raw)[0]
+            if not trampoline:
+                raise MemoryPatchError(
+                    f"{hook['id']}: trampoline pointer is null in the injected DLL")
+            trampolines.append(trampoline)
+        hook_vas = [image_base + (int(hook["hook_va"], 16) - 0x140000000)
+                    for hook in hooks]
+        thunk_base = _allocate_thunks(handle, hook_vas, image_base, len(hooks))
+        writes = []
+        for index, (hook, trampoline) in enumerate(zip(hooks, trampolines)):
+            hook_va = hook_vas[index]
+            thunk_va = thunk_base + index * 16
+            _write_memory(handle, thunk_va, native_mods.make_thunk(trampoline))
+            current = _read_memory(handle, hook_va, len(bytes.fromhex(hook["original"])))
+            if current != bytes.fromhex(hook["original"]):
+                raise MemoryPatchError(
+                    f"{hook['id']}: bytes at {hook_va:#x} are {current.hex()}, "
+                    f"expected {hook['original']}")
+            writes.append((hook_va, native_mods.make_call(hook_va, thunk_va)))
+        old_protect = wintypes.DWORD(0)
+        for hook_va, _patch in writes:
+            page = hook_va & ~0xFFF
+            if not kernel32.VirtualProtectEx(
+                    handle, ctypes.c_void_p(page), 0x1000,
+                    PAGE_EXECUTE_READWRITE, ctypes.byref(old_protect)):
+                raise MemoryPatchError(_last_error(f"VirtualProtectEx({page:#x})"))
+        for hook_va, patch in writes:
+            _write_memory(handle, hook_va, patch)
+        kernel32.FlushInstructionCache(
+            handle, ctypes.c_void_p(image_base), 0x1000)
+        return {
+            "dll_base": dll_base,
+            "thunk_base": thunk_base,
+            "hooks": [{"id": hook["id"], "hook_va": hook_va,
+                       "thunk_va": thunk_base + index * 16,
+                       "trampoline_va": trampolines[index]}
+                      for index, (hook, hook_va) in enumerate(zip(hooks, hook_vas))],
+        }
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def resume_process(pid: int):
     """Resume a process created with CREATE_SUSPENDED (no thread handle)."""
     handle = kernel32.OpenProcess(PROCESS_SUSPEND_RESUME, False, pid)
@@ -206,8 +365,13 @@ def resume_process(pid: int):
         kernel32.CloseHandle(handle)
 
 
-def launch_patched(game: Path, mods, env: dict, cwd: Path, startupinfo=None):
-    """Start `game` suspended, patch its mapped image, then resume it."""
+def launch_patched(game: Path, mods, env: dict, cwd: Path, startupinfo=None,
+                   native=None):
+    """Start `game` suspended, patch its mapped image, then resume it.
+
+    `native` (optional) is a ``native_mods.prepare`` plan: its DLL is injected
+    and its hooks are written after the byte patches, still suspended.
+    """
     game_bytes = Path(game).read_bytes()
     # Validate before creating a process so a bad mod never leaves a zombie.
     memory_patch_plan(game_bytes, mods)
@@ -218,16 +382,21 @@ def launch_patched(game: Path, mods, env: dict, cwd: Path, startupinfo=None):
         # The loader may not have exposed the final PEB fields for a few
         # milliseconds on a freshly created suspended process.
         last = None
+        image_base = 0
         for _ in range(100):
             try:
-                apply_memory_patches(proc.pid, game_bytes, mods)
+                image_base = apply_memory_patches(proc.pid, game_bytes, mods)
                 break
             except MemoryPatchError as exc:
                 last = exc
                 time.sleep(0.01)
         else:
             raise last or MemoryPatchError("could not patch suspended process")
+        report = None
+        if native:
+            report = install_native(proc.pid, native, image_base)
         resume_process(proc.pid)
+        proc.native_report = report
         return proc
     except Exception:
         try:
