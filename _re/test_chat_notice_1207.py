@@ -18,6 +18,12 @@ class ChatNoticeValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exact supported"):
             bridge.patch_image(b"not a Pebble executable")
 
+    def test_rightclick_nop_is_opt_in(self):
+        self.assertFalse(bridge.rightclick_enabled(environ={}))
+        self.assertFalse(bridge.rightclick_enabled(environ={bridge.RIGHTCLICK_ENV: "0"}))
+        for value in ("1", "true", "YES", " on "):
+            self.assertTrue(bridge.rightclick_enabled(environ={bridge.RIGHTCLICK_ENV: value}))
+
     def test_stub_fits_reloc_padding_and_hook_jump_round_trips(self):
         stub = bridge.make_stub()
         self.assertLessEqual(len(stub), 0x6C)
@@ -267,6 +273,8 @@ class ChatNoticeCodeTests(unittest.TestCase):
                              (realm, kind))
             self.assertEqual(machine.reg_read(UC_X86_REG_RSP), stack)
 
+    @unittest.skipUnless(bridge.rightclick_enabled(),
+                         "right-click nop is opt-in (PEBBLE_CHAT_NOTICE_RIGHTCLICK=1)")
     def test_snowman_rightclick_stub_nops_speech_only_for_kind_zero(self):
         for kind, called in ((0, False), (1, True), (7, True)):
             with self.subTest(kind=kind):

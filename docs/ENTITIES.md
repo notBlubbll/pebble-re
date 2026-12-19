@@ -332,9 +332,10 @@ with kind `0` and walk flag `1` wanders using the snowman-villager AI; the
 chat-notice snowman handler spawns this actor directly (no shopkeeper record)
 via the constructor's randomised appearance path (`arg2=2`), giving varied
 snowman models, and hooks the Hall actor-hit call so snowmen cannot be damaged
-there. It also hooks the right-click actor speech call at `0x14031C544` and
-skips it for kind-0 actors, so right-clicking the Hall snowman is a complete
-no-op. Live-verified in the Hall.
+there. It also has an opt-in (disabled by default) hook of the right-click actor
+speech call at `0x14031C544` that skips it for kind-0 actors; it must not ship yet
+because a launch with it applied panics at startup (`src/loadbar.rs:246`). The
+snowman spawn/immunity is live-verified in the Hall.
 
 A model key, death-cause label or source-module string is not proof that an
 entity is spawnable, has a stable ID, or behaves as its name suggests. The

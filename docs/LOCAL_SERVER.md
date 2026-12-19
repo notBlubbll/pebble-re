@@ -198,10 +198,11 @@ following server-side mechanisms:
   with randomised snowman appearance (varied models), kind 0 (snowman model)
   and walk flag 1 (wandering snowman-villager AI), and no Snowman Shopkeeper
   `0x90`-byte record. The `chat-notice` mod also hooks actor hits so kind-0
-  snowmen in the Hall cannot be damaged, and hooks the right-click actor
-  speech call (`0x14031C544`) to skip it for kind-0 snowmen, so right-clicking
-  the Hall snowman is a complete no-op. Live-verified in the Hall: the
-  snowman wanders, survives hits, and the client survives.
+  snowmen in the Hall cannot be damaged. Its right-click actor speech hook
+  (`0x14031C544`) is opt-in and disabled by default because it crashes the
+  client at startup (`src/loadbar.rs:246`); when enabled it skips the call for
+  kind-0 snowmen. Live-verified in the Hall: the snowman wanders, survives
+  hits, and the client survives.
 - Pose/`poses_moving` relay: **keep**. Both `pose` and `pose_motion` still
   exist in 1602 and head pitch travels in `motion`. With the server's +1
   `PBMOTN` reply the clientside `pose-motion` NOP mod is **redundant**.

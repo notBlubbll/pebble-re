@@ -311,7 +311,7 @@ exercised in a real client. Use only with a throwaway profile.
 
 ### Chat notice and channels
 
-**Mod:** `chat-notice` (0.2.6, 10 patches) - no user command.
+**Mod:** `chat-notice` (0.2.7, 8 patches) - no user command.
 
 - The local server sends colored notices as `error` messages whose text
   starts with the two-byte marker `0x01 0x02`, a one-byte color code, then the
@@ -500,7 +500,7 @@ path; these are local-emulator conveniences, not official-server mods.
 | `pose-motion` | 0.1.0 | 1 | Always sends `pose_motion` with the packed motion u64 (head pitch). |
 | `tpa-unlocker` | 1.2.0 | 6 | Bypasses Magic Mirror gates for `/tpa`, `/visit`, `/home` and the friends panel. |
 | `chat-channels` | 0.1.0 | 1 | Forces channel-aware chat sending (`channel_chat` with Global/World/Friends flags) instead of untagged `chat`. |
-| `chat-notice` | 0.2.6 | 10 | Prints marked local-server notices/greetings and command replies through the chat printer with their requested color; handles the snowman marker/immunity and the `/killall` marker. |
+| `chat-notice` | 0.2.7 | 8 | Prints marked local-server notices/greetings and command replies through the chat printer with their requested color; handles the snowman marker/immunity and the `/killall` marker. The right-click nop is opt-in and disabled by default (it crashes the client at startup). |
 | `styled-chat-format` | 0.3.0 | 9 | Rewrites native `styled_chat` entries to colored `Name >> Text` with portraits; adds four native gradient palettes; marks `.rdata` executable and enables section-sign colors. |
 | `online-list-style` | 0.1.0 | 5 | Renders the viewer's own Online list name in donator orange `#FF8C00`; remote players keep the default yellow gold style. |
 | `night-vision` | 1.0.0 | 5 | Automatic Night Vision (effect id 4) in the Hall, refreshed every ~30 s with a 60 s duration. |
