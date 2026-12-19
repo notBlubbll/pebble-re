@@ -90,12 +90,17 @@ def cached_path(va: int) -> str:
     return os.path.join(CACHE_DIR, hits[0]) if hits else ""
 
 
-def fetch_batch(client: BnClient, addrs: list[int], batch: int = 32) -> list[int]:
-    """Ensure every address is cached; return the addresses that failed."""
+def fetch_batch(client: BnClient, addrs: list[int], batch: int = 32,
+                time_budget: float = 420) -> tuple[list[int], list[int]]:
+    """Ensure every address is cached; return (failed, remaining) addresses."""
     os.makedirs(CACHE_DIR, exist_ok=True)
     todo = [a for a in addrs if not cached_path(a)]
     failed: list[int] = []
+    t_start = time.time()
+    i = 0
     for i in range(0, len(todo), batch):
+        if time.time() - t_start > time_budget:
+            return failed, todo[i:]
         chunk = todo[i:i + batch]
         t0 = time.time()
         try:
@@ -111,7 +116,8 @@ def fetch_batch(client: BnClient, addrs: list[int], batch: int = 32) -> list[int
         print(f"  batch {i // batch + 1}: {len(chunk)} funcs in {time.time() - t0:.0f}s"
               f" ({len(todo) - i - len(chunk)} left)", flush=True)
     # a function BN does not define is skipped silently by the server
-    return sorted(set(failed) | {a for a in addrs if not cached_path(a)})
+    missing = {a for a in addrs if not cached_path(a)}
+    return sorted(set(failed) | missing), []
 
 
 # --------------------------------------------------------------------------- #
@@ -270,20 +276,38 @@ def cmd_dump(args) -> int:
     client = BnClient(args.port)
     print("bn:", client.status(), flush=True)
     summary = load_summary()
+    t_cmd = time.time()
+    to_assemble: list[str] = []
     for file in files:
         entries = mods.get(file)
         if not entries:
             print(f"{file}: not in the module map", file=sys.stderr)
             continue
-        print(f"{file}: {len(entries)} functions", flush=True)
-        failed = fetch_batch(client, [va for va, _ in entries])
+        path = os.path.join(OUT_DIR, module_filename(file))
+        fresh = sum(1 for va, _ in entries if not cached_path(va))
+        if fresh == 0 and os.path.isfile(path):
+            continue  # already dumped and assembled
+        left = args.budget - (time.time() - t_cmd)
+        if left <= 0:
+            print("  budget reached - rerun to continue", flush=True)
+            break
+        print(f"{file}: {len(entries)} functions ({fresh} to fetch)", flush=True)
+        failed, remaining = fetch_batch(client, [va for va, _ in entries],
+                                        time_budget=left)
+        if remaining:
+            print(f"  {len(remaining)} functions left - rerun the same command", flush=True)
+            continue
+        summary.setdefault("failed", {})[file] = [f"0x{a:x}" for a in failed]
+        to_assemble.append(file)
+    if to_assemble:
         callees, callers = call_graph()
-        rec = assemble(file, entries, callees, callers)
-        rec["failed_addrs"] = [f"0x{a:x}" for a in failed]
-        summary["modules"][file] = rec
+        for file in to_assemble:
+            rec = assemble(file, mods[file], callees, callers)
+            rec["failed_addrs"] = summary.get("failed", {}).get(file, [])
+            summary["modules"][file] = rec
+            print(f"  -> {rec['path']}  {rec['bytes'] / 1024:.0f} KB  failures={rec['failures']}",
+                  flush=True)
         save_summary(summary)
-        print(f"  -> {rec['path']}  {rec['bytes'] / 1024:.0f} KB  failures={rec['failures']}",
-              flush=True)
     write_index(summary)
     return 0
 
@@ -296,30 +320,35 @@ def cmd_index(args) -> int:
 
 
 def cmd_oxidizer(args) -> int:
-    """Append Oxidizer output for N functions per module after their HLIL."""
+    """Append Oxidizer output for N not-yet-done functions per module after their HLIL."""
     mods = load_modules()
     summary = load_summary()
+    t_start = time.time()
     for file in args.modules.split(","):
         entries = mods.get(file, [])
         if not entries:
             continue
-        picked = [e for e in entries if e[1]["basis"] == "panic"][-args.count:]
-        clearer = []
+        path = os.path.join(OUT_DIR, module_filename(file))
+        done = set()
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                done = {int(m, 16) for m in re.findall(r"// ---- Oxidizer \(angr\) 0x([0-9a-f]+)", fh.read())}
+        picked = [(va, r) for va, r in entries if r["basis"] == "panic" and va not in done]
+        picked = picked[:args.count]
         for va, _ in picked:
+            if time.time() - t_start > args.budget:
+                print("  budget reached - rerun to continue", flush=True)
+                break
             t0 = time.time()
             proc = os.popen(
                 f'"{ANGR_PY}" _re\\angr_tool.py rust-decompile --exe "{PINNED_EXE}" '
                 f"--addr 0x{va:x} --timeout {args.timeout}")
             text = proc.read()
             rc = proc.close()
-            path = os.path.join(OUT_DIR, module_filename(file))
             with open(path, "a", encoding="utf-8") as fh:
                 fh.write(f"// ---- Oxidizer (angr) 0x{va:x}  rc={rc}  {time.time() - t0:.0f}s ----\n")
                 fh.write("/*\n" + text[:40000] + "\n*/\n")
             print(f"  oxidizer 0x{va:x}: rc={rc} {time.time() - t0:.0f}s", flush=True)
-        if file in summary["modules"]:
-            summary["modules"][file]["oxidizer_clearer"] = clearer
-        save_summary(summary)
     write_index(summary)
     return 0
 
@@ -333,6 +362,8 @@ def main(argv=None) -> int:
     p = sub.add_parser("dump")
     p.add_argument("--modules", required=True)
     p.add_argument("--port", type=int, default=8101)
+    p.add_argument("--budget", type=float, default=420,
+                   help="seconds of new HLIL to fetch before returning (default 420)")
     p.set_defaults(handler=cmd_dump)
     p = sub.add_parser("index")
     p.set_defaults(handler=cmd_index)
@@ -340,6 +371,8 @@ def main(argv=None) -> int:
     p.add_argument("--modules", required=True)
     p.add_argument("--count", type=int, default=3)
     p.add_argument("--timeout", type=float, default=180.0)
+    p.add_argument("--budget", type=float, default=420,
+                   help="seconds of Oxidizer runs before returning (default 420)")
     p.set_defaults(handler=cmd_oxidizer)
     args = ap.parse_args(argv)
     return args.handler(args)
