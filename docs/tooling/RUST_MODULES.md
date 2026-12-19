@@ -9,10 +9,10 @@ from the panic-site source map.
 |---|---|
 | `_re/rust_module_map.json` | function VA -> `{file, lines, basis, va_end, size}`; `basis` is `panic` (proven by a referenced `Location` static) or `address` (inferred from a contiguous run of same-file functions) |
 | `_re/rust_module_map.py` | generator for the map (reuses `rust_panic_map.py` for `.pdata` and path classification) |
-| `_re/decompiled/rust/<src__file.rs>.c` | one pseudocode file per source file: header, then every function in address order with a banner (`sub_<va>`, size, panic lines, basis, callers/callees) and its Binary Ninja HLIL |
-| `_re/decompiled/rust/INDEX.md` | per-module counts, address range, output size, decompile failures, Oxidizer comparison notes |
+| `_re/decompiled/rust/src/<module path>.rs.c` | one pseudocode file per source file, mirroring the real source tree: header, then every function in address order with a banner (`sub_<va>`, size, panic lines, basis, callers/callees) and its Binary Ninja HLIL; third-party/build-script files go under `vendor/` |
+| `_re/decompiled/rust/INDEX.md` | per-module counts, address range, output size, decompile failures, Oxidizer comparison notes; links are relative to this file |
 | `_re/decompiled/rust/.cache/` | raw per-function HLIL (gitignored) so a crash/resume never redoes work |
-| `_re/rust_decompile_modules.py` | dumper/assembler (`plan`, `dump`, `index`, `oxidizer` subcommands) |
+| `_re/rust_decompile_modules.py` | dumper/assembler (`plan`, `check`, `dump`, `index`, `oxidizer` subcommands) |
 | `_re/test_rust_module_map.py` | run grouping, inferred attribution, and an integration test on the pinned client |
 
 Coverage: **6 665 labelled -> 7 709 of 49 595** `.pdata` functions (+1 044
@@ -47,6 +47,18 @@ python _re\rust_decompile_modules.py oxidizer --modules src/world.rs --count 3
 file is only written once all of its functions are fetched; rerunning the same
 command resumes from the cache.
 
+Output paths mirror the real source tree, so a module's file is its source path
+plus `.c` (`src/dims/cache.rs` -> `_re/decompiled/rust/src/dims/cache.rs.c`);
+non-first-party paths (cargo registry, rustc, build-script `OUT_DIR`) go under
+`_re/decompiled/rust/vendor/`. `plan` prints the old flat name -> new path for
+every dumped module and `check` verifies the tree against
+`_re/rust_module_map.json` without needing Binary Ninja:
+
+```powershell
+python _re\rust_decompile_modules.py plan
+python _re\rust_decompile_modules.py check
+```
+
 ## What the modules appear to be responsible for
 
 | module | appears responsible for |
@@ -74,7 +86,8 @@ command resumes from the cache.
 | `src/loadbar.rs` | loading bar |
 | `src/furnace.rs`, `cauldron.rs`, `mineshaft.rs`, `plants.rs` | furnace, cauldron, mineshaft and plant logic |
 
-The complete per-module table (all 250 files) is `_re/decompiled/rust/INDEX.md`.
+The complete per-module table (all 250 files) is `_re/decompiled/rust/INDEX.md`;
+each module links to its file relative to that index (`src/dims/cache.rs.c`).
 
 ## Leads (not conclusions)
 

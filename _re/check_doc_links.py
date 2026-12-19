@@ -1,9 +1,10 @@
 """Check relative Markdown links and #anchors in the documentation.
 
-Scans every ``*.md`` under ``docs/`` and ``mods/`` plus the root-level
-``*.md`` files, resolves each relative link target, and verifies that the
-target file (or directory) exists and that ``#fragment`` anchors match a
-heading in the target document. External URLs are not fetched.
+Scans every ``*.md`` under ``docs/`` and ``mods/``, the root-level ``*.md``
+files and the generated ``_re/decompiled/rust/INDEX.md``, resolves each
+relative link target, and verifies that the target file (or directory) exists
+and that ``#fragment`` anchors match a heading in the target document.
+External URLs are not fetched.
 
 Exit code is non-zero when at least one link is broken. Run from the repo
 root (or anywhere - paths are derived from this file):
@@ -33,6 +34,9 @@ def iter_docs():
                 yield path
     for path in sorted(ROOT.glob("*.md")):
         yield path
+    rust_index = ROOT / "_re" / "decompiled" / "rust" / "INDEX.md"
+    if rust_index.is_file():
+        yield rust_index
 
 
 def iter_links(text):

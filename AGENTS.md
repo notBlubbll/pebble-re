@@ -56,6 +56,10 @@ Rules:
 
 - Decompiled output goes to `_re/decompiled/<name>__<addr>.c` (same naming as the
   existing Ghidra dumps), one function per file.
+- Per-module Rust pseudocode under `_re/decompiled/rust/` mirrors the real
+  source tree (`src/dims/cache.rs.c`, third-party under `vendor/`);
+  `module_filename` in `_re/rust_decompile_modules.py` owns the mapping and its
+  `plan` / `check` subcommands verify it without Binary Ninja.
 - Addresses in notes/findings use `module!RVA` or the image-base VA already used by
   `_re/FINDINGS.md` — keep that convention.
 - Never commit `Pebble.exe`, `.bndb` files, or anything under `BinaryNinjaCrack/`.
