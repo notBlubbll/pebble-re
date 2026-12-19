@@ -201,6 +201,7 @@ def slash_prefix(source):
     gold_stub = bridge.make_gold_stub()
     clear_stub = bridge.make_clear_stub()
     we_stub = bridge.make_we_stub()
+    replace_stub = bridge.make_replace_stub()
     helper = bridge.make_helper(bridge.load_hall_spawn())
     if len(stub) > xspare:
         raise ValueError("slash-prefix stub does not fit .xdata padding")
@@ -224,7 +225,7 @@ def slash_prefix(source):
         raise ValueError("unexpected spawn helper size")
     return {
         "name": "slash-prefix",
-        "version": "0.5.2",
+        "version": "0.6.1",
         "target_build": 2026121602,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Makes single `/` a custom-command prefix: `/foo` becomes "
@@ -234,8 +235,9 @@ def slash_prefix(source):
                         "chat and `/cc`/`/cls` alias it, `/gold <n>` sets the "
                         "client's coins, `/spawn` teleports to the client spawn point "
                         "or Hall spawn, `/setspawn`/`/spawnpoint` update both, "
-                        "`/summon` is forwarded to `.s`, and `/hub` arms the Hall "
-                        "spawn snap and becomes `.hub` for the proxy's Hall join."),
+                        "`/summon` is forwarded to `.s`, `/hub` arms the Hall "
+                        "spawn snap and becomes `.hub` for the proxy's Hall join, "
+                        "and `//replace` is routed to `.replace` for WorldEdit."),
         "patches": [
             {"name": "map-xdata-padding", "offset": xdata.get_file_offset() + 8,
              "original": struct.pack("<I", xdata.Misc_VirtualSize),
@@ -267,6 +269,10 @@ def slash_prefix(source):
             {"name": "worldedit-stub", "offset": rcave,
              "original": source[rcave:rcave + len(we_stub)],
              "patch": we_stub},
+            {"name": "slash-we-replace", "va": bridge.REPLACE_STUB_ADDRESS,
+             "original": bytes(len(replace_stub)), "patch": replace_stub},
+            {"name": "slash-we-replace-hook", "va": bridge.REPLACE_HOOK,
+             "original": bridge.REPLACE_ORIGINAL, "patch": bridge.make_replace_jump()},
             {"name": "clear-stub", "va": bridge.CLEAR_STUB_ADDRESS,
              "original": bytes(len(clear_stub)), "patch": clear_stub},
             {"name": "spawn-helper", "va": bridge.HELPER_ADDRESS,

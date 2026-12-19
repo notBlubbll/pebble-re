@@ -17,7 +17,7 @@ launcher checks `%APPDATA%\Pebble\updates\2026121602\Pebble` first, then
 `Pebble.exe` and `assets`):
 
 ```powershell
-mods\launch.cmd                    # list the 15 built-in mods and their 91 patches
+mods\launch.cmd                    # list the 15 built-in mods and their 93 patches
 mods\launch.cmd --dry-run           # verify the patches against the installed build
 mods\launch.cmd --launch --local    # local emulator + mods (memory patched)
 mods\launch.cmd --launch --proxy    # local proxy + mods
@@ -27,7 +27,7 @@ mods\launch.cmd --launch           # official server + mods
 `--dry-run` is expected to print:
 
 ```text
-Verified 91 patches from 15 mod(s) against D:\Users\Administrator\AppData\Local\Programs\Pebble\Pebble.exe
+Verified 93 patches from 15 mod(s) against D:\Users\Administrator\AppData\Local\Programs\Pebble\Pebble.exe
 Nothing written; no game process started.
 ```
 
@@ -39,7 +39,7 @@ files are required and the installed executable is not modified. `--copy` is
 the optional on-disk patched-exe mode. `mods\pbmod.cmd` remains a compatibility
 alias, and the root `launch.cmd` forwards to `mods\launch.cmd`.
 
-## Built-in mods (15 mods, 91 patches)
+## Built-in mods (15 mods, 93 patches)
 
 | mod | patches | what it adds |
 |---|---:|---|
@@ -49,7 +49,7 @@ alias, and the root `launch.cmd` forwards to `mods\launch.cmd`.
 | `tp-command` | 2 | `.tp` / `/tp` coordinate teleport |
 | `god-mode` | 3 | `.godmode` damage immunity and `.heal` |
 | `speed-command` | 5 | `.speed <1-5>` stat multiplier, 2x in the Hall |
-| `slash-prefix` | 14 | single `/` custom-command prefix and routing |
+| `slash-prefix` | 16 | single `/` custom-command prefix and routing (incl. `//replace` -> `.replace`) |
 | `pose-motion` | 1 | always send packed `pose_motion` |
 | `tpa-unlocker` | 6 | Magic Mirror gates for `/tpa`, `/visit`, `/home`, friends panel |
 | `chat-channels` | 1 | channel-aware chat send |

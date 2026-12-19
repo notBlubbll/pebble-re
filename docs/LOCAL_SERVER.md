@@ -45,6 +45,15 @@ distributed. `PEBBLE_HOME_CELLS` and `PEBBLE_HALL_CELLS` can point to other
 base64-encoded cell snapshots. Do not substitute test fixtures for existing
 world geometry: that would change what a client sees.
 
+`/hall` (wire `.hall`) joins the real official Hall read-only. It keeps the
+Hall wire shape, so the client still renders its built-in Hall base, but the
+session uses the separate storage key `hall:real-hall`: no edits, signs,
+chests, snowman or hub portals are shared with our Hub. Its base snapshot is
+`PEBBLE_REAL_HALL_CELLS` (default `_re/hall_cells.txt`, the captured official
+snapshot); block edits are acknowledged and then reverted with
+`The real Hall is read-only.`; spawn is `STATE/realm_hall_real-hall/spawn.json`
+or the default Hall spawn. `/hub` and `.go hall` still join OUR Hall.
+
 The client's Hall world is 128x128x127: Hall snapshot cells must stay within
 x/z `0..127` and y `1..127`, sorted by x/y/z, and avoid block id 9 (bedrock)
 and block ids >= 304, which reset the client connection. The server decodes
@@ -58,7 +67,8 @@ pays snapshot build time. Day lock is on by default outside the Hall
 other realms only re-send the day clock every 120 s. `.time`/`.day`/`.night`
 dot commands are available locally (explicit commands still work in the Hall). `PEBBLE_ADMIN_USERS` (default `test` in
 `start_local.ps1`) controls the operator/admin flag; admin-only commands include
-`/speed` and WorldEdit (`//pos1`, `//pos2`, `//set <block>`, `//undo [count]`,
+`/speed` and WorldEdit (`//pos1`, `//pos2`, `//set <block>`, `//replace <from> <to>`,
+`//undo [count]`,
 saved to the realm edits file and broadcast in batches; Hall selection is
 clamped to x/z `0..127`, y `1..127`, rejects bedrock/ids >=304, and is capped
 at 262144 blocks; numeric block arguments are block IDs, and each `//set`
@@ -234,6 +244,11 @@ following server-side mechanisms:
   store saves on a background worker with latest-snapshot-wins (tests call
   `FlushVehicleSaves()` before reading SQL) so minecart move/break handling
   does not wait for a SQL round-trip.
+- **Chest locks and explosion protection:** `.lock` (the wire form of `/lock`)
+  stores the locking player on the chest and refuses other players' open,
+  edit and break requests; chests also survive explosion-style bulk edits.
+  See [`CHESTS.md`](CHESTS.md) for the semantics, persistence and the
+  TNT/dimension analysis.
 - **Rails, minecarts and shell boats:** live 1602 testing confirmed rail
   placement uses `edit_blocks` (block id 45) and minecarts use `place_vehicle`
   with `state.kind:0`, `stack:{id:315}` and `cell`, followed by `ride_vehicle`
@@ -244,6 +259,14 @@ following server-side mechanisms:
   servers persist rails in the block edit overlay and vehicles in the
   per-realm vehicle table. Disconnecting or changing realms clears the
   player's `rider` field on any vehicle and broadcasts `vehicle_news`.
+  Dismounting used to stop a moving cart dead: the private servers answered
+  `ride_vehicle on:false` with a `vehicle_ride` reply and a bare
+  `vehicle_news`, while the official server sends no reply on a successful
+  dismount, marks the parked vehicle `held:true` in `vehicle_news`, and then
+  sends `vehicle_moved` with `state:null` to release network authority. The
+  client needs that handshake to keep simulating the riderless cart's
+  momentum. Both servers now mirror the official sequence, and riderless
+  carts keep relaying `move_vehicle` updates.
 
 ## Known limitations
 
@@ -281,6 +304,11 @@ following server-side mechanisms:
   server-side on the first Home `peek_realm` page while near the portal cells
   `(64,64,64)`/`(67,64,64)`, which sends `home_portal_opened` and joins Home.
   See PROTOCOL.md's 1602 enum rescan.
+- `watch_realms` streams `watched_poses` for the watched realms until an empty
+  list unsubscribes; `take_player_head` is answered with
+  `player_head_edit_rejected` because no player heads are stored locally; and
+  `mirror_glow` still triggers the Home teleport at charge 255 while now also
+  relaying the charge to realm peers. See PROTOCOL.md.
 - The optional Discord bridge forwards only explicit global chat and is disabled
   without private configuration; see [`DISCORD.md`](DISCORD.md). The optional
   control API is described in [`LOCAL_API.md`](LOCAL_API.md).

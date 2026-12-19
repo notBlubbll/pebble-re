@@ -16,7 +16,7 @@ private-server mods in this repository.
 ### Clientside mods (built-in Python memory patches)
 
 ```powershell
-# List every built-in mod and patch (84 patches from 15 mods)
+# List every built-in mod and patch (93 patches from 15 mods)
 mods\launch.cmd
 
 # Verify against the installed 2026121602 Pebble.exe (writes nothing)
@@ -59,8 +59,9 @@ With the `slash-prefix` mod loaded:
   and runs through the dot-command hooks/client mods and then the proxy.
 - Double `//` reaches the stock client's vanilla slash dispatcher. Use
   `//give`, `//tp`, `//realm`, etc. for the stock built-in handlers.
-`//pos1`, `//pos2`, `//set <block>` and `//undo [count]` are rewritten to the
-local server's `.pos1`, `.pos2`, `.set` and `.undo` WorldEdit commands.
+`//pos1`, `//pos2`, `//set <block>`, `//replace <from> <to>` and `//undo [count]`
+are rewritten to the local server's `.pos1`, `.pos2`, `.set`, `.replace` and
+`.undo` WorldEdit commands.
 - `slash-prefix` handles `/c`, `/s` (bare), `/fly`, `/gold`, `/spawn`,
   `/setspawn`, `/spawnpoint` and `/hub` directly; `/clearchat` stays with the
   stock client, `/cc` and `/cls` call the stock dispatcher, and
@@ -215,7 +216,7 @@ proxy's item-entity mirror.
 
 ### Slash-prefix direct commands
 
-**Mod:** `slash-prefix` (0.5.0, 14 patches)
+**Mod:** `slash-prefix` (0.6.1, 16 patches)
 
 | Command | Behavior |
 |---|---|
@@ -226,7 +227,7 @@ proxy's item-entity mirror.
 | `/gold <n>` | Parse a non-negative decimal amount, write the client coins field `client+0x12F68`, and print `Gold set.`. Local only. |
 | `/spawn` | In the Hall (`client+0x8570 == 1`) copy the Hall spawn into the canonical spawn `client+0x1474C`/`0x14754` and the respawn copy `0x14404`/`0x1440C`; otherwise use the canonical spawn. Reset position/previous/velocity state and print `Respawned.`. |
 | `/setspawn`, `/spawnpoint` | Copy the current position to the canonical spawn `0x1474C`/`0x14754`, the respawn copy `0x14404`/`0x1440C` and the Hall spawn data, then forward `.setspawn`/`.spawnpoint` so the local server persists it and confirms in chat. |
-| `/hub` | Arm a pending Hall-spawn snap (2-byte counter) and rewrite to `.hub`; the proxy or local server joins the Hall, and the per-tick helper snaps position to the Hall spawn once the join settles. |
+| `/hub` | Arm a bounded Hall-spawn snap (2-byte counter, 600 ticks) and rewrite to `.hub`; the proxy or local server joins OUR Hub Hall, and the per-tick helper drains the counter and snaps position to the Hall spawn once, leaving the look direction alone. `/hall` (wire `.hall`) is different: it peeks at the real official Hall read-only. |
 | `/clearchat` | Left as stock `/clearchat`; the stock client clears the chat window. |
 | `/cc`, `/cls` | Exact aliases (no arguments) that call the stock slash dispatcher with `/clearchat` directly. |
 
@@ -371,7 +372,7 @@ reaches the proxy.
 | Command | Syntax / aliases | Notes |
 |---|---|---|
 | Go / join realm | `.go <realm\|player>`, `/go`, `.goto`, `/goto`, `.join`, `/join` | Joins `hall`/`home`, a cached dimension title/key, or a known player's realm. Uncached dimension titles trigger an on-demand `lookup_dimensions` lookup and then join when the server returns `dimension_entries`. |
-| Hall / home shortcuts | `.hub`, `/hub`, `.home`, `/home` | Aliases for `.go hall` and `.go home`. With `slash-prefix`, `/hub` first arms the Hall-spawn snap and arrives here as `.hub`. |
+| Hall / home shortcuts | `.hub`, `/hub`, `.home`, `/home` | `.hub`/`/hub` join OUR Hub Hall (`.go hall`) and `.home`/`/home` your home. With `slash-prefix`, `/hub` first arms the Hall-spawn snap and arrives here as `.hub`. `/hall` is separate: it joins the real official Hall read-only (see the `.hall` row below). |
 | Realm info / join | `.realm [target]`, `/realm`, `.dimension [target]`, `/dimension` | Without a target reports the current realm/world name. With a target joins it using the same resolver as `.go`/`.goto` (including on-demand lookup). |
 | Random realm | `.random`, `/random` | Picks a random dimension from the cached `realms`/`dimension_directory` list and joins it; excludes the current dimension when another is available. Reply: `Joining <title>` / `No realms in the realm list yet.`. |
 | World seed | `.seed`, `/seed` | Reports the current realm seed from the last `joined` frame (fallbacks: `welcome.home_seed` for home, cached dimension seed metadata). Hall reports no seed. |
@@ -444,7 +445,8 @@ select the shape; see [`docs/LOCAL_SERVER.md`](docs/LOCAL_SERVER.md).
 | `.gamemode <0\|1\|2\|survival\|creative\|spectator>`, `.gm ...`, `.creative`, `.survival`, `.spectator` | emulator dot command | Set local player mode after slash-prefix rewriting (for example `/gamemode 2` becomes `.gamemode 2`). |
 | `.time [query]`, `.time set <day\|morning\|noon\|sunset\|evening\|night\|midnight\|dawn\|sunrise\|number>`, `.time add <number>`, `.time <day\|noon\|night\|...>` | emulator dot command | Set/query the local clock and send a matching `clock` frame. Day lock (`time=1000`, resynced every 0.5 s) is on by default; set `PEBBLE_DAY_LOCK=0` to disable. |
 | `.day`, `.day-on`, `.day-off`, `.night` | emulator dot command | Day/night helpers mirroring the proxy: `.day`/`.day-on` enable day lock at 1000, `.night` sets 13000 and disables it, `.day-off` disables it. |
-| `.hub` | emulator dot command | Join the Hall and reply `Joining Hall`. With `slash-prefix`, `/hub` arms the Hall-spawn snap first and reaches this as `.hub`. |
+| `.hub` | emulator dot command | Join OUR Hub Hall and reply `Joining Hall`. With `slash-prefix`, `/hub` arms the Hall-spawn snap first and reaches this as `.hub`. |
+| `.hall`, `/hall` | emulator dot command | Join the real (official) Hall read-only, replying `Joining the real Hall`. Same Hall wire shape as `.hub` (the client renders its built-in Hall base) but a separate `hall:real-hall` storage key, so it shows the official snapshot (`PEBBLE_REAL_HALL_CELLS`, default `_re/hall_cells.txt`) with none of our edits, signs or portals. Block and sign edits are rejected with `The real Hall is read-only.` and the client's change is reverted; the spawn is `STATE/realm_hall_real-hall/spawn.json` or the default Hall spawn. |
 | `.killall`, `/killall` | emulator dot command | Kill all mobs in the current world: broadcasts the `\x01\x04killall` marker to every joined client in the realm; `chat-notice` clears the local mob Vec (`client+0x420`), the authority's next `mob_frame` syncs followers, and the command prints `Killed all mobs.`. |
 | `.pos`, `.coords` | emulator dot command | Report the player's current coordinates (`Position: x, y, z`) in chat; `/pos` and `/coords` reach it after slash-prefix rewriting. |
 | `.tp <x> <y> <z>` | emulator dot command | Teleport with absolute or `~` relative coordinates and print `Teleported to x, y, z.`; `/tp` reaches it after slash-prefix rewriting (the `tp-command` client mod also teleports locally). |
@@ -453,8 +455,9 @@ select the shape; see [`docs/LOCAL_SERVER.md`](docs/LOCAL_SERVER.md).
 | `//pos1`, `//pos2` | emulator dot command (admin-only) | Set WorldEdit corner 1/2 to the block under your current pose (`floor(x/y/z)`). The client slash-prefix mod rewrites these to `.pos1`/`.pos2`; the server also accepts raw `//` chat. Both corners must be set in the current realm. |
 | `//set <block>` | emulator dot command (admin-only) | Fill the inclusive cuboid between `//pos1` and `//pos2` with a block. `<block>` accepts names (`stone`, `oak_planks`, `crystal_block`, `poppy`, `minecraft:glass`), numeric block IDs (`1` = Stone, `220` = Lollipop Swirl), `id:data` (`1:0`), packed hex states (`0x40` = Stone), or `state:<n>` / `packed:<n>`. Hall bounds are x/z `0..127`, y `1..127`; Hall rejects bedrock (id 9) and ids >=304. Max volume 262144 blocks. Edits are saved and broadcast in `blocks_changed` batches; the previous cells (state + material metadata) are kept in memory per player for `//undo`. |
 | `//undo [count]` | emulator dot command (admin-only) | Roll back the most recent `//set` edit for your session, or the last `count` edits (default 1). Restores the previous state and full material metadata in memory, removes edits that only existed because of `//set`, saves the realm, and broadcasts the restored cells in `blocks_changed` batches. Can be used repeatedly to walk back through earlier `//set` operations. |
+| `//replace <from> <to>` | emulator dot command (admin-only) | Replace every block in the selection that matches a source with the destination block. Every argument but the last is a source; commas split one argument into several sources, so `//replace stone,dirt oak_planks` and `//replace stone dirt oak_planks` both replace stone and dirt. Sources use the `//set` parser: a spec with a sub-value (`1:1`, `state:<n>`, `packed:<n>`, hex) matches that exact state, while a name or bare id (`stone`, `1`) matches every sub-value of that block id; material metadata is ignored. The destination is parsed the same way, stores no material metadata, and is subject to the same Hall restrictions. Matching cells are saved and broadcast like `//set` and pushed on the same per-player undo stack (state + material), so `//undo` restores exactly the replaced cells. No matches replies `No matching blocks in the selection.` and changes nothing. |
 | `.speed` | emulator fallback | Replies `Speed is admin-only.` for non-admins, `Use /speed <1-5>.` for invalid values, or `Speed is handled by the clientside mod.` for a valid admin value. |
-| `.realm`, `.dimension` | emulator dot command | Report the current realm (Hall, your home, or dimension title + key). |
+| `.realm`, `.dimension` | emulator dot command | Report the current realm (Hall, the real Hall, your home, or dimension title + key). In the real Hall it prints `Realm: the real Hall (official snapshot, read-only)`. |
 | `.seed`, `/seed` | emulator dot command | Report the current realm seed: `Seed: <n>` for home/dimension realms, `Seed: none (the Hall has no seed).` for Hall. `/seed` reaches this after slash-prefix rewriting or via the local `/seed` chat path. |
 | `.realm <name\|key>`, `.dimension <name\|key>` | emulator dot command | Join the Hall/home, a dimension by title/key/unique prefix, or an online player's realm. `.realm list` also lists realms; `.realm random` joins a random dimension. |
 | `.go <realm>`, `.goto <realm>`, `.join <realm>` | emulator dot command | Same resolver/join path as `.realm <name\|key>`; `/go`, `/goto`, `/join` reach these after slash-prefix rewriting. |
@@ -468,6 +471,7 @@ select the shape; see [`docs/LOCAL_SERVER.md`](docs/LOCAL_SERVER.md).
 | `.g`, `.dupe` | emulator dot command | Print a notice that inventory grants need the proxy; the local server can only drop items. |
 | `.heads` / `.head` | emulator dot command | Send the head-test notice battery. |
 | `.tests` / `.test` | emulator dot command | Send the notice-test battery. |
+| `.lock`, `.lock <x> <y> <z>` | emulator dot command | Toggle a lock on one whole chest: the chest cell you are looking at (reach 6 blocks) or the nearest one within 4 blocks, or the explicit cell. The locking player (or an admin) can unlock it; other players are refused when opening, editing or breaking a locked chest, and locked chests survive explosions. In a Home realm only the Home owner (or an admin) may lock. `/lock` reaches this after slash-prefix rewriting. |
 
 **1602 server verdicts (static):** keep `pong_nonce`/`PB_ECHO_NONCES` (the v4
 reply +1 still latches ground ledger, pose motion, mob frames and channel chat),
@@ -492,7 +496,7 @@ path; these are local-emulator conveniences, not official-server mods.
 | `tp-command` | 0.2.0 | 2 | `.tp` / `/tp` coordinate teleport. |
 | `god-mode` | 0.4.0 | 3 | `.godmode` (alias `.god`) damage immunity and `.heal`. |
 | `speed-command` | 0.2.0 | 5 | `.speed <1-5>` admin-only speed multiplier; automatic 2x in Hall and 1x outside. |
-| `slash-prefix` | 0.5.2 | 14 | Single-`/` custom prefix, `//` vanilla escape, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/setspawn`/`/spawnpoint`, `/hub`, `/clearchat`, `/cc`, `/cls`, `/summon` routing, WorldEdit `//` routing. |
+| `slash-prefix` | 0.6.1 | 16 | Single-`/` custom prefix, `//` vanilla escape, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/setspawn`/`/spawnpoint`, `/hub`, `/clearchat`, `/cc`, `/cls`, `/summon` routing, WorldEdit `//` routing (incl. `//replace`). |
 | `pose-motion` | 0.1.0 | 1 | Always sends `pose_motion` with the packed motion u64 (head pitch). |
 | `tpa-unlocker` | 1.2.0 | 6 | Bypasses Magic Mirror gates for `/tpa`, `/visit`, `/home` and the friends panel. |
 | `chat-channels` | 0.1.0 | 1 | Forces channel-aware chat sending (`channel_chat` with Global/World/Friends flags) instead of untagged `chat`. |
@@ -502,7 +506,7 @@ path; these are local-emulator conveniences, not official-server mods.
 | `night-vision` | 1.0.0 | 5 | Automatic Night Vision (effect id 4) in the Hall, refreshed every ~30 s with a 60 s duration. |
 | `summon-1602` | 0.2.0 | 3 | Client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26`, plus `SUMMON_SYNC` ping. |
 
-Default total: **91 patches from 15 mods**. The obsolete 1207 `summon-unlocker`
+Default total: **93 patches from 15 mods**. The obsolete 1207 `summon-unlocker`
 (6 patches if exported) is not in the default set and is replaced by
 `summon-1602`. `full-illumination` is archived (off by default; opt in with
 `--archived`).
