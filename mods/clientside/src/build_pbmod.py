@@ -225,7 +225,7 @@ def slash_prefix(source):
         raise ValueError("unexpected spawn helper size")
     return {
         "name": "slash-prefix",
-        "version": "0.6.0",
+        "version": "0.6.1",
         "target_build": 2026121602,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Makes single `/` a custom-command prefix: `/foo` becomes "

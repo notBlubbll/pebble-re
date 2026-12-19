@@ -27,7 +27,7 @@ clientside mods on **Pebble build 2026121602**.
 | `tp-command` | 0.2.0 | 2 | `.reloc` tail `0x142B8E800`, 252 B |
 | `god-mode` | 0.4.0 | 3 | `.reloc` tail `0x142B8E910`, 412 B |
 | `speed-command` | 0.2.0 | 5 | `.tls` `0x142B66010`, 417 B |
-| `slash-prefix` | 0.6.0 | 16 | `.xdata` `0x142B5E640`; `.idata` `0x142B6525C`; `.rsrc` `0x142B75580`; `.reloc` tail `0x142B8EB00` / `0x142B8EB98` / `0x142B8EC60` |
+| `slash-prefix` | 0.6.1 | 16 | `.xdata` `0x142B5E640`; `.idata` `0x142B6525C`; `.rsrc` `0x142B75580`; `.reloc` tail `0x142B8EB00` / `0x142B8EB98` / `0x142B8EC60` |
 | `pose-motion` | 0.1.0 | 1 | none |
 | `tpa-unlocker` | 1.2.0 | 6 | none |
 | `chat-channels` | 0.1.0 | 1 | none |
@@ -244,7 +244,7 @@ when the client restarts.
 
 ## `slash-prefix` - `/` as the custom-command prefix
 
-Version 0.6.0, 16 patches. The main 411-byte stub is in `.xdata` padding at
+Version 0.6.1, 16 patches. The main 411-byte stub is in `.xdata` padding at
 `0x142B5E640`; the other stubs are in `.idata` (`0x142B6525C`, `0x142B65359`),
 `.rsrc` (`0x142B75580`) and the `.reloc` mapped zero tail (`0x142B8EB00`,
 `0x142B8EB98`, `0x142B8EC60`). Section virtual sizes are raised to raw sizes and
@@ -327,13 +327,14 @@ Behaviour:
   spawn (`0x1474C`), the respawn copy (`0x14404`) and the Hall spawn in the
   helper (`helper+0x300`), then continue as `.setspawn` / `.spawnpoint` so the
   local server persists it and prints the confirmation.
-- `/hub` arms the pending word at `helper+0x310` with `0xFFFF` and becomes
-  `.hub`; the proxy maps `.hub` to the normal Hall join (the local server also
-  handles it). The tick hook runs right after the speed stat store: while the
-  pending word is set and the realm is Hall, it snaps position/previous
-  position to the Hall spawn, zeroes velocity and the yaw/pitch fields, and
-  clears or decrements the pending word. If the position already matches the
-  Hall spawn it only decrements.
+- `/hub` arms the pending word at `helper+0x310` with a bounded tick count
+  (`ARM_TICKS`, 600) and becomes `.hub`; the proxy maps `.hub` to the normal
+  Hall join (the local server also handles it). The tick hook runs right after
+  the speed stat store: while the pending word is set and the realm is Hall it
+  drains one tick from the counter, then - if the position differs from the
+  Hall spawn - snaps position/previous position to the Hall spawn, zeroes
+  velocity and clears the counter. It never touches the look fields, and the
+  bounded counter means a stale arm expires instead of pinning the player.
 - `/summon ...` is rewritten to `.s ...`, which `summon-1602` handles for
   known 1602 mob names/ids; `.s item ...` still falls through as plain chat to
   the proxy's summon-item mirror.

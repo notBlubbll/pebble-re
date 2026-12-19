@@ -873,6 +873,13 @@ def save_realm_spawn(key, pos):
 
 CHEST_BLOCK_IDS = {35, 37, 110, 237, 255}
 GRAVESTONE_BLOCK_ID = 237
+# The wire has no explosion marker: TNT and wand blasts arrive as an ordinary
+# edit_blocks batch. A batch that only clears blocks and touches at least this
+# many cells is treated as an explosion for chest protection.
+EXPLOSION_MIN_EDITS = 3
+EYE_HEIGHT = 1.62
+CHEST_REACH = 6.0
+CHEST_NEAREST = 4.0
 
 
 def chests_path(key):
@@ -940,8 +947,16 @@ def _clean_chest_data(raw):
         pkey = pos_key(pos)
         owner = value.get("owner") if isinstance(value.get("owner"), str) else None
         box = value.get("box") if isinstance(value.get("box"), str) else pkey
+        lock_info = value.get("lock")
+        chest_lock = None
+        if (isinstance(lock_info, dict)
+                and isinstance(lock_info.get("id"), str)
+                and re.fullmatch(r"[0-9a-f]{32}", lock_info["id"])):
+            lock_name = lock_info.get("name")
+            chest_lock = {"id": lock_info["id"],
+                          "name": lock_name if isinstance(lock_name, str) else ""}
         cells[pkey] = {"items": items, "owner": owner, "grave": bool(value.get("grave")),
-                       "box": box, "open": bool(value.get("open"))}
+                       "box": box, "open": bool(value.get("open")), "lock": chest_lock}
     revision = raw.get("revision", 0) if isinstance(raw, dict) else 0
     if type(revision) is not int or revision < 0:
         revision = 0
@@ -1022,6 +1037,53 @@ def chest_entries_wire(cells, only_keys=None, viewer_id=None):
                         "filled": bool(cell.get("items")),
                         "open": bool(cell.get("open", False))})
     return entries
+
+
+def chest_lock_of(cell):
+    """Return the lock record ({id, name}) of a chest cell, or None."""
+    lock_info = cell.get("lock") if isinstance(cell, dict) else None
+    if isinstance(lock_info, dict) and isinstance(lock_info.get("id"), str):
+        name = lock_info.get("name")
+        return {"id": lock_info["id"], "name": name if isinstance(name, str) else ""}
+    return None
+
+
+def chest_box_members(cells, pkey):
+    """Every chest cell of the multi-cell chest that contains pkey."""
+    cell = cells.get(pkey)
+    if not isinstance(cell, dict):
+        return []
+    box = cell.get("box") or pkey
+    return [k for k, other in cells.items()
+            if isinstance(other, dict) and (other.get("box") or k) == box]
+
+
+def chest_box_lock(cells, pkey):
+    for member in chest_box_members(cells, pkey):
+        lock_info = chest_lock_of(cells[member])
+        if lock_info is not None:
+            return lock_info
+    return None
+
+
+def chest_box_locked_by_other(cells, pkey, state):
+    """The box lock when this player may not touch the chest, else None."""
+    lock_info = chest_box_lock(cells, pkey)
+    if (lock_info is not None and lock_info["id"] != state["id"]
+            and not is_admin(state)):
+        return lock_info
+    return None
+
+
+def explosion_like_edits(edits):
+    """Best-effort explosion detection: a bulk batch that only clears blocks.
+
+    The wire carries no explosion marker (TNT and wand blasts send ordinary
+    edit_blocks), so a batch that removes blocks and touches at least
+    EXPLOSION_MIN_EDITS cells is treated as an explosion.
+    """
+    return (len(edits) >= EXPLOSION_MIN_EDITS
+            and all(isinstance(e, dict) and e.get("state") == 0 for e in edits))
 
 
 def broadcast_chests_changed(r, cells, only_keys=None, exclude=None):
@@ -1300,7 +1362,8 @@ def refresh_hub_portal_clients():
     with lock:
         targets = [(ident, CLIENTS.get(ident), peer) for ident, peer in SESSIONS.items()
                    if peer.get("joined") and ident in CLIENTS
-                   and (peer.get("realm") or {}).get("kind") == "hall"]
+                   and (peer.get("realm") or {}).get("kind") == "hall"
+                   and not is_real_hall(peer.get("realm"))]
     refreshed = 0
     for ident, sock, peer in targets:
         if sock is None:
@@ -1551,6 +1614,66 @@ def broadcast_pose(state, motion=None):
                 send(CLIENTS[ident], packet)
             except (OSError, KeyError):
                 pass
+        if state.get("realm") is not None:
+            push_watched_poses(state["realm"])
+
+
+def normalize_watch_realms(realms, state):
+    """Validate a watch_realms list; None means the message is malformed."""
+    if not isinstance(realms, list) or len(realms) > 64:
+        return None
+    watched = []
+    for r in realms:
+        if not isinstance(r, dict):
+            return None
+        kind = r.get("kind")
+        if kind == "hall":
+            entry = {"kind": "hall"}
+        elif kind == "home":
+            owner = r.get("owner") or state.get("id")
+            if not isinstance(owner, str) or not re.fullmatch(r"[0-9a-f]{32}", owner):
+                return None
+            entry = {"kind": "home", "owner": owner}
+        elif kind == "dimension":
+            key = r.get("key")
+            if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", key):
+                return None
+            entry = {"kind": "dimension", "key": key}
+        else:
+            return None
+        if entry not in watched:
+            watched.append(entry)
+    return watched
+
+
+def watched_poses_packet(realm):
+    players, motions = [], []
+    for peer in SESSIONS.values():
+        if not peer.get("joined") or peer.get("realm") != realm or peer.get("pos") is None:
+            continue
+        players.append(pose_entry(peer))
+        motion = peer.get("motion")
+        motions.append(motion if motion is not None else 0)
+    return {"type": "watched_poses", "realm": realm, "players": players,
+            "motions": motions}
+
+
+def send_watched_poses(c, realm):
+    with lock:
+        send(c, watched_poses_packet(realm))
+
+
+def push_watched_poses(realm):
+    with lock:
+        if not any(realm in (peer.get("watched_realms") or []) for peer in SESSIONS.values()):
+            return
+        packet = watched_poses_packet(realm)
+        for ident, peer in list(SESSIONS.items()):
+            if realm in (peer.get("watched_realms") or []):
+                try:
+                    send(CLIENTS[ident], packet)
+                except (OSError, KeyError):
+                    pass
 
 def set_player_mode(c, state, mode, view=None):
     """Persist the requested local mode and update the optional visibility view.
@@ -1782,6 +1905,13 @@ def vehicle_store(key):
     return VEHICLES[key]
 
 
+def vehicle_entry(vehicle):
+    """Wire form of a stored vehicle; the official server marks world vehicles held."""
+    entry = dict(vehicle)
+    entry.setdefault("held", True)
+    return entry
+
+
 def clear_vehicle_rider(r, ident):
     """Drop a leaving player from any vehicle rider field and notify the realm."""
     if not isinstance(r, dict) or not ident:
@@ -1793,7 +1923,7 @@ def clear_vehicle_rider(r, ident):
         for vehicle in store.values():
             if isinstance(vehicle, dict) and vehicle.get("rider") == ident:
                 vehicle.pop("rider", None)
-                changed.append(dict(vehicle))
+                changed.append(vehicle_entry(vehicle))
         if changed:
             save_vehicle_data(key, VEHICLE_SEQ.get(key, 0), store)
     if changed:
@@ -2324,7 +2454,7 @@ def spawn_ground_item(c, state, item_id, count):
     if not valid_ground_pos(position):
         position = load_realm_spawn(key)
     if not valid_ground_pos(position):
-        position = ([70.7053, 65.0, 64.4698]
+        position = (list(DEFAULT_HALL_SPAWN)
                     if (realm or {}).get("kind") == "hall" else [0.0, 64.0, 0.0])
     position = list(position)
     ground_id = int.from_bytes(os.urandom(8), "little")
@@ -2369,6 +2499,8 @@ def send_realm_list(c):
 def realm_info_text(state):
     realm = state.get("realm") or {"kind": "hall"}
     kind = realm.get("kind")
+    if is_real_hall(realm):
+        return "Realm: the real Hall (official snapshot, read-only)"
     if kind == "hall":
         return "Realm: the Hall"
     if kind == "home":
@@ -2554,6 +2686,9 @@ def worldedit_select(c, state, slot):
 def worldedit_set(c, state, arg_text):
     if not is_admin(state):
         command_notice(c, state, "WorldEdit is admin-only.")
+        return
+    if is_real_hall(state.get("realm")):
+        command_notice(c, state, "The real Hall is read-only.")
         return
     if not arg_text:
         command_notice(c, state, "Use //set <block>.")
@@ -2799,6 +2934,8 @@ def resolve_local_realm(state, query):
     key_cf = query.casefold()
     if key_cf in ("hall", "the hall", "hallway"):
         return {"kind": "hall"}, "Hall", "hall"
+    if key_cf in ("real hall", "the real hall", "official hall", "real-hall"):
+        return REAL_HALL, "the real Hall", "hall"
     if key_cf in ("home", "my home"):
         return {"kind": "home", "owner": state["id"]}, "Home", "home"
     dimensions = dict(REFERENCE_DIMENSIONS)
@@ -2837,7 +2974,10 @@ def resolve_local_realm(state, query):
         if len(matches) == 1:
             target = matches[0]
     if target is not None and isinstance(target.get("realm"), dict):
-        return dict(target["realm"]), target["name"], "player"
+        peer_realm = target["realm"]
+        if not is_real_hall(peer_realm):
+            peer_realm = dict(peer_realm)
+        return peer_realm, target["name"], "player"
     return None, None, None
 
 
@@ -2847,7 +2987,8 @@ def realm_list_lines(query=""):
     for entry in dimensions:
         title = (entry.get("title") or entry.get("key") or "").casefold()
         by_title[title] = by_title.get(title, 0) + 1
-    lines = ["- Hall", "- Your home"]
+    lines = ["- Hall", "- The real Hall (official snapshot, read-only; /hall)",
+             "- Your home"]
     for entry in dimensions:
         title = entry.get("title") or entry.get("key")
         key = entry.get("key")
@@ -2908,6 +3049,27 @@ def teleport_player(c, state, pos):
     return True
 
 
+def teleport_vertical(c, state, parts, direction):
+    """`/up <n>` / `/down <n>`: vertical `/tp ~ ~±n ~` from the latest pose."""
+    name = "/up" if direction > 0 else "/down"
+    blocks = None
+    if len(parts) == 2:
+        try:
+            blocks = int(parts[1])
+        except (TypeError, ValueError):
+            blocks = None
+    if blocks is None or not 1 <= blocks <= 1024:
+        command_notice(c, state, f"Use {name} <blocks> (1-1024).")
+        return
+    base = state.get("pos")
+    if not (isinstance(base, list) and len(base) == 3
+            and all(isinstance(v, (int, float)) and math.isfinite(v) for v in base)):
+        command_notice(c, state, "Position is not available yet.")
+        return
+    teleport_player(c, state, [float(base[0]), float(base[1]) + direction * blocks,
+                               float(base[2])])
+
+
 def position_text(state):
     pos = state.get("pos")
     if not (isinstance(pos, list) and len(pos) == 3
@@ -2932,6 +3094,113 @@ def set_spawn_here(c, state):
         return
     label = "Hall spawn" if key == "hall" else "Spawn point"
     command_notice(c, state, f"{label} set to {_format_position(pos)}.")
+
+
+def chest_look_target(state, cells):
+    """First chest cell along the player's view ray (reach 6 blocks), or None."""
+    pos = state.get("pos")
+    if not (isinstance(pos, list) and len(pos) == 3
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                    and math.isfinite(v) for v in pos)):
+        return None
+    yaw = state.get("yaw")
+    if (not isinstance(yaw, (int, float)) or isinstance(yaw, bool)
+            or not math.isfinite(yaw)):
+        yaw = 0.0
+    pitch = 0.0
+    motion = state.get("motion")
+    if type(motion) is int:
+        raw = (motion >> 16) & 0xFF
+        pitch = math.radians(raw - 256 if raw >= 128 else raw)
+    eye = [float(pos[0]), float(pos[1]) + EYE_HEIGHT, float(pos[2])]
+    dx = -math.sin(yaw) * math.cos(pitch)
+    dy = math.sin(pitch)
+    dz = -math.cos(yaw) * math.cos(pitch)
+    step = 0.05
+    t = 0.0
+    while t <= CHEST_REACH:
+        pkey = pos_key([math.floor(eye[0] + dx * t),
+                        math.floor(eye[1] + dy * t),
+                        math.floor(eye[2] + dz * t)])
+        if pkey in cells:
+            return list(parse_pos_key(pkey))
+        t += step
+    return None
+
+
+def chest_nearest(state, cells):
+    """Nearest chest cell within 4 blocks of the player, or None."""
+    pos = state.get("pos")
+    if not (isinstance(pos, list) and len(pos) == 3
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                    and math.isfinite(v) for v in pos)):
+        return None
+    eye = [float(pos[0]), float(pos[1]) + EYE_HEIGHT, float(pos[2])]
+    best = None
+    for pkey in cells:
+        cell_pos = parse_pos_key(pkey)
+        center = [cell_pos[0] + 0.5, cell_pos[1] + 0.5, cell_pos[2] + 0.5]
+        dist = math.dist(eye, center)
+        if dist <= CHEST_NEAREST and (best is None or dist < best[0]):
+            best = (dist, list(cell_pos))
+    return best[1] if best is not None else None
+
+
+def chest_lock_command(c, state, parts):
+    """`/lock` / `/lock <x> <y> <z>`: toggle the lock of one whole chest."""
+    realm = state.get("realm") or {"kind": "hall"}
+    key = realm_key(realm)
+    target = None
+    if len(parts) == 4:
+        try:
+            target = _clean_chest_pos([int(v) for v in parts[1:]])
+        except (ValueError, TypeError):
+            command_notice(c, state, "Use /lock or /lock <x> <y> <z>.")
+            return
+    elif len(parts) != 1:
+        command_notice(c, state, "Use /lock or /lock <x> <y> <z>.")
+        return
+    with lock:
+        data = load_chest_data(key)
+        cells = data["cells"]
+        if target is not None:
+            pkey = pos_key(target)
+            if pkey not in cells:
+                command_notice(c, state, "There is no chest at "
+                               f"{target[0]}, {target[1]}, {target[2]}.")
+                return
+        else:
+            hit = chest_look_target(state, cells) or chest_nearest(state, cells)
+            if hit is None:
+                command_notice(c, state, "Look at a chest (or stand within "
+                               "4 blocks of one) to lock it.")
+                return
+            target = hit
+            pkey = pos_key(target)
+        members = chest_box_members(cells, pkey)
+        lock_info = chest_box_lock(cells, pkey)
+        if lock_info is not None:
+            if lock_info["id"] != state["id"] and not is_admin(state):
+                who = lock_info["name"] or "another player"
+                command_notice(c, state, f"Only {who} or an admin can "
+                               "unlock this chest.")
+                return
+            for member in members:
+                cells[member]["lock"] = None
+            data["revision"] = int(data.get("revision", 0)) + 1
+            save_chest_data(key, data)
+            command_notice(c, state, "Chest unlocked.")
+            return
+        if (realm.get("kind") == "home" and realm.get("owner") != state["id"]
+                and not is_admin(state)):
+            command_notice(c, state, "Only the Home owner can lock chests here.")
+            return
+        entry = {"id": state["id"], "name": state.get("name") or ""}
+        for member in members:
+            cells[member]["lock"] = dict(entry)
+        data["revision"] = int(data.get("revision", 0)) + 1
+        save_chest_data(key, data)
+        command_notice(c, state, "Chest locked.")
 
 
 def dot_command(c, state, text):
@@ -2966,6 +3235,8 @@ def dot_command(c, state, text):
         set_spawn_here(c, state)
     elif head == ".tp":
         teleport_player(c, state, parse_tp_position(parts, state))
+    elif head in (".up", ".down"):
+        teleport_vertical(c, state, parts, 1 if head == ".up" else -1)
     elif head in (".tpa", ".tpahere"):
         if not arg_text:
             command_notice(c, state, f"Use {head} <player>")
@@ -3153,6 +3424,11 @@ def dot_command(c, state, text):
     elif head == ".hub" and len(parts) == 1:
         join_realm(c, state, {"kind": "hall"})
         command_notice(c, state, "Joining Hall")
+    elif head == ".hall" and len(parts) == 1:
+        join_realm(c, state, REAL_HALL)
+        command_notice(c, state, "Joining the real Hall")
+    elif head == ".hall":
+        command_notice(c, state, "Use /hall")
     elif head == ".killall" and len(parts) == 1:
         kill_all_mobs(c, state)
     elif head in (".d", ".drop") and len(parts) in (2, 3):
@@ -3174,6 +3450,8 @@ def dot_command(c, state, text):
         send_notice_tests(c, state, reset=True)
     elif head in (".g", ".dupe"):
         command_notice(c, state, "inventory grants need the proxy; the local server can .d")
+    elif head == ".lock":
+        chest_lock_command(c, state, parts)
     else:
         command_notice(c, state, f"unknown cheat command: {head}")
 
@@ -3355,6 +3633,7 @@ def reset_hall_snowman_if_empty():
     with lock:
         if HALL_SNOWMAN_ACTIVE and not any(
                 peer.get("joined") and (peer.get("realm") or {}).get("kind") == "hall"
+                and not is_real_hall(peer.get("realm"))
                 for peer in SESSIONS.values()):
             HALL_SNOWMAN_ACTIVE = False
 
@@ -3362,7 +3641,7 @@ def reset_hall_snowman_if_empty():
 def maybe_spawn_hall_snowman(c, state, realm):
     """Ask one Hall client to spawn the single walking hub snowman actor."""
     global HALL_SNOWMAN_ACTIVE
-    if (not isinstance(realm, dict) or realm.get("kind") != "hall"
+    if (not isinstance(realm, dict) or realm.get("kind") != "hall" or is_real_hall(realm)
             or not state.get("client_info") or not state.get("joined")
             or state.get("pos") is None):
         return
@@ -3796,7 +4075,8 @@ def handle(c, addr):
     log(f"accept {addr}")
     state = {"id": None, "name": "Player", "joined": False, "pages": {}, "realm": None,
              "pos": None, "book_offset": 0, "day_lock": DAY_LOCK_DEFAULT,
-             "clock_time": DAY_TIME, "day_lock_last_sent": 0.0}
+             "clock_time": DAY_TIME, "day_lock_last_sent": 0.0,
+             "watched_realms": []}
     try:
         for msg in recv_frames(c):
             t = msg.get("type")
@@ -3805,6 +4085,12 @@ def handle(c, addr):
                 send(c, {"type": "error", "message": "Log in first."})
                 continue
             realm = state.get("realm") or {"kind": "home", "owner": state["id"]}
+            if (is_real_hall(state.get("realm"))
+                    and isinstance(msg.get("realm"), dict)
+                    and msg["realm"].get("kind") == "hall"):
+                # The client only knows {"kind":"hall"}; keep the real Hall's
+                # private storage key for this session.
+                msg["realm"] = state["realm"]
 
             if t == "hello":
                 name = msg.get("name") or "Player"
@@ -3901,6 +4187,7 @@ def handle(c, addr):
                                            for px, pz in ((64.0, 64.0), (67.0, 64.0))))
                     if (r.get("kind") == "home" and first_page
                             and (state.get("realm") or {}).get("kind") == "hall"
+                            and not is_real_hall(state.get("realm"))
                             and near_portal):
                         join_realm(c, state, r)
                 except ValueError as exc:
@@ -3908,8 +4195,18 @@ def handle(c, addr):
                     send(c, {"type": "error", "message": "Realm preview is not available locally."})
             elif t == "mirror_glow":
                 charge = msg.get("charge")
+                if type(charge) is not int or not 0 <= charge <= 255:
+                    continue
+                state["mirror_charge"] = charge
                 realm_now = state.get("realm") or {}
-                if (type(charge) is int and charge == 255
+                if state.get("joined") and state.get("pos") is not None:
+                    # The official 1602 server relays a charging player's glow
+                    # to the other players in the realm, adding the sender's
+                    # realm and feet position (captured S>C shape).
+                    broadcast_realm(realm_now, {"type": "mirror_glow", "realm": realm_now,
+                                                "feet": state["pos"], "charge": charge},
+                                    exclude=state["id"])
+                if (charge == 255
                         and not (realm_now.get("kind") == "home"
                                  and realm_now.get("owner") == state.get("id"))):
                     home = {"kind": "home", "owner": state.get("id")}
@@ -3987,6 +4284,15 @@ def handle(c, addr):
                 r = msg.get("realm") if isinstance(msg.get("realm"), dict) else realm
                 if r != state.get("realm"):
                     r = realm
+                if is_real_hall(r):
+                    command_notice(c, state, "The real Hall is read-only.")
+                    pos = msg.get("position")
+                    send(c, {"type": "sign_rejected", "realm": r,
+                             "entry": {"position": pos if isinstance(pos, list) else [0, 0, 0],
+                                       "revision": 0,
+                                       "sign": msg.get("sign") if isinstance(msg.get("sign"), dict) else None},
+                             "reason": "invalid"})
+                    continue
                 key = realm_key(r)
                 pos = msg.get("position")
                 has_sign = "sign" in msg
@@ -4079,10 +4385,17 @@ def handle(c, addr):
                     data = load_chest_data(key)
                     stores = []
                     locked = []
+                    notices = []
                     for pos in cells_list:
                         pkey = pos_key(pos)
                         cell = data["cells"].get(pkey)
-                        if (isinstance(cell, dict) and cell.get("grave")
+                        refused = chest_box_locked_by_other(data["cells"], pkey, state)
+                        if refused is not None:
+                            locked.append(pkey)
+                            stores.append({"position": pos, "items": []})
+                            notices.append("This chest is locked by "
+                                           f"{refused['name'] or 'another player'}.")
+                        elif (isinstance(cell, dict) and cell.get("grave")
                                 and isinstance(cell.get("owner"), str)
                                 and cell["owner"] != state["id"]):
                             locked.append(pkey)
@@ -4095,6 +4408,8 @@ def handle(c, addr):
                                            "locked": locked, "parts": {}}
                     send(c, {"type": "chest_opened", "realm": r,
                              "request": request, "stores": stores})
+                    for text in notices:
+                        command_notice(c, state, text)
             elif t == "chest_part":
                 r = msg.get("realm") if isinstance(msg.get("realm"), dict) else realm
                 request = msg.get("request")
@@ -4130,7 +4445,8 @@ def handle(c, addr):
                     for pkey in session.get("cells", []):
                         existing = cells.get(pkey)
                         part = session.get("parts", {}).get(pkey)
-                        if pkey in locked:
+                        if (pkey in locked
+                                or chest_box_locked_by_other(cells, pkey, state) is not None):
                             if existing is not None:
                                 existing["open"] = False
                             touched.append(pkey)
@@ -4178,10 +4494,17 @@ def handle(c, addr):
                     cells = data["cells"]
                     stores = []
                     changed_entries = []
+                    notices = []
                     dirty = False
                     for pos in cells_list:
                         pkey = pos_key(pos)
                         cell = cells.get(pkey)
+                        refused = chest_box_locked_by_other(cells, pkey, state)
+                        if refused is not None:
+                            stores.append({"position": pos, "items": []})
+                            notices.append("This chest is locked by "
+                                           f"{refused['name'] or 'another player'}.")
+                            continue
                         if cell is None:
                             cell = {"items": [], "owner": None, "grave": False,
                                     "box": f"chest:{pkey}", "open": True}
@@ -4200,6 +4523,8 @@ def handle(c, addr):
                                            "cells": [pos_key(pos) for pos in cells_list]}
                     send(c, {"type": "chest_opened", "realm": r,
                              "request": request, "stores": stores})
+                    for text in notices:
+                        command_notice(c, state, text)
                     if dirty:
                         broadcast_chests_changed(r, cells,
                                                  {pos_key(e["position"]) for e in changed_entries})
@@ -4225,6 +4550,12 @@ def handle(c, addr):
                         cell = {"items": [], "owner": None, "grave": False,
                                 "box": f"chest:{pkey}", "open": False}
                         cells[pkey] = cell
+                    refused = chest_box_locked_by_other(cells, pkey, state)
+                    if refused is not None:
+                        send(c, {"type": "chest_edited", "realm": r, "edit": edit, "kept": True})
+                        command_notice(c, state, "This chest is locked by "
+                                       f"{refused['name'] or 'another player'}.")
+                        continue
                     if (cell.get("grave") and isinstance(cell.get("owner"), str)
                             and cell["owner"] != state["id"]):
                         send(c, {"type": "chest_edited", "realm": r, "edit": edit, "kept": True})
@@ -4285,7 +4616,7 @@ def handle(c, addr):
             elif t == "get_vehicles":
                 key = realm_key(realm)
                 with lock:
-                    vehicles = list(vehicle_store(key).values())
+                    vehicles = [vehicle_entry(v) for v in vehicle_store(key).values()]
                 send(c, {"type": "vehicles", "realm": realm,
                          "vehicles": vehicles, "next": None})
             elif t in ("place_vehicle", "move_vehicle", "take_vehicle", "ride_vehicle"):
@@ -4313,7 +4644,7 @@ def handle(c, addr):
                             "id": vid, "seq": seq})
                         broadcast_realm(packet_realm, {
                             "type": "vehicle_news", "realm": packet_realm,
-                            "vehicles": [vehicle], "gone": []})
+                            "vehicles": [vehicle_entry(vehicle)], "gone": []})
                 elif t == "move_vehicle":
                     vid = msg.get("id")
                     new_state = msg.get("state") if isinstance(msg.get("state"), dict) else None
@@ -4360,15 +4691,28 @@ def handle(c, addr):
                                 if ok:
                                     save_vehicle_data(key, VEHICLE_SEQ.get(key, 0), store)
                                     updated = target
-                        try:
-                            send(c, {"type": "vehicle_ride", "realm": packet_realm,
-                                     "id": vid, "ok": ok})
-                        except OSError:
-                            pass
-                        if updated is not None:
+                        if ok and on is False:
+                            # The official server does not answer a dismount with
+                            # vehicle_ride: it re-broadcasts the parked vehicle
+                            # (held) and then releases network authority with a
+                            # vehicle_moved state:null so the client keeps
+                            # simulating the cart's momentum.
                             broadcast_realm(packet_realm, {
                                 "type": "vehicle_news", "realm": packet_realm,
-                                "vehicles": [updated], "gone": []})
+                                "vehicles": [vehicle_entry(updated)], "gone": []})
+                            broadcast_realm(packet_realm, {
+                                "type": "vehicle_moved", "realm": packet_realm,
+                                "id": vid, "by": state["id"], "state": None})
+                        else:
+                            try:
+                                send(c, {"type": "vehicle_ride", "realm": packet_realm,
+                                         "id": vid, "ok": ok})
+                            except OSError:
+                                pass
+                            if updated is not None:
+                                broadcast_realm(packet_realm, {
+                                    "type": "vehicle_news", "realm": packet_realm,
+                                    "vehicles": [vehicle_entry(updated)], "gone": []})
                 elif t == "take_vehicle":
                     vid = msg.get("id")
                     request = msg.get("request")
@@ -4654,6 +4998,8 @@ def handle(c, addr):
                         set_spawn_here(c, state)
                     elif slash_cmd == "tp":
                         teleport_player(c, state, parse_tp_position(slash_parts, state))
+                    elif slash_cmd in ("up", "down"):
+                        teleport_vertical(c, state, slash_parts, 1 if slash_cmd == "up" else -1)
                     elif slash_cmd in ("tpa", "tpahere", "tpaccept", "tpdeny"):
                         dot_command(c, state, "." + slash_text[1:])
                     elif slash_cmd == "killall" and len(slash_parts) == 1:
@@ -4698,6 +5044,8 @@ def handle(c, addr):
                         set_spawn_here(c, state)
                     elif cmd == "tp":
                         teleport_player(c, state, parse_tp_position(parts, state))
+                    elif cmd in ("up", "down"):
+                        teleport_vertical(c, state, parts, 1 if cmd == "up" else -1)
                     elif cmd in ("tpa", "tpahere", "tpaccept", "tpdeny"):
                         dot_command(c, state, "." + text[1:].strip())
                     elif cmd == "killall" and len(parts) == 1:
@@ -4718,7 +5066,8 @@ def handle(c, addr):
                     elif cmd == "op":
                         send(c, {"type": "operator", "op": is_admin(state)})
                     elif cmd == "hall":
-                        send(c, {"type": "error", "message": "Use the world's Hallway menu or /dim hall to switch."})
+                        join_realm(c, state, REAL_HALL)
+                        command_notice(c, state, "Joining the real Hall")
                     elif cmd == "home":
                         join_realm(c, state, {"kind": "home", "owner": state["id"]})
                     elif cmd in ("visit", "go") and len(parts) == 2:
@@ -4805,6 +5154,28 @@ def handle(c, addr):
                 r = msg.get("realm") or state.get("realm") or realm
                 key = realm_key(r)
                 edits = msg.get("edits")
+                if is_real_hall(state.get("realm")) and isinstance(edits, list) and edits:
+                    try:
+                        for edit in edits:
+                            encode_cell(edit)
+                    except (ValueError, KeyError, TypeError, struct.error):
+                        send(c, {"type": "error", "message": "Could not save block edits"})
+                        continue
+                    with lock:
+                        ent = REALMS.setdefault(realm_key(state["realm"]), new_realm(state["realm"]))
+                        corrected = []
+                        for edit in edits:
+                            prev, material = current_block_cell(state["realm"], tuple(edit["position"]))
+                            restored = {"position": list(edit["position"]),
+                                        "state": prev if isinstance(prev, int) else 0}
+                            if material is not None:
+                                restored["material"] = material
+                            corrected.append(restored)
+                        broadcast_blocks_changed(state["realm"], ent["revision"],
+                                                 state["id"], corrected, {},
+                                                 ack_edits=edits)
+                    command_notice(c, state, "The real Hall is read-only.")
+                    continue
                 try:
                     if r != state.get("realm") or not isinstance(edits, list) or not edits:
                         raise ValueError("realm not editable or empty edit batch")
@@ -4815,18 +5186,37 @@ def handle(c, addr):
                         ed = load_edits(key)
                         chest_data = load_chest_data(key)
                         chest_cells = chest_data["cells"]
+                        explosion = explosion_like_edits(edits)
                         corrected = []
                         broken = []
+                        refusals = []
                         for edit in edits:
                             pos = list(edit["position"])
                             new_state = edit["state"]
                             prev, prev_material = current_block_cell(r, tuple(pos))
-                            prev_edit = {"position": pos, "state": prev}
+                            prev_edit = {"position": pos,
+                                         "state": prev if isinstance(prev, int) else 0}
                             if prev_material is not None:
                                 prev_edit["material"] = prev_material
+                            cell = chest_cells.get(pos_key(pos))
+                            refused = chest_box_locked_by_other(chest_cells, pos_key(pos), state)
+                            if refused is not None and new_state != prev:
+                                # Only the locking player (or an admin) may
+                                # change a locked chest; echo the old state so
+                                # the client restores it.
+                                corrected.append(prev_edit)
+                                refusals.append("This chest is locked by "
+                                                f"{refused['name'] or 'another player'}.")
+                                continue
+                            if explosion and cell is not None and new_state != prev:
+                                # TNT/wand blasts are bulk air edits; a chest
+                                # must survive them like the client protects
+                                # other chest types.
+                                corrected.append(prev_edit)
+                                refusals.append("Chests cannot be destroyed by explosions.")
+                                continue
                             if (isinstance(prev, int) and (prev >> 6) == GRAVESTONE_BLOCK_ID
                                     and new_state != prev):
-                                cell = chest_cells.get(pos_key(pos))
                                 owner = cell.get("owner") if isinstance(cell, dict) else None
                                 if isinstance(owner, str) and owner != state["id"]:
                                     # Non-owners cannot break or replace someone else's
@@ -4914,6 +5304,8 @@ def handle(c, addr):
                                                      set(removed_cells))
                         for owner in affected_owners:
                             send_grave_owned(owner, r, key)
+                        for text in dict.fromkeys(refusals):
+                            command_notice(c, state, text)
                 except (ValueError, KeyError, TypeError, struct.error, OSError) as exc:
                     log(f"block edit rejected: {exc!r}")
                     send(c, {"type": "error", "message": "Could not save block edits"})
@@ -4956,6 +5348,32 @@ def handle(c, addr):
                 maybe_spawn_hall_snowman(c, state, realm)
             elif t == "wearing":
                 pass
+            elif t == "watch_realms":
+                watched = normalize_watch_realms(msg.get("realms"), state)
+                if watched is None:
+                    send(c, {"type": "error", "message": "Invalid realm watch list."})
+                    continue
+                state["watched_realms"] = watched
+                for r in watched:
+                    send_watched_poses(c, r)
+            elif t == "take_player_head":
+                request = msg.get("request")
+                position = msg.get("position")
+                take_realm = (msg.get("realm") if isinstance(msg.get("realm"), dict)
+                              else (state.get("realm") or {"kind": "hall"}))
+                if (type(request) is not int or not 0 <= request < 2**32
+                        or not isinstance(position, list) or len(position) != 3
+                        or not all(type(v) is int for v in position)
+                        or take_realm.get("kind") not in ("hall", "home", "dimension")):
+                    send(c, {"type": "error", "message": "Invalid player head request."})
+                    continue
+                # No player head is stored locally, so a take can never
+                # succeed. The official server answers a Hall take with this
+                # rejection (captured shape: realm, request, reason).
+                reason = ("Join an editable world before placing or taking a player head."
+                          if take_realm.get("kind") == "hall" else "No player head is placed there.")
+                send(c, {"type": "player_head_edit_rejected", "realm": take_realm,
+                         "request": request, "reason": reason})
             else:
                 log(f"  (unhandled {t})")
     except Exception as e:
@@ -4985,12 +5403,57 @@ CELLS = open(os.environ.get("PEBBLE_HOME_CELLS", os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "snapshot_cells.txt"))).read().strip()
 HALL_CELLS = open(os.environ.get("PEBBLE_HALL_CELLS", os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "hall_cells.txt"))).read().strip()
+
+
+def _real_hall_path():
+    """Captured official Hall snapshot: explicit setting, else the Hall base."""
+    explicit = os.environ.get("PEBBLE_REAL_HALL_CELLS")
+    if explicit:
+        return explicit
+    default = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hall_cells.txt")
+    return default if os.path.isfile(default) else None
+
+
+_REAL_HALL_PATH = _real_hall_path()
+REAL_HALL_CELLS = (open(_REAL_HALL_PATH).read().strip()
+                   if _REAL_HALL_PATH else HALL_CELLS)
 EMPTY_CELLS = base64.b64encode(gzip.compress(b"")).decode()
 REALMS = {}
+DEFAULT_HALL_SPAWN = [70.7053, 65.0, 64.4698]
+REAL_HALL_KEY = "real-hall"
+
+
+class HallRealm(dict):
+    """Hall realm reference carrying a private storage key.
+
+    The key is an attribute, not an item, so frames still serialize exactly
+    ``{"kind": "hall"}`` and the client renders its built-in Hall.
+    """
+
+    def __init__(self, key=None):
+        super().__init__(kind="hall")
+        self.key = key
+
+    def __eq__(self, other):
+        return (dict.__eq__(self, other) is True
+                and getattr(other, "key", None) == self.key)
+
+    def __ne__(self, other):
+        return not self.__eq__(other)
+
+
+REAL_HALL = HallRealm(REAL_HALL_KEY)
+
+
+def is_real_hall(r):
+    return isinstance(r, HallRealm) and r.key is not None
+
 
 def realm_key(r):
     k = r.get("kind") or "home"
-    return k if k == "hall" else f"{k}:{r.get('owner') or r.get('key')}"
+    if k == "hall":
+        return "hall" if getattr(r, "key", None) is None else f"hall:{r.key}"
+    return f"{k}:{r.get('owner') or r.get('key')}"
 
 def new_realm(r):
     hall = r.get("kind") == "hall"
@@ -5010,7 +5473,8 @@ def new_realm(r):
     return {"revision": max(1342, load_revision(realm_key(r))) if hall else load_revision(realm_key(r)),
             "seed": None if hall else seed,
             "terrain": None if hall else info.get("terrain", 8),
-            "cells": HALL_CELLS if hall else (CELLS if r == {"kind": "home", "owner": FIXED} else "")}
+            "cells": ((REAL_HALL_CELLS if is_real_hall(r) else HALL_CELLS) if hall
+                      else (CELLS if r == {"kind": "home", "owner": FIXED} else ""))}
 
 def dimension_info(r):
     ent = REALMS.setdefault(realm_key(r), new_realm(r))
@@ -5087,7 +5551,7 @@ def current_block_cell(r, pos):
         value = ed[k]
         return edit_state(value), edit_material(value)
     if (r or {}).get("kind") == "hall":
-        _raw, decodable, ordered, _raw_mod = _hall_base()
+        _raw, decodable, ordered, _raw_mod = _hall_base(hall_base_cells(r))
         if decodable:
             i = bisect.bisect_left(ordered, tuple(pos), key=lambda item: item[0])
             if i < len(ordered) and ordered[i][0] == tuple(pos):
@@ -5106,7 +5570,7 @@ def base_block_cell(r, pos):
     """Return (state, material) of the pre-edit base cell, or (0, None)."""
     key = realm_key(r)
     if (r or {}).get("kind") == "hall":
-        _raw, decodable, ordered, _raw_mod = _hall_base()
+        _raw, decodable, ordered, _raw_mod = _hall_base(hall_base_cells(r))
         if decodable:
             i = bisect.bisect_left(ordered, tuple(pos), key=lambda item: item[0])
             if i < len(ordered) and ordered[i][0] == tuple(pos):
@@ -5209,11 +5673,17 @@ HALL_BASE_CACHE = {}
 SNAPSHOT_PAGE_CELLS = 1024
 
 
-def _hall_raw():
-    cached = HALL_BASE_CACHE.get("raw")
-    if cached is not None and cached[0] == HALL_CELLS:
-        return cached[1], cached[2]
-    raw = base64.b64decode(HALL_CELLS)
+def hall_base_cells(r):
+    """Base Hall snapshot for a realm: the real Hall or our customized Hub."""
+    return REAL_HALL_CELLS if is_real_hall(r) else HALL_CELLS
+
+
+def _hall_raw(cells=None):
+    cells = HALL_CELLS if cells is None else cells
+    cached = HALL_BASE_CACHE.get(("raw", cells))
+    if cached is not None:
+        return cached
+    raw = base64.b64decode(cells)
     fast = len(raw) % 7 == 0
     if fast:
         prev = None
@@ -5226,22 +5696,23 @@ def _hall_raw():
                 fast = False
                 break
             prev = pos
-    HALL_BASE_CACHE["raw"] = (HALL_CELLS, raw, fast)
+    HALL_BASE_CACHE[("raw", cells)] = (raw, fast)
     return raw, fast
 
 
-def _hall_base():
-    cached = HALL_BASE_CACHE.get("hall")
+def _hall_base(cells=None):
+    cells = HALL_CELLS if cells is None else cells
+    cached = HALL_BASE_CACHE.get(("base", cells))
     if cached is not None:
         return cached
-    raw, _fast = _hall_raw()
+    raw, _fast = _hall_raw(cells)
     try:
-        cells = decode_snapshot_cells(raw)
+        decoded = decode_snapshot_cells(raw)
     except ValueError:
-        cells = None
-    ordered = sorted(cells.items()) if cells is not None else None
-    result = (raw, cells is not None, ordered, len(raw) % 7)
-    HALL_BASE_CACHE["hall"] = result
+        decoded = None
+    ordered = sorted(decoded.items()) if decoded is not None else None
+    result = (raw, decoded is not None, ordered, len(raw) % 7)
+    HALL_BASE_CACHE[("base", cells)] = result
     return result
 
 
@@ -5284,9 +5755,10 @@ def _build_snapshot_chunks(r, revision, viewer_id=None):
     key = realm_key(r)
     hidden = hidden_grave_positions(r, viewer_id) if viewer_id else set()
     if r.get("kind") == "hall":
+        base_cells = hall_base_cells(r)
         edit_map = {}
         has_material = False
-        for pos_key, value in load_edits(key).items():
+        for pos_key, value in ({} if is_real_hall(r) else load_edits(key)).items():
             state = edit_state(value)
             if state is None:
                 continue
@@ -5295,12 +5767,12 @@ def _build_snapshot_chunks(r, revision, viewer_id=None):
             edit_map[tuple(int(v) for v in pos_key.split(","))] = value
             if edit_material(value) is not None:
                 has_material = True
-        raw, fast = _hall_raw()
+        raw, fast = _hall_raw(base_cells)
         if fast and not has_material:
             ordinary = {pos: edit_state(value) for pos, value in edit_map.items()}
             chunks = _build_hall_fast_chunks(raw, ordinary)
         else:
-            raw, decodable, base_ordered, raw_mod = _hall_base()
+            raw, decodable, base_ordered, raw_mod = _hall_base(base_cells)
             if not decodable:
                 # Keep malformed/legacy fixture bytes byte-for-byte.
                 chunks = [raw]
@@ -5390,6 +5862,10 @@ def join_realm(c, state, r):
             send(c, {"type": "signs", "realm": r,
                      "revision": data["revision"],
                      "entries": entries, "next": None})
+            if is_real_hall(r):
+                pos = load_realm_spawn(realm_key(r)) or list(DEFAULT_HALL_SPAWN)
+                state["pos"] = pos
+                send(c, {"type": "teleported", "target": pos})
         else:
             send(c, {"type": "joined", "realm": r, "seed": ent["seed"],
                      "terrain": ent["terrain"], "revision": ent["revision"],
