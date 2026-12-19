@@ -70,6 +70,9 @@ and `--saves` override these paths.
 | [`REHARVEST.md`](REHARVEST.md) | Re-deriving offsets after a Pebble client update |
 | [`../../MOD_COMMANDS.md`](../../MOD_COMMANDS.md) | Complete command reference for clientside, proxy and local-server commands |
 
+The opt-in `--world-size` experiment (moving the horizontal wrap; not part of
+the roster) is documented in [`../../docs/WORLD_SIZE.md`](../../docs/WORLD_SIZE.md).
+
 ## Built-in mods
 
 The default launch loads all 15 mods (91 patches) from Python definitions in

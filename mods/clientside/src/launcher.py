@@ -23,7 +23,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from . import memory_patch, pbmod
+from . import memory_patch, pbmod, world_size_1602
 
 BUILD = "2026121602"
 
@@ -129,6 +129,11 @@ def main(argv=None):
     parser.add_argument("--list", action="store_true", help="show the patches in each mod")
     parser.add_argument("--archived", action="store_true",
                         help="also load archived mods (not in the default roster)")
+    parser.add_argument("--world-size", type=int, default=None, metavar="BLOCKS",
+                        help="experimental opt-in: set the world chunk-grid width "
+                             f"({world_size_1602.MIN_BLOCKS}..{world_size_1602.MAX_BLOCKS} "
+                             "blocks, multiple of 16) so the horizontal wrap moves; "
+                             "not part of the default roster")
     args = parser.parse_args(argv)
     if args.local and args.proxy:
         parser.error("choose either --local or --proxy")
@@ -145,6 +150,10 @@ def main(argv=None):
         args.list = True
     source = args.game.read_bytes() if args.game.is_file() else None
     mods = load_mods(args, source)
+    if args.world_size is not None:
+        if source is None:
+            raise SystemExit(f"Game executable not found: {args.game}")
+        mods = mods + [world_size_1602.make_mod(source, args.world_size)]
     if args.list:
         for mod in mods:
             print(f"{mod['name']} {mod['version']}  target build {mod['target_build']}")
