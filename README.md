@@ -28,7 +28,7 @@ which is plain text. The emulator is incomplete and not production-ready.
 - `_re/extracted/` — 6 heuristic WGSL text windows, 4,500 JSON gameplay rows,
   source-module map, panic anchors
 - `_re/scripts/` — Ghidra headless scripts used
-- `PROTOCOL.md` — wire format, message catalog, server overrides
+- `docs/protocol/PROTOCOL.md` — wire format, message catalog, server overrides
 - `client/` — minimal Tkinter GUI test client (console + in-game window; official,
   local emulator, proxy and custom server selection; playable actions and realms)
 - `_re/server.py` and related modules — experimental local emulator and tests
@@ -57,7 +57,7 @@ verified static deltas from the 2026121602 offset reports; docs that still cite
   `grey_oak_sapling`/Ash Sapling is record 324 (ID 80 data 8); records
   325–330 shifted accordingly. `magma_crystal`/`magma_crystal_block` display
   as Magnetic Crystal/Block, `genie_chest` as Dimensional Chest, and
-  `jelly_red` as Liquid Jelly. See `docs/BLOCKS.md` for the full table.
+  `jelly_red` as Liquid Jelly. See `docs/src/blocks/BLOCKS.md` for the full table.
 - **Mobs/entities**: death causes grew 42 -> 43 (`dwarf` inserted at index 3);
   model keys went 161 -> 159: 7 were added (`horse`, `deer`, `crusher`,
   `copper_pipe`, `stone_furnace`, `held_fishing_rod`, `fishing_bobber`) and 9
@@ -67,7 +67,7 @@ verified static deltas from the 2026121602 offset reports; docs that still cite
   parts, no `dwarf.bbmodel`).
 - **Commands**: the 1207 `/help` and `/summon` string tables are **gone** in
   1602. `/help` is now ten inline fragments in the dispatcher
-  (`docs/COMMANDS.md` has the exact text). The stock dispatcher has only
+  (`docs/mods/COMMANDS.md` has the exact text). The stock dispatcher has only
   `/help` (`/?`, `/command`), `/home`, `/list`, `/mute`, `/unmute`,
   `/leaderboard` (`/top`, `/lb`), `/realm`, `/reply` (`/rep`, `/r`),
   `/visit`, `/msg` (`/message`), `/tpa`, `/tpaccept`, `/friend`
@@ -77,7 +77,7 @@ verified static deltas from the 2026121602 offset reports; docs that still cite
   commands (including `/give`, `/new`, `/heal`, `/fly`, `/spawnpoint`,
   `/speed` and `/summon`) have no stock 1602 arm. The clientside
   `summon-1602` mod supplies `/summon` through `.s <mob>` for the 27 known
-  1602 mob kinds `0..26` (see [`docs/ENTITIES.md`](docs/ENTITIES.md)); there
+  1602 mob kinds `0..26` (see [`docs/src/entities/ENTITIES.md`](docs/src/entities/ENTITIES.md)); there
   is no snowman mob kind in 1602 (snowmen are separate 0x90-byte snowfolk
   records). The 13-entry multiplayer command table is unchanged.
 - **Protocol / network**: a full 1602 enum rescan found **139 client message
@@ -90,12 +90,12 @@ verified static deltas from the 2026121602 offset reports; docs that still cite
   `combatants`/`hit_refused`, `ground_preview` and the new ground variants
   `portal_ground_item` (maker, portal, reverse), `throw_ground_coins`
   (coins) and `take_ground_items` (claims). Most new client variants are not
-  handled by the local server yet; see [`PROTOCOL.md`](PROTOCOL.md#build-2026121602-enum-rescan).
+  handled by the local server yet; see [`PROTOCOL.md`](docs/protocol/PROTOCOL.md#build-2026121602-enum-rescan).
   The official website `/api/` endpoint set is unchanged (same seven client
   endpoints; `/api/online` is website/proxy-only, not called by the client).
   Our local servers now expose online counts through the admin API
   (`/v1/online`, `/api/online`) and `_re/local_auth.py` can serve `/api/online`;
-  see [`API.md`](API.md).
+  see [`API.md`](docs/server/API.md).
 - **Sync / patch status**: the 1602 client sends its own `PB...` v3 pings
   (89 distinct tags live). The local server's +1 pongs set `PBMOTN` (pose
   motion), `PBCHST` (channel chat), `PBGRND` (ground ledger), `PBMOBS`
@@ -105,11 +105,11 @@ verified static deltas from the 2026121602 offset reports; docs that still cite
   (colored notices, command replies and the Hall snowman marker) and the
   command mods (`slash-prefix`, `god-mode`, `speed-command`, `tp-command`,
   `summon-1602`, `creative-unlocker`) are still needed; see
-  [`docs/UPDATE_ARCHIVE.md`](docs/UPDATE_ARCHIVE.md#2026121602-sync-fix-status-researched).
+  [`docs/src/game/UPDATE_ARCHIVE.md`](docs/src/game/UPDATE_ARCHIVE.md#2026121602-sync-fix-status-researched).
 - **Offsets**: re-derived 1602 anchors include item registry init
   `0x140BDE4A0`, block constructor `0x140814980`, dispatcher `0x14006CF30`,
   item-name pool `0x1425689C8`, death-cause table `0x14255FCD0` and model-key
-  table `0x1425A6F58`. See [`docs/OFFSETS.md`](docs/OFFSETS.md) for the
+  table `0x1425A6F58`. See [`docs/tooling/OFFSETS.md`](docs/tooling/OFFSETS.md) for the
   re-harvest procedure and 1602 anchor reference (the older address map is kept
   as the 1207 historical baseline); `_re/harvest_offsets.py` carries the 1602
   reference values.
@@ -117,7 +117,7 @@ verified static deltas from the 2026121602 offset reports; docs that still cite
 ## Docs
 
 Docs below are updated for `2026121602` where the facts are verified; the 1602
-deltas are summarised above, and `docs/OFFSETS.md` includes the 1602 anchor
+deltas are summarised above, and `docs/tooling/OFFSETS.md` includes the 1602 anchor
 reference plus the 1207 historical baseline.
 
 - [`mods/clientside/README.md`](mods/clientside/README.md) - clientside mods overview, built-in Python patches and docs index
@@ -127,29 +127,29 @@ reference plus the 1207 historical baseline.
 - [`mods/clientside/PACKAGES.md`](mods/clientside/PACKAGES.md) - optional `.pbmod` export format and optional on-disk exe patching
 - [`client/README.md`](client/README.md) — minimal GUI test client: controls, console
   commands, server modes, protocol coverage, Hall geometry and official test results
-- [`API.md`](API.md) - Pebble website `/api/` endpoints used by the client and proxy
-- [`MOD_COMMANDS.md`](MOD_COMMANDS.md) - complete reference for clientside, proxy and private-server mod commands
-- [`docs/OFFSETS.md`](docs/OFFSETS.md) - client offset derivation and re-harvesting after updates
-- [`docs/BLOCKS.md`](docs/BLOCKS.md) - exploratory, bounded block-state reconstruction
-- [`docs/ITEMS.md`](docs/ITEMS.md) — statically decoded item records and limits
-- [`docs/ENTITIES.md`](docs/ENTITIES.md) — distinct creature-name, death-cause and
+- [`API.md`](docs/server/API.md) - Pebble website `/api/` endpoints used by the client and proxy
+- [`MOD_COMMANDS.md`](docs/mods/MOD_COMMANDS.md) - complete reference for clientside, proxy and private-server mod commands
+- [`docs/tooling/OFFSETS.md`](docs/tooling/OFFSETS.md) - client offset derivation and re-harvesting after updates
+- [`docs/src/blocks/BLOCKS.md`](docs/src/blocks/BLOCKS.md) - exploratory, bounded block-state reconstruction
+- [`docs/src/items/ITEMS.md`](docs/src/items/ITEMS.md) — statically decoded item records and limits
+- [`docs/src/entities/ENTITIES.md`](docs/src/entities/ENTITIES.md) — distinct creature-name, death-cause and
   model-key tables, with evidence limits
-- [`docs/BOOK_GENERATION.md`](docs/BOOK_GENERATION.md) — book titles, dimension
+- [`docs/src/dims/BOOK_GENERATION.md`](docs/src/dims/BOOK_GENERATION.md) — book titles, dimension
   names and the observed title-only inventory
-- [`docs/LOCAL_SERVER.md`](docs/LOCAL_SERVER.md) — experimental emulator, private
+- [`docs/server/LOCAL_SERVER.md`](docs/server/LOCAL_SERVER.md) — experimental emulator, private
   state, limitations and isolated tests
-- [`docs/PROXY.md`](docs/PROXY.md) - local official-server proxy, cheat commands, Hub template and time control
-- [`docs/MINECRAFT_LOOK.md`](docs/MINECRAFT_LOOK.md) — generate a private,
+- [`docs/server/PROXY.md`](docs/server/PROXY.md) - local official-server proxy, cheat commands, Hub template and time control
+- [`docs/mods/MINECRAFT_LOOK.md`](docs/mods/MINECRAFT_LOOK.md) — generate a private,
   reversible Minecraft-style Pebble asset override (assets are not included)
-- [`docs/CHAT_RESEARCH.md`](docs/CHAT_RESEARCH.md) — channel, capability and
+- [`docs/mods/CHAT_RESEARCH.md`](docs/mods/CHAT_RESEARCH.md) — channel, capability and
   portrait observations, updated with 1602 addresses and historical 1207 notes
-- [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) — packaging, self-updater, `gpu.txt`
+- [`docs/src/game/DISTRIBUTION.md`](docs/src/game/DISTRIBUTION.md) — packaging, self-updater, `gpu.txt`
   build gate, website/Ko-fi funnel, telemetry and the server advertisement file
-- [`docs/NO_GPU.md`](docs/NO_GPU.md) — run Pebble on a Windows VM with no GPU using
+- [`docs/src/render/NO_GPU.md`](docs/src/render/NO_GPU.md) — run Pebble on a Windows VM with no GPU using
   Mesa lavapipe (software Vulkan), including the tested `gpu.txt` and registry setup
-- [`docs/RENDERER.md`](docs/RENDERER.md) — WGSL text windows, terrain
+- [`docs/src/render/RENDERER.md`](docs/src/render/RENDERER.md) — WGSL text windows, terrain
   vertex/fragment variants, bind groups, texture-array conventions, naga and backend split
-- [`docs/ENGINE.md`](docs/ENGINE.md) — engine stack, crate and module map,
+- [`docs/src/ENGINE.md`](docs/src/ENGINE.md) — engine stack, crate and module map,
   client/server responsibility split, open questions
 
 ## Engine summary
@@ -161,8 +161,8 @@ GL, `glam`, `image`, `fontdue`, `rodio`/`cpal`/`symphonia`, `ureq`/`native-tls`
 `PEBBLE_GPU`, `WGPU_BACKEND` or `%APPDATA%\Pebble\gpu.txt`
 (`use`/`trying`/`bad`/`build`), resolved by the matcher at `0x140b69f50` to the enum
 table at `0x142589840` in 2026121602 (1207: `0x140ab7de0` / `0x213b2d0`; see
-`docs/BACKENDS.md`). On a no-GPU Windows VM, `use dx12` selects WARP and can
-hang/crash; `use vulkan` with Mesa lavapipe works (`docs/NO_GPU.md`).
+`docs/src/render/BACKENDS.md`). On a no-GPU Windows VM, `use dx12` selects WARP and can
+hang/crash; `use vulkan` with Mesa lavapipe works (`docs/src/render/NO_GPU.md`).
 
 ## Launch with mods (quick)
 
@@ -203,13 +203,13 @@ from the binary. `_re/harvest_offsets.py` re-derives the clientside patch sites,
 client-field offsets and documented string tables for a new build; it now
 carries the `2026121602` reference map (`--verify-1602`, with `--verify-1207`
 kept as an alias) and resolves every anchor against the installed build.
-[`docs/OFFSETS.md`](docs/OFFSETS.md) documents the 1602 anchor reference and the
+[`docs/tooling/OFFSETS.md`](docs/tooling/OFFSETS.md) documents the 1602 anchor reference and the
 historical 1207 address map. `_re/entity_catalog.py --check` and
 `_re/entity_kinds.py --check` verify the 1602 entity string tables and
 mob-kind getter against the installed build.
 `_re/minecraft_import.py` imports Minecraft
 Java Anvil map areas into a local editable Hall template for the proxy; see
-[`docs/PROXY.md`](docs/PROXY.md).
+[`docs/server/PROXY.md`](docs/server/PROXY.md).
 
 ## Legal
 

@@ -13,7 +13,7 @@ build; `/help` is implemented with short inline fragments in the dispatcher at
 `0x14006DFD8`). The 1207 `/summon` completion table and command are also gone, and the
 literal `/summon` does not occur anywhere in the image. The 27 known 1602 mob
 kinds `0..26` are recovered from the mob-kind name getter at `0x140C79D10`
-(see `docs/ENTITIES.md`), and the clientside `summon-1602` mod implements
+(see `docs/src/entities/ENTITIES.md`), and the clientside `summon-1602` mod implements
 `/summon <mob>` through the `.s <mob>` hook. The 13-entry multiplayer name
 table still exists at `0x1425119F8`, with the same 13 names in the same order.
 
@@ -52,7 +52,7 @@ while `/cc` and `/cls` call the stock `/clearchat`. `/hub`, `/home`, `/goto`,
 commands. On the local server these reply as head-less command lines
 (`Joining Hall` / `Joining Home`), while the proxy keeps its `CHEATS` reply.
 `/help` lists the custom commands with `/` prefixes. The complete
-mod command reference is [`../MOD_COMMANDS.md`](../MOD_COMMANDS.md).
+mod command reference is [`MOD_COMMANDS.md`](MOD_COMMANDS.md).
 `/up <n>` and `/down <n>` reuse the `.tp` coordinate path for vertical moves of
 1-1024 blocks.
 `/creative` (and `/survival`/`/spectator`) are handled by the proxy's local
@@ -461,9 +461,9 @@ length-indexed jump tables:
   tests byte `[arg+0x3110] == 1`, i.e. `client+0x3790`. Complete
   `/reload` reachability and its rebuild mechanism remain unverified.
 
-For world-coordinate bounds, see [WORLD.md](WORLD.md). For server/client
+For world-coordinate bounds, see [WORLD.md](../src/world/WORLD.md). For server/client
 protocol notes, including the project's local-server mode behavior, see
-[PROTOCOL.md](../PROTOCOL.md). Neither the extracted help table nor this
+[PROTOCOL.md](../protocol/PROTOCOL.md). Neither the extracted help table nor this
 reference grants authority to the client or changes server permissions.
 
 ## Reproduce

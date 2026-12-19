@@ -5,7 +5,7 @@ Pebble server and password-login endpoint. They are **not production services**:
 bind them to loopback only, use synthetic local credentials, and back up any
 existing profiles and worlds before testing. Never reuse an official password.
 See [`LOGIN.md`](LOGIN.md) for the launcher and account flow, and
-[`../PROTOCOL.md`](../PROTOCOL.md) for implemented and unverified protocol behavior.
+[`../PROTOCOL.md`](../protocol/PROTOCOL.md) for implemented and unverified protocol behavior.
 
 Client and server state, captured packets, login tokens, webhook configuration,
 and real player appearances must remain private. The client can make writes
@@ -49,7 +49,7 @@ world geometry: that would change what a client sees.
 `streamed` like the official server; `PEBBLE_HOME_SIZE` accepts `legacy`,
 `wide`, `streamed`, or `none`/empty to omit the field. This is protocol parity
 only - the client's HomeSize-to-layout mapping is unproven. See
-[`WORLD_SIZE.md`](WORLD_SIZE.md).
+[`WORLD_SIZE.md`](../src/world/WORLD_SIZE.md).
 
 `/hall` (wire `.hall`) joins the real official Hall read-only. It keeps the
 Hall wire shape, so the client still renders its built-in Hall base, but the
@@ -310,12 +310,12 @@ following server-side mechanisms:
   (`charge:255`) joins the player's own Home. The Hall home portal is entered
   server-side on the first Home `peek_realm` page while near the portal cells
   `(64,64,64)`/`(67,64,64)`, which sends `home_portal_opened` and joins Home.
-  See PROTOCOL.md's 1602 enum rescan.
+  See docs/protocol/PROTOCOL.md's 1602 enum rescan.
 - `watch_realms` streams `watched_poses` for the watched realms until an empty
   list unsubscribes; `take_player_head` is answered with
   `player_head_edit_rejected` because no player heads are stored locally; and
   `mirror_glow` still triggers the Home teleport at charge 255 while now also
-  relaying the charge to realm peers. See PROTOCOL.md.
+  relaying the charge to realm peers. See docs/protocol/PROTOCOL.md.
 - The optional Discord bridge forwards only explicit global chat and is disabled
   without private configuration; see [`DISCORD.md`](DISCORD.md). The optional
   control API is described in [`LOCAL_API.md`](LOCAL_API.md).

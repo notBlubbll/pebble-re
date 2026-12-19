@@ -134,7 +134,7 @@ indices into pool A): 2, 9, 6, 4, 7, 1.
   with `{}` placeholders at table file `0x25c3188` (sits beside the
   `src/goblins.rs` path string; ownership unverified, e.g.
   `They've {} here! Back home that's worth a hat.`),
-  snowman/wizard/dwarf lines (see `docs/dialogue/snowman.md`), and
+  snowman/wizard/dwarf lines (see `docs/src/dialogue/snowman.md`), and
   shopkeeper/greeter-cat lines.
 - Frog villager names (`Mr. Croaks`, `Ribbert`, `Lily`, `Hopscotch`, `Pippin`,
   `Bogart`, `Fern`) at file `0x2672fc0` are name-pool strings, not dialogue;

@@ -165,7 +165,7 @@ def verify_document(document, tables):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", type=Path, default=DEFAULT_EXE)
-    parser.add_argument("--doc", type=Path, default=ROOT / "docs" / "ENTITIES.md")
+    parser.add_argument("--doc", type=Path, default=ROOT / "docs" / "entities" / "ENTITIES.md")
     parser.add_argument("--check", action="store_true", required=True)
     args = parser.parse_args()
     try:

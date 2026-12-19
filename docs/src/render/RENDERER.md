@@ -212,7 +212,7 @@ The backend is a runtime choice, not a build-time one: `dx12`, `vulkan`, `metal`
 `gl`/`gles` and `software` are all linked (`src/dx12/*`, `src/vulkan/*`,
 `src/gles/*`, `src/d3d12/*`), selected by `PEBBLE_GPU`/`WGPU_BACKEND` or
 `gpu.txt`, and resolved by the word matcher at `0x140ab7de0` against the enum name
-table at `0x213b2d0` (`_re/FINDINGS.md:63-86`, `docs/DISTRIBUTION.md`). Adapter
+table at `0x213b2d0` (`_re/FINDINGS.md:63-86`, `docs/src/game/DISTRIBUTION.md`). Adapter
 bring-up at `0x140f644c0` walks the adapter list with a vendor-name heuristic and
 logs `pebbleGPU device ready`. These backend addresses are 1207-era values;
 they have not been re-derived for build 2026121602.

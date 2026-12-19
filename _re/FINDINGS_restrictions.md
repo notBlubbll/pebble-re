@@ -82,7 +82,7 @@ game-mode apply sets/clears it (`0x14006eb13` `mov byte[rax+0xee11],0`; `0x14006
 PBOPER  v6   operator            -> 0x5ecb = 1 (latch); parsed value goes to switch arm 0 -> 0x5ec8
 PBMODE  v4   game mode           -> 0x5eca = 1
 PBTEST  v3/4 test realm          -> 0x3790 = 1   (v4 arm; v3 falls to the generic path)
-PBCHST  v4   chat channel state  -> 0x6215 = 1   (docs/CHAT_RESEARCH.md confirms)
+PBCHST  v4   chat channel state  -> 0x6215 = 1   (docs/mods/CHAT_RESEARCH.md confirms)
 PBBSNP  v3/4                     -> 0x6210 = 1
 PBTIER  v4                       -> 0x620c = 1
 PBDMSG  v4                       -> 0x6211 = 1   (DM capability)
@@ -98,7 +98,7 @@ The arms that set **mirror (`0x3bc0`)** and **DM (`0x6211`)** are in the same ch
 fed by **`PBFRTV` v4** (`je` at `0x1402a8dae`) and **`PBDMSG` v4** (`je` at `0x1402aa4bf`)
 respectively; test-owner is fed by **`PBTEST` v4** (`0x1402a9ccb`), kick/ban by **`PBMODE` v4**
 (`0x1402a9d8b`) and the chat selector by **`PBCHST` v4** (`0x1402a8cfa`). However — as
-`docs/CHAT_RESEARCH.md` and `PROTOCOL.md` already state — the **wire message that produces
+`docs/mods/CHAT_RESEARCH.md` and `docs/protocol/PROTOCOL.md` already state — the **wire message that produces
 these PBxxxx records is not yet verified**; the tags above are the internal record tags, and no
 JSON message has been shown to reach these arms. So: the server *can* set them (the applier
 trusts the record), but no specific wire message has been proven to carry them yet.
@@ -120,7 +120,7 @@ Dispatcher arm: `cmp dword ptr [r14], 0x65766967` ("give") at **`0x14006a6c0`** 
 The same arm is also reached from the first-character dispatch on `'i'` (`0x14006a03c`
 `jmp 0x14006bdb4`).
 
-No flag gate on the arm (matches `docs/COMMANDS.md`: "no specific gate identified").
+No flag gate on the arm (matches `docs/mods/COMMANDS.md`: "no specific gate identified").
 The handler `0x14007b240..0x14007d4fb` (0x22bb bytes, 2 028 instructions by linear sweep,
 80 call sites / 32 distinct callees) is all inventory/string/allocation helpers — it never
 reads `+0x5ec8`, `+0x3790`, `+0x3bc0`, `+0x39c8` or `+0xee11`, never calls the message
@@ -144,7 +144,7 @@ From `session-20261214-111937.log`:
 - `11:21:30` and `11:59:27` `C>S {"type":"creative_stack","item":5,"count":64}` →
   `S>C {"type":"error","message":"That stack is unavailable in live creative mode."}`
   (twice). That string is **not in the client** — it is a server-side check. The client also
-  limits which items it will request before sending (PROTOCOL.md).
+  limits which items it will request before sending (docs/protocol/PROTOCOL.md).
 - `11:29:02 C>S {"type":"op_teleport","player":"DaviMinion007"}` — an operator command the
   client allowed *because* the proxy set the op flag; no server reply captured.
 - **577 × `progress_rejected {"reason":"invalid account checkpoint"}`** vs 2 ×

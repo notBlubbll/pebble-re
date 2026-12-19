@@ -68,7 +68,7 @@ occur as plain strings in the 1602 binary or the installed assets. Where the
 1602 preset table is stored, and whether the preset set changed, is therefore
 **UNKNOWN**. Whether every preset is reachable in book generation, and how
 the wire `terrain` integer maps to them, also remain unverified. See
-[`WORLD.md`](WORLD.md#3-terrain-presets) for the groups and examples. These
+[`WORLD.md`](../world/WORLD.md#3-terrain-presets) for the groups and examples. These
 preset names are not the same thing as a free-text book title.
 
 Book-related registry entries: the 1602 model-key table (159 entries) still

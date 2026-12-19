@@ -4,7 +4,7 @@
 independent-server experiment and the official-server proxy are separate.
 The proxy offers local-only commands such as the `/give` item command
 (`/g` alias) and the split `/v` toggle below. The complete clientside, proxy
-and private-server command reference is [`MOD_COMMANDS.md`](../MOD_COMMANDS.md).
+and private-server command reference is [`MOD_COMMANDS.md`](../mods/MOD_COMMANDS.md).
 Use only with a disposable profile; a copied local profile does not isolate an
 official online account or world.
 
@@ -139,15 +139,15 @@ commands with head-less local command lines instead (see
 [`LOCAL_SERVER.md`](LOCAL_SERVER.md)).
 
 Item names come from the reverse-engineered catalogue in
-[`docs/ITEMS.md`](../docs/ITEMS.md) (`_re/item_names.py`, ids >= 256) plus the
-modeled block lookup in [`docs/BLOCKS.md`](../docs/BLOCKS.md)
+[`docs/src/items/ITEMS.md`](../src/items/ITEMS.md) (`_re/item_names.py`, ids >= 256) plus the
+modeled block lookup in [`docs/src/blocks/BLOCKS.md`](../src/blocks/BLOCKS.md)
 (`_re/block_names.py`, ids < 256 and `id:data` variants such as `212:34` ->
 Mintfrost, `200` -> White Stone Bricks). Ids neither table covers print
 `item <id>`. The `1 -> Stone` material id is the operator mapping and is marked
 as such in `item_names.py`. 1602 extends the item id space to 749 (100 new ids
 650-749 since 1207); `_re/item_names.py` now includes those 1602 names and the
 625 rename to Magnetic Dust, so `.give`/`.d`/`.s item` resolve them by name.
-The generated token table in docs/ITEMS.md section 10 remains the 1207 scan.
+The generated token table in docs/src/items/ITEMS.md section 10 remains the 1207 scan.
 
 `.give` (and its alias `.g`) tries `creative_stack` only for ids in the 1207
 client's 26-id live creative whitelist (`1-8, 10, 35, 36, 41, 42, 45, 50,
@@ -190,7 +190,7 @@ tokens), consumes the chat line, logs the target and answers with the local
 reply, but that alone does not move the player.
 
 Use the `tp-command` client mod (see
-[`mods/clientside/README.md`](../mods/clientside/README.md)): it hooks the chat
+[`mods/clientside/README.md`](../../mods/clientside/README.md)): it hooks the chat
 submit path (`0x140038e17` in 1207; `0x14003fb60` in 1602) and routes
 `.tp x y z` / `/tp x y z` directly into the client's local coordinate-teleport
 routine (`0x140077e20` in 1207; `0x14006f1c0` in 1602, verified) with no
@@ -200,7 +200,7 @@ its new `pose_motion` upstream like normal movement.
 ## `.speed 1-5` speed stat
 
 Use the `speed-command` client mod (see
-[`mods/clientside/README.md`](../mods/clientside/README.md)): `.speed <1-5>`
+[`mods/clientside/README.md`](../../mods/clientside/README.md)): `.speed <1-5>`
 (or `/speed <1-5>`) scales the local speed stat by 1x-5x and prints
 `Speed set.`. In 1602 the stat is `client+0x145EC` (companion `0x145F0`; the
 same stat Boots of Swiftness raises by `+0.25` to 125%): the chat hook is
@@ -222,7 +222,7 @@ Historical 1207: the stat was `client+0xE6C4` and the stat hook was
 ## `.godmode` (alias `.god`) damage immunity and `.heal`
 
 Use the `god-mode` client mod (see
-[`mods/clientside/README.md`](../mods/clientside/README.md)): `.godmode` (or
+[`mods/clientside/README.md`](../../mods/clientside/README.md)): `.godmode` (or
 `/godmode`, with `.god`/`/god` as aliases) toggles local damage immunity
 on/off and prints `God mode enabled.` / `God mode disabled.`. `.heal` (or
 `/heal`) sets local health to the computed maximum and prints `Healed.`;
@@ -358,7 +358,7 @@ ignored. Configure with `PEBBLE_PROXY_OWNER_WARNING=0` (disable),
 `PEBBLE_PROXY_OWNER_WARNING_URL`, `PEBBLE_PROXY_OWNER_WARNING_INTERVAL`,
 `PEBBLE_PROXY_OWNER_WARNING_TIMEOUT` (default `10` s) and
 `PEBBLE_PROXY_OWNER_NAME`. The website endpoint is documented in
-[`API.md`](../API.md).
+[`API.md`](API.md).
 
 ## Painting recording
 
@@ -597,7 +597,7 @@ python -m unittest _re.test_spectator_toggle _re.test_v_bridge_1207 _re.test_pro
 ## Client-side command unlocks (mods/clientside)
 
 The built-in `mods/clientside` mods patch the exact 2026121602 executable in
-memory by default (see [`mods/clientside/LAUNCHING.md`](../mods/clientside/LAUNCHING.md)).
+memory by default (see [`mods/clientside/LAUNCHING.md`](../../mods/clientside/LAUNCHING.md)).
 The filenames still end `*_1207.py`, but the patchers and constants now target
 2026121602 (SHA-256 `ddda72d4...23bd`). `unlock_1207.py` / the
 `creative-unlocker` mod removes specific **client-side** gates at their 1602
@@ -638,5 +638,5 @@ expect, so an inventory or save inconsistency, or a crash, is possible.
 Launch with an isolated `PEBBLE_SAVES` root (the launcher sets
 `PEBBLE_HANDED_OFF=1` automatically; `--copy` also needs it so the updater
 cannot hand off to the installed build). See
-[`mods/clientside/PATCHES.md`](../mods/clientside/PATCHES.md) for the per-site
+[`mods/clientside/PATCHES.md`](../../mods/clientside/PATCHES.md) for the per-site
 address evidence and the tests.

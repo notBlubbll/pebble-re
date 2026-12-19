@@ -128,7 +128,7 @@ Draw me a door to a sunny windowsill, will you? No, the other sunny windowsill. 
   `cat_meow`, `cat_chirp`, `cat_purr` are vocalisation ids, not text.
 - Related but not wizard dialogue: the villager idle table (14 entries, file
   `0x2562a68`) sits in the same `src/snowfolk.rs` module, and the snowman pools
-  are documented in `docs/dialogue/snowman.md`. The camp greeter is a separate
+  are documented in `docs/src/dialogue/snowman.md`. The camp greeter is a separate
   black cat (`src/greeter.rs`), not the wizard's cat.
 - Non-dialogue wizard strings: `Wizard's Tower` map labels, the `Find wizard`
   map command, achievements `The Wizard's Door` / `Reach the wizard's tower` and

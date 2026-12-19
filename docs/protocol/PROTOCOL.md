@@ -73,7 +73,7 @@ The `cells` field is base64-encoded packed binary, **not gzip**. `progress`
 pages use the `index`/`total`/`data` shape described below.
 `joined.home_size` (`legacy`, `wide` or `streamed`; official captures use
 `streamed`) is appended on Home, Hall and dimension joins, and an absent value
-parses as `legacy` in the 1602 client (see [docs/WORLD_SIZE.md](docs/WORLD_SIZE.md)).
+parses as `legacy` in the 1602 client (see [docs/src/world/WORLD_SIZE.md](../src/world/WORLD_SIZE.md)).
 
 ## Recorded progress and realm switching (build 2026121206)
 
@@ -233,7 +233,7 @@ seeds are generated and persisted per owner; visits use the owner's seed. Existi
 profiles without an assigned seed keep the previous shared seed to avoid
 regenerating their worlds when configured with their private legacy seed. If that
 seed is unavailable, they are refused rather than silently regenerated. Existing
-progress is not reset. See `docs/LOCAL_SERVER.md` for private legacy configuration.
+progress is not reset. See `docs/server/LOCAL_SERVER.md` for private legacy configuration.
 Terrain remains 8 for
 local homes. A fresh 2026121207 client received the empty sentinel, joined its
 own home and saved progress. Further in-game checks and persistence after restart
@@ -289,13 +289,13 @@ client's channel-aware send branch so Global/World/Friends selections arrive as
 `.global`, `.world`, `.friends` (and the slash forms) are also handled
 explicitly by the local server. The 1602 chat-submit anchors (slash hook
 `0x14003FB58`, connection state `client+0x8328`) are tabulated in
-[CHAT_RESEARCH](docs/CHAT_RESEARCH.md).
+[CHAT_RESEARCH](../mods/CHAT_RESEARCH.md).
 
 The optional one-way Discord webhook forwards server join/leave notices,
 explicitly global chat, and newly published paintings (rendered to PNG
 attachments); untagged fallback, world and friends-only messages are never
 forwarded. Chat and paintings can use separate local webhook URLs. Private
-configuration and operational details are documented in `docs/DISCORD.md`.
+configuration and operational details are documented in `docs/server/DISCORD.md`.
 
 The local server maintains a private `friends.sqlite3` player directory,
 invitations and accepted friendships. The recorded `friend_invite`,
@@ -408,7 +408,7 @@ codec/dispatch pipeline but has not identified a wire message or field that
 sets the latch; the appearance and notice differences are hypotheses only.
 Real-client rendering and what triggers the client
 to send its appearance remain unverified. The control API and its explicitly
-unverified senderless-chat experiment are described in `docs/LOCAL_API.md`.
+unverified senderless-chat experiment are described in `docs/server/LOCAL_API.md`.
 
 Build 1207 client analysis identified head, channel-icon and cached/badge render
 paths, but did not establish which provides a normal chat portrait. In one
@@ -430,7 +430,7 @@ join, so joining never enforces a mode on the client. Client-side restrictions
 and in-game behavior still need verification. Other admin permissions have not been comprehensively
 implemented. Guest mode has no identity proof, so
 do not treat its allowlist as secure. Password-protected local account mode is
-documented in `docs/LOGIN.md`; fresh sign-in succeeded in a 2026121207 client.
+documented in `docs/server/LOGIN.md`; fresh sign-in succeeded in a 2026121207 client.
 
 `PEBBLE_SYNC_SIM=1` (enabled by default; `=0` disables) enables experimental,
 in-memory, per-realm clock and mob frame relaying. The first joined client is
@@ -616,7 +616,7 @@ The client requests `get_progress` only during login and ignores mid-session
 swap relies on that: the server stores the next session's slot plus a pending
 destination, resets the socket (`SO_LINGER(1,0)`), the client reconnects by
 itself, and the first `join` after login is redirected to the pending realm. See
-[`docs/CREATIVE_HOME.md`](docs/CREATIVE_HOME.md). Official captures contain no
+[`docs/server/CREATIVE_HOME.md`](../server/CREATIVE_HOME.md). Official captures contain no
 server message that rotates Hall portals; `portal_opened`/`portal_lead` are
 used for player portals and new dimensions arrive through `dimension_added`.
 
@@ -773,7 +773,7 @@ following block (server). These are **flattened name runs**, not lists of messag
 types or proof of direction: fields and variants are mixed together. In captured
 traffic, for example, `friends` and `roster` occur server → client, and
 `living_mobs` uses the field `lives`, not `live`. See the
-[external protocol audit](docs/EXTERNAL_PROTOCOL_AUDIT.md) for evidence and limits.
+[external protocol audit](EXTERNAL_PROTOCOL_AUDIT.md) for evidence and limits.
 `type` + first variants:
 
 The 1602 `.rdata` still contains this protocol vocabulary (around file offset

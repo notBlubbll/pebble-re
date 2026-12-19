@@ -5,8 +5,8 @@ Build `2026121602`, `Pebble.exe`, SHA-256
 (45,645,824 bytes, image base `0x140000000`). Target:
 `C:\Users\User\AppData\Local\Temp\opencode\Pebble-2026121602\Pebble\Pebble.exe`.
 
-This is the companion to `docs/dialogue/snowman.md` and
-`docs/dialogue/villager.md`. It covers every other mob/creature type: the 27
+This is the companion to `docs/src/dialogue/snowman.md` and
+`docs/src/dialogue/villager.md`. It covers every other mob/creature type: the 27
 dimension mobs, pig, skeleton, red skeleton, goblin, goblin mage/mage, horse,
 deer, frog, birds, mawkin, kin, paintling and the remaining creature-ish names.
 
@@ -30,7 +30,7 @@ the `src/...rs` path strings embedded in the binary.
 - Resolved RIP-relative code references to the frog pools with Capstone
   (x86-64) to confirm attribution.
 - `.rdata` file offset -> VA in this build: `VA = 0x140000000 + file_offset +
-  0x1800` (equivalently `VA = 0x140000000 + RVA`; `docs/ENTITIES.md` uses the
+  0x1800` (equivalently `VA = 0x140000000 + RVA`; `docs/src/entities/ENTITIES.md` uses the
   same mapping).
 
 ## Verdict
@@ -52,7 +52,7 @@ the `src/...rs` path strings embedded in the binary.
 
 ## 1. Frog villager haiku (the only other-creature dialogue)
 
-`docs/dialogue/villager.md` already lists these pools. They are repeated here
+`docs/src/dialogue/villager.md` already lists these pools. They are repeated here
 because frog is one of the requested creatures, and this document adds the
 code cross-reference that pins them to frog.
 
@@ -153,14 +153,14 @@ Shared facts for every row below:
   `0x25a05ff` (VA `0x1425a1dff`), which begins
   `boomkegbumperspikebackshellbackmimicpot_snappersnappersneak_bombsneak_stone...`
   and contains all 27 1602 kind names. The kind list itself is documented in
-  `docs/ENTITIES.md`.
+  `docs/src/entities/ENTITIES.md`.
 - No `(ptr, len)` table in the PE holds a dialogue string for the mob.
 - The neighbouring strings are packed snake_case sound ids, e.g. file
   `0x25a0e78` (VA `0x1425a2678`):
   `peeper_steppeeper_risepeeper_watchpeeper_lashpeeper_idlepeeper_alertbounder_springbounder_landbounder_idlebounder_alertbounder_deathpeeper_death`
   followed by `src/dimmobs/kin.rs`.
 - Model keys and death-cause labels are separate namespaces; a matching name
-  is not proof of identity (`docs/ENTITIES.md`).
+  is not proof of identity (`docs/src/entities/ENTITIES.md`).
 
 | # | Mob | Other text/data found (all non-dialogue) | Dialogue |
 |---|---|---|---|
@@ -172,7 +172,7 @@ Shared facts for every row below:
 | 5 | `fire_jelly` | death cause `fire_jelly`; `item.FIRE_JELLY`; `Bucket of Fire Jelly` | none |
 | 6 | `water_jelly` | death cause `water_jelly`; `item.WATER_JELLY`; `items/water_jelly` (file `0x25a7688`) | none |
 | 7 | `gold_jelly` | kind-name blob only | none |
-| 8 | `sneak` / `sneak_chest` | both names in the kind-name blob; kind 8 is `sneak_chest` when `[record+0xA8] != 0` (`docs/ENTITIES.md`); sound id `sneak_squeak` in `arrow_strikesneak_squeakui_move` (file `0x253572b`, VA `0x142536f2b`); source path `src/models/sneak_shell.rs` (file `0x26717b0`) | none |
+| 8 | `sneak` / `sneak_chest` | both names in the kind-name blob; kind 8 is `sneak_chest` when `[record+0xA8] != 0` (`docs/src/entities/ENTITIES.md`); sound id `sneak_squeak` in `arrow_strikesneak_squeakui_move` (file `0x253572b`, VA `0x142536f2b`); source path `src/models/sneak_shell.rs` (file `0x26717b0`) | none |
 | 9 | `ghost` | death cause `ghost`; model key `ghost`; sound ids `ghost_moanghost_whooshghost_grabmimic_plopPEBBLE_MOBS` (file `0x25a2548`) and `ghost_hurt ... ghost_fade` (file `0x25a2720`); debug text `ghost cage at ` / `: a ghost at ` (file `0x25a21f1`/`0x25a2201`) | none |
 | 10 | `lava_monster` | death cause `lava_monster`; generic `lava_pop`, `sizzle_lava` sound ids | none |
 | 11 | `skull` | death cause `skull`; sound ids `skull_bonkskel_dissolve` (file `0x25a1898`); debug text `skull winds up at age ` (file `0x25a257e`) | none |
@@ -231,15 +231,15 @@ printable ASCII run containing it, and the creature onomatopoeia scan.
 | `has no animations` | file `0x2562073` | model-loader warning |
 | `missing icon model ` | file `0x259f7a9` | model-loader warning |
 | `PigSkeletonRed SkeletonDwarfGoblinGoblin MageBomb Sneak...` | file `0x2561260` (`0x142562a60`) | mob display-name pool (UI labels such as `Pig`, `Red Skeleton`, `Bomb Sneak`, `Stone Guardian`), not creature speech |
-| 43 death-cause labels (`pig`, `skeleton`, ... `unknown`) | table file `0x255e4d0` (`0x14255fcd0`) | cause labels (`docs/ENTITIES.md`) |
-| 159 model keys (`player`, `pig`, `horse`, ...) | table file `0x25a5758` (`0x1425a6f58`) | asset keys (`docs/ENTITIES.md`) |
+| 43 death-cause labels (`pig`, `skeleton`, ... `unknown`) | table file `0x255e4d0` (`0x14255fcd0`) | cause labels (`docs/src/entities/ENTITIES.md`) |
+| 159 model keys (`player`, `pig`, `horse`, ...) | table file `0x25a5758` (`0x1425a6f58`) | asset keys (`docs/src/entities/ENTITIES.md`) |
 | `Melt one jelly over a lit campfire, then use an empty bucket` | file `0x2369f80` | item hint |
 | `Bucket of Green Jelly`, `Bucket of Blue Jelly`, `Bucket of Fire Jelly` | file `0x25216e8` | item names |
 | `Furnace Angler`, `Hollow Angler` | file `0x236d108`, `0x236d220` | fishing catch/item names, not the angler mob |
 | `The Skeleton Painter\|James Ensor` | file `0x264d930` | painting title and artist |
 | `bat_wing`, `skull_eye`, `skull_post`, ... | model part names | model parts |
 
-Book text (`docs/BOOK_GENERATION.md`), painting titles and grave/grave-marker models are
+Book text (`docs/src/dims/BOOK_GENERATION.md`), painting titles and grave/grave-marker models are
 separate written-text systems; none of the tables reviewed here attributes them
 to a creature.
 

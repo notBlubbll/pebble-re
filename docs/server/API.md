@@ -62,7 +62,7 @@ surrounding updater literals run from `0x2511079` (`website answered `) to
 literals are still present in `.rdata`: `Latest`/`platforms` at `0x237d530`
 and `Release`/`url`/`sha256`/`size` at `0x237d550`, matching the
 `platforms` -> `build`/`url`/`sha256`/`size` shape above. The live endpoint was not fetched during this update, but the recorded
-2026121602 manifest in [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) lists
+2026121602 manifest in [`docs/src/game/DISTRIBUTION.md`](../src/game/DISTRIBUTION.md) lists
 `windows-x64` build `2026121602`, size `362624045`, SHA-256
 `84C76970DBFE02B45906E79D14A4324E394FD16C4E6CE5EF6446E35208B040095`;
 the `macos-arm64` archive/size/SHA-256 for 2026121602 remain UNKNOWN. The

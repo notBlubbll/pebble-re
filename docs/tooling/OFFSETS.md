@@ -570,10 +570,10 @@ Catalogue ranges:
   in the file (the only `summon` text is the gear description at
   `0x14238E967`). The 1602 mob-kind names are recovered from the getter at
   `0x140C79D10` (27-entry jump table at `0x14258EDDC`, kinds `0..26`; see
-  `docs/ENTITIES.md`). The `summon-1602` mod adds `.s <mob>`/`/summon` for
+  `docs/src/entities/ENTITIES.md`). The `summon-1602` mod adds `.s <mob>`/`/summon` for
   those kinds using spawn routine `0x140CD6670`; there is no snowman mob kind
   (1602 snowmen are 0x90-byte snowfolk records in the client vector at
-  `0x10A58`; see `docs/ENTITIES.md`).
+  `0x10A58`; see `docs/src/entities/ENTITIES.md`).
 
 ## Special hooks
 

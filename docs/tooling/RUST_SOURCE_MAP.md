@@ -187,7 +187,7 @@ targeting and use BN only on the few functions you actually read.
   is ~15 minutes; BN was used for these five HLIL reads only.
 - angr (`_re/angr_tool.py xrefs-to --addr 0x142507e80`) independently scans
   `.text` for rip-relative references to the same static; it agrees with the
-  map's reference set (see `docs/RETOOLS.md`). angr is the right tool for that
+  map's reference set (see `docs/tooling/RETOOLS.md`). angr is the right tool for that
   cross-check, but it cannot recover source either - it has no Rust type or
   debug metadata.
 

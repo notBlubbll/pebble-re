@@ -84,7 +84,7 @@ exactly one hit in the image.
 | `dispatcher.entry` | `0x1400685E0` | `0x14006CF30` | +0x4950 |
 | `field.connection_state` | `0x39C8` | `0x8328` | n/a |
 
-The 1207 column is the pinned reference set in `docs/OFFSETS.md`; no 1207
+The 1207 column is the pinned reference set in `docs/tooling/OFFSETS.md`; no 1207
 executable is present here, so the old side was not re-read.
 
 ```text

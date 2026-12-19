@@ -281,7 +281,7 @@ the normal protocol through `DimensionInfo.custom` (`kind`, `sky`, `fog`,
 `haze`, `time`, `day_speed`, `fog_distance`, ...). Changing the **Hall's**
 terrain/background type is not exposed by any captured Hall message: there is
 no Hall `custom`/`terrain` field, and the base Hall template is client-side.
-The proxy's local `/hub-template` override (see [`PROXY.md`](PROXY.md)) can
+The proxy's local `/hub-template` override (see [`PROXY.md`](../../server/PROXY.md)) can
 replace Hall cells and therefore paint a custom hub, and the proxy can still
 override `clock` time/ticks; truly changing Hall's sky/fog/haze rendering would
 require either a client-side patch or experimentally rewriting realm/dimension
@@ -299,7 +299,7 @@ metadata (unverified).
 (`_re/captures/session-20261212-224756.log:1395`; the same shape is used in `edit_blocks`,
 `blocks_changed` and `block_snapshot_*`). `state` is a single packed block-state id (values
 seen: 2499–2503, 3205–3222). Build 1207's modeled lookup splits it into
-`block_id = state >> 6` and `data = state & 63`; see [BLOCKS.md](BLOCKS.md) for
+`block_id = state >> 6` and `data = state & 63`; see [BLOCKS.md](../blocks/BLOCKS.md) for
 the reconstruction's limits. `BlockEdit` has 3
 fields including `material` (`offset 0x21455e8`), though captured edits only send
 `position` and `state`.
@@ -309,7 +309,7 @@ fields including `material` (`offset 0x21455e8`), though captured edits only sen
 - `get_blocks {realm, after}` (`_re/captures/server-20261212-231041.log:171`)
 - `get_block_snapshot {realm}` (`_re/captures/handshake.log`, frame at 22:40:20.584)
 - `edit_blocks {realm, edits}` (`_re/captures/server-20261212-231041.log:376`)
-- `block_flush_page`, `complete` (message catalog, `PROTOCOL.md:95`)
+- `block_flush_page`, `complete` (message catalog, `docs/protocol/PROTOCOL.md:95`)
 
 **Server → client**
 
@@ -318,7 +318,7 @@ fields including `material` (`offset 0x21455e8`), though captured edits only sen
   `blocks_changed` (4 fields: `realm`, `revision`, `by`, `edits`),
   `block_flush_update_page` (5 fields), `blocks_rejected`, `blocks_flushed`,
   `block_flush_rejected`
-  (serde metadata at `offset 0x214666d`; catalog `PROTOCOL.md:125-129`).
+  (serde metadata at `offset 0x214666d`; catalog `docs/protocol/PROTOCOL.md:125-129`).
 
 Snapshot frame shape (`_re/captures/handshake.log:78`; payload redacted):
 
@@ -384,7 +384,7 @@ Gzip does appear elsewhere in the pipeline: `progress` page `data` is base64 gzi
 
 ### Block registry changes (build 2026121602)
 
-The 1602 block registry is now mapped in [BLOCKS.md](BLOCKS.md) and
+The 1602 block registry is now mapped in [BLOCKS.md](../blocks/BLOCKS.md) and
 `_re/block_names.py`: **331 records**, vector global `0x1422a4ac0`, lookup
 `0x1403ef090`, with the late-base global `0x142b5f208 = 325`. New tokens/IDs
 include `conveyor` (217), `magnet` (218), `iron_block` (**221**, state
@@ -421,7 +421,7 @@ intersection corridor library garden dining hall catacomb rest room locked treas
 entered with `/new boss stone_knights [seed]` (`offset 0x1f1b6ec`). Dungeon state is part
 of the world save (`dungeons.json`, `_re/extracted/panic_anchors.txt:257`) and the
 protocol has `dungeon` client messages and `dungeon_prize` server messages
-(`PROTOCOL.md:113`, `:136`).
+(`docs/protocol/PROTOCOL.md:113`, `:136`).
 
 **Villages.** `src/villages.rs` (5 anchors) and `src/player_villages.rs` exist
 (`_re/extracted/source_modules.txt:756`, `:588`). `/new village <type> [seed]` accepts
@@ -443,7 +443,7 @@ settlement|goblin_settlement|cave_settlement|goblin_cave_settlement|stones[0-5][
 `Drawn` (5, `offset 0x214880d`). `Portal` itself has 13 fields including `stands colour dest book bare
 closing shut` (`offset 0x1f37292`). Related messages: `home_portal_opened`,
 `home_portal_rejected`, `portal_stroke`, `portal_closed`, `portal_lead`
-(`PROTOCOL.md:106-107`, `:124`). Modules: `src/portals.rs`, `src/portal_inspect.rs`,
+(`docs/protocol/PROTOCOL.md:106-107`, `:124`). Modules: `src/portals.rs`, `src/portal_inspect.rs`,
 `src/portalcombat.rs`, `src/portalwand/pencil.rs`
 (`_re/extracted/source_modules.txt:590`, `:591`, `:594`, `:597`). Uncharted portals display as
 `Uncharted Dimension` (`_re/extracted/panic_anchors.txt:95`), and dimensions themselves
@@ -485,7 +485,7 @@ The binary also contains `src/models/dwarf.rs` and `dwarf_talk_1..5` sounds, but
 `paintling` is 1602 mob kind 26, while `mawkin` and `kin` remain **UNKNOWN**.
 The 1207 36-entry summon-completion table is absent in 1602, but the 27 current
 monster mob kinds `0..26` are recovered from the mob-kind name getter at
-`0x140C79D10` (jump table `0x14258EDDC`; see `docs/ENTITIES.md`). There is no
+`0x140C79D10` (jump table `0x14258EDDC`; see `docs/src/entities/ENTITIES.md`). There is no
 snowman mob kind in that enum: `snowman` is model key 11 and a separate
 snowfolk entity (`snowmen`/`snowman_rooms` fields; runtime 0x90-byte records
 in the client vector at `0x10A58`, kind `+0x8C`, variant `+0x8D`, position
@@ -502,11 +502,11 @@ reference.
 | per-realm save files: blocks, `edits.json`, `dungeons.json`, `boxes.json`, `portals.json`, `bombs.json`, `dims.json`, `shops.json`, `menus.json`, `carts.json`, `boats.json`, `props.json`, `player.json` | server (save layer) | `_re/extracted/panic_anchors.txt:257`, `:260` |
 | dimension directory (`book-<hex>` keys, titles, seeds, terrain, custom pack entry) | server | `dimension_directory` `_re/captures/handshake.log:19`; save layer `dims.json` |
 | realm membership / who is where (`roster`) | server | `_re/captures/handshake.log:9` |
-| `editable` flag, test realms, mirror | server | `_re/captures/handshake.log:60`; `mirror` in `welcome`; `switch_test_realm` / `test_realm_changing` messages (`PROTOCOL.md:99`, `:130`) |
+| `editable` flag, test realms, mirror | server | `_re/captures/handshake.log:60`; `mirror` in `welcome`; `switch_test_realm` / `test_realm_changing` messages (`docs/protocol/PROTOCOL.md:99`, `:130`) |
 | portal geometry and tint (`portal_opened`) | client-reported | `_re/captures/session-20261212-224756.log:1214` (C>S) |
 | Hall base floor/architecture/static portals | client (hardcoded 1207 template) | empty-snapshot local probe still renders `checker_floor` + Hall podium; 52,026/52,341 sampled `y=65` official poses stand over coordinates absent from the snapshot; no `portal_opened`/`portal_lead` messages in Hall sessions |
 | Hall edit overlay (decorations, holes, extended cells) | server | live `block_snapshot_cells` 758 cells / 5410 bytes at revision 1351 |
-| signs, chests, furnaces, bed claims, vehicles, hung pictures, realm props | server | message catalog `PROTOCOL.md:96-100`, `:127-140`; live 1602 sign flow (`get_signs`/`edit_sign`/`sign_changed`, deletion via `sign:null`) and persisted chest/vehicle payloads (`PROTOCOL.md` Signs and Vehicles sections) |
+| signs, chests, furnaces, bed claims, vehicles, hung pictures, realm props | server | message catalog `docs/protocol/PROTOCOL.md:96-100`, `:127-140`; live 1602 sign flow (`get_signs`/`edit_sign`/`sign_changed`, deletion via `sign:null`) and persisted chest/vehicle payloads (`docs/protocol/PROTOCOL.md` Signs and Vehicles sections) |
 
 The client regenerates the base world locally. In the observed multiplayer flow,
 block edits travel as `{position, state}` changes with server revisions, while

@@ -90,4 +90,4 @@ working Mesa lavapipe (software Vulkan) setup and commands.
 - On the no-GPU VM, `use dx12` selects Microsoft Basic Render Driver (WARP), which
   can take ~250 s to compile pipelines and then crash; `use gl` fails on the
   `textureLoad` depth shader and falls back to WARP. `use vulkan` with Mesa
-  lavapipe works (first frame ~30-40 s); see `docs/NO_GPU.md`.
+  lavapipe works (first frame ~30-40 s); see `docs/src/render/NO_GPU.md`.

@@ -32,7 +32,7 @@ The rest of this file is the historical 1207 snapshot/checklist.
 - Git branch: `archive/sync-fixes-2026121207`
 - Commit: see `git rev-parse archive/sync-fixes-2026121207`
 - Source tree: `_re/` (local server, tests, state), `mods/clientside/src/`
-  (all 15 built-in clientside mods, 84 patches), `PROTOCOL.md`, `docs/`.
+  (all 15 built-in clientside mods, 84 patches), `docs/protocol/PROTOCOL.md`, `docs/`.
 - Local runtime state (not committed): `_re/state/`, `_re/local-profile/`,
   `_re/captures/`; keep these when switching builds so worlds, portals, spawn,
   chests and graves can be compared.
@@ -67,7 +67,7 @@ Treat each item as *verify first, then retire* after the new build connects:
 1. Keep the archived branch/tag untouched; work on a new branch for the new
    build (for example `update/<build>`).
 2. Run `python _re/harvest_offsets.py --json _re/harvested_<build>.json` and
-   follow `docs/OFFSETS.md` "Applying a new harvest". Update `SOURCE_SHA256`,
+   follow `docs/tooling/OFFSETS.md` "Applying a new harvest". Update `SOURCE_SHA256`,
    `target_build`, cave addresses and every stub byte array. Remember the two
    new mods (`chat_notice_1207.py` and `styled_chat_1207.py`) and the new
    `COLOR_PARSE_VA` patch at `0x14109bbf8`.

@@ -268,7 +268,7 @@ Snowman-specific lines are not repeated here. Tables: main greetings `0x2368d98`
 (3 entries), greeting variant `0x2368ce8` (2, cold-themed: "Keeps for ages in the
 cold..." / "All fresh! ... It's chilly."), another greeting variant `0x2368a4e8`
 (2, selected on the Snowman arm), farewells `0x2368810` (2). See
-`docs/dialogue/snowman.md` for the exact lines already documented there.
+`docs/src/dialogue/snowman.md` for the exact lines already documented there.
 
 ## Shop UI labels (not dialogue)
 

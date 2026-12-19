@@ -2,7 +2,7 @@ r"""decode_pbw.py - parse the PBW1 offline world chunk file.
 
 PBW1 is the block payload inside a save's ``world.bin.gz`` (the file itself
 is gzip-compressed PBW1).  Layout, recovered from the 1207 loader
-``sub_1412c15e0`` / writer ``sub_1412c2ac0`` (see docs/WORLD.md section 9)::
+``sub_1412c15e0`` / writer ``sub_1412c2ac0`` (see docs/src/world/WORLD.md section 9)::
 
     offset  size  field
          0     4  magic "PBW1" (LE dword 0x31574250)

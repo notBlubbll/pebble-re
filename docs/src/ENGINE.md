@@ -23,7 +23,7 @@ findings specific to 1602 are marked as such.
 | imaging | `image` 0.25.10, `fontdue` |
 | audio | `rodio` 0.23.0, `cpal`/WASAPI, `symphonia` (AAC, ADTS, FLAC, Vorbis, MP3 layer III) |
 | HTTP/TLS | `hyper`-style client (`src/client/*`, `src/header/map.rs`), `native-tls` → SChannel (`src/imp/schannel.rs`) |
-| serialisation | `serde` (internally tagged enums, `PROTOCOL.md:29-30`) |
+| serialisation | `serde` (internally tagged enums, `docs/protocol/PROTOCOL.md:29-30`) |
 
 Registry paths in the binary pin three versions exactly —
 `image-0.25.10`, `rodio-0.23.0`, `base64-0.23.1`
@@ -147,7 +147,7 @@ save code. The capture alone does not establish the full authority split:
 
 The client can generate terrain locally from world parameters and keeps local
 saves (`PEBBLE_SAVES`, `.saves`). The official server's internal worldgen and
-persistence implementation is unknown. See [WORLD.md](WORLD.md) for the overlay
+persistence implementation is unknown. See [WORLD.md](world/WORLD.md) for the overlay
 and snapshot limitations. Transport is TCP with a 4-byte big-endian length prefix,
 TLS when the address carries `tls://`.
 
@@ -155,15 +155,15 @@ TLS when the address carries `tls://`.
 
 - **Handshake field layout beyond `hello`** — captured, but the `welcome`/`joined`
   structs are only known by their JSON keys, not their Rust types
-  (`PROTOCOL.md:3-4`).
+  (`docs/protocol/PROTOCOL.md:3-4`).
 - **`invite` issuance** — whether `pb_…` must come from `/api/game-login` or can be
-  self-issued (`PROTOCOL.md:145-146`).
+  self-issued (`docs/protocol/PROTOCOL.md:145-146`).
 - **Voice** — codec, framing and jitter handling for `voice` / `voice_listen`
-  (`PROTOCOL.md:147`).
+  (`docs/protocol/PROTOCOL.md:147`).
 - **TLS verification** — whether a user-installed root is accepted
-  (`PROTOCOL.md:148`).
+  (`docs/protocol/PROTOCOL.md:148`).
 - **`update_required` semantics** — the exact trigger and payload; only the build
-  gate and the string set are known (`docs/DISTRIBUTION.md`).
+  gate and the string set are known (`docs/src/game/DISTRIBUTION.md`).
 - **Server-side worldgen** — no server binary is available, so `seed`/`terrain`
   semantics are inferred from the wire only.
 - **Shader-to-draw mapping** — which pipeline state (blend, depth, culling) pairs
@@ -174,7 +174,7 @@ TLS when the address carries `tls://`.
   (`_re/FINDINGS.md:7-17`).
 - **1602 spawn names** — the 1207 36-entry summon table is gone, but the 27
   monster mob kinds `0..26` are known from the kind-name getter
-  `0x140C79D10` (see `docs/ENTITIES.md`). `snowman`, `frog`, villagers and
+  `0x140C79D10` (see `docs/src/entities/ENTITIES.md`). `snowman`, `frog`, villagers and
   `goblin_trader` are not in that mob-kind enum; `snowman` is model key 11 and
   belongs to the separate snowfolk system (`snowmen`/`snowman_rooms` fields).
 - **1602 mob models** — `dwarf` has no `dwarf.bbmodel` (`src/models/dwarf.rs`

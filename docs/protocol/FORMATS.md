@@ -209,7 +209,7 @@ So the only honest statement is: `home_layout` is a field (serde tag 15) of the
 offline `PlayerSave`, most likely an enum; its runtime value for the `test`
 account was never written to any data source available here. The network `joined.home_size` enum
 (`legacy`, `wide`, `streamed`; variant table `0x14237EC70`) is a *different*
-enum and must not be conflated with it (see `docs/WORLD_SIZE.md`).
+enum and must not be conflated with it (see `docs/src/world/WORLD_SIZE.md`).
 
 ### 1.7 Versioning summary
 
@@ -229,9 +229,9 @@ enum and must not be conflated with it (see `docs/WORLD_SIZE.md`).
 
 `world.bin.gz` in an offline world save directory is **gzip-compressed PBW1**
 block data. The format below comes from the 1207 loader `sub_1412c15e0` and
-writer `sub_1412c2ac0` (see `docs/WORLD.md` section 9); the 1602 runtime world
+writer `sub_1412c2ac0` (see `docs/src/world/WORLD.md` section 9); the 1602 runtime world
 keeps its chunk-grid width at `World+0x1724` (constructor `0x1416FBB50`, see
-`docs/WORLD_SIZE.md`). No PBW1 sample exists on this machine at the time of
+`docs/src/world/WORLD_SIZE.md`). No PBW1 sample exists on this machine at the time of
 writing, so the integration test is skip-if-missing and every field below is
 code-derived, not sample-derived.
 
@@ -316,7 +316,7 @@ not in `look` (it is the separate `left` bool of the outfit).
 
 Evidence: decoder `0x14170E933` (loads `[rsi+0x38]`, masks exactly as above;
 re-checked with capstone for this document), encoder `0x1405C20F0` (shift chain
-`0x1405C216B`-`0x1405C21D5`). Full detail in `docs/CHARACTER.md` section 2.
+`0x1405C216B`-`0x1405C21D5`). Full detail in `docs/src/models/CHARACTER.md` section 2.
 `publish_head_look` carries the same u32 (`test`'s stored value is
 `119755593` in the dev DB).
 
@@ -350,7 +350,7 @@ of the 14-byte motion output is computed arithmetically (`mul` by
 `0x1403B7760`-`0x1403B7775`), consistent with a division/fold by `0x10001`
 rather than a plain bit field. Treat bits 0..15 of the 1207 table as
 unverified for 1602 until the packer is analysed properly. Head pitch in bits
-16..23 is reported in `PROTOCOL.md:123-124` and `client/README.md:149`.
+16..23 is reported in `docs/protocol/PROTOCOL.md:123-124` and `client/README.md:149`.
 
 ### 3.3 Block cell state `id*64 + sub`
 
@@ -358,9 +358,9 @@ unverified for 1602 until the packer is analysed properly. Head pitch in bits
 
 - `0x1403EF0A4`-`0x1403EF0AF`: `movzx r10d, cx; and r9d, 0x3f; shr r10d, 6`
   (re-checked with capstone for this document).
-- `0x1403471BB` / `0x1403471BF`: second decode site (`docs/BLOCKS.md:507-508`).
+- `0x1403471BB` / `0x1403471BF`: second decode site (`docs/src/blocks/BLOCKS.md:507-508`).
 - Equivalent to `state = (block_id << 6) | data`; 10 bits of block id, 6 bits
-  of data. `docs/BLOCKS.md:48` records the same at `0x1403EF0A4`-`0x1403EF0AF`.
+  of data. `docs/src/blocks/BLOCKS.md:48` records the same at `0x1403EF0A4`-`0x1403EF0AF`.
 
 ### 3.4 Snapshot `cells` encoding
 
@@ -377,7 +377,7 @@ Captured Hall snapshots decode as 755 cells / 5389 bytes (52 extended) and a
 live official 1207 snapshot as 758 cells / 5410 bytes. The 2-byte extension
 observed values `0xffde` and `0xffdf` are material-bearing edits. The local
 Python/C# servers persist material edits as extended cells. See
-`PROTOCOL.md:99-108`.
+`docs/protocol/PROTOCOL.md:99-108`.
 
 ### 3.5 PB v4 records (`PBGRND`, `PBMOTN`, `PBMOBS`, `PBCHST`, `PBFRTV`)
 
@@ -397,7 +397,7 @@ observed and checked in 1602:
 Echo-only tags (no pong): `PBHEAR\0\x01`, `PBPCLK\0\x01`, `PBTEST\0\x03`,
 `PBMUSE\0\x01`. Even-version and non-PB nonces are echoed unchanged. The 1602
 tags are 64-bit immediates, so a plain `PBGRND` string search fails. See
-`PROTOCOL.md:126-157`.
+`docs/protocol/PROTOCOL.md:126-157`.
 
 ---
 
@@ -405,7 +405,7 @@ tags are 64-bit immediates, so a plain `PBGRND` string search fails. See
 
 | item | evidence |
 |---|---|
-| progress pages = gzip slices | stored saves (`progress-a4baae40...json`: 7500/7500/7500/7500/7315 compressed bytes); `_re/test_decode_formats.py`; `PROTOCOL.md:78-89` |
+| progress pages = gzip slices | stored saves (`progress-a4baae40...json`: 7500/7500/7500/7500/7315 compressed bytes); `_re/test_decode_formats.py`; `docs/protocol/PROTOCOL.md:78-89` |
 | `Snapshot` field pool | .rdata VA `0x142656C40`; `struct Snapshot with 23 elements` nearby |
 | `Inventory` 22 fields | .rdata VA `0x142684218`; `struct Inventory with 22 elements` at `0x1426566E9` |
 | stack record `{id,n,data}` | five real saves + one dev-DB save (every stack in main/armor/containers/equipment) |
@@ -414,20 +414,20 @@ tags are 64-bit immediates, so a plain `PBGRND` string search fails. See
 | `home_layout` in `PlayerSave` | literal `0x142684F9B`; xrefs `0x141632F4E`, `0x14163AF7F`; tag `0x14163778C`; field pools `0x1426836E8`, `0x142655E11` |
 | `home_layout` enum variants | variant pool `0x142684E18`; dispatcher `0x1416323A0` |
 | `home_layout` value for `test` | absent from dev DB `players`, `worlds`, `player_progress`, Python STATE, and all local JSON |
-| PBW1 format | 1207 loader `sub_1412c15e0`, writer `sub_1412c2ac0`; `docs/WORLD.md:588-647` |
-| PBW1 `S` runtime field | 1602 `World+0x1724`, constructor `0x1416FBB50`; `docs/WORLD_SIZE.md:8-11` |
+| PBW1 format | 1207 loader `sub_1412c15e0`, writer `sub_1412c2ac0`; `docs/src/world/WORLD.md:588-647` |
+| PBW1 `S` runtime field | 1602 `World+0x1724`, constructor `0x1416FBB50`; `docs/src/world/WORLD_SIZE.md:8-11` |
 | `look` packing | 1602 decoder `0x14170E933`, encoder `0x1405C20F0` (capstone recheck) |
 | `motion` packing | builder `0x1403B7830`, packer `0x1403B74D0`, branch `0x1403B786D`, latch `0xB94A` (capstone recheck); bit table from 1207 |
 | block state split | `0x1403EF0A4`-`0x1403EF0AF`, `0x1403471BB`-`0x1403471BF` (capstone recheck) |
-| snapshot cells | `PROTOCOL.md:99-108`; client `client/` decoder |
-| PB v4 nonces | `PROTOCOL.md:126-157`; `0x14034F649`, `0x1403417FD`, `0x14034C3F0` |
+| snapshot cells | `docs/protocol/PROTOCOL.md:99-108`; client `client/` decoder |
+| PB v4 nonces | `docs/protocol/PROTOCOL.md:126-157`; `0x14034F649`, `0x1403417FD`, `0x14034C3F0` |
 
 ## 5. Open questions / next decode targets
 
 1. **`home_layout` enum variants and the HomeSize -> `Client+0x14DF9` link** -
    decompile the `PlayerSave` deserializer around `0x14163778C` and the
    dispatcher `0x1416323A0`, then trace who writes `Client+0x14DF9`
-   (`docs/WORLD_SIZE.md:98-108`; the static scan found reads only).
+   (`docs/src/world/WORLD_SIZE.md:98-108`; the static scan found reads only).
 2. **`pose_motion` bit layout in 1602** - the packer's low dword fold at
    `0x1403B7760` needs a proper read (angr/Oxidizer or BN HLIL) before the 1207
    bit table can be quoted for 1602.

@@ -51,7 +51,7 @@ the serde field table) was not re-derived; only the addresses above were verifie
 `character` has 13 fields: 12 `u8` numbers and one bool. The live sample is
 `_re/settings.backup.json:23-37`; the observed maxima are from
 `_re/lookdec.txt` (127 distinct `look` values seen in traffic); the labels are
-from the UI string lists documented in `docs/SAVES.md:125-139`.
+from the UI string lists documented in `docs/src/save/SAVES.md:125-139`.
 
 | key | type | live value | max seen in `look` traffic | option labels found in the binary |
 |---|---|---|---|---|
@@ -69,7 +69,7 @@ from the UI string lists documented in `docs/SAVES.md:125-139`.
 | `left_handed` | bool | `false` | — (not packed) | — |
 | `beard` | int | `0` | 6 | Short, Stubbly, Mutton chops, Goatee |
 
-`character_customized` is a bool on disk (`docs/SAVES.md:108`). In memory it is
+`character_customized` is a bool on disk (`docs/src/save/SAVES.md:108`). In memory it is
 a tri-state: `2` means "not customised" (`_re/ghidra_at.txt:156-168`).
 
 ### 1.2 Defaults and repair on load
@@ -107,7 +107,7 @@ strings and `settings.json` literal (§1).
 | world `player.json` | `PlayerSave` (37 fields) | no |
 
 `PlayerSave` has no `character`/`look` member (`_re/FINDINGS.md`,
-`docs/SAVES.md`); appearance is global, not per-world.
+`docs/src/save/SAVES.md`); appearance is global, not per-world.
 
 Live 1602 observation: switching accounts with **Switch account** overwrote the
 active `account-<64hex>.json` with the newly selected name/token; older
@@ -321,7 +321,7 @@ carries `look: null` (`handshake.log:59`).
 ## 3. Messages carrying appearance
 
 Directions: S→C server to client, C→S client to server. Message names are from
-`PROTOCOL.md:93-94,104-105,123,134` (1207 documentation; the 1602 protocol was
+`docs/protocol/PROTOCOL.md:93-94,104-105,123,134` (1207 documentation; the 1602 protocol was
 not re-verified in this pass, so field-level changes are UNKNOWN).
 
 | dir | message | fields | meaning |
@@ -383,7 +383,7 @@ Server frames look like `handshake.log:31`:
 `publish_head_look`, `get_player_head_look`, `player_head_look` and
 `player_heads` support placeable player-head items
 (`claim_player_head`, `use_player_head`, `place_player_head`,
-`take_player_head` in `PROTOCOL.md:93-94`). `player_heads` is paginated
+`take_player_head` in `docs/protocol/PROTOCOL.md:93-94`). `player_heads` is paginated
 (`_re/server.py:160-161` sends `{"type":"player_heads","realm":…,"heads":[],"next":None}`);
 the fields of a `heads` entry are **unverified** because every capture so far
 has an empty list. `player_head_look` is keyed by owner id and carries the look
@@ -432,13 +432,13 @@ send(c, {"type": "outfits", "players": []})
 ### 4.3 Rejected
 
 - `look` is a serde `u32`. `-1`, `4294967296`, `1.5` or a string fail frame
-  decoding with `invalid protocol message` (`PROTOCOL.md:25-30`). Whether that
+  decoding with `invalid protocol message` (`docs/protocol/PROTOCOL.md:25-30`). Whether that
   drops the frame or disconnects is handler-dependent (**unverified**).
 - `left`/`shield_out` must be JSON bools.
 - An unknown cape string fails deserialization of the whole `wearing` frame
   rather than falling back (**unverified**: no `#[serde(other)]` string was
   found).
-- Frames are capped at 16384 bytes (`PROTOCOL.md:28`), so a very large
+- Frames are capped at 16384 bytes (`docs/protocol/PROTOCOL.md:28`), so a very large
   `outfits` list can exceed the frame limit and error.
 
 ### 4.4 What the client never accepts from the server
@@ -454,10 +454,10 @@ appearance is local-only and is overwritten on the next publish.
 
 | asset/module | evidence |
 |---|---|
-| `assets/models/player.bbmodel` (12 944 B in 1602; 22 244 B in 1207) + `assets/models/player.png` (2 238 B) | shipped in `assets/models/`; *(1602)* the binary references `models/player.png` at `0x1425a8e42` and `bbmodel missing` at `0x1425a8e32` (`'bbmodel missing\nmodels/player.pngitems/player_headitems/jelly'`), and the updater path list contains `models/player.bbmodel` (`docs/DISTRIBUTION.md:33`). 14 cube elements (64×64 texture, unchanged in 1602): `body, head, pupil_r, pupil_l, eyelid_r, eyelid_l, right_sleeve, right_hand, left_sleeve, left_hand, right_leg, right_foot, left_leg, left_foot`; the 1207 model builder `0x1409df1a0` (`_re` probe, element name `right_sleeve` at `0x142120e8e`) was not re-located in 1602 (UNKNOWN) |
+| `assets/models/player.bbmodel` (12 944 B in 1602; 22 244 B in 1207) + `assets/models/player.png` (2 238 B) | shipped in `assets/models/`; *(1602)* the binary references `models/player.png` at `0x1425a8e42` and `bbmodel missing` at `0x1425a8e32` (`'bbmodel missing\nmodels/player.pngitems/player_headitems/jelly'`), and the updater path list contains `models/player.bbmodel` (`docs/src/game/DISTRIBUTION.md:33`). 14 cube elements (64×64 texture, unchanged in 1602): `body, head, pupil_r, pupil_l, eyelid_r, eyelid_l, right_sleeve, right_hand, left_sleeve, left_hand, right_leg, right_foot, left_leg, left_foot`; the 1207 model builder `0x1409df1a0` (`_re` probe, element name `right_sleeve` at `0x142120e8e`) was not re-located in 1602 (UNKNOWN) |
 | `player_local` texture | *(1602)* `0x1425a7e9b` `'player_local…'`, `0x1425a9816` `'model/player_local/0round_eyelids'`, `0x1425ee9b6` `'model/player_local/0'` (1207: `0x14215e2e0`, `0x14215e9be`) |
-| `assets/models/cape.bbmodel` (2 522 B) + cape textures (`cape.png`, `cape_cloth.png`, `cape_cloth_og.png`) | present in the 1602 installed assets; cape enum literal `plaingoldpebble` at `0x14237e301` *(1602)*; `docs/ITEMS.md:306` (`snowfall_cape.png`) is 1207 |
-| cosmetics | 1602 installed files: `cosmetic_antlers`, `cosmetic_elf_boots`, `cosmetic_jumper`, `cosmetic_santa_hat`, `cosmetic_snow_body`, `cosmetic_snow_boots`, `cosmetic_snow_head`, `cosmetic_snowman_hat`, `cosmetic_snowman_scarf`, `cosmetic_wizard_hat` (`.bbmodel`; `docs/ITEMS.md:316-319` is 1207) |
+| `assets/models/cape.bbmodel` (2 522 B) + cape textures (`cape.png`, `cape_cloth.png`, `cape_cloth_og.png`) | present in the 1602 installed assets; cape enum literal `plaingoldpebble` at `0x14237e301` *(1602)*; `docs/src/items/ITEMS.md:306` (`snowfall_cape.png`) is 1207 |
+| cosmetics | 1602 installed files: `cosmetic_antlers`, `cosmetic_elf_boots`, `cosmetic_jumper`, `cosmetic_santa_hat`, `cosmetic_snow_body`, `cosmetic_snow_boots`, `cosmetic_snow_head`, `cosmetic_snowman_hat`, `cosmetic_snowman_scarf`, `cosmetic_wizard_hat` (`.bbmodel`; `docs/src/items/ITEMS.md:316-319` is 1207) |
 | `src/character.rs` (body parts) | *(1207)* `_re/extracted/source_modules.txt:129`; ear/nose builder `FUN_14062f7f0` `0x14062f7f0` (not re-located in 1602, UNKNOWN) |
 | `src/head_model.rs` (head block) | *(1602)* `0x1423842c4` and `0x142686055` `'src/head_model.rs'` (1207: `0x142157c74`); renderer `FUN_140d44f00` `0x140d44f00` is 1207 and was not re-located (UNKNOWN) |
 | `src/cosmetics.rs` | `_re/extracted/panic_anchors.txt:983-998` |

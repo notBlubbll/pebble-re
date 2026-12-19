@@ -79,7 +79,7 @@ What the "dimensional chest" report shows: the game's Dimensional Chest is
 block id 37, and real server logs contain explosion batches removing block 37
 while no ordinary chest (35/110/255) was removed by an explosion. Whether a
 block survives an explosion is decided by the client from the registry's
-`blast_resistance` (`docs/ITEMS.md`), not by the server; the server has no
+`blast_resistance` (`docs/src/items/ITEMS.md`), not by the server; the server has no
 blast resistance data. There is no dimension-specific edit path in either
 server (the only realm-kind check is the Hall y bound), and no captured
 dimension-realm edit traffic exists, so the fix protects chests in every realm

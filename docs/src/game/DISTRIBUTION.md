@@ -107,7 +107,7 @@ build <n>: would not start on this computer: waiting for a newer one
 
 (`build ` is a 6-byte slice at `0x2563E61`; the message is at `0x251111F` in
 the updater block.) The server can also push `update_required`
-(`PROTOCOL.md:135`, from an older build) and the client reports
+(`docs/protocol/PROTOCOL.md:135`, from an older build) and the client reports
 `update_downloaded` back (`0x23791D0`).
 
 ### `gpu.txt` — backend pinning and the build gate
@@ -116,9 +116,9 @@ the updater block.) The server can also push `update_required`
 (`0x140bf3280` in 2026121602; `0x140b0ea10` in 2026121203,
 `_re/decompiled/gpu_txt_read__140b0ea10.c:43`) and parsed by
 `gpu_txt_parse_directives` (`0x140bf2ae0` in 2026121602; `0x140b0e270` in
-2026121203; see `docs/BACKENDS.md`). On the no-GPU Windows VM, 1602 `use dx12`
+2026121203; see `docs/src/render/BACKENDS.md`). On the no-GPU Windows VM, 1602 `use dx12`
 selects WARP and can hang ~250 s before crashing; `use vulkan` with Mesa
-lavapipe works (see `docs/NO_GPU.md`). The literal `gpu.txt` is at
+lavapipe works (see `docs/src/render/NO_GPU.md`). The literal `gpu.txt` is at
 `0x256B110`, next to `HOME`,
 `USER` and `startup.txt`. The parser's directive prefixes are `&str` slices
 with length prefixes in `.rdata` at `0x2563E61`:
@@ -150,7 +150,7 @@ stale client talk to a newer server.
   website address is invalid." (`0x2510CC3`) are the failure texts. The
   `Content-Type: application/json` header and the `{"kind":"Hung"}` idle state
   recorded for 2026121207 do not occur as contiguous ASCII in 2026121602, so
-  their exact encoding here is UNKNOWN (see also `API.md`).
+  their exact encoding here is UNKNOWN (see also `docs/server/API.md`).
 - Monetisation runs off Ko-fi, not a payment page in the client:
   `https://ko-fi.com/pebblegamer` (`src/multiplayer/kofi_page.rs`, `0x235B0BA`),
   `https://ko-fi.com/pebblegamer/tiers` (same block), and a `shop-items.json`
@@ -187,7 +187,7 @@ gate a one-shot hand-off so the next process does not re-report the same crash.
 `website` / `build`. Built-in default is `Pebble Official` /
 `tls://pebbleworlds.com:28443` / `https://pebbleworlds.com`; if the file is
 missing or unparsable the resolver falls back to plain `127.0.0.1:28080`
-(`0x2382930`, `PROTOCOL.md:8-17`). The resolver (`0x140ad9b70` in 2026121203)
+(`0x2382930`, `docs/protocol/PROTOCOL.md:8-17`). The resolver (`0x140ad9b70` in 2026121203)
 applies `PEBBLE_SERVER` / `PEBBLE_SERVER_NAME` (`0x251085D`) and
 `PEBBLE_WEB_URL` (`0x251087C`) afterwards, so a private deployment needs no
 patch — and because the same record feeds the updater and telemetry,

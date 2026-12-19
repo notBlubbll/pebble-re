@@ -2,9 +2,9 @@
 
 Everything Pebble keeps on disk under `%APPDATA%\Pebble`, plus the formats an agent
 is likely to parse: the settings file, the plain-text notes, the update tree and the
-offline world save. Wire-level data (what a server owns) is in `PROTOCOL.md`; deep
-detail on the updater is in `docs/DISTRIBUTION.md`, on the account files in
-`docs/LOGIN.md`, and on world generation/save-layer blocks in `docs/WORLD.md`.
+offline world save. Wire-level data (what a server owns) is in `docs/protocol/PROTOCOL.md`; deep
+detail on the updater is in `docs/src/game/DISTRIBUTION.md`, on the account files in
+`docs/server/LOGIN.md`, and on world generation/save-layer blocks in `docs/src/world/WORLD.md`.
 
 - **Current target (build `2026121602`)**: `Pebble.exe` at
   `D:\Users\Administrator\AppData\Local\Programs\Pebble\Pebble.exe`, PE32+ x86_64,
@@ -77,7 +77,7 @@ PEBBLE_SAVES APPDATA Pebble .saves
 i.e. `PEBBLE_SAVES` + `APPDATA` + `Pebble` + `.saves` concatenated, and `0x2e` is a
 literal dot. In the 1207 baseline the same block also appears at `0x212f4e0` next to the
 world-code alphabet `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` and `src/main.rs` (in 1602 the
-alphabet is still present next to `gz.tmp`). `docs/DISTRIBUTION.md:36-38`
+alphabet is still present next to `gz.tmp`). `docs/src/game/DISTRIBUTION.md:36-38`
 describes the `.saves` component as an "extension"; the exact join it performs is
 **unverified**. What the historical snapshot shows: the running 2026121204 build used
 `%APPDATA%\Pebble` as its saves root (startup.txt), and `PEBBLE_SAVES` overrides it
@@ -191,7 +191,7 @@ persisted schema of the running build has it.
 ### 4.1 `gpu.txt`
 
 Backend pinning and build gate, parsed by `gpu_txt_parse_directives` (`0x140b0e270`,
-1207). Directives (`_re/FINDINGS.md:67-70`, `docs/DISTRIBUTION.md:71-87`): `use <backend>`,
+1207). Directives (`_re/FINDINGS.md:67-70`, `docs/src/game/DISTRIBUTION.md:71-87`): `use <backend>`,
 `trying <backend>`, `bad <backend>`, `build <int>`; backends are
 `dx12|vulkan|metal|gl|software` (`0x140ab7de0`, 1207). In 1602 `gpu.txt` is at VA
 `0x14256C910` (file `0x256B110`) next to `HOME`, `USER` and `startup.txt`; `PEBBLE_GPU` is
@@ -204,7 +204,7 @@ bad dx12
 ```
 
 The `build` line matches the running build and `bad dx12` records a failed backend, so
-the file is at least partly written by the game itself; `docs/DISTRIBUTION.md:59-65`
+the file is at least partly written by the game itself; `docs/src/game/DISTRIBUTION.md:59-65`
 documents the build gate ("waiting for a newer one"). `PEBBLE_GPU` / `WGPU_BACKEND`
 override it (`_re/FINDINGS.md:63-65`).
 
@@ -254,7 +254,7 @@ Six lines in the historical snapshot. In 1602 `music-history.txt` is at VA
 `README.txt:19-21` says a crash leaves `crash.txt` and `startup.txt` to send with a
 report. `crash-sent.txt` is the marker of a crash already reported; historical live
 content is the 16-hex id `60519e8e46ba2de7` (17 B including newline). The crash banner is
-written to a local note and marked with `crash-sent.txt` (`docs/DISTRIBUTION.md:127-132`).
+written to a local note and marked with `crash-sent.txt` (`docs/src/game/DISTRIBUTION.md:127-132`).
 In 1602 `crash-sent.txt` is at VA `0x14256C998` and `crash.txt` at `0x14256C5F0` (the
 1207 `crash.txt` literal was at `0x2135978`). The exact contents of `crash.txt` were not
 observed (no crash on this machine).
@@ -268,21 +268,21 @@ Plain JSON, one line, 93 B each:
 ```
 
 `account-` + 64 hex + `.json`; the 64-hex part is a digest (input unresolved,
-`docs/LOGIN.md:33,47,62`). `install-id` is 32 lowercase hex with no newline
+`docs/server/LOGIN.md:33,47,62`). `install-id` is 32 lowercase hex with no newline
 (`cab5f478c4d9df3e51ac270faca124a0` here); it is persisted by the account
-function `0x140b11460` (`docs/LOGIN.md:75-78`, 1207) and sent to the server as
+function `0x140b11460` (`docs/server/LOGIN.md:75-78`, 1207) and sent to the server as
 `client_info.install` (`_re/captures/handshake.log:51`). In 1602 `account-` is at VA
 `0x14251203B`, `install-id` at `0x14251241D`, `shared-server.json` at `0x14251204B`
 and `PEBBLE_SERVER` at
 `0x14251205D`/`0x14251206F`. Device sign-in uses
 `/api/device/start`, `/api/device/poll` and `/api/game-login` (`0x2136230` region,
-`docs/DISTRIBUTION.md:95-103`).
+`docs/src/game/DISTRIBUTION.md:95-103`).
 
 ## 5. `updates\` and why the game runs from there
 
 The unzipped folder is disposable: the client copies/updates itself under
 `%APPDATA%\Pebble\updates\<build>\Pebble\` and relaunches from there
-(`docs/DISTRIBUTION.md:26-28`; path pieces `updates`, `..`, `Pebble/Pebble.exe`,
+(`docs/src/game/DISTRIBUTION.md:26-28`; path pieces `updates`, `..`, `Pebble/Pebble.exe`,
 `Pebble/assets` at `0x2136489`). That is why `startup.txt`'s `program:` line points into
 `updates\2026121204\Pebble\` (historical snapshot). The 1602 copy analysed here is
 installed at `D:\Users\Administrator\AppData\Local\Programs\Pebble\Pebble.exe` with
@@ -304,7 +304,7 @@ installed at `D:\Users\Administrator\AppData\Local\Programs\Pebble\Pebble.exe` w
   Restart to play.`, `The update didn't download. Try again` (`0x1f27ae0`),
   `update_downloaded`, `Pebble update: {}`, `update_failed` (`0x20fcf88` region).
 - The archive is fetched from the operator's website, staged as `.zip.part`, verified,
-  and unpacked with the system `tar.exe` (`docs/DISTRIBUTION.md:42-57`).
+  and unpacked with the system `tar.exe` (`docs/src/game/DISTRIBUTION.md:42-57`).
 
 ## 6. What persists vs what is regenerated
 
@@ -327,7 +327,7 @@ installed at `D:\Users\Administrator\AppData\Local\Programs\Pebble\Pebble.exe` w
 
 Per-world save files, recovered from the 1207 save-layer string run
 (`src/save.rs` anchors, `_re/extracted/panic_anchors.txt:257-260,1682-1685`; see also
-`docs/WORLD.md:87-105`). Every name below still occurs in the 1602 image: the save-name
+`docs/src/world/WORLD.md:87-105`). Every name below still occurs in the 1602 image: the save-name
 cluster is at VA `0x142368166`-`0x142368370` (file `0x2366966`-`0x2366B70`), and
 `worlds` at `0x142688C87` is adjacent to `player.json` at `0x142688C8D` and
 `world.bin.gz` at `0x142688C98` (file `0x2687487`/`0x268748D`/`0x2687498`):
@@ -393,7 +393,7 @@ helper `FUN_14002b170 @0x14002b170` (194 bytes) from a 12-byte literal (VA
 
 Terrain is procedural and need not be stored: the client regenerates it from
 `(seed, terrain)` and persists only the edit overlay plus `revision`
-(`docs/WORLD.md:40-105`). `dims.json` is the per-world dimension record; the binary
+(`docs/src/world/WORLD.md:40-105`). `dims.json` is the per-world dimension record; the binary
 carries dimension display names (Golden Meadow, The Quiet Deep, Ember Hollow, Mosslight,
 Rosewater, Glass Tundra, Violet Hour, Saltwind, Old Orchard, Lantern Marsh, Starfall,
 Coral Shelf, Thistledown, Copper Dunes, Frogsong, Pale Harbour) next to
@@ -428,13 +428,13 @@ In the 1207 baseline, the largest function referencing both `player.json` and
 ## 8. Custom server vs local
 
 With a custom/private server (`PEBBLE_SERVER` or `assets/shared-server.json`,
-`PROTOCOL.md:8-17`) the realm's world and profile are owned by the server:
+`docs/protocol/PROTOCOL.md:8-17`) the realm's world and profile are owned by the server:
 
 - **Server owns**: block data and edits (`get_block_snapshot` → `block_snapshot_cells`,
-  `blocks_changed`, `edit_blocks`; `PROTOCOL.md:58-63`, `docs/WORLD.md:55-105`),
+  `blocks_changed`, `edit_blocks`; `docs/protocol/PROTOCOL.md:58-63`, `docs/src/world/WORLD.md:55-105`),
   `revision`, the player profile/progress (`get_progress` / `save_progress` →
-  `progress_saved`, `PROTOCOL.md:52-63`), and the realm-scoped objects (signs, chests,
-  furnaces, bed claims, vehicles, portraits, pets…, `PROTOCOL.md:83-141`).
+  `progress_saved`, `docs/protocol/PROTOCOL.md:52-63`), and the realm-scoped objects (signs, chests,
+  furnaces, bed claims, vehicles, portraits, pets…, `docs/protocol/PROTOCOL.md:83-141`).
 - **Signs/vehicles/chests** are server-owned protocol objects, not save-chunk
   entries. The local servers persist signs in `STATE/<realm>/signs.json` (Python)
   or `dbo.world_signs` (C#), and persist vehicles and chest contents per realm
@@ -475,6 +475,6 @@ one struct delta.
 | `world.bin.gz` | 1602 VA `0x142358DA8`, `0x142688C98`; 1207 offset `0x1f17dd0`; `FUN_14002b170` |
 | gzip-in-background | 1602 VA `0x1423836C0`; 1207 offset `0x20fcf88` |
 | startup/crash/music notes | 1602 VA `0x14256C48A`/`0x14256C91F` (startup), `0x14256C5F0` (crash), `0x14256C998` (crash-sent), `0x142661C68` (music); 1207 offsets `0x2135ca8`, `0x2135978`, `0x21343ca` |
-| updates tree | 1602 VA `0x1425127C6`-`0x1425127D3`, `0x142511B80`; 1207 offsets `0x2136489`, `0x2133690`; `docs/DISTRIBUTION.md:24-57` |
-| accounts / install-id | 1602 VA `0x14251203B`, `0x14251241D`; `docs/LOGIN.md`; `_re/captures/handshake.log:51` |
-| server-owned data | `PROTOCOL.md`; `_re/captures/session-*.log`; 1602 client fields in the offset reports (`dispatcher_gates.md`, `mirror_gates.md`, `local_handlers.md`) |
+| updates tree | 1602 VA `0x1425127C6`-`0x1425127D3`, `0x142511B80`; 1207 offsets `0x2136489`, `0x2133690`; `docs/src/game/DISTRIBUTION.md:24-57` |
+| accounts / install-id | 1602 VA `0x14251203B`, `0x14251241D`; `docs/server/LOGIN.md`; `_re/captures/handshake.log:51` |
+| server-owned data | `docs/protocol/PROTOCOL.md`; `_re/captures/session-*.log`; 1602 client fields in the offset reports (`dispatcher_gates.md`, `mirror_gates.md`, `local_handlers.md`) |

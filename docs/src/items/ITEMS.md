@@ -8,8 +8,9 @@
 > For the current **1602** build the id space is 256-749: ids 650-749 are new
 > and id 625 is renamed Magnetic Dust (see §2.5.7).
 
-Jump to the [numeric item table](#item-ids), [item token table](#item-table),
-or [inventory and equipment fields](#equipment-slots).
+Jump to the [numeric item table](#254-named-numeric-item-records-generated),
+[item token table](#10-item-token-catalogue-generated-1207), or
+[inventory and equipment fields](#15-inventory-and-equipment-slots-1207).
 
 Target of this revision: **build `2026121602`**, `Pebble.exe` PE32+ x86-64,
 45,645,824 bytes, SHA256
@@ -53,7 +54,7 @@ Evidence sources used below:
   line numbers refer to that dump). Only VAs in sections marked [1207] were
   checked against the 1207 binary.
 - `_re/extracted/embedded_tables.jsonl` - 4,500 extracted JSON rows.
-- `PROTOCOL.md` - wire message catalog recovered from the serde tag table.
+- `docs/protocol/PROTOCOL.md` - wire message catalog recovered from the serde tag table.
 - `assets/` - shipped content in the local checkout (not committed to this repo).
 - `_re/item_catalog.py` and `_re/test_item_catalog.py` - hash-pinned generator and
   tests; the generator re-derives the §10 token scan and §2.5.4 record table.
@@ -130,7 +131,7 @@ main backpack quiver armor ring shield cape lantern cart pouch coins production 
 That is exactly 18: `main`, `backpack`, `quiver`, `armor`, `ring`, `shield`, `cape`,
 `lantern`, `cart`, `pouch`, `coins`, `production`, `wallet`, `sel`, `containers`,
 `next_id`, `chests`, `bottles`. The earlier 16-field reading was a truncated quote -
-`next_id` and `chests` are the two that had been missing. `docs/SAVES.md:381-384`
+`next_id` and `chests` are the two that had been missing. `docs/src/save/SAVES.md:381-384`
 lists the same keys in the server-owned progress JSON.
 
 `GroundItem`/`GroundStack` are the on-the-floor item forms used by the ground item
@@ -154,7 +155,7 @@ how many entries it holds, or its order.
 
 | field | supported by the name | not established |
 |---|---|---|
-| `main` | holds stacks (progress schema has `main` as an array, `docs/SAVES.md:381-384`) | slot count, order, hotbar split |
+| `main` | holds stacks (progress schema has `main` as an array, `docs/src/save/SAVES.md:381-384`) | slot count, order, hotbar split |
 | `backpack` | a backpack-related field | item list, whether it is a container |
 | `quiver` | a quiver-related field | item list; `Only arrows go in a quiver` (VA `0x141f415ea`) is a contents rule, not a slot binding |
 | `armor` | armor-related field | array length and index order (§1.5.2) |
@@ -182,7 +183,7 @@ Armor, headArmor, chestArmor, legsArmor, feet
 The four slot *names* exist. The mapping `armor[0]=head`, `[1]=chest`, `[2]=legs`,
 `[3]=feet` is **inferred from that name order**; no code indexing the array was
 recovered to confirm it. The outfit message carries an `armor` list
-(`docs/CHARACTER.md:304-308`; example values there are capture data and are not
+(`docs/src/models/CHARACTER.md:304-308`; example values there are capture data and are not
 reproduced here).
 
 ### 1.5.3 Equipment fields on the wire (`outfit`/`outfits`)
@@ -192,7 +193,7 @@ The field run `heldarmorshieldshield_outbacklookleft` at VA `0x141f62ef4`
 `held`, `armor`, `shield`, `shield_out`, `back`, `look`, `left`. It does not prove
 the length of `armor` or that `armor[0]` is the head. `held` and `back` carry item
 stacks; the slot comes from the field, not from an id. Cape choice travels in the
-separate `wearing` message's `cape` string (`docs/CHARACTER.md:302-310`).
+separate `wearing` message's `cape` string (`docs/src/models/CHARACTER.md:302-310`).
 
 ### 1.5.4 Trim targets - slot classes verified to exist
 
@@ -342,7 +343,7 @@ table:
   `blockstate`/`stateblock` strings in the binary are graphics type names
   (`SamplerState`, `stateblock`, `block_state` in the HLSL/DXBC type list).
 - `SavedStack.id` names an item; `BlockEdit.material` names a block material. The
-  `edit_blocks` client message carries `edits` (`PROTOCOL.md:95`); `BlockEdit` is
+  `edit_blocks` client message carries `edits` (`docs/protocol/PROTOCOL.md:95`); `BlockEdit` is
   presumably the element type of that list (**unverified**).
 
 ### 2.4 Namespace string
@@ -357,13 +358,13 @@ resource namespace used with the asset lookup. No other namespace forms occur.
 | id | where | evidence |
 |---|---|---|
 | **item type id** | `Stack.id` / `SavedStack.id`, `creative_stack.item`, outfit `held`/`armor`/`back` entries | numeric field; the item-record field at `+0x28` is a 16-bit `word` (§2.5.2). The exact serde integer width on the wire is **not re-derived** here |
-| **ground/instance id** | `GroundItem.id`, `ground_news[].id`, `take_ground_item.id` | a separate object field in the same message (`PROTOCOL.md:100-117`) |
+| **ground/instance id** | `GroundItem.id`, `ground_news[].id`, `take_ground_item.id` | a separate object field in the same message (`docs/protocol/PROTOCOL.md:100-117`) |
 | **player id** | roster/outfits `id` | 32-hex string or server-assigned; never an item id |
 | **slot index** | position inside a slot list (e.g. the armor list) | index semantics are **inferred** (§1.5.2) |
 | **registration index** | value stored in the name registry | returned by `sub_140e8a9a0`; only an item type id when associated with an item record |
 
 The first two are easy to confuse because both fields are called `id` in the
-same JSON object. The shape (`PROTOCOL.md:100-117`), with synthetic placeholders -
+same JSON object. The shape (`docs/protocol/PROTOCOL.md:100-117`), with synthetic placeholders -
 these are not captured values:
 
 ```
@@ -372,7 +373,7 @@ these are not captured values:
 ```
 
 Here `item.id` is the ground entity and `item.stack.id` is the item type. An
-`Inventory.main` entry is `{id,n,data}` (`docs/SAVES.md:381-384`); which of its
+`Inventory.main` entry is `{id,n,data}` (`docs/src/save/SAVES.md:381-384`); which of its
 integers is the type id is **not re-derived** here.
 `Inventory.next_id` is allocator-like, not an item type id (exact role
 **unverified**).
@@ -1165,7 +1166,7 @@ From the name table (`%TEMP%\pebble_strings.txt:92840`-`:92842`) and item textur
   Model paths repeat at `%TEMP%\pebble_strings.txt:93203`:
   `model/supporter_gold_capemodel/early_days_capemodel/pebble_capemodel/snowfall_cape`.
 - Server message `tier_cape` and enum `TierCapeearly_days`
-  (`PROTOCOL.md:133`; `%TEMP%\pebble_strings.txt:87146`).
+  (`docs/protocol/PROTOCOL.md:133`; `%TEMP%\pebble_strings.txt:87146`).
 - Supporter rewards string (`%TEMP%\pebble_strings.txt:78420`):
   `Gold Supporter PouchGold CapeEarly Days CapePebble CapeGolden PickaxeGolden Trophy`.
 
@@ -1201,17 +1202,17 @@ From the name table (`%TEMP%\pebble_strings.txt:92840`-`:92842`) and item textur
 
 - Books: `book` - "Book", `written_book` - "Written Book", `old_book` - "Old Book",
   `book_of_healing` - "Book of Healing" (`%TEMP%\pebble_strings.txt:92840`).
-  Protocol: `open_book`, `book_opened`, `shared_book` (`PROTOCOL.md:91`, `:121`).
+  Protocol: `open_book`, `book_opened`, `shared_book` (`docs/protocol/PROTOCOL.md:91`, `:121`).
 - Bottles: `empty_bottle` - "Empty Bottle", `message_bottle` - "Message in a Bottle",
   `fairy_bottle` - "Fairy in a Bottle", `genie_bottle` - "Genie Bottle",
   `genie_bottle_full` (`%TEMP%\pebble_strings.txt:92841`, `:92840`).
   Protocol: `send_bottle`, `find_bottle`, `receive_bottle`, `seal`,
-  `bottle_sent`, `bottle_returned`, `shore_bottle` (`PROTOCOL.md:91-92`, `:121`).
+  `bottle_sent`, `bottle_returned`, `shore_bottle` (`docs/protocol/PROTOCOL.md:91-92`, `:121`).
 - Paintings/canvases: `canvas` - "Canvas", `canvas_2x1` - "Wide Canvas (2x1)",
   `canvas_1x2` - "Tall Canvas (1x2)", `canvas_2x2` - "Large Canvas (2x2)",
   `canvas_3x3` - "Grand Canvas (3x3)", `canvas_3x2` - "Long Canvas (3x2)"
   (`%TEMP%\pebble_strings.txt:92840`). `assets/paintings/` exists; protocol has
-  `publish_painting`, `painting_shared`, `recent_paintings` (`PROTOCOL.md:90`, `:120`).
+  `publish_painting`, `painting_shared`, `recent_paintings` (`docs/protocol/PROTOCOL.md:90`, `:120`).
 
 ### 3.13 `pebble` / coin currency
 
@@ -1222,8 +1223,8 @@ From the name table (`%TEMP%\pebble_strings.txt:92840`-`:92842`) and item textur
   `"2,200 Pebbles"` (`:78132`) and `"3,600 Pebbles"` (`:78140`).
 - Coin models: `assets/models/pebble_2x2.bbmodel`, `pebble_2x3.bbmodel`,
   `pebble_3x3.bbmodel`, `coin_2x2.bbmodel`, `coin_2x3.bbmodel`, `coin_3x3.bbmodel`.
-- Protocol: server messages `pebble_showered` (`PROTOCOL.md:140`), client
-  `pebble_shower` (`PROTOCOL.md:114`).
+- Protocol: server messages `pebble_showered` (`docs/protocol/PROTOCOL.md:140`), client
+  `pebble_shower` (`docs/protocol/PROTOCOL.md:114`).
 
 ---
 
@@ -1302,7 +1303,7 @@ that stacks are normal gameplay: `n` counts up to 64 in shop grants
   (`%TEMP%\pebble_strings.txt:87465`) and `6: bad, mid, good, better, best, rare.`
   (`:87469`).
 - Capes are tiered: `tier_cape` server message and `TierCapeearly_days`
-  (`PROTOCOL.md:133`; `%TEMP%\pebble_strings.txt:87146`).
+  (`docs/protocol/PROTOCOL.md:133`; `%TEMP%\pebble_strings.txt:87146`).
 
 ### 5.4 Gear effects (`gear-effect-*`)
 
@@ -1325,33 +1326,33 @@ hot action`, `%TEMP%\pebble_strings.txt:79066`).
 
 ## 6. Messages that move items
 
-From `PROTOCOL.md` (message catalog recovered at `0x14212c098` client / following
-block server, `PROTOCOL.md:85-86`). Client messages are requests, server messages are
+From `docs/protocol/PROTOCOL.md` (message catalog recovered at `0x14212c098` client / following
+block server, `docs/protocol/PROTOCOL.md:85-86`). Client messages are requests, server messages are
 notifications/replies.
 
 | Message | Side | Evidence | Role |
 |---|---|---|---|
-| `get_ground_items` | C | `PROTOCOL.md:109` | ask for items on the floor |
-| `drop_ground_item` | C | `PROTOCOL.md:109` | drop a stack |
-| `mine_ground_item` | C | `PROTOCOL.md:110` | mine a ground item |
-| `throw_ground_item` | C | `PROTOCOL.md:111` | throw a stack |
-| `settle_ground_item` | C | `PROTOCOL.md:111` | let a stack settle |
-| `take_ground_item` | C | `PROTOCOL.md:111` | pick a stack up |
-| `release_ground_items` | C | `PROTOCOL.md:111` | with `ids` |
-| `break_loot` | C | `PROTOCOL.md:109` | break a loot cell (`cell`, `state`, `living_mobs` follow it) |
-| `edit_chest` | C | `PROTOCOL.md:97` | chest edit; field run `edit_chestgameeditslotitem` at `%TEMP%\pebble_strings.txt:87129` (`game`, `edit`, `slot`, `item`) |
-| `shop_ask` | C | `PROTOCOL.md:114` | shop interaction with `act` |
-| `folk_buy` | C | `PROTOCOL.md:108` | buy from a folk trader, field `buy` |
-| `get_auction` / `auction_order` / `auction_claimed` | C | `PROTOCOL.md:92-93` | auction house requests |
-| `ground_items` | S | `PROTOCOL.md:136` | full ground list |
-| `ground_news` | S | `PROTOCOL.md:136` | ground delta |
-| `ground_dropped` | S | `PROTOCOL.md:137` | a stack was dropped |
-| `ground_taken` | S | `PROTOCOL.md:137` | a stack was picked up |
-| `chests` / `chests_changed` / `chest_opened` / `chest_refused` / `chest_prepared` / `chest_committed` / `chest_slots` / `chest_edited` | S | `PROTOCOL.md:127-129` | chest container state updates |
-| `shop_grants` / `shop_state` | S | `PROTOCOL.md:133` | shop grants and state |
-| `auction_board` / `auction_declined` | S | `PROTOCOL.md:120` | auction responses |
-| `dungeon_prize` | S | `PROTOCOL.md:136` | dungeon reward item |
-| `supporter_reward` / `tier_cape` | S | `PROTOCOL.md:133` | supporter item/cape grants |
+| `get_ground_items` | C | `docs/protocol/PROTOCOL.md:109` | ask for items on the floor |
+| `drop_ground_item` | C | `docs/protocol/PROTOCOL.md:109` | drop a stack |
+| `mine_ground_item` | C | `docs/protocol/PROTOCOL.md:110` | mine a ground item |
+| `throw_ground_item` | C | `docs/protocol/PROTOCOL.md:111` | throw a stack |
+| `settle_ground_item` | C | `docs/protocol/PROTOCOL.md:111` | let a stack settle |
+| `take_ground_item` | C | `docs/protocol/PROTOCOL.md:111` | pick a stack up |
+| `release_ground_items` | C | `docs/protocol/PROTOCOL.md:111` | with `ids` |
+| `break_loot` | C | `docs/protocol/PROTOCOL.md:109` | break a loot cell (`cell`, `state`, `living_mobs` follow it) |
+| `edit_chest` | C | `docs/protocol/PROTOCOL.md:97` | chest edit; field run `edit_chestgameeditslotitem` at `%TEMP%\pebble_strings.txt:87129` (`game`, `edit`, `slot`, `item`) |
+| `shop_ask` | C | `docs/protocol/PROTOCOL.md:114` | shop interaction with `act` |
+| `folk_buy` | C | `docs/protocol/PROTOCOL.md:108` | buy from a folk trader, field `buy` |
+| `get_auction` / `auction_order` / `auction_claimed` | C | `docs/protocol/PROTOCOL.md:92-93` | auction house requests |
+| `ground_items` | S | `docs/protocol/PROTOCOL.md:136` | full ground list |
+| `ground_news` | S | `docs/protocol/PROTOCOL.md:136` | ground delta |
+| `ground_dropped` | S | `docs/protocol/PROTOCOL.md:137` | a stack was dropped |
+| `ground_taken` | S | `docs/protocol/PROTOCOL.md:137` | a stack was picked up |
+| `chests` / `chests_changed` / `chest_opened` / `chest_refused` / `chest_prepared` / `chest_committed` / `chest_slots` / `chest_edited` | S | `docs/protocol/PROTOCOL.md:127-129` | chest container state updates |
+| `shop_grants` / `shop_state` | S | `docs/protocol/PROTOCOL.md:133` | shop grants and state |
+| `auction_board` / `auction_declined` | S | `docs/protocol/PROTOCOL.md:120` | auction responses |
+| `dungeon_prize` | S | `docs/protocol/PROTOCOL.md:136` | dungeon reward item |
+| `supporter_reward` / `tier_cape` | S | `docs/protocol/PROTOCOL.md:133` | supporter item/cape grants |
 
 Supporting stack fields in drops (`%TEMP%\pebble_strings.txt:93348`):
 `notehurtdmgcauseshotpushvhexignitesecsdiedposbigdropitemncoinsstackiddatatrimmat...` -
@@ -1668,7 +1669,7 @@ client binary. For the installed Windows build:
 ```powershell
 python -m pip install capstone
 python _re/item_catalog.py --exe "$env:APPDATA\Pebble\updates\2026121207\Pebble\Pebble.exe" --check
-python _re/item_catalog.py --exe "$env:APPDATA\Pebble\updates\2026121207\Pebble\Pebble.exe" --update docs/ITEMS.md
+python _re/item_catalog.py --exe "$env:APPDATA\Pebble\updates\2026121207\Pebble\Pebble.exe" --update docs/src/items/ITEMS.md
 ```
 
 `--check` validates generator invariants without writing, but it does **not**

@@ -128,7 +128,7 @@ reconnect / invite fields are all editable before pressing **Connect**.
   order, decoded as JSON; `save_progress` re-encodes the loaded profile into
   page-sized gzip chunks (~7.5 KB raw per page) and reports `progress_saved` /
   rejected frames.
-- **Appearance**: packed `look` u32 (12 fields, LSB-first per `docs/CHARACTER.md`),
+- **Appearance**: packed `look` u32 (12 fields, LSB-first per `docs/src/models/CHARACTER.md`),
   `outfit`/`outfits`, `wearing`/capes, `name_styles`, local arm/held display.
 - **Social/presence**: `roster`, `friends`/`friends_page`, `poses`,
   `poses_moving` (parallel `motions`), `join_leave`, `death_notice`,
@@ -289,7 +289,7 @@ or private world geometry are reproduced here.
   5389 bytes / 755 cells including 52 extended cells (y flag `0x80` + 2-byte
   extension); both forms are supported and covered by tests. The snapshot is an
   edit overlay over a client-hardcoded Hall base template (floor/architecture/
-  static portals); see `docs/WORLD.md`.
+  static portals); see `docs/src/world/WORLD.md`.
 - **Pose**: `pose_motion` with a u64 `motion` was echoed by the official server
   in `poses` frames containing the sender's player id, position and yaw.
 - **Outfit / realms**: `outfit` and `list_realms` sends were accepted without a

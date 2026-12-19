@@ -46,9 +46,9 @@ mods\launch.cmd --launch --copy
   hand off to an unpatched installed build.
 - All built-in mods target build `2026121602` and its exact SHA-256; a
   different build is refused. See section 6 for verified anchors and
-  [`docs/OFFSETS.md`](docs/OFFSETS.md) for re-harvesting after a client
-  update, plus [`mods/clientside/LAUNCHING.md`](mods/clientside/LAUNCHING.md)
-  for launch recipes and [`mods/clientside/LLM.md`](mods/clientside/LLM.md)
+  [`docs/tooling/OFFSETS.md`](../tooling/OFFSETS.md) for re-harvesting after a client
+  update, plus [`mods/clientside/LAUNCHING.md`](../../mods/clientside/LAUNCHING.md)
+  for launch recipes and [`mods/clientside/LLM.md`](../../mods/clientside/LLM.md)
   for agent instructions.
 
 ### Slash prefix: `/` versus `//`
@@ -198,7 +198,7 @@ proxy's item-entity mirror.
   image (only a gear-effect description mentions "summon"). The 1602
   `summon-1602` mod hooks the connected chat path at `0x14003FB7C` and calls
   the 1602 mob spawn routine `0x140CD6670` for the 27 known kinds (list in
-  [`docs/ENTITIES.md`](docs/ENTITIES.md)). It sends the `SUMMON_SYNC` ping so
+  [`docs/src/entities/ENTITIES.md`](../src/entities/ENTITIES.md)). It sends the `SUMMON_SYNC` ping so
   the server promotes this client to mob authority. The 1207
   `summon-unlocker` is obsolete and not loaded.
 - `.s item <item> [count] [x y z]` (also `/s item ...`, `.summon item ...`,
@@ -420,7 +420,7 @@ reaches the proxy.
   `0x14006CF30`.
 - The proxy also has opt-in background behavior with no command: owner online
   warning polling `/api/online` every 5 minutes (see
-  [`docs/PROXY.md`](docs/PROXY.md)).
+  [`docs/server/PROXY.md`](../server/PROXY.md)).
 - `PEBBLE_PROXY_DROP_REPLY` selects the local reply shape (`cheats` default,
   `styled`, `notice`, `self`, `error`); the `CHEATS` line is official-server
   only. `PEBBLE_PROXY_DROP_PLAIN=1` enables
@@ -435,7 +435,7 @@ All emulator command replies are head-less `chat-notice` marker lines by
 default: an `error` message with `\x01\x02` + color `7` + text, printed
 locally like native command output. `PEBBLE_COMMAND_NOTICE` (`local` default,
 `cheats`, `styled`, `error`) and `PEBBLE_COMMAND_NOTICE_COLOR` (default `7`)
-select the shape; see [`docs/LOCAL_SERVER.md`](docs/LOCAL_SERVER.md).
+select the shape; see [`docs/server/LOCAL_SERVER.md`](../server/LOCAL_SERVER.md).
 
 | Command / trigger | Enablement | Behavior |
 |---|---|---|
@@ -463,7 +463,7 @@ select the shape; see [`docs/LOCAL_SERVER.md`](docs/LOCAL_SERVER.md).
 | `.go <realm>`, `.goto <realm>`, `.join <realm>` | emulator dot command | Same resolver/join path as `.realm <name\|key>`; `/go`, `/goto`, `/join` reach these after slash-prefix rewriting. |
 | `.home` | emulator dot command | Join your own Home realm and reply `Joining Home`. |
 | `.visit <player>` | emulator dot command | Join an online player's Home realm by exact name or unique prefix; `/visit` reaches this after slash-prefix rewriting. |
-| `.flat [player]` | emulator dot command | Join your private flat Creative Home (or an online player's Creative Home when a name is given). Forces creative mode, swaps to the creative inventory/gear save slot and reconnects the client to load it; leaving by any realm switch swaps back, restores the previous mode and reconnects again. `/flat` reaches this after slash-prefix rewriting. See [`docs/CREATIVE_HOME.md`](docs/CREATIVE_HOME.md). |
+| `.flat [player]` | emulator dot command | Join your private flat Creative Home (or an online player's Creative Home when a name is given). Forces creative mode, swaps to the creative inventory/gear save slot and reconnects the client to load it; leaving by any realm switch swaps back, restores the previous mode and reconnects again. `/flat` reaches this after slash-prefix rewriting. See [`docs/server/CREATIVE_HOME.md`](../server/CREATIVE_HOME.md). |
 | `.random` | emulator dot command | Join a random generated dimension (excluding the current one when possible). |
 | `.realms [filter]` | emulator dot command | Refresh the client realm list (`realms` + `dimension_directory`) and print one `- ` bullet per realm in chat: Hall, your home, then every generated dimension (title, or title + key when duplicate titles exist). Optional filter shows only matching lines. `/realms` reaches this after slash-prefix rewriting. |
 | `.global <message>`, `.world <message>`, `.friends <message>` | emulator dot command | Send chat explicitly on Global, current-realm World, or Friends-only channel via `channel_chat`; `/global`, `/world`, `/friends` reach these after slash-prefix rewriting. Untagged `chat` defaults to current-realm World (`PEBBLE_UNTAGGED_CHAT=global` broadcasts globally; `error` restores the old rejection). |
@@ -511,10 +511,10 @@ Default total: **93 patches from 15 mods**. The obsolete 1207 `summon-unlocker`
 `summon-1602`. `full-illumination` is archived (off by default; opt in with
 `--archived`).
 
-See [`mods/clientside/README.md`](mods/clientside/README.md) for the docs hub,
-[`mods/clientside/PATCHES.md`](mods/clientside/PATCHES.md) for patch details,
-[`docs/PROXY.md`](docs/PROXY.md) for proxy behavior, and
-[`docs/LOCAL_SERVER.md`](docs/LOCAL_SERVER.md) for the emulator.
+See [`mods/clientside/README.md`](../../mods/clientside/README.md) for the docs hub,
+[`mods/clientside/PATCHES.md`](../../mods/clientside/PATCHES.md) for patch details,
+[`docs/server/PROXY.md`](../server/PROXY.md) for proxy behavior, and
+[`docs/server/LOCAL_SERVER.md`](../server/LOCAL_SERVER.md) for the emulator.
 
 ## 6. Build `2026121602` anchor reference
 
@@ -615,7 +615,7 @@ formatter).
 `0x1402C37B0`, operator lines from `0x1403B6FD0`). The literal `/summon` does
 not occur in the 1602 image; `summon` appears only in a gear-effect
 description. The 1602 mob-kind names are recovered from the getter at
-`0x140C79D10` (27 kinds `0..26`, listed in `docs/ENTITIES.md`); the 1207
+`0x140C79D10` (27 kinds `0..26`, listed in `docs/src/entities/ENTITIES.md`); the 1207
 completion names are not a 1602 table.
 
 ### Stock commands absent in 1602, and their mod replacements

@@ -172,7 +172,7 @@ angr as a cross-check and for symbolic questions, not as the primary reader.
 
 ## 6. Validation of documented functions
 
-Targets and documented semantics (`docs/WORLD_SIZE.md`; `.opencode-findings/world-size.md`
+Targets and documented semantics (`docs/src/world/WORLD_SIZE.md`; `.opencode-findings/world-size.md`
 in the main tree):
 
 1. `0x14171f4e0` layout selector - reads `PEBBLE_LAYOUT`, third argument `arg3`:
@@ -235,7 +235,7 @@ when more evidence is needed.
 
 Companion to angr for Rust: the binary embeds a `core::panic::Location` static per
 panic site, so source file/line/col and crate versions can be recovered exactly
-without any decompiler. `docs/RUST_SOURCE_MAP.md` documents the method and stats;
+without any decompiler. `docs/tooling/RUST_SOURCE_MAP.md` documents the method and stats;
 the short version:
 
 ```powershell
