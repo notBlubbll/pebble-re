@@ -13,7 +13,7 @@ clientside mods on **Pebble build 2026121602**.
   `summon_unlock_1207.py` is still pinned to it and is not loaded.
 - The names below are the built-in Python mods from
   `build_pbmod.default_mods`; `.pbmod` is only an optional export format.
-- The current default set is **15 mods / 91 patches**; `mods\launch.cmd --dry-run`
+- The current default set is **15 mods / 93 patches**; `mods\launch.cmd --dry-run`
   verifies it against the installed build. `full-illumination` is archived
   (1 patch, off by default, opt in with `--archived`).
 - Memory patching is the default: the installed executable is read, never
@@ -31,7 +31,7 @@ clientside mods on **Pebble build 2026121602**.
 | `pose-motion` | 0.1.0 | 1 | none |
 | `tpa-unlocker` | 1.2.0 | 6 | none |
 | `chat-channels` | 0.1.0 | 1 | none |
-| `chat-notice` | 0.2.7 | 8 | `.reloc` `0x142B8E794`, 106 B; `.rdata` helper `0x14262E440`, snowman `0x14262E500`, immune `0x14262E5D0`, right-click nop `0x14262E5F3` |
+| `chat-notice` | 0.2.8 | 8 | `.reloc` `0x142B8E794`, 106 B; `.rdata` helper `0x14262E440`, right-click nop `0x14262E4A6`, snowman `0x14262E500`, immune `0x14262E5D0` |
 | `styled-chat-format` | 0.3.0 | 9 | `.rdata` `0x14262DF00`, 544 B; gradient palette stub `0x14278ED7F` |
 | `online-list-style` | 0.1.0 | 5 | `.text` `0x1422A3F70`, 98 B; `.data` `0x14233B3B0`, 8 B |
 | `night-vision` | 1.0.0 | 5 | `.data` tail `0x14233B3B8`, 71 B; hook `0x1402D92B1`; duration constant `0x1423470E0`; `.data` header `0x1D4`; `.bss` VirtualSize `0x258` (state at `0x142B5F580`) |
@@ -404,12 +404,13 @@ friends-only to accepted friends. No cave bytes.
 
 ## `chat-notice` - colored local server notices and snowman marker
 
-Version 0.2.7, 8 patches. The 106-byte stub is in `.reloc` padding at
+Version 0.2.8, 8 patches. The 106-byte stub is in `.reloc` padding at
 `0x142B8E794` (`0x6C` = 108 bytes available). A 102-byte helper lives in the
-`.rdata` zero run at `0x14262E440`, the 202-byte snowman handler at
-`0x14262E500`, and the 35-byte snowman immune stub at `0x14262E5D0`. An
-optional 39-byte snowman right-click nop stub at `0x14262E5F3` is OPT-IN and
-off by default (see below). The same hook prints
+`.rdata` zero run at `0x14262E440`, the 60-byte right-click nop stub at
+`0x14262E4A6`, the 202-byte snowman handler at `0x14262E500`, and the
+35-byte snowman immune stub at `0x14262E5D0`. The right-click nop is part of
+the default roster; `PEBBLE_CHAT_NOTICE_RIGHTCLICK=0` leaves it out (91
+patches). The same hook prints
 the private server's command replies (`.hub`, `.home`, `.seed`, `/tp`,
 WorldEdit, ...): they arrive as `01 02` + color + text error strings and print
 as head-less local command lines.
@@ -420,11 +421,11 @@ as head-less local command lines.
 | `reloc-executable` | file offset `0x314` | `40 00 00 42` | `40 00 00 62` (`\|= 0x20000000`) |
 | `stub` | file offset `0x2B87F94` (VA `0x142B8E794`) | 106 zero bytes | 106-byte stub |
 | `helper` | `0x14262E440` | 102 zero bytes | 102-byte helper |
+| `rightclick-stub` | `0x14262E4A6` | 60 zero bytes | 60-byte snowman right-click nop stub |
 | `snowman-handler` | `0x14262E500` | 202 zero bytes | 202-byte snowman handler |
 | `immune-stub` | `0x14262E5D0` | 35 zero bytes | 35-byte snowman immune stub |
 | `snowman-immune` | `0x14031B44E` | `E8 FD 0E 86 00` | `E9 7D 31 31 02` |
-| `rightclick-stub` | `0x14262E5F3` | 39 zero bytes | 39-byte snowman right-click nop stub (OPT-IN, off by default) |
-| `snowman-rightclick-nop` | `0x14031C544` | `E8 37 79 86 00` | `E9 AA 20 31 02` (OPT-IN, off by default) |
+| `snowman-rightclick-nop` | `0x14031C544` | `E8 37 79 86 00` | `E9 B7 22 87 02` |
 | `hook` | `0x140341AA1` | `48 8B 84 24 C0 01 00 00` | `E9 EE CC 84 02 90 90 90` |
 
 The hook is the Error-message arm of the server-message dispatcher (Error
@@ -462,17 +463,28 @@ Because the hook is entered with a `jmp` (no return address pushed), both paths
 end with `jmp 0x14031B453` (the instruction after the replaced call) instead
 of `ret`. Live-verified: attacking the Hall snowman 20 times leaves `+0x2ED=0`
 and `+0x2E7=0` and does not crash the client.
-**Opt-in only, disabled by default** (`PEBBLE_CHAT_NOTICE_RIGHTCLICK=1`):
+**Enabled by default** (`PEBBLE_CHAT_NOTICE_RIGHTCLICK=0` leaves it out):
 the `snowman-rightclick-nop` hook replaces the right-click actor speech call at
-`0x14031C544` (`call 0x140B83E80`) with a jump to the right-click stub. The
-stub reads the targeted actor from the vector in `rcx` (`&client+0x130F8`) and
-index `rdx`; when actor kind `+0x2E2 == 0` (snowman), it returns to
-`0x14031C549` without calling the speech function, leaving the output event
-Vec empty, so right-clicking the Hall snowman does nothing (no speech, sound
-or dialogue). All other actor kinds call the original speech function and then
-resume at `0x14031C549`. It is **not shippable yet**: a launch with it applied
-panics at startup (`src/loadbar.rs:246:33`, `RefCell already mutably borrowed`),
-so it must stay disabled until the cause is fixed and the launch is verified.
+`0x14031C544` (`call 0x140B83E80`) with a jump to the 60-byte right-click stub
+at `0x14262E4A6`. The stub first validates the inputs: a null vector header
+`rcx` (`&client+0x130F8`), a null data pointer `[rcx+8]` or an out-of-range
+index `rdx >= [rcx+0x10]` all take the skip path (`xor eax,eax`, resume) so it
+never dereferences an uninitialised actor vector. For a valid actor of kind
+`+0x2E2 == 0` (snowman) it also skips the speech call; `rcx`, `rdx` and `r8`
+are left untouched for the call path. It returns to `0x14031C549` (after the
+replaced call), leaving the output event Vec empty, so right-clicking the Hall
+snowman does nothing (no speech, sound or dialogue). All other actor kinds
+call the original speech function and then resume at `0x14031C549`.
+The stub originally sat at `0x14262E5F3`, but bytes written into that part of
+the `.rdata` zero run are read during startup: a client with them applied
+panicked at `src/loadbar.rs:246:33` (`RefCell already mutably borrowed`) a few
+milliseconds after graphics init, even though the hook itself never ran before
+the menu (verified with an `int3` at the stub entry: it never fired, yet the
+panic happened). The panic is deterministic, not a race: 9/9 launches with the
+old patches crashed while 6/6 launches without them reached the menu, and the
+39 stub bytes alone (no hook) reproduced it. Moving the stub to
+`0x14262E4A6` (next to the helper) removed it: 6/6 launches with the feature
+enabled reach the menu.
 
 ## `styled-chat-format` - colored `Name >> Text` styled chat
 
@@ -604,7 +616,7 @@ region used below is zero-filled. File-backed caves:
 | `.tls` | `0x142B66010` | `0x1F0` (496) | `speed-command` | 417 | `0x4F` |
 | `.rsrc` | `0x142B75580` | `0x80` (128) | `slash-prefix` WorldEdit | 127 | `0x01` |
 | `.reloc` | `0x142B8E794` | `0x6C` (108) | `chat-notice` | 106 | `0x02` |
-| `.rdata` zero run | `0x14262DF00` | `0x720` (1824) | `styled-chat-format` / `summon-1602` / `chat-notice` | 544 + 432 + 304 + 102 + 202 + 35 + 39 (right-click, opt-in) | `0xA6` |
+| `.rdata` zero run | `0x14262DF00` | `0x720` (1824) | `styled-chat-format` / `summon-1602` / `chat-notice` | 544 + 432 + 304 + 102 + 60 + 202 + 35 | `0x91` |
 
 Mapped zero tail of `.reloc` (RVA `0x2B8E800`..`0x2B8F000`, `0x800` bytes,
 memory-only):
@@ -640,3 +652,4 @@ Section headers extended by the patchers themselves:
 so they patch no section header. `pbmod.apply_mods` rejects overlapping
 patches, so no two mods patch the same header field; in the `--copy` path
 `make_copy_loadable` runs after `apply_mods`.
+
