@@ -42,6 +42,7 @@ memory mode maps the patched page RWX).
 Exact 2026121602 build only (SHA-256 ddda...23bd).
 """
 import hashlib
+import os
 import struct
 
 import pefile
@@ -76,6 +77,18 @@ RIGHTCLICK_HOOK = 0x14031C544                  # call 0x140b83e80 (right-click a
 RIGHTCLICK_ORIGINAL = bytes.fromhex("e837798600")
 RIGHTCLICK_RESUME = 0x14031C549                # after the replaced call
 ACTOR_SPEECH = 0x140B83E80                     # generic actor speech/right-click action
+
+# The right-click nop is OPT-IN and OFF by default: it is not live-verified and
+# a client with it applied panics at startup (src/loadbar.rs:246:33 "RefCell
+# already mutably borrowed"). Do not enable it until the cause is fixed and the
+# launch is verified.
+RIGHTCLICK_ENV = "PEBBLE_CHAT_NOTICE_RIGHTCLICK"
+
+
+def rightclick_enabled(environ=None):
+    """True only when the right-click nop opt-in is explicitly enabled."""
+    value = (os.environ if environ is None else environ).get(RIGHTCLICK_ENV, "")
+    return value.strip().lower() in ("1", "true", "yes", "on")
 
 STUB = bytes.fromhex(
     "4c8b8c24680200004983f903724f4c8b9424600200006641813a01020f858afca9ff6641c702c2a7488b4c24704c89d24d89"
@@ -176,9 +189,10 @@ def make_hook_jump(address=STUB_ADDRESS):
     return jump + b"\x90" * (len(ORIGINAL) - len(jump))
 
 
-def patch_image(source):
+def patch_image(source, rightclick=None):
     if hashlib.sha256(source).hexdigest() != SOURCE_SHA256:
         raise ValueError("source does not match the exact supported 2026121602 build")
+    include_rightclick = rightclick_enabled() if rightclick is None else bool(rightclick)
     pe = pefile.PE(data=source, fast_load=True)
     if pe.OPTIONAL_HEADER.ImageBase != IMAGE_BASE:
         raise ValueError("unexpected image base")
@@ -194,7 +208,7 @@ def patch_image(source):
     helper = make_helper()
     snowman = make_snowman()
     immune = make_immune_stub()
-    rightclick = make_rightclick_stub()
+    rightclick = make_rightclick_stub() if include_rightclick else b""
     cave = reloc.PointerToRawData + old_size
     if len(stub) > spare:
         raise ValueError("chat-notice stub does not fit reloc padding")
@@ -210,7 +224,7 @@ def patch_image(source):
         raise ValueError("expected empty .rdata snowman space is unavailable")
     if source[immune_off:immune_off + len(immune)] != bytes(len(immune)):
         raise ValueError("expected empty .rdata immune stub space is unavailable")
-    if source[rightclick_off:rightclick_off + len(rightclick)] != bytes(len(rightclick)):
+    if include_rightclick and source[rightclick_off:rightclick_off + len(rightclick)] != bytes(len(rightclick)):
         raise ValueError("expected empty .rdata right-click stub space is unavailable")
     hook = pe.get_offset_from_rva(HOOK - IMAGE_BASE)
     if source[hook:hook + len(ORIGINAL)] != ORIGINAL:
@@ -219,16 +233,18 @@ def patch_image(source):
     if source[immune_hook:immune_hook + len(IMMUNE_ORIGINAL)] != IMMUNE_ORIGINAL:
         raise ValueError("unexpected original actor-hit call")
     rightclick_hook = pe.get_offset_from_rva(RIGHTCLICK_HOOK - IMAGE_BASE)
-    if source[rightclick_hook:rightclick_hook + len(RIGHTCLICK_ORIGINAL)] != RIGHTCLICK_ORIGINAL:
+    if include_rightclick and source[rightclick_hook:rightclick_hook + len(RIGHTCLICK_ORIGINAL)] != RIGHTCLICK_ORIGINAL:
         raise ValueError("unexpected original right-click actor speech call")
     result = bytearray(source)
     result[cave:cave + len(stub)] = stub
     result[helper_off:helper_off + len(helper)] = helper
     result[snowman_off:snowman_off + len(snowman)] = snowman
     result[immune_off:immune_off + len(immune)] = immune
-    result[rightclick_off:rightclick_off + len(rightclick)] = rightclick
+    if include_rightclick:
+        result[rightclick_off:rightclick_off + len(rightclick)] = rightclick
     result[immune_hook:immune_hook + len(IMMUNE_ORIGINAL)] = make_immune_jump()
-    result[rightclick_hook:rightclick_hook + len(RIGHTCLICK_ORIGINAL)] = make_rightclick_jump()
+    if include_rightclick:
+        result[rightclick_hook:rightclick_hook + len(RIGHTCLICK_ORIGINAL)] = make_rightclick_jump()
     header = reloc.get_file_offset()
     struct.pack_into("<I", result, header + 8, reloc.SizeOfRawData)
     struct.pack_into("<I", result, header + 0x24,

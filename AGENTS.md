@@ -65,11 +65,15 @@ Rules:
   (`_re/bn_name_from_map.py`, see `docs/RUST_SOURCE_MAP.md`): panic `Location`
   statics give exact `src/<module>.rs:line` names, e.g. `src_loadbar_rs_246`.
 
-### angr (secondary tool, not a debugger)
+### angr / Oxidizer (secondary tool, not a debugger)
 
-angr (`C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\tools\angr-venv`, Python 3.14) is for
-static/symbolic questions BN answers slowly: reachability, input constraints, and a
-second independent decompiler to cross-check HLIL. Use `_re/angr_tool.py`
-(`decompile`/`cfg`/`xrefs-to`/`symexec`; region-limited, timeout + peak-RSS reporting).
-For live state keep x64dbg/WinDbg, Frida or Cheat Engine. Full setup, recipes, measured
-performance and pitfalls: `docs/RETOOLS.md`. Never run a whole-program CFGFast.
+angr (`C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\tools\angr-venv`, Python 3.14, angr
+10.0.9 incl. the Oxidizer Rust decompiler) is for static/symbolic questions BN answers
+slowly: reachability, input constraints, and a second decompiler to cross-check HLIL.
+Use `_re/angr_tool.py` (`decompile`/`rust-decompile`/`cfg`/`xrefs-to`/`symexec`;
+region-limited, timeout + peak-RSS reporting). Prefer angr/Oxidizer for Rust
+decompilation where practical; BN for interactive navigation, jump tables and speed on
+warm databases. On this PE Oxidizer cannot identify the rustc version (real 1.100.1;
+its DB stops at 1.93.0), so treat Rust types as hints. For live state keep
+x64dbg/WinDbg, Frida or Cheat Engine. Details: `docs/RETOOLS.md`. Never run a
+whole-program CFGFast.

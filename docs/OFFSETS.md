@@ -649,7 +649,8 @@ fn curve(l: vec3<f32>) -> vec3<f32> {
   and dead flag `+0x2E7` never change. Other hits call the original function.
   Both paths jump back to `0x14031B453` (after the replaced call), because the
   5-byte hook jump does not push a return address.
-- Snowman right-click nop stub `0x14262E5F3` (39 bytes) hooks the right-click
+- **Opt-in only, disabled by default** (currently crashes the client at startup at
+  `src/loadbar.rs:246`): snowman right-click nop stub `0x14262E5F3` (39 bytes) hooks the right-click
   actor speech call at `0x14031C544` (original `call 0x140B83E80`). `rcx` is
   `&client+0x130F8` (actor vector header), `rdx` is the actor index and `r8`
   is the output event Vec. If the targeted actor kind `+0x2E2 == 0` (snowman),

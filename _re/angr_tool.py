@@ -355,11 +355,53 @@ def cmd_symexec(args, delta: int) -> int:
     return 0
 
 
+def cmd_rust_decompile(args, delta: int) -> int:
+    """Oxidizer pipeline (angr >= 10.0.9): region CFG -> Rust analyses -> Rust codegen."""
+    from angr.enums import Flavors
+
+    project, delta = _load_project(args.exe, IMAGE_BASE)
+    if args.rustc_version:
+        project.rustc_version = args.rustc_version
+        print(f"[angr] rustc_version forced to {args.rustc_version}")
+    start = _translate(args.addr, delta)
+    cfg = _build_region_cfg(project, start, args.region)
+    func = _find_func(cfg, start)
+
+    if not args.no_symbol_recovery:
+        t0 = time.perf_counter()
+        try:
+            recovery = project.analyses.RustSymbolRecovery()
+            print(f"[angr] RustSymbolRecovery: {time.perf_counter() - t0:.1f}s "
+                  f"(matched {recovery.matched_count} std functions, "
+                  f"sig dir {os.path.basename(str(recovery.best_sig_dir))})")
+        except Exception as exc:  # noqa: BLE001 - report and continue
+            print(f"[angr] RustSymbolRecovery FAILED after {time.perf_counter() - t0:.1f}s: {exc!r}")
+    if not args.no_type_db:
+        t0 = time.perf_counter()
+        try:
+            project.analyses.TypeDBLoader()
+            print(f"[angr] TypeDBLoader: {time.perf_counter() - t0:.1f}s")
+        except Exception as exc:  # noqa: BLE001 - report and continue
+            print(f"[angr] TypeDBLoader FAILED after {time.perf_counter() - t0:.1f}s: {exc!r}")
+    print(f"[angr] rustc_version={project.rustc_version}")
+
+    t0 = time.perf_counter()
+    dec = project.analyses.Decompiler(func, cfg=cfg, flavor=Flavors.RUST_FLAVOR)
+    dt = time.perf_counter() - t0
+    text = dec.codegen.text if getattr(dec, "codegen", None) is not None else None
+    if not text:
+        raise ToolError(f"Rust decompiler produced no output for 0x{args.addr:x} after {dt:.1f}s")
+    print(f"[angr] Rust-decompiled {_fmt_func(func)} in {dt:.1f}s ({len(text.splitlines())} lines)\n")
+    print(text)
+    return 0
+
+
 # --------------------------------------------------------------------------- #
 # process supervisor: timeout + peak RSS
 # --------------------------------------------------------------------------- #
 _HANDLERS = {
     "decompile": cmd_decompile,
+    "rust-decompile": cmd_rust_decompile,
     "cfg": cmd_cfg,
     "xrefs-to": cmd_xrefs,
     "symexec": cmd_symexec,
@@ -458,6 +500,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--region", type=lambda s: int(s, 0), default=0x2000,
                    help="bytes of code to lift around --addr (default 0x2000)")
     p.set_defaults(handler=cmd_decompile)
+
+    p = sub.add_parser("rust-decompile",
+                       help="Oxidizer Rust pipeline: region CFG + Rust analyses + Rust codegen")
+    _common(p)
+    p.add_argument("--addr", type=lambda s: int(s, 0), required=True)
+    p.add_argument("--region", type=lambda s: int(s, 0), default=0x2000,
+                   help="bytes of code to lift around --addr (default 0x2000)")
+    p.add_argument("--rustc-version", default=None,
+                   help="force project.rustc_version (e.g. 1.93.0) to skip FLIRT version detection")
+    p.add_argument("--no-symbol-recovery", action="store_true")
+    p.add_argument("--no-type-db", action="store_true")
+    p.set_defaults(handler=cmd_rust_decompile)
 
     p = sub.add_parser("cfg", help="region-limited CFGFast")
     _common(p)
