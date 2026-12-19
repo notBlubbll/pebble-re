@@ -75,7 +75,7 @@ the roster) is documented in [`../../docs/src/world/WORLD_SIZE.md`](../../docs/s
 
 ## Built-in mods
 
-The default launch loads all 15 mods (91 patches) from Python definitions in
+The default launch loads all 15 mods (93 patches) from Python definitions in
 `src/`. The `full-illumination` mod is archived in `archive/` and is not in the
 default roster (opt in with `--archived`):
 

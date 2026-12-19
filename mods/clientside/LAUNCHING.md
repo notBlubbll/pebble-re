@@ -36,7 +36,7 @@ mods\launch.cmd --dry-run
 Expected:
 
 ```text
-Verified 91 patches from 15 mod(s) against C:\Users\<you>\AppData\Local\Programs\Pebble\Pebble.exe
+Verified 93 patches from 15 mod(s) against C:\Users\<you>\AppData\Local\Programs\Pebble\Pebble.exe
 WorldEdit routing: local
 Nothing written; no game process started.
 ```
@@ -64,8 +64,8 @@ pose-motion 0.1.0  target build 2026121602
   pose-motion-branch               0x1403b786d       750e -> 9090
 ```
 
-The default set is 15 mods with 91 patches. `--list` writes nothing.
-`--archived` appends the archived `full-illumination` mod (16 mods / 92 patches).
+The default set is 15 mods with 93 patches. `--list` writes nothing.
+`--archived` appends the archived `full-illumination` mod (16 mods / 94 patches).
 
 ## 3. Memory mode vs `--copy`
 
@@ -251,5 +251,5 @@ pass explicitly.
   `28443` (proxy), or pass different ports to the server and launcher.
 - **Title screen stays open**: press Play, or use `--autologin`.
 - **No mods appear to work**: `mods\launch.cmd --dry-run` should print
-`Verified 91 patches from 15 mod(s)`; a launch prints
-`memory: 91 patches from 15 mod(s)`.
+`Verified 93 patches from 15 mod(s)`; a launch prints
+`memory: 93 patches from 15 mod(s)`.

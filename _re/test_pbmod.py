@@ -256,7 +256,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         self.assertNotIn("full-illumination", {m["name"] for m in default})
         self.assertEqual([m["name"] for m in archived], ["full-illumination"])
         _combined, report = pbmod.apply_mods(self.source, default + archived)
-        self.assertEqual(len(report), 92)
+        self.assertEqual(len(report), 94)
 
     def test_chat_notice_package_reproduces_the_bridge_exactly(self):
         target = self.dir / "chat-notice.pbmod"
@@ -266,7 +266,8 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         self.assertEqual([name for _, name, _ in report],
                          ["map-reloc-padding", "reloc-executable", "stub",
                           "helper", "snowman-handler", "immune-stub",
-                          "snowman-immune", "hook"])
+                          "snowman-immune", "rightclick-stub",
+                          "snowman-rightclick-nop", "hook"])
 
     def test_night_vision_package_reproduces_the_patcher_exactly(self):
         from mods.clientside.src import night_vision_1602 as bridge
@@ -358,7 +359,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         expected, report = pbmod.apply_mods(self.source, mods)
         plan = memory_patch.memory_patch_plan(self.source, mods)
         self.assertEqual(len(plan), len(report))
-        self.assertEqual(len(plan), 91)
+        self.assertEqual(len(plan), 93)
         # Every mapped RVA must hit the same file bytes the on-disk patcher
         # validates, and writing the plan through the PE section map must
         # reproduce the on-disk result byte for byte.
@@ -424,7 +425,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
             popen.assert_not_called()
             mods = launch.call_args.args[1]
             self.assertEqual(len(mods), 15)
-            self.assertEqual(sum(len(m["patches"]) for m in mods), 91)
+            self.assertEqual(sum(len(m["patches"]) for m in mods), 93)
             self.assertNotIn("full-illumination", {m["name"] for m in mods})
             self.assertFalse(cache.exists())
         with mock.patch.object(memory_patch, "launch_patched", return_value=fake) as launch:
@@ -432,7 +433,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
                                             "--archived", "--cache", str(cache)]), 0)
             mods = launch.call_args.args[1]
             self.assertEqual(len(mods), 16)
-            self.assertEqual(sum(len(m["patches"]) for m in mods), 92)
+            self.assertEqual(sum(len(m["patches"]) for m in mods), 94)
             self.assertIn("full-illumination", {m["name"] for m in mods})
         with mock.patch.object(launcher.subprocess, "Popen", return_value=fake) as popen:
             self.assertEqual(launcher.main(["--game", str(INSTALLED), "--copy",
