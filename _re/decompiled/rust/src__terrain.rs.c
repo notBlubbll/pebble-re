@@ -48941,3 +48941,117 @@ if (r14 != r15)
 
 *rsi = rdi
 
+// ---- Oxidizer (angr) 0x1405fdab0  rc=None  38s ----
+/*
+[angr] loaded Pebble.exe in 1.5s (mapped_base=0x140000000, delta=0x0)
+[angr] region CFG 0x1405fdab0..0x1405ffab0: 157 functions, 16.1s
+[angr] RustSymbolRecovery: 5.6s (matched 0 std functions, sig dir inline)
+[angr] TypeDBLoader: 6.7s
+[angr] rustc_version=1.93.0
+[angr] Rust-decompiled sub_1405fdab0 @ 0x1405fdab0 (1 blocks) in 0.3s (3 lines)
+
+fn sub_1405fdab0() -> int {
+    return;
+}
+
+
+[angr_tool] wall=36.9s peak_rss=401 MB
+
+*/
+// ---- Oxidizer (angr) 0x140742030  rc=None  28s ----
+/*
+[angr] loaded Pebble.exe in 1.3s (mapped_base=0x140000000, delta=0x0)
+[angr] region CFG 0x140742030..0x140744030: 31 functions, 10.5s
+[angr] RustSymbolRecovery: 3.2s (matched 0 std functions, sig dir inline)
+[angr] TypeDBLoader: 6.2s
+[angr] rustc_version=1.93.0
+[angr] Rust-decompiled sub_140742030 @ 0x140742030 (1 blocks) in 0.6s (13 lines)
+
+fn sub_140742030(a0: i64, a1: i64, a2: i64, a3: i64, a4: i32, a5: i32, a6: i64, a7: i64, a8: i64, a9: i64, a10: i64, a11: i64, a12: i64, a13: i64, a14: i64) -> struct16 {
+    let v1: u8;  // al
+    let v2: u64;  // rdx
+    let v3: i64;  // rsi
+    let v5: i32;  // zmm0
+    let v6: i32;  // zmm1
+
+    v2 = _INSERT(a1, 0, a1 as i8 ^ v1);
+    if !a2 {
+        a0 = v3;
+    }
+    return (v5 > v6 ? v3 : a0);
+}
+
+
+[angr_tool] wall=27.4s peak_rss=397 MB
+
+*/
+// ---- Oxidizer (angr) 0x140889cc0  rc=None  34s ----
+/*
+[angr] loaded Pebble.exe in 1.6s (mapped_base=0x140000000, delta=0x0)
+[angr] region CFG 0x140889cc0..0x14088bcc0: 51 functions, 11.1s
+[angr] RustSymbolRecovery: 5.2s (matched 0 std functions, sig dir inline)
+[angr] TypeDBLoader: 6.2s
+[angr] rustc_version=1.93.0
+[angr] Rust-decompiled sub_140889cc0 @ 0x140889cc0 (17 blocks) in 2.1s (56 lines)
+
+fn sub_140889cc0() -> i64 {
+    let i: u32;  // r10d
+    let v1: &i64;  // rdx
+    let v2: u32;  // r11d
+    let v3: i64;  // rax
+    let v4: u64;  // r10
+    let v5: u32;  // r10d
+    let v6: &st_140889cc0_2;  // rdx
+    let v7: i64;  // rax
+    let v8: &st_140889cc0_2;  // rdi
+    let v9: &st_140889cc0_2;  // rcx
+    let v10: &st_140889cc0_1;  // r8
+    let v11: &st_140889cc0_0;  // r10
+    let v12: i64;  // rsi
+    let v13: u64;  // r9
+
+    v1 = _INSERT(0, 1, 92);
+    if v2 != 23 && v2 != 2 {
+        return v3;
+    }
+    v5 = *((v4 + v3 * 36 + 31) as &i8);
+    if v5 == 2 {
+        return v7;
+    } else if v5 != 23 {
+        v6 = v1 + 1;
+        do {
+            v8 = v6;
+            v6[1].field_0 = v7;
+            if v6 == v9 {
+                break;
+            }
+            v11 = v10->field_0;
+            if v12 >= v11->field_10 {
+                sub_14228dbee(v12);
+                __unsupported_jumpkind_Ijk_NoDecode();
+            }
+            v7 = v8[1].field_0;
+            if v7 >= v11->field_10 {
+                sub_14228dbee(v7);
+                __unsupported_jumpkind_Ijk_NoDecode();
+            }
+            if *((v11->field_8 + v13 * 4 + 31) as &i8) != 23 && *((v11->field_8 + v13 * 4 + 31) as &i8) != 2 {
+                break;
+            }
+            i = *((v11->field_8 + v7 * 36 + 31) as &i8);
+            if i == 23 {
+                break;
+            }
+            v6 = v8 + 1;
+        } while (i != 2);
+        v8->field_0 = v12;
+        return v7;
+    } else {
+        return v7;
+    }
+}
+
+
+[angr_tool] wall=32.9s peak_rss=400 MB
+
+*/

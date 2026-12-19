@@ -13205,3 +13205,113 @@ else
 *arg1 = rax_6
 return arg1
 
+// ---- Oxidizer (angr) 0x140030bf0  rc=None  32s ----
+/*
+[angr] loaded Pebble.exe in 1.7s (mapped_base=0x140000000, delta=0x0)
+[angr] region CFG 0x140030bf0..0x140032bf0: 104 functions, 11.8s
+[angr] RustSymbolRecovery: 3.8s (matched 0 std functions, sig dir inline)
+[angr] TypeDBLoader: 6.5s
+[angr] rustc_version=1.93.0
+[angr] Rust-decompiled sub_140030bf0 @ 0x140030bf0 (1 blocks) in 0.5s (9 lines)
+
+fn sub_140030bf0(a0: i64) -> i8 {
+    let v1: u64;  // rax
+    let v2: &st_140030bf0_0;  // rax
+
+    v2 = v1 | 133;
+    v2->field_0 = v2->field_0 + v2 as u8;
+    v2->field_0 = v2->field_0 + v2 as u8;
+    return v2 as u8 * 8 & 224 | a0 & 12;
+}
+
+
+[angr_tool] wall=31.6s peak_rss=399 MB
+
+*/
+// ---- Oxidizer (angr) 0x140032b80  rc=None  38s ----
+/*
+[angr] loaded Pebble.exe in 2.4s (mapped_base=0x140000000, delta=0x0)
+[angr] region CFG 0x140032b80..0x140034b80: 90 functions, 12.9s
+[angr] RustSymbolRecovery: 5.6s (matched 0 std functions, sig dir inline)
+[angr] TypeDBLoader: 7.3s
+[angr] rustc_version=1.93.0
+[angr] Rust-decompiled sub_140032b80 @ 0x140032b80 (9 blocks) in 1.1s (56 lines)
+
+fn sub_140032b80(a0: i64, a1: i64, a2: i64, a3: i64, a4: i64) -> u128 {
+    let v1: u64;  // rcx
+    let v2: u64;  // rax
+    let v3: u8;  // r8b
+    let v4: u8;  // r10b
+    let v5: u64;  // r9
+    let v6: u64;  // rax
+    let v7: u64;  // rax
+    let v8: u8;  // cl
+    let v9: u64;  // r10
+    let v10: u64;  // rax
+    let v11: u64;  // rdx
+    let v12: u64;  // rax
+
+    v1 = (a0 * 32) as u64;
+    if *((v2 + v1 + 22) as &i16) {
+        v3 = !*((v2 + v1 + 20) as &i16);
+        if !*((a1 + 0x66) as &i8) {
+            goto LABEL_140032be9;
+        }
+    } else {
+        v3 = 1;
+        if !*((a1 + 0x66) as &i8) {
+LABEL_140032be9:
+            v8 = *((a1 + 52) as &i8) != 0xff;
+            v9 = &g_14235eb64;
+            v10 = &g_14235eb83;
+            if *((a1 + 52) as &i8) == 0xff {
+                v9 = v10;
+            }
+            if !(v3 & v8) {
+                return v9;
+            }
+            v11 = &g_14235eb6d;
+            v12 = &g_14235eb79;
+            if *((a1 + 84) as &i8) != 0xff {
+                v11 = v12;
+            }
+            return v11;
+        }
+    }
+    v4 = *((a1 + 84) as &i8) == 0xff;
+    v5 = &g_14235eb93;
+    v6 = &g_14235eb9b;
+    if *((a1 + 84) as &i8) == 0xff {
+        v6 = v5;
+    }
+    if !(v3 & v4) {
+        return v6;
+    }
+    v7 = &g_14235eb8d;
+    if *((a1 + 16) as &i64) {
+        v5 = v7;
+    }
+    return v5;
+}
+
+
+[angr_tool] wall=36.8s peak_rss=401 MB
+
+*/
+// ---- Oxidizer (angr) 0x1400d2750  rc=None  46s ----
+/*
+[angr] loaded Pebble.exe in 1.8s (mapped_base=0x140000000, delta=0x0)
+[angr] region CFG 0x1400d2750..0x1400d4750: 78 functions, 19.1s
+[angr] RustSymbolRecovery: 6.9s (matched 0 std functions, sig dir inline)
+[angr] TypeDBLoader: 8.9s
+[angr] rustc_version=1.93.0
+[angr] Rust-decompiled sub_1400d2750 @ 0x1400d2750 (1 blocks) in 0.7s (3 lines)
+
+fn sub_1400d2750(a0: i64, a1: i64, a2: i64, a3: i64, a4: i64, a5: i64, a6: i64, a7: i64, a8: i64, a9: i64, a10: i64, a11: i64, a12: i64, a13: i64, a14: i64, a15: i64, a16: i64, a17: i64, a18: i64, a19: i64, a20: i64, a21: i64, a22: i64, a23: i64, a24: i64, a25: i64, a26: i64, a27: i64, a28: i64, a29: i64, a30: i64, a31: i64, a32: i64, a33: i64, a34: i64, a35: i64, a36: i64, a37: i64, a38: i64, a39: i64, a40: i64, a41: i64, a42: i64, a43: i64, a44: i64, a45: i8, a46: i64, a47: i0, a48: i0, a49: i0, a50: i0, a51: i0, a52: i0, a53: i0, a54: i64, a55: i64, a56: i64, a57: i64, a58: i64, a59: i64, a60: i64) -> int {
+    return;
+}
+
+
+[angr_tool] wall=44.6s peak_rss=400 MB
+
+*/

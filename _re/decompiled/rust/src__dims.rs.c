@@ -13378,3 +13378,88 @@ arg1[4] = var_50
 arg1[5] = var_48
 return arg1
 
+// ---- Oxidizer (angr) 0x14111a590  rc=None  29s ----
+/*
+[angr] loaded Pebble.exe in 1.6s (mapped_base=0x140000000, delta=0x0)
+[angr] region CFG 0x14111a590..0x14111c590: 41 functions, 10.2s
+[angr] RustSymbolRecovery: 3.5s (matched 0 std functions, sig dir inline)
+[angr] TypeDBLoader: 5.9s
+[angr] rustc_version=1.93.0
+[angr] Rust-decompiled sub_14111a590 @ 0x14111a590 (14 blocks) in 2.0s (26 lines)
+
+fn sub_14111a590(a0: i64, a1: i64, a2: i64, a3: i64, a4: i64, a5: i64, a6: i64, a7: i64, a8: i64, a9: i64, a10: i64) -> i64 {
+    let v7: &st_14111a590_0;  // rbx
+    let v8: i32;  // r8d
+    let v9: i32;  // edx
+    let v10: &st_14111a590_1;  // r14
+    let v11: &st_14111a590_2;  // r15
+
+    if (sub_14114b050() & 0xffc0) != 16064 {
+        return 0;
+    }
+    v8 = v7->field_0;
+    if !v8 {
+        sub_14228f810("src/dims.rs");
+        __unsupported_jumpkind_Ijk_NoDecode();
+    }
+    v9 = ~(v8);
+    if v10->field_0 == 0x80000000 && !v9 {
+        sub_14228f8b0("src/dims.rs");
+        __unsupported_jumpkind_Ijk_NoDecode();
+    } else if v9 || v11->field_0 != 0x80000000 {
+        return !sub_14114b050() as u16;
+    } else {
+        sub_14228f8b0("src/dims.rs");
+        __unsupported_jumpkind_Ijk_NoDecode();
+    }
+}
+
+
+[angr_tool] wall=28.5s peak_rss=400 MB
+
+*/
+// ---- Oxidizer (angr) 0x14111a870  rc=None  34s ----
+/*
+[angr] loaded Pebble.exe in 1.8s (mapped_base=0x140000000, delta=0x0)
+[angr] region CFG 0x14111a870..0x14111c870: 47 functions, 11.0s
+[angr] RustSymbolRecovery: 3.6s (matched 0 std functions, sig dir inline)
+[angr] TypeDBLoader: 6.7s
+[angr] rustc_version=1.93.0
+[angr] Rust-decompiled sub_14111a870 @ 0x14111a870 (1 blocks) in 1.7s (4 lines)
+
+fn sub_14111a870(a0: i64, a1: i64, a2: i64, a3: i64) -> int {
+    sub_14111a871();
+    return;
+}
+
+
+[angr_tool] wall=32.4s peak_rss=435 MB
+
+*/
+// ---- Oxidizer (angr) 0x14111b9b0  rc=None  41s ----
+/*
+[angr] loaded Pebble.exe in 2.2s (mapped_base=0x140000000, delta=0x0)
+[angr] region CFG 0x14111b9b0..0x14111d9b0: 42 functions, 19.0s
+[angr] RustSymbolRecovery: 4.6s (matched 0 std functions, sig dir inline)
+[angr] TypeDBLoader: 7.7s
+[angr] rustc_version=1.93.0
+[angr] Rust-decompiled sub_14111b9b0 @ 0x14111b9b0 (3 blocks) in 0.8s (13 lines)
+
+fn sub_14111b9b0(a0: i64, a1: i64, a2: i64, a3: i64, a4: i64, a5: i64, a6: i64, a7: i64, a8: i64, a9: i64, a10: i64, a11: i64, a12: i64) -> i64 {
+    let v1: struct12;  // [bp+0x2c]
+    let v2: u32;  // edi
+    let v3: &st_14111b9b0_0;  // r14
+    let v4: i64;  // rsi
+
+    v1 = struct12 {
+        field_0: v2 + v3->field_0
+        field_4: v3->field_4 + 7
+        field_8: a0 + v3->field_8
+    };
+    return _INSERT(0, 0, !*((sub_141197850(sub_14114b050(v4, &v1) & 0xffffffff) + 54) as &i8)) & 0xffffffff;
+}
+
+
+[angr_tool] wall=40.0s peak_rss=401 MB
+
+*/

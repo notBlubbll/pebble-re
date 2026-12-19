@@ -5974,3 +5974,454 @@ rax_1[2] = result
 rax_1[3] = 0
 return result
 
+// ---- Oxidizer (angr) 0x140425a70  rc=None  40s ----
+/*
+[angr] loaded Pebble.exe in 1.8s (mapped_base=0x140000000, delta=0x0)
+[angr] region CFG 0x140425a70..0x140427a70: 96 functions, 14.5s
+[angr] RustSymbolRecovery: 5.0s (matched 0 std functions, sig dir inline)
+[angr] TypeDBLoader: 9.3s
+[angr] rustc_version=1.93.0
+[angr] Rust-decompiled sub_140425a70 @ 0x140425a70 (1 blocks) in 0.4s (3 lines)
+
+fn sub_140425a70() -> int {
+    return;
+}
+
+
+[angr_tool] wall=38.6s peak_rss=399 MB
+
+*/
+// ---- Oxidizer (angr) 0x140426450  rc=None  49s ----
+/*
+[angr] loaded Pebble.exe in 1.9s (mapped_base=0x140000000, delta=0x0)
+[angr] region CFG 0x140426450..0x140428450: 93 functions, 21.7s
+[angr] RustSymbolRecovery: 4.5s (matched 0 std functions, sig dir inline)
+[angr] TypeDBLoader: 7.3s
+[angr] rustc_version=1.93.0
+[angr] Rust-decompiled sub_140426450 @ 0x140426450 (29 blocks) in 5.0s (136 lines)
+
+fn sub_140426450(a0: i64, a1: i64, a2: i64, a3: i64, a4: i64, a5: i64, a6: i64, a7: i64, a8: i64, a9: i64, a10: i64, a11: i64, a12: i64, a13: i64, a14: i64) -> struct16 {
+    let i: &st_140426450_9;  // rdi
+    let v1: u64;  // [bp+0x20]
+    let v2: &st_140426450_3;  // rsi
+    let v3: &st_140426450_3;  // rsi
+    let v4: u64;  // rdi
+    let v5: &st_140426450_10;  // r15
+    let v7: u32;  // r8d
+    let v8: u32;  // r9d
+    let v9: u32;  // r10d
+    let v10: u32;  // r11d
+    let v11: u32;  // ebx
+    let v12: i32;  // ebx
+    let v13: i32;  // eax
+    let v14: &st_140426450_3;  // rax
+    let v15: u32;  // ebp
+    let v16: i32;  // eax
+    let v17: u32;  // r13d
+    let v18: &st_140426450_9;  // r14
+    let v19: &st_140426450_9;  // r12
+    let v20: &st_140426450_8;  // rcx
+    let v21: &st_140426450_9;  // rdi
+    let v22: &st_140426450_9;  // r12
+    let v23: u32;  // eax
+    let v24: u8;  // sil
+    let v25: u32;  // edi
+    let v26: u64;  // rbx
+    let v27: u32;  // eax
+    let v28: u64;  // rdi
+    let v29: &st_140426450_11;  // rsi
+    let v30: u64;  // rbx
+
+    v3 = v2;
+    if v4 as u32 != v3 as u32 {
+        v5 = v2->field_28;
+        v3 = v2;
+        do {
+            v7 = v5->field_0;
+            v8 = v5->field_4;
+            v9 = v5->field_8;
+            v10 = v5->field_c;
+            v11 = v10;
+            v12 = (-(v11) < 0 ? v10 : -(v11));
+            if v10 != -0x1 {
+                if v10 {
+                    do {
+                        v13 = i->field_0 - v7;
+                        v14 = v13 / v10;
+                        a1 = v13 % v10 & 0xffffffff;
+                        v15 = (a1 as i32 >> 31 & v12) + a1 as i32;
+                        if v15 >= v9 {
+                            continue;
+                        }
+                        v16 = i->field_8 - v8;
+                        v14 = v16 / v10;
+                        a1 = v16 % v10 & 0xffffffff;
+                        v17 = (a1 as i32 >> 31 & v12) + a1 as i32;
+                        if v17 < v9 {
+                            v19 = i + 1;
+                            v3->field_0 = &v19->field_0;
+                            v20 = a5;
+                            v21 = i;
+                            goto LABEL_140426554;
+                        }
+                        i += 1;
+                    } while (i != v18);
+                    break;
+                } else {
+                    v3->field_0 = &i[1].field_0;
+                    sub_14228f810("src/dims/streaming.rs");
+                }
+                goto LABEL_140426624;
+            }
+            if v9 <= 0 {
+                do {
+                    v27 = i->field_0 - v7;
+                    i += 1;
+                    v14 = -(v27);
+                    if (v27 & -(v27)) < 0 {
+                        v22 = i;
+                        goto LABEL_140426610;
+                    }
+                } while (i != v18);
+            }
+            v22 = i + 1;
+            if (i->field_0 - v7 & -(i->field_0 - v7 & 0xffffffff) as u32) < 0 {
+LABEL_140426610:
+                v2->field_0 = &v22->field_0;
+LABEL_140426618:
+                sub_14228f8b0("src/dims/streaming.rs");
+LABEL_140426624:
+                __unsupported_jumpkind_Ijk_NoDecode();
+            }
+            v23 = i->field_8;
+            v3->field_0 = &v22->field_0;
+            v17 = 0;
+            v15 = 0;
+            v20 = a5;
+            v21 = i;
+            v19 = v22;
+            if (v23 - v8 & -(v23 - v8 & 0xffffffff) as u32) < 0 {
+                goto LABEL_140426618;
+            }
+LABEL_140426554:
+            i = v19;
+            v24 = v21->field_c;
+            v25 = v21->field_4;
+            v26 = v20->field_10;
+            if v26 == v20->field_0 {
+                v1 = 16;
+                sub_1409c7770();
+                v20 = a5;
+            }
+            v14 = v20->field_8;
+            a1 = v26 * 16;
+            *((&v14->field_0 as &u8 + a1) as &u32) = v15;
+            *((4 + &v14->field_0 as &u8 + a1) as &u32) = v25;
+            *(&v14->padding_8[a1] as &u32) = v17;
+            v14->padding_8[4 + a1] = v24;
+            v20->field_10 = v26 + 1;
+            v3 = v2;
+        } while (i != v18);
+    }
+    v28 = v3->field_20;
+    if v28 {
+        v14 = v3;
+        v29 = v3->field_10;
+        a1 = v14->field_18;
+        v30 = v29->field_10;
+        if a1 != v30 {
+            v14 = sub_1422a29e8(v30 * 16 + v29->field_8, a1 * 16 + v29->field_8, v28 * 16) as u64;
+        }
+        v29->field_10 = v30 + v28;
+    }
+    return v14;
+}
+
+
+[angr_tool] wall=48.3s peak_rss=408 MB
+
+*/
+// ---- Oxidizer (angr) 0x1410d4800  rc=None  78s ----
+/*
+[angr] loaded Pebble.exe in 2.4s (mapped_base=0x140000000, delta=0x0)
+[angr] region CFG 0x1410d4800..0x1410d6800: 38 functions, 16.3s
+[angr] RustSymbolRecovery: 4.3s (matched 0 std functions, sig dir inline)
+[angr] TypeDBLoader: 6.4s
+[angr] rustc_version=1.93.0
+[angr] Rust-decompiled sub_1410d4800 @ 0x1410d4800 (205 blocks) in 37.7s (270 lines)
+
+fn sub_1410d4800(a0: i64, a1: i64, a2: i64, a3: i64, a4: i64, a5: i64, a6: i64, a7: i64, a8: i64, a9: i64, a10: i64, a11: i64, a12: i64, a13: i64, a14: i64, a15: i64, a16: i64, a17: i64, a18: i64, a19: i64, a20: i64, a21: i64, a22: i64, a23: i64, a24: i64, a25: i64, a26: i64, a27: i64, a28: i64, a29: i64, a30: i64, a31: i64, a32: i64, a33: i64, a34: i64, a35: i64, a36: i64, a37: i64, a38: i64, a39: i64, a40: i64, a41: i64, a42: i64, a43: i64, a44: i64, a45: i64, a46: i64, a47: i64, a48: i64, a49: i64, a50: i64, a51: i64, a52: i64, a53: i64, a54: i64, a55: i64, a56: i64, a57: i64) -> int {
+    let i: u32;  // ecx
+    let j: u32;  // esi
+    let v1: i32;  // [bp+0x20]
+    let v4: u32;  // [bp+0x8c]
+    let v6: u32;  // [bp+0xb4]
+    let v8: u32;  // [bp+0x11c]
+    let v14: u8;  // [bp+0x180]
+    let v16: u32;  // [bp+0x1bc]
+    let v38: &st_1410d4800_6;  // [bp+0x3a0]
+    let v40: u8;  // r8b
+    let v41: u64;  // r13
+    let v43: &st_1410d4800_4;  // rdi
+    let v228: u32;  // ebx
+    let v229: u64;  // r9
+    let v230: i32;  // ecx
+    let v231: u64;  // rcx
+    let v232: u64;  // r14
+    let v233: u64;  // rdx
+    let v234: u32;  // eax
+    let v235: u32;  // ecx
+    let v236: u8;  // sil
+    let v237: u32;  // eax
+    let v238: u32;  // r13d
+    let v239: u64;  // rcx
+    let v240: u64;  // r15
+    let v241: i32;  // zmm9
+    let v242: u64;  // r13
+    let v243: i64;  // rax
+    let v244: u64;  // rdx
+    let v245: &st_1410d4800_4;  // rdi
+    let v246: u64;  // r14
+    let v247: u32;  // eax
+    let v248: u64;  // rax
+    let v249: &st_1410d4800_4;  // rax
+    let v250: u32;  // edx
+    let v251: i32;  // r10d
+    let v252: i32;  // r9d
+    let v253: i32;  // r9d
+    let v254: u32;  // r8d
+    let v255: i32;  // ecx
+    let v257: u64;  // rax
+    let v258: u32;  // eax
+    let v259: u64;  // rax
+    let v260: i32;  // zmm0
+    let v261: i32;  // edx
+    let v262: i32;  // eax
+    let v264: u64;  // rbp
+    let v265: u32;  // edx
+    let v267: i32;  // eax
+    let v268: u64;  // rcx
+    let v269: u32;  // r15d
+    let v270: i32;  // edi
+    let v271: u64;  // rcx
+    let v272: i32;  // edi
+    let v273: u64;  // rdx
+    let v274: u32;  // r12d
+    let v275: u32;  // ebx
+    let v276: &st_1410d4800_6;  // r13
+    let v277: u64;  // rbx
+    let v278: &st_1410d4800_15;  // rax
+    let v279: u64;  // rcx
+    let v280: u8;  // al
+
+    v228 = v43->field_1724 * 16;
+    v229 = v228;
+    v230 = (v229 * 458129845 >> 36) as u32 + (v229 * 458129845 >> 63) as u32;
+    v231 = (v230 < 2 ? 1 : v230);
+    v232 = v229 as i32 / v231 as i32;
+    v233 = v229 as u32 >> 1;
+    a25 = v231;
+    a46 = v231 as u32 >> 1;
+    v234 = v40;
+    v235 = (4 <= (v234 & 0xff) ? v234 : 3);
+    v236 = ((v235 & 0xff) < 9 ? v235 : 9);
+    v237 = v41 as u32 & 0xff;
+    v238 = v229;
+    v239 = (9 <= (v237 & 0xff) ? v237 : 8);
+    v240 = ((v239 & 0xff) < 22 ? v239 as u32 : 22) as i8 + v236;
+    a54 = v233;
+    v241 = v238;
+    v16 = 62;
+    v242 = (-(v238) < 0 ? v228 : -(v238));
+    v4 = v233;
+    a55 = v233;
+    v243 = _INSERT(sub_1422a2b28(v239, v233), 0, 62);
+    a24 = _INSERT(a24, 0, 62 - v236);
+    a32 = v232;
+    v6 = v232 as u32 * 2;
+    a22 = 2419353429064 ^ *(a17 as &i64);
+    a45 = -(v240 as u32);
+    v244 = 0;
+    a27 = _INSERT(a27, 0, v228);
+    a33 = v242;
+    a41 = v240;
+    v245 = v43;
+    v246 = v232;
+LABEL_1410d5ef6:
+    v247 = a32;
+    a31 = v244;
+    a52 = v244 + 1;
+    a23 = v247 * (v244 as u32 - a46) + v4;
+    a30 = _INSERT(a30, 0, v247 + a23 as u32);
+    v248 = 0;
+    while (1) {
+        a11 = v248;
+        a15 = a32 as u32 * (v248 as u32 - a46) + v4;
+        if v245->field_1710 {
+            break;
+        }
+LABEL_1410d6067:
+        v1 = v241;
+        v257 = sub_1410d3800(a40, a17);
+        a10 = _INSERT(0, 0, 4224);
+        v246 = _INSERT(v246, 0, 64);
+        a28 = v257;
+        match (v257 & 0xff) {
+            0 | 3 | 7 | 25..=27 => {
+                a10 = _INSERT(v257, 0, 0x100);
+                break;
+            }
+            1 => {
+                a10 = _INSERT(v257, 0, 4928);
+                break;
+            }
+            2 => {
+                a10 = _INSERT(v257, 0, 3904);
+                v246 = _INSERT(v246, 0, 0xe00);
+                break;
+            }
+            4 | 28 => {
+                a10 = _INSERT(v257, 0, 320);
+                v246 = _INSERT(v246, 0, 3648);
+                break;
+            }
+            5 => {
+                a10 = _INSERT(v257, 0, 3776);
+                break;
+            }
+            8 => {
+                a10 = _INSERT(v257, 0, 0x100);
+                v246 = _INSERT(v246, 0, 3520);
+                break;
+            }
+            9 => {
+                v258 = _INSERT(v257, 0, 11456);
+                goto LABEL_1410d6135;
+            }
+            10 | 12 => {
+                v258 = _INSERT(v257, 0, 11904);
+                goto LABEL_1410d6135;
+            }
+            11 => {
+                v258 = (v43->field_1236 ^ 1) * 64 | 0x2d00;
+                goto LABEL_1410d6135;
+            }
+            13 => {
+                v258 = _INSERT(v257, 0, 0x1900);
+                goto LABEL_1410d6135;
+            }
+        }
+LABEL_1410d6135:
+        a10 = v258;
+        v246 = _INSERT(v246, 0, 11584);
+        v259 = (a11 * 0x10000000000 + a31 ^ a22) + 11400714819323198485;
+        v260 = ((10723151780598845931 * (13787848793156543929 * (v259 >> 30 ^ v259) >> 27 ^ 13787848793156543929 * (v259 >> 30 ^ v259)) >> 40) as i32 * 0x33800000 * 1039516303 + 1047904911) * v232 as i32;
+        v261 = (IsNaN(v260) ? 0 : (v260 > 2147483520.0 ? 0x7fffffff : v260 as u32 as i32));
+        v262 = v261 * v261;
+        a14 = v261;
+        a13 = -(v261);
+        if v261 >= a13 {
+            i = -0x1;
+            v264 = a45;
+            do {
+                v265 = v240 as u32 * i;
+                j = v265 + 61;
+                a19 = i;
+                v267 = a14 * i;
+                a18 = v267 / 2 + a15 as u32;
+                a26 = v267 / 4 + a23 as u32;
+                a20 = v265 + a24 as u32;
+                v268 = a13;
+                do {
+                    a12 = v268;
+                    a42 = v268 as u32 * v268 as u32;
+                    v269 = (((a26 + v268) % v228) as u32 >> 31 & v242 as u32) + ((a26 + v268) % v228) as u32;
+                    v270 = a13;
+                    do {
+                        v271 = v270;
+                        v272 = v270 + 1;
+                        a47 = v270 == 0x7fffffff;
+                        v273 = (a18 + v271) % v228 & 0xffffffff;
+                        v274 = (v273 as u32 >> 31 & v242 as u32) + v273 as u32;
+                        v1 = v241;
+                        a4 = 672;
+                        sub_141148c00(a17, v273);
+                        v260 = v260 * 1048911544 + (v271 as u32 * v271 as u32 + a42) / (v262 < 2 ? 1 : v262);
+                        if v260 <= 1.0 {
+                            if a20 as u32 <= j {
+                                v275 = a24;
+                                do {
+                                    a34 = v274;
+                                    v8 = v264 as u32 + v275;
+                                    a35 = v269;
+                                    sub_141700ae0(v43, &a34, (v275 == 61 ? a10 : v246 as u32));
+                                    if v8 == 0x7fffffff {
+                                        break;
+                                    }
+                                    v275 += 1;
+                                } while (v8 + 1 <= j);
+                            }
+                            v276 = v38;
+                            v277 = v276->field_10;
+                            if v277 == v276->field_0 {
+                                sub_140b17350(v276);
+                            }
+                            v278 = v276->field_8;
+                            v279 = v277 * 16;
+                            *((&v278->field_0 as &u8 + v279) as &u32) = v274;
+                            *((4 + &v278->field_0 as &u8 + v279) as &u32) = j;
+                            *((8 + &v278->field_0 as &u8 + v279) as &u32) = v269;
+                            *(12 + &v278->field_0 as &u8 + v279) = a28;
+                            v276->field_10 = v277 + 1;
+                            v228 = a27;
+                            v242 = a33;
+                        }
+                        v280 = a14 < v272;
+                        v14 = a47 | v280;
+                        v270 = v272;
+                    } while (!a47 && !v280);
+                    v268 = a12 as u32 + 1;
+                } while (a12 as u32 != 0x7fffffff && v268 as u32 <= a14);
+                i = a19 + 1;
+                v240 = a41;
+                v264 += v240;
+            } while (i != 2);
+        }
+LABEL_1410d5f50:
+        v248 = a11 + 1;
+        v245 = v43;
+        if v248 == a25 {
+            v244 = a52;
+            goto LABEL_1410d5ef6;
+        }
+    }
+    v249 = v43;
+    v250 = v249->field_1714;
+    v251 = v249->field_1720;
+    v252 = v251;
+    v253 = (-(v252) < 0 ? v251 : -(v252));
+    v254 = v249->field_1718;
+    v255 = v249->field_171c + v6;
+    if v251 == -0x1 {
+        if ((a32 + a15 - v250) as u32 & -(a32 + a15 - v250 & 0xffffffff) as u32) >= 0 {
+            if v255 <= 0 {
+                goto LABEL_1410d5f50;
+            }
+            if (a30 as u32 - v254 & -(a30 as u32 - v254 & 0xffffffff) as u32) >= 0 {
+                goto LABEL_1410d6067;
+            }
+        }
+        sub_14228f8b0("src/dims/streaming.rs");
+        __unsupported_jumpkind_Ijk_NoDecode();
+    } else if v251 {
+        if ((a32 + a15 - v250) as u32 % v251 >> 31 & v253) + (a32 + a15 - v250) as u32 % v251 >= v255 || ((a30 as u32 - v254) % v251 >> 31 & v253) + (a30 as u32 - v254) % v251 >= v255 {
+            goto LABEL_1410d5f50;
+        }
+        goto LABEL_1410d6067;
+    }
+}
+
+
+[angr_tool] wall=76.7s peak_rss=402 MB
+
+*/

@@ -381461,3 +381461,149 @@ while (true)
                     j_sub_14221a930(rax, rax_57 * 0xc, 4)
         return zx.q(r13_1)
 
+// ---- Oxidizer (angr) 0x1400282f0  rc=None  50s ----
+/*
+[angr] loaded Pebble.exe in 3.0s (mapped_base=0x140000000, delta=0x0)
+[angr] region CFG 0x1400282f0..0x14002a2f0: 112 functions, 18.1s
+[angr] RustSymbolRecovery: 4.4s (matched 0 std functions, sig dir inline)
+[angr] TypeDBLoader: 6.8s
+[angr] rustc_version=1.93.0
+[angr] Rust-decompiled sub_1400282f0 @ 0x1400282f0 (11 blocks) in 2.7s (50 lines)
+
+fn sub_1400282f0(a0: i64, a1: i64, a2: i64, a3: i64, a4: i64, a5: i64, a6: i64, a7: i64, a8: i64, a9: i64, a10: i64, a11: i64, a12: i64, a13: i64, a14: i64, a15: i64, a16: i64, a17: i64, a18: i64, a19: i64, a20: i64, a21: i64, a22: i64, a23: i64, a24: i64, a25: i64, a26: i64, a27: i64, a28: i64, a29: i64, a30: i64, a31: i64, a32: i64, a33: i64, a34: i64, a35: i64, a36: i64, a37: i64, a38: i64, a39: i64, a40: i64, a41: i64, a42: i64, a43: i64, a44: i64, a45: i64, a46: i64, a47: i32, a48: i64, a49: i64, a50: i32, a51: i64, a52: i64, a53: i32, a54: i64, a55: i64, a56: i64, a57: i64, a58: i64, a59: i64, a60: i64, a61: i64, a62: i64, a63: i64, a64: i64) -> i64 {
+    let v1: u64;  // [bp+0x20]
+    let v2: i64;  // [bp+0x168]
+    let v3: u64;  // [bp+0x184]
+    let v4: u64;  // [bp+0x19c]
+    let v5: u64;  // [bp+0x1b4]
+    let v6: u16;  // _bp
+    let v7: u32;  // ebp
+    let v9: i64;  // rsi
+    let v17: &st_1400282f0_0;  // rbx
+    let v18: u64;  // rax
+
+    sub_140811a90();
+    v7 = v6;
+    v1 = _INSERT(0, 0, 0);
+    sub_141702520(a35, v9, v7, _INSERT(0, 0, 1), v1);
+    v2 = a45;
+    a43 = a44;
+    v1 = _INSERT(v1, 0, 0);
+    sub_141702520(a35, v9, v7 | 1, _INSERT(0, 0, 1), v1);
+    a44 = a47;
+    a43 = a46;
+    v1 = _INSERT(v1, 0, 0);
+    sub_141702520(a35, v9, v7 | 2, _INSERT(0, 0, 1), v1);
+    a44 = a48;
+    a43 = v3;
+    v1 = _INSERT(v1, 0, 0);
+    sub_141702520(a35, v9, v7 | 3, _INSERT(0, 0, 1), v1);
+    a44 = a50;
+    a43 = a49;
+    v1 = _INSERT(v1, 0, 0);
+    sub_141702520(a35, v9, v7 | 4, _INSERT(0, 0, 1), v1);
+    a44 = a51;
+    a43 = v4;
+    v1 = _INSERT(v1, 0, 0);
+    sub_141702520(a35, v9, v7 | 5, _INSERT(0, 0, 1), v1);
+    a44 = a53;
+    a43 = a52;
+    v1 = _INSERT(v1, 0, 0);
+    sub_141702520(a35, v9, v7 | 6, _INSERT(0, 0, 1), v1);
+    a44 = a54;
+    a43 = v5;
+    v1 = _INSERT(v1, 0, 0);
+    sub_141702520(a35, v9, v7 | 7, _INSERT(0, 0, 1), v1);
+    *((a34 + 12) as &u32) = v17->field_8;
+    v18 = v17->field_0;
+    *((a34 + 4) as &u64) = v18;
+    *(a34 as &i32) = 1;
+    return v18;
+}
+
+
+[angr_tool] wall=48.6s peak_rss=457 MB
+
+*/
+// ---- Oxidizer (angr) 0x1400294e0  rc=None  64s ----
+/*
+[angr] loaded Pebble.exe in 3.2s (mapped_base=0x140000000, delta=0x0)
+[angr] region CFG 0x1400294e0..0x14002b4e0: 87 functions, 22.9s
+[angr] RustSymbolRecovery: 11.1s (matched 0 std functions, sig dir inline)
+[angr] TypeDBLoader: 13.2s
+[angr] rustc_version=1.93.0
+[angr] Rust-decompiled sub_1400294e0 @ 0x1400294e0 (25 blocks) in 2.3s (46 lines)
+
+fn sub_1400294e0(a0: i64, a1: i64, a2: i64, a3: i64, a4: i64, a5: i64, a6: i64, a7: i64, a8: i64, a9: i64, a10: i64, a11: i64, a12: i64) -> i32 {
+    let i: u64;  // r12
+    let v2: u64;  // r15
+    let v3: u64;  // rbp
+    let v4: u32;  // r14d
+    let v5: u32;  // r13d
+    let v6: u8;  // al
+    let v7: u32;  // edx
+    let v8: u8;  // al
+
+    i = *(a0 as &i64);
+    v2 = *((a0 + 8) as &i64);
+    if *(a0 as &i64) == v2 {
+        return 0;
+    }
+    do {
+        i += 12;
+        *(a0 as &u64) = i;
+        if *((a1 + 0x40ff) as &i8) == 1 && !*((a1 + 16612) as &i32) {
+            sub_14228f810("src/world.rs");
+            __unsupported_jumpkind_Ijk_NoDecode();
+        }
+        v4 = (sub_140393f40(a1 + 10688) as i32 & 0xffff) >> 6;
+        if v4 as u16 != 35 && v4 != 110 && v4 != 0xff {
+            v3 = _INSERT(v3, 0, 1);
+            if *((a1 + 43098) as &i8) != 1 {
+                return v3;
+            } else if v4 as u16 != 15 {
+                v5 = v4 & 0xffff;
+                if v5 != 18 {
+                    v6 = sub_140982860(v4) as u64;
+                    if v4 as u16 != 0x22 && !(v6 & (v7 & 0xffc0) == 1152) {
+                        return v3;
+                    }
+                    if v4 as u16 != 15 && v5 != 18 {
+                        v8 = sub_140982860(v4) as u64;
+                        if v4 as u16 == 37 && (!(v8) || (v7 & 0xffc0) != 1152) {
+                            return v3;
+                        }
+                    }
+                }
+            }
+        }
+    } while (i != v2);
+    return 0;
+}
+
+
+[angr_tool] wall=63.0s peak_rss=433 MB
+
+*/
+// ---- Oxidizer (angr) 0x140031c10  rc=None  33s ----
+/*
+[angr] loaded Pebble.exe in 1.5s (mapped_base=0x140000000, delta=0x0)
+[angr] region CFG 0x140031c10..0x140033c10: 109 functions, 10.7s
+[angr] RustSymbolRecovery: 5.6s (matched 0 std functions, sig dir inline)
+[angr] TypeDBLoader: 7.1s
+[angr] rustc_version=1.93.0
+[angr] Rust-decompiled sub_140031c10 @ 0x140031c10 (2 blocks) in 0.6s (8 lines)
+
+fn sub_140031c10(a0: i64, a1: i64, a2: i64, a3: i64, a4: i64, a5: i64, a6: i64, a7: i64, a8: i64) -> i64 {
+    let v1: &st_140031c10_0;  // rdi
+    let v2: u32;  // eax
+    let v3: u8;  // bl
+
+    v1->field_0 = (v1->field_0 + a0) as i32;
+    return _INSERT(v2 ^ 3, 0, (v2 ^ 3) == v3);
+}
+
+
+[angr_tool] wall=31.9s peak_rss=397 MB
+
+*/

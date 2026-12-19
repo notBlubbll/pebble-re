@@ -24878,3 +24878,212 @@ if (rax_143 != 0)
 
 return arg1
 
+// ---- Oxidizer (angr) 0x1400f0770  rc=None  36s ----
+/*
+[angr] loaded Pebble.exe in 1.9s (mapped_base=0x140000000, delta=0x0)
+[angr] region CFG 0x1400f0770..0x1400f2770: 63 functions, 14.1s
+[angr] RustSymbolRecovery: 5.0s (matched 0 std functions, sig dir inline)
+[angr] TypeDBLoader: 7.5s
+[angr] rustc_version=1.93.0
+[angr] Rust-decompiled sub_1400258b0 @ 0x1400258b0 (1 blocks) in 0.5s (23 lines)
+
+fn sub_1400258b0(a0: i64) -> int {
+    let v0: u64;  // [bp-0x28]
+    let v1: u64;  // [bp-0x20]
+    let v2: u64;  // [bp-0x18]
+    let v3: u64;  // [bp-0x10]
+    let v4: u64;  // [bp-0x8]
+    let v6: u64;  // r15
+    let v7: u64;  // r14
+    let v8: u64;  // rsi
+    let v9: u64;  // rdi
+    let v10: u64;  // rbx
+
+    v4 = v6;
+    v3 = v7;
+    v2 = v8;
+    v1 = v9;
+    v0 = v10;
+    if !*((a0 + 16) as &i64) {
+        goto LABEL_0x1400258f5;
+    } else {
+        goto LABEL_0x1400258cb;
+    }
+}
+
+
+[angr_tool] wall=34.5s peak_rss=465 MB
+
+*/
+// ---- Oxidizer (angr) 0x1402b9c00  rc=None  38s ----
+/*
+[angr] loaded Pebble.exe in 1.9s (mapped_base=0x140000000, delta=0x0)
+[angr] region CFG 0x1402b9c00..0x1402bbc00: 68 functions, 12.6s
+[angr] RustSymbolRecovery: 3.9s (matched 0 std functions, sig dir inline)
+[angr] TypeDBLoader: 6.0s
+[angr] rustc_version=1.93.0
+[angr] Rust-decompiled sub_1402b9c00 @ 0x1402b9c00 (25 blocks) in 3.6s (133 lines)
+
+fn sub_1402b9c00(a0: i64, a1: i64, a2: i64, a3: i64, a4: i64, a5: i64, a6: i64, a7: i64, a8: i0, a9: i64, a10: i64, a11: i64, a12: i64, a13: i64, a14: i64, a15: i64, a16: i64, a17: i64, a18: i64, a19: i64, a20: i64, a21: i64, a22: i64, a23: i64, a24: i64, a25: i64, a26: i0, a27: i64, a28: i64, a29: i64, a30: i64, a31: i64, a32: i64, a33: i64, a34: i64, a35: i64, a36: i64) -> i32 {
+    let i: &st_1402b9c00_2;  // r12
+    let j: u64;  // rdx
+    let v1: struct24;  // [bp+0x20]
+    let v2: &st_1402b9c00_2;  // [bp+0x28]
+    let v3: u64;  // [bp+0x30]
+    let v5: &st_1402b9c00_0;  // rax
+    let v6: u64;  // rdi
+    let v7: u8;  // 4102
+    let v8: &st_1402b9c00_1;  // rax
+    let v9: u64;  // 4127
+    let v10: u128;  // xmm13
+    let v11: u128;  // xmm12
+    let v12: u128;  // xmm11
+    let v13: u128;  // xmm10
+    let v14: u128;  // xmm9
+    let v15: u128;  // xmm8
+    let v16: u128;  // xmm7
+    let v17: u128;  // xmm6
+    let v18: &st_1402b9c00_3;  // rsi
+    let v19: u64;  // rdi
+    let v20: i64;  // r8
+    let v21: u128;  // xmm0
+    let v22: &st_1402b9c00_2;  // r12
+    let v23: u64;  // xmm7lq
+    let v24: u128;  // xmm1
+    let v25: u128;  // xmm2
+    let v26: u128;  // xmm8
+    let v27: u128;  // xmm7
+    let v29: u128;  // xmm11
+    let v31: u128;  // xmm12
+    let v32: u32;  // eax
+    let v34: u128;  // xmm0
+    let v35: u128;  // xmm1
+    let v36: u128;  // xmm0
+    let v37: u64;  // rdi
+    let v38: u128;  // xmm1
+    let v39: u128;  // xmm0
+    let v40: u128;  // xmm1
+    let v42: u64;  // rax
+    let v44: u64;  // r8
+    let v45: i32;  // zmm4
+
+    v5->field_0 = v5->field_0 + v5 as u8;
+    v7 = *((v6 + a0 + 41) as &i8);
+    *((v6 + a0 + 41) as &u8) = *((v6 + a0 + 41) as &i8) + v5 as u8;
+    v8 = _INSERT(v5, 1, 36);
+    v9 = _ccall(5, 1, v7, v5 & 0xff, 0);
+    if !(a0 != 1 & v9 as char) {
+        goto LABEL_1402b9c0a;
+    }
+LABEL_1402b9c0a:
+    v8->field_0 = v8->field_0 + v8 as u8;
+    a25 = v10;
+    a23 = v11;
+    a21 = v12;
+    a19 = v13;
+    a17 = v14;
+    a15 = v15;
+    a13 = v16;
+    a11 = v17;
+    v18 = a0 - 1;
+    v1 = struct24 {
+        field_0: 0
+        field_8: ""
+    };
+    v19 = _INSERT(v6, 0, 1);
+    v20 = _INSERT(a2, 0, 1);
+    sub_14082a640(a2 & 0xffffffff, 0, v20, &v1, v1.field_0, v2, v3);
+    if v3 {
+        v21 = *(&(&v18->field_14550)[1] as &i64);
+        v22 = v2;
+        v23 = v18->field_14550;
+        v24 = CONCAT(CONCAT((v21 >> 96) as u32, (v21 as u64 >> 32) as u32), v23);
+        v25 = *(a1 as &i64);
+        v26 = ConvI32StoF32x4(CONCAT(CONCAT((InterleaveLOV(v25, *((a1 + 8) as &i32)) >> 64) as u32, (InterleaveLOV(v25, *((a1 + 8) as &i32))) as u32), v25 as u64));
+        v27 = _INSERT(CONCAT(CONCAT((v21 as u64 >> 32) as u32, 0), CONCAT(v21 as u32, v23 as u32 + 3197737370)), 8, CONCAT(v24 as u32, (v24 >> 64) as u32) + 4510805391690013082);
+        i = v22;
+        do {
+            v29 = AddFV(*(&(&i->field_0)[1] as &i64), CONCAT((v26 >> 64) as u64, CONCAT((v26 >> 64) as u32, (v26 as u64 >> 32) as u32)));
+            v31 = AddFV(_INSERT(*((&i->field_4 as &char + 4) as &i64), 8, CONCAT(i->field_0, *((&i->field_c as &char + 4) as &i32))), v26);
+            v32 = MovMskPD(CONCAT(CONCAT((~(CmpLTFV(v29, AddFV(0x3e99999a3fe66666, v21))) >> 32) as i32, (~(CmpLTFV(v29, AddFV(0x3e99999a3fe66666, v21))) >> 32) as i32), CONCAT(~(CmpLTFV(v29, AddFV(0x3e99999a3fe66666, v21))), ~(CmpLTFV(v29, AddFV(0x3e99999a3fe66666, v21))))));
+            v34 = ~(CmpLTFV(v27, v31));
+            v35 = CONCAT(CONCAT(v34 as u32, (v34 >> 64) as u32), CONCAT(~(CmpLTFV(v31, v27)), ~(CmpLTFV(v31, v27)) >> 96));
+            v36 = CONCAT(CONCAT(v35 as u32, (v35 >> 64) as u32), CONCAT((v34 as u64 >> 32) as u32, v34 as u32));
+            v37 = _INSERT(_INSERT(v32, 0, (v32 & 0xff) >> 1), 0, ((v32 & 0xff) >> 1) as u8 | v32 as u8);
+            v19 = _INSERT(v37, 0, ((v32 & 0xff) >> 1) as u8 | v32 as u8 | MovMskPS(v36));
+            if !(((v32 & 0xff) >> 1) as char) && !(v32 as char) && !MovMskPS(v36) {
+                break;
+            }
+            a6 = struct12 {
+                field_0: *(a1 as &i32)
+                field_4: (v25 as u64 >> 32) as u32 as i32 - 1
+                field_8: *((a1 + 8) as &i32)
+            };
+            sub_1416e7ab0(&a7, &v18->padding_0[10592] as &st_1402b9c00_3, &a6);
+            if a7 != 1 {
+                continue;
+            }
+            v38 = v31;
+            v39 = CmpLTFV(*(&a8 as &i128), v31);
+            v40 = CONCAT(CONCAT(v39 as u32, (v39 >> 64) as u32), CONCAT((v38 as u32 < *(&a8 as &i128) as u32 ? -0x1 : 0), CmpLTFV(v38, *(&a8 as &i128)) >> 96));
+            if MovMskPS(CONCAT(CONCAT(v40 as u32, (v40 >> 64) as u32), CONCAT((v39 as u64 >> 32) as u32, v39 as u32))) != 15 {
+                continue;
+            }
+            if MovMskPD(CONCAT(CONCAT((CmpLTFV(v29, a10 as u64) >> 32) as i32, (CmpLTFV(v29, a10 as u64) >> 32) as i32), CONCAT((v29 as u32 < a10 as u32 ? -0x1 : 0), (v29 as u32 < a10 as u32 ? -0x1 : 0)))) as char && (MovMskPD(CONCAT(CONCAT((CmpLTFV(v29, a10 as u64) >> 32) as i32, (CmpLTFV(v29, a10 as u64) >> 32) as i32), CONCAT((v29 as u32 < a10 as u32 ? -0x1 : 0), (v29 as u32 < a10 as u32 ? -0x1 : 0)))) as u8 & 0x1fe) {
+LABEL_1402b9f0d:
+                v19 = 0;
+                break;
+            }
+            if v18->field_12fa0 {
+                v42 = v18->field_12f98;
+                j = 0;
+                do {
+                    if *((v42 + j + 940) as &i8) < 3 {
+                        continue;
+                    }
+                    v44 = (*((v42 + j + 940) as &i8) - 3) * 4;
+                    v45 = *(&(&g_14236fde0)[v44] as &i32) * *((v42 + j + 712) as &i32) * 0x3f000000;
+                    if (v31 >> 64) as u32 > *((v42 + j + 728) as &i32) - v45 && *((v42 + j + 728) as &i32) + v45 > (v29 as u64 >> 32) as u32 && (v31 as u64 >> 32) as u32 > *((v42 + j + 724) as &i32) && *((v42 + j + 712) as &i32) * *(&(&g_14236fdf8)[v44] as &i32) + *((v42 + j + 724) as &i32) > v29 as u32 && *((v42 + j + 720) as &i32) + v45 > (v31 >> 96) as u32 && v31 as u32 > *((v42 + j + 720) as &i32) - v45 {
+                        goto LABEL_1402b9f0d;
+                    }
+                    j += 952;
+                } while (v18->field_12fa0 * 952 != j);
+            }
+            i = &i->field_14;
+        } while (i != &(&v22->field_0)[6 * v3] as &st_1402b9c00_2);
+    }
+    if v1.field_0 {
+        sub_141777b20(v2, v1.field_0 * 24, 4);
+    }
+    return _INSERT(v19, 0, v19 as u8 & 1);
+}
+
+
+[angr_tool] wall=36.5s peak_rss=433 MB
+
+*/
+// ---- Oxidizer (angr) 0x140440840  rc=None  29s ----
+/*
+[angr] loaded Pebble.exe in 1.6s (mapped_base=0x140000000, delta=0x0)
+[angr] region CFG 0x140440840..0x140442840: 76 functions, 11.8s
+[angr] RustSymbolRecovery: 3.8s (matched 0 std functions, sig dir inline)
+[angr] TypeDBLoader: 5.7s
+[angr] rustc_version=1.93.0
+[angr] Rust-decompiled sub_1404331e0 @ 0x1404331e0 (1 blocks) in 0.3s (11 lines)
+
+fn sub_1404331e0(a0: i64) -> int {
+    let v0: u64;  // [bp-0x8]
+    let v2: u64;  // rsi
+
+    v0 = v2;
+    if !*((a0 + 24) as &i64) {
+        goto LABEL_0x140433204;
+    } else {
+        goto LABEL_0x1404331f1;
+    }
+}
+
+
+[angr_tool] wall=27.7s peak_rss=399 MB
+
+*/
