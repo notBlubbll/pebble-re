@@ -247,3 +247,7 @@ python _re\rust_panic_map.py --no-refs   # Location statics only (seconds)
 the reference pass (angr is good at that scan; it is not a Rust source recovery
 tool). For Binary Ninja, `_re/bn_name_from_map.py` applies the JSON names and
 per-function comments to an open database (see `AGENTS.md`).
+
+The map is extended to unlabelled functions by address runs and dumped to
+per-module HLIL under `_re/decompiled/rust/` - see
+[`RUST_MODULES.md`](RUST_MODULES.md) for the tooling and output index.
