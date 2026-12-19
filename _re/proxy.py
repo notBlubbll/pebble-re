@@ -73,7 +73,7 @@ OWNER_WARNING_NAME = os.environ.get("PEBBLE_PROXY_OWNER_NAME", "pebble")
 # proxy-local commands.
 DROP_MAX_ITEM = 65535
 DROP_MAX_COUNT = 64
-# Names come from the reverse-engineered catalogue in docs/ITEMS.md; the
+# Names come from the reverse-engineered catalogue in docs/src/items/ITEMS.md; the
 # generated table lives in _re/item_names.py. Ids the doc does not cover fall
 # back to "item <id>" (the catalogue below 256 is built at runtime).
 try:
@@ -110,7 +110,7 @@ CHEATS_ID = "c" * 32
 # which needs the player name from welcome; falls back to "CHEATS: ".
 REPLY_PREFIX = os.environ.get("PEBBLE_PROXY_DROP_PREFIX", "")
 # The server refuses stack grants outside the live creative inventory table
-# (docs/COMMANDS.md: the 26 ids the 1207 client allows at 0x141f2f214).
+# (docs/mods/COMMANDS.md: the 26 ids the 1207 client allows at 0x141f2f214).
 LIVE_CREATIVE_IDS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 10, 35, 36, 41, 42, 45,
                                50, 55, 56, 57, 89, 91, 96, 105, 106, 107, 108, 206})
 # A slash command never leaves the stock client, so a bare "g 1" is the only

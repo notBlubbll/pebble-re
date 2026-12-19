@@ -78,7 +78,7 @@ class DocumentTests(unittest.TestCase):
             self.skipTest("1602 executable not present")
         data = ec.DEFAULT_EXE.read_bytes()
         tables = ec.extract_tables(data)
-        document = (ec.ROOT / "docs" / "ENTITIES.md").read_text(encoding="utf-8")
+        document = (ec.ROOT / "docs" / "entities" / "ENTITIES.md").read_text(encoding="utf-8")
         ec.verify_document(document, tables)
 
 

@@ -1,7 +1,7 @@
 """Check 1602 mob-kind names with isolated CPU emulation.
 
 Emulates the 1602 mob-kind name getter at 0x140C79D10 with synthetic records
-and verifies docs/ENTITIES.md against the 27 kinds (kind 8 has both the
+and verifies docs/src/entities/ENTITIES.md against the 27 kinds (kind 8 has both the
 normal sneak name and the sneak_chest variant). It never starts or attaches to
 the game. Requires the optional unicorn package and the hash-pinned binary.
 """
@@ -27,7 +27,7 @@ GETTER = 0x140C79D10
 RETURN = 0x50000000
 STACK = 0x30000000
 RECORD = 0x40000000
-DOCUMENT = Path(__file__).resolve().parent.parent / "docs" / "ENTITIES.md"
+DOCUMENT = Path(__file__).resolve().parent.parent / "docs" / "entities" / "ENTITIES.md"
 MARKER = "<!-- ENTITY-TABLE:summon1602 -->"
 
 

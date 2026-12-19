@@ -177,7 +177,7 @@ class BlockConstructorTests(unittest.TestCase):
                          {0x141E82F70, 0x141E82EF0, 0x141E82F30, 0x141E82FB0})
 
     def test_document_full_table_matches_probe(self):
-        text = (ROOT / 'docs' / 'BLOCKS.md').read_text(encoding='utf8')
+        text = (ROOT / 'docs' / 'blocks' / 'BLOCKS.md').read_text(encoding='utf8')
         generated = self.probe.all_data_markdown(self.probe.all_data_groups(self.data))
         self.assertIn('<!-- BEGIN ALL-DATA TABLE -->\n' + generated +
                       '\n<!-- END ALL-DATA TABLE -->', text)
@@ -245,7 +245,7 @@ class BlockConstructorTests(unittest.TestCase):
                          ('mov', 'qword ptr [rip + 0x1604569], rbx'))
 
     def test_document_table_matches_probe(self):
-        text = (ROOT / 'docs' / 'BLOCKS.md').read_text(encoding='utf8')
+        text = (ROOT / 'docs' / 'blocks' / 'BLOCKS.md').read_text(encoding='utf8')
         generated = self.probe.table_markdown(self.table)
         self.assertIn('<!-- BEGIN ZERO-DATA TABLE -->\n' + generated +
                       '\n<!-- END ZERO-DATA TABLE -->', text)

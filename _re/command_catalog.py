@@ -83,7 +83,7 @@ def verify_document(document, pairs, names):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", type=Path, default=base.DEFAULT_EXE)
-    parser.add_argument("--doc", type=Path, default=ROOT / "docs" / "COMMANDS.md")
+    parser.add_argument("--doc", type=Path, default=ROOT / "docs" / "mods" / "COMMANDS.md")
     parser.add_argument("--check", action="store_true", required=True)
     args = parser.parse_args()
     try:

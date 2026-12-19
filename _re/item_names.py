@@ -1,7 +1,7 @@
 """Item id -> display name, taken from the reverse-engineered catalogue.
 
-Generated from docs/ITEMS.md (the numeric-id table), plus the 1602 ids 650-749
-and the 625 rename documented in docs/ITEMS.md section 2.5.7. Do not hand-edit;
+Generated from docs/src/items/ITEMS.md (the numeric-id table), plus the 1602 ids 650-749
+and the 625 rename documented in docs/src/items/ITEMS.md section 2.5.7. Do not hand-edit;
 rerun the generator described in mods/mitm/commands/README.md if the doc changes.
 
 The table only covers ids >= 256. The item catalogue below 256 is built at
@@ -10,7 +10,7 @@ separately and marked as the operator mapping, not a decode.
 """
 
 # Explicit low ids. 1 -> Stone is the material id used by /g in testing; it is
-# not present in docs/ITEMS.md.
+# not present in docs/src/items/ITEMS.md.
 LOW_IDS = {1: "Stone"}
 
 NAMES = {

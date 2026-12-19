@@ -16,7 +16,7 @@ import item_catalog as ic  # noqa: E402
 
 EXE_1207 = os.path.join(os.environ.get("APPDATA", ""), "Pebble", "updates", "2026121207", "Pebble", "Pebble.exe")
 EXE_REPO = os.path.join(ROOT, "Pebble.exe")
-DOC = os.path.join(ROOT, "docs", "ITEMS.md")
+DOC = os.path.join(ROOT, "docs", "items", "ITEMS.md")
 
 
 def read_bytes(path):
@@ -466,7 +466,7 @@ class CliTests(unittest.TestCase):
 
     def test_check_does_not_modify_doc(self):
         if not os.path.exists(EXE_1207) or not os.path.exists(DOC):
-            self.skipTest("1207 binary or docs/ITEMS.md not present")
+            self.skipTest("1207 binary or docs/src/items/ITEMS.md not present")
         if ic.capstone is None:
             self.skipTest("capstone not installed")
         before = hashlib.sha256(read_bytes(DOC)).hexdigest()

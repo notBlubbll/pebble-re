@@ -85,8 +85,8 @@ See [`clientside/README.md`](clientside/README.md) for the docs hub,
 [`clientside/LLM.md`](clientside/LLM.md) for agent instructions,
 [`clientside/PATCHES.md`](clientside/PATCHES.md) for per-mod details,
 [`clientside/REHARVEST.md`](clientside/REHARVEST.md) after a client update,
-[`MOD_COMMANDS.md`](../MOD_COMMANDS.md) for the command reference, and
-[`docs/PROXY.md`](../docs/PROXY.md) / [`docs/LOCAL_SERVER.md`](../docs/LOCAL_SERVER.md)
+[`MOD_COMMANDS.md`](../docs/mods/MOD_COMMANDS.md) for the command reference, and
+[`docs/server/PROXY.md`](../docs/server/PROXY.md) / [`docs/server/LOCAL_SERVER.md`](../docs/server/LOCAL_SERVER.md)
 for proxy and emulator behavior.
 
 ## Scope
