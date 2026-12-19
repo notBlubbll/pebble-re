@@ -41,6 +41,37 @@ It appends a `world-size` mod that patches every layout-mode immediate that
 differs from the requested value. Without the flag the roster is untouched
 (15 mods / 91 patches).
 
+## `home_size` evidence (static follow-up)
+
+`joined.home_size` is field 5 of the Joined message: the field-name
+visitor `0x140643960` compares the 9-byte name (`0x1406439f6 mov rcx,
+0x7a69735f656d6f68` then `xor r9, 0x65`) and tags it 5. The value parser
+`0x140a48014` stores the parsed enum in a slot initialised to `0xff`, and
+struct assembly replaces `0xff` with 0 (`0x140a4841a`-`0x140a4844e`):
+**an ABSENT `home_size` is HomeSize::legacy (0)**. The variant table at
+`0x14237ec70` lists `legacy`, `wide`, `streamed` in that order (indices 0-2).
+
+The layout selector `0x14171f4e0` does not read HomeSize directly; its third
+argument (`arg3`) and `PEBBLE_LAYOUT` select the mode:
+
+| arg3 | `PEBBLE_LAYOUT` | mode | S | wrap |
+|---|---|---|---|---|
+| 0 | unset / `streamed` / other | 3 | 156 | 2496 |
+| 0 | `normal` | 0 | 78 | 1248 |
+| nonzero | `streamed` | 3 | 156 | 2496 |
+| nonzero | unset / `normal` / other | 1 | 24 | 384 |
+
+The link HomeSize -> `arg3` is **unproven**. In the 1602 image `arg3` is read
+from `Client+0x14df9` (`0x1402afb51`, `0x1402afbf9`) and `[rsi+0x1c]`
+(`0x1405fc43e`); a byte scan of `.text` found no direct store to `0x14df9`
+(reads only), so any value must arrive through a bulk copy or a neighbouring
+field whose origin was not established. `home_layout` exists in the player
+save record (`0x142684f9b`) and is field tag 15 in its deserializer
+(`0x14163778c`), but its runtime use was not traced. Rows mapping
+absent/legacy/wide/streamed to a mode are therefore unproven; only the
+`arg3` table above is proven. Our launcher sets no `PEBBLE_LAYOUT`, so the
+launcher itself never forces the 384-block mode.
+
 ## Risks
 
 - **Saves:** world saves and edit stores are keyed by coordinates. A different
