@@ -61,3 +61,12 @@ Rules:
 - Never commit `Pebble.exe`, `.bndb` files, or anything under `BinaryNinjaCrack/`.
 - If the server reports `License is not valid`, run `_re\bn.py status`; a `BNInitUI -> 0`
   means the DLL was replaced by an update — re-apply the crack (see above).
+
+### angr (secondary tool, not a debugger)
+
+angr (`C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\tools\angr-venv`, Python 3.14) is for
+static/symbolic questions BN answers slowly: reachability, input constraints, and a
+second independent decompiler to cross-check HLIL. Use `_re/angr_tool.py`
+(`decompile`/`cfg`/`xrefs-to`/`symexec`; region-limited, timeout + peak-RSS reporting).
+For live state keep x64dbg/WinDbg, Frida or Cheat Engine. Full setup, recipes, measured
+performance and pitfalls: `docs/RETOOLS.md`. Never run a whole-program CFGFast.

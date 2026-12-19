@@ -1,0 +1,166 @@
+# angr as a secondary RE tool (1602 Pebble client)
+
+angr is a **static/symbolic** binary analysis framework, not a live debugger. In this
+project it complements Binary Ninja (see `AGENTS.md`): BN stays the primary tool for
+reading/decompiling Rust; angr is for *questions about reachability and input
+constraints* and as a second, independent decompiler to cross-check BN's HLIL.
+
+Helper: `_re/angr_tool.py` (targeted, region-limited analyses only).
+
+## 1. Setup (installed 2026-12-19)
+
+Dedicated venv **outside both repos**:
+
+```
+C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\tools\angr-venv
+python 3.14.2   angr 10.0.9   installed venv size 435 MB
+```
+
+Facts checked on 2026-12-19: latest angr is **10.0.9** (2026-12-16), `requires_python
+>=3.12`, classifiers 3.12/3.13/3.14, Windows wheel
+`angr-10.0.9-cp312-abi3-win_amd64.whl`; deps include z3-solver 5.5.0.0, pyvex 10.0.9,
+pypcode 4.1.0, cle 10.0.9. (`docs.angr.io` still says "Python 3.10+"; the PyPI
+metadata and wheels are authoritative.) Sources: <https://pypi.org/project/angr/>,
+<https://docs.angr.io/en/latest/getting-started/installing.html>,
+<https://github.com/angr/angr>.
+
+Exact creation commands:
+
+```powershell
+New-Item -ItemType Directory -Force C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\tools | Out-Null
+py -3.14 -m venv C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\tools\angr-venv
+& C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\tools\angr-venv\Scripts\python.exe -m pip install --upgrade pip
+& C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\tools\angr-venv\Scripts\python.exe -m pip install angr
+# check:
+& C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\tools\angr-venv\Scripts\python.exe -c "import angr,sys; print(sys.version, angr.__version__)"
+```
+
+The venv is not in either repo and must never be committed.
+
+## 2. What angr is good for here
+
+- **Reachability / input constraints**: "which input reaches this panic?",
+  "does X depend on Y?", "what is the minimum Z that keeps this range non-empty?" -
+  the `symexec` subcommand.
+- **A second decompiler**: `decompile` gives an independent rendering to compare
+  with BN HLIL (agreement raises confidence, disagreement flags a spot to re-read).
+- **Concolic/emulation of one small routine** with concrete bytes plus a few
+  symbolic registers.
+- **Fast static xref discovery** without a CFG (`xrefs-to`), e.g. memory operands
+  with displacement `0x14df9`.
+
+## 3. What it is not
+
+- **Not a live debugger.** Use x64dbg/WinDbg, Frida or Cheat Engine MCP for runtime
+  state, breakpoints, memory dumps. angr has no real process.
+- **Not a whole-program decompiler for a 45 MB Rust binary.** Full CFGFast is hours
+  of CPU/RAM; the helper always works on a region.
+- **Not Rust-aware.** Native code only: no Rust typeinfo, enum layout recovery or
+  unwinding. Panic paths and `Result`/`Option` chains explode the state space unless
+  pruned (`--avoid`, bounded `--max-steps`).
+- Not a PE silver bullet: imports are not loaded (`auto_load_libs=False`), WinAPI
+  calls return unconstrained values.
+
+## 4. Recipes
+
+Run from the repo root with the target PE (default: the 1602 build at
+`C:\Users\User\AppData\Local\Temp\opencode\Pebble-2026121602\Pebble\Pebble.exe`,
+SHA-256 pinned in the tool; `--allow-mismatch` for another build).
+
+```
+# decompile one function (region CFG around it, then angr's Decompiler)
+angr-venv\Scripts\python.exe _re\angr_tool.py decompile --addr 0x14171f4e0 --region 0x2000
+
+# region CFG only
+... cfg --start 0x140643960 --size 0x800
+
+# xrefs to a VA, or memory operands with a given displacement
+... xrefs-to --addr 0x14171f4e0
+... xrefs-to --disp 0x14df9
+
+# symbolic execution skeleton: symbolic register(s)/memory, find address, dump model
+... symexec --start 0x140a48014 --target 0x140a4844a --symbolic-reg rcx --max-steps 2000 --timeout 600
+```
+
+Every run prints wall time and peak RSS, runs in a child process with a hard
+`--timeout` (default 180 s), and exits 2 with a clear message on a hash mismatch or
+unsupported image base (documented VAs assume `0x140000000`).
+
+## 5. Measured on Pebble.exe (1602 build, this machine, under heavy parallel load)
+
+| tool | function | time | result |
+|---|---|---|---|
+| angr `decompile` | `0x14171f4e0` selector | 21.1 s total (load 1.8, CFG 10.9, decompile 0.8) | 81 lines; env lookup inlined and hard to read, but the `"streamed"` compare is recovered |
+| angr `decompile` | `0x140a48014` parser | 27.5 s (load 2.0, CFG 14.4, decompile 1.3) | 183 lines; decompiled, but a 39-argument signature and "unknown calling convention" warnings |
+| angr `decompile` | `0x14171bf00` builder | 22.6 s (load 2.8, CFG 13.8, decompile 0.2) | only 2 blocks found - the jump table is not followed; 38 lines of uninitialised-variable noise, **unusable** |
+| BN HLIL | `0x14171f4e0` selector | 3.13 s after analysis | 36 lines / 814 chars; compact and readable, `arg3`, `"streamed"`, `"normal"` all visible |
+| BN HLIL | `0x140a48014` parser | - | **no function at that address** - BN cannot decompile it |
+| BN HLIL | `0x14171bf00` builder | (committed dump, not re-timed) | reconstructs `switch (jump_table_142680d6c[...])` with cases - far better than angr |
+| BN cold open | whole binary | **910.9 s** (analysis) | vs ~20 s per angr function: angr is cheaper for one-off targeted questions, BN wins once warm |
+| angr `xrefs-to --disp 0x14df9` | full .text scan | **timed out at 240 s**, peak RSS **10.5 GB** | raw disp32 scan found 12 occurrences; full detailed decode is too slow - the tool now has a fast raw-scan + window-decode path |
+
+Honest Rust comparison: BN HLIL is clearly better for reading Rust control flow
+(jump tables, inlined `std`), which is what matters for most work here. angr's
+decompiler is usable on straight-line code and can succeed where BN has no function
+boundary, but it mishandles jump-table dispatch and Rust calling conventions. Use
+angr as a cross-check and for symbolic questions, not as the primary reader.
+
+## 6. Validation of documented functions
+
+Targets and documented semantics (`docs/WORLD_SIZE.md`; `.opencode-findings/world-size.md`
+in the main tree):
+
+1. `0x14171f4e0` layout selector - reads `PEBBLE_LAYOUT`, third argument `arg3`:
+   `arg3=0` -> mode 3 (S=156) unless `PEBBLE_LAYOUT=normal` -> mode 0 (S=78);
+   `arg3!=0` -> mode 1 (S=24) unless `PEBBLE_LAYOUT=streamed` -> mode 3.
+   *Result*: BN HLIL shows exactly `arg3 == 0` + `"normal"`/`"streamed"` compares
+   (`0x14171f4e0` dump). angr shows the same string compares but a much less
+   readable inlined env path. Agreement on the decision structure, BN far more legible.
+2. `0x140a48014` `home_size` parser - slot initialised to `0xff`; absent becomes 0
+   (`0x140a4841a`..`0x140a4844a`). *Result*: angr decompiles it (47 blocks) and
+   shows the `0xff` handling and the Joined struct writes; BN has no function there.
+   angr's output is too noisy to prove the exact `cmove`, so this remains
+   "consistent, not independently proven".
+3. `0x14171bf00` layout builder - jump-table dispatch to S immediates 78/24/156/156.
+   *Result*: BN reconstructs the switch (committed dump); angr does not follow the
+   jump table at all (2 blocks). BN wins decisively.
+
+## 7. Open symbolic question: HomeSize -> `Client+0x14df9`
+
+Does the `joined` handler chain ever store a `home_size`-dependent value into
+`Client+0x14df9` (the unproven link to the layout selector's `arg3`)?
+
+Anchors: `joined` field-5 tagger `0x140643960` (`0x1406439f6`), parser
+`0x140a48014`, reads of `Client+0x14df9` at `0x1402afb51`/`0x1402afbf9`, and
+`[rsi+0x1c]` at `0x1405fc43e`.
+
+**Status: not resolved.** Method attempted: a static disp32 scan of `.text` for
+`0x14df9` (12 occurrences) plus a planned bounded `symexec` from the handler with a
+symbolic `home_size` and a write watch. The detailed xref scan did not finish in the
+time box (240 s, 10.5 GB peak RSS), and the handler chain cannot be symbolically
+executed without a valid client state/environment (angr would need concrete serde
+inputs and a `Client` object; a symbolic setup explodes on Rust's indirect calls and
+panic paths). What remains proven is only the negative static evidence: no direct
+`.text` store to disp `0x14df9` has been found, so a write could only be a bulk copy
+or a neighbouring field - unresolved. Re-run `xrefs-to --disp 0x14df9` (fast path)
+when more evidence is needed.
+
+## 8. Pitfalls
+
+- **PE loading**: `auto_load_libs=False`; the 45 MB image loads in ~2 s but every
+  VEX lift is on demand. Never call `CFGFast()` without `regions`/`function_starts`.
+- **ASLR base**: cle maps the PE at its preferred base `0x140000000`; the helper
+  checks this and translates by the delta if mapped elsewhere. Never paste a runtime
+  module base from a debugger into these commands.
+- **Exceptions/unwinding**: Rust `panic!` goes through `std` unwinding, which angr
+  does not model. Prune with `--avoid` or accept deadended paths.
+- **Panic paths** create many deadends; bound `--max-steps` and use `--target`.
+- **Missing Rust typeinfo**: no struct layouts; symbolic reads of `Client` fields
+  need the offset, not a type name.
+- **Symbolic memory** is expensive: prefer symbolic registers or a small concrete
+  buffer over storing at a symbolic address.
+- **z3 timeouts** are not enforced by angr itself; the helper's process watchdog is
+  the only hard limit.
+- Output is only as good as the region: on "no output", widen `--region` or start at
+  the function entry. Region CFG still discovers ~70-90 neighbouring functions in
+  0x2000 bytes, so keep regions small.
