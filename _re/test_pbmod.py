@@ -211,7 +211,8 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
                          ["map-xdata-padding", "xdata-executable", "stub",
                           "map-idata-padding", "idata-executable", "spawn-stub",
                           "gold-stub", "map-rsrc-padding", "rsrc-executable",
-                          "worldedit-stub", "clear-stub", "spawn-helper",
+                          "worldedit-stub", "slash-we-replace",
+                          "slash-we-replace-hook", "clear-stub", "spawn-helper",
                           "tick-hook", "hook"])
 
     def test_chat_channels_package_forces_channel_chat_branch(self):
@@ -259,8 +260,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         self.assertEqual([name for _, name, _ in report],
                          ["map-reloc-padding", "reloc-executable", "stub",
                           "helper", "snowman-handler", "immune-stub",
-                          "snowman-immune", "rightclick-stub",
-                          "snowman-rightclick-nop", "hook"])
+                          "snowman-immune", "hook"])
 
     def test_night_vision_package_reproduces_the_patcher_exactly(self):
         from mods.clientside.src import night_vision_1602 as bridge

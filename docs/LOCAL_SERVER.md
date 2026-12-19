@@ -14,6 +14,12 @@ outside its configured save root; complete isolation is not established.
 Realm saves live in one folder per realm under `STATE`: `STATE/hall/edits.json`,
 `STATE/home_<owner>/edits.json`, and `STATE/realm_<dimension-key>/edits.json`
 (legacy flat `STATE/edits-*.json` files are migrated automatically on startup).
+Progress saves have two slots per player: `STATE/progress-<id>.json` (normal) and
+`STATE/progress-<id>-creative.json` (used inside the private Creative Home).
+`/flat` swaps the slot and forces a client reconnect (the client only applies
+progress at login), then a pending realm join puts the player in the Creative
+Home; any realm switch leaves it, restores the previous mode and reconnects
+again. See [`CREATIVE_HOME.md`](CREATIVE_HOME.md).
 Realm spawn points saved with `/setspawn` (or `.setspawn` / `.spawnpoint`) use
 the same folders, e.g. `STATE/hall/spawn.json` with `{"position": [x, y, z]}`.
 The built-in clientside `/spawn` and `/hub` read the Hall spawn from
@@ -67,7 +73,8 @@ pays snapshot build time. Day lock is on by default outside the Hall
 other realms only re-send the day clock every 120 s. `.time`/`.day`/`.night`
 dot commands are available locally (explicit commands still work in the Hall). `PEBBLE_ADMIN_USERS` (default `test` in
 `start_local.ps1`) controls the operator/admin flag; admin-only commands include
-`/speed` and WorldEdit (`//pos1`, `//pos2`, `//set <block>`, `//undo [count]`,
+`/speed` and WorldEdit (`//pos1`, `//pos2`, `//set <block>`, `//replace <from> <to>`,
+`//undo [count]`,
 saved to the realm edits file and broadcast in batches; Hall selection is
 clamped to x/z `0..127`, y `1..127`, rejects bedrock/ids >=304, and is capped
 at 262144 blocks; numeric block arguments are block IDs, and each `//set`
@@ -197,10 +204,11 @@ following server-side mechanisms:
   with randomised snowman appearance (varied models), kind 0 (snowman model)
   and walk flag 1 (wandering snowman-villager AI), and no Snowman Shopkeeper
   `0x90`-byte record. The `chat-notice` mod also hooks actor hits so kind-0
-  snowmen in the Hall cannot be damaged, and hooks the right-click actor
-  speech call (`0x14031C544`) to skip it for kind-0 snowmen, so right-clicking
-  the Hall snowman is a complete no-op. Live-verified in the Hall: the
-  snowman wanders, survives hits, and the client survives.
+  snowmen in the Hall cannot be damaged. Its right-click actor speech hook
+  (`0x14031C544`) is opt-in and disabled by default because it crashes the
+  client at startup (`src/loadbar.rs:246`); when enabled it skips the call for
+  kind-0 snowmen. Live-verified in the Hall: the snowman wanders, survives
+  hits, and the client survives.
 - Pose/`poses_moving` relay: **keep**. Both `pose` and `pose_motion` still
   exist in 1602 and head pitch travels in `motion`. With the server's +1
   `PBMOTN` reply the clientside `pose-motion` NOP mod is **redundant**.
@@ -243,6 +251,11 @@ following server-side mechanisms:
   store saves on a background worker with latest-snapshot-wins (tests call
   `FlushVehicleSaves()` before reading SQL) so minecart move/break handling
   does not wait for a SQL round-trip.
+- **Chest locks and explosion protection:** `.lock` (the wire form of `/lock`)
+  stores the locking player on the chest and refuses other players' open,
+  edit and break requests; chests also survive explosion-style bulk edits.
+  See [`CHESTS.md`](CHESTS.md) for the semantics, persistence and the
+  TNT/dimension analysis.
 - **Rails, minecarts and shell boats:** live 1602 testing confirmed rail
   placement uses `edit_blocks` (block id 45) and minecarts use `place_vehicle`
   with `state.kind:0`, `stack:{id:315}` and `cell`, followed by `ride_vehicle`
@@ -253,6 +266,14 @@ following server-side mechanisms:
   servers persist rails in the block edit overlay and vehicles in the
   per-realm vehicle table. Disconnecting or changing realms clears the
   player's `rider` field on any vehicle and broadcasts `vehicle_news`.
+  Dismounting used to stop a moving cart dead: the private servers answered
+  `ride_vehicle on:false` with a `vehicle_ride` reply and a bare
+  `vehicle_news`, while the official server sends no reply on a successful
+  dismount, marks the parked vehicle `held:true` in `vehicle_news`, and then
+  sends `vehicle_moved` with `state:null` to release network authority. The
+  client needs that handshake to keep simulating the riderless cart's
+  momentum. Both servers now mirror the official sequence, and riderless
+  carts keep relaying `move_vehicle` updates.
 
 ## Known limitations
 
@@ -290,6 +311,11 @@ following server-side mechanisms:
   server-side on the first Home `peek_realm` page while near the portal cells
   `(64,64,64)`/`(67,64,64)`, which sends `home_portal_opened` and joins Home.
   See PROTOCOL.md's 1602 enum rescan.
+- `watch_realms` streams `watched_poses` for the watched realms until an empty
+  list unsubscribes; `take_player_head` is answered with
+  `player_head_edit_rejected` because no player heads are stored locally; and
+  `mirror_glow` still triggers the Home teleport at charge 255 while now also
+  relaying the charge to realm peers. See PROTOCOL.md.
 - The optional Discord bridge forwards only explicit global chat and is disabled
   without private configuration; see [`DISCORD.md`](DISCORD.md). The optional
   control API is described in [`LOCAL_API.md`](LOCAL_API.md).

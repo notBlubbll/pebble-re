@@ -201,6 +201,7 @@ def slash_prefix(source):
     gold_stub = bridge.make_gold_stub()
     clear_stub = bridge.make_clear_stub()
     we_stub = bridge.make_we_stub()
+    replace_stub = bridge.make_replace_stub()
     helper = bridge.make_helper(bridge.load_hall_spawn())
     if len(stub) > xspare:
         raise ValueError("slash-prefix stub does not fit .xdata padding")
@@ -224,7 +225,7 @@ def slash_prefix(source):
         raise ValueError("unexpected spawn helper size")
     return {
         "name": "slash-prefix",
-        "version": "0.5.2",
+        "version": "0.6.1",
         "target_build": 2026121602,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Makes single `/` a custom-command prefix: `/foo` becomes "
@@ -234,8 +235,9 @@ def slash_prefix(source):
                         "chat and `/cc`/`/cls` alias it, `/gold <n>` sets the "
                         "client's coins, `/spawn` teleports to the client spawn point "
                         "or Hall spawn, `/setspawn`/`/spawnpoint` update both, "
-                        "`/summon` is forwarded to `.s`, and `/hub` arms the Hall "
-                        "spawn snap and becomes `.hub` for the proxy's Hall join."),
+                        "`/summon` is forwarded to `.s`, `/hub` arms the Hall "
+                        "spawn snap and becomes `.hub` for the proxy's Hall join, "
+                        "and `//replace` is routed to `.replace` for WorldEdit."),
         "patches": [
             {"name": "map-xdata-padding", "offset": xdata.get_file_offset() + 8,
              "original": struct.pack("<I", xdata.Misc_VirtualSize),
@@ -267,6 +269,10 @@ def slash_prefix(source):
             {"name": "worldedit-stub", "offset": rcave,
              "original": source[rcave:rcave + len(we_stub)],
              "patch": we_stub},
+            {"name": "slash-we-replace", "va": bridge.REPLACE_STUB_ADDRESS,
+             "original": bytes(len(replace_stub)), "patch": replace_stub},
+            {"name": "slash-we-replace-hook", "va": bridge.REPLACE_HOOK,
+             "original": bridge.REPLACE_ORIGINAL, "patch": bridge.make_replace_jump()},
             {"name": "clear-stub", "va": bridge.CLEAR_STUB_ADDRESS,
              "original": bytes(len(clear_stub)), "patch": clear_stub},
             {"name": "spawn-helper", "va": bridge.HELPER_ADDRESS,
@@ -443,10 +449,17 @@ def online_list_style(source):
     }
 
 
-def chat_notice(source):
-    """Package the local colored chat-notice injection hook."""
+def chat_notice(source, rightclick=None):
+    """Package the local colored chat-notice injection hook.
+
+    The snowman right-click nop is opt-in (``PEBBLE_CHAT_NOTICE_RIGHTCLICK=1``)
+    and off by default: it is not live-verified and panics the client at startup
+    (``src/loadbar.rs:246`` "RefCell already mutably borrowed").
+    """
     import pefile
     from . import chat_notice_1207 as bridge
+
+    include_rightclick = bridge.rightclick_enabled() if rightclick is None else bool(rightclick)
 
     pe = pefile.PE(data=bytes(source), fast_load=True)
     reloc = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".reloc")
@@ -460,7 +473,7 @@ def chat_notice(source):
     helper = bridge.make_helper()
     snowman = bridge.make_snowman()
     immune = bridge.make_immune_stub()
-    rightclick = bridge.make_rightclick_stub()
+    rightclick = bridge.make_rightclick_stub() if include_rightclick else b""
     if len(stub) > spare:
         raise ValueError("chat-notice stub does not fit reloc padding")
     if source[cave:cave + spare] != bytes(spare):
@@ -475,27 +488,28 @@ def chat_notice(source):
         raise ValueError("expected empty .rdata snowman space is unavailable")
     if source[immune_off:immune_off + len(immune)] != bytes(len(immune)):
         raise ValueError("expected empty .rdata immune stub space is unavailable")
-    if source[rightclick_off:rightclick_off + len(rightclick)] != bytes(len(rightclick)):
+    if include_rightclick and source[rightclick_off:rightclick_off + len(rightclick)] != bytes(len(rightclick)):
         raise ValueError("expected empty .rdata right-click stub space is unavailable")
     immune_hook = pe.get_offset_from_rva(bridge.IMMUNE_HOOK - bridge.IMAGE_BASE)
     if source[immune_hook:immune_hook + len(bridge.IMMUNE_ORIGINAL)] != bridge.IMMUNE_ORIGINAL:
         raise ValueError("unexpected original actor-hit call")
     rightclick_hook = pe.get_offset_from_rva(bridge.RIGHTCLICK_HOOK - bridge.IMAGE_BASE)
-    if source[rightclick_hook:rightclick_hook + len(bridge.RIGHTCLICK_ORIGINAL)] != bridge.RIGHTCLICK_ORIGINAL:
+    if include_rightclick and source[rightclick_hook:rightclick_hook + len(bridge.RIGHTCLICK_ORIGINAL)] != bridge.RIGHTCLICK_ORIGINAL:
         raise ValueError("unexpected original right-click actor speech call")
     header = reloc.get_file_offset()
     return {
         "name": "chat-notice",
-        "version": "0.2.6",
+        "version": "0.2.7",
         "target_build": 2026121602,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Intercepts marked error messages from the local server and "
                         "prints them through the client's local chat printer with the "
                         "requested color code instead of showing a red error; a second "
                         "marker spawns the wandering, damage-immune Hall snowman "
-                        "villager actor with varied appearance and suppresses its "
-                        "right-click speech action; a third marker clears the local "
-                        "mob vector for /killall."),
+                        "villager actor with varied appearance; a third marker clears "
+                        "the local mob vector for /killall. The right-click speech nop "
+                        "is opt-in (PEBBLE_CHAT_NOTICE_RIGHTCLICK=1), disabled by "
+                        "default and currently crashes the client at startup."),
         "patches": [
             {"name": "map-reloc-padding", "offset": header + 8,
              "original": struct.pack("<I", reloc.Misc_VirtualSize),
@@ -515,11 +529,11 @@ def chat_notice(source):
             {"name": "snowman-immune", "va": bridge.IMMUNE_HOOK,
              "original": bridge.IMMUNE_ORIGINAL,
              "patch": bridge.make_immune_jump()},
-            {"name": "rightclick-stub", "va": bridge.RIGHTCLICK_STUB_ADDRESS,
-             "original": bytes(len(rightclick)), "patch": rightclick},
-            {"name": "snowman-rightclick-nop", "va": bridge.RIGHTCLICK_HOOK,
-             "original": bridge.RIGHTCLICK_ORIGINAL,
-             "patch": bridge.make_rightclick_jump()},
+            *(({"name": "rightclick-stub", "va": bridge.RIGHTCLICK_STUB_ADDRESS,
+                "original": bytes(len(rightclick)), "patch": rightclick},
+               {"name": "snowman-rightclick-nop", "va": bridge.RIGHTCLICK_HOOK,
+                "original": bridge.RIGHTCLICK_ORIGINAL,
+                "patch": bridge.make_rightclick_jump()}) if include_rightclick else ()),
             {"name": "hook", "va": bridge.HOOK,
              "original": bridge.ORIGINAL,
              "patch": bridge.make_hook_jump(stub_address)},

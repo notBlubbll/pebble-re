@@ -26,6 +26,7 @@ PLAYER = "00000000000000000000000000000002"
 HOME = {"kind": "home", "owner": PLAYER}
 HALL = {"kind": "hall"}
 DIM = {"kind": "dimension", "key": "book-0123456789abcdef"}
+FLAT = "flat-" + PLAYER
 
 
 def join_notice_text(name, joined, action):
@@ -982,7 +983,8 @@ class ServerProtocol(unittest.TestCase):
         self.wire.send({"type": "place_vehicle", "realm": HOME, "vehicle": boat})
         placed = self.wire.until("vehicle_placed")
         self.assertEqual((placed["realm"], placed["id"]), (HOME, 777001))
-        self.assertEqual(self.wire.until("vehicle_news")["vehicles"], [boat])
+        self.assertEqual(self.wire.until("vehicle_news")["vehicles"],
+                         [dict(boat, held=True)])
         self.wire.send({"type": "ride_vehicle", "realm": HOME, "id": 777001,
                         "on": True, "state": None})
         self.assertEqual(self.wire.until("vehicle_ride")["ok"], True)
@@ -990,8 +992,8 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(news["vehicles"][0]["rider"], PLAYER)
         self.wire.send({"type": "ride_vehicle", "realm": HOME, "id": 777001,
                         "on": False})
-        self.assertEqual(self.wire.until("vehicle_ride")["ok"], True)
         self.assertNotIn("rider", self.wire.until("vehicle_news")["vehicles"][0])
+        self.assertIsNone(self.wire.until("vehicle_moved")["state"])
         moved = dict(boat["state"], p=[10.2, 63.88, 8.5],
                      v=[-0.1, 0.0, -6.5])
         self.wire.send({"type": "move_vehicle", "realm": HOME, "id": 777001,
@@ -1086,10 +1088,11 @@ class ServerProtocol(unittest.TestCase):
             other.until("vehicle_news")
             other.send({"type": "ride_vehicle", "realm": HALL, "id": 424242,
                         "on": False})
-            self.assertEqual(other.until("vehicle_ride")["ok"], True)
             news = self.wire.until("vehicle_news")
             self.assertNotIn("rider", news["vehicles"][0])
+            self.assertIsNone(self.wire.until("vehicle_moved")["state"])
             other.until("vehicle_news")
+            other.until("vehicle_moved")
             other.send({"type": "get_vehicles", "realm": HALL, "after": None})
             stored = other.until("vehicles")["vehicles"][0]
             self.assertEqual(stored["state"], ride_state)
@@ -3030,7 +3033,7 @@ class ServerProtocol(unittest.TestCase):
         self.wire.send({"type": "channel_chat", "text": ".realm nope", "global": True})
         self.assertEqual(self.reply(), "Unknown realm: nope")
         self.wire.send({"type": "channel_chat", "text": ".realms Test", "global": True})
-        self.assertEqual(self.wire.until("realms")["dimensions"], [DIM["key"]])
+        self.assertEqual(self.wire.until("realms")["dimensions"], [DIM["key"], FLAT])
         directory = self.wire.until("dimension_directory")
         self.assertEqual(directory["dimensions"][0]["key"], DIM["key"])
         header = self.reply()
@@ -3149,9 +3152,11 @@ class ServerProtocol(unittest.TestCase):
 
     def test_reference_worlds_shop_and_leaderboard(self):
         self.wire.send({"type": "list_realms"})
-        self.assertEqual(self.wire.until("realms")["dimensions"], [DIM["key"]])
+        self.assertEqual(self.wire.until("realms")["dimensions"], [DIM["key"], FLAT])
 
-        self.assertEqual(self.wire.until("dimension_directory")["dimensions"], [self.world])
+        directory = self.wire.until("dimension_directory")["dimensions"]
+        self.assertEqual(directory[0], self.world)
+        self.assertEqual(directory[-1]["key"], FLAT)
         self.wire.send({"type": "lookup_dimensions", "request": 7, "names": [DIM["key"]]})
         entries = self.wire.until("dimension_entries")
         self.assertEqual(entries["request"], 7)
@@ -3177,7 +3182,7 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(row["standing"], {"worth": 25, "worlds": 1})
         self.assertTrue(row["online"])
         self.wire.send({"type": "list_realms"})
-        self.assertEqual(self.wire.until("realms")["dimensions"], [DIM["key"]])
+        self.assertEqual(self.wire.until("realms")["dimensions"], [DIM["key"], FLAT])
 
     def test_auction_list_buy_cancel_and_claim(self):
         self.join(HALL)
@@ -3316,8 +3321,8 @@ class ServerProtocol(unittest.TestCase):
         self.reference = capture
         self.start_server()
         self.wire.send({"type": "list_realms"})
-        self.assertEqual(len(self.wire.until("realms")["dimensions"]), 64)
-        self.assertEqual(len(self.wire.until("dimension_directory")["dimensions"]), 64)
+        self.assertEqual(len(self.wire.until("realms")["dimensions"]), 65)
+        self.assertEqual(len(self.wire.until("dimension_directory")["dimensions"]), 65)
         self.wire.send({"type": "get_shared_books"})
         self.assertIn("destination", self.wire.until("shared_book")["book"])
         self.wire.send({"type": "shop_ask", "act": "Look"})

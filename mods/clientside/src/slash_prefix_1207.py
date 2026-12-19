@@ -9,7 +9,8 @@ and rewrites input before the existing dot-command hooks run:
 - `//<command>` shifts one byte left so the stock slash dispatcher receives
   `/<command>`. `//pos1`, `//pos2`, `//set <block>` and `//undo [count]` are
   rewritten to `.pos1`, `.pos2`, `.set <block>` and `.undo [count]` for the
-  local server's WorldEdit dot commands.
+  local server's WorldEdit dot commands; `//replace <from> <to>` is rewritten
+  to `.replace <from> <to>` at the slash-dispatch entry `0x1400416A9`.
 - `/c` and `/s` (exactly, no arguments) switch the local game mode directly to
   creative/survival via the client's own mode-apply routine `0x14031E5D0`.
   `/s <mob ...>` still rewrites to `.s <mob ...>`.
@@ -29,10 +30,11 @@ and rewrites input before the existing dot-command hooks run:
   so the local server persists it and prints the confirmation.
 - `/summon <...>` is rewritten to `.s <...>` (so `.s item ...` still reaches
   the proxy's summon-item mirror).
-- `/hub` arms the pending Hall-spawn snap and becomes `.hub`; the proxy maps
-  `.hub` to the normal Hall join (the local server also handles `.hub`
-  directly), and the per-tick helper snaps the player to the Hall spawn once
-  the join settles.
+- `/hub` arms a bounded pending Hall-spawn snap (`ARM_TICKS`) and becomes
+  `.hub`; the proxy maps `.hub` to the normal Hall join (the local server also
+  handles `.hub` directly), and the per-tick helper snaps the player to the
+  Hall spawn once and clears the counter. The counter drains on every Hall
+  tick, so a stale arm cannot pin the player later.
 
 The main stub lives in the unused `.xdata` padding at `0x142B5E640`; the
 `/spawn` and `/gold` helpers live in the unused `.idata` padding at
@@ -41,7 +43,9 @@ the `/setspawn`/`/spawnpoint`/`/hub` dispatcher, the realm-aware `/spawn`
 wrapper, the `/fly` handler, the per-tick pending `/hub` teleport, and the
 mutable Hall spawn coordinates live in the mapped zero tail of `.reloc`
 (`0x142B8EB00` and `0x142B8EC60`). The WorldEdit `//` helper lives in the
-unused `.rsrc` padding at `0x142B75580`. Section virtual sizes are raised to
+unused `.rsrc` padding at `0x142B75580`; the `//replace` router lives in the
+mapped zero tail of `.reloc` at `0x142B8EB98` and hooks the stock slash-dispatch
+entry `0x1400416A9`. Section virtual sizes are raised to
 their raw sizes and code sections marked executable; `--copy` builds extend
 the `.reloc` section over its mapped zero tail via `pbmod.make_copy_loadable`.
 The Hall spawn default is loaded from `_re/state/hall/spawn.json` when
@@ -71,8 +75,15 @@ CLEAR_STUB_ADDRESS = 0x142B8EB00               # .reloc mapped zero tail + 0x300
 WE_STUB_ADDRESS = 0x142B75580                  # .rsrc VA + old virtual size
 HELPER_ADDRESS = 0x142B8EC60                   # .reloc mapped zero tail + 0x460
 HELPER_SIZE = 0x3A0
+REPLACE_HOOK = 0x1400416A9                     # mov rcx, [rsp+0x70] before the slash dispatcher
+REPLACE_ORIGINAL = bytes.fromhex("488b4c2470")  # mov rcx, [rsp+0x70]
+REPLACE_RESUME = 0x1400416AE
+CHAT_PATH = 0x14003FB7C
+REPLACE_STUB_ADDRESS = 0x142B8EB98             # .reloc mapped zero tail gap before the helper
 HALL_SPAWN_OFFSET = 0x300
 PENDING_OFFSET = 0x310
+ARM_OFFSET = 0x9E + 4                          # mov word [r11], ARM_TICKS in the /hub stub
+ARM_TICKS = 0x258                             # bounded snap window (ticks in the Hall)
 TICK_HOOK = 0x1402D92B9
 TICK_ORIGINAL = bytes.fromhex("488d8c2490020000")  # lea rcx, [rsp+0x290]
 TICK_RESUME = 0x1402D92C1
@@ -125,25 +136,23 @@ WE_STUB = bytes.fromhex(
     "0e418a47053c2074063c097402eb0441c6072e488b442470e961a54cfd"
 )
 HELPER_TEMPLATE = bytes.fromhex(
-    "4883ff0974114883ff0b743c4883ff047473e989feffff418b070d202020203d2f7365740f8588000000418b47040d202020"
-    "203d737061777578410fb6470883c8203c6e756ceb6f418b070d202020203d2f737061755b418b47040d202020203d776e70"
-    "6f754b410fb747080d20200000663d696e753b410fb6470a83c8203c74752feb32418b070d202020203d2f687562751e4c8d"
-    "1d750200009090906641c703ffff41c6072e488b442470e94e0e4bfde9e9fdffff4c8b442470f2410f108050450100f3410f"
-    "108858450100410f13804c470100f3410f118854470100410f138004440100f3410f11880c4401004c8d1d09020000909090"
-    "f2410f1103f3410f114b0841c6072e488b442470e9ed0d4bfd00000000000000000000000000000000000000000000000000"
-    "00000000000000000000000000000000000000004c8b4424704180b8f54d01000074364180b00b4601000141f6800b460100"
-    "017412488d15b801000090909041b80a000000eb22488d15b601000090909041b80a000000eb10488d15b401000090909041"
-    "b816000000488b4c2470e8b14973fde9b37f4bfd000000000000000000000000000000000000000000000000000000004c8b"
-    "4424704183b870850000010f852964fdff4c8d1d26010000909090f2410f1003f3410f104b08410f13804c470100f3410f11"
-    "8854470100410f138004440100f3410f11880c440100e9ed63fdff0000000000000000000000000000000000488d8c249002"
-    "00009c5041534c8d1ddd0000009090906641833b000f849100000083be70850000010f8584000000c78674450100db0fc93f"
-    "c78678450100000000004c8d1d97000000909090488b8650450100493b03751c8b8658450100413b430875104c8d1d850000"
-    "009090906641ff0beb3e4c8d1d750000009090906641c70300004c8d1d55000000909090410f10030f1186504501000f1186"
-    "5c4501000f57c00f138668450100f30f118670450100415b589de986a374fd00000000000000000000000000000000000000"
-    "0000000000000000000000000000000000001d698d42000082428af080420000000000000000000000000000000000000000"
-    "c2a761466c79696e672e000000000000c2a7374c616e6465642e000000000000c2a763596f752063616e277420666c792068"
-    "6572652e00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
-    "00000000000000000000000000000000000000000000000000000000"
+    "4883ff0974114883ff0b743c4883ff047473e989feffff418b070d202020203d2f7365740f8588000000418b47040d202020203d73706177"
+    "7578410fb6470883c8203c6e756ceb6f418b070d202020203d2f737061755b418b47040d202020203d776e706f754b410fb747080d202000"
+    "00663d696e753b410fb6470a83c8203c74752feb32418b070d202020203d2f687562751e4c8d1d750200009090906641c703580241c6072e"
+    "488b442470e94e0e4bfde9e9fdffff4c8b442470f2410f108050450100f3410f108858450100410f13804c470100f3410f11885447010041"
+    "0f138004440100f3410f11880c4401004c8d1d09020000909090f2410f1103f3410f114b0841c6072e488b442470e9ed0d4bfd0000000000"
+    "000000000000000000000000000000000000000000000000000000000000000000000000000000004c8b4424704180b8f54d010000743641"
+    "80b00b4601000141f6800b460100017412488d15b801000090909041b80a000000eb22488d15b601000090909041b80a000000eb10488d15"
+    "b401000090909041b816000000488b4c2470e8b14973fde9b37f4bfd00000000000000000000000000000000000000000000000000000000"
+    "4c8b4424704183b870850000010f852964fdff4c8d1d26010000909090f2410f1003f3410f104b08410f13804c470100f3410f1188544701"
+    "00410f138004440100f3410f11880c440100e9ed63fdff0000000000000000000000000000000000488d8c24900200009c5041534c8d1ddd"
+    "0000006641833b00746483be7085000001755b6641ff0b4c8d1db2000000488b8650450100493b03750c8b8658450100413b430874384c8d"
+    "1da30000006641c70300004c8d1d86000000410f10030f1186504501000f11865c4501000f57c00f138668450100f30f118670450100415b"
+    "589de9baa374fd00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    "000000000000000000000000000000000000000000000000000000000000000000000000000000001d698d42000082428af0804200000000"
+    "00000000000000000000000000000000c2a761466c79696e672e000000000000c2a7374c616e6465642e000000000000c2a763596f752063"
+    "616e277420666c7920686572652e000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    "0000000000000000000000000000000000000000000000000000000000000000"
 )
 
 
@@ -203,6 +212,56 @@ def make_we_stub():
     return WE_STUB
 
 
+def make_replace_stub():
+    """Route `/replace ...` (shifted from `//replace`) to the dot-command path.
+
+    Runs at the stock slash-dispatch entry, where a leading `/` can only come
+    from `//` (single-slash text was already rewritten to `.`). Exact token
+    `replace` matches; every other command re-executes the displaced load and
+    resumes the stock handler.
+    """
+    at = REPLACE_STUB_ADDRESS
+    code = bytes.fromhex("488b4c2470")             # mov rcx, [rsp+0x70]
+    code += bytes.fromhex("4883ff08")              # cmp rdi, 8
+    rel8 = [len(code)]
+    code += b"\x72\x00"                            # jb miss
+    code += bytes.fromhex("418b07")                # mov eax, [r15]
+    code += bytes.fromhex("0d20202020")            # or eax, 0x20202020
+    code += bytes.fromhex("3d2f726570")            # cmp eax, '/rep'
+    rel8.append(len(code))
+    code += b"\x75\x00"                            # jne miss
+    code += bytes.fromhex("418b4704")              # mov eax, [r15+4]
+    code += bytes.fromhex("0d20202020")            # or eax, 0x20202020
+    code += bytes.fromhex("3d6c616365")            # cmp eax, 'lace'
+    rel8.append(len(code))
+    code += b"\x75\x00"                            # jne miss
+    code += bytes.fromhex("410fb64708")            # movzx eax, byte [r15+8]
+    code += bytes.fromhex("85c0")                  # test eax, eax
+    hits = [len(code)]
+    code += b"\x74\x00"                            # je hit
+    code += bytes.fromhex("83f820")                # cmp eax, ' '
+    hits.append(len(code))
+    code += b"\x74\x00"                            # je hit
+    code += bytes.fromhex("83f809")                # cmp eax, 9
+    rel8.append(len(code))
+    code += b"\x75\x00"                            # jne miss
+    hit = len(code)
+    code += bytes.fromhex("41c6072e")              # mov byte [r15], '.'
+    code += relative(b"\xe9", at + len(code), CHAT_PATH)
+    miss = len(code)
+    code += relative(b"\xe9", at + len(code), REPLACE_RESUME)
+    code = bytearray(code)
+    for field in rel8:
+        code[field + 1] = (miss - (field + 2)) & 0xFF
+    for field in hits:
+        code[field + 1] = (hit - (field + 2)) & 0xFF
+    return bytes(code)
+
+
+def make_replace_jump(address=REPLACE_STUB_ADDRESS):
+    return relative(b"\xe9", REPLACE_HOOK, address)
+
+
 def make_tick_jump(address=HELPER_ADDRESS):
     return _jmp(TICK_HOOK, address + TICK_OFFSET, len(TICK_ORIGINAL))
 
@@ -241,6 +300,7 @@ def patch_image(source):
     ispare = idata.SizeOfRawData - idata.Misc_VirtualSize
     rspare = rsrc.SizeOfRawData - rsrc.Misc_VirtualSize
     helper = make_helper(load_hall_spawn())
+    replace = make_replace_stub()
     if IMAGE_BASE + xdata.VirtualAddress + xdata.Misc_VirtualSize != STUB_ADDRESS:
         raise ValueError("unexpected .xdata padding address")
     if IMAGE_BASE + idata.VirtualAddress + idata.Misc_VirtualSize != SPAWN_STUB_ADDRESS:
@@ -258,10 +318,13 @@ def patch_image(source):
         raise ValueError("unexpected gold stub address")
     hook = pe.get_offset_from_rva(HOOK - IMAGE_BASE)
     tick = pe.get_offset_from_rva(TICK_HOOK - IMAGE_BASE)
+    replace_hook = pe.get_offset_from_rva(REPLACE_HOOK - IMAGE_BASE)
     if source[hook:hook + len(ORIGINAL)] != ORIGINAL:
         raise ValueError("unexpected original hook instructions")
     if source[tick:tick + len(TICK_ORIGINAL)] != TICK_ORIGINAL:
         raise ValueError("unexpected original tick hook instructions")
+    if source[replace_hook:replace_hook + len(REPLACE_ORIGINAL)] != REPLACE_ORIGINAL:
+        raise ValueError("unexpected original replace hook instructions")
     result = bytearray(source)
     result[xcave:xcave + len(STUB)] = STUB
     result[icave:icave + len(SPAWN_STUB)] = SPAWN_STUB
@@ -270,11 +333,13 @@ def patch_image(source):
     result[rcave:rcave + len(WE_STUB)] = WE_STUB
     clear_at = _tail_offset(pe, CLEAR_STUB_ADDRESS)
     helper_at = _tail_offset(pe, HELPER_ADDRESS)
+    replace_at = _tail_offset(pe, REPLACE_STUB_ADDRESS)
     tail_end = helper_at + len(helper)
     if len(result) < tail_end:
         result.extend(bytes(tail_end - len(result)))
     result[clear_at:clear_at + len(CLEAR_STUB)] = CLEAR_STUB
     result[helper_at:helper_at + len(helper)] = helper
+    result[replace_at:replace_at + len(replace)] = replace
     for section in (xdata, idata, rsrc):
         header = section.get_file_offset()
         struct.pack_into("<I", result, header + 8, section.SizeOfRawData)
@@ -282,6 +347,7 @@ def patch_image(source):
         struct.pack_into("<I", result, header + 0x24, chars | 0x20000000)
     result[hook:hook + len(ORIGINAL)] = make_hook_jump()
     result[tick:tick + len(TICK_ORIGINAL)] = make_tick_jump(HELPER_ADDRESS)
+    result[replace_hook:replace_hook + len(REPLACE_ORIGINAL)] = make_replace_jump()
     return bytes(result)
 
 

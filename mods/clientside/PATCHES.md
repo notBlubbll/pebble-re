@@ -27,11 +27,11 @@ clientside mods on **Pebble build 2026121602**.
 | `tp-command` | 0.2.0 | 2 | `.reloc` tail `0x142B8E800`, 252 B |
 | `god-mode` | 0.4.0 | 3 | `.reloc` tail `0x142B8E910`, 412 B |
 | `speed-command` | 0.2.0 | 5 | `.tls` `0x142B66010`, 417 B |
-| `slash-prefix` | 0.5.2 | 14 | `.xdata` `0x142B5E640`; `.idata` `0x142B6525C`; `.rsrc` `0x142B75580`; `.reloc` tail `0x142B8EB00` / `0x142B8EC60` |
+| `slash-prefix` | 0.6.1 | 16 | `.xdata` `0x142B5E640`; `.idata` `0x142B6525C`; `.rsrc` `0x142B75580`; `.reloc` tail `0x142B8EB00` / `0x142B8EB98` / `0x142B8EC60` |
 | `pose-motion` | 0.1.0 | 1 | none |
 | `tpa-unlocker` | 1.2.0 | 6 | none |
 | `chat-channels` | 0.1.0 | 1 | none |
-| `chat-notice` | 0.2.6 | 10 | `.reloc` `0x142B8E794`, 106 B; `.rdata` helper `0x14262E440`, snowman `0x14262E500`, immune `0x14262E5D0`, right-click nop `0x14262E5F3` |
+| `chat-notice` | 0.2.7 | 8 | `.reloc` `0x142B8E794`, 106 B; `.rdata` helper `0x14262E440`, snowman `0x14262E500`, immune `0x14262E5D0`, right-click nop `0x14262E5F3` |
 | `styled-chat-format` | 0.3.0 | 9 | `.rdata` `0x14262DF00`, 544 B; gradient palette stub `0x14278ED7F` |
 | `online-list-style` | 0.1.0 | 5 | `.text` `0x1422A3F70`, 98 B; `.data` `0x14233B3B0`, 8 B |
 | `night-vision` | 1.0.0 | 5 | `.data` tail `0x14233B3B8`, 71 B; hook `0x1402D92B1`; duration constant `0x1423470E0`; `.data` header `0x1D4`; `.bss` VirtualSize `0x258` (state at `0x142B5F580`) |
@@ -244,11 +244,11 @@ when the client restarts.
 
 ## `slash-prefix` - `/` as the custom-command prefix
 
-Version 0.5.2, 14 patches. The main 411-byte stub is in `.xdata` padding at
+Version 0.6.1, 16 patches. The main 411-byte stub is in `.xdata` padding at
 `0x142B5E640`; the other stubs are in `.idata` (`0x142B6525C`, `0x142B65359`),
 `.rsrc` (`0x142B75580`) and the `.reloc` mapped zero tail (`0x142B8EB00`,
-`0x142B8EC60`). Section virtual sizes are raised to raw sizes and the code
-sections are marked executable. The hook at `0x14003FB58` replaces
+`0x142B8EB98`, `0x142B8EC60`). Section virtual sizes are raised to raw sizes and
+the code sections are marked executable. The hook at `0x14003FB58` replaces
 `mov rdi,[rsp+0x680]`; the main stub starts with that displaced load and
 rewrites the line before the dot-command hooks (tp, god-mode, speed) run.
 
@@ -264,6 +264,8 @@ rewrites the line before the dot-command hooks (tp, god-mode, speed) run.
 | `map-rsrc-padding` | file offset `0x2D0` | `80 E5 00 00` (`0xE580`) | `00 E6 00 00` (`0xE600`) |
 | `rsrc-executable` | file offset `0x2EC` | `40 00 00 40` | `40 00 00 60` |
 | `worldedit-stub` | `0x142B75580` | 127 zero bytes | `//pos1` `//pos2` `//set` `//undo` rewrite |
+| `slash-we-replace` | `0x142B8EB98` | 75 zero bytes | `//replace` router stub |
+| `slash-we-replace-hook` | `0x1400416A9` | `48 8B 4C 24 70` | `E9 <rel32 to 0x142B8EB98>` |
 | `clear-stub` | `0x142B8EB00` | 152 zero bytes | `/clearchat`, `/cc`, `/cls` helper |
 | `spawn-helper` | `0x142B8EC60` | 928 zero bytes | `/setspawn`, `/spawnpoint`, `/hub`, `/spawn` wrapper, `/fly`, tick snap |
 | `tick-hook` | `0x1402D92B9` | `48 8D 8C 24 90 02 00 00` | `E9 C2 5B 8B 02 90 90 90` |
@@ -298,7 +300,14 @@ Behaviour:
   dispatcher receives `/foo ...`. `//pos1`, `//pos2`, `//set <block>` and
   `//undo [count]` are rewritten to `.pos1`, `.pos2`, `.set <block>` and
   `.undo [count]` by the `.rsrc` stub so the local server's WorldEdit dot
-  commands run; other `//` commands stay vanilla.
+  commands run; other `//` commands stay vanilla. `//replace <from> <to>` is
+  routed to `.replace <from> <to>` by the separate `.reloc` tail stub, which
+  hooks the stock slash-dispatch entry `0x1400416A9` (`mov rcx,[rsp+0x70]`):
+  at that point a leading `/` can only come from the `//` shift, so the stub
+  matches the exact token `replace` (case-insensitive, followed by
+  space/tab/end of line), rewrites the first byte to `.` and jumps back to the
+  plain-chat path `0x14003FB7C`; anything else re-executes the displaced load
+  and resumes at `0x1400416AE`.
 - `/c` and `/s` (exactly) switch the local game mode by calling `0x14031E5D0`
   with creative or survival and clearing the spectator flag `client+0xB551`.
   `/s <mob ...>` still becomes `.s <mob ...>`.
@@ -318,13 +327,14 @@ Behaviour:
   spawn (`0x1474C`), the respawn copy (`0x14404`) and the Hall spawn in the
   helper (`helper+0x300`), then continue as `.setspawn` / `.spawnpoint` so the
   local server persists it and prints the confirmation.
-- `/hub` arms the pending word at `helper+0x310` with `0xFFFF` and becomes
-  `.hub`; the proxy maps `.hub` to the normal Hall join (the local server also
-  handles it). The tick hook runs right after the speed stat store: while the
-  pending word is set and the realm is Hall, it snaps position/previous
-  position to the Hall spawn, zeroes velocity and the yaw/pitch fields, and
-  clears or decrements the pending word. If the position already matches the
-  Hall spawn it only decrements.
+- `/hub` arms the pending word at `helper+0x310` with a bounded tick count
+  (`ARM_TICKS`, 600) and becomes `.hub`; the proxy maps `.hub` to the normal
+  Hall join (the local server also handles it). The tick hook runs right after
+  the speed stat store: while the pending word is set and the realm is Hall it
+  drains one tick from the counter, then - if the position differs from the
+  Hall spawn - snaps position/previous position to the Hall spawn, zeroes
+  velocity and clears the counter. It never touches the look fields, and the
+  bounded counter means a stale arm expires instead of pinning the player.
 - `/summon ...` is rewritten to `.s ...`, which `summon-1602` handles for
   known 1602 mob names/ids; `.s item ...` still falls through as plain chat to
   the proxy's summon-item mirror.
@@ -394,11 +404,12 @@ friends-only to accepted friends. No cave bytes.
 
 ## `chat-notice` - colored local server notices and snowman marker
 
-Version 0.2.6, 10 patches. The 106-byte stub is in `.reloc` padding at
+Version 0.2.7, 8 patches. The 106-byte stub is in `.reloc` padding at
 `0x142B8E794` (`0x6C` = 108 bytes available). A 102-byte helper lives in the
 `.rdata` zero run at `0x14262E440`, the 202-byte snowman handler at
-`0x14262E500`, the 35-byte snowman immune stub at `0x14262E5D0`, and the
-39-byte snowman right-click nop stub at `0x14262E5F3`. The same hook prints
+`0x14262E500`, and the 35-byte snowman immune stub at `0x14262E5D0`. An
+optional 39-byte snowman right-click nop stub at `0x14262E5F3` is OPT-IN and
+off by default (see below). The same hook prints
 the private server's command replies (`.hub`, `.home`, `.seed`, `/tp`,
 WorldEdit, ...): they arrive as `01 02` + color + text error strings and print
 as head-less local command lines.
@@ -412,8 +423,8 @@ as head-less local command lines.
 | `snowman-handler` | `0x14262E500` | 202 zero bytes | 202-byte snowman handler |
 | `immune-stub` | `0x14262E5D0` | 35 zero bytes | 35-byte snowman immune stub |
 | `snowman-immune` | `0x14031B44E` | `E8 FD 0E 86 00` | `E9 7D 31 31 02` |
-| `rightclick-stub` | `0x14262E5F3` | 39 zero bytes | 39-byte snowman right-click nop stub |
-| `snowman-rightclick-nop` | `0x14031C544` | `E8 37 79 86 00` | `E9 AA 20 31 02` |
+| `rightclick-stub` | `0x14262E5F3` | 39 zero bytes | 39-byte snowman right-click nop stub (OPT-IN, off by default) |
+| `snowman-rightclick-nop` | `0x14031C544` | `E8 37 79 86 00` | `E9 AA 20 31 02` (OPT-IN, off by default) |
 | `hook` | `0x140341AA1` | `48 8B 84 24 C0 01 00 00` | `E9 EE CC 84 02 90 90 90` |
 
 The hook is the Error-message arm of the server-message dispatcher (Error
@@ -451,14 +462,17 @@ Because the hook is entered with a `jmp` (no return address pushed), both paths
 end with `jmp 0x14031B453` (the instruction after the replaced call) instead
 of `ret`. Live-verified: attacking the Hall snowman 20 times leaves `+0x2ED=0`
 and `+0x2E7=0` and does not crash the client.
-The `snowman-rightclick-nop` hook replaces the right-click actor speech call at
+**Opt-in only, disabled by default** (`PEBBLE_CHAT_NOTICE_RIGHTCLICK=1`):
+the `snowman-rightclick-nop` hook replaces the right-click actor speech call at
 `0x14031C544` (`call 0x140B83E80`) with a jump to the right-click stub. The
 stub reads the targeted actor from the vector in `rcx` (`&client+0x130F8`) and
 index `rdx`; when actor kind `+0x2E2 == 0` (snowman), it returns to
 `0x14031C549` without calling the speech function, leaving the output event
 Vec empty, so right-clicking the Hall snowman does nothing (no speech, sound
 or dialogue). All other actor kinds call the original speech function and then
-resume at `0x14031C549`.
+resume at `0x14031C549`. It is **not shippable yet**: a launch with it applied
+panics at startup (`src/loadbar.rs:246:33`, `RefCell already mutably borrowed`),
+so it must stay disabled until the cause is fixed and the launch is verified.
 
 ## `styled-chat-format` - colored `Name >> Text` styled chat
 
@@ -590,7 +604,7 @@ region used below is zero-filled. File-backed caves:
 | `.tls` | `0x142B66010` | `0x1F0` (496) | `speed-command` | 417 | `0x4F` |
 | `.rsrc` | `0x142B75580` | `0x80` (128) | `slash-prefix` WorldEdit | 127 | `0x01` |
 | `.reloc` | `0x142B8E794` | `0x6C` (108) | `chat-notice` | 106 | `0x02` |
-| `.rdata` zero run | `0x14262DF00` | `0x720` (1824) | `styled-chat-format` / `summon-1602` / `chat-notice` | 544 + 432 + 304 + 102 + 202 + 35 + 39 | `0xA6` |
+| `.rdata` zero run | `0x14262DF00` | `0x720` (1824) | `styled-chat-format` / `summon-1602` / `chat-notice` | 544 + 432 + 304 + 102 + 202 + 35 + 39 (right-click, opt-in) | `0xA6` |
 
 Mapped zero tail of `.reloc` (RVA `0x2B8E800`..`0x2B8F000`, `0x800` bytes,
 memory-only):
@@ -600,9 +614,10 @@ memory-only):
 | `tp-command` | `0x142B8E800` | 252 | `0x142B8E8FC` |
 | `god-mode` | `0x142B8E910` | 412 | `0x142B8EAAC` |
 | `slash-prefix` clear stub | `0x142B8EB00` | 152 | `0x142B8EB98` |
+| `slash-prefix` `//replace` router | `0x142B8EB98` | 75 | `0x142B8EBE3` |
 | `slash-prefix` helper | `0x142B8EC60` | 928 (`0x3A0`) | `0x142B8F000` |
 
-`0x130` bytes remain in the gaps. The file ends at RVA `0x2B8E800`; the
+`0xE5` bytes remain in the gaps. The file ends at RVA `0x2B8E800`; the
 following `0x800` bytes up to `SizeOfImage` `0x2B8F000` are the mapped zero
 tail. They are not file-backed, so they are used only in memory mode, where
 `memory_patch.py` makes the suspended process's pages RWX. For `--copy`,
