@@ -1551,6 +1551,66 @@ def broadcast_pose(state, motion=None):
                 send(CLIENTS[ident], packet)
             except (OSError, KeyError):
                 pass
+        if state.get("realm") is not None:
+            push_watched_poses(state["realm"])
+
+
+def normalize_watch_realms(realms, state):
+    """Validate a watch_realms list; None means the message is malformed."""
+    if not isinstance(realms, list) or len(realms) > 64:
+        return None
+    watched = []
+    for r in realms:
+        if not isinstance(r, dict):
+            return None
+        kind = r.get("kind")
+        if kind == "hall":
+            entry = {"kind": "hall"}
+        elif kind == "home":
+            owner = r.get("owner") or state.get("id")
+            if not isinstance(owner, str) or not re.fullmatch(r"[0-9a-f]{32}", owner):
+                return None
+            entry = {"kind": "home", "owner": owner}
+        elif kind == "dimension":
+            key = r.get("key")
+            if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", key):
+                return None
+            entry = {"kind": "dimension", "key": key}
+        else:
+            return None
+        if entry not in watched:
+            watched.append(entry)
+    return watched
+
+
+def watched_poses_packet(realm):
+    players, motions = [], []
+    for peer in SESSIONS.values():
+        if not peer.get("joined") or peer.get("realm") != realm or peer.get("pos") is None:
+            continue
+        players.append(pose_entry(peer))
+        motion = peer.get("motion")
+        motions.append(motion if motion is not None else 0)
+    return {"type": "watched_poses", "realm": realm, "players": players,
+            "motions": motions}
+
+
+def send_watched_poses(c, realm):
+    with lock:
+        send(c, watched_poses_packet(realm))
+
+
+def push_watched_poses(realm):
+    with lock:
+        if not any(realm in (peer.get("watched_realms") or []) for peer in SESSIONS.values()):
+            return
+        packet = watched_poses_packet(realm)
+        for ident, peer in list(SESSIONS.items()):
+            if realm in (peer.get("watched_realms") or []):
+                try:
+                    send(CLIENTS[ident], packet)
+                except (OSError, KeyError):
+                    pass
 
 def set_player_mode(c, state, mode, view=None):
     """Persist the requested local mode and update the optional visibility view.
@@ -3665,7 +3725,8 @@ def handle(c, addr):
     log(f"accept {addr}")
     state = {"id": None, "name": "Player", "joined": False, "pages": {}, "realm": None,
              "pos": None, "book_offset": 0, "day_lock": DAY_LOCK_DEFAULT,
-             "clock_time": DAY_TIME, "day_lock_last_sent": 0.0}
+             "clock_time": DAY_TIME, "day_lock_last_sent": 0.0,
+             "watched_realms": []}
     try:
         for msg in recv_frames(c):
             t = msg.get("type")
@@ -3777,8 +3838,18 @@ def handle(c, addr):
                     send(c, {"type": "error", "message": "Realm preview is not available locally."})
             elif t == "mirror_glow":
                 charge = msg.get("charge")
+                if type(charge) is not int or not 0 <= charge <= 255:
+                    continue
+                state["mirror_charge"] = charge
                 realm_now = state.get("realm") or {}
-                if (type(charge) is int and charge == 255
+                if state.get("joined") and state.get("pos") is not None:
+                    # The official 1602 server relays a charging player's glow
+                    # to the other players in the realm, adding the sender's
+                    # realm and feet position (captured S>C shape).
+                    broadcast_realm(realm_now, {"type": "mirror_glow", "realm": realm_now,
+                                                "feet": state["pos"], "charge": charge},
+                                    exclude=state["id"])
+                if (charge == 255
                         and not (realm_now.get("kind") == "home"
                                  and realm_now.get("owner") == state.get("id"))):
                     home = {"kind": "home", "owner": state.get("id")}
@@ -4825,6 +4896,32 @@ def handle(c, addr):
                 maybe_spawn_hall_snowman(c, state, realm)
             elif t == "wearing":
                 pass
+            elif t == "watch_realms":
+                watched = normalize_watch_realms(msg.get("realms"), state)
+                if watched is None:
+                    send(c, {"type": "error", "message": "Invalid realm watch list."})
+                    continue
+                state["watched_realms"] = watched
+                for r in watched:
+                    send_watched_poses(c, r)
+            elif t == "take_player_head":
+                request = msg.get("request")
+                position = msg.get("position")
+                take_realm = (msg.get("realm") if isinstance(msg.get("realm"), dict)
+                              else (state.get("realm") or {"kind": "hall"}))
+                if (type(request) is not int or not 0 <= request < 2**32
+                        or not isinstance(position, list) or len(position) != 3
+                        or not all(type(v) is int for v in position)
+                        or take_realm.get("kind") not in ("hall", "home", "dimension")):
+                    send(c, {"type": "error", "message": "Invalid player head request."})
+                    continue
+                # No player head is stored locally, so a take can never
+                # succeed. The official server answers a Hall take with this
+                # rejection (captured shape: realm, request, reason).
+                reason = ("Join an editable world before placing or taking a player head."
+                          if take_realm.get("kind") == "hall" else "No player head is placed there.")
+                send(c, {"type": "player_head_edit_rejected", "realm": take_realm,
+                         "request": request, "reason": reason})
             else:
                 log(f"  (unhandled {t})")
     except Exception as e:

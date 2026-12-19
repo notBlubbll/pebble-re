@@ -275,6 +275,11 @@ following server-side mechanisms:
   server-side on the first Home `peek_realm` page while near the portal cells
   `(64,64,64)`/`(67,64,64)`, which sends `home_portal_opened` and joins Home.
   See PROTOCOL.md's 1602 enum rescan.
+- `watch_realms` streams `watched_poses` for the watched realms until an empty
+  list unsubscribes; `take_player_head` is answered with
+  `player_head_edit_rejected` because no player heads are stored locally; and
+  `mirror_glow` still triggers the Home teleport at charge 255 while now also
+  relaying the charge to realm peers. See PROTOCOL.md.
 - The optional Discord bridge forwards only explicit global chat and is disabled
   without private configuration; see [`DISCORD.md`](DISCORD.md). The optional
   control API is described in [`LOCAL_API.md`](LOCAL_API.md).

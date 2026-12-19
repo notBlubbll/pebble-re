@@ -596,6 +596,11 @@ cells `(64,64,64)` or `67,64,64` and `y` in `63.5..68.5`, the server sends
 `home_portal_opened` and joins the Home realm; a `mirror_glow` with
 `charge:255` while not already in the player's own Home also joins Home.
 
+A `mirror_glow` charge is also relayed to the other players in the same realm as
+`{"type":"mirror_glow","realm":…,"feet":…,"charge":…}` (the captured official
+S>C shape adds the sender's realm and feet position), and the latest charge is
+kept on the session. Charges outside `0..255` are ignored.
+
 Build 2026121207 limits which items can be requested from live creative inventory
 inside the client, before it sends a packet; this is separate from the `/test`
 owner check. Requests that do reach the server use `creative_stack` with numeric
@@ -900,6 +905,15 @@ explicitly recognized (logged and ignored, except the implemented
 `recall_item`, `place_gold_bag`, `wearing_gear`, `drive_cart`, `cage_exit`,
 `lay_field`, `balloon_intent`) have no handler yet; their semantics are not
 established.
+
+`watch_realms` replaces the session's watched-realm list (up to 64 realm refs)
+and streams `watched_poses` snapshots (`realm`, `players`, `motions`) for those
+realms, refreshed on every pose update; an empty list unsubscribes. This matches
+the captured official reaction. `take_player_head` validates
+`realm`/`request`/`position` and answers `player_head_edit_rejected` with the
+same realm and request: the Hall rejection uses the captured official reason,
+while other realms report that no head is placed there because the local server
+stores no player heads.
 
 ## Open questions
 
