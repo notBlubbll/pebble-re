@@ -873,6 +873,13 @@ def save_realm_spawn(key, pos):
 
 CHEST_BLOCK_IDS = {35, 37, 110, 237, 255}
 GRAVESTONE_BLOCK_ID = 237
+# The wire has no explosion marker: TNT and wand blasts arrive as an ordinary
+# edit_blocks batch. A batch that only clears blocks and touches at least this
+# many cells is treated as an explosion for chest protection.
+EXPLOSION_MIN_EDITS = 3
+EYE_HEIGHT = 1.62
+CHEST_REACH = 6.0
+CHEST_NEAREST = 4.0
 
 
 def chests_path(key):
@@ -940,8 +947,16 @@ def _clean_chest_data(raw):
         pkey = pos_key(pos)
         owner = value.get("owner") if isinstance(value.get("owner"), str) else None
         box = value.get("box") if isinstance(value.get("box"), str) else pkey
+        lock_info = value.get("lock")
+        chest_lock = None
+        if (isinstance(lock_info, dict)
+                and isinstance(lock_info.get("id"), str)
+                and re.fullmatch(r"[0-9a-f]{32}", lock_info["id"])):
+            lock_name = lock_info.get("name")
+            chest_lock = {"id": lock_info["id"],
+                          "name": lock_name if isinstance(lock_name, str) else ""}
         cells[pkey] = {"items": items, "owner": owner, "grave": bool(value.get("grave")),
-                       "box": box, "open": bool(value.get("open"))}
+                       "box": box, "open": bool(value.get("open")), "lock": chest_lock}
     revision = raw.get("revision", 0) if isinstance(raw, dict) else 0
     if type(revision) is not int or revision < 0:
         revision = 0
@@ -1022,6 +1037,53 @@ def chest_entries_wire(cells, only_keys=None, viewer_id=None):
                         "filled": bool(cell.get("items")),
                         "open": bool(cell.get("open", False))})
     return entries
+
+
+def chest_lock_of(cell):
+    """Return the lock record ({id, name}) of a chest cell, or None."""
+    lock_info = cell.get("lock") if isinstance(cell, dict) else None
+    if isinstance(lock_info, dict) and isinstance(lock_info.get("id"), str):
+        name = lock_info.get("name")
+        return {"id": lock_info["id"], "name": name if isinstance(name, str) else ""}
+    return None
+
+
+def chest_box_members(cells, pkey):
+    """Every chest cell of the multi-cell chest that contains pkey."""
+    cell = cells.get(pkey)
+    if not isinstance(cell, dict):
+        return []
+    box = cell.get("box") or pkey
+    return [k for k, other in cells.items()
+            if isinstance(other, dict) and (other.get("box") or k) == box]
+
+
+def chest_box_lock(cells, pkey):
+    for member in chest_box_members(cells, pkey):
+        lock_info = chest_lock_of(cells[member])
+        if lock_info is not None:
+            return lock_info
+    return None
+
+
+def chest_box_locked_by_other(cells, pkey, state):
+    """The box lock when this player may not touch the chest, else None."""
+    lock_info = chest_box_lock(cells, pkey)
+    if (lock_info is not None and lock_info["id"] != state["id"]
+            and not is_admin(state)):
+        return lock_info
+    return None
+
+
+def explosion_like_edits(edits):
+    """Best-effort explosion detection: a bulk batch that only clears blocks.
+
+    The wire carries no explosion marker (TNT and wand blasts send ordinary
+    edit_blocks), so a batch that removes blocks and touches at least
+    EXPLOSION_MIN_EDITS cells is treated as an explosion.
+    """
+    return (len(edits) >= EXPLOSION_MIN_EDITS
+            and all(isinstance(e, dict) and e.get("state") == 0 for e in edits))
 
 
 def broadcast_chests_changed(r, cells, only_keys=None, exclude=None):
@@ -2805,6 +2867,113 @@ def set_spawn_here(c, state):
     command_notice(c, state, f"{label} set to {_format_position(pos)}.")
 
 
+def chest_look_target(state, cells):
+    """First chest cell along the player's view ray (reach 6 blocks), or None."""
+    pos = state.get("pos")
+    if not (isinstance(pos, list) and len(pos) == 3
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                    and math.isfinite(v) for v in pos)):
+        return None
+    yaw = state.get("yaw")
+    if (not isinstance(yaw, (int, float)) or isinstance(yaw, bool)
+            or not math.isfinite(yaw)):
+        yaw = 0.0
+    pitch = 0.0
+    motion = state.get("motion")
+    if type(motion) is int:
+        raw = (motion >> 16) & 0xFF
+        pitch = math.radians(raw - 256 if raw >= 128 else raw)
+    eye = [float(pos[0]), float(pos[1]) + EYE_HEIGHT, float(pos[2])]
+    dx = -math.sin(yaw) * math.cos(pitch)
+    dy = math.sin(pitch)
+    dz = -math.cos(yaw) * math.cos(pitch)
+    step = 0.05
+    t = 0.0
+    while t <= CHEST_REACH:
+        pkey = pos_key([math.floor(eye[0] + dx * t),
+                        math.floor(eye[1] + dy * t),
+                        math.floor(eye[2] + dz * t)])
+        if pkey in cells:
+            return list(parse_pos_key(pkey))
+        t += step
+    return None
+
+
+def chest_nearest(state, cells):
+    """Nearest chest cell within 4 blocks of the player, or None."""
+    pos = state.get("pos")
+    if not (isinstance(pos, list) and len(pos) == 3
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                    and math.isfinite(v) for v in pos)):
+        return None
+    eye = [float(pos[0]), float(pos[1]) + EYE_HEIGHT, float(pos[2])]
+    best = None
+    for pkey in cells:
+        cell_pos = parse_pos_key(pkey)
+        center = [cell_pos[0] + 0.5, cell_pos[1] + 0.5, cell_pos[2] + 0.5]
+        dist = math.dist(eye, center)
+        if dist <= CHEST_NEAREST and (best is None or dist < best[0]):
+            best = (dist, list(cell_pos))
+    return best[1] if best is not None else None
+
+
+def chest_lock_command(c, state, parts):
+    """`/lock` / `/lock <x> <y> <z>`: toggle the lock of one whole chest."""
+    realm = state.get("realm") or {"kind": "hall"}
+    key = realm_key(realm)
+    target = None
+    if len(parts) == 4:
+        try:
+            target = _clean_chest_pos([int(v) for v in parts[1:]])
+        except (ValueError, TypeError):
+            command_notice(c, state, "Use /lock or /lock <x> <y> <z>.")
+            return
+    elif len(parts) != 1:
+        command_notice(c, state, "Use /lock or /lock <x> <y> <z>.")
+        return
+    with lock:
+        data = load_chest_data(key)
+        cells = data["cells"]
+        if target is not None:
+            pkey = pos_key(target)
+            if pkey not in cells:
+                command_notice(c, state, "There is no chest at "
+                               f"{target[0]}, {target[1]}, {target[2]}.")
+                return
+        else:
+            hit = chest_look_target(state, cells) or chest_nearest(state, cells)
+            if hit is None:
+                command_notice(c, state, "Look at a chest (or stand within "
+                               "4 blocks of one) to lock it.")
+                return
+            target = hit
+            pkey = pos_key(target)
+        members = chest_box_members(cells, pkey)
+        lock_info = chest_box_lock(cells, pkey)
+        if lock_info is not None:
+            if lock_info["id"] != state["id"] and not is_admin(state):
+                who = lock_info["name"] or "another player"
+                command_notice(c, state, f"Only {who} or an admin can "
+                               "unlock this chest.")
+                return
+            for member in members:
+                cells[member]["lock"] = None
+            data["revision"] = int(data.get("revision", 0)) + 1
+            save_chest_data(key, data)
+            command_notice(c, state, "Chest unlocked.")
+            return
+        if (realm.get("kind") == "home" and realm.get("owner") != state["id"]
+                and not is_admin(state)):
+            command_notice(c, state, "Only the Home owner can lock chests here.")
+            return
+        entry = {"id": state["id"], "name": state.get("name") or ""}
+        for member in members:
+            cells[member]["lock"] = dict(entry)
+        data["revision"] = int(data.get("revision", 0)) + 1
+        save_chest_data(key, data)
+        command_notice(c, state, "Chest locked.")
+
+
 def dot_command(c, state, text):
     """Local cheat commands. A dot-prefixed line never reaches world chat."""
     parts = text.split()
@@ -3043,6 +3212,8 @@ def dot_command(c, state, text):
         send_notice_tests(c, state, reset=True)
     elif head in (".g", ".dupe"):
         command_notice(c, state, "inventory grants need the proxy; the local server can .d")
+    elif head == ".lock":
+        chest_lock_command(c, state, parts)
     else:
         command_notice(c, state, f"unknown cheat command: {head}")
 
@@ -3948,10 +4119,17 @@ def handle(c, addr):
                     data = load_chest_data(key)
                     stores = []
                     locked = []
+                    notices = []
                     for pos in cells_list:
                         pkey = pos_key(pos)
                         cell = data["cells"].get(pkey)
-                        if (isinstance(cell, dict) and cell.get("grave")
+                        refused = chest_box_locked_by_other(data["cells"], pkey, state)
+                        if refused is not None:
+                            locked.append(pkey)
+                            stores.append({"position": pos, "items": []})
+                            notices.append("This chest is locked by "
+                                           f"{refused['name'] or 'another player'}.")
+                        elif (isinstance(cell, dict) and cell.get("grave")
                                 and isinstance(cell.get("owner"), str)
                                 and cell["owner"] != state["id"]):
                             locked.append(pkey)
@@ -3964,6 +4142,8 @@ def handle(c, addr):
                                            "locked": locked, "parts": {}}
                     send(c, {"type": "chest_opened", "realm": r,
                              "request": request, "stores": stores})
+                    for text in notices:
+                        command_notice(c, state, text)
             elif t == "chest_part":
                 r = msg.get("realm") if isinstance(msg.get("realm"), dict) else realm
                 request = msg.get("request")
@@ -3999,7 +4179,8 @@ def handle(c, addr):
                     for pkey in session.get("cells", []):
                         existing = cells.get(pkey)
                         part = session.get("parts", {}).get(pkey)
-                        if pkey in locked:
+                        if (pkey in locked
+                                or chest_box_locked_by_other(cells, pkey, state) is not None):
                             if existing is not None:
                                 existing["open"] = False
                             touched.append(pkey)
@@ -4047,10 +4228,17 @@ def handle(c, addr):
                     cells = data["cells"]
                     stores = []
                     changed_entries = []
+                    notices = []
                     dirty = False
                     for pos in cells_list:
                         pkey = pos_key(pos)
                         cell = cells.get(pkey)
+                        refused = chest_box_locked_by_other(cells, pkey, state)
+                        if refused is not None:
+                            stores.append({"position": pos, "items": []})
+                            notices.append("This chest is locked by "
+                                           f"{refused['name'] or 'another player'}.")
+                            continue
                         if cell is None:
                             cell = {"items": [], "owner": None, "grave": False,
                                     "box": f"chest:{pkey}", "open": True}
@@ -4069,6 +4257,8 @@ def handle(c, addr):
                                            "cells": [pos_key(pos) for pos in cells_list]}
                     send(c, {"type": "chest_opened", "realm": r,
                              "request": request, "stores": stores})
+                    for text in notices:
+                        command_notice(c, state, text)
                     if dirty:
                         broadcast_chests_changed(r, cells,
                                                  {pos_key(e["position"]) for e in changed_entries})
@@ -4094,6 +4284,12 @@ def handle(c, addr):
                         cell = {"items": [], "owner": None, "grave": False,
                                 "box": f"chest:{pkey}", "open": False}
                         cells[pkey] = cell
+                    refused = chest_box_locked_by_other(cells, pkey, state)
+                    if refused is not None:
+                        send(c, {"type": "chest_edited", "realm": r, "edit": edit, "kept": True})
+                        command_notice(c, state, "This chest is locked by "
+                                       f"{refused['name'] or 'another player'}.")
+                        continue
                     if (cell.get("grave") and isinstance(cell.get("owner"), str)
                             and cell["owner"] != state["id"]):
                         send(c, {"type": "chest_edited", "realm": r, "edit": edit, "kept": True})
@@ -4684,18 +4880,37 @@ def handle(c, addr):
                         ed = load_edits(key)
                         chest_data = load_chest_data(key)
                         chest_cells = chest_data["cells"]
+                        explosion = explosion_like_edits(edits)
                         corrected = []
                         broken = []
+                        refusals = []
                         for edit in edits:
                             pos = list(edit["position"])
                             new_state = edit["state"]
                             prev, prev_material = current_block_cell(r, tuple(pos))
-                            prev_edit = {"position": pos, "state": prev}
+                            prev_edit = {"position": pos,
+                                         "state": prev if isinstance(prev, int) else 0}
                             if prev_material is not None:
                                 prev_edit["material"] = prev_material
+                            cell = chest_cells.get(pos_key(pos))
+                            refused = chest_box_locked_by_other(chest_cells, pos_key(pos), state)
+                            if refused is not None and new_state != prev:
+                                # Only the locking player (or an admin) may
+                                # change a locked chest; echo the old state so
+                                # the client restores it.
+                                corrected.append(prev_edit)
+                                refusals.append("This chest is locked by "
+                                                f"{refused['name'] or 'another player'}.")
+                                continue
+                            if explosion and cell is not None and new_state != prev:
+                                # TNT/wand blasts are bulk air edits; a chest
+                                # must survive them like the client protects
+                                # other chest types.
+                                corrected.append(prev_edit)
+                                refusals.append("Chests cannot be destroyed by explosions.")
+                                continue
                             if (isinstance(prev, int) and (prev >> 6) == GRAVESTONE_BLOCK_ID
                                     and new_state != prev):
-                                cell = chest_cells.get(pos_key(pos))
                                 owner = cell.get("owner") if isinstance(cell, dict) else None
                                 if isinstance(owner, str) and owner != state["id"]:
                                     # Non-owners cannot break or replace someone else's
@@ -4783,6 +4998,8 @@ def handle(c, addr):
                                                      set(removed_cells))
                         for owner in affected_owners:
                             send_grave_owned(owner, r, key)
+                        for text in dict.fromkeys(refusals):
+                            command_notice(c, state, text)
                 except (ValueError, KeyError, TypeError, struct.error, OSError) as exc:
                     log(f"block edit rejected: {exc!r}")
                     send(c, {"type": "error", "message": "Could not save block edits"})

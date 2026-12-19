@@ -533,6 +533,18 @@ halfblock placement correction only applies when placing a non-zero block onto
 a non-gravestone shape cell, so breaking gravestones and other shaped blocks
 removes them instead of moving the break one cell up.
 
+Chest locks (`/lock`, wire form `.lock`) are stored in the same per-cell chest
+record as `lock: {"id": <player id>, "name": <name at lock time>}` and apply to
+the whole multi-cell box; they are not exposed in `chests`/`chests_changed`
+entries. A locked chest refuses every other player (the locker and admins are
+exempt): `open_chest`/`open_live_chest` answer `chest_opened` with empty stores
+plus a head-less command notice, `edit_chest` answers `chest_edited` with
+`kept:true`, and `edit_blocks` is acknowledged with the sender's exact batch
+and then followed by a `blocks_changed` carrying the current cell so the
+client restores it (the same ack-then-correct flow used for denied gravestone
+breaks). A refusal never persists or broadcasts the refused edit. Bulk air
+batches (explosions/TNT) cannot remove chest cells either.
+
 The client keeps an edit batch pending and retries the whole batch every ~3.2 s
 until a `blocks_changed` with `by` equal to its own player id echoes the exact
 batch it sent (same edit count, positions and states). When the server corrects

@@ -228,6 +228,11 @@ following server-side mechanisms:
   store saves on a background worker with latest-snapshot-wins (tests call
   `FlushVehicleSaves()` before reading SQL) so minecart move/break handling
   does not wait for a SQL round-trip.
+- **Chest locks and explosion protection:** `.lock` (the wire form of `/lock`)
+  stores the locking player on the chest and refuses other players' open,
+  edit and break requests; chests also survive explosion-style bulk edits.
+  See [`CHESTS.md`](CHESTS.md) for the semantics, persistence and the
+  TNT/dimension analysis.
 - **Rails, minecarts and shell boats:** live 1602 testing confirmed rail
   placement uses `edit_blocks` (block id 45) and minecarts use `place_vehicle`
   with `state.kind:0`, `stack:{id:315}` and `cell`, followed by `ride_vehicle`

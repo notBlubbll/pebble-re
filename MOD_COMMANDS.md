@@ -466,6 +466,7 @@ select the shape; see [`docs/LOCAL_SERVER.md`](docs/LOCAL_SERVER.md).
 | `.g`, `.dupe` | emulator dot command | Print a notice that inventory grants need the proxy; the local server can only drop items. |
 | `.heads` / `.head` | emulator dot command | Send the head-test notice battery. |
 | `.tests` / `.test` | emulator dot command | Send the notice-test battery. |
+| `.lock`, `.lock <x> <y> <z>` | emulator dot command | Toggle a lock on one whole chest: the chest cell you are looking at (reach 6 blocks) or the nearest one within 4 blocks, or the explicit cell. The locking player (or an admin) can unlock it; other players are refused when opening, editing or breaking a locked chest, and locked chests survive explosions. In a Home realm only the Home owner (or an admin) may lock. `/lock` reaches this after slash-prefix rewriting. |
 
 **1602 server verdicts (static):** keep `pong_nonce`/`PB_ECHO_NONCES` (the v4
 reply +1 still latches ground ledger, pose motion, mob frames and channel chat),
