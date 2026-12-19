@@ -727,6 +727,54 @@ def valid_outfit(outfit):
             return False
     return True
 
+CREATIVE_HOME_PREFIX = "flat-"
+# Ground top matches the Hall's y=64 walking level; layers are (y, block id).
+CREATIVE_HOME_GROUND = 64
+CREATIVE_HOME_LAYERS = ((58, 9), (59, 1), (60, 1), (61, 1), (62, 3), (63, 3), (64, 4))
+CREATIVE_HOME_CUSTOM = {
+    "kind": "void", "id": "creative-flat", "weight": 0,
+    "sky": "#9fc4ff", "fog": "#dfe8ff", "time": "noon", "day_speed": 0,
+    "haze": 0, "structures": False, "trees": {"leaves": False},
+}
+
+
+def creative_home_key(ident):
+    return CREATIVE_HOME_PREFIX + str(ident)
+
+
+def creative_home_owner(key):
+    if isinstance(key, str) and key.startswith(CREATIVE_HOME_PREFIX):
+        owner = key[len(CREATIVE_HOME_PREFIX):]
+        if re.fullmatch(r"[0-9a-f]{32}", owner):
+            return owner
+    return None
+
+
+def is_creative_home_key(key):
+    return creative_home_owner(key) is not None
+
+
+def creative_home_seed(ident):
+    digest = hashlib.sha256(("pebble-creative-home:" + ident).encode()).digest()
+    return int.from_bytes(digest[:8], "little")
+
+
+def creative_home_title(owner, viewer=None):
+    if viewer == owner:
+        return "Your Creative Home"
+    with lock:
+        peer = SESSIONS.get(owner)
+        name = peer.get("name") if peer else None
+    return f"{name}'s Creative Home" if name else "Creative Home"
+
+
+def creative_home_info(owner, viewer=None):
+    """DimensionInfo for one player's Creative Home (flat clientside world)."""
+    return {"key": creative_home_key(owner),
+            "title": creative_home_title(owner, viewer),
+            "seed": creative_home_seed(owner), "terrain": 8,
+            "custom": dict(CREATIVE_HOME_CUSTOM)}
+
 def home_seed(ident):
     """Persist a per-owner seed without changing existing legacy worlds."""
     if not isinstance(ident, str) or not re.fullmatch(r"[0-9a-f]{32}", ident):
@@ -1185,12 +1233,13 @@ def migrate_realm_folders():
 migrate_realm_folders()
 
 
-def progress_path(ident):
-    return os.path.join(STATE, f"progress-{ident}.json")
+def progress_path(ident, slot="normal"):
+    suffix = "-creative" if slot == "creative" else ""
+    return os.path.join(STATE, f"progress-{ident}{suffix}.json")
 
-def load_progress(ident):
+def load_progress(ident, slot="normal"):
     try:
-        with open(progress_path(ident), encoding="utf-8") as f:
+        with open(progress_path(ident, slot), encoding="utf-8") as f:
             pages = json.load(f)
         if not isinstance(pages, list) or not pages:
             raise ValueError("invalid saved progress")
@@ -1198,7 +1247,7 @@ def load_progress(ident):
     except FileNotFoundError:
         return None
 
-def save_progress(ident, pages, total):
+def save_progress(ident, pages, total, slot="normal"):
     # Both directions split a *single* gzip stream into 7500-byte chunks.
     blob = b"".join(base64.b64decode(pages[i]["data"], validate=True) for i in range(total))
     decoder = zlib.decompressobj(31)
@@ -1211,11 +1260,11 @@ def save_progress(ident, pages, total):
     out = [{"type": "progress", "index": i, "total": len(chunks),
             "data": base64.b64encode(chunk).decode("ascii")}
            for i, chunk in enumerate(chunks)]
-    tmp = progress_path(ident) + ".tmp"
+    tmp = progress_path(ident, slot) + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(out, f)
-    os.replace(tmp, progress_path(ident))
-    log(f"profile saved ({len(out)} pages, {len(data)} bytes)")
+    os.replace(tmp, progress_path(ident, slot))
+    log(f"profile saved ({len(out)} pages, {len(data)} bytes, slot {slot})")
 
 def progress_with_guest_mirror(pages):
     """Optionally offer a mirror on login, without modifying the saved file."""
@@ -1318,6 +1367,50 @@ def refresh_hub_portal_clients():
     if refreshed:
         log(f"hub portals: refreshing {refreshed} client(s)")
     return refreshed
+
+
+def reconnect_client(c, state, reason=""):
+    """Close the client socket so it reconnects at once and reloads progress."""
+    state["reconnect_pending"] = True
+    try:
+        c.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh", 1, 0))
+    except OSError:
+        pass
+    try:
+        c.close()
+    except OSError:
+        pass
+    log(f"reconnect: {state.get('name')} ({reason})")
+
+
+def request_slot_swap(c, state, slot, pending_realm, notice):
+    """Move the next connection to another progress slot, then reconnect.
+
+    This session keeps its slot, so an in-flight save can never land in the
+    other inventory; the swap is stored in the player record and takes effect
+    on the reconnect. If a save batch is still uploading, wait for its ack
+    before closing the socket.
+    """
+    ident = state["id"]
+    with lock:
+        player = load_player(ident)
+        player["inventory_slot"] = slot
+        player["pending_realm"] = pending_realm
+        if slot == "creative" and not player.get("mode_before_creative"):
+            player["mode_before_creative"] = (state.get("mode")
+                                              or player.get("mode", "creative"))
+        save_player(ident, player)
+    command_notice(c, state, notice)
+    if state.get("save_in_flight"):
+        state["swap_after_save"] = True
+    else:
+        reconnect_client(c, state, f"slot {slot}")
+
+
+def finish_save_batch(c, state):
+    state["save_in_flight"] = False
+    if state.pop("swap_after_save", False):
+        reconnect_client(c, state, "slot swap after save")
 
 
 def rotate_hub_portals(slot=None):
@@ -2356,12 +2449,17 @@ def spawn_ground_item(c, state, item_id, count):
 def realm_catalog():
     """Return the dimension entries the local server exposes to the client."""
     keys = list(dict.fromkeys(FEATURED_DIMENSIONS +
-                [key[10:] for key in REALMS if key.startswith("dimension:")]))[:64]
+                [key[10:] for key in REALMS if key.startswith("dimension:")
+                 and not is_creative_home_key(key[10:])]))[:64]
     return [dimension_info({"kind": "dimension", "key": key}) for key in keys]
 
 
-def send_realm_list(c):
+def send_realm_list(c, state=None):
     dimensions = realm_catalog()
+    ident = state.get("id") if isinstance(state, dict) else None
+    if isinstance(ident, str) and ident:
+        # A Creative Home is private: only its owner sees it in the directory.
+        dimensions = dimensions + [creative_home_info(ident, ident)]
     send(c, {"type": "realms", "dimensions": [d["key"] for d in dimensions]})
     send(c, {"type": "dimension_directory", "dimensions": dimensions})
 
@@ -2384,6 +2482,9 @@ def realm_info_text(state):
         return "Realm: home"
     if kind == "dimension":
         key = realm.get("key")
+        owner = creative_home_owner(key)
+        if owner is not None:
+            return f"Realm: {creative_home_title(owner, state.get('id'))} (flat)"
         info = ((HUB_DIMENSIONS.get(key) or REFERENCE_DIMENSIONS.get(key, {}))
                 if isinstance(key, str) else {})
         title = info.get("title")
@@ -2668,15 +2769,23 @@ def resolve_local_realm(state, query):
     if not isinstance(query, str) or not query:
         return None, None, None
     key_cf = query.casefold()
+    if key_cf in ("flat", "creative", "creative home", "my creative home"):
+        return ({"kind": "dimension", "key": creative_home_key(state["id"])},
+                "Your Creative Home", "creative")
     if key_cf in ("hall", "the hall", "hallway"):
         return {"kind": "hall"}, "Hall", "hall"
     if key_cf in ("home", "my home"):
         return {"kind": "home", "owner": state["id"]}, "Home", "home"
     dimensions = dict(REFERENCE_DIMENSIONS)
     dimensions.update(HUB_DIMENSIONS)
+    if isinstance(state.get("id"), str):
+        dimensions[creative_home_key(state["id"])] = creative_home_info(
+            state["id"], state["id"])
     for key in REALMS:
         if key.startswith("dimension:"):
             dim_key = key[10:]
+            if is_creative_home_key(dim_key):
+                continue
             dimensions.setdefault(dim_key, {"key": dim_key, "title": dim_key})
     match = None
     if query in dimensions:
@@ -2712,8 +2821,11 @@ def resolve_local_realm(state, query):
     return None, None, None
 
 
-def realm_list_lines(query=""):
-    dimensions = realm_catalog()
+def realm_list_lines(query="", state=None):
+    dimensions = list(realm_catalog())
+    ident = state.get("id") if isinstance(state, dict) else None
+    if isinstance(ident, str) and ident:
+        dimensions.append(creative_home_info(ident, ident))
     by_title = {}
     for entry in dimensions:
         title = (entry.get("title") or entry.get("key") or "").casefold()
@@ -2824,6 +2936,38 @@ def set_spawn_here(c, state):
         return
     label = "Hall spawn" if key == "hall" else "Spawn point"
     command_notice(c, state, f"{label} set to {_format_position(pos)}.")
+
+
+def flat_command(c, state, arg_text):
+    """`/flat [player]`: enter your Creative Home, or visit another player's."""
+    if not arg_text:
+        owner, label = state["id"], "Your Creative Home"
+    else:
+        wanted = arg_text.lstrip("@").casefold()
+        with lock:
+            peers = [peer for peer in SESSIONS.values()
+                     if peer.get("joined") and isinstance(peer.get("name"), str)]
+        target = next((peer for peer in peers
+                       if peer["name"].casefold() == wanted), None)
+        if target is None:
+            matches = [peer for peer in peers
+                       if peer["name"].casefold().startswith(wanted)]
+            if len(matches) == 1:
+                target = matches[0]
+        if target is None:
+            command_notice(c, state, f"No online player named {arg_text}.")
+            return
+        if target["id"] == state["id"]:
+            owner, label = state["id"], "Your Creative Home"
+        else:
+            owner, label = target["id"], f"{target['name']}'s Creative Home"
+    realm = {"kind": "dimension", "key": creative_home_key(owner)}
+    # The client may not have the private directory entry; hand it the metadata
+    # before the join so it selects the flat/void generator instead of a default.
+    send(c, {"type": "dimension_added",
+             "dimension": dimension_info(realm, state.get("id"))})
+    join_realm(c, state, realm)
+    command_notice(c, state, f"Joining {label}")
 
 
 def dot_command(c, state, text):
@@ -2961,8 +3105,8 @@ def dot_command(c, state, text):
     elif head in (".realm", ".dimension"):
         if not arg_text or arg_text.casefold() == "list":
             if arg_text.casefold() == "list":
-                send_realm_list(c)
-                for line in realm_list_lines():
+                send_realm_list(c, state)
+                for line in realm_list_lines(state=state):
                     command_notice(c, state, line)
             else:
                 command_notice(c, state, realm_info_text(state))
@@ -2985,8 +3129,8 @@ def dot_command(c, state, text):
                 suffix = "'s realm" if kind == "player" else ""
                 command_notice(c, state, f"Joining {label}{suffix}")
     elif head == ".realms":
-        send_realm_list(c)
-        for line in realm_list_lines(arg_text):
+        send_realm_list(c, state)
+        for line in realm_list_lines(arg_text, state):
             command_notice(c, state, line)
     elif head in (".go", ".goto", ".join"):
         if not arg_text:
@@ -3024,6 +3168,8 @@ def dot_command(c, state, text):
             else:
                 join_realm(c, state, {"kind": "home", "owner": target["id"]})
                 command_notice(c, state, f"Joining {target['name']}'s home")
+    elif head == ".flat":
+        flat_command(c, state, arg_text)
     elif head == ".random" and len(parts) == 1:
         dimensions = realm_catalog()
         current = (state.get("realm") or {}).get("key")
@@ -3733,7 +3879,14 @@ def handle(c, addr):
                     if first_hello:
                         state["new_player"] = is_new_player(ident)
                         state["look"] = load_look(ident)
-                        state["mode"] = load_player(ident).get("mode", "creative")
+                        record = load_player(ident)
+                        state["mode"] = record.get("mode", "creative")
+                        slot = record.get("inventory_slot")
+                        state["inventory_slot"] = slot if slot in ("normal", "creative") else "normal"
+                        pending_realm = record.get("pending_realm")
+                        state["pending_realm"] = pending_realm if isinstance(pending_realm, dict) else None
+                        state["mode_before_creative"] = record.get("mode_before_creative")
+                        state["save_in_flight"] = False
                     CLIENTS[ident], SESSIONS[ident] = c, state
                     # Complete registration and the announcement atomically so
                     # a later connection cannot receive an earlier join notice
@@ -3853,7 +4006,7 @@ def handle(c, addr):
                 send_snapshot(c, r, state.get("id"))
                 maybe_send_day_clock(c, state, force=True)
             elif t == "get_progress":
-                saved = load_progress(state["id"])
+                saved = load_progress(state["id"], state.get("inventory_slot", "normal"))
                 # The official server uses this sentinel for a first login;
                 # let the client generate its own initial progress/inventory.
                 pages = saved if saved else [{"type": "progress", "index": 0, "total": 0, "data": ""}]
@@ -4348,10 +4501,19 @@ def handle(c, addr):
                 send(c, {"type": "recent_paintings",
                          "ids": [p["id"] for p in snapshot[:9]]})
             elif t == "list_realms":
-                send_realm_list(c)
+                send_realm_list(c, state)
             elif t == "lookup_dimensions":
-                dimensions = [dimension_info({"kind": "dimension", "key": key})
-                              for key in msg.get("names", []) if isinstance(key, str)]
+                dimensions = []
+                current = realm_key(state.get("realm") or {})
+                for key in msg.get("names", []):
+                    if not isinstance(key, str):
+                        continue
+                    owner = creative_home_owner(key)
+                    if (owner is not None and owner != state.get("id")
+                            and current != realm_key({"kind": "dimension", "key": key})):
+                        continue
+                    dimensions.append(dimension_info({"kind": "dimension", "key": key},
+                                                     state.get("id")))
                 send(c, {"type": "dimension_entries", "request": msg.get("request"),
                          "dimensions": dimensions})
             elif t == "friends_page":
@@ -4542,6 +4704,9 @@ def handle(c, addr):
                     slash_cmd = slash_parts[0].lower() if slash_parts else ""
                     if slash_cmd in ("pos", "coords") and len(slash_parts) == 1:
                         command_notice(c, state, position_text(state))
+                    elif slash_cmd == "flat":
+                        flat_command(c, state,
+                                     slash_text.split(None, 1)[1] if len(slash_parts) > 1 else "")
                     elif slash_cmd in ("setspawn", "spawnpoint") and len(slash_parts) == 1:
                         set_spawn_here(c, state)
                     elif slash_cmd == "tp":
@@ -4617,6 +4782,9 @@ def handle(c, addr):
                         send(c, {"type": "error", "message": "Use the world's Hallway menu or /dim hall to switch."})
                     elif cmd == "home":
                         join_realm(c, state, {"kind": "home", "owner": state["id"]})
+                    elif cmd == "flat":
+                        flat_command(c, state,
+                                     text[1:].split(None, 1)[1] if len(parts) > 1 else "")
                     elif cmd in ("visit", "go") and len(parts) == 2:
                         # Enter another player's Home realm. The server owns the
                         # join; the client's mirror check is only a local gate.
@@ -4675,6 +4843,7 @@ def handle(c, addr):
                     state["pages"] = {}
                     state["page_total"] = None
                     send(c, {"type": "error", "message": "Invalid progress page"})
+                    finish_save_batch(c, state)
                     continue
                 if idx == 0:
                     state["pages"] = {}
@@ -4683,12 +4852,15 @@ def handle(c, addr):
                     state["pages"] = {}
                     state["page_total"] = None
                     send(c, {"type": "error", "message": "Incomplete progress save"})
+                    finish_save_batch(c, state)
                     continue
                 state["pages"][idx] = msg
+                state["save_in_flight"] = True
                 if len(state["pages"]) == total:
                     try:
                         with lock:
-                            save_progress(state["id"], state["pages"], total)
+                            save_progress(state["id"], state["pages"], total,
+                                          state.get("inventory_slot", "normal"))
                     except (ValueError, OSError, KeyError, zlib.error) as exc:
                         log(f"progress save rejected: {exc!r}")
                         send(c, {"type": "error", "message": "Could not save progress"})
@@ -4697,6 +4869,7 @@ def handle(c, addr):
                     finally:
                         state["pages"] = {}
                         state["page_total"] = None
+                        finish_save_batch(c, state)
             elif t == "edit_blocks":
                 r = msg.get("realm") or state.get("realm") or realm
                 key = realm_key(r)
@@ -4902,13 +5075,22 @@ def new_realm(r):
             pass
     info = ((HUB_DIMENSIONS.get(r.get("key")) or REFERENCE_DIMENSIONS.get(r.get("key"), {}))
             if r.get("kind") == "dimension" else {})
+    if r.get("kind") == "dimension" and is_creative_home_key(r.get("key")):
+        info = {"seed": creative_home_seed(creative_home_owner(r["key"])),
+                "terrain": 8}
     seed = info.get("seed", seed)
     return {"revision": max(1342, load_revision(realm_key(r))) if hall else load_revision(realm_key(r)),
             "seed": None if hall else seed,
             "terrain": None if hall else info.get("terrain", 8),
             "cells": HALL_CELLS if hall else (CELLS if r == {"kind": "home", "owner": FIXED} else "")}
 
-def dimension_info(r):
+def dimension_info(r, viewer_id=None):
+    key = r["key"]
+    if is_creative_home_key(key):
+        ent = REALMS.setdefault(realm_key(r), new_realm(r))
+        info = creative_home_info(creative_home_owner(key), viewer_id)
+        info.update({"seed": ent["seed"], "terrain": ent["terrain"]})
+        return info
     ent = REALMS.setdefault(realm_key(r), new_realm(r))
     info = dict(REFERENCE_DIMENSIONS.get(r["key"], {}))
     if r["key"] in HUB_DIMENSIONS:
@@ -5261,6 +5443,30 @@ def send_snapshot(c, r, viewer_id=None):
 def join_realm(c, state, r):
     with lock:
         previous = state.get("realm") if state.get("joined") else None
+        was_creative = (isinstance(previous, dict)
+                        and is_creative_home_key(previous.get("key")))
+        now_creative = is_creative_home_key((r or {}).get("key"))
+        pending = state.get("pending_realm")
+        if isinstance(pending, dict):
+            # The reconnect that swapped the progress slot asked for a realm;
+            # the client's own join (from the loaded save location) is only a
+            # hint, so redirect the first join to the remembered destination.
+            state.pop("pending_realm", None)
+            if pending != r:
+                r = pending
+                now_creative = is_creative_home_key(r.get("key"))
+            player = load_player(state["id"])
+            if player.pop("pending_realm", None) is not None:
+                save_player(state["id"], player)
+        slot = state.get("inventory_slot", "normal")
+        if now_creative and slot != "creative":
+            request_slot_swap(c, state, "creative", r,
+                              "Joining your Creative Home - reconnecting to swap inventory.")
+            return
+        if not now_creative and slot == "creative":
+            request_slot_swap(c, state, "normal", r,
+                              "Leaving your Creative Home - reconnecting to restore inventory.")
+            return
         state["joined"] = True
         state["realm"] = r
         if previous != r:
@@ -5291,8 +5497,22 @@ def join_realm(c, state, r):
                      "terrain": ent["terrain"], "revision": ent["revision"],
                      "editable": True})
         send(c, {"type": "operator", "op": is_admin(state)})
-        # Joining a world must not enforce a game mode; the client keeps its
-        # own current mode unless an explicit /gamemode arrives.
+        # Joining an ordinary world must not enforce a game mode; a Creative
+        # Home switches to creative on entry and restores the previous mode on
+        # leave (the client keeps its own mode otherwise).
+        if now_creative and not was_creative:
+            if not state.get("mode_before_creative"):
+                state["mode_before_creative"] = (state.get("mode")
+                                                 or load_player(state["id"]).get("mode", "creative"))
+                player = load_player(state["id"])
+                player["mode_before_creative"] = state["mode_before_creative"]
+                save_player(state["id"], player)
+            set_player_mode(c, state, "creative")
+        elif not now_creative and state.get("mode_before_creative"):
+            set_player_mode(c, state, state.pop("mode_before_creative"))
+            player = load_player(state["id"])
+            player.pop("mode_before_creative", None)
+            save_player(state["id"], player)
         maybe_send_day_clock(c, state, force=True)
         send_outfit_snapshot(c, state)
         relay_outfit(state)

@@ -84,6 +84,11 @@ contain account credentials and personal game data; do not publish it.
   sent one `progress_saved` after the last page, not one per page.
 - Progress JSON includes `location`, `inventory`, `book`, portal data and other
   player state. World blocks are persisted separately with `edit_blocks`.
+- The local servers keep two progress slots per player: the normal save and a
+  creative save used only inside the private Creative Home. `get_progress` is
+  served from the slot the session logged in with, and `save_progress` writes to
+  that same slot; changing slots therefore requires a reconnect, because the
+  client applies `progress` only at login.
 - The client sent `join` when switching through its normal UI; the server
   replied with `joined`, and the client then requested a block snapshot. Hall
   has `seed:null`, `editable:false`, and no terrain field. Ordinary edits are
@@ -190,6 +195,14 @@ without a timestamp expire immediately). Do not assume the illustrative
 examples above constitute a full working transaction.
 
 ### Local service limitations
+
+Dimension `custom` objects are dimension-pack entries. `kind` values observed in
+the built-in pack and official traffic are `overworld`, `void` and `sky` (sky
+forms `replica`, `grid`, `empty void`, `curved void`); other fields include
+`id`, `weight`, `sky`, `fog`, `fog_distance`, `haze`, `time`, `day_speed`,
+`trees`, `structures` and `place`. The local Creative Home uses the known shape
+`{"kind":"void","id":"creative-flat",...}`. How the client treats an unknown
+`kind` is unverified, so do not invent one.
 
 The local emulator can use selected dimension metadata, shared books, and shop
 product descriptions from the private recording. Set `PEBBLE_REFERENCE_CAPTURE`
@@ -562,7 +575,11 @@ The 1207 client keeps the Hall's realm portals in saved progress:
 `book.return_doors`/`book.came` hold the matching return doors, and
 `book.list` holds the destination `Dim` records (seed, recipe, title).
 The client requests `get_progress` only during login and ignores mid-session
-`progress` frames (also noted in `_re/proxy.py`). Official captures contain no
+`progress` frames (also noted in `_re/proxy.py`). The Creative Home inventory
+swap relies on that: the server stores the next session's slot plus a pending
+destination, resets the socket (`SO_LINGER(1,0)`), the client reconnects by
+itself, and the first `join` after login is redirected to the pending realm. See
+[`docs/CREATIVE_HOME.md`](docs/CREATIVE_HOME.md). Official captures contain no
 server message that rotates Hall portals; `portal_opened`/`portal_lead` are
 used for player portals and new dimensions arrive through `dimension_added`.
 

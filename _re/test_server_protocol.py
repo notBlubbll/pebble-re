@@ -26,6 +26,7 @@ PLAYER = "00000000000000000000000000000002"
 HOME = {"kind": "home", "owner": PLAYER}
 HALL = {"kind": "hall"}
 DIM = {"kind": "dimension", "key": "book-0123456789abcdef"}
+FLAT = "flat-" + PLAYER
 
 
 def join_notice_text(name, joined, action):
@@ -3030,7 +3031,7 @@ class ServerProtocol(unittest.TestCase):
         self.wire.send({"type": "channel_chat", "text": ".realm nope", "global": True})
         self.assertEqual(self.reply(), "Unknown realm: nope")
         self.wire.send({"type": "channel_chat", "text": ".realms Test", "global": True})
-        self.assertEqual(self.wire.until("realms")["dimensions"], [DIM["key"]])
+        self.assertEqual(self.wire.until("realms")["dimensions"], [DIM["key"], FLAT])
         directory = self.wire.until("dimension_directory")
         self.assertEqual(directory["dimensions"][0]["key"], DIM["key"])
         header = self.reply()
@@ -3149,9 +3150,11 @@ class ServerProtocol(unittest.TestCase):
 
     def test_reference_worlds_shop_and_leaderboard(self):
         self.wire.send({"type": "list_realms"})
-        self.assertEqual(self.wire.until("realms")["dimensions"], [DIM["key"]])
+        self.assertEqual(self.wire.until("realms")["dimensions"], [DIM["key"], FLAT])
 
-        self.assertEqual(self.wire.until("dimension_directory")["dimensions"], [self.world])
+        directory = self.wire.until("dimension_directory")["dimensions"]
+        self.assertEqual(directory[0], self.world)
+        self.assertEqual(directory[-1]["key"], FLAT)
         self.wire.send({"type": "lookup_dimensions", "request": 7, "names": [DIM["key"]]})
         entries = self.wire.until("dimension_entries")
         self.assertEqual(entries["request"], 7)
@@ -3177,7 +3180,7 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(row["standing"], {"worth": 25, "worlds": 1})
         self.assertTrue(row["online"])
         self.wire.send({"type": "list_realms"})
-        self.assertEqual(self.wire.until("realms")["dimensions"], [DIM["key"]])
+        self.assertEqual(self.wire.until("realms")["dimensions"], [DIM["key"], FLAT])
 
     def test_auction_list_buy_cancel_and_claim(self):
         self.join(HALL)
@@ -3316,8 +3319,8 @@ class ServerProtocol(unittest.TestCase):
         self.reference = capture
         self.start_server()
         self.wire.send({"type": "list_realms"})
-        self.assertEqual(len(self.wire.until("realms")["dimensions"]), 64)
-        self.assertEqual(len(self.wire.until("dimension_directory")["dimensions"]), 64)
+        self.assertEqual(len(self.wire.until("realms")["dimensions"]), 65)
+        self.assertEqual(len(self.wire.until("dimension_directory")["dimensions"]), 65)
         self.wire.send({"type": "get_shared_books"})
         self.assertIn("destination", self.wire.until("shared_book")["book"])
         self.wire.send({"type": "shop_ask", "act": "Look"})

@@ -14,6 +14,12 @@ outside its configured save root; complete isolation is not established.
 Realm saves live in one folder per realm under `STATE`: `STATE/hall/edits.json`,
 `STATE/home_<owner>/edits.json`, and `STATE/realm_<dimension-key>/edits.json`
 (legacy flat `STATE/edits-*.json` files are migrated automatically on startup).
+Progress saves have two slots per player: `STATE/progress-<id>.json` (normal) and
+`STATE/progress-<id>-creative.json` (used inside the private Creative Home).
+`/flat` swaps the slot and forces a client reconnect (the client only applies
+progress at login), then a pending realm join puts the player in the Creative
+Home; any realm switch leaves it, restores the previous mode and reconnects
+again. See [`CREATIVE_HOME.md`](CREATIVE_HOME.md).
 Realm spawn points saved with `/setspawn` (or `.setspawn` / `.spawnpoint`) use
 the same folders, e.g. `STATE/hall/spawn.json` with `{"position": [x, y, z]}`.
 The built-in clientside `/spawn` and `/hub` read the Hall spawn from
