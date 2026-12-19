@@ -555,6 +555,21 @@ decoding, sorting and re-encoding 675k cells on every revision change; this
 removes the multi-second delay when entering the Hall through a portal or
 `/hub`.
 
+### Real Hall peek (`/hall`)
+
+`/hall` (server dot command `.hall`) visits the real official Hall read-only.
+On the wire it is deliberately indistinguishable from our Hub: `joined` carries
+`realm: {"kind":"hall"}`, `seed: null` and no `terrain` field, so the client
+renders its hardcoded Hall base template. Internally the session is keyed
+`hall:real-hall`, separate from our Hub's `hall`: snapshots use the configured
+official capture (`PEBBLE_REAL_HALL_CELLS`, default `_re/hall_cells.txt`;
+C# `hub.realHallCellsFile`) with none of our saved edits, and an empty `signs`
+snapshot is pushed on join. `block_snapshot_cells` frames also carry
+`realm: {"kind":"hall"}`. `edit_blocks` is acknowledged to the sender with the
+exact batch and then reverted with a corrected `blocks_changed` (`by: ""`);
+nothing is persisted. Replies: `Joining the real Hall` on join and
+`The real Hall is read-only.` for rejected edits.
+
 ### Hall portal rotation
 
 The 1207 client keeps the Hall's realm portals in saved progress:
