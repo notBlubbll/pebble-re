@@ -204,7 +204,7 @@ stops after the first press. It foregrounds the window before sending any keys.
 | `--mod FILE.pbmod` | optional custom package (repeatable); replaces the built-in set |
 | `--mods-dir DIR` | directory of `*.pbmod` packages instead of the built-in set |
 | `--layout streamed/normal/none` | `PEBBLE_LAYOUT` for the launched client (default `streamed`, 2496-block wrap; `normal` = 1248; `none` leaves it unset) |
-| `--world-size BLOCKS` | experimental opt-in: patch the world chunk-grid width (16..4096, multiple of 16); see `../../docs/WORLD_SIZE.md` |
+| `--world-size BLOCKS` | experimental opt-in: patch the world chunk-grid width (112..4096, multiple of 16); see `../../docs/WORLD_SIZE.md` |
 
 `--local` and `--proxy` are mutually exclusive and only fill values you did not
 pass explicitly.

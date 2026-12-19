@@ -22,7 +22,10 @@ default network world is 2496 blocks wide and wraps there; the legacy flag
 selects mode 1 (384 blocks, the Python GUI client's default wire wrap).
 
 This module patches every immediate operand that differs from the requested
-width, so every layout mode builds the same requested width.  It is an opt-in experiment: it is not part of
+width, so every layout mode builds the same requested width.  The minimum is
+112 blocks (7 chunks): at 32 blocks the terrain structure placement range
+`gen_range(48 .. S*16-48)` is empty and fastrand panics, which the client
+reports as "Could not build that realm.".  It is an opt-in experiment: it is not part of
 ``build_pbmod.default_mods`` and does not change the default roster.
 
 Not controlled here: the Hall's fixed 128x128 template, and any world that is
@@ -47,7 +50,11 @@ SITES = (
 )
 
 CHUNK = 16
-MIN_CHUNKS = 1          # the PBW1 loader rejects S outside 1..256 (0x14172be9b)
+# Terrain structure placement in 0x141150a80 computes gen_range(48 .. S*16-48)
+# (0x141150aee reads World+0x1724, 0x141150af5 shl 4, 0x141150b41 lea r10d,
+# [r11-0x30], panic at 0x141150b7d): S*16-48 must be > 48, so S >= 7.
+# The PBW1 loader separately rejects S outside 1..256 (0x14172be9b).
+MIN_CHUNKS = 7
 MAX_CHUNKS = 256
 MIN_BLOCKS = MIN_CHUNKS * CHUNK
 MAX_BLOCKS = MAX_CHUNKS * CHUNK
@@ -62,8 +69,10 @@ def make_patches(source, blocks):
     if hashlib.sha256(source).hexdigest() != SOURCE_SHA256:
         raise ValueError("source does not match the exact supported 2026121602 build")
     if type(blocks) is not int or blocks % CHUNK or not MIN_BLOCKS <= blocks <= MAX_BLOCKS:
-        raise ValueError(f"world size must be a multiple of {CHUNK} in "
-                         f"{MIN_BLOCKS}..{MAX_BLOCKS} blocks")
+        raise ValueError(
+            f"world size must be a multiple of {CHUNK} in {MIN_BLOCKS}..{MAX_BLOCKS} "
+            f"blocks; below {MIN_BLOCKS} the terrain structure range "
+            f"48..S*16-48 is empty (fastrand panic)")
     chunks = blocks // CHUNK
     pe = pefile.PE(data=bytes(source), fast_load=True)
     if pe.OPTIONAL_HEADER.ImageBase != IMAGE_BASE:

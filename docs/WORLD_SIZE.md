@@ -33,13 +33,28 @@ field (default `streamed`); see the parity section below.
 `mods/clientside/src/launcher.py` gained an opt-in flag:
 
 ```powershell
-python -m mods.clientside.src.launcher --launch --local --world-size 32
+python -m mods.clientside.src.launcher --launch --local --world-size 128
 ```
 
-`--world-size BLOCKS` is a multiple of 16 in 16..4096 blocks (1..256 chunks).
+`--world-size BLOCKS` is a multiple of 16 in 112..4096 blocks (7..256 chunks).
 It appends a `world-size` mod that patches every layout-mode immediate that
 differs from the requested value. Without the flag the roster is untouched
 (15 mods / 91 patches).
+
+### Minimum safe size
+
+`--world-size 32` made the 1602 client fail with "Could not build that
+realm." and `crash.txt` showed `empty range: Included(48)..Excluded(-16)` from
+fastrand. In `0x141150a80` (called by the layout builder at `0x14171cdd1`)
+the structure-placement range is `gen_range(48 .. S*16 - 48)`:
+`0x141150aee mov r11d,[rdx+0x1724]`, `0x141150af5 shl r11d,4`,
+`0x141150b41 lea r10d,[r11-0x30]`, `0x141150b4d cmp r10d,0x31` /
+panic `0x141150b7d`. It needs `S*16-48 > 48`, i.e. `S >= 7` (**112 blocks**);
+at S=2 the range is exactly `48..-16`. A second site in `0x14119ce50`
+(`0x14119db07 mov ecx,[r14+0x1724]; shl ecx,4` then range `24..S*16-24` at
+`0x1411a051c`) needs only `S >= 4`. A third site in `0x1411ae010` uses
+`(rax+6)..(S*16-rax-6)`; `rax` is a half-span not fully recovered, so 112 is
+the proven floor from the first site and 128 is the recommended value.
 
 `--layout streamed|normal|none` controls `PEBBLE_LAYOUT` for the launched
 client. The default is `streamed`, the proven mode-3 lever (2496-block wrap)

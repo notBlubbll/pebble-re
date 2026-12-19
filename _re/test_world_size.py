@@ -52,7 +52,7 @@ def apply_patches(source, patches):
 class ValueValidation(unittest.TestCase):
     def test_rejects_bad_world_sizes(self):
         source = INSTALLED.read_bytes() if HAVE else None
-        for blocks in (0, 8, 15, 17, 4097, 4112, -16, True, "32"):
+        for blocks in (0, 8, 15, 16, 17, 96, 111, 4097, 4112, -16, True, "32"):
             with self.subTest(blocks=blocks):
                 if HAVE:
                     with self.assertRaises(ValueError):
@@ -78,7 +78,7 @@ class ImagePatchTests(unittest.TestCase):
 
     def test_patch_bytes_for_several_values(self):
         pe = pefile.PE(data=self.source, fast_load=True)
-        for blocks in (16, 32, 512, 1248, 2496, 384, 4096):
+        for blocks in (112, 128, 512, 1248, 2496, 384, 4096):
             chunks = blocks // 16
             with self.subTest(blocks=blocks):
                 patches = world_size_1602.make_mod(self.source, blocks)["patches"]
@@ -141,7 +141,7 @@ class ImagePatchTests(unittest.TestCase):
 
         with mock.patch.object(memory_patch, "launch_patched", return_value=FakeGame()) as launch:
             self.assertEqual(launcher.main(["--game", str(INSTALLED), "--launch",
-                                            "--world-size", "32"]), 0)
+                                            "--world-size", "128"]), 0)
         mods = launch.call_args.args[1]
         self.assertEqual(len(mods), 16)
         self.assertEqual(mods[-1]["name"], "world-size")
