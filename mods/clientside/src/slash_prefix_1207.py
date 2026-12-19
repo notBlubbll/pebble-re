@@ -11,6 +11,11 @@ and rewrites input before the existing dot-command hooks run:
   rewritten to `.pos1`, `.pos2`, `.set <block>` and `.undo [count]` for the
   local server's WorldEdit dot commands; `//replace <from> <to>` is rewritten
   to `.replace <from> <to>` at the slash-dispatch entry `0x1400416A9`.
+  This WorldEdit routing is a LAUNCH MODE: `make_stub("local")` keeps it for
+  our local emulator, while `make_stub("server")` leaves every `//` line
+  completely untouched (no shift, no dot rewrite, inert `//replace` router),
+  so the stock client sends it verbatim to a server with its own WorldEdit
+  (the official server). The launcher picks the mode from its preset.
 - `/c` and `/s` (exactly, no arguments) switch the local game mode directly to
   creative/survival via the client's own mode-apply routine `0x14031E5D0`.
   `/s <mob ...>` still rewrites to `.s <mob ...>`.
@@ -62,6 +67,11 @@ import struct
 import pefile
 
 SOURCE_SHA256 = "ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd"
+ROUTING_LOCAL = "local"                       # our emulator: // -> dot commands
+ROUTING_SERVER = "server"                      # any other server: leave // verbatim
+ROUTINGS = (ROUTING_LOCAL, ROUTING_SERVER)
+STUB_DOUBLE_SLASH_OFFSET = 0x2C                # shift block in the main stub
+STUB_DOUBLE_SLASH_SIZE = 0x1A
 IMAGE_BASE = 0x140000000
 HOOK = 0x14003FB58
 ORIGINAL = bytes.fromhex("488bbc2480060000")   # mov rdi, [rsp+0x680]
@@ -192,8 +202,25 @@ def relative(opcode, at, target):
     return opcode + struct.pack("<i", target - (at + size))
 
 
-def make_stub():
-    return STUB
+def make_stub(routing=ROUTING_LOCAL):
+    """Main chat-path stub; `routing` selects the `//` WorldEdit behaviour.
+
+    In server mode the double-slash shift block is replaced by a jump back to
+    the stock continuation with the text and length untouched, so `//pos1`
+    reaches the server exactly as typed.
+    """
+    if routing == ROUTING_LOCAL:
+        return STUB
+    if routing != ROUTING_SERVER:
+        raise ValueError(f"unknown WorldEdit routing: {routing!r}")
+    code = bytearray(STUB)
+    at = STUB_ADDRESS + STUB_DOUBLE_SLASH_OFFSET
+    replacement = bytes.fromhex("488b442470")   # mov rax, [rsp+0x70]
+    replacement += relative(b"\xe9", at + len(replacement), CONTINUE)
+    replacement += b"\x90" * (STUB_DOUBLE_SLASH_SIZE - len(replacement))
+    end = STUB_DOUBLE_SLASH_OFFSET + STUB_DOUBLE_SLASH_SIZE
+    code[STUB_DOUBLE_SLASH_OFFSET:end] = replacement
+    return bytes(code)
 
 
 def make_spawn_stub():
@@ -212,16 +239,21 @@ def make_we_stub():
     return WE_STUB
 
 
-def make_replace_stub():
+def make_replace_stub(routing=ROUTING_LOCAL):
     """Route `/replace ...` (shifted from `//replace`) to the dot-command path.
 
     Runs at the stock slash-dispatch entry, where a leading `/` can only come
     from `//` (single-slash text was already rewritten to `.`). Exact token
     `replace` matches; every other command re-executes the displaced load and
-    resumes the stock handler.
+    resumes the stock handler. In server mode the hook is inert: it replays the
+    load and resumes, leaving `//replace` entirely to the server.
     """
     at = REPLACE_STUB_ADDRESS
     code = bytes.fromhex("488b4c2470")             # mov rcx, [rsp+0x70]
+    if routing == ROUTING_SERVER:
+        return code + relative(b"\xe9", at + len(code), REPLACE_RESUME)
+    if routing != ROUTING_LOCAL:
+        raise ValueError(f"unknown WorldEdit routing: {routing!r}")
     code += bytes.fromhex("4883ff08")              # cmp rdi, 8
     rel8 = [len(code)]
     code += b"\x72\x00"                            # jb miss
@@ -284,7 +316,7 @@ def _tail_offset(pe, va):
     return reloc.PointerToRawData + (va - IMAGE_BASE - reloc.VirtualAddress)
 
 
-def patch_image(source):
+def patch_image(source, routing=ROUTING_LOCAL):
     if hashlib.sha256(source).hexdigest() != SOURCE_SHA256:
         raise ValueError("source does not match the exact supported 2026121602 build")
     pe = pefile.PE(data=source, fast_load=True)
@@ -300,14 +332,15 @@ def patch_image(source):
     ispare = idata.SizeOfRawData - idata.Misc_VirtualSize
     rspare = rsrc.SizeOfRawData - rsrc.Misc_VirtualSize
     helper = make_helper(load_hall_spawn())
-    replace = make_replace_stub()
+    stub = make_stub(routing)
+    replace = make_replace_stub(routing)
     if IMAGE_BASE + xdata.VirtualAddress + xdata.Misc_VirtualSize != STUB_ADDRESS:
         raise ValueError("unexpected .xdata padding address")
     if IMAGE_BASE + idata.VirtualAddress + idata.Misc_VirtualSize != SPAWN_STUB_ADDRESS:
         raise ValueError("unexpected .idata padding address")
     if IMAGE_BASE + rsrc.VirtualAddress + rsrc.Misc_VirtualSize != WE_STUB_ADDRESS:
         raise ValueError("unexpected .rsrc padding address")
-    if len(STUB) > xspare or source[xcave:xcave + xspare] != bytes(xspare):
+    if len(stub) > xspare or source[xcave:xcave + xspare] != bytes(xspare):
         raise ValueError("expected empty .xdata padding is unavailable")
     if (len(SPAWN_STUB) + len(GOLD_STUB) > ispare
             or source[icave:icave + ispare] != bytes(ispare)):
@@ -326,7 +359,7 @@ def patch_image(source):
     if source[replace_hook:replace_hook + len(REPLACE_ORIGINAL)] != REPLACE_ORIGINAL:
         raise ValueError("unexpected original replace hook instructions")
     result = bytearray(source)
-    result[xcave:xcave + len(STUB)] = STUB
+    result[xcave:xcave + len(stub)] = stub
     result[icave:icave + len(SPAWN_STUB)] = SPAWN_STUB
     gold_at = icave + len(SPAWN_STUB)
     result[gold_at:gold_at + len(GOLD_STUB)] = GOLD_STUB
@@ -355,11 +388,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="unmodified 2026121602 Pebble.exe")
     parser.add_argument("output", type=Path, help="new output file; must not already exist")
+    parser.add_argument("--worldedit-routing", choices=ROUTINGS, default=ROUTING_LOCAL,
+                        help="local: route // WorldEdit to dot commands (our emulator); "
+                             "server: leave // lines untouched for the server's WorldEdit")
     args = parser.parse_args()
     if args.source.resolve() == args.output.resolve():
         parser.error("source and output must be different files")
     try:
-        modified = patch_image(args.source.read_bytes())
+        modified = patch_image(args.source.read_bytes(), args.worldedit_routing)
         if len(modified) > args.source.stat().st_size:
             from . import pbmod
             modified = pbmod.make_copy_loadable(modified)

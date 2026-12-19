@@ -27,12 +27,16 @@ otherwise.
 With the clientside `slash-prefix` mod, single `/` is the custom
 command prefix: `/<command>` is rewritten to `.<command>` and continues
 through the dot-command hooks and the proxy (`.tp`, `.godmode`/`.god`,
-`.heal`, `.speed`, `.s`, proxy commands), while `//<command>` strips one
-leading slash so the stock vanilla dispatcher receives `/<command>`.
+`.heal`, `.speed`, `.s`, proxy commands), while `//<command>` goes to the stock
+vanilla dispatcher (local routing strips one leading slash first; server
+routing leaves it exactly as typed).
 `//pos1`, `//pos2`, `//set <block>`, `//replace <from> <to>` and `//undo [count]`
-are the exceptions: the client routes them to the local server's WorldEdit
-`.pos1`, `.pos2`, `.set`, `.replace` and `.undo` commands (the server also
-accepts raw `//` chat). Direct
+are the exceptions **in local routing** (the launcher's `--local` preset):
+the client routes them to the local server's WorldEdit `.pos1`, `.pos2`,
+`.set`, `.replace` and `.undo` commands (the server also accepts raw `//`
+chat). In **server routing** (`--proxy` or any non-emulator server) no `//`
+line is rewritten: `//pos1` etc. go verbatim to that server's own WorldEdit.
+Direct
 handlers in `slash-prefix`: `/c` and `/s` (exactly, no arguments) force local
 creative/survival through the client's mode-apply routine; `/s <mob ...>`
 becomes `.s <mob ...>`; `/fly` toggles the flying byte `client+0x1460B` when

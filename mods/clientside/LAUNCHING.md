@@ -36,7 +36,8 @@ mods\launch.cmd --dry-run
 Expected:
 
 ```text
-Verified 84 patches from 15 mod(s) against C:\Users\<you>\AppData\Local\Programs\Pebble\Pebble.exe
+Verified 91 patches from 15 mod(s) against C:\Users\<you>\AppData\Local\Programs\Pebble\Pebble.exe
+WorldEdit routing: local
 Nothing written; no game process started.
 ```
 
@@ -63,8 +64,8 @@ pose-motion 0.1.0  target build 2026121602
   pose-motion-branch               0x1403b786d       750e -> 9090
 ```
 
-The default set is 15 mods with 93 patches. `--list` writes nothing.
-`--archived` appends the archived `full-illumination` mod (16 mods / 94 patches).
+The default set is 15 mods with 91 patches. `--list` writes nothing.
+`--archived` appends the archived `full-illumination` mod (16 mods / 92 patches).
 
 ## 3. Memory mode vs `--copy`
 
@@ -121,6 +122,11 @@ mode (not `--copy`). Hook ids are listed in
 - title label: `Pebble custom`
 - saves root: `_re\local-profile`
 
+It also resolves `--worldedit-routing` to **local**: `//pos1`, `//pos2`,
+`//set`, `//undo` and `//replace` are rewritten to the local server's dot
+commands. Pass `--worldedit-routing server` to keep `//` lines untouched even
+on the emulator.
+
 One script starts services and the modded client. Pass `-GameExe` because the
 script's own default searches `%APPDATA%\Pebble\updates`, where this install is
 not present:
@@ -172,7 +178,9 @@ mods\launch.cmd --launch --proxy
 ```
 
 `--proxy` sets server `127.0.0.1:28443`, title `Pebble proxy` and the official
-website `https://pebbleworlds.com`. `_re\start_proxy_client.ps1` launches the
+website `https://pebbleworlds.com`, and resolves `--worldedit-routing` to
+**server**: every `//...` line is left untouched for the official server's own
+WorldEdit (`//pos1`, `//set`, ...). `_re\start_proxy_client.ps1` launches the
 same thing; pass `-GameExe "$env:LOCALAPPDATA\Programs\Pebble\Pebble.exe"` if
 its default `%APPDATA%\Pebble\updates` search finds nothing.
 
@@ -183,6 +191,8 @@ mods\launch.cmd --launch
 ```
 
 No preset is applied, so the client uses its normal official settings.
+`--worldedit-routing auto` resolves to **server** here (no local emulator),
+so `//pos1` is passed to the official server verbatim.
 
 ## 7. Autologin
 
@@ -205,6 +215,7 @@ stops after the first press. It foregrounds the window before sending any keys.
 |---|---|
 | `--local` | preset: local emulator `28444`, web `28081`, saves `_re\local-profile` |
 | `--proxy` | preset: proxy `28443`, official website, title `Pebble proxy` |
+| `--worldedit-routing auto/local/server` | how `//` lines are handled: `local` routes WorldEdit `//pos1`/`//set`/`//undo`/`//replace` to our emulator's dot commands; `server` leaves them untouched for the server's own WorldEdit; `auto` follows the preset (default: `auto`; alias `--worledit-routing`) |
 | `--launch` | start the game (memory patched unless `--copy`) |
 | `--memory` | explicit form of the default memory mode |
 | `--copy` | optional on-disk patched copy; with `--launch` runs that copy |
@@ -240,5 +251,5 @@ pass explicitly.
   `28443` (proxy), or pass different ports to the server and launcher.
 - **Title screen stays open**: press Play, or use `--autologin`.
 - **No mods appear to work**: `mods\launch.cmd --dry-run` should print
-`Verified 84 patches from 15 mod(s)`; a launch prints
-`memory: 84 patches from 15 mod(s)`.
+`Verified 91 patches from 15 mod(s)`; a launch prints
+`memory: 91 patches from 15 mod(s)`.

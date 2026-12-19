@@ -214,6 +214,12 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
                           "worldedit-stub", "slash-we-replace",
                           "slash-we-replace-hook", "clear-stub", "spawn-helper",
                           "tick-hook", "hook"])
+        target = self.dir / "slash-prefix-server.pbmod"
+        pbmod.write(target, build_pbmod.slash_prefix(self.source, "server"))
+        from_package, report = pbmod.apply_mods(self.source, [pbmod.load(target)])
+        self.assertEqual(from_package,
+                         slash_prefix_1207.patch_image(self.source, "server"))
+        self.assertEqual(len(report), 16)
 
     def test_chat_channels_package_forces_channel_chat_branch(self):
         from mods.clientside.src import chat_channels_1207 as bridge
