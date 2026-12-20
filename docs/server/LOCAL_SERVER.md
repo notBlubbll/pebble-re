@@ -317,9 +317,18 @@ following server-side mechanisms:
   `portal_ground_item` and `throw_ground_coins` are logged and ignored,
   while `take_ground_items` implements the claim flow and `mirror_glow`
   (`charge:255`) joins the player's own Home. The Hall home portal is entered
-  server-side on the first Home `peek_realm` page while near the portal cells
-  `(64,64,64)`/`(67,64,64)`, which sends `home_portal_opened` and joins Home.
-  See docs/protocol/PROTOCOL.md's 1602 enum rescan.
+  server-side only when the player's feet are inside the portal volume: the
+  stand block at `(64,65,64)`, i.e. `x` 64..65, `y` 65..66 and `z` 64..65
+  (min inclusive, max exclusive). Looking at the portal (the client peeks Home
+  from anywhere it is visible) only returns the normal `realm_peek` preview and
+  never sends `home_portal_opened` or joins Home; adjacent and diagonal blocks
+  do not trigger either. On entry the server sends `home_portal_opened` and
+  then joins Home (the same transition as `mirror_glow` 255 or `/home`). The
+  volume is configurable with `PEBBLE_HOME_PORTAL_MIN`/`PEBBLE_HOME_PORTAL_MAX`
+  as `x,y,z` (defaults `64,65,64`/`65,66,65`); the C# server exposes the same
+  as `hub.homePortal.min/max` in the profile. Returning to the Hall through
+  the portal exit does not bounce back into Home until the player leaves the
+  volume once. See docs/protocol/PROTOCOL.md's 1602 enum rescan.
 - `watch_realms` streams `watched_poses` for the watched realms until an empty
   list unsubscribes; `take_player_head` is answered with
   `player_head_edit_rejected` because no player heads are stored locally; and

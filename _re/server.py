@@ -564,6 +564,34 @@ if not math.isfinite(HUB_PORTAL_INTERVAL) or HUB_PORTAL_INTERVAL < 0:
 HUB_PORTALS_ENABLED = HUB_PORTAL_INTERVAL > 0
 HUB_ROTATION = None
 HUB_DIMENSIONS = {}
+
+def _home_portal_box(name, default):
+    raw = os.environ.get(name, default)
+    try:
+        parts = [float(part) for part in str(raw).split(",")]
+    except ValueError:
+        raise SystemExit(f"{name} must be x,y,z")
+    if len(parts) != 3 or not all(math.isfinite(part) for part in parts):
+        raise SystemExit(f"{name} must be three finite numbers")
+    return parts
+
+# Feet-position box of the Hall Home portal. The 1602 client enters Home when
+# the feet are inside the portal stand block at (64,65,64) (observed joins at
+# ~64.5,65.5,64.5); the stand at (67,64,64) is another portal. Min is inclusive,
+# max exclusive, so the defaults cover exactly that block.
+HOME_PORTAL_MIN = _home_portal_box("PEBBLE_HOME_PORTAL_MIN", "64,65,64")
+HOME_PORTAL_MAX = _home_portal_box("PEBBLE_HOME_PORTAL_MAX", "65,66,65")
+if any(low >= high for low, high in zip(HOME_PORTAL_MIN, HOME_PORTAL_MAX)):
+    raise SystemExit("PEBBLE_HOME_PORTAL_MIN must be below PEBBLE_HOME_PORTAL_MAX")
+
+def in_home_portal(pos):
+    if not isinstance(pos, list) or len(pos) < 3:
+        return False
+    try:
+        return all(low <= pos[i] < high
+                   for i, (low, high) in enumerate(zip(HOME_PORTAL_MIN, HOME_PORTAL_MAX)))
+    except TypeError:
+        return False
 ADMIN_NAMES = {name.strip().casefold() for name in os.environ.get("PEBBLE_ADMIN_USERS", "").split(",") if name.strip()}
 PEBBLE_STYLE_NAMES = {name.strip().casefold() for name in os.environ.get("PEBBLE_PEBBLE_STYLE_USERS", "").split(",") if name.strip()}
 
@@ -4465,7 +4493,7 @@ def handle(c, addr):
     state = {"id": None, "name": "Player", "joined": False, "pages": {}, "realm": None,
              "pos": None, "book_offset": 0, "day_lock": DAY_LOCK_DEFAULT,
              "clock_time": DAY_TIME, "day_lock_last_sent": 0.0,
-             "watched_realms": []}
+             "watched_realms": [], "home_portal_armed": False}
     try:
         for msg in recv_frames(c):
             t = msg.get("type")
@@ -4549,7 +4577,17 @@ def handle(c, addr):
                     if first_hello and not pending:
                         announce_connection(state, True)
             elif t == "join":
-                join_realm(c, state, msg.get("realm") or realm)
+                target = msg.get("realm") or realm
+                # Inside the Home portal the client announces the entry with a
+                # join; keep home_portal_opened in front of it. Joins from
+                # anywhere else stay accepted (/home, other portals).
+                if (isinstance(target, dict) and target.get("kind") == "home"
+                        and (target.get("owner") or state.get("id")) == state.get("id")
+                        and is_hub(state.get("realm")) and state.get("joined")
+                        and in_home_portal(state.get("pos"))):
+                    open_hall_home_portal(c, state, target)
+                else:
+                    join_realm(c, state, target)
             elif t == "peek_realm":
                 r = msg.get("realm") or realm
                 if isinstance(r, dict) and r.get("kind") == "hall":
@@ -4568,8 +4606,14 @@ def handle(c, addr):
                                 "next": batch[-1]["position"] if len(edits) > len(batch) else None}
                         if ent["terrain"] is not None:
                             page["terrain"] = ent["terrain"]
-                    if r.get("kind") == "home" and not (
-                            isinstance(after, list) and len(after) > 0):
+                    # A peek is only a preview. From the Hall the client peeks
+                    # Home whenever the player merely LOOKS at the Home portal,
+                    # so the Hall peek must never open the portal or join Home;
+                    # entry is triggered by the feet inside the portal volume
+                    # (see maybe_enter_hall_home_portal).
+                    if (r.get("kind") == "home"
+                            and not (isinstance(after, list) and len(after) > 0)
+                            and (state.get("realm") or {}).get("kind") != "hall"):
                         owner = r.get("owner") or state["id"]
                         peer = SESSIONS.get(owner) or {}
                         send(c, {"type": "home_portal_opened",
@@ -4580,17 +4624,6 @@ def handle(c, addr):
                                  "terrain": ent["terrain"]})
                     send(c, {"type": "realm_peek", "request": msg.get("request"),
                              "realm": r, "page": page})
-                    first_page = not (isinstance(after, list) and len(after) > 0)
-                    pos = state.get("pos")
-                    near_portal = (isinstance(pos, list) and len(pos) >= 3
-                                   and 63.5 <= pos[1] <= 68.5
-                                   and any((pos[0] - px) ** 2 + (pos[2] - pz) ** 2 <= 4.0
-                                           for px, pz in ((64.0, 64.0), (67.0, 64.0))))
-                    if (r.get("kind") == "home" and first_page
-                            and (state.get("realm") or {}).get("kind") == "hall"
-                            and not is_real_hall(state.get("realm"))
-                            and near_portal):
-                        join_realm(c, state, r)
                 except ValueError as exc:
                     log(f"realm peek unavailable: {exc!r}")
                     send(c, {"type": "error", "message": "Realm preview is not available locally."})
@@ -4633,6 +4666,7 @@ def handle(c, addr):
                     broadcast_pose(state, motion)
                     maybe_send_day_clock(c, state)
                     maybe_prune_ground(state.get("realm"))
+                    maybe_enter_hall_home_portal(c, state, pos)
             elif t == "portal_lead":
                 # This describes a portal's destination, not a crossing event.
                 log(f"  client portal lead {msg.get('id')}: {json.dumps(msg.get('lead'))[:160]}")
@@ -6325,6 +6359,43 @@ def send_snapshot(c, r, viewer_id=None):
         except OSError:
             pass
 
+def is_hub(r):
+    """Our Hub: the Hall we own (the real Hall is read-only and separate)."""
+    return isinstance(r, dict) and r.get("kind") == "hall" and not is_real_hall(r)
+
+
+def open_hall_home_portal(c, state, home=None):
+    """Open the Hall Home portal and join Home (the entry transition)."""
+    home = home or {"kind": "home", "owner": state["id"]}
+    if state.get("realm") == home:
+        return
+    with lock:
+        ent = REALMS.setdefault(realm_key(home), new_realm(home))
+    send(c, {"type": "home_portal_opened", "owner": home.get("owner") or state["id"],
+             "name": state.get("name") or "Home",
+             "seed": ent["seed"], "terrain": ent["terrain"]})
+    join_realm(c, state, home)
+
+
+def maybe_enter_hall_home_portal(c, state, pos):
+    """Enter Home only when the feet are inside the Home portal block volume.
+
+    Looking at the portal or standing in an adjacent block never enters. The
+    trigger re-arms after leaving the volume, so the portal exit you arrive on
+    when returning to the Hall cannot bounce you straight back into Home.
+    """
+    if (not state.get("joined") or not state.get("id")
+            or not is_hub(state.get("realm"))):
+        return
+    if not in_home_portal(pos):
+        state["home_portal_armed"] = True
+        return
+    if not state.get("home_portal_armed"):
+        return
+    state["home_portal_armed"] = False
+    open_hall_home_portal(c, state)
+
+
 def join_realm(c, state, r):
     with lock:
         previous = state.get("realm") if state.get("joined") else None
@@ -6354,6 +6425,10 @@ def join_realm(c, state, r):
             return
         state["joined"] = True
         state["realm"] = r
+        # Entering the Hall always starts disarmed: the arrival point may be the
+        # Home portal exit itself, and only leaving the volume re-arms it.
+        if isinstance(r, dict) and r.get("kind") == "hall":
+            state["home_portal_armed"] = False
         if previous != r:
             state["pos"] = None
             if previous is not None:
