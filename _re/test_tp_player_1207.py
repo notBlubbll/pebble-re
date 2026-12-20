@@ -7,7 +7,7 @@ from mods.clientside.src import tp_bridge_1207 as tp
 
 try:
     from unicorn import Uc, UC_ARCH_X86, UC_MODE_64, UC_HOOK_CODE
-    from unicorn.x86_const import (UC_X86_REG_RCX, UC_X86_REG_RDX, UC_X86_REG_R8,
+    from unicorn.x86_const import (UC_X86_REG_RAX, UC_X86_REG_RCX, UC_X86_REG_RDX, UC_X86_REG_R8,
                                    UC_X86_REG_R11, UC_X86_REG_R15, UC_X86_REG_RDI,
                                    UC_X86_REG_RSP, UC_X86_REG_RIP)
 except ImportError:
@@ -41,20 +41,31 @@ class TpPlayerCodeTests(unittest.TestCase):
     OLD_STUB = tp.STUB_ADDRESS
 
     def run_stub(self, text, players=(("alice", "a" * 32, 11.0, 22.0, 33.0),),
-                 remote_id="a" * 32, remote_count=1):
+                 remote_id="a" * 32, remote_count=1, run_old_stub=False):
         machine = Uc(UC_ARCH_X86, UC_MODE_64)
-        for address, size in ((bridge.PLAYER_STUB_ADDRESS & ~0xFFF, 0x2000),
-                              (bridge.PLAYER_DATA_ADDRESS & ~0xFFF, 0x2000),
-                              (self.CLIENT, 0x20000), (self.STACK - 0x1000, 0x4000),
-                              (self.TEXT, 0x1000), (self.ROSTER, 0x10000),
-                              (self.REMOTE, 0x10000),
-                              (self.PRINTER & ~0xFFF, 0x2000),
-                              (self.EPILOGUE & ~0xFFF, 0x2000),
-                              (self.OLD_STUB & ~0xFFF, 0x2000)):
-            machine.mem_map(address, size)
+        spaces = [(bridge.PLAYER_STUB_ADDRESS & ~0xFFF, 0x2000),
+                  (bridge.PLAYER_DATA_ADDRESS & ~0xFFF, 0x2000),
+                  (self.CLIENT, 0x20000), (self.STACK - 0x1000, 0x4000),
+                  (self.TEXT, 0x1000), (self.ROSTER, 0x10000),
+                  (self.REMOTE, 0x10000),
+                  (self.PRINTER & ~0xFFF, 0x2000),
+                  (self.EPILOGUE & ~0xFFF, 0x2000),
+                  (self.OLD_STUB & ~0xFFF, 0x2000)]
+        if run_old_stub:
+            spaces += [(tp.CONNECTED & ~0xFFF, 0x2000), (tp.OFFLINE & ~0xFFF, 0x2000),
+                       (tp.TELEPORT & ~0xFFF, 0x2000), (tp.DONE & ~0xFFF, 0x2000)]
+        pages = {}
+        for address, size in spaces:
+            page = address & ~0xFFF
+            pages[page] = max(pages.get(page, 0), size)
+        for page, size in pages.items():
+            machine.mem_map(page, size)
         code, data = bridge.make_player_stub()
         machine.mem_write(bridge.PLAYER_STUB_ADDRESS, code)
         machine.mem_write(bridge.PLAYER_DATA_ADDRESS, data)
+        if run_old_stub:
+            machine.mem_write(self.OLD_STUB, tp.make_stub())
+            machine.mem_write(self.CLIENT + 0x8328, struct.pack("<I", 1))
         machine.mem_write(self.TEXT, text)
         # roster records
         for index, (name, ident, _x, _y, _z) in enumerate(players):
@@ -98,8 +109,15 @@ class TpPlayerCodeTests(unittest.TestCase):
             elif address == self.EPILOGUE:
                 observed["end"] = "epilogue"
                 uc.emu_stop()
-            elif address == self.OLD_STUB:
+            elif address == self.OLD_STUB and not run_old_stub:
                 observed["end"] = "old_stub"
+                observed["fall"] = (uc.reg_read(UC_X86_REG_RAX),
+                                    uc.reg_read(UC_X86_REG_R15),
+                                    uc.reg_read(UC_X86_REG_RDI),
+                                    uc.reg_read(UC_X86_REG_RSP))
+                uc.emu_stop()
+            elif address == tp.CONNECTED:
+                observed["end"] = "connected"
                 uc.emu_stop()
 
         machine.hook_add(UC_HOOK_CODE, on_instruction)
@@ -138,9 +156,26 @@ class TpPlayerCodeTests(unittest.TestCase):
 
     def test_coordinate_forms_fall_through_to_the_old_stub(self):
         for text in (b".tp 1 2 3", b"/tp ~ ~1 ~", b".tp", b".tp  ", b"hello",
-                     b".tpa alice"):
+                     b".tpa alice", b"/hub"):
             with self.subTest(text=text):
-                self.assertEqual(self.run_stub(text)["end"], "old_stub")
+                result = self.run_stub(text)
+                self.assertEqual(result["end"], "old_stub")
+                # the dispatcher's registers must reach the coordinate stub
+                # exactly as the hook left them (rax = client, r15 = text,
+                # rdi = length, rsp = the chat stack)
+                self.assertEqual(result["fall"], (self.CLIENT, self.TEXT,
+                                                  len(text), self.STACK))
+
+
+    def test_hub_runs_through_the_real_coordinate_stub(self):
+        # /hub is not a tp form: the player stub must hand it to the real
+        # coordinate stub with the dispatcher's registers intact.  With the
+        # clobbered rax this faults exactly like the 19:34 crash dump.
+        for text in (b"/hub", b".hub", b"/hall", b"/back", b".back", b"/kill",
+                     b".home", b"hello"):
+            with self.subTest(text=text):
+                result = self.run_stub(text, run_old_stub=True)
+                self.assertEqual(result["end"], "connected")
 
 
 if __name__ == "__main__":

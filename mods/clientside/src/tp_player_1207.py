@@ -166,7 +166,7 @@ def make_player_stub(address=PLAYER_STUB_ADDRESS):
     b.emit("415c")                    # pop r12
     b.emit("5d")                      # pop rbp
     b.emit("5b")                      # pop rbx
-    b.emit("488b8424 90000000".replace(" ", ""))  # mov rax, [rsp+0x90]
+    b.emit("488b8424 70000000".replace(" ", ""))  # mov rax, [rsp+0x70]
     b.emit("e9")
     b.code.extend(struct.pack("<i", OLD_STUB - (address + len(b.code) + 4)))
     b.label("done")
