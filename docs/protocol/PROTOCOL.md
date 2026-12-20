@@ -79,6 +79,25 @@ pages use the `index`/`total`/`data` shape described below.
 `streamed`) is appended on Home, Hall and dimension joins, and an absent value
 parses as `legacy` in the 1602 client (see [docs/src/world/WORLD_SIZE.md](../src/world/WORLD_SIZE.md)).
 
+### Join timing
+
+A join is the client's loading screen: while it runs, the client stops sending
+`pose_motion`. Keep every frame of it cheap.
+
+- `joined` answers in well under a second. The official server took 0.23-0.31 s
+  in the captures; the local servers aim lower.
+- A `join` for the realm the session is **already in** is a no-op. The 1602
+  client repeats its join right after entering through a portal; the official
+  server does not answer the duplicate, and a second `joined` makes the client
+  discard its loaded world and request a fresh `get_block_snapshot` (observed:
+  a 4.6 s freeze instead of 0.5 s).
+- `get_block_snapshot` → the first `block_snapshot_cells` page answers in the
+  same ballpark as `joined`; the remaining pages stream in one burst.
+- The dimension directory (`list_realms` → `realms` + `dimension_directory`,
+  and `lookup_dimensions` → `dimension_entries`) must be served from the
+  in-memory realm catalog. Reading each dimension's state per request made it
+  the slowest frame in the session (5-7 s for 65 books on the live server).
+
 ## Recorded progress and realm switching (build 2026121206)
 
 The transparent capture `_re/captures/session-20261213-041729.jsonl` recorded
