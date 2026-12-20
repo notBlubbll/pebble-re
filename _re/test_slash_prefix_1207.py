@@ -215,6 +215,7 @@ class SlashPrefixCodeTests(unittest.TestCase):
                                (b"//setblock 1 2 3 stone", b"/setblock 1 2 3 stone"),
                                (b"//pos10", b"/pos10"), (b"//undone", b"/undone"),
                                (b"//replace stone", b"/replace stone"),
+                               (b"//copy", b"/copy"), (b"//paste -a", b"/paste -a"),
                                (b"//", b"/")):
             with self.subTest(text=text):
                 got = self._run_chat(text)
@@ -236,7 +237,8 @@ class SlashPrefixCodeTests(unittest.TestCase):
 
     def test_server_routing_leaves_double_slash_untouched(self):
         for text in (b"//pos1", b"//pos2", b"//set stone", b"//undo 2",
-                     b"//replace stone dirt", b"//foo", b"//pos10", b"//"):
+                     b"//replace stone dirt", b"//copy", b"//paste -a",
+                     b"//foo", b"//pos10", b"//"):
             with self.subTest(text=text):
                 got = self._run_chat(text, routing="server")
                 self.assertEqual(got["end"], 0x14003FB60)
@@ -283,28 +285,36 @@ class SlashPrefixCodeTests(unittest.TestCase):
                 "rcx": machine.reg_read(UC_X86_REG_RCX),
                 "rdi": machine.reg_read(UC_X86_REG_RDI)}
 
-    def test_replace_hook_routes_double_slash_replace(self):
+    def test_worldedit_router_routes_replace_copy_and_paste(self):
         for text, expected in ((b"/replace stone oak_planks", b".replace stone oak_planks"),
                                (b"/replace 1:0 45:22", b".replace 1:0 45:22"),
                                (b"/REPLACE", b".REPLACE"),
-                               (b"/replace", b".replace")):
+                               (b"/replace", b".replace"),
+                               (b"/copy", b".copy"),
+                               (b"/copy 1 2 3", b".copy 1 2 3"),
+                               (b"/COPY", b".COPY"),
+                               (b"/paste -a", b".paste -a"),
+                               (b"/PASTE", b".PASTE"),
+                               (b"/paste -ao", b".paste -ao")):
             with self.subTest(text=text):
                 got = self._run_replace(text)
                 self.assertEqual(got["end"], bridge.CHAT_PATH)
                 self.assertEqual(got["text"][:len(expected)], expected)
                 self.assertEqual(got["rdi"], len(text))
 
-    def test_replace_hook_leaves_other_slash_commands_alone(self):
-        for text in (b"/replacex", b"/replace-me", b"/set stone", b"/pos10",
-                     b"/foo", b"/undone"):
+    def test_worldedit_router_leaves_other_slash_commands_alone(self):
+        for text in (b"/replacex", b"/replace-me", b"/copyx", b"/copy-me",
+                     b"/pasted", b"/paste-me", b"/cop", b"/pas", b"/set stone",
+                     b"/pos10", b"/foo", b"/undone"):
             with self.subTest(text=text):
                 got = self._run_replace(text)
                 self.assertEqual(got["end"], bridge.REPLACE_RESUME)
                 self.assertEqual(got["rcx"], 0x1234)
                 self.assertEqual(got["text"][:len(text)], text)
 
-    def test_server_routing_replace_router_is_inert(self):
-        for text in (b"/replace stone oak", b"/replacex", b"/set stone"):
+    def test_server_routing_worldedit_router_is_inert(self):
+        for text in (b"/replace stone oak", b"/copy", b"/paste -a", b"/replacex",
+                     b"/set stone"):
             with self.subTest(text=text):
                 got = self._run_replace(text, routing="server")
                 self.assertEqual(got["end"], bridge.REPLACE_RESUME)

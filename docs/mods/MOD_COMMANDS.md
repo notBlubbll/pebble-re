@@ -61,8 +61,9 @@ With the `slash-prefix` mod loaded:
   `//give`, `//tp`, `//realm`, etc. for the stock built-in handlers.
   In **local routing** (the `--local` preset, or
   `--worldedit-routing local`) `//pos1`, `//pos2`, `//set <block>`,
-  `//replace <from> <to>` and `//undo [count]` are rewritten to the local
-  server's `.pos1`, `.pos2`, `.set`, `.replace` and `.undo` WorldEdit commands.
+  `//replace <from> <to>`, `//copy` and `//paste [flags]` and `//undo [count]`
+  are rewritten to the local server's `.pos1`, `.pos2`, `.set`, `.replace`,
+  `.copy`, `.paste` and `.undo` WorldEdit commands.
   In **server routing** (`--proxy` or any non-emulator server) every `//...`
   line is left untouched so it reaches that server's own WorldEdit verbatim.
 - `slash-prefix` handles `/c`, `/s` (bare), `/fly`, `/gold`, `/spawn`,
@@ -219,7 +220,7 @@ proxy's item-entity mirror.
 
 ### Slash-prefix direct commands
 
-**Mod:** `slash-prefix` (0.6.2, 16 patches)
+**Mod:** `slash-prefix` (0.6.4, 16 patches)
 
 | Command | Behavior |
 |---|---|
@@ -459,6 +460,8 @@ select the shape; see [`docs/server/LOCAL_SERVER.md`](../server/LOCAL_SERVER.md)
 | `//set <block>` | emulator dot command (admin-only) | Fill the inclusive cuboid between `//pos1` and `//pos2` with a block. `<block>` accepts names (`stone`, `oak_planks`, `crystal_block`, `poppy`, `minecraft:glass`), numeric block IDs (`1` = Stone, `220` = Lollipop Swirl), `id:data` (`1:0`), packed hex states (`0x40` = Stone), or `state:<n>` / `packed:<n>`. Hall bounds are x/z `0..127`, y `1..127`; Hall rejects bedrock (id 9) and ids >=304. Max volume 262144 blocks. Edits are saved and broadcast in `blocks_changed` batches; the previous cells (state + material metadata) are kept in memory per player for `//undo`. |
 | `//undo [count]` | emulator dot command (admin-only) | Roll back the most recent `//set` edit for your session, or the last `count` edits (default 1). Restores the previous state and full material metadata in memory, removes edits that only existed because of `//set`, saves the realm, and broadcasts the restored cells in `blocks_changed` batches. Can be used repeatedly to walk back through earlier `//set` operations. |
 | `//replace <from> <to>` | emulator dot command (admin-only) | Replace every block in the selection that matches a source with the destination block. Every argument but the last is a source; commas split one argument into several sources, so `//replace stone,dirt oak_planks` and `//replace stone dirt oak_planks` both replace stone and dirt. Sources use the `//set` parser: a spec with a sub-value (`1:1`, `state:<n>`, `packed:<n>`, hex) matches that exact state, while a name or bare id (`stone`, `1`) matches every sub-value of that block id; material metadata is ignored. The destination is parsed the same way, stores no material metadata, and is subject to the same Hall restrictions. Matching cells are saved and broadcast like `//set` and pushed on the same per-player undo stack (state + material), so `//undo` restores exactly the replaced cells. No matches replies `No matching blocks in the selection.` and changes nothing. |
+| `//copy` | emulator dot command (admin-only) | Copy the selection into your clipboard: the same corners/realm-bounds/262144-volume checks as `//set`, but no world writes. The clipboard stores every cell's state + material metadata (run-length encoded) and is anchored to your floored feet position at copy time, so a later `//paste` lands relative to where you copied. It is per player, persists across restarts, and works across realms (copy in Home, paste in a dimension). Reply: `Copied <N> block(s) (<W>x<H>x<D>) to the clipboard.` (N is the total cell count). |
+| `//paste [flags]` | emulator dot command (admin-only) | Paste your clipboard. Default anchor is your current floored feet position; each clipboard cell goes to anchor + (cell - copy origin). `-o` pastes at the original position instead, `-a` skips air cells (`-ao` combines both). Destination cells use the `//set` gates: realm bounds (cells outside are clipped) and the Hall block restrictions (a paste containing bedrock or ids >=304 into the Hall is rejected whole). Previous cells (state + material) are pushed on the same per-player undo stack, so `//undo` restores a paste exactly. Reply: `Pasted <N> block(s).` (with `(skipped <M> air)` when `-a` skipped cells); no clipboard replies `Nothing to paste. Use //copy first.` Rotation/flip and `//cut` are not implemented. |
 | `.speed` | emulator fallback | Replies `Speed is admin-only.` for non-admins, `Use /speed <1-5>.` for invalid values, or `Speed is handled by the clientside mod.` for a valid admin value. |
 | `.realm`, `.dimension` | emulator dot command | Report the current realm (Hall, the real Hall, your home, or dimension title + key). In the real Hall it prints `Realm: the real Hall (official snapshot, read-only)`. |
 | `.seed`, `/seed` | emulator dot command | Report the current realm seed: `Seed: <n>` for home/dimension realms, `Seed: none (the Hall has no seed).` for Hall. `/seed` reaches this after slash-prefix rewriting or via the local `/seed` chat path. |
@@ -499,7 +502,7 @@ path; these are local-emulator conveniences, not official-server mods.
 | `tp-command` | 0.2.0 | 2 | `.tp` / `/tp` coordinate teleport. |
 | `god-mode` | 0.4.0 | 3 | `.godmode` (alias `.god`) damage immunity and `.heal`. |
 | `speed-command` | 0.2.0 | 5 | `.speed <1-5>` admin-only speed multiplier; automatic 2x in Hall and 1x outside. |
-| `slash-prefix` | 0.6.2 | 16 | Single-`/` custom prefix, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/setspawn`/`/spawnpoint`, `/hub`, `/clearchat`, `/cc`, `/cls`, `/summon` routing, WorldEdit `//` routing in local routing (incl. `//replace`; server routing leaves `//` untouched). |
+| `slash-prefix` | 0.6.4 | 16 | Single-`/` custom prefix, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/setspawn`/`/spawnpoint`, `/hub`, `/clearchat`, `/cc`, `/cls`, `/summon` routing, WorldEdit `//` routing in local routing (incl. `//replace`, `//copy`, `//paste`; server routing leaves `//` untouched). |
 | `pose-motion` | 0.1.0 | 1 | Always sends `pose_motion` with the packed motion u64 (head pitch). |
 | `tpa-unlocker` | 1.2.0 | 6 | Bypasses Magic Mirror gates for `/tpa`, `/visit`, `/home` and the friends panel. |
 | `chat-channels` | 0.1.0 | 1 | Forces channel-aware chat sending (`channel_chat` with Global/World/Friends flags) instead of untagged `chat`. |
