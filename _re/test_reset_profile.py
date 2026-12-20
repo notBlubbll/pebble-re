@@ -142,6 +142,12 @@ class ResetProfile(unittest.TestCase):
         wire.send({"type": "edit_sign", "realm": home, "position": [6, 70, 5],
                    "expected": 0, "sign": sign})
         wire.until("sign_changed")
+        wire.send({"type": "edit_realm_prop", "realm": home, "position": [8, 70, 5],
+                   "expected": 0, "prop": "{\"kind\":\"Items\"}", "clear": False})
+        wire.until("realm_prop_changed")
+        wire.send({"type": "place_player_head", "realm": home, "request": 2,
+                   "position": [9, 70, 5], "yaw": 0, "height": 0, "seal": None})
+        wire.until("player_head_placed")
         top = [7, 70, 7]
         wire.send({"type": "open_chest", "realm": home, "request": 1, "cells": [top]})
         wire.until("chest_opened")
@@ -189,6 +195,10 @@ class ResetProfile(unittest.TestCase):
         self.wire.send({"type": "edit_blocks", "realm": DIM,
                         "edits": [{"position": [9, 70, 9], "state": 64}]})
         self.wire.until("blocks_changed")
+        self.wire.send({"type": "edit_realm_prop", "realm": DIM,
+                        "position": [10, 70, 9], "expected": 0,
+                        "prop": "{\"kind\":\"Items\"}", "clear": False})
+        self.wire.until("realm_prop_changed")
         self.join(self.wire, home)
 
         # Per-account files the wire flow does not write directly.
@@ -206,6 +216,8 @@ class ResetProfile(unittest.TestCase):
             json.dumps({"version": 1, "origin": [0, 0, 0], "min": [0, 0, 0],
                         "size": [1, 1, 1], "cells": [[64, None, 1]]}), encoding="utf-8")
         self.assertTrue((self.state / f"home_{me}" / "edits.json").is_file())
+        self.assertTrue((self.state / f"home_{me}" / "props.json").is_file())
+        self.assertTrue((self.state / f"home_{me}" / "heads.json").is_file())
 
         # Wrong confirmation: nothing is wiped and the connection stays open.
         self.wire.send({"type": "reset_profile", "confirmation": "reset"})
@@ -223,6 +235,11 @@ class ResetProfile(unittest.TestCase):
 
         # The Home profile is gone; the account, dimensions and other players stay.
         self.assertFalse((self.state / f"home_{me}").exists())
+        self.assertFalse((self.state / f"home_{me}" / "props.json").exists())
+        self.assertFalse((self.state / f"home_{me}" / "heads.json").exists())
+        dim_props = json.loads((self.state / "realm_book-0123456789abcdef" / "props.json")
+                               .read_text(encoding="utf-8"))["entries"]
+        self.assertIn([10, 70, 9], [entry["position"] for entry in dim_props])
         for name in (f"progress-{me}.json", f"progress-{me}-creative.json",
                      f"player-{me}.json", f"clipboard-{me}.json"):
             self.assertFalse((self.state / name).exists(), name)
@@ -250,6 +267,10 @@ class ResetProfile(unittest.TestCase):
         self.assertEqual(snapshot["cells"], "")
         wire.send({"type": "get_signs", "realm": home})
         self.assertEqual(wire.until("signs")["entries"], [])
+        wire.send({"type": "get_realm_props", "realm": home, "after": None})
+        self.assertEqual(wire.until("realm_props")["entries"], [])
+        wire.send({"type": "get_player_heads", "realm": home, "after": None})
+        self.assertEqual(wire.until("player_heads")["heads"], [])
         wire.send({"type": "get_chests", "realm": home})
         wire.until("grave_owned")
         self.assertEqual(wire.until("chests")["entries"], [])

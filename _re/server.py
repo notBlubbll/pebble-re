@@ -1439,9 +1439,14 @@ def reset_profile(ident):
         VEHICLE_SEQ.pop(home, None)
         GROUND_ITEMS.pop(home, None)
         GROUND_META.pop(home, None)
+        PROPS.pop(home, None)
+        PROPS_META.pop(home, None)
+        HEADS.pop(home, None)
+        HEADS_META.pop(home, None)
         for path in (player_path(ident), progress_path(ident),
                      progress_path(ident, "creative"), clipboard_path(ident),
-                     edits_path(home), legacy_edits_path(home)):
+                     edits_path(home), legacy_edits_path(home),
+                     props_path(home), heads_path(home)):
             try:
                 os.remove(path)
             except FileNotFoundError:
@@ -2090,6 +2095,13 @@ VEHICLE_SEQ = {}
 PORTALS = {}
 PORTALS_META = {}
 PORTALS_MAX_ENTRIES = 4096
+PROPS = {}
+PROPS_META = {}
+HEADS = {}
+HEADS_META = {}
+PROP_MAX_LENGTH = 65536
+PROP_PAGE = 64
+HEAD_PAGE = 64
 PORTAL_MAX_BYTES = 65536
 
 
@@ -2821,6 +2833,276 @@ def handle_portal_closed(c, state, msg):
     if removed:
         broadcast_realm(realm, {"type": "portal_closed", "player": owner,
                                 "id": pid}, exclude=owner)
+
+
+# ---- realm props / player heads -------------------------------------------
+#
+# Captured shapes (docs/protocol/PROTOCOL.md):
+#   edit_realm_prop C>S {realm, position, expected, prop, clear}
+#   realm_prop_changed S>C {realm, by, position, prop, clear}  (also to the editor)
+#   get_realm_props C>S {realm, after}, realm_props S>C {realm, entries, next}
+#   get_player_heads C>S {realm, after}, player_heads S>C {realm, heads, next}
+#   place_player_head C>S {realm, request, position, yaw, height, seal}
+#   player_head_edit_rejected S>C {realm, request, reason}
+# The head success frames were never captured; the shapes below mirror the
+# C# server (RealmHead = placement fields + owner).
+
+def props_path(key):
+    return os.path.join(realm_state_dir(key), "props.json")
+
+
+def heads_path(key):
+    return os.path.join(realm_state_dir(key), "heads.json")
+
+
+def _cell_position(value):
+    """An integer block position the realm stores accept, or None."""
+    if (isinstance(value, list) and len(value) == 3
+            and all(type(v) is int and -1000000 <= v <= 1000000 for v in value)):
+        return list(value)
+    return None
+
+
+def _save_realm_records(path, entries):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"entries": list(entries.values())}, f, separators=(",", ":"))
+    os.replace(tmp, path)
+
+
+def _load_realm_records(path, normalize):
+    entries = {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError, TypeError):
+        return entries
+    raw = data.get("entries") if isinstance(data, dict) else None
+    if isinstance(raw, list):
+        for item in raw:
+            entry = normalize(item)
+            if entry is not None:
+                entries[pos_key(entry["position"])] = entry
+    return entries
+
+
+def _normalize_prop_entry(raw):
+    if not isinstance(raw, dict):
+        return None
+    position = _cell_position(raw.get("position"))
+    prop = raw.get("prop")
+    if position is None or not isinstance(prop, str) or len(prop) > PROP_MAX_LENGTH:
+        return None
+    revision = raw.get("revision")
+    return {"position": position, "prop": prop,
+            "revision": revision if type(revision) is int and revision >= 0 else 0}
+
+
+def _normalize_head_entry(raw):
+    if not isinstance(raw, dict):
+        return None
+    position = _cell_position(raw.get("position"))
+    owner = raw.get("owner")
+    yaw = raw.get("yaw")
+    height = raw.get("height")
+    seal = raw.get("seal")
+    if (position is None or not isinstance(owner, str)
+            or not re.fullmatch(r"[0-9a-f]{32}", owner)
+            or type(yaw) is not int or not 0 <= yaw <= 255
+            or type(height) is not int or not 0 <= height <= 255
+            or (seal is not None and (not isinstance(seal, str) or len(seal) > 64))):
+        return None
+    return {"position": position, "owner": owner, "yaw": yaw,
+            "height": height, "seal": seal}
+
+
+def props_state(key):
+    """Load the mutable per-realm prop map (lock held)."""
+    entries = PROPS.setdefault(key, {})
+    meta = PROPS_META.get(key)
+    if meta is not None and meta.get("loaded"):
+        return entries
+    PROPS_META[key] = {"loaded": True}
+    entries.update(_load_realm_records(props_path(key), _normalize_prop_entry))
+    return entries
+
+
+def heads_state(key):
+    """Load the mutable per-realm placed-head map (lock held)."""
+    entries = HEADS.setdefault(key, {})
+    meta = HEADS_META.get(key)
+    if meta is not None and meta.get("loaded"):
+        return entries
+    HEADS_META[key] = {"loaded": True}
+    entries.update(_load_realm_records(heads_path(key), _normalize_head_entry))
+    return entries
+
+
+def _paged(entries, after, limit):
+    ordered = sorted(entries.values(), key=lambda e: tuple(e["position"]))
+    cursor = _cell_position(after)
+    if cursor is not None:
+        ordered = [e for e in ordered if tuple(e["position"]) > tuple(cursor)]
+    page = ordered[:limit]
+    return page, (page[-1]["position"] if len(ordered) > len(page) else None)
+
+
+def realm_props_packet(r, after):
+    page, nxt = _paged(props_state(realm_key(r)), after, PROP_PAGE)
+    return {"type": "realm_props", "realm": r,
+            "entries": [{"position": e["position"], "prop": e["prop"]} for e in page],
+            "next": nxt}
+
+
+def player_heads_packet(r, after):
+    page, nxt = _paged(heads_state(realm_key(r)), after, HEAD_PAGE)
+    return {"type": "player_heads", "realm": r,
+            "heads": [dict(e) for e in page], "next": nxt}
+
+
+def handle_edit_realm_prop(c, state, msg):
+    realm = (msg.get("realm") if isinstance(msg.get("realm"), dict)
+             else state.get("realm"))
+    if not isinstance(realm, dict) or state.get("realm") is None or realm != state["realm"]:
+        log(f"  realm prop edit ignored: player is in "
+            f"{realm_key(state.get('realm') or {})}")
+        return
+    position = _cell_position(msg.get("position"))
+    expected = msg.get("expected")
+    clear = msg.get("clear") is True
+    prop = msg.get("prop")
+    if (position is None or type(expected) is not int or expected < 0
+            or (not clear and (not isinstance(prop, str) or len(prop) > PROP_MAX_LENGTH))):
+        log("  invalid realm prop edit ignored")
+        return
+    if not clear:
+        try:
+            if not isinstance(json.loads(prop), dict):
+                raise ValueError
+        except ValueError:
+            log("  invalid realm prop edit ignored (prop is not a JSON object)")
+            return
+    if is_real_hall(realm):
+        log("  realm prop edit in the real Hall ignored")
+        return
+    key = realm_key(realm)
+    with lock:
+        entries = props_state(key)
+        existing = entries.get(pos_key(position))
+        current = existing.get("revision", 0) if existing else 0
+        # The 1602 client does not track prop revisions and sends expected 0;
+        # treat 0 as "unknown" for an existing cell, like signs in the Hub.
+        untracked = expected == 0 and existing is not None
+        if not untracked and expected != current:
+            if existing is not None:
+                send(c, {"type": "realm_prop_changed", "realm": realm,
+                         "by": state["id"], "position": position,
+                         "prop": existing["prop"], "clear": False})
+            return
+        if clear:
+            if existing is None:
+                return
+            entries.pop(pos_key(position), None)
+            _save_realm_records(props_path(key), entries)
+            packet = {"type": "realm_prop_changed", "realm": realm,
+                      "by": state["id"], "position": position,
+                      "prop": None, "clear": True}
+        else:
+            entries[pos_key(position)] = {"position": position, "prop": prop,
+                                          "revision": current + 1}
+            _save_realm_records(props_path(key), entries)
+            packet = {"type": "realm_prop_changed", "realm": realm,
+                      "by": state["id"], "position": position,
+                      "prop": prop, "clear": False}
+    # The official server echoes the change to the editor too.
+    broadcast_realm(realm, packet)
+
+
+def handle_place_player_head(c, state, msg):
+    realm = (msg.get("realm") if isinstance(msg.get("realm"), dict)
+             else (state.get("realm") or {"kind": "hall"}))
+    request = msg.get("request")
+    position = _cell_position(msg.get("position"))
+    yaw = msg.get("yaw")
+    height = msg.get("height")
+    seal = msg.get("seal")
+
+    def reject(reason):
+        packet = {"type": "player_head_edit_rejected", "realm": realm}
+        if type(request) is int:
+            packet["request"] = request
+        packet["reason"] = reason
+        send(c, packet)
+
+    # Captured official reason for a Hall placement.
+    if realm.get("kind") == "hall":
+        reject("Join an editable world before placing or taking a player head.")
+        return
+    if state.get("realm") is None or realm != state["realm"]:
+        reject("Join an editable world before placing or taking a player head.")
+        return
+    if (type(request) is not int or not 0 <= request < 2**32 or position is None
+            or type(yaw) is not int or not 0 <= yaw <= 255
+            or type(height) is not int or not 0 <= height <= 255
+            or (seal is not None and (not isinstance(seal, str) or len(seal) > 64))):
+        # Captured official reason for an invalid Home placement.
+        reject("Invalid player head placement.")
+        return
+    key = realm_key(realm)
+    with lock:
+        entries = heads_state(key)
+        entry = entries.get(pos_key(position))
+        refuse = entry is not None and entry.get("owner") != state["id"]
+        if not refuse and entry is None:
+            entry = {"position": position, "owner": state["id"], "yaw": yaw,
+                     "height": height, "seal": seal}
+            entries[pos_key(position)] = entry
+            _save_realm_records(heads_path(key), entries)
+    if refuse:
+        reject("A player head is already placed there.")
+        return
+    if type(request) is not int:
+        return
+    send(c, {"type": "player_head_placed", "realm": realm, "request": request,
+             "position": position, "owner": state["id"], "yaw": yaw,
+             "height": height, "seal": seal, "head": dict(entry)})
+    broadcast_realm(realm, {"type": "placed_player_head", "realm": realm,
+                            "by": state["id"], "owner": state["id"],
+                            "position": position, "yaw": yaw, "height": height,
+                            "seal": seal, "head": dict(entry)},
+                    exclude=state["id"])
+
+
+def handle_take_player_head(c, state, msg):
+    request = msg.get("request")
+    position = msg.get("position")
+    realm = (msg.get("realm") if isinstance(msg.get("realm"), dict)
+             else (state.get("realm") or {"kind": "hall"}))
+    if (type(request) is not int or not 0 <= request < 2**32
+            or not isinstance(position, list) or len(position) != 3
+            or not all(type(v) is int for v in position)
+            or realm.get("kind") not in ("hall", "home", "dimension")):
+        send(c, {"type": "error", "message": "Invalid player head request."})
+        return
+    if realm.get("kind") != "hall" and state.get("realm") == realm:
+        key = realm_key(realm)
+        with lock:
+            entries = heads_state(key)
+            entry = entries.pop(pos_key(position), None)
+            if entry is not None:
+                _save_realm_records(heads_path(key), entries)
+        if entry is not None:
+            send(c, {"type": "player_head_taken", "realm": realm,
+                     "request": request, "position": position,
+                     "owner": entry.get("owner"), "yaw": entry.get("yaw"),
+                     "height": entry.get("height"), "seal": entry.get("seal"),
+                     "head": entry})
+            return
+    reason = ("Join an editable world before placing or taking a player head."
+              if realm.get("kind") == "hall" else "No player head is placed there.")
+    send(c, {"type": "player_head_edit_rejected", "realm": realm,
+             "request": request, "reason": reason})
 
 
 def apply_ground_take(state, realm, key, request, gid, requested):
@@ -5713,11 +5995,17 @@ def handle(c, addr):
             elif t == "get_hung_pictures":
                 send(c, {"type": "hung_pictures", "realm": realm, "revision": 0, "entries": [], "next": None})
             elif t == "get_player_heads":
-                send(c, {"type": "player_heads", "realm": realm, "heads": [], "next": None})
+                r = msg.get("realm") if isinstance(msg.get("realm"), dict) else realm
+                send(c, player_heads_packet(r, msg.get("after")))
+            elif t == "place_player_head":
+                handle_place_player_head(c, state, msg)
             elif t == "get_bed_claims":
                 send(c, {"type": "bed_claims", "realm": realm, "beds": [], "own": None})
             elif t == "get_realm_props":
-                send(c, {"type": "realm_props", "realm": realm, "entries": []})
+                r = msg.get("realm") if isinstance(msg.get("realm"), dict) else realm
+                send(c, realm_props_packet(r, msg.get("after")))
+            elif t == "edit_realm_prop":
+                handle_edit_realm_prop(c, state, msg)
             elif t == "get_auction":
                 send(c, auction_board_for(state["id"]))
             elif t == "auction_order":
@@ -6372,23 +6660,11 @@ def handle(c, addr):
                 for r in watched:
                     send_watched_poses(c, r)
             elif t == "take_player_head":
-                request = msg.get("request")
-                position = msg.get("position")
-                take_realm = (msg.get("realm") if isinstance(msg.get("realm"), dict)
-                              else (state.get("realm") or {"kind": "hall"}))
-                if (type(request) is not int or not 0 <= request < 2**32
-                        or not isinstance(position, list) or len(position) != 3
-                        or not all(type(v) is int for v in position)
-                        or take_realm.get("kind") not in ("hall", "home", "dimension")):
-                    send(c, {"type": "error", "message": "Invalid player head request."})
-                    continue
-                # No player head is stored locally, so a take can never
-                # succeed. The official server answers a Hall take with this
-                # rejection (captured shape: realm, request, reason).
-                reason = ("Join an editable world before placing or taking a player head."
-                          if take_realm.get("kind") == "hall" else "No player head is placed there.")
-                send(c, {"type": "player_head_edit_rejected", "realm": take_realm,
-                         "request": request, "reason": reason})
+                handle_take_player_head(c, state, msg)
+            elif t in ("milestone", "milestone_detail", "vitals"):
+                # One-way state reports: the official captures contain no
+                # server reply of these names and they carry no request id.
+                log(f"ignored {t} from {state['id']}: notification, no reply expected")
             else:
                 log(f"  (unhandled {t})")
     except Exception as e:

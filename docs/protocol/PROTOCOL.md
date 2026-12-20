@@ -1213,7 +1213,9 @@ stores no player heads.
 ### Realm props and placed player heads
 
 Realm props (furnaces, item stands, bags, ...) and player heads are stored per
-realm (one row per cell in the C# server). Captured official shapes:
+realm by both local servers (one row per cell in the C# server's SQL tables,
+`STATE/<realm>/props.json` and `STATE/<realm>/heads.json` in the Python server).
+Captured official shapes:
 
 - `edit_realm_prop` C>S `{realm, position, expected, prop, clear}`. The server
   answers the editor and relays to the other players in the realm with
@@ -1241,7 +1243,7 @@ such as portal use.
 
 The success frames (`player_head_placed`, `placed_player_head`,
 `player_head_taken`) and a non-empty `heads` entry were never captured. The
-shapes used by the C# server are inferred from the placement fields and the
+shapes used by both local servers are inferred from the placement fields and the
 binary's serde struct names (`PlayerHead` = 4 fields, `RealmHead` = 5):
 a `heads` entry is `{position, owner, yaw, height, seal}` and the
 acknowledgement echoes `{realm, request, position, owner, yaw, height, seal,
