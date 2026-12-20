@@ -662,11 +662,20 @@ If a client forwards `/home` as a chat command,
 the server sends a join to that player's own home; that fallback has wire tests
 but has not been verified in-game. The client can instead intercept `/home`
 itself before sending anything, including when its mirror check fails. The
-Hall's built-in home portal is handled server-side: on the first `peek_realm`
-page for Home while the player is in the Hall within distance 4 of the portal
-cells `(64,64,64)` or `67,64,64` and `y` in `63.5..68.5`, the server sends
-`home_portal_opened` and joins the Home realm; a `mirror_glow` with
-`charge:255` while not already in the player's own Home also joins Home.
+Hall's built-in home portal is handled server-side by the player's feet
+position, never by a peek alone: the client peeks Home whenever it merely looks
+at the portal, and that peek is answered with the ordinary `realm_peek`
+preview (no `home_portal_opened`, no join). The Home portal is the stand block
+at `(64,65,64)` (the `portal_lead` exit shape is `{"kind":"stand",
+"stands":[[64,65,64]],"axis":1}`; the separate stand at `(67,64,64)` is not
+Home). When the feet enter that block volume (`x` 64..65, `y` 65..66, `z`
+64..65; observed client entry joins at about `(64.5,65.5,64.5)`) the server
+sends `home_portal_opened` and joins Home. Adjacent and diagonal blocks, and
+the portal exit you arrive on when returning to the Hall, do not trigger; the
+trigger re-arms after leaving the volume. A `mirror_glow` with `charge:255`
+while not already in the player's own Home also joins Home. The volume is
+configurable (`PEBBLE_HOME_PORTAL_MIN`/`PEBBLE_HOME_PORTAL_MAX`, C#
+`hub.homePortal`).
 
 A `mirror_glow` charge is also relayed to the other players in the same realm as
 `{"type":"mirror_glow","realm":…,"feet":…,"charge":…}` (the captured official
