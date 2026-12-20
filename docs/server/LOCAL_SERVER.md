@@ -220,7 +220,7 @@ following server-side mechanisms:
   Hall-only.
 
 - **Command replies:** every private-server command reply (`.hub`, `.home`,
-  `.go`, `.realm`, `.seed`, `.pos`, `/tp`, `/up`, `/down`, `/time`, WorldEdit, `/killall`,
+  `.go`, `.where`, `.realm`, `.seed`, `.pos`, `/tp`, `/up`, `/down`, `/time`, WorldEdit, `/killall`,
   `.tpa`, ...) is a head-less local command line: an `error` message carrying
   `\x01\x02` + a color code + the text, printed by the znw `chat_notice` mod
   through the chat printer exactly like native command output (native `/tp`,
