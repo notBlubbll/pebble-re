@@ -2750,7 +2750,8 @@ def block_source_matches(state, source):
 
 
 def parse_double_slash_command(text):
-    """Map `//pos1`, `//pos2`, `//set ...`, `//replace ...` and `//undo ...` onto dot commands."""
+    """Map `//pos1`, `//pos2`, `//set ...`, `//replace ...`, `//copy ...`,
+    `//paste ...` and `//undo ...` onto dot commands."""
     if not isinstance(text, str):
         return None
     stripped = text.strip()
@@ -2758,7 +2759,7 @@ def parse_double_slash_command(text):
         return None
     body = stripped[2:]
     head = body.split(None, 1)[0].casefold() if body.split(None, 1) else ""
-    if head in ("pos1", "pos2", "set", "replace", "undo"):
+    if head in ("pos1", "pos2", "set", "replace", "copy", "paste", "undo"):
         return "." + body
     return None
 
@@ -2767,6 +2768,268 @@ def worldedit_bounds(realm):
     if (realm or {}).get("kind") == "hall":
         return (0, 127, 1, 127, 0, 127)
     return (0, 65535, 0, 255, 0, 65535)
+
+
+def worldedit_player_block(state):
+    """The player's floored feet block, or None when the pose is unknown."""
+    pos = state.get("pos")
+    if not (isinstance(pos, list) and len(pos) == 3):
+        return None
+    try:
+        values = [float(v) for v in pos]
+    except (TypeError, ValueError):
+        return None
+    if not all(math.isfinite(v) for v in values):
+        return None
+    return [math.floor(v) for v in values]
+
+
+CLIPBOARD_VERSION = 1
+
+
+def clipboard_path(ident):
+    return os.path.join(STATE, f"clipboard-{ident}.json")
+
+
+def load_clipboard(ident):
+    """Read a player's WorldEdit clipboard, or None when absent/invalid.
+
+    Format (the C# server stores the same JSON in dbo.kv_store):
+      {"version": 1, "origin": [x, y, z], "min": [x, y, z],
+       "size": [w, h, d], "cells": [[state, material|null, run], ...]}
+    `origin` is the player's floored feet position at copy time, `min` the
+    selection's minimum corner, and the runs cover the cuboid in x, y, z
+    order (material is null when the cell has no material metadata).
+    """
+    if not isinstance(ident, str) or not ident:
+        return None
+    try:
+        with open(clipboard_path(ident), encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("version") != CLIPBOARD_VERSION:
+        return None
+    origin, corner, size = data.get("origin"), data.get("min"), data.get("size")
+    for value in (origin, corner, size):
+        if not (isinstance(value, list) and len(value) == 3
+                and all(type(v) is int for v in value)):
+            return None
+    if any(v <= 0 for v in size):
+        return None
+    volume = size[0] * size[1] * size[2]
+    runs = data.get("cells")
+    if not isinstance(runs, list):
+        return None
+    cells = []
+    total = 0
+    for run in runs:
+        if not (isinstance(run, list) and len(run) == 3):
+            return None
+        block_state, material, count = run
+        if type(block_state) is not int or not 0 <= block_state <= 65535:
+            return None
+        if material is not None and (type(material) is not int
+                                     or not 0 <= material <= 65535):
+            return None
+        if type(count) is not int or count <= 0:
+            return None
+        total += count
+        cells.append((block_state, material, count))
+    if total != volume:
+        return None
+    return {"origin": origin, "min": corner, "size": size, "cells": cells}
+
+
+def save_clipboard(ident, clipboard):
+    path = clipboard_path(ident)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(clipboard, f, separators=(",", ":"))
+    os.replace(tmp, path)
+
+
+def clipboard_cells(clipboard):
+    """Yield (state, material, offset-from-origin) for every clipboard cell."""
+    origin, corner = clipboard["origin"], clipboard["min"]
+    width, height, depth = clipboard["size"]
+    index = 0
+    for block_state, material, count in clipboard["cells"]:
+        for _ in range(count):
+            dx, rest = divmod(index, height * depth)
+            dy, dz = divmod(rest, depth)
+            yield (block_state, material,
+                   (corner[0] + dx - origin[0],
+                    corner[1] + dy - origin[1],
+                    corner[2] + dz - origin[2]))
+            index += 1
+
+
+def worldedit_copy(c, state, arg_text):
+    """Copy the current selection into the player's persistent clipboard."""
+    if not is_admin(state):
+        command_notice(c, state, "WorldEdit is admin-only.")
+        return
+    origin = worldedit_player_block(state)
+    if origin is None:
+        command_notice(c, state, "Position is not available yet.")
+        return
+    realm = state.get("realm") or {"kind": "hall"}
+    key = realm_key(realm)
+    pos1, pos2 = state.get("we_pos1"), state.get("we_pos2")
+    if not (isinstance(pos1, list) and len(pos1) == 3
+            and isinstance(pos2, list) and len(pos2) == 3
+            and state.get("we_realm") == key):
+        command_notice(c, state, "Set both positions in this realm first with //pos1 and //pos2.")
+        return
+    xmin, xmax, ymin, ymax, zmin, zmax = worldedit_bounds(realm)
+    lo = [max(min(pos1[0], pos2[0]), xmin), max(min(pos1[1], pos2[1]), ymin),
+          max(min(pos1[2], pos2[2]), zmin)]
+    hi = [min(max(pos1[0], pos2[0]), xmax), min(max(pos1[1], pos2[1]), ymax),
+          min(max(pos1[2], pos2[2]), zmax)]
+    if lo[0] > hi[0] or lo[1] > hi[1] or lo[2] > hi[2]:
+        command_notice(c, state, "Selection is outside this realm.")
+        return
+    size = [hi[i] - lo[i] + 1 for i in range(3)]
+    volume = size[0] * size[1] * size[2]
+    if volume > WORLDEDIT_MAX_VOLUME:
+        command_notice(c, state, f"Selection too large: {volume} blocks "
+                                f"(max {WORLDEDIT_MAX_VOLUME}).")
+        return
+    runs = []
+    with lock:
+        ed = load_edits(key)
+        for x in range(lo[0], hi[0] + 1):
+            for y in range(lo[1], hi[1] + 1):
+                for z in range(lo[2], hi[2] + 1):
+                    k = pos_key((x, y, z))
+                    if k in ed:
+                        value = ed[k]
+                        block_state, material = edit_state(value), edit_material(value)
+                    else:
+                        block_state, material = base_block_cell(realm, (x, y, z))
+                    if block_state is None:
+                        block_state = 0
+                    if runs and runs[-1][0] == block_state and runs[-1][1] == material:
+                        runs[-1][2] += 1
+                    else:
+                        runs.append([block_state, material, 1])
+    save_clipboard(state["id"], {"version": CLIPBOARD_VERSION, "origin": origin,
+                                 "min": lo, "size": size, "cells": runs})
+    command_notice(c, state, f"Copied {volume} block(s) "
+                             f"({size[0]}x{size[1]}x{size[2]}) to the clipboard.")
+
+
+def worldedit_paste(c, state, arg_text):
+    """Paste the player's clipboard (Minecraft `//paste [-a] [-o]`)."""
+    if not is_admin(state):
+        command_notice(c, state, "WorldEdit is admin-only.")
+        return
+    skip_air = False
+    at_origin = False
+    for token in (arg_text.split() if arg_text else []):
+        if not token.startswith("-") or len(token) < 2:
+            command_notice(c, state, "Use //paste [-a] [-o].")
+            return
+        for flag in token[1:].casefold():
+            if flag == "a":
+                skip_air = True
+            elif flag == "o":
+                at_origin = True
+            else:
+                command_notice(c, state, "Use //paste [-a] [-o].")
+                return
+    clipboard = load_clipboard(state.get("id"))
+    if clipboard is None:
+        command_notice(c, state, "Nothing to paste. Use //copy first.")
+        return
+    if at_origin:
+        anchor = list(clipboard["origin"])
+    else:
+        anchor = worldedit_player_block(state)
+        if anchor is None:
+            command_notice(c, state, "Position is not available yet.")
+            return
+    realm = state.get("realm") or {"kind": "hall"}
+    if is_real_hall(realm):
+        command_notice(c, state, "The real Hall is read-only.")
+        return
+    key = realm_key(realm)
+    xmin, xmax, ymin, ymax, zmin, zmax = worldedit_bounds(realm)
+    volume = clipboard["size"][0] * clipboard["size"][1] * clipboard["size"][2]
+    if volume > WORLDEDIT_MAX_VOLUME:
+        command_notice(c, state, f"Selection too large: {volume} blocks "
+                                f"(max {WORLDEDIT_MAX_VOLUME}).")
+        return
+    planned = []
+    skipped = 0
+    outside = 0
+    for block_state, material, (dx, dy, dz) in clipboard_cells(clipboard):
+        if skip_air and block_state == 0:
+            skipped += 1
+            continue
+        x, y, z = anchor[0] + dx, anchor[1] + dy, anchor[2] + dz
+        if not (xmin <= x <= xmax and ymin <= y <= ymax and zmin <= z <= zmax):
+            outside += 1
+            continue
+        if realm.get("kind") == "hall" and ((block_state >> 6) == 9
+                                            or (block_state >> 6) >= 304):
+            block_id = block_state >> 6
+            command_notice(c, state, f"Block id {block_id} is not allowed in the Hall "
+                                    f"(bedrock/ids >=304 reset the client).")
+            return
+        planned.append((x, y, z, block_state, material))
+    if not planned:
+        if outside:
+            command_notice(c, state, "Selection is outside this realm.")
+        else:
+            command_notice(c, state, "Pasted 0 block(s).")
+        return
+    edits = []
+    undo_cells = []
+    with lock:
+        ent = REALMS.setdefault(key, new_realm(realm))
+        ed = load_edits(key)
+        for x, y, z, block_state, material in planned:
+            k = pos_key((x, y, z))
+            had_edit = k in ed
+            old_value = ed.get(k)
+            if had_edit:
+                old_state = edit_state(old_value)
+                old_material = edit_material(old_value)
+            else:
+                old_state, old_material = base_block_cell(realm, (x, y, z))
+            if old_state is None:
+                old_state = 0
+            undo_cells.append({
+                "position": [x, y, z],
+                "state": old_state,
+                "material": old_material,
+                "had_edit": had_edit,
+                "old_edit": old_value,
+            })
+            ed[k] = stored_edit(block_state, material)
+            edit = {"position": [x, y, z], "state": block_state}
+            if material is not None:
+                edit["material"] = material
+            edits.append(edit)
+        revision = ent["revision"] + 1
+        save_edits(key, ed, revision)
+        ent["revision"] = revision
+        undo_stack = state.setdefault("we_undo", [])
+        undo_stack.append({"realm": realm, "cells": undo_cells})
+        while (len(undo_stack) > WORLDEDIT_MAX_UNDO
+               or sum(len(entry["cells"]) for entry in undo_stack)
+               > WORLDEDIT_MAX_UNDO_CELLS):
+            undo_stack.pop(0)
+    for i in range(0, len(edits), 160):
+        broadcast_realm(realm, {"type": "blocks_changed", "realm": realm,
+                                "revision": revision, "by": "",
+                                "edits": edits[i:i + 160]})
+    reply = f"Pasted {len(edits)} block(s)."
+    if skip_air and skipped:
+        reply = f"Pasted {len(edits)} block(s) (skipped {skipped} air)."
+    command_notice(c, state, reply)
 
 
 def worldedit_select(c, state, slot):
@@ -3486,6 +3749,10 @@ def dot_command(c, state, text):
         worldedit_set(c, state, arg_text)
     elif head == ".replace":
         worldedit_replace(c, state, arg_text)
+    elif head == ".copy":
+        worldedit_copy(c, state, arg_text)
+    elif head == ".paste":
+        worldedit_paste(c, state, arg_text)
     elif head == ".undo":
         worldedit_undo(c, state, arg_text)
     elif head in (".realm", ".dimension"):

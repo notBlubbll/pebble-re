@@ -27,7 +27,7 @@ clientside mods on **Pebble build 2026121602**.
 | `tp-command` | 0.2.0 | 2 | `.reloc` tail `0x142B8E800`, 252 B |
 | `god-mode` | 0.4.0 | 3 | `.reloc` tail `0x142B8E910`, 412 B |
 | `speed-command` | 0.2.0 | 5 | `.tls` `0x142B66010`, 417 B |
-| `slash-prefix` | 0.6.2 | 16 | `.xdata` `0x142B5E640`; `.idata` `0x142B6525C`; `.rsrc` `0x142B75580`; `.reloc` tail `0x142B8EB00` / `0x142B8EB98` / `0x142B8EC60` |
+| `slash-prefix` | 0.6.4 | 16 | `.xdata` `0x142B5E640`; `.idata` `0x142B6525C`; `.rsrc` `0x142B75580`; `.reloc` tail `0x142B8EB00` / `0x142B8EB98` / `0x142B8EC60` |
 | `pose-motion` | 0.1.0 | 1 | none |
 | `tpa-unlocker` | 1.2.0 | 6 | none |
 | `chat-channels` | 0.1.0 | 1 | none |
@@ -244,7 +244,7 @@ when the client restarts.
 
 ## `slash-prefix` - `/` as the custom-command prefix
 
-Version 0.6.2, 16 patches. The main 411-byte stub is in `.xdata` padding at
+Version 0.6.4, 16 patches. The main 411-byte stub is in `.xdata` padding at
 `0x142B5E640`; the other stubs are in `.idata` (`0x142B6525C`, `0x142B65359`),
 `.rsrc` (`0x142B75580`) and the `.reloc` mapped zero tail (`0x142B8EB00`,
 `0x142B8EB98`, `0x142B8EC60`). Section virtual sizes are raised to raw sizes and
@@ -259,7 +259,7 @@ The `//` WorldEdit routing is a launch mode, selected by
 four WorldEdit forms to dot commands. In `server` mode the same 16 patches are
 applied but two stubs differ: the main stub's shift block becomes
 `mov rax,[rsp+0x70]; jmp 0x14003FB60` (the text and length are untouched), and
-the `//replace` router becomes an inert `mov rcx,[rsp+0x70]; jmp 0x1400416AE`
+the WorldEdit router becomes an inert `mov rcx,[rsp+0x70]; jmp 0x1400416AE`
 (replay + resume). The `.rsrc` helper is therefore unreachable in server mode
 and `//pos1` reaches the server's own WorldEdit verbatim.
 
@@ -275,7 +275,7 @@ and `//pos1` reaches the server's own WorldEdit verbatim.
 | `map-rsrc-padding` | file offset `0x2D0` | `80 E5 00 00` (`0xE580`) | `00 E6 00 00` (`0xE600`) |
 | `rsrc-executable` | file offset `0x2EC` | `40 00 00 40` | `40 00 00 60` |
 | `worldedit-stub` | `0x142B75580` | 127 zero bytes | `//pos1` `//pos2` `//set` `//undo` rewrite |
-| `slash-we-replace` | `0x142B8EB98` | 75 zero bytes | `//replace` router stub |
+| `slash-we-replace` | `0x142B8EB98` | 143 zero bytes | `//replace` `//copy` `//paste` router stub |
 | `slash-we-replace-hook` | `0x1400416A9` | `48 8B 4C 24 70` | `E9 <rel32 to 0x142B8EB98>` |
 | `clear-stub` | `0x142B8EB00` | 152 zero bytes | `/clearchat`, `/cc`, `/cls` helper |
 | `spawn-helper` | `0x142B8EC60` | 928 zero bytes | `/setspawn`, `/spawnpoint`, `/hub`, `/spawn` wrapper, `/fly`, tick snap |
