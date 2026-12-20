@@ -236,7 +236,7 @@ class AgainstInstalledBuild(unittest.TestCase):
             without = build_pbmod.default_mods(self.source, extra_mods=False)
         self.assertEqual(len(with_extras), 12)
         self.assertEqual(len(without), 11)
-        self.assertEqual(sum(len(m["patches"]) for m in without), 68)
+        self.assertEqual(sum(len(m["patches"]) for m in without), 73)
 
     def test_combined_plan_is_disjoint_and_verified(self):
         write_package(self.dir / "mods", "extra_demo", "extra_demo",

@@ -80,24 +80,33 @@ def v_trigger(source):
 
 
 def tp_command(source):
-    """Package the .tp / /tp coordinate bridge (chat-path hook)."""
+    """Package the .tp / /tp coordinate bridge plus the player-name form."""
     from . import tp_bridge_1207 as bridge
+    from . import tp_player_1207 as player
 
-    stub = bridge.make_stub(bridge.STUB_ADDRESS)
-    hook = bridge.relative(b"\xe9", bridge.HOOK, bridge.STUB_ADDRESS)
+    code, data = player.make_player_stub(player.PLAYER_STUB_ADDRESS)
+    if len(code) > player.PLAYER_STUB_LIMIT or len(data) > player.PLAYER_DATA_LIMIT:
+        raise ValueError("tp player stub does not fit its reserved caves")
+    hook = player.make_hook_jump()
     return {
         "name": "tp-command",
-        "version": "0.2.0",
+        "version": "0.3.0",
         "target_build": 2026121602,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Intercepts .tp <x> <y> <z> and /tp <x> <y> <z> (and ~ "
                         "relative coordinates) on the chat submit path and calls the "
                         "client's local coordinate-teleport routine directly, with no "
-                        "operator/state gate. The client then streams its new pose "
-                        "upstream like normal movement."),
+                        "operator/state gate. The player-name form .tp <name> / /tp "
+                        "<name> snaps to an online player's pose in the same realm "
+                        "without a teleport request. The client then streams its new "
+                        "pose upstream like normal movement."),
         "patches": [
             {"name": "stub", "va": bridge.STUB_ADDRESS,
-             "original": bytes(len(stub)), "patch": stub},
+             "original": bytes(len(bridge.STUB)), "patch": bridge.STUB},
+            {"name": "player-stub", "va": player.PLAYER_STUB_ADDRESS,
+             "original": bytes(len(code)), "patch": code},
+            {"name": "player-data", "va": player.PLAYER_DATA_ADDRESS,
+             "original": bytes(len(data)), "patch": data},
             {"name": "hook", "va": bridge.HOOK,
              "original": bridge.ORIGINAL,
              "patch": hook + b"\x90" * (len(bridge.ORIGINAL) - len(hook))},
@@ -245,6 +254,35 @@ def slash_prefix(source, worldedit_routing="local"):
             {"name": "hook", "va": bridge.HOOK,
              "original": bridge.ORIGINAL,
              "patch": bridge.make_hook_jump()},
+        ],
+    }
+
+
+def back_command(source):
+    """Package the `.back` / `.kill` death-command stub."""
+    from . import back_command_1207 as bridge
+
+    code, data = bridge.make_stub(bridge.STUB_ADDRESS)
+    if len(code) > bridge.STUB_LIMIT:
+        raise ValueError("back-command code does not fit its reserved cave")
+    if len(data) > bridge.DATA_LIMIT:
+        raise ValueError("back-command data does not fit its reserved cave")
+    return {
+        "name": "back-command",
+        "version": "0.1.0",
+        "target_build": 2026121602,
+        "target_sha256": bridge.SOURCE_SHA256,
+        "description": ("Adds `.back`/`/back` (return to the last death point when "
+                        "still in the same realm) and `.kill`/`/kill` (die through "
+                        "the client's own damage/death path, past god mode's entry "
+                        "guard)."),
+        "patches": [
+            {"name": "stub", "va": bridge.STUB_ADDRESS,
+             "original": bytes(len(code)), "patch": code},
+            {"name": "data", "va": bridge.DATA_ADDRESS,
+             "original": bytes(len(data)), "patch": data},
+            {"name": "chat-hook", "va": bridge.CHAT_HOOK,
+             "original": bridge.CHAT_ORIGINAL, "patch": bridge.make_hook_jump()},
         ],
     }
 
@@ -675,6 +713,7 @@ def default_mods(source, worldedit_routing="local", extra_mods=True, environ=Non
         chat_channels(source),
         styled_chat_format(source),
         summon_1602(source),
+        back_command(source),
     ]
     if extra_mods:
         mods += load_extra_mods(source, environ)

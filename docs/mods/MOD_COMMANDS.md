@@ -16,7 +16,7 @@ private-server mods in this repository.
 ### Clientside mods (built-in Python memory patches)
 
 ```powershell
-# List every built-in mod and patch (68 patches from 11 built-in mods)
+# List every built-in mod and patch (73 patches from 12 built-in mods)
 mods\launch.cmd
 
 # Verify against the installed 2026121602 Pebble.exe (writes nothing)
@@ -33,7 +33,7 @@ mods\launch.cmd --launch
 mods\launch.cmd --launch --copy
 ```
 
-- Default mod set: the 11 built-in Python mods in `mods/clientside/src/`
+- Default mod set: the 12 built-in Python mods in `mods/clientside/src/`
 (including `test-realm`, `styled-chat-format` and `summon-1602`); the server-owned mods
 in `mods/znw/mods` load on top when the submodule (or a sibling/`PEBBLE_EXTRA_MODS`
 root) is present. The 1207
@@ -121,6 +121,29 @@ validation, world state, and damage it chooses to send.
   immediately in the Hall (`0x8570 == 1`). The 1207 max-health routine was
   `0x1400C61D0` and the damage hook `0x1401FE480`.
 
+### `.back` / `.kill`
+
+**Mod:** `back-command` (0.1.0, 3 patches)
+
+| Command | Aliases | Effect |
+|---|---|---|
+| `/back` / `.back` | none | Return to the position recorded at your last death. Works after respawn while you are still in the same realm. Replies `Back to where you died.`, `No death to go back to.` or `You died in another world. Go back there first, then /back.`. |
+| `/kill` / `.kill` | none | Die through the client's normal damage/death path: death screen, `died` frame and grave, as if killed by the void. Works even with god mode on (the call enters the damage function past god mode's early-return hook). |
+
+- Both lines are consumed client-side and never reach the proxy or server.
+- The death point comes from the client's own DeathOrigin record
+  (`client+0x13E40`: position, realm length `+0x10`, realm pointer `+0x18`),
+  written by the normal death path, so god-mode-prevented damage never records
+  one. `/back` does not consume the record and can be used repeatedly.
+- `/back` restores position, previous position and velocity, but not the look
+  direction: the DeathOrigin record does not store yaw/pitch.
+- **1602 anchors:** chat hook `0x14003FB82` (formatter call, resume
+  `0x14003FB87`); death record `0x13E40`; current realm `0x1CC0` /
+  `0x1CD8` / `0x1CE0`; position / previous / velocity `0x14550` / `0x1455C` /
+  `0x14568`; yaw / pitch `0x14574` / `0x14578`; health `0x145A4`; hurt
+  cooldown `0x145AC`; dead flag `0x1460C`; fly guards `0x14DF5` / `0x14DF6`;
+  damage/death function entry `0x1402A2BD0` (stub enters `0x1402A2BD6`).
+
 ### `.speed <1-5>` (server-owned mod)
 
 **Mod:** `hub_speed` in [`znw_pb-server/mods/hub_speed`](https://github.com/notBlubbll/znw_pb-server/tree/main/mods/hub_speed) - loaded as an extra mod (see "Extra mods").
@@ -134,14 +157,16 @@ validation, world state, and damage it chooses to send.
 
 
 
-### `.tp <x> <y> <z>` coordinate teleport
+### `.tp <x> <y> <z>` coordinate teleport and `.tp <player>`
 
-**Mod:** `tp-command` (0.2.0, 2 patches)
+**Mod:** `tp-command` (0.3.0, 4 patches)
 
 ```text
 /tp 100 70 -40
 /tp ~ ~1 ~
 .tp 100 70 -40
+.tp znwtestB
+/tp znwtestB
 ```
 
 - Intercepts `.tp <x> <y> <z>` and `/tp <x> <y> <z>` on the chat-submit path
@@ -152,6 +177,14 @@ validation, world state, and damage it chooses to send.
   movement.
 - Requires exactly three coordinate tokens. Malformed forms are left to the
   normal chat path; the proxy replies `Use .tp <x> <y> <z> (~ for here)`.
+- The one-token form `.tp <player>` / `/tp <player>` teleports instantly to
+  that player's pose with no `teleport_request` / `teleport_accept`: the name
+  is resolved in the client's online roster (exact name or unique prefix,
+  case-insensitive, the same rule `.tpa` uses) and the pose is taken from the
+  client's remote-player entry. Replies: `Teleported to <name>.`,
+  `<name> is not in this world.` (target not among the remote players), or
+  `No player named <name>.` (no unique roster match). It is handled locally
+  and never reaches the emulator as a dot command.
 - Without `tp-command`, the proxy can parse `.tp` and reply, but the stock
   client ignores its own id in pose frames, so the proxy alone does not
   reliably move the player.
@@ -159,7 +192,9 @@ validation, world state, and damage it chooses to send.
   `tp.teleport_routine = 0x14006F1C0` (was `0x140077E20`). Position /
   previous / velocity are `0x14550` / `0x1455C` / `0x14568` (was
   `0xE628` / `0xE634` / `0xE640`); the cleared state block is still `+0x80`
-  for length `0x348`.
+  for length `0x348`. Player form: roster `client+0xAC00` (0x50-byte records,
+  name `+0x40`/`+0x48`, id `+0x20`/`+0x28`), remote render entry
+  `client+0x1180` (count `+0x1188`).
 
 ### `/summon` and `.s` (1602 mobs + proxy item mirror)
 
@@ -530,7 +565,7 @@ path; these are local-emulator conveniences, not official-server mods.
 | `creative-unlocker` | 1.3.0 | 24 | Removes local command/creative-inventory gates: operator block, `/day`, `/night`, `/time`, `/weather`, `/visit`, test-realm dispatch, `/time set`, 14 creative-inventory gates and 2 hard-denied ids. |
 | `test-realm` | 0.1.0 | 1 | Optional `/test` owner-gate bypass (unverified). |
 | `v-trigger` | 0.3.0 | 2 | Experimental `/v` proxy/emulator spectator trigger. |
-| `tp-command` | 0.2.0 | 2 | `.tp` / `/tp` coordinate teleport. |
+| `tp-command` | 0.3.0 | 4 | `.tp` / `/tp` coordinate teleport and player-name teleport. |
 | `god-mode` | 0.4.0 | 3 | `.godmode` (alias `.god`) damage immunity and `.heal`. |
 | `slash-prefix` | 0.6.6 | 16 | Single-`/` custom prefix, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/setspawn`/`/spawnpoint`, `/hub`, `/clearchat`, `/cc`, `/cls`, `/summon` routing, WorldEdit `//` routing in local routing (incl. `//replace`, `//copy`, `//paste`; server routing leaves `//` untouched). |
 | `pose-motion` | 0.1.0 | 1 | Always sends `pose_motion` with the packed motion u64 (head pitch). |
@@ -538,9 +573,10 @@ path; these are local-emulator conveniences, not official-server mods.
 | `chat-channels` | 0.1.0 | 1 | Forces channel-aware chat sending (`channel_chat` with Global/World/Friends flags) instead of untagged `chat`. |
 | `styled-chat-format` | 0.3.0 | 9 | Rewrites native `styled_chat` entries to colored `Name >> Text` with portraits; adds four native gradient palettes; marks `.rdata` executable and enables section-sign colors. |
 | `summon-1602` | 0.2.0 | 3 | Client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26`, plus `SUMMON_SYNC` ping. |
+| `back-command` | 0.1.0 | 3 | `.back`/`/back` returns to the last death point when still in the same realm; `.kill`/`/kill` dies through the client's own damage/death path. |
 | `native-rust` (experimental) | 0.1.0 | 6 hooks | Opt-in compiled Rust native mods from `mods/native/pebble_native` (`--native-mods`): `hub_snowman.immune` (Hub snowman hit immunity) and five `hub_preview.*` hooks (Hall portal preview shows OUR Hub). Server-owned Rust sources live in znw_pb-server `mods/<name>/native/`. Off by default; `--copy` unsupported. |
 
-Default total: **68 patches from 11 built-in mods**. The server-owned mods from `znw_pb-server/mods` (chat_notice, hub_snowman, hub_speed, hub_night_vision, hub_online_list_style) add 43 patches when the extra-mods roots are present. The obsolete 1207 `summon-unlocker`
+Default total: **73 patches from 12 built-in mods**. The server-owned mods from `znw_pb-server/mods` (chat_notice, hub_snowman, hub_speed, hub_night_vision, hub_online_list_style) add 43 patches when the extra-mods roots are present. The obsolete 1207 `summon-unlocker`
 (6 patches if exported) is not in the default set and is replaced by
 `summon-1602`. `full-illumination` is archived (off by default; opt in with
 `--archived`).

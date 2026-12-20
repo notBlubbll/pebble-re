@@ -13,7 +13,7 @@ clientside mods on **Pebble build 2026121602**.
   `summon_unlock_1207.py` is still pinned to it and is not loaded.
 - The names below are the built-in Python mods from
   `build_pbmod.default_mods`; `.pbmod` is only an optional export format.
-- The current built-in default set is **11 mods / 68 patches**;
+- The current built-in default set is **12 mods / 73 patches**;
   `mods\launch.cmd --dry-run` verifies it against the installed build. The
   server-owned mods (chat_notice, hub_snowman, hub_speed, hub_night_vision,
   hub_online_list_style) live in `znw_pb-server/mods` and load as extra mods
@@ -28,7 +28,7 @@ clientside mods on **Pebble build 2026121602**.
 | `creative-unlocker` | 1.3.0 | 24 | none (scalar patches) |
 | `test-realm` | 0.1.0 | 1 | none |
 | `v-trigger` | 0.3.0 | 2 | PE headers `0x140000318`, 102 B |
-| `tp-command` | 0.2.0 | 2 | `.reloc` tail `0x142B8E800`, 252 B |
+| `tp-command` | 0.3.0 | 4 | `.reloc` tail `0x142B8E800`, 252 B; `.rdata` `0x1428ACB33`, player stub; `0x1427B5650`, player data |
 | `god-mode` | 0.4.0 | 3 | `.reloc` tail `0x142B8E910`, 412 B |
 | `slash-prefix` | 0.6.6 | 16 | `.xdata` `0x142B5E640`; `.idata` `0x142B6525C`; `.rsrc` `0x142B75580`; `.reloc` tail `0x142B8EB00` / `0x142B8EB98` / `0x142B8EC60` |
 | `pose-motion` | 0.1.0 | 1 | none |
@@ -36,6 +36,7 @@ clientside mods on **Pebble build 2026121602**.
 | `chat-channels` | 0.1.0 | 1 | none |
 | `styled-chat-format` | 0.3.0 | 9 | `.rdata` `0x14262DF00`, 544 B; gradient palette stub `0x14278ED7F` |
 | `summon-1602` | 0.2.0 | 3 | `.rdata` `0x14262E120`, 461 B; table `0x14266A3C0`, 373 B |
+| `back-command` | 0.1.0 | 3 | `.rdata` `0x1427B5278` (code + slots); messages `0x1427B58E0` |
 
 Archived (not in `default_mods`): `full-illumination` 0.1.0, 1 patch (in-place
 WGSL text patch, opt in with `--archived`).
@@ -141,25 +142,39 @@ dispatcher return `0x14006ECD5`. The proxy and emulator read the reserved
 nonce as a private vanish toggle. The trigger path is experimental and
 unverified in a real client.
 
-## `tp-command` - coordinate teleport without a client gate
+## `tp-command` - coordinate and player-name teleport without a client gate
 
-Version 0.2.0, 2 patches. The hook is on the chat-submit path at
+Version 0.3.0, 4 patches. The hook is on the chat-submit path at
 `0x14003FB60`, before the client splits slash text from plain chat.
 
 | patch | location | original | replacement |
 |---|---|---|---|
-| `stub` | `0x142B8E800` (`.reloc` mapped zero tail) | 252 zero bytes | 252-byte stub |
-| `hook` | `0x14003FB60` | `83 B8 28 83 00 00 FF 0F 84 29 1B 00 00` | `E9 9B EC B4 02 90 90 90 90 90 90 90 90` |
+| `stub` | `0x142B8E800` (`.reloc` mapped zero tail) | 252 zero bytes | 252-byte coordinate stub |
+| `player-stub` | `0x1428ACB33` (`.rdata` zero run) | N zero bytes | N-byte player-name stub |
+| `player-data` | `0x1427B5650` (`.rdata` zero run) | M zero bytes | M-byte message/buffer block |
+| `hook` | `0x14003FB60` | `83 B8 28 83 00 00 FF 0F 84 29 1B 00 00` | `E9 xx xx xx xx 90 90 90 90 90 90 90 90` |
 
-The stub replays the connection-state compare and the `rdi`/`/` checks, then
-parses the trimmed text: leading `.` or `/`, `tp ` case-insensitively, length at
-least 5, and the remaining text split on spaces/tabs into up to three argument
-slices. It calls the client's coordinate-teleport routine `0x14006F1C0` with
-`rcx` = client (taken from `rax` at the hook), `rdx` = token array and
-`r8d = 3`. That routine accepts `x y z` and `~`/`^` relative coordinates,
-applies the client's own bounds/flooring, writes position/previous position,
-zeroes velocity and resets the `0x348`-byte state block at `client+0x80`. The
-client then streams its new pose upstream as normal movement.
+The hook now enters the player-name stub, which matches `.tp <name>` /
+`/tp <name>` (exactly one token) and otherwise jumps to the unchanged
+coordinate stub at `0x142B8E800`. The coordinate stub replays the
+connection-state compare and the `rdi`/`/` checks, then parses the trimmed
+text: leading `.` or `/`, `tp ` case-insensitively, length at least 5, and the
+remaining text split on spaces/tabs into up to three argument slices. It calls
+the client's coordinate-teleport routine `0x14006F1C0` with `rcx` = client
+(taken from `rax` at the hook), `rdx` = token array and `r8d = 3`. That routine
+accepts `x y z` and `~`/`^` relative coordinates, applies the client's own
+bounds/flooring, writes position/previous position, zeroes velocity and resets
+the `0x348`-byte state block at `client+0x80`. The client then streams its new
+pose upstream as normal movement.
+
+The player-name stub resolves the token in the online roster
+(`client+0xAC00`, 0x50-byte records, name `+0x40`/`+0x48`) with the `.tpa`
+rule (exact or unique prefix, case-insensitive), reads the remote-player render
+entry (`client+0x1180`, count `+0x1188`), verifies its id string against the
+roster id and snaps through the shared `position_snap_1207` writer (the same
+one `back-command` uses). It queues no `teleport_request`/`teleport_accept`;
+with more than one remote player the entry cannot be attributed and the
+command replies `<name> is not in this world.` instead of guessing.
 
 Every other line follows the original branch (plain chat, or the slash
 dispatcher for `/`), so invalid `.tp` forms still reach the proxy's usage reply.
@@ -190,6 +205,25 @@ The damage hook jumps to `stub+0x13C` from the local damage/death function
 is 1 (Hall), the stub returns immediately, skipping health loss, knockback,
 hurt cooldown and death. Otherwise it replays the three overwritten pushes and
 resumes at `0x1402A2BD6`. The Hall exemption applies even when the flag is off.
+
+## `back-command` - `.back` and `.kill`
+
+Version 0.1.0, 3 patches: a stub in the zero `.rdata` padding at
+`0x1427B5278`, its message/slot block at `0x1427B58E0`, and a hook on the
+chat-formatter call `0x14003FB82` (`E8 19 B6 6D 00` -> `E9 ...`), the tail of
+the connected chat chain after `summon-1602`.
+
+- `.back` / `/back` reads the client's own DeathOrigin at `client+0x13E40`
+  (eyes position `+0x0`, realm length `+0x10`, realm pointer `+0x18`, no-death
+  tag `-2`) and, if the recorded realm matches the current one
+  (`client+0x1CC0` tag, key `+0x1CD8`/`+0x1CE0`), snaps position, previous
+  position and velocity to the death point (+0.5 y).
+- `.kill` / `/kill` jumps into the local damage/death function at
+  `0x1402A2BD6` (past god-mode's entry hook) with lethal damage and the
+  `void` death cause, clearing the hurt cooldown and creative-fly guards for
+  the one call and restoring the fly flags afterwards. The normal death path
+  then runs (death screen, `died` frame, grave), which also gives `/back` its
+  death point.
 
 ## `slash-prefix` - `/` as the custom-command prefix
 
