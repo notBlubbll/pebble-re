@@ -410,7 +410,7 @@ Hall, so a handler can run many times and must not spawn twice. Any other
 | byte | owner |
 |------|-------|
 | `0x10` | Hub snowman (`hub_snowman`) |
-| `0x11`, `0x12` | Hub potlings (`hub_potlings`: cycle, dimension rule; immune via the native `hub_potlings.immune` hook) |
+| `0x11`, `0x12` | Hub potlings (`hub_potlings`: cycle, dimension rule) |
 | `0x13..0x1F` | free |
 
 Testing: each mod ships its tests in its folder and they run against the pebble-re
