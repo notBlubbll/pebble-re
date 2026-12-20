@@ -235,10 +235,13 @@ following server-side mechanisms:
   `client+0x8570` or item 500, which the guest-mirror progress injection covers
   for saved profiles. The clientside `tpa-unlocker` mod is therefore mostly
   redundant for 1602 but remains a safe fallback.
-- Ground-item ledger: **keep**. The three 1602 ground variants are now
-  logged and ignored pending their semantics (see Known limitations). The
-  pickup sync fixes stay enabled by default as permanent improvements because
-  the game's network sync is still flaky.
+- Ground-item ledger: **keep**. Of the 1602 ground variants, `take_ground_items`
+  is implemented and `portal_ground_item`/`throw_ground_coins` are still logged
+  and ignored pending their semantics (see Known limitations). Placed portals
+  themselves are handled through `portal_opened`/`portal_lead`/`portal_closed`,
+  not through `portal_ground_item`. The pickup sync fixes stay enabled by
+  default as permanent improvements because the game's network sync is still
+  flaky.
 - **`/killall` / `.killall`**: kills all mobs in the current world. The server
   clears the realm's tracked living-mob state and broadcasts the
   `\x01\x04killall` error marker to every joined client in that realm; the
@@ -264,6 +267,18 @@ following server-side mechanisms:
   store saves on a background worker with latest-snapshot-wins (tests call
   `FlushVehicleSaves()` before reading SQL) so minecart move/break handling
   does not wait for a SQL round-trip.
+- **Placed portals are persisted per realm.** `portal_opened`, `portal_lead`
+  and `portal_closed` used to be logged only, so a placed portal survived only
+  in the placing client's progress save; when the last upload predated the
+  placement, a relog made it vanish. Both servers now keep the announced
+  portals per realm (`STATE/<realm>/portals.json` in Python,
+  `dbo.world_portals` in C#), relay opens/leads/closes to the other players in
+  the realm (never to the sender) and replay them on join with the official
+  shape: `portal_opened` with `player` and `fresh:false`, then `portal_lead`.
+  Entries are keyed by `(owner, id)`, so a visitor's `portal_closed` cannot
+  remove the owner's portal, and a close for a portal the client has not
+  claimed in this session is ignored. `portal_stroke` (drawing) is still only
+  logged. See docs/protocol/PROTOCOL.md and docs/src/world/WORLD.md.
 - **Chest locks and explosion protection:** `.lock` (the wire form of `/lock`)
   stores the locking player on the chest and refuses other players' open,
   edit and break requests; chests also survive explosion-style bulk edits.

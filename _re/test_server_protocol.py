@@ -3299,6 +3299,126 @@ class ServerProtocol(unittest.TestCase):
         self.wire.send({"type": "auction_claimed", "receipts": [lot["id"]]})
         self.assertEqual(self.wire.until("auction_board")["receipts"], [])
 
+    # ---- placed portals -------------------------------------------------
+
+    PORTAL = {"id": 9223372036854775808, "tint": [150, 150, 162],
+              "shape": {"kind": "stand", "stands": [[1169, 98, 1200]], "axis": 0}}
+    PORTAL_LEAD = {"realm": {"kind": "hall"}, "open_both": True,
+                   "exit_open_both": False}
+
+    def other_client(self, name="Other"):
+        other = Wire(self.port)
+        other.send({"type": "hello", "version": 4, "name": name})
+        other.until("welcome")
+        return other
+
+    def place_portal(self, wire=None, portal=None, lead=None):
+        wire = wire or self.wire
+        wire.send({"type": "portal_opened", "portal": portal or self.PORTAL,
+                   "fresh": True})
+        wire.send({"type": "portal_lead", "id": (portal or self.PORTAL)["id"],
+                   "lead": lead or self.PORTAL_LEAD})
+        wire.send({"type": "ping", "nonce": 0x504F5254})
+        wire.wait_pong(0x504F5254)
+
+    def portal_frames(self, wire):
+        return [m for m in wire.pending if m.get("type", "").startswith("portal_")]
+
+    def test_placed_portal_is_restored_on_rejoin(self):
+        self.join(HOME)
+        self.place_portal()
+        self.join(HOME)
+        opened = self.wire.until("portal_opened")
+        self.assertEqual(opened, {"type": "portal_opened", "player": PLAYER,
+                                  "portal": self.PORTAL, "fresh": False})
+        self.assertEqual(self.wire.until("portal_lead"),
+                         {"type": "portal_lead", "player": PLAYER,
+                          "id": self.PORTAL["id"], "lead": self.PORTAL_LEAD})
+
+    def test_placed_portal_is_restored_for_second_client(self):
+        self.join(HOME)
+        self.place_portal()
+        other = self.other_client()
+        try:
+            other.send({"type": "join", "realm": HOME})
+            other.until("joined")
+            self.assertEqual(other.until("portal_opened")["player"], PLAYER)
+            self.assertEqual(other.until("portal_lead")["id"], self.PORTAL["id"])
+        finally:
+            other.close()
+
+    def test_live_portal_open_relays_to_other_players_only(self):
+        self.join(HOME)
+        other = self.other_client()
+        try:
+            other.send({"type": "join", "realm": HOME})
+            other.until("joined")
+            self.place_portal()
+            relayed = other.until("portal_opened")
+            self.assertEqual(relayed["player"], PLAYER)
+            self.assertEqual(relayed["portal"], self.PORTAL)
+            self.assertTrue(relayed["fresh"])
+            self.assertEqual(self.portal_frames(self.wire), [])
+        finally:
+            other.close()
+
+    def test_placed_portal_survives_server_restart(self):
+        self.join(HOME)
+        self.place_portal()
+        self.stop_server()
+        self.start_server()
+        self.join(HOME)
+        opened = self.wire.until("portal_opened")
+        self.assertEqual((opened["player"], opened["portal"], opened["fresh"]),
+                         (PLAYER, self.PORTAL, False))
+        self.assertEqual(self.wire.until("portal_lead")["lead"], self.PORTAL_LEAD)
+
+    def test_visitor_cannot_close_owner_portal(self):
+        self.join(HOME)
+        self.place_portal()
+        other = self.other_client()
+        try:
+            other.send({"type": "join", "realm": HOME})
+            other.until("joined")
+            other.until("portal_opened")
+            other.send({"type": "portal_closed", "id": self.PORTAL["id"]})
+            other.send({"type": "ping", "nonce": 5})
+            other.wait_pong(5)
+        finally:
+            other.close()
+        self.join(HOME)
+        self.assertEqual(self.wire.until("portal_opened")["player"], PLAYER)
+
+    def test_claimed_portal_close_removes_it(self):
+        self.join(HOME)
+        self.place_portal()
+        self.wire.send({"type": "portal_closed", "id": self.PORTAL["id"]})
+        self.wire.send({"type": "ping", "nonce": 6})
+        self.wire.wait_pong(6)
+        self.join(HOME)
+        self.assertEqual(self.portal_frames(self.wire), [])
+
+    def test_rejected_replay_close_is_ignored_until_claimed(self):
+        self.join(HOME)
+        self.place_portal()
+        self.stop_server()
+        self.start_server()
+        self.join(HOME)
+        self.wire.until("portal_opened")  # replay, but do not claim it
+        self.wire.send({"type": "portal_closed", "id": self.PORTAL["id"]})
+        self.wire.send({"type": "ping", "nonce": 7})
+        self.wire.wait_pong(7)
+        self.join(HOME)
+        self.assertEqual(self.wire.until("portal_opened")["player"], PLAYER)
+
+    def test_portal_state_is_scoped_per_realm(self):
+        self.join(HOME)
+        self.place_portal()
+        self.join(DIM)
+        self.assertEqual(self.portal_frames(self.wire), [])
+        self.join(HOME)
+        self.assertEqual(self.wire.until("portal_opened")["player"], PLAYER)
+
     def test_real_capture_world_and_shop_frames(self):
         capture = ROOT / "captures" / "session-20261213-041729.jsonl"
         if not capture.exists():

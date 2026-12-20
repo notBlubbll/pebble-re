@@ -1988,6 +1988,10 @@ GROUND_TAKE_CACHE = 512
 GROUND_ITEM_TTL = float(os.environ.get("PEBBLE_GROUND_TTL", "300"))
 VEHICLES = {}
 VEHICLE_SEQ = {}
+PORTALS = {}
+PORTALS_META = {}
+PORTALS_MAX_ENTRIES = 4096
+PORTAL_MAX_BYTES = 65536
 
 
 def vehicles_path(key):
@@ -2503,6 +2507,215 @@ def maybe_prune_ground(realm):
         meta["prune_at"] = now
         gone = prune_ground_items(key)
     broadcast_ground_gone(realm, gone)
+
+
+def portals_path(key):
+    return os.path.join(realm_state_dir(key), "portals.json")
+
+
+def _portal_json_size(value):
+    try:
+        return len(json.dumps(value, separators=(",", ":")))
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def normalize_portal(portal):
+    """Validate one client portal record (wire shape); returns it or None."""
+    if not isinstance(portal, dict):
+        return None
+    pid = portal.get("id")
+    if type(pid) is not int or not 0 <= pid < 2 ** 64:
+        return None
+    if not isinstance(portal.get("shape"), dict):
+        return None
+    size = _portal_json_size(portal)
+    if size is None or size > PORTAL_MAX_BYTES:
+        return None
+    return portal
+
+
+def normalize_portal_lead(lead):
+    if not isinstance(lead, dict):
+        return None
+    realm = lead.get("realm")
+    if not isinstance(realm, dict) or not isinstance(realm.get("kind"), str):
+        return None
+    size = _portal_json_size(lead)
+    if size is None or size > PORTAL_MAX_BYTES:
+        return None
+    return lead
+
+
+def normalize_portal_entry(raw):
+    if not isinstance(raw, dict):
+        return None
+    owner = raw.get("owner")
+    if not isinstance(owner, str) or not re.fullmatch(r"[0-9a-f]{32}", owner):
+        return None
+    portal = normalize_portal(raw.get("portal"))
+    if portal is None:
+        return None
+    entry = {"owner": owner, "id": portal["id"], "portal": portal}
+    lead = normalize_portal_lead(raw.get("lead"))
+    if lead is not None:
+        entry["lead"] = lead
+    return entry
+
+
+def portal_state(key):
+    """Load and return the mutable per-realm placed-portal list (lock held)."""
+    entries = PORTALS.setdefault(key, [])
+    meta = PORTALS_META.get(key)
+    if meta is not None and meta.get("loaded"):
+        return entries
+    meta = {"loaded": True}
+    try:
+        with open(portals_path(key), encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict) and isinstance(data.get("entries"), list):
+            for raw in data["entries"][:PORTALS_MAX_ENTRIES]:
+                entry = normalize_portal_entry(raw)
+                if entry is not None:
+                    entries.append(entry)
+    except (OSError, ValueError, TypeError):
+        pass
+    PORTALS_META[key] = meta
+    return entries
+
+
+def save_portals(key):
+    """Persist the per-realm placed-portal list atomically (lock held)."""
+    entries = portal_state(key)
+    path = portals_path(key)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"entries": entries}, f, separators=(",", ":"))
+    os.replace(tmp, path)
+
+
+def find_portal(entries, owner, pid):
+    for entry in entries:
+        if entry.get("owner") == owner and entry.get("id") == pid:
+            return entry
+    return None
+
+
+def claim_portal(state, pid):
+    claimed = state.get("claimed_portals")
+    if claimed is None:
+        claimed = state["claimed_portals"] = set()
+    if len(claimed) < PORTALS_MAX_ENTRIES:
+        claimed.add(pid)
+
+
+def send_portal_snapshot(c, r):
+    """Replay a realm's stored placed portals to a joining client.
+
+    Official shape (captures): ``portal_opened`` with the owner in ``player``
+    and ``fresh`` false, followed by ``portal_lead`` for portals with a lead.
+    """
+    key = realm_key(r)
+    with lock:
+        entries = [(entry["owner"], entry["id"], entry["portal"],
+                    entry.get("lead")) for entry in portal_state(key)]
+    for owner, pid, portal, lead in entries:
+        send(c, {"type": "portal_opened", "player": owner,
+                 "portal": portal, "fresh": False})
+        if lead is not None:
+            send(c, {"type": "portal_lead", "player": owner,
+                     "id": pid, "lead": lead})
+
+
+def handle_portal_opened(c, state, msg):
+    owner = state.get("id")
+    realm = state.get("realm")
+    if not owner or not isinstance(realm, dict):
+        return
+    portal = normalize_portal(msg.get("portal"))
+    if portal is None:
+        log(f"  invalid portal: "
+            f"{json.dumps(msg.get('portal'), separators=(',', ':'))[:160]}")
+        return
+    pid = portal["id"]
+    claim_portal(state, pid)
+    fresh = msg.get("fresh") is True
+    key = realm_key(realm)
+    relay = False
+    with lock:
+        entries = portal_state(key)
+        entry = find_portal(entries, owner, pid)
+        if entry is not None:
+            if entry.get("portal") != portal:
+                entry["portal"] = portal
+                save_portals(key)
+                relay = True
+        elif any(e.get("id") == pid and e.get("owner") != owner
+                 and e.get("portal") == portal for e in entries):
+            # The client echoes portals the server replayed on join; an
+            # identical record under another owner is an acknowledgement, not
+            # a second portal.
+            pass
+        else:
+            if len(entries) >= PORTALS_MAX_ENTRIES:
+                entries.pop(0)
+            entries.append({"owner": owner, "id": pid, "portal": portal})
+            save_portals(key)
+            relay = True
+    if relay:
+        broadcast_realm(realm, {"type": "portal_opened", "player": owner,
+                                "portal": portal, "fresh": fresh},
+                        exclude=owner)
+
+
+def handle_portal_lead(c, state, msg):
+    owner = state.get("id")
+    realm = state.get("realm")
+    pid = msg.get("id")
+    if not owner or not isinstance(realm, dict) or type(pid) is not int:
+        return
+    lead = normalize_portal_lead(msg.get("lead"))
+    if lead is None:
+        log(f"  invalid portal lead: "
+            f"{json.dumps(msg.get('lead'), separators=(',', ':'))[:160]}")
+        return
+    key = realm_key(realm)
+    relay = False
+    with lock:
+        entry = find_portal(portal_state(key), owner, pid)
+        if entry is not None and entry.get("lead") != lead:
+            entry["lead"] = lead
+            save_portals(key)
+            relay = True
+    if relay:
+        broadcast_realm(realm, {"type": "portal_lead", "player": owner,
+                                "id": pid, "lead": lead}, exclude=owner)
+
+
+def handle_portal_closed(c, state, msg):
+    owner = state.get("id")
+    realm = state.get("realm")
+    pid = msg.get("id")
+    if not owner or not isinstance(realm, dict) or type(pid) is not int:
+        return
+    key = realm_key(realm)
+    removed = False
+    with lock:
+        entries = portal_state(key)
+        entry = find_portal(entries, owner, pid)
+        if entry is not None:
+            # A replayed portal the client rejects is closed before it ever
+            # claims it; ignoring that closure keeps the portal durable.
+            if pid in (state.get("claimed_portals") or set()):
+                entries.remove(entry)
+                save_portals(key)
+                removed = True
+            else:
+                log(f"  keeping portal {pid} of {owner}: close before claim")
+    if removed:
+        broadcast_realm(realm, {"type": "portal_closed", "player": owner,
+                                "id": pid}, exclude=owner)
 
 
 def apply_ground_take(state, realm, key, request, gid, requested):
@@ -4682,13 +4895,19 @@ def handle(c, addr):
                     maybe_send_day_clock(c, state)
                     maybe_prune_ground(state.get("realm"))
                     maybe_enter_hall_home_portal(c, state, pos)
+            elif t == "portal_opened":
+                # Placed stand/drawn portals are realm objects: persist them
+                # per realm, relay them to the other players, and replay them
+                # on join (official shapes from the captures). Never echo to
+                # the sender - an echo makes the client see a duplicate.
+                handle_portal_opened(c, state, msg)
             elif t == "portal_lead":
                 # This describes a portal's destination, not a crossing event.
-                log(f"  client portal lead {msg.get('id')}: {json.dumps(msg.get('lead'))[:160]}")
-            elif t in ("portal_opened", "portal_closed", "portal_stroke"):
-                # Client-side portal bookkeeping; the real server does not echo
-                # these back (an echo makes the client see a duplicate portal).
-                log(f"  portal event {t} id={msg.get('id') or (msg.get('portal') or {}).get('id')}")
+                handle_portal_lead(c, state, msg)
+            elif t == "portal_closed":
+                handle_portal_closed(c, state, msg)
+            elif t == "portal_stroke":
+                log(f"  portal stroke id={(msg.get('stroke') or {}).get('id')}")
             elif t == "ping":
                 nonce = msg.get("nonce")
                 if nonce == SUMMON_SYNC_NONCE:
@@ -6447,6 +6666,8 @@ def join_realm(c, state, r):
             state["home_portal_armed"] = False
         if previous != r:
             state["pos"] = None
+            # Portal claims are per realm; a rejoin re-announces them.
+            state["claimed_portals"] = set()
             if previous is not None:
                 clear_vehicle_rider(previous, state["id"])
         broadcast_roster()
@@ -6474,6 +6695,9 @@ def join_realm(c, state, r):
             send(c, {"type": "joined", "realm": r, "seed": ent["seed"],
                      "terrain": ent["terrain"], "revision": ent["revision"],
                      "editable": True, **home_size})
+        # Placed portals are restored right after the join, like the official
+        # server does, so a portal outlives the client save that placed it.
+        send_portal_snapshot(c, r)
         send(c, {"type": "operator", "op": is_admin(state)})
         # Joining an ordinary world must not enforce a game mode; a Creative
         # Home switches to creative on entry and restores the previous mode on
