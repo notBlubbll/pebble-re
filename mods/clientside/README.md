@@ -75,7 +75,7 @@ the roster) is documented in [`../../docs/src/world/WORLD_SIZE.md`](../../docs/s
 
 ## Built-in mods
 
-The default launch loads 12 built-in mods (73 patches) from Python definitions in
+The default launch loads 12 built-in mods (74 patches) from Python definitions in
 `src/`. Server-owned mods (chat notices, Hub snowman, Hub speed, Hall Night Vision,
 Online-list style) are loaded from `znw_pb-server/mods` through the `mods/znw`
 submodule - see "Extra mods" in

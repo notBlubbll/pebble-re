@@ -13,7 +13,7 @@ clientside mods on **Pebble build 2026121602**.
   `summon_unlock_1207.py` is still pinned to it and is not loaded.
 - The names below are the built-in Python mods from
   `build_pbmod.default_mods`; `.pbmod` is only an optional export format.
-- The current built-in default set is **12 mods / 73 patches**;
+- The current built-in default set is **12 mods / 74 patches**;
   `mods\launch.cmd --dry-run` verifies it against the installed build. The
   server-owned mods (chat_notice, hub_snowman, hub_speed, hub_night_vision,
   hub_online_list_style) live in `znw_pb-server/mods` and load as extra mods
