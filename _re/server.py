@@ -4424,7 +4424,12 @@ def refresh_sim(realm, prefer=None):
         # follower that just spawned a mob locally take over simulation.
         active = [ident for ident in peers if player_mode(SESSIONS[ident]) != "spectator"]
         pool = active or peers
-        if prefer and prefer in pool:
+        # A Hub join never demotes the parked clients: Hub creatures are owned
+        # locally, so an authority change (even to/from a spectator) must not
+        # drop them. Keep the previous leader while it is here.
+        if is_hub(realm) and previous in peers:
+            sim["leader"] = previous
+        elif prefer and prefer in pool:
             sim["leader"] = prefer
         elif previous in pool:
             sim["leader"] = previous
@@ -4451,6 +4456,11 @@ def promote_sim_authority(state):
     """Make a follower that spawned a mob locally the realm's authority."""
     realm = state.get("realm")
     if not SYNC_SIM or not state.get("joined") or not realm or not state.get("id"):
+        return
+    # In the Hub every client owns its creatures: a join must never demote the
+    # parked clients (a follower loses its locally owned mobs), and the
+    # potlings do not depend on who is authority.
+    if is_hub(realm):
         return
     with lock:
         sim = SIM_REALMS.setdefault(realm_key(realm), {"leader": None, "clock": None})
@@ -4522,10 +4532,13 @@ def relay_sim(state, msg):
             # client-placed NPCs. Relaying another client's folk/shops state
             # lets its simulation re-home them: on an authority handoff the
             # survivor applies the departed client's last frame and the
-            # shopkeepers walk off their shop positions. Keep NPC state local
-            # to the Hub client; mobs, noises and events still sync.
+            # shopkeepers walk off their shop positions. The Hub's creatures
+            # are client-owned (potlings are shared only through their
+            # deterministic ids), so the mob list and the full-frame replace
+            # flag stay local too: an authority change must never remove or
+            # replace another client's Hub creatures. Noises/events still sync.
             if is_hub(realm):
-                for key in ("folk", "folk_gone", "shops"):
+                for key in ("folk", "folk_gone", "shops", "mobs", "full"):
                     frame.pop(key, None)
             if len(json.dumps(frame, separators=(",", ":"))) > 262144:
                 return

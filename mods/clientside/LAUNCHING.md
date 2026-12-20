@@ -240,10 +240,13 @@ stops after the first press. It foregrounds the window before sending any keys.
 ## 8. In-game verification (agents, background)
 
 `mods/clientside/src/verify_ingame.py` launches a throwaway client, signs in as a
-throwaway account, joins the Hub and watches for survival. `bglogin.py` drives
-the client by posting `WM_KEYDOWN`/`WM_CHAR`/`WM_KEYUP` to the game's HWND with
-`PostMessageW`, so **no window is foregrounded** and the user's own game is never
-touched:
+throwaway account, joins the Hub and watches for survival. The Rust `bglogin`
+tool (znw_pb-server `mods/bglogin/native/`, wrapped by
+`mods/clientside/src/bglogin.py`) drives the client by posting
+`WM_KEYDOWN`/`WM_CHAR`/`WM_KEYUP` to the game's HWND with `PostMessageW`, so
+**no window is foregrounded** and the user's own game is never touched. The shim
+builds the tool on first use (Rust toolchain required, `cargo` on PATH or in
+`%USERPROFILE%\.cargo\bin`):
 
 ```powershell
 python -m mods.clientside.src.verify_ingame --user znwtest1 --duration 90

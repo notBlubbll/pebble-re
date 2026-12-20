@@ -283,6 +283,12 @@ by both the Python-mod loader and the DLL build:
 contains `native/mod.rs`; a folder name is claimed by the highest-priority root
 (the submodule and the sibling are usually the same repo).
 
+The same roots also locate stand-alone Rust tools that ship in a mod folder
+without being native mods, e.g. `mods/bglogin/native/` (the background driver
+behind in-game verification, see [`INGAME_VERIFICATION.md`](INGAME_VERIFICATION.md)).
+Those crates have no `native/mod.rs`, are built on their own
+(`cargo build --release`), and are never part of the DLL build.
+
 ## 9. Risks
 
 * **Injection**: `CreateRemoteThread` + `LoadLibraryW` in a suspended process is

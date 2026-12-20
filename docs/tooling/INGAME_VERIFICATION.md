@@ -1,9 +1,16 @@
 # In-game verification from an agent shell
 
 A build that reaches the main menu has not been verified. This note describes
-the background driver (`mods/clientside/src/bglogin.py`) and the end-to-end
-checker (`mods/clientside/src/verify_ingame.py`) that prove a client actually
-joins a world and stays there.
+the background driver and the end-to-end checker
+(`mods/clientside/src/verify_ingame.py`) that prove a client actually joins a
+world and stays there.
+
+The driver is the Rust tool `bglogin`, which lives in znw_pb-server
+(`mods/bglogin/native/`) with the other server-owned tools. pebble-re's
+`mods/clientside/src/bglogin.py` is a thin shim: it finds the crate through the
+extra-mod roots, builds it (`cargo build --release`) when the binary is missing
+or stale, and wraps its subcommands for `verify_ingame.py`. The tool keeps every
+safety rule of the original Python driver (see the sections below).
 
 ## Why not `autologin.py`
 

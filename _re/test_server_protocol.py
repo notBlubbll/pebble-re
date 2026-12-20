@@ -1922,7 +1922,7 @@ class ServerProtocol(unittest.TestCase):
             self.wire.send({"type": "mob_frame", "frame": frame})
             msg = other.until("mob_frame")
             self.assertEqual((msg["realm"], msg["frame"], msg["notes"]),
-                             (HALL, {"t": 1, "town": True, "mobs": "synthetic"}, []))
+                             (HALL, {"t": 1, "town": True}, []))
             hit = {"i": 1, "damage": 2, "from": [1.0, 2.0, 3.0]}
             other.send({"type": "mob_hit", "hit": hit})
             hit_msg = self.wire.until("mob_hit")
@@ -1949,6 +1949,11 @@ class ServerProtocol(unittest.TestCase):
                     break
             other.send({"type": "join", "realm": HOME})
             other.until("joined")
+            other.send({"type": "ping", "nonce": 123})
+            while True:
+                msg = other.recv()
+                if msg.get("type") == "pong" and msg.get("nonce") == 123:
+                    break
             self.wire.send({"type": "mob_frame", "frame": {
                 "t": 3, "town": True, "folk": "Rk9MSw==",
                 "shops": [{"p": [1, 2, 3], "k": 6}]}})
@@ -1979,8 +1984,7 @@ class ServerProtocol(unittest.TestCase):
                      "notes": [["peer-id", [note]]]}
             self.wire.send({"type": "mob_frame", "frame": frame})
             relayed = other.until("mob_frame")
-            self.assertEqual(relayed["frame"],
-                             {"t": 5, "town": True, "mobs": "abc"})
+            self.assertEqual(relayed["frame"], {"t": 5, "town": True})
             self.assertEqual(relayed["notes"], [note])
             shots = [{"kind": "arrow", "position": [1.0, 2.0, 3.0],
                       "velocity": [0.0, 1.0, 0.0]}]
@@ -2044,7 +2048,7 @@ class ServerProtocol(unittest.TestCase):
         finally:
             other.close()
 
-    def test_summon_sync_ping_promotes_follower_to_authority(self):
+    def test_hub_keeps_authority_and_non_hub_promotes_follower(self):
         self.stop_server()
         self.extra_env = {"PEBBLE_SYNC_SIM": "1", "PEBBLE_JOIN_NOTICE": "styled"}
         self.start_server()
@@ -2060,27 +2064,51 @@ class ServerProtocol(unittest.TestCase):
             roles = other.until("mob_roles")
             self.assertEqual(roles["authority"], PLAYER)
             self.wire.until("mob_roles")
+            # The 1602 client asks for simulation authority after a join.  In
+            # the Hub that must not demote the parked client: a demoted
+            # follower drops the Hub creatures it owns locally.
             other.send({"type": "ping", "nonce": 0x53594E43})
-            promoted = other.until("mob_roles")
-            self.assertEqual(promoted["authority"], other_id)
-            self.assertEqual(set(promoted["peers"]), {PLAYER, other_id})
-            promoted_clock = other.until("clock")
-            self.assertTrue(promoted_clock["lead"])
-            pong = other.until("pong")
-            self.assertEqual(pong["nonce"], 0x53594E43)
-            old_roles = self.wire.until("mob_roles")
-            self.assertEqual(old_roles["authority"], other_id)
-            frame = {"t": 7, "town": True, "mobs": "pig"}
-            other.send({"type": "mob_frame", "frame": frame})
-            relayed = self.wire.until("mob_frame")
-            self.assertEqual(relayed["frame"], frame)
-            self.wire.send({"type": "mob_frame", "frame": {"t": 8, "town": True}})
             other.send({"type": "ping", "nonce": 88})
             while True:
                 msg = other.recv()
-                self.assertNotEqual(msg.get("type"), "mob_frame")
+                self.assertNotEqual(msg.get("type"), "mob_roles")
                 if msg.get("type") == "pong" and msg.get("nonce") == 88:
                     break
+            # Hub frames never replace a peer's creatures: mobs, full, folk,
+            # folk_gone and shops stay local; noises still relay.
+            frame = {"t": 7, "full": True, "town": True, "mobs": "pig",
+                     "folk": "Rk9MSw==", "folk_gone": ["x"], "shops": [],
+                     "noises": [{"n": "slime_squish"}]}
+            self.wire.send({"type": "mob_frame", "frame": frame})
+            relayed = other.until("mob_frame")
+            self.assertEqual(relayed["frame"],
+                             {"t": 7, "town": True, "noises": [{"n": "slime_squish"}]})
+            # Outside the Hub the authority handoff still happens.
+            self.join(HOME)
+            other.send({"type": "join", "realm": HOME})
+            other.until("joined")
+            other.pending.clear()
+            other.send({"type": "ping", "nonce": 78})
+            while True:
+                msg = other.recv()
+                if msg.get("type") == "pong" and msg.get("nonce") == 78:
+                    break
+            self.wire.pending.clear()
+            self.wire.send({"type": "ping", "nonce": 79})
+            while True:
+                msg = self.wire.recv()
+                if msg.get("type") == "pong" and msg.get("nonce") == 79:
+                    break
+            other.send({"type": "ping", "nonce": 0x53594E43})
+            promoted = other.until("mob_roles")
+            self.assertEqual(promoted["authority"], other_id)
+            promoted_clock = other.until("clock")
+            self.assertTrue(promoted_clock["lead"])
+            old_roles = self.wire.until("mob_roles")
+            self.assertEqual(old_roles["authority"], other_id)
+            other.send({"type": "mob_frame", "frame": {"t": 3, "town": True, "folk": "Rk9MSw=="}})
+            home_frame = self.wire.until("mob_frame")
+            self.assertEqual(home_frame["frame"]["folk"], "Rk9MSw==")
         finally:
             other.close()
 
