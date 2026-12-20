@@ -122,6 +122,33 @@ private capture is absent.
 python -m unittest _re.test_server_protocol _re.test_accounts _re.test_friends _re.test_discord_webhook _re.test_local_auth
 ```
 
+## Profile reset
+
+The client's reset request is `{"type":"reset_profile","confirmation":"RESET"}`
+(the whole message); the official server answers the bare
+`{"type":"profile_reset"}` and then closes the connection. Our server does the
+same: on a valid request it wipes that account's game profile - saved progress
+(both the normal and Creative Home slots), player json (inventory slot, pending
+realm, mode before creative), the Home seed, the Home realm's stored world
+(edits, spawn, signs, chests, vehicles, ground items, graves/props/beds) and the
+WorldEdit clipboard - and leaves the account itself (id, name, look, website
+login), every dimension realm, the Creative Home realm definition and all other
+players untouched. The `reconnect` token stays valid, so the client logs straight
+back in.
+
+The next login behaves like a brand-new account: `welcome` carries a freshly
+generated Home seed, `get_progress` answers the empty sentinel
+`{"type":"progress","index":0,"total":0,"data":""}`, and Home joins at revision 0.
+The fresh Home uses the current default terrain (`33`) even when the old Home was
+a legacy terrain-`8` world, because the reset creates it as a new world.
+
+Anything other than the exact confirmation string `RESET` is logged and ignored:
+the client enum has `profile_reset_rejected`, but its exact shape was never
+captured, so the server never sends a guessed frame. The full flow with the
+official capture reference is in `docs/protocol/PROTOCOL.md`.
+
+Wire tests: `python -m unittest _re.test_reset_profile`.
+
 ## Existing legacy worlds
 
 Older versions used a shared player ID and home seed. Those values are private

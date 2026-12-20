@@ -4,7 +4,7 @@ Run:  python _re/server.py
 Then: $env:PEBBLE_SERVER = "127.0.0.1:28443"; Pebble.exe
 Every frame is logged to _re/captures/server-<ts>.log.
 """
-import socket, json, struct, zlib, binascii, threading, datetime, os, secrets, base64, gzip, time, hashlib, re, sqlite3, math, sys, random, bisect
+import socket, json, struct, zlib, binascii, threading, datetime, os, secrets, base64, gzip, time, hashlib, re, sqlite3, math, sys, random, bisect, shutil
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from mods.private_server.commands import test_realm as test_realm_mod, v as vanish_mod
@@ -815,6 +815,31 @@ def creative_home_info(owner, viewer=None):
             "seed": creative_home_seed(owner), "terrain": 8,
             "custom": dict(CREATIVE_HOME_CUSTOM)}
 
+def pending_home_seed_path(ident):
+    return os.path.join(STATE, f"reset-seed-{ident}.json")
+
+
+def take_pending_home_seed(ident):
+    """Consume the fresh seed a profile reset left for the next login.
+
+    The reset cannot simply write the player file: that would make
+    is_new_player() treat the account as returning, while the official server
+    hands a reset client the same fresh state a new account starts from."""
+    path = pending_home_seed_path(ident)
+    try:
+        with open(path, encoding="utf-8") as f:
+            seed = json.load(f).get("home_seed")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if type(seed) is not int or not 0 <= seed < 2**64:
+        return None
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+    return seed
+
+
 def home_seed(ident):
     """Persist a per-owner seed without changing existing legacy worlds."""
     if not isinstance(ident, str) or not re.fullmatch(r"[0-9a-f]{32}", ident):
@@ -823,6 +848,15 @@ def home_seed(ident):
         player = load_player(ident)
         seed = player.get("home_seed")
         if type(seed) is not int or not 0 <= seed < 2**64:
+            pending = take_pending_home_seed(ident)
+            if pending is not None:
+                # A reset already generated the new world seed; use it instead
+                # of the legacy seed of the profile that was just wiped. The
+                # fresh Home also uses the current terrain version.
+                player["home_seed"] = pending
+                player["home_terrain"] = DEFAULT_TERRAIN
+                save_player(ident, player)
+                return pending
             # Existing profiles were created with the old global seed. Preserve
             # that terrain, rather than silently regenerating their worlds.
             home_key = "home:" + ident
@@ -1379,6 +1413,48 @@ def save_progress(ident, pages, total, slot="normal"):
         json.dump(out, f)
     os.replace(tmp, progress_path(ident, slot))
     log(f"profile saved ({len(out)} pages, {len(data)} bytes, slot {slot})")
+
+def reset_profile(ident):
+    """Wipe one account's game profile; the account and other players survive.
+
+    Captured official behaviour (docs/protocol/PROTOCOL.md, reset_profile):
+    saved progress pages, player json, the home seed and the Home realm's
+    world data are erased, while the account (id, name, login, admin flag)
+    and dimension realms stay."""
+    if not isinstance(ident, str) or not re.fullmatch(r"[0-9a-f]{32}", ident):
+        raise ValueError("invalid reset owner")
+    home = "home:" + ident
+    seed = secrets.randbits(64)
+    with lock:
+        # Drop every cached view of the old Home before its files disappear,
+        # or a later request would still be served the pre-reset realm.
+        REALMS.pop(home, None)
+        SIM_REALMS.pop(home, None)
+        VEHICLES.pop(home, None)
+        VEHICLE_SEQ.pop(home, None)
+        GROUND_ITEMS.pop(home, None)
+        GROUND_META.pop(home, None)
+        for path in (player_path(ident), progress_path(ident),
+                     progress_path(ident, "creative"), clipboard_path(ident),
+                     edits_path(home), legacy_edits_path(home)):
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+        try:
+            shutil.rmtree(realm_state_dir(home))
+        except FileNotFoundError:
+            pass
+        # The next login consumes this and starts a new Home world; keeping it
+        # out of the player file leaves the account looking brand new.
+        path = pending_home_seed_path(ident)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"home_seed": seed}, f)
+        os.replace(tmp, path)
+    log(f"profile reset for {ident} (new home seed {seed})")
+    return seed
+
 
 def progress_with_guest_mirror(pages):
     """Optionally offer a mirror on login, without modifying the saved file."""
@@ -5878,6 +5954,27 @@ def handle(c, addr):
                         state["pages"] = {}
                         state["page_total"] = None
                         finish_save_batch(c, state)
+            elif t == "reset_profile":
+                # Captured official flow: {"type":"reset_profile",
+                # "confirmation":"RESET"} wipes the game profile, answers
+                # {"type":"profile_reset"} and drops the connection; the
+                # reconnect token stays valid, so the client logs straight
+                # back in. profile_reset_rejected exists in the client enum
+                # but its exact shape was never captured, so an invalid
+                # confirmation is only logged (never a fatal frame).
+                if msg.get("confirmation") != "RESET":
+                    log(f"  reset_profile ignored: invalid confirmation from {state['id']}")
+                    continue
+                try:
+                    reset_profile(state["id"])
+                except (OSError, ValueError) as exc:
+                    log(f"  profile reset failed for {state['id']}: {exc!r}")
+                    continue
+                state["pages"] = {}
+                state["page_total"] = None
+                send(c, {"type": "profile_reset"})
+                break
+
             elif t == "edit_blocks":
                 r = msg.get("realm") or state.get("realm") or realm
                 key = realm_key(r)

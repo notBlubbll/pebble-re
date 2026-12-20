@@ -859,6 +859,51 @@ within an instance, guest names have separate progress files.
 The local server redacts login and reconnect tokens in new logs; logs may still
 contain private game data and older logs may contain credentials.
 
+## Profile reset (`reset_profile` / `profile_reset`)
+
+Captured from the official server in `_re/captures/session-20261220-105744.log`
+(reset triggered 2026-12-20 11:37:11, recorded in
+`.opencode-findings/official-reset-capture.md`).
+
+Client request - the whole message, with the literal confirmation string:
+```json
+{"type":"reset_profile","confirmation":"RESET"}
+```
+Server answer, then the server closes the TCP connection (no kick/error frame):
+```json
+{"type":"profile_reset"}
+```
+The `reconnect` token stays valid: the client reconnects on its own with the
+same token and the account is unchanged (id, name, website login, admin flag).
+What the reset wipes is the GAME profile (the client text is "Inventory and
+progress will be erased. Your website login stays."): saved progress pages,
+player json, the Home seed, and the Home realm's world data (edits, spawn,
+signs, chests, vehicles, graves/props/beds, WorldEdit clipboard and any other
+per-realm store keyed by the Home realm). Dimension realms were not deleted in
+the capture (`realms` still listed all 64 dimensions right after the reset).
+
+After the reconnect the official server behaved like a brand-new account:
+- `welcome` carried a fresh `home_seed` (`1325228720081846084` ->
+  `13527733193422425847`) and `home_terrain: 33`;
+- `get_progress` was answered with `{"type":"progress","index":0,"total":0,"data":""}`;
+- `join home` -> `{"type":"joined", ..., "seed":<new home seed>,
+  "terrain":33, "revision":0, "editable":true}` and an empty
+  `block_snapshot_cells` at revision 0;
+- the next `save_progress` was a 5-page fresh profile instead of the old 31.
+
+`profile_reset_rejected` exists in the client's server-message enum (a
+one-element struct variant), but its exact shape was never captured, so the
+local servers only log and ignore a `reset_profile` whose confirmation is not
+exactly `RESET`; they never send a guessed rejection frame and never close the
+connection on an invalid request.
+
+Local implementations: `_re/server.py` (`reset_profile`) and
+`znw_pb-server` (`GameServer.HandleResetProfile` / `SqlStateStore.ResetProfile`).
+A valid reset wipes the listed stores, generates a fresh Home seed with the
+first-login generator and lets the next login create the Home world with the
+current default terrain (`33`), while keeping the account, its look, dimension
+realms and every other player's data.
+
 ## MITM proxy
 
 `_re/proxy.py` listens on `127.0.0.1:28443`, opens TLS to
