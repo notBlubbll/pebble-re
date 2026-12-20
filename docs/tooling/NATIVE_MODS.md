@@ -312,6 +312,13 @@ Verified on this machine (2026-12-20):
   with no extra root; `_re.test_native_mods` covers the manifest merge and the
   root discovery.
 
+* **The `hub_preview` hooks do not reach a stand portal's surface** (verified
+  live 2026-12-20): with all five hooks installed and the Hall-leading stand
+  portal at `[1228,84,1247]` in view, none of the five sites ran,
+  `sub_140199f30` was never called and no Hall-sized world was read through
+  `sub_1417009f0`; the surface reuses the Hall world meshed at startup. See
+  `znw_pb-server/mods/hub_preview/native/README.md` ("Known limit").
+
 Assumed / not verified:
 
 * **In-game behaviour**: the differential and table checks prove the Rust
