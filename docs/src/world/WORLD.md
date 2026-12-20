@@ -492,13 +492,15 @@ for the Hall's built-in portals.
 **Placed portals are server-owned realm objects.** The client announces its
 portals with `portal_opened`/`portal_lead` and removes them with
 `portal_closed`; the official server keeps them per realm, relays them to the
-other players and replays them to every client that joins (see
-`docs/protocol/PROTOCOL.md`, "Placed portals"). The client also keeps its own
-copy in the progress save (`stand_portals`, and `portal_origins` for Hall door
-links; `docs/protocol/FORMATS.md`), but that copy is only as fresh as the last
+other players and, when a client enters a realm, replays the other players'
+portals to it (never its own - see `docs/protocol/PROTOCOL.md`, "Placed
+portals"). The client also keeps its own copy in the progress save
+(`stand_portals`, and `portal_origins` for Hall door links;
+`docs/protocol/FORMATS.md`), but that copy is only as fresh as the last
 progress upload. Both local servers now persist the announced portals per realm
-(`STATE/<realm>/portals.json`, `dbo.world_portals`) and replay them on join, so
-a portal survives a relog or reconnect even when the client's save predates it.
+(`STATE/<realm>/portals.json`, `dbo.world_portals`) and replay the other
+players' portals on a realm entry, so a portal survives a relog or reconnect
+even when the client's save predates it.
 
 **Structures in dimensions.** The dimension pack's `place` rules place
 `pillar`, `statue`, `tree`, `island` and `structure` objects; structure names include
