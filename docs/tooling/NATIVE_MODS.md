@@ -5,13 +5,11 @@ memory mods. The goal is **1:1 behaviour**: a native hook must do exactly what
 the assembly stub did, byte for byte in its observable effects, while being
 written, reviewed and tested as Rust instead of hex.
 
-Status: **pipeline verified, template port done, first non-port hook shipped**.
-The `chat-notice` actor-hit immunity stub is ported, differentially tested and
-live-verified at the menu; `hub-preview` (below) is a new hook with no assembly
-counterpart. The other logic-bearing mods (`styled-chat-format`, `slash-prefix`,
-`tp-command`, `god-mode`, `speed-command`, `summon-1602`, `v-trigger`) are
-**pending**; their placeholder module files do not exist yet, and each one is
-an independent port that drops a new file into `src/mods/`.
+Status: **pipeline verified; per-mod manifests, per-mod checks and extra-root
+discovery in place**. The `hub_snowman.immune` actor-hit immunity hook and the
+five `hub_preview.*` portal-preview hooks are native and server-owned (they ship
+in znw_pb-server, see section 8). The logic-bearing Python mods are ported one at
+a time; each port is an independent agent job.
 
 Nothing here is on by default. Without `--native-mods` (or
 `PEBBLE_NATIVE_MODS`) the launcher applies exactly the historical byte-patch
@@ -20,34 +18,45 @@ roster.
 ## 1. Layout
 
 ```
-mods/native/pebble_native/
-  Cargo.toml            cdylib + rlib, no dependencies
-  rust-toolchain.toml   1.100.1 (the client's compiler) + msvc target
-  manifest.json         launcher source of truth: hook id, VA, original
-                        bytes, trampoline export, omitted byte patches
-  src/lib.rs            Hook/Entry types, registry() - the ONE aggregation
-                        point at the bottom
-  src/context.rs        Context: volatile registers saved by the trampoline
-  src/game.rs           module base, VA helpers, GameFns (allocator, chat
-                        printer) with a test seam
-  src/trampoline.rs     pebble_trampoline! macro: the shared x86-64 glue
-  src/mods/mod.rs       one line per ported mod
-  src/mods/chat_notice.rs   template port (chat_notice.immune)
+mods/native/pebble_native/          the DLL crate (pebble-re)
+  Cargo.toml                       cdylib + rlib, no dependencies
+  rust-toolchain.toml              1.100.1 (the client's compiler) + msvc target
+  build.rs                        discovers extra native mods; generates
+                                  $OUT_DIR/extra_native_mods.rs and manifest.json
+  manifest/README.md              format of a per-mod manifest
+  manifest/<mod>.json             one JSON array of hook entries per
+                                  pebble-re-owned native mod
+  manifest.json                   GENERATED (gitignored): every merged hook
+  src/lib.rs                      Hook/Entry types, public constants, registry()
+  src/context.rs                  Context: volatile registers saved by the trampoline
+  src/game.rs                     module base, VA helpers, GameFns, struct offsets
+  src/trampoline.rs               pebble_trampoline! macro: shared x86-64 glue
+  src/mods/mod.rs                 pebble-re-owned native mods (currently none)
+  tests/contract.rs               compile test: a mod written against the
+  tests/contract/example_mod.rs    public API from OUTSIDE the crate
 ```
 
-Parallel port agents touch **one new file** in `src/mods/`, one `pub mod` line
-in `src/mods/mod.rs`, one `hooks.extend(...)` line in `lib.rs` and one
-`manifest.json` entry. Nothing else is shared.
+A native mod ships next to the mod it belongs to:
+
+* **pebble-re-owned** (no server counterpart): `src/mods/<mod>.rs` +
+  `manifest/<mod>.json` + `_re/native_checks/<mod>.py` here.
+* **znw-owned** (a znw_pb-server mod, e.g. Hub hooks):
+  `<znw_pb-server>/mods/<name>/native/{mod.rs,manifest.json,native_check.py}`
+  plus its data files. `build.rs` finds it through the extra-mod roots and
+  compiles it into the DLL.
+
+Parallel port agents touch **only their own mod's files**: no shared registry
+file, no shared manifest, no shared check module.
 
 ## 2. Toolchain and build
 
-Checked on this machine (2026-12-19):
+Checked on this machine (2026-12-20):
 
 | tool | version |
 |---|---|
 | rustup | 1.29.3 |
 | rustc / cargo (default) | 1.99.1 |
-| rustc / cargo used here | **1.100.1** (installed via `rustup toolchain install 1.100.1`; the client was built with the same release, commit `20ddd0171`) |
+| rustc / cargo used here | **1.100.1** (pinned by `rust-toolchain.toml`; the client was built with the same release, commit `20ddd0171`) |
 | linker | MSVC `link.exe` 14.44.35207 from Visual Studio 2022 Build Tools (`C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools`) |
 
 `rust-toolchain.toml` pins 1.100.1, so **run cargo from the crate directory**
@@ -56,15 +65,15 @@ Checked on this machine (2026-12-19):
 
 ```powershell
 cd mods\native\pebble_native
-cargo test                 # unit tests
+cargo test                 # unit + contract tests
 cargo build --release      # target\release\pebble_native.dll
 ```
 
-The launcher builds the DLL on first use when `--native-mods` is passed and the
-DLL is missing, and fails with an actionable message when `cargo` is absent.
-The DLL is **not committed** (it is a build artifact; the crate builds in
-seconds and `target/` is gitignored) - the launcher needs a Rust toolchain the
-first time, like any other build step.
+The launcher builds the DLL through `native_mods.build_dll`, which runs
+`cargo build --release` every time it is needed (an incremental no-op takes
+under a second, and a DLL built before a hook was added can never be used
+silently), and fails with an actionable message when `cargo` is absent.
+The DLL is **not committed** (it is a build artifact; `target/` is gitignored).
 
 ## 3. Architecture
 
@@ -103,27 +112,30 @@ rel32 fits.
 
 `Context` (see `src/context.rs`) exposes the saved registers to Rust; a
 handler may rewrite them before returning `CALL_ORIGINAL` (argument-rewriting
-ports), though the template only reads `rcx`.
+ports).
 
 `Entry::Jmp { resume }` documents the other hook shape (the assembly immune
-stub uses it today): the trampoline must first push `resume` as a fake return
-address, then the same glue applies. No native port uses it yet.
+stub uses it): the trampoline pushes `resume` as a fake return address before
+the same glue applies.
 
-### 3.3 Registry and manifest
+### 3.3 Registry and manifest merge
 
-`registry()` in Rust is the runtime truth; `manifest.json` is the launcher's
-copy. Each `Hook`/manifest entry carries:
+`registry()` in Rust is the runtime truth; the manifest is the launcher's copy.
 
-* `id` - CLI name (`chat_notice.immune`);
-* `mod` - owning Python mod (`chat-notice`);
-* `hook_va` - image-base VA of the patched instruction;
-* `original` - the bytes expected before patching (verified live);
-* `entry` - `call` or `jmp` (+ `resume_va`);
-* `trampoline_export` - exported data symbol holding the trampoline address;
-* `exclude_patches` - `(mod, patch)` byte patches omitted for that launch.
-
-A Rust test (`every_registered_hook_is_described_in_the_manifest`) fails when
-the two drift.
+* Each mod owns one `manifest/<mod>.json` (or `native/manifest.json` in znw):
+  a JSON array of hook entries with `id`, `mod`, `hook_va`, `original` bytes,
+  `entry` (`call`/`jmp` + `resume_va`), `trampoline_export`, `exclude_patches`
+  and a description.
+* `build.rs` merges those arrays (pebble-re files sorted, then each extra root
+  in precedence order) into the generated `manifest.json`, and generates
+  `$OUT_DIR/extra_native_mods.rs` with `#[path = "<absolute mod.rs>"] pub mod
+  <mod>;` lines and their `registry()` calls. Duplicate hook ids fail the
+  build.
+* The launcher merges the same sources in memory (`native_mods.load_manifest`)
+  and tags every hook with a `source` label shown in `--dry-run`/`--list`; it
+  never reads a stale generated file.
+* A Rust test (`every_registered_hook_is_described_in_the_manifest`) fails when
+  the registry and the merged manifest drift.
 
 ### 3.4 Injection and patching (launcher)
 
@@ -148,75 +160,85 @@ All in `mods/clientside/src/memory_patch.py`, while the child is
 **ASLR**: the only fixed numbers are image-base VAs from the 1602 build. The
 live game base comes from the child's PEB (`ImageBaseAddress`), the DLL base
 from `LoadLibraryW`'s return value, and every address is derived from them.
-The three proof launches loaded the DLL at different bases
-(`0x7ff9efc00000`, `0x7ff9efc00000`, `0x7ffa0b500000`) with the game at
-`0x7ff6b35d0000`.
 
-## 4. Using it
+## 4. The native mod contract (frozen public API)
+
+A native mod is `native/mod.rs` exposing `pub fn registry() -> Vec<Hook>` and
+compiled into `pebble_native.dll`. It may use **only** the public API below;
+`tests/contract.rs` + `tests/contract/example_mod.rs` compile a mod outside the
+crate against exactly this list, so a break is caught by `cargo test`:
+
+| item | what a mod uses it for |
+|---|---|
+| `Context` | the handler's first argument: saved `rcx, rdx, r8, r9, r10, r11, rax, xmm[0..6]`; read, and write back to change what the resumed code sees. |
+| `ACTION_RETURN`, `ACTION_CALL_ORIGINAL` | the handler's return value: answer the call yourself (set `Context::rax`) or tail-jump to the original. |
+| `Hook`, `Entry::{Call, Jmp { resume }}` | describe one hook for `registry()` (id, owning mod, hook VA, original bytes, entry shape, trampoline export, `exclude_patches`). |
+| `pebble_trampoline!(tramp, handler, original_slot)` | emits the shared trampoline; pair it with `extern "C" { fn tramp(); }`, an exported `static PEBBLE_TRAMP_*: unsafe extern "C" fn() = tramp;` and a `#[no_mangle] static AtomicU64` slot holding the original address. |
+| `game::{IMAGE_BASE, module_base, rva, va}` | convert documented image-base VAs to live pointers (ASLR-safe). |
+| `game::GameFns` (+ `AllocFn`, `DeallocFn`, `ChatPrinterFn`, `game::{ALLOC, DEALLOC, CHAT_PRINTER}`) | call the client's allocator/chat printer; construct it with doubles in unit tests. |
+| `game::{VEC_CAP, VEC_PTR, VEC_LEN}` | Rust `Vec`/`String` field offsets. |
+
+Rules every native mod follows:
+
+* The handler is `#[no_mangle] unsafe extern "C" fn(ctx: *mut Context, client:
+  *mut u8) -> u32`; validate every pointer, fail closed (`ACTION_CALL_ORIGINAL`
+  or a zero answer), and never unwind - `panic = "abort"` and a panic across
+  the FFI boundary would abort the game.
+* It runs on the game thread with a small stack budget: keep it
+  allocation-free unless the port genuinely needs the game allocator.
+* Exported symbol names are global to the DLL: prefix them with the mod
+  (`PEBBLE_TRAMP_<MOD>_<HOOK>`, `pebble_handler_<mod>_<hook>`).
+* Every hook in `registry()` appears in the mod's manifest with the same id,
+  export and `exclude_patches` (the `(mod, patch)` byte patches it replaces).
+* `crate::` paths inside the file resolve to `pebble_native` because it is
+  compiled in with `#[path]`; external mods cannot use `crate::` internals
+  beyond the table above.
+
+## 5. Using it
 
 ```powershell
-# dry run: plan only (prints "native actor-hit hook active")
-python -m mods.clientside.src.launcher --dry-run --native-mods chat_notice.immune
+# dry run: plan only, one line per hook with its source
+python -m mods.clientside.src.launcher --dry-run --native-mods all
 
-# launch the full default roster with the native immune hook
-python -m mods.clientside.src.launcher --launch --local --native-mods chat_notice.immune
-
-# every manifest hook (once more mods are ported)
+# launch the full default roster with every native hook
 python -m mods.clientside.src.launcher --launch --local --native-mods all
 
+# one hook
+python -m mods.clientside.src.launcher --launch --local --native-mods hub_preview.section_block
+
 # same via the environment
-$env:PEBBLE_NATIVE_MODS = "chat_notice.immune"
+$env:PEBBLE_NATIVE_MODS = "hub_preview.section_block"
 ```
 
 `--native-mods` needs memory mode; it is rejected together with `--copy`
-(there is no on-disk form of the injection). The launcher log lines look
-like:
+(there is no on-disk form of the injection). The launcher log lines look like:
 
 ```
 Started Pebble.exe pid 7944 (memory: 89 patches from 15 mod(s))
-native: injected pebble_native.dll at 0x7ff9efc00000 (1 hook(s), thunk page 0x7ff6bb2c0000)
-native: hook chat_notice.immune at 0x7ff6b35db44e -> thunk 0x7ff6bb2c0000 -> trampoline 0x7ff9efc01000
+native: injected pebble_native.dll at 0x7ff9efc00000 (6 hook(s), thunk page 0x7ff6bb2c0000)
+native: hook hub_preview.section_block at 0x7ff6b35dbacb -> thunk 0x7ff6bb2c0010 -> trampoline 0x7ff9efc01000
 ```
 
-## 5. Adding a port (recipe for port agents)
+The dry run prints where each hook came from:
 
-1. Read the Python mod (`mods/clientside/src/<mod>_1207.py` or `_1602.py`) and
-   its unicorn oracle (`_re/test_<mod>_1207.py`). The oracle defines 1:1.
-2. Create `src/mods/<mod>.rs`:
-   * constants copied from the Python module (hook VA, resume, stub bytes,
-     field offsets);
-   * a `decide`/`apply` function that is the Rust transcription of the stub;
-   * a `#[no_mangle] extern "C" fn pebble_handler_<hook>(ctx, client) -> u32`
-     returning `ACTION_RETURN` / `ACTION_CALL_ORIGINAL` (or doing the work and
-     returning `ACTION_RETURN`);
-   * `extern "C" { fn pebble_tramp_<hook>(); }`, an exported
-     `PEBBLE_TRAMP_<HOOK>` static holding it, and
-     `crate::pebble_trampoline!(...)`;
-   * a `#[no_mangle] pebble_test_<hook>(...)` seam that routes the "original"
-     through a caller-supplied function pointer;
-   * `pub fn registry() -> Vec<Hook>`;
-   * unit tests with mock buffers (every branch + null pointers).
-3. Add `pub mod <mod>;` to `src/mods/mod.rs` and
-   `hooks.extend(mods::<mod>::registry());` in `lib.rs`.
-4. Add the manifest entry (id, VA, original bytes, trampoline export,
-   `exclude_patches` = every `(mod, patch)` pair the native hook replaces -
-   find them by patch name in `build_pbmod.py`'s `<mod>(source)` function).
-5. Extend the differential harness `_re/native_check.py`: add an entry to
-   `HOOKS` with the case list, a unicorn runner (reuse the existing test's
-   setup) and a native runner (load the DLL with ctypes, call the test seam
-   with a `CFUNCTYPE` fake original), and the fields to compare.
-6. Run, from the repo root:
-   ```powershell
-   cd mods\native\pebble_native; cargo test; cargo build --release; cd ..\..\..
-   python -m _re.native_check --hook <id>
-   python -m _re.test_<mod>_1207
-   python -m _re.test_native_mods
-   ```
-7. Live-verify: `--dry-run` then 3 controlled launches with a throwaway
-   `--saves` root, checking `startup.txt` reaches `first frame shown`, no
-   `crash.txt`, and the launcher log shows the injection and hook lines.
+```
+native hook hub_preview.section_block at 0x140197ACB -> PEBBLE_TRAMP_HUB_PREVIEW_SECTION_BLOCK (omits: none) [znw_pb-server (sibling): mods/hub_preview/native]
+```
 
-## 6. Calling-convention notes (what the glue relies on)
+## 6. Adding a port (10-line recipe for port agents)
+
+1. Read the Python mod and its unicorn oracle (`_re/test_<mod>_1207.py`); the oracle defines 1:1.
+2. Pick the owning mod: pebble-re-owned -> `src/mods/<mod>.rs` + `manifest/<mod>.json`; server-owned -> `<znw>/mods/<name>/native/mod.rs` + `manifest.json`.
+3. Write the `decide`/`apply` Rust transcription of the stub (constants first: hook VA, resume, stub bytes, field offsets).
+4. Add the handler `#[no_mangle] extern "C" fn pebble_handler_<mod>_<hook>(ctx: *mut Context, client: *mut u8) -> u32` returning `ACTION_RETURN`/`ACTION_CALL_ORIGINAL`.
+5. Pair it with the exported `PEBBLE_TRAMP_*` static, the `AtomicU64` original slot and `pebble_trampoline!(...)`.
+6. Add a `pebble_test_<hook>` seam that routes "call original" through a caller-supplied function pointer.
+7. Implement `registry()` in the module and list every hook in your manifest (`exclude_patches` = the assembly patches it replaces, by name from `build_pbmod.py` or the znw entry module).
+8. Write ONE check file: `_re/native_checks/<mod>.py` (pebble-re) or `<mod>/native/native_check.py` (znw) with `HOOKS = {...}` - assembly runner, native ctypes runner, compared fields.
+9. Unit-test every branch and null pointer, then run `cargo test`, `cargo build --release`, `python -m _re.native_check --hook <id>`, `python -m _re.test_native_mods`.
+10. Dry-run, then 3 controlled launches with a throwaway `--saves` root: menu reached, no `crash.txt`, hook lines logged.
+
+## 7. Calling-convention notes (what the glue relies on)
 
 * Win64: args in `rcx, rdx, r8, r9`, then stack; `rax` is the return value;
   `rbx, rbp, rdi, rsi, r12-r15` and `xmm6-15` are callee-saved.
@@ -232,44 +254,30 @@ native: hook chat_notice.immune at 0x7ff6b35db44e -> thunk 0x7ff6bb2c0000 -> tra
   panic across the FFI boundary would abort the game. Handlers validate
   pointers and fail closed.
 
-## 7. hub-preview: Hall portal previews show OUR Hub
+## 8. Server-owned native mods (znw_pb-server)
 
-A portal whose destination is `{"kind":"hall"}` is previewed from the client's
-own Hall world - the preview never sends `peek_realm` for a Hall-kind
-destination, so the baked-in Hall template is drawn even though the server
-would answer a peek with OUR Hub. `hub-preview` replaces the preview's cell
-source with OUR Hub's cells.
+Hub-specific native hooks belong to the znw_pb-server mod they serve and live
+in that repo:
 
-The preview function is `sub_140196e40` (`src/multiplayer/portal_preview.rs:121`,
-range `0x140196E40..0x140199C64`). It works on **16x16x16 sections**, not
-individual blocks, and reads the destination world only through
+| mod | native source | documents |
+|---|---|---|
+| `hub_snowman` | `mods/hub_snowman/native/` | Hall snowman damage immunity (`hub_snowman.immune`) |
+| `hub_preview` | `mods/hub_preview/native/` | Hall portal preview draws OUR Hub (`hub_preview.*`) |
 
-* `sub_1400f1180(world, x_chunk, z_chunk)` - section-column presence, and
-* `sub_1417009f0(world, &section_pos)` - the 32-byte section record
-  `{u8 kind, u16 state @2, u16 *blocks @8}` (kind 0: uniform `state`; else
-  4096 `u16` states indexed `(x&15) | ((z&15) << 4) | ((y&15) << 8)` at
-  `blocks`), indexed `(z_chunk * 8 + x_chunk) * 8 + y_chunk`.
+Each has its own `README.md` next to the Rust module. The roots are discovered
+by both the Python-mod loader and the DLL build:
 
-Five call-site hooks (`hub_preview.section_count/_draw/_block/_fog_near/
-_fog_far`) cover every world read in that function; nothing else in the client
-is patched, so the real Hall (`/hall`) keeps the official template. Sections
-with `y_chunk >= 3` (our cells start at `y = 48`) are answered from OUR Hub;
-anything else returns `ACTION_CALL_ORIGINAL` (template fallback).
+1. `PEBBLE_EXTRA_MODS` (os.pathsep-separated) when set - an explicitly empty
+   value disables extra mods entirely;
+2. otherwise the sibling `../znw_pb-server/mods` checkout;
+3. always the `mods/znw/mods` submodule checkout.
 
-Data: `_re/export_hub_preview_cells.py --source <hall cells>` writes
-`src/mods/hub_preview_cells.bin` (magic `HUBP`, version 1, cell/run counts,
-then per run `varint delta_key, varint run_length, u16 state`; key is
-`x | y<<7 | z<<14`, air dropped). The 1602 Hub is 314,315 non-air cells in
-41k runs / 115 KB; the DLL expands it once into a 4 MiB BSS table. Regenerate
-after a Hub map change and run `python -m _re.test_hub_preview_cells`.
+`build_dll` passes nothing special: `cargo build` inherits the environment, and
+`build.rs` reads `PEBBLE_EXTRA_MODS` itself. A folder is a native mod when it
+contains `native/mod.rs`; a folder name is claimed by the highest-priority root
+(the submodule and the sibling are usually the same repo).
 
-Launch with `--native-mods hub_preview.section_count,hub_preview.section_draw,
-hub_preview.section_block,hub_preview.section_fog_near,hub_preview.section_fog_far`
-(or `all`). The in-game preview is only checkable by the user: stand at a Home
-portal that leads to the Hub and look at the preview - it should show OUR Hub
-around the arrival point, while `/hall` still shows the official Hall.
-
-## 8. Risks
+## 9. Risks
 
 * **Injection**: `CreateRemoteThread` + `LoadLibraryW` in a suspended process is
   a well-known technique but is still code injection; antivirus may flag it.
@@ -277,36 +285,30 @@ around the arrival point, while `/hall` still shows the official Hall.
 * **Live code patching**: a wrong thunk/rel32 or a race would crash the client;
   all writes happen while the process is suspended.
 * **Build coupling**: every VA is pinned to the exact 2026121602 build
-  (SHA-256 `ddda...23bd`); a client update invalidates the manifest and the
+  (SHA-256 `ddda...23bd`); a client update invalidates the manifests and the
   Rust constants together. Re-harvest with `_re/harvest_offsets.py`.
 * **Rust handler bugs** in pointer validation would be native crashes, not
   Python exceptions - keep the unit tests exhaustive.
 * The handler runs on the game's own thread with a small stack budget; keep
-  it allocation-free (the template does no allocation).
+  it allocation-free.
 
-## 9. Verified vs assumed
+## 10. Verified vs assumed
 
-Verified on this machine (2026-12-19):
+Verified on this machine (2026-12-20):
 
-* Toolchain builds and links (Rust 1.100.1 + MSVC 14.44.35207); 12 Rust unit
-  tests pass; the DLL exports the trampoline, handler and test seam.
-* Differential harness: 6 cases (`Hall/kind 0`, `Hall/kind 1`,
-  `Hall/kind 255`, `outside Hall/kind 0`, `other realm`, `realm 0x101`) agree
-  with the unicorn-emulated assembly stub on call count, return value and
-  untouched memory.
-* 3/3 controlled launches of the full 15-mod roster with the native immune
-  hook reached the menu (`startup.txt` "first frame shown", no `crash.txt`),
-  with the DLL injected and the hook written.
-* Default roster unchanged: the existing `_re.test_chat_notice_1207`,
-  `_re.test_pbmod` and `_re.test_native_mods` suites pass, and a dry run
-  without `--native-mods` still verifies all 91 patches.
+* `cargo test` and `cargo build --release` pass (unit tests, the manifest drift
+  test and the outside-the-crate contract test).
+* The extra-root build compiles a znw-owned module into the DLL through
+  `#[path]` (all `hub_preview.*` trampolines and handlers exported).
+* `python -m _re.native_check --all` passes for every discovered hook
+  (`hub_snowman.immune` differential against the assembly oracle, the five
+  `hub_preview.*` hooks against the embedded cell table).
+* Default roster unchanged: `_re.test_pbmod` still sees 15 mods / 93 patches
+  with no extra root; `_re.test_native_mods` covers the manifest merge and the
+  root discovery.
 
 Assumed / not verified:
 
-* **In-game behaviour**: nobody has hit the snowman in the Hall or another
-  actor with the native hook active. The differential test proves the Rust
-  decision matches the assembly stub for the same inputs; the assembly stub
-  was live-verified separately. The user's check: in the Hub, hit the
-  snowman - no damage; hit other actors elsewhere - damage as before.
-* The original actor-hit function only depends on state the trampoline
-  preserves (differential + ABI argument; not proven by a live hit).
+* **In-game behaviour**: the differential and table checks prove the Rust
+  decisions match their oracles for the tested inputs; a human still has to hit
+  the snowman and look at a Home portal's Hub preview in game.

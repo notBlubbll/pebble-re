@@ -6,14 +6,30 @@
 //! 5-byte `call` to a per-hook thunk that jumps to one of the exported
 //! trampolines, and omits the matching assembly patches for that launch.
 //!
-//! Layout: one file per mod in [`mods`], each exposing `registry()`.
-//! [`registry`] at the bottom of this file is the single aggregation point.
+//! Two kinds of native mods are compiled into the DLL:
+//!
+//! * pebble-re-owned: `src/mods/<mod>.rs` + `manifest/<mod>.json` here;
+//! * znw-owned: `<znw_pb-server>/mods/<mod>/native/{mod.rs,manifest.json}`,
+//!   discovered at build time by `build.rs` from the same extra-mod roots the
+//!   Python-mod loader uses (`PEBBLE_EXTRA_MODS`, sibling checkout, submodule)
+//!   and compiled in through the generated `extra_native_mods.rs`.
+//!
+//! Both kinds use only the public API documented in
+//! `docs/tooling/NATIVE_MODS.md` ("native mod contract"): [`Context`],
+//! [`game::GameFns`], the [`pebble_trampoline!`] macro, [`ACTION_RETURN`],
+//! [`ACTION_CALL_ORIGINAL`], [`Hook`] and [`Entry`].
 #![allow(bad_asm_style)]
 
 pub mod context;
 pub mod game;
 pub mod mods;
 pub mod trampoline;
+
+/// Extra native mods discovered by `build.rs` (znw-owned or from any other
+/// extra-mod root). Empty when no root contains a `native/mod.rs`.
+mod extra_native_mods {
+    include!(concat!(env!("OUT_DIR"), "/extra_native_mods.rs"));
+}
 
 pub use context::Context;
 
@@ -54,11 +70,11 @@ pub struct Hook {
     pub exclude_patches: &'static [(&'static str, &'static str)],
 }
 
+/// Every native hook in the DLL: pebble-re-owned first, then extra mods.
 pub fn registry() -> Vec<Hook> {
     let mut hooks = Vec::new();
-    hooks.extend(mods::chat_notice::registry());
-    hooks.extend(mods::hub_preview::registry());
-    // PORTS: append each ported mod's registry() here (one line per mod).
+    mods::registry(&mut hooks);
+    extra_native_mods::registry(&mut hooks);
     hooks
 }
 

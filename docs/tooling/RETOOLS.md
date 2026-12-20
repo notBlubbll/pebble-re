@@ -258,6 +258,12 @@ The logic-bearing clientside stubs can be re-implemented as compiled Rust and
 injected as a DLL instead of hand-assembled into PE caves: see
 [`NATIVE_MODS.md`](NATIVE_MODS.md). This does not replace Binary Ninja/angr for
 understanding the client - it is where a finished RE result goes once the
-behaviour is known. The pipeline is verified with one template port
-(`chat_notice.immune`); the remaining mods are pending. Prefer a native Rust
-port for new stub logic once the hook you need is in the manifest.
+behaviour is known. Each native mod now owns its manifest (`manifest/<mod>.json`
+in pebble-re, `native/manifest.json` in znw_pb-server), its check file
+(`_re/native_checks/<mod>.py` or `<mod>/native/native_check.py`) and, for
+server-owned mods, its whole Rust source in znw_pb-server; `build.rs` discovers
+extra native mods through the same roots as the Python-mod loader
+(`PEBBLE_EXTRA_MODS` > sibling checkout > submodule). The native mod contract
+(the frozen public API) is exercised by `mods/native/pebble_native/tests/
+contract.rs`. Prefer a native Rust port for new stub logic instead of a new
+hand-assembled stub.

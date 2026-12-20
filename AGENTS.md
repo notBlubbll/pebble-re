@@ -68,12 +68,16 @@ Rules:
 
 ### Native Rust mods (compiled stubs)
 
-Once a stub's behaviour is understood, prefer a compiled Rust native mod over a new
-hand-assembled stub: `mods/native/pebble_native` (cdylib, `--native-mods`) replaces the
-assembly hook with reviewed Rust, keeps the assembly mod as the oracle, and is
-differentially tested (`_re/native_check.py`) against the unicorn tests. The pipeline is
-verified with the `chat_notice.immune` template; the remaining logic-bearing mods are
-pending. See `docs/tooling/NATIVE_MODS.md`.
+New stub logic is written in Rust, not hand-assembled, once a mod's port lands:
+`mods/native/pebble_native` (cdylib, `--native-mods`) replaces an assembly hook
+with reviewed Rust, keeps the assembly mod as the oracle, and is differentially
+checked (`_re/native_check.py`). Every native mod owns its files - one Rust
+module, one `manifest/<mod>.json` (or `native/manifest.json`), one
+`native_check` file - so parallel port agents never share a file; `build.rs`
+discovers extra native mods through the same roots as the Python-mod loader.
+Server-owned native mods (Hub hooks, anything owned by a znw_pb-server mod)
+live in znw_pb-server under `mods/<name>/native/`; pebble-re's crate keeps only
+the infrastructure and generic mods. See `docs/tooling/NATIVE_MODS.md`.
 - Before decompiling unknown code, label functions from `_re/rust_source_map.json`
   (`_re/bn_name_from_map.py`, see `docs/tooling/RUST_SOURCE_MAP.md`): panic `Location`
   statics give exact `src/<module>.rs:line` names, e.g. `src_loadbar_rs_246`.

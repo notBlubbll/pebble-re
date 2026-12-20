@@ -107,10 +107,13 @@ python -m mods.clientside.src.launcher --dry-run --native-mods chat_notice.immun
 python -m mods.clientside.src.launcher --launch --local --native-mods chat_notice.immune
 ```
 
-The DLL is built on first use (`cargo build --release` in the crate; Rust
+The DLL is built on demand (`cargo build --release` in the crate; Rust
 toolchain required) and is never committed. `--native-mods` requires memory
-mode (not `--copy`). Hook ids are listed in
-`mods/native/pebble_native/manifest.json`. See
+mode (not `--copy`). Hook ids come from the per-mod manifests under
+`mods/native/pebble_native/manifest/` merged with the `native/manifest.json` of
+every native mod found in the extra-mod roots (`PEBBLE_EXTRA_MODS`, the sibling
+znw_pb-server checkout, the `mods/znw` submodule). Server-owned native mods
+(e.g. `hub_preview`, `hub_snowman`) live in znw_pb-server. See
 [`../../docs/tooling/NATIVE_MODS.md`](../../docs/tooling/NATIVE_MODS.md).
 
 ## 4. Local server + mods

@@ -9,10 +9,30 @@ and omits the assembly byte patches the native hook replaces.
 Everything here is OFF by default: without ``--native-mods`` (or
 ``PEBBLE_NATIVE_MODS``) the byte-patch roster is exactly the historical one.
 
-The manifest ``mods/native/pebble_native/manifest.json`` is the launcher's
-source of truth (hook id, hook VA, original bytes, trampoline export and the
-``(mod, patch)`` pairs to omit).  The DLL's Rust registry is the runtime source
-of truth; a Rust test keeps the two in sync.
+Manifests
+---------
+The launcher's source of truth is the merge of
+
+* every ``mods/native/pebble_native/manifest/*.json`` (one JSON array of hook
+  entries per pebble-re-owned native mod), and
+* ``native/manifest.json`` of every extra native mod discovered in the
+  extra-mod roots below.
+
+``mods/native/pebble_native/build.rs`` performs the same merge at cargo build
+time and writes the generated ``manifest.json`` the Rust drift test reads.
+Each merged hook carries a ``source`` label so the launcher log can show where
+a hook came from.  The DLL's Rust registry is the runtime source of truth.
+
+Extra-mod roots
+---------------
+A native mod may live in a znw_pb-server mod folder: ``<root>/<mod>/native/``
+with ``mod.rs`` and ``manifest.json``.  The roots are the same ones the Python
+mod loader uses (precedence order):
+
+1. ``PEBBLE_EXTRA_MODS`` (os.pathsep separated) when set - an explicitly
+   empty value disables extra mods entirely;
+2. otherwise the sibling ``../znw_pb-server/mods`` checkout;
+3. always the ``mods/znw/mods`` submodule checkout.
 """
 import json
 import os
@@ -24,8 +44,12 @@ import subprocess
 REPO_ROOT = Path(__file__).resolve().parents[3]
 NATIVE_ROOT = REPO_ROOT / "mods" / "native" / "pebble_native"
 MANIFEST = NATIVE_ROOT / "manifest.json"
+MANIFEST_DIR = NATIVE_ROOT / "manifest"
 DLL = NATIVE_ROOT / "target" / "release" / "pebble_native.dll"
 ENV = "PEBBLE_NATIVE_MODS"
+
+EXTRA_ENV = "PEBBLE_EXTRA_MODS"
+ZNW_DIR = "znw_pb-server"
 
 # `jmp qword ptr [rip+0]`: 6 opcode bytes followed by the target address.
 THUNK_PREFIX = b"\xff\x25\x00\x00\x00\x00"
@@ -45,7 +69,98 @@ def requested(value=None, environ=None):
     return [part.strip() for part in raw.split(",") if part.strip()]
 
 
-def load_manifest(path=MANIFEST):
+def extra_mod_roots(environ=None):
+    """``[(root, origin)]`` extra-mod roots in precedence order.
+
+    Mirrors ``build_pbmod.extra_mod_sources`` (see the module docstring).
+    """
+    env = os.environ if environ is None else environ
+    roots = []
+    if EXTRA_ENV in env:
+        raw = env[EXTRA_ENV]
+        if not raw.strip():
+            return []  # explicitly empty: extra mods disabled, submodule too
+        for part in raw.split(os.pathsep):
+            if part.strip():
+                roots.append((Path(part), EXTRA_ENV))
+    else:
+        roots.append((REPO_ROOT.parent / ZNW_DIR / "mods", f"{ZNW_DIR} (sibling)"))
+    roots.append((REPO_ROOT / "mods" / "znw" / "mods", f"{ZNW_DIR} (submodule)"))
+    return roots
+
+
+def native_mod_dirs(environ=None):
+    """``[(mod_dir, origin)]`` extra native mods (folders with ``native/mod.rs``).
+
+    A folder name is claimed by the first (highest-priority) root, exactly like
+    the DLL builder's discovery.
+    """
+    found = []
+    seen = set()
+    for root, origin in extra_mod_roots(environ):
+        if not root.is_dir():
+            continue
+        for child in sorted(root.iterdir()):
+            if not child.is_dir() or child.name in seen:
+                continue
+            if (child / "native" / "mod.rs").is_file():
+                seen.add(child.name)
+                found.append((child, origin))
+    return found
+
+
+def manifest_sources(environ=None):
+    """``[(path, source_label)]`` per-mod manifest files in merge order."""
+    sources = []
+    if MANIFEST_DIR.is_dir():
+        for path in sorted(MANIFEST_DIR.glob("*.json")):
+            sources.append((path, f"pebble-re: manifest/{path.name}"))
+    for mod_dir, origin in native_mod_dirs(environ):
+        path = mod_dir / "native" / "manifest.json"
+        if path.is_file():
+            sources.append((path, f"{origin}: mods/{mod_dir.name}/native"))
+    return sources
+
+
+def merge_manifests(sources):
+    """Merge per-mod manifest arrays into one manifest dict (hook ids unique)."""
+    hooks = []
+    seen = {}
+    for path, source in sources:
+        try:
+            entries = json.loads(Path(path).read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            raise NativeModError(f"native mod manifest not found: {path}") from None
+        except json.JSONDecodeError as exc:
+            raise NativeModError(f"native mod manifest is not valid JSON: {path}: {exc}") from None
+        if not isinstance(entries, list):
+            raise NativeModError(
+                f"native mod manifest must be a JSON array of hook entries: {path}")
+        for entry in entries:
+            hook_id = entry.get("id") if isinstance(entry, dict) else None
+            if not hook_id:
+                raise NativeModError(f"native mod manifest entry without id: {path}")
+            if hook_id in seen:
+                raise NativeModError(
+                    f"duplicate native hook id {hook_id}: {seen[hook_id]} and {source}")
+            seen[hook_id] = source
+            hook = dict(entry)
+            hook["source"] = source
+            hooks.append(hook)
+    return {"name": "pebble_native", "version": "0.1.0", "hooks": hooks}
+
+
+def load_manifest(path=MANIFEST, environ=None):
+    """The merged native mod manifest (``{"hooks": [...]}``).
+
+    With the default path the per-mod sources are merged on the fly so the
+    launcher always sees the current files; an explicit ``path`` reads that
+    file (tests, or a prebuilt manifest).
+    """
+    if Path(path) == MANIFEST:
+        sources = manifest_sources(environ)
+        if sources:
+            return merge_manifests(sources)
     try:
         manifest = json.loads(Path(path).read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -125,19 +240,27 @@ def export_rvas(dll=DLL):
 
 
 def build_dll(dll=DLL, root=NATIVE_ROOT, cargo=None):
-    """Build the release DLL on first use and return its path."""
+    """Build the release DLL (incrementally) and return its path.
+
+    ``cargo build`` inherits this process's environment, so
+    ``PEBBLE_EXTRA_MODS`` reaches ``build.rs`` (which discovers the extra native
+    mods) unchanged.  Cargo is a fast no-op when nothing changed, so the build
+    is always refreshed: a DLL built before a mod or hook was added can never
+    be used silently.  When cargo is absent an existing DLL is still accepted.
+    """
     dll = Path(dll)
-    if dll.is_file():
-        return dll
     cargo = cargo or shutil.which("cargo")
     if not cargo:
+        if dll.is_file():
+            return dll
         raise NativeModError(
             "cargo not found: install rustup (https://rustup.rs) or build "
             f"{NATIVE_ROOT} manually with `cargo build --release`")
     root = Path(root)
     if not (root / "Cargo.toml").is_file():
         raise NativeModError(f"native mod crate not found: {root}")
-    print(f"native: building {root.name} (cargo build --release)")
+    if not dll.is_file():
+        print(f"native: building {root.name} (cargo build --release)")
     proc = subprocess.run([cargo, "build", "--release"], cwd=str(root))
     if proc.returncode != 0 or not dll.is_file():
         raise NativeModError(f"cargo build --release failed in {root}")

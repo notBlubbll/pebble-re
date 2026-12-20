@@ -207,7 +207,8 @@ def main(argv=None):
                 print(f"  {patch['name']:32} {location:16}  "
                       f"{patch['original'].hex()} -> {patch['patch'].hex()}")
         for hook in native_hooks:
-            print(f"native {hook['id']}  hook {hook['hook_va']}  -> {hook['trampoline_export']}")
+            print(f"native {hook['id']}  hook {hook['hook_va']}  -> "
+                  f"{hook['trampoline_export']}  [{hook.get('source', '?')}]")
         return 0
 
     if args.dry_run:
@@ -224,9 +225,10 @@ def main(argv=None):
                 omitted = ", ".join(f"{mod}/{patch}"
                                     for mod, patch in hook["exclude_patches"])
                 print(f"native hook {hook['id']} at {hook['hook_va']} -> "
-                      f"{hook['trampoline_export']} (omits: {omitted or 'none'})")
-            if any(hook["id"] == "chat_notice.immune" for hook in native_hooks):
-                print("native actor-hit hook active (chat_notice.immune -> pebble_native.dll)")
+                      f"{hook['trampoline_export']} (omits: {omitted or 'none'}) "
+                      f"[{hook.get('source', '?')}]")
+            if any(hook["id"].endswith(".immune") for hook in native_hooks):
+                print("native actor-hit hook active (immune hook -> pebble_native.dll)")
         print("Nothing written; no game process started.")
         return 0
 

@@ -1,8 +1,18 @@
-//! One file per ported mod. Each exposes `registry() -> Vec<Hook>`; add the
-//! module here and its line in `crate::registry()` (end of `lib.rs`).
+//! pebble-re-owned native mods: one file per mod, each exposing
+//! `registry() -> Vec<crate::Hook>`.
 //!
-//! Parallel port agents: create a new file, add one `pub mod` line here and
-//! one `hooks.extend(...)` line in `lib.rs`. Nothing else is shared.
+//! Server-owned native mods (Hub-specific hooks and anything that belongs to a
+//! znw_pb-server mod) do NOT live here: they ship inside the mod itself at
+//! `<znw_pb-server>/mods/<name>/native/` and `build.rs` compiles them in
+//! through the extra-mod roots. See `docs/tooling/NATIVE_MODS.md`.
+//!
+//! Parallel port agents of pebble-re-owned mods: create `src/mods/<mod>.rs`,
+//! add one `pub mod` line below and one `manifest/<mod>.json`; nothing else is
+//! shared (`lib.rs` aggregates automatically).
 
 pub mod chat_notice;
-pub mod hub_preview;
+
+/// Append every pebble-re-owned native mod's hooks to `hooks`.
+pub fn registry(hooks: &mut Vec<crate::Hook>) {
+    hooks.extend(chat_notice::registry());
+}
