@@ -41,9 +41,15 @@ and rewrites input before the existing dot-command hooks run:
   handles `.hub` directly), and the per-tick helper snaps the player to the
   Hall spawn once and clears the counter. On that snap tick it also restores
   the `/hub` facing (yaw +pi/2, pitch 0) exactly once; the look direction is
-  never touched on later ticks. The counter drains on every Hall tick, so a
-  stale arm cannot pin the player later.
-- `/hall` arms the same bounded Hall-spawn snap and becomes `.hall` (the
+    never touched on later ticks. The counter drains on every Hall tick, so
+  a stale arm cannot pin the player later. In OUR Hub (`/hub` or `.hub` while
+  the helper's realm flag is 1) the command is swallowed with an
+  `Already in the Hub.` notice: no join, no reload, no snap. The flag is 0
+  outside the Hall, 1 in OUR Hub and 2 after `/hall`; the tick sets 0 outside
+  the Hall, 1 on a Hall entry without a command (portal arrivals) and keeps 2
+  for the real Hall.
+- `/hall` marks the real Hall in that flag, arms the same bounded Hall-spawn
+  snap and becomes `.hall` (the
   read-only real Hall join). The real Hall is the same realm kind as our Hub,
   so the same tick helper applies; the server sends no teleport of its own.
 
@@ -56,7 +62,8 @@ mutable Hall spawn coordinates live in the mapped zero tail of `.reloc`
 (`0x142B8EB00` and `0x142B8EC60`). The WorldEdit `//` helper lives in the
 unused `.rsrc` padding at `0x142B75580`; the `//replace`/`//copy`/`//paste`
 router lives in the mapped zero tail of `.reloc` at `0x142B8EB98` and hooks
-the stock slash-dispatch entry `0x1400416A9`. Section virtual sizes are raised to
+the stock slash-dispatch entry `0x1400416A9`; the `.hub` trampoline sits at
+`0x142B8EC27` in the same tail. Section virtual sizes are raised to
 their raw sizes and code sections marked executable; `--copy` builds extend
 the `.reloc` section over its mapped zero tail via `pbmod.make_copy_loadable`.
 The Hall spawn default is loaded from `_re/state/hall/spawn.json` when
@@ -96,10 +103,13 @@ REPLACE_ORIGINAL = bytes.fromhex("488b4c2470")  # mov rcx, [rsp+0x70]
 REPLACE_RESUME = 0x1400416AE
 CHAT_PATH = 0x14003FB7C
 REPLACE_STUB_ADDRESS = 0x142B8EB98             # .reloc mapped zero tail gap before the helper
+TRAMPOLINE_ADDRESS = 0x142B8EC27               # .reloc mapped zero tail gap after the router
 HALL_SPAWN_OFFSET = 0x300
 PENDING_OFFSET = 0x310
+HUB_FLAG_OFFSET = PENDING_OFFSET + 2           # 0 outside the Hall, 1 OUR Hub, 2 the real Hall
 ARM_OFFSET = 0x9E + 4                          # mov word [r11], ARM_TICKS in the /hub stub
-ARM_ENTRY_OFFSET = 0x94                        # shared arm: lea r11, [pending]
+HALL_MARK_OFFSET = 0x354                       # /hall: mark the real Hall, then arm
+HUB_GUARD_OFFSET = 0x365                       # /hub: swallow when already in OUR Hub
 DISPATCH_OFFSET = 0x12                         # jmp fallthrough at the helper entry
 HALL_CHECK_OFFSET = 0x113                      # free gap before the /fly handler
 ARM_TICKS = 0x258                             # bounded snap window (ticks in the Hall)
@@ -126,7 +136,7 @@ HALL_SPAWN_PATH = (Path(__file__).resolve().parents[3] / "_re" / "state"
                    / "hall" / "spawn.json")
 
 STUB = bytes.fromhex(
-    "488bbc24800600004885ff0f847b01000041803f2f0f85710100004883ff020f826301000041807f012f751a56488d57ff48"
+    "488bbc24800600004885ff0f847b01000041803f2f0f85cc0503004883ff020f826301000041807f012f751a56488d57ff48"
     "89d1498d77014c89fff3a44889d75ee9fa6e01004883ff02753c410fb7070d20200000663d2f63740b663d2f73740ce93001"
     "0000ba01000000eb0231d2488b4c2470c68151b50000004531c0e80dff7bfde9ef864efd4883ff047513418b070d20202020"
     "3d2f666c790f84bf0603004883ff077239418b070d202020203d2f676f6c752a410fb6470483c8203c64751e418a47053c20"
@@ -154,6 +164,11 @@ CLEAR_STUB = bytes.fromhex(
     "3d2f636c73740e41c6072e488b442470e9e70f4bfd488b4c2470488d15632e98ff90909041b80a000000e89de34dfde91f82"
     "4bfd"
 )
+# Diverts a bare `.hub` to the /hub guard: the main stub exits early for text
+# that does not start with `/`, so the dot form needs its own entry.
+TRAMPOLINE = bytes.fromhex(
+    "41803f2e751a4883ff047514418b070d202020203d2e6875627505e97e030000488b442470e90f0f4bfd"
+)
 WE_STUB = bytes.fromhex(
     "4883ff04726f418b070d202020203d2f73657475144883ff047456418a47043c20744e3c09744aeb4c4883ff0572463d2f"
     "756e64741d4883ff0575393d2f706f737532418a47040c203c3174243c327524eb1e418a47040c203c6f75184883ff0574"
@@ -162,24 +177,24 @@ WE_STUB = bytes.fromhex(
 HELPER_TEMPLATE = bytes.fromhex(
     "4883ff0974114883ff0b743c4883ff047473e989feffff418b070d202020203d2f7365740f8588000000418b47040d20"
     "2020203d737061777578410fb6470883c8203c6e756ceb6f418b070d202020203d2f737061755b418b47040d20202020"
-    "3d776e706f754b410fb747080d20200000663d696e753b410fb6470a83c8203c74752feb32418b070d202020203d2f68"
-    "7562751e4c8d1d750200009090906641c703580241c6072e488b442470e94e0e4bfde9e9fdffff4c8b442470f2410f10"
+    "3d776e706f754b410fb747080d20200000663d696e753b410fb6470a83c8203c74752feb32418b070d212020203d2f68"
+    "7562751ee9cc02000090909090906641c703580241c6072e488b442470e94e0e4bfde9e9fdffff4c8b442470f2410f10"
     "8050450100f3410f108858450100410f13804c470100f3410f118854470100410f138004440100f3410f11880c440100"
     "4c8d1d09020000909090f2410f1103f3410f114b0841c6072e488b442470e9ed0d4bfd00000000000000000000000000"
     "00000000000000000000000000000000000000000000000000000000000000004c8b4424704180b8f54d010000743641"
     "80b00b4601000141f6800b460100017412488d15b801000090909041b80a000000eb22488d15b601000090909041b80a"
-    "000000eb10488d15b401000090909041b816000000488b4c2470e8b14973fde9b37f4bfd000000000000000000000000"
+    "000000eb10488d155c01000090909041b816000000488b4c2470e8b14973fde9b37f4bfd000000000000000000000000"
     "000000000000000000000000000000004c8b4424704183b870850000010f852964fdff4c8d1d26010000909090f2410f"
     "1003f3410f104b08410f13804c470100f3410f118854470100410f138004440100f3410f11880c440100e9ed63fdff00"
-    "00000000000000000000000000000000488d8c24900200009c5041534c8d1ddd0000006641833b00747883be70850000"
-    "01756f6641ff0b4c8d1db2000000488b8650450100493b03750c8b8658450100413b4308744c4c8d1da30000006641c7"
-    "0300004c8d1d86000000410f10030f1186504501000f11865c4501000f57c00f138668450100f30f118670450100c786"
-    "74450100db0fc93fc7867845010000000000415b589de9a6a374fd000000000000000000000000000000000000000000"
-    "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
-    "1d698d42000082428af080420000000000000000000000000000000000000000c2a761466c79696e672e000000000000"
-    "c2a7374c616e6465642e000000000000c2a763596f752063616e277420666c7920686572652e00000000000000000000"
-    "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
-    "00000000000000000000000000000000"
+    "00000000000000000000000000000000488d8c24900200009c5041534c8d1ddd00000083be70850000010f8584000000"
+    "41807b0200750541c64302016641833b0074766641ff0b4c8d1da2000000488b8650450100493b03750c8b8658450100"
+    "413b430874534c8d1d930000006641c70300004c8d1d76000000410f10030f1186504501000f11865c4501000f57c00f"
+    "118668450100f30f118670450100c78674450100db0fc93fc7867845010000000000eb0541c6430200415b589de98fa3"
+    "74fdc2a761416c726561647920696e20746865204875622ec2a763596f752063616e277420666c7920686572652e0000"
+    "277420666c7920686572652e0000000000000000000000000000000000000000c2a761466c79696e672e000000000000"
+    "c2a7374c616e6465642e00000000000000000000000000000000000000000000000000004c8d1db5ffffff41c6430202"
+    "e939fdffff4c8d1da4ffffff488b4c247083b97085000001751c41807b02017515488d154affffff6a164158e8bf4773"
+    "fde9c17d4bfd41c6430201e9fefcffff"
 )
 
 
@@ -248,7 +263,7 @@ def make_hall_check():
     misses.append(len(code))
     code += b"\x75\x00"                            # jne clear
     code += relative(b"\xe9", at + len(code),
-                     HELPER_ADDRESS + ARM_ENTRY_OFFSET)
+                     HELPER_ADDRESS + HALL_MARK_OFFSET)
     clear = len(code)
     code += relative(b"\xe9", at + len(code), CLEAR_STUB_ADDRESS)
     code = bytearray(code)
@@ -464,14 +479,18 @@ def patch_image(source, routing=ROUTING_LOCAL):
     # helper; it must never overlap either neighbour.
     if CLEAR_STUB_ADDRESS + len(CLEAR_STUB) > REPLACE_STUB_ADDRESS:
         raise ValueError("clear stub overlaps the WorldEdit router")
-    if len(replace) > HELPER_ADDRESS - REPLACE_STUB_ADDRESS:
-        raise ValueError("WorldEdit router does not fit the .reloc tail")
+    if len(replace) > TRAMPOLINE_ADDRESS - REPLACE_STUB_ADDRESS:
+        raise ValueError("WorldEdit router overlaps the hub trampoline")
+    if len(TRAMPOLINE) > HELPER_ADDRESS - TRAMPOLINE_ADDRESS:
+        raise ValueError("hub trampoline does not fit the .reloc tail")
     tail_end = helper_at + len(helper)
     if len(result) < tail_end:
         result.extend(bytes(tail_end - len(result)))
     result[clear_at:clear_at + len(CLEAR_STUB)] = CLEAR_STUB
     result[helper_at:helper_at + len(helper)] = helper
     result[replace_at:replace_at + len(replace)] = replace
+    trampoline_at = _tail_offset(pe, TRAMPOLINE_ADDRESS)
+    result[trampoline_at:trampoline_at + len(TRAMPOLINE)] = TRAMPOLINE
     for section in (xdata, idata, rsrc):
         header = section.get_file_offset()
         struct.pack_into("<I", result, header + 8, section.SizeOfRawData)

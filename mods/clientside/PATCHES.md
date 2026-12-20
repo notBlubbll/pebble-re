@@ -30,7 +30,7 @@ clientside mods on **Pebble build 2026121602**.
 | `v-trigger` | 0.3.0 | 2 | PE headers `0x140000318`, 102 B |
 | `tp-command` | 0.2.0 | 2 | `.reloc` tail `0x142B8E800`, 252 B |
 | `god-mode` | 0.4.0 | 3 | `.reloc` tail `0x142B8E910`, 412 B |
-| `slash-prefix` | 0.6.6 | 16 | `.xdata` `0x142B5E640`; `.idata` `0x142B6525C`; `.rsrc` `0x142B75580`; `.reloc` tail `0x142B8EB00` / `0x142B8EB98` / `0x142B8EC60` |
+| `slash-prefix` | 0.6.7 | 17 | `.xdata` `0x142B5E640`; `.idata` `0x142B6525C`; `.rsrc` `0x142B75580`; `.reloc` tail `0x142B8EB00` / `0x142B8EB98` / `0x142B8EC60` |
 | `pose-motion` | 0.1.0 | 1 | none |
 | `tpa-unlocker` | 1.2.0 | 6 | none |
 | `chat-channels` | 0.1.0 | 1 | none |
@@ -193,10 +193,10 @@ resumes at `0x1402A2BD6`. The Hall exemption applies even when the flag is off.
 
 ## `slash-prefix` - `/` as the custom-command prefix
 
-Version 0.6.6, 16 patches. The main 411-byte stub is in `.xdata` padding at
+Version 0.6.7, 17 patches. The main 411-byte stub is in `.xdata` padding at
 `0x142B5E640`; the other stubs are in `.idata` (`0x142B6525C`, `0x142B65359`),
 `.rsrc` (`0x142B75580`) and the `.reloc` mapped zero tail (`0x142B8EB00`,
-`0x142B8EB98`, `0x142B8EC60`). Section virtual sizes are raised to raw sizes and
+`0x142B8EB98`, `0x142B8EC27`, `0x142B8EC60`). Section virtual sizes are raised to raw sizes and
 the code sections are marked executable. The hook at `0x14003FB58` replaces
 `mov rdi,[rsp+0x680]`; the main stub starts with that displaced load and
 rewrites the line before the dot-command hooks (tp, god-mode, speed when loaded) run.
@@ -226,6 +226,7 @@ and `//pos1` reaches the server's own WorldEdit verbatim.
 | `worldedit-stub` | `0x142B75580` | 127 zero bytes | `//pos1` `//pos2` `//set` `//undo` rewrite |
 | `slash-we-replace` | `0x142B8EB98` | 143 zero bytes | `//replace` `//copy` `//paste` router stub |
 | `slash-we-replace-hook` | `0x1400416A9` | `48 8B 4C 24 70` | `E9 <rel32 to 0x142B8EB98>` |
+| `hub-trampoline` | `0x142B8EC27` | 42 zero bytes | `.hub` diversion into the in-Hub guard |
 | `clear-stub` | `0x142B8EB00` | 152 zero bytes | `/clearchat`, `/cc`, `/cls` helper |
 | `spawn-helper` | `0x142B8EC60` | 928 zero bytes | `/setspawn`, `/spawnpoint`, `/hub`, `/spawn` wrapper, `/fly`, tick snap |
 | `tick-hook` | `0x1402D92B9` | `48 8D 8C 24 90 02 00 00` | `E9 C2 5B 8B 02 90 90 90` |
@@ -307,6 +308,12 @@ Behaviour:
   counter, that facing write happens exactly once per armed snap and never on
   the following ticks (the old every-tick write was the movement freeze), and
   the bounded counter means a stale arm expires instead of pinning the player.
+  Typing `/hub` (or a bare `.hub`, diverted by the 42-byte trampoline at
+  `0x142B8EC27`) while already in OUR Hub is swallowed with an
+  `Already in the Hub.` notice: no join frame, no reload, no snap and no facing
+  change. A flag byte at `helper+0x312` tracks the realm (0 outside the Hall,
+  1 OUR Hub, 2 after `/hall`); the tick maintains it, so a portal entry counts
+  as OUR Hub while `/hall` still joins the real Hall.
 - `/summon ...` is rewritten to `.s ...`, which `summon-1602` handles for
   known 1602 mob names/ids; `.s item ...` still falls through as plain chat to
   the proxy's summon-item mirror.
@@ -485,10 +492,11 @@ memory-only):
 | `tp-command` | `0x142B8E800` | 252 | `0x142B8E8FC` |
 | `god-mode` | `0x142B8E910` | 412 | `0x142B8EAAC` |
 | `slash-prefix` clear stub | `0x142B8EB00` | 152 | `0x142B8EB98` |
-| `slash-prefix` `//replace` router | `0x142B8EB98` | 75 | `0x142B8EBE3` |
+| `slash-prefix` `//replace` router | `0x142B8EB98` | 143 | `0x142B8EC27` |
+| `slash-prefix` hub trampoline | `0x142B8EC27` | 42 | `0x142B8EC51` |
 | `slash-prefix` helper | `0x142B8EC60` | 928 (`0x3A0`) | `0x142B8F000` |
 
-`0xE5` bytes remain in the gaps. The file ends at RVA `0x2B8E800`; the
+`0x77` bytes remain in the gaps. The file ends at RVA `0x2B8E800`; the
 following `0x800` bytes up to `SizeOfImage` `0x2B8F000` are the mapped zero
 tail. They are not file-backed, so they are used only in memory mode, where
 `memory_patch.py` makes the suspended process's pages RWX. For `--copy`,
@@ -496,7 +504,8 @@ tail. They are not file-backed, so they are used only in memory mode, where
 VirtualSize and SizeOfRawData grow (raw rounded to `FileAlignment`) and the
 characteristics get `0x20000000 | 0x80000000` (execute + write), so the tail
 becomes file-backed and writable. The slash-prefix helper keeps mutable Hall
-spawn and pending-snap data there, which is why the writable bit matters.
+spawn, pending-snap and Hub-realm flag data there, which is why the writable
+bit matters.
 
 Section headers extended by the patchers themselves:
 
