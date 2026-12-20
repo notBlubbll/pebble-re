@@ -30,7 +30,7 @@ clientside mods on **Pebble build 2026121602**.
 | `v-trigger` | 0.3.0 | 2 | PE headers `0x140000318`, 102 B |
 | `tp-command` | 0.2.0 | 2 | `.reloc` tail `0x142B8E800`, 252 B |
 | `god-mode` | 0.4.0 | 3 | `.reloc` tail `0x142B8E910`, 412 B |
-| `slash-prefix` | 0.6.5 | 16 | `.xdata` `0x142B5E640`; `.idata` `0x142B6525C`; `.rsrc` `0x142B75580`; `.reloc` tail `0x142B8EB00` / `0x142B8EB98` / `0x142B8EC60` |
+| `slash-prefix` | 0.6.6 | 16 | `.xdata` `0x142B5E640`; `.idata` `0x142B6525C`; `.rsrc` `0x142B75580`; `.reloc` tail `0x142B8EB00` / `0x142B8EB98` / `0x142B8EC60` |
 | `pose-motion` | 0.1.0 | 1 | none |
 | `tpa-unlocker` | 1.2.0 | 6 | none |
 | `chat-channels` | 0.1.0 | 1 | none |
@@ -193,7 +193,7 @@ resumes at `0x1402A2BD6`. The Hall exemption applies even when the flag is off.
 
 ## `slash-prefix` - `/` as the custom-command prefix
 
-Version 0.6.5, 16 patches. The main 411-byte stub is in `.xdata` padding at
+Version 0.6.6, 16 patches. The main 411-byte stub is in `.xdata` padding at
 `0x142B5E640`; the other stubs are in `.idata` (`0x142B6525C`, `0x142B65359`),
 `.rsrc` (`0x142B75580`) and the `.reloc` mapped zero tail (`0x142B8EB00`,
 `0x142B8EB98`, `0x142B8EC60`). Section virtual sizes are raised to raw sizes and
@@ -298,10 +298,11 @@ Behaviour:
   the speed stat store: while the pending word is set and the realm is Hall it
   drains one tick from the counter, then - if the position differs from the
   Hall spawn - snaps position/previous position to the Hall spawn, zeroes
-  velocity, clears the counter and restores the Hall-spawn facing once (yaw
-  `-pi/2` at `0x14574`, pitch `0` at `0x14578`). The yaw is the client's own
-  baked Hall spawn facing (`0x1f7b780`: spawn `67.5, 65, 64.5`, yaw
-  `-1.5707964`), not the old helper's `+pi/2`, which was 180 degrees off.
+  velocity, clears the counter and restores the `/hub` facing once (yaw
+  `+pi/2` at `0x14574`, pitch `0` at `0x14578`). The client's native Hall
+  spawn faces `-pi/2` (`0x1f7b780`: spawn `67.5, 65, 64.5`, yaw
+  `-1.5707964`), so `/hub` deliberately turns the player 180 degrees around to
+  `+pi/2` - the value the old every-tick helper wrote and the user expects.
   Because the snap clears the
   counter, that facing write happens exactly once per armed snap and never on
   the following ticks (the old every-tick write was the movement freeze), and

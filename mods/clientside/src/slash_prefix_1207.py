@@ -40,9 +40,9 @@ and rewrites input before the existing dot-command hooks run:
   `.hub`; the proxy maps `.hub` to the normal Hall join (the local server also
   handles `.hub` directly), and the per-tick helper snaps the player to the
   Hall spawn once and clears the counter. On that snap tick it also restores
-  the Hall-spawn facing (yaw -pi/2, pitch 0) exactly once; the look direction
-  is never touched on later ticks. The counter drains on every Hall tick, so
-  a stale arm cannot pin the player later.
+  the `/hub` facing (yaw +pi/2, pitch 0) exactly once; the look direction is
+  never touched on later ticks. The counter drains on every Hall tick, so a
+  stale arm cannot pin the player later.
 - `/hall` arms the same bounded Hall-spawn snap and becomes `.hall` (the
   read-only real Hall join). The real Hall is the same realm kind as our Hub,
   so the same tick helper applies; the server sends no teleport of its own.
@@ -117,7 +117,10 @@ DISPATCHER = 0x14006CF30
 FLY_ADDRESS = HELPER_ADDRESS + 0x140
 SPAWN_WRAPPER_ADDRESS = HELPER_ADDRESS + 0x1C0
 DEFAULT_HALL_SPAWN = (70.7053, 65.0, 64.4698)
-HALL_SPAWN_YAW = -1.5707964                    # the client's baked Hall spawn yaw
+# The native Hall spawn faces -pi/2; /hub deliberately turns the player
+# around to +pi/2 (the value the old every-tick helper wrote, which the user
+# knows as the /hub rotation fix).
+HALL_SPAWN_YAW = 1.5707964
 HALL_SPAWN_PITCH = 0.0
 HALL_SPAWN_PATH = (Path(__file__).resolve().parents[3] / "_re" / "state"
                    / "hall" / "spawn.json")
@@ -171,7 +174,7 @@ HELPER_TEMPLATE = bytes.fromhex(
     "00000000000000000000000000000000488d8c24900200009c5041534c8d1ddd0000006641833b00747883be70850000"
     "01756f6641ff0b4c8d1db2000000488b8650450100493b03750c8b8658450100413b4308744c4c8d1da30000006641c7"
     "0300004c8d1d86000000410f10030f1186504501000f11865c4501000f57c00f138668450100f30f118670450100c786"
-    "74450100db0fc9bfc7867845010000000000415b589de9a6a374fd000000000000000000000000000000000000000000"
+    "74450100db0fc93fc7867845010000000000415b589de9a6a374fd000000000000000000000000000000000000000000"
     "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
     "1d698d42000082428af080420000000000000000000000000000000000000000c2a761466c79696e672e000000000000"
     "c2a7374c616e6465642e000000000000c2a763596f752063616e277420666c7920686572652e00000000000000000000"
