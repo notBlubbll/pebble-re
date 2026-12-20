@@ -65,7 +65,7 @@ then watches for `--duration` seconds. Useful flags:
 | `--screenshot PATH` | save a PrintWindow capture of the test window at the end of the run |
 | `--shots DIR` | save a timestamped capture every 10 s of the watch |
 | `--linger SECONDS` | stay in Home before joining the Hall (portal previews draw there) |
-| `--walk/--turn/--look SECONDS` | try to move/rotate the camera with background input, starting `--walk-after` seconds after the join (default 40, while the Hall loads the keys are ignored) |
+| `--walk/--turn/--look SECONDS` | try to move/rotate the camera with background input, starting `--walk-after` seconds after the join (default 40, while the Hall loads the keys are ignored); `--walk-key w/a/s/d` picks the movement key |
 | `--inject-marker` | relay the connection and inject the Hall snowman marker (`_re/snowman_relay.py`) |
 | `--screenshots DIR` | PrintWindow captures of each drive step |
 | `--keep` | leave the client running for debugging |

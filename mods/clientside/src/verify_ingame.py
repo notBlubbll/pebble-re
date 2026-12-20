@@ -188,6 +188,8 @@ def main(argv=None):
     parser.add_argument("--walk-after", type=float, default=40.0, metavar="SECONDS",
                         help="start walking this long after the join (the Hall is still "
                              "loading before that; default 40)")
+    parser.add_argument("--walk-key", choices=("w", "a", "s", "d"), default="w",
+                        help="movement key held by --walk (default w)")
     parser.add_argument("--turn", type=float, default=0.0, metavar="SECONDS",
                         help="hold Right for this long after joining (rotates the camera)")
     parser.add_argument("--look", type=float, default=0.0, metavar="SECONDS",
@@ -330,18 +332,13 @@ def main(argv=None):
                 time.sleep(0.5)
             return False
 
-        # enter_world() joins Home; the client keeps a loading overlay until the
-        # realm is ready, and chat typed into that overlay is lost.
-        if relay_log:
-            wait_relay("joined home", 60)
-        else:
-            deadline = time.monotonic() + 60
-            while time.monotonic() < deadline and not joined_line(logs(), "home", drive_started):
-                time.sleep(1.0)
+        # enter_world() presses into a realm; a loading overlay can still be up,
+        # and chat typed into it is lost.  Command-level waits below handle the
+        # realm transitions; here only a short settle is needed.
+        time.sleep(3.0)
         if args.linger:
             print(f"verify: lingering {args.linger:.0f}s in Home (portal previews)")
             time.sleep(args.linger)
-        time.sleep(5.0)
         # The client may still be on a transitional screen; Enter is harmless
         # in the world and dismisses most overlays, so nudge and retry.
         in_world = wait_for_poses(player_id, drive_started, 25)
@@ -360,6 +357,8 @@ def main(argv=None):
         for command_text in commands:
             sent_at = _dt.datetime.now()
             is_join = command_text in (".hub", "/hub")
+            is_home = command_text in (".home", "/home")
+            wanted = "hall" if is_join else ("home" if is_home else None)
             for attempt in range(1, 5):
                 print(f"verify: command {command_text!r} (attempt {attempt})")
                 bglogin.run_command(session.hwnd, command_text)
@@ -368,11 +367,12 @@ def main(argv=None):
                     # whether the command was actually sent.
                     if not wait_relay(f"chat: {command_text}", 6):
                         continue
-                    if is_join and wait_relay("joined hall", 35):
-                        joined = joined_line(logs(), "hall", sent_at) or LogLine(
-                            _dt.datetime.now(), "relay: joined hall")
+                    if wanted and wait_relay(f"joined {wanted}", 35):
+                        if wanted == "hall":
+                            joined = joined_line(logs(), "hall", sent_at) or LogLine(
+                                _dt.datetime.now(), "relay: joined hall")
                         break
-                    if not is_join:
+                    if not wanted:
                         break
                 elif is_join:
                     deadline = time.monotonic() + 35
@@ -412,7 +412,7 @@ def main(argv=None):
                 next_shot = passed + 10.0
             if args.walk and passed >= args.walk_after and walked < args.walk:
                 step = min(2.0, args.walk - walked)
-                bglogin.hold_key(session.hwnd, 0x57, step)  # W
+                bglogin.hold_key(session.hwnd, {"w": 0x57, "a": 0x41, "s": 0x53, "d": 0x44}[args.walk_key], step)
                 walked += step
             if args.turn and passed >= args.walk_after and turned < args.turn:
                 step = min(1.0, args.turn - turned)
