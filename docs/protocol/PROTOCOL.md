@@ -1202,6 +1202,49 @@ same realm and request: the Hall rejection uses the captured official reason,
 while other realms report that no head is placed there because the local server
 stores no player heads.
 
+### Realm props and placed player heads
+
+Realm props (furnaces, item stands, bags, ...) and player heads are stored per
+realm (one row per cell in the C# server). Captured official shapes:
+
+- `edit_realm_prop` C>S `{realm, position, expected, prop, clear}`. The server
+  answers the editor and relays to the other players in the realm with
+  `realm_prop_changed` S>C `{realm, by, position, prop, clear}`; the editor
+  receives its own change (`session-20261220-105744.log:10:59:29`, `by` = the
+  editor's id). `get_realm_props` C>S `{realm, after}` answers
+  `realm_props` S>C `{realm, entries: [{position, prop}], next}` (entries were
+  only ever captured empty or as `{position, prop}`).
+- `get_player_heads` C>S `{realm, after}` answers `player_heads` S>C
+  `{realm, heads, next}`. `place_player_head` C>S
+  `{realm, request, position, yaw, height, seal}` is answered with
+  `player_head_edit_rejected` S>C `{realm, request, reason}` when it is
+  refused: the captured Hall reason is "Join an editable world before placing
+  or taking a player head." and an invalid Home placement gets "Invalid player
+  head placement." (`session-20261213-161341.log:17:37`).
+
+The client retries a request-id frame until a reply arrives: the same
+`place_player_head` request id was re-sent every ~2 s for minutes against a
+server that stayed silent (`znw_pb-server` dev log, request 2286527319).
+Multiple request ids can be in flight at once (`peek_realm` paging reuses one
+id per logical operation while other ids are still active), so this is a
+pending map, not a single request slot; but a placement that never completes
+keeps its interaction pending, so answering it matters for later interactions
+such as portal use.
+
+The success frames (`player_head_placed`, `placed_player_head`,
+`player_head_taken`) and a non-empty `heads` entry were never captured. The
+shapes used by the C# server are inferred from the placement fields and the
+binary's serde struct names (`PlayerHead` = 4 fields, `RealmHead` = 5):
+a `heads` entry is `{position, owner, yaw, height, seal}` and the
+acknowledgement echoes `{realm, request, position, owner, yaw, height, seal,
+head}`. Treat them as unverified until a real client confirms.
+
+`milestone`, `milestone_detail` and `vitals` are one-way notifications: all
+captured examples are C>S only (`{"type":"milestone","stage":"got_control"}`,
+`{"type":"vitals","dead":false,"night":false,"placed":0}`,
+`{"type":"milestone_detail","stage":"first_death","detail":"void"}`) with no
+server reply of those names anywhere in the 105 official session captures.
+
 ## Open questions
 
 - whether the official server accepts self-issued `invite` values (the local

@@ -414,6 +414,13 @@ following server-side mechanisms:
   `player_head_edit_rejected` because no player heads are stored locally; and
   `mirror_glow` still triggers the Home teleport at charge 255 while now also
   relaying the charge to realm peers. See docs/protocol/PROTOCOL.md.
+- The C# server persists realm props and placed player heads per realm
+  (`dbo.world_props`, `dbo.world_player_heads`): `edit_realm_prop` is stored and
+  echoed/relayed as `realm_prop_changed`, `place_player_head` is answered
+  (captured Hall/Home rejections, otherwise stored and relayed as
+  `placed_player_head`), and `get_realm_props` / `get_player_heads` list them.
+  `milestone`, `milestone_detail` and `vitals` are logged as ignored
+  notifications because the official captures show no reply.
 - The optional Discord bridge forwards only explicit global chat and is disabled
   without private configuration; see [`DISCORD.md`](DISCORD.md). The optional
   control API is described in [`LOCAL_API.md`](LOCAL_API.md).
