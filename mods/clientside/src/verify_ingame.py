@@ -210,6 +210,11 @@ def main(argv=None):
                         help="place the test window in free on-screen space (never over "
                              "another Pebble window); falls back to parking when the "
                              "desktop is full")
+    parser.add_argument("--visible-wait", type=float, default=120.0, metavar="SECONDS",
+                        help="while --visible has no free area (another Pebble window), "
+                             "retry for this long (default 120)")
+    parser.add_argument("--screenshot", type=Path, default=None,
+                        help="save a PrintWindow capture of the test window at the end")
     parser.add_argument("--resume", action="store_true",
                         help="reuse a remembered account in --saves instead of signing in fresh")
     parser.add_argument("--inject-marker", action="store_true",
@@ -293,8 +298,8 @@ def main(argv=None):
     try:
         session = bglogin.join_world(launcher_args, saves, username, args.password,
                                      commands=(), cwd=args.launcher_cwd, park=args.park,
-                                     visible=args.visible, resume=args.resume,
-                                     shots=args.screenshots)
+                                     visible=args.visible, visible_wait=args.visible_wait,
+                                     resume=args.resume, shots=args.screenshots)
         drive_started = _dt.datetime.now()
         actual_user = bglogin.account_name(bglogin.account_file(saves)) or username
         if actual_user != username:
@@ -403,6 +408,9 @@ def main(argv=None):
         elapsed = (_dt.datetime.now() - watch_start).total_seconds()
         if args.screenshots and session.alive():
             bglogin.screenshot(session.hwnd, args.screenshots / "after-watch.png")
+        shot_path = None
+        if args.screenshot and session.alive():
+            shot_path = bglogin.screenshot(session.hwnd, args.screenshot)
         lines = logs()
         watched = pose_lines(lines, player_id, watch_start)
         gap = max_gap(watched)
@@ -429,6 +437,8 @@ def main(argv=None):
             for line in bglogin.read_text(relay_log).splitlines():
                 if "peek_realm" in line or "connection ended" in line:
                     evidence.append("relay: " + line[:180])
+        if shot_path:
+            evidence.append(f"screenshot: {shot_path}")
         for line in bglogin.read_text(saves / "launcher.log").splitlines():
             if line.startswith(("native:", "Started", "extra mod")):
                 evidence.append("launcher: " + line[:180])
@@ -473,6 +483,8 @@ def main(argv=None):
             report = crash_report(saves)
             if report:
                 print("  crash.txt: " + report.splitlines()[0])
+            if args.screenshot and session.alive():
+                print(f"  screenshot: {bglogin.screenshot(session.hwnd, args.screenshot)}")
         return 1
     finally:
         if session is not None and not args.keep:

@@ -283,35 +283,73 @@ def _subtract(area, cut):
     return parts
 
 
-def place_visible(hwnd, min_width=480, min_height=360):
-    """Move `hwnd` into free on-screen space without activating it.
+def _area(rect):
+    return max(0, rect[2] - rect[0]) * max(0, rect[3] - rect[1])
 
-    The user's own Pebble window is treated as immovable: the free area is the
-    work area minus every other visible Pebble window.  Returns the chosen
-    (x, y, w, h), or None when nothing big enough is free (a maximised game
-    covers the whole desktop, and then the driver must not cover it).
+
+def _fit_size(current, available, minimum):
+    """Shrink `current` to fit `available`, preferring 16:9, never below `minimum`."""
+    width, height = current
+    avail_width, avail_height = available
+    min_width, min_height = minimum
+    if width <= avail_width and height <= avail_height:
+        return width, height
+    height = min(avail_height, max(avail_width * 9 // 16, min_height))
+    width = min(avail_width, max(height * 16 // 9, min_width))
+    height = min(avail_height, width * 9 // 16)
+    return width, height
+
+
+def place_visible(hwnd, min_width=960, min_height=540, margin=8, wait=0.0,
+                  interval=3.0, log=print):
+    """Place `hwnd` in free on-screen space without activating it.
+
+    The free area is the work area minus every other visible Pebble window
+    (the user's game is immovable).  A fresh client window can be larger than
+    the work area on small screens, so it is resized to the largest 16:9 size
+    that fits (never below min_width x min_height).  When another Pebble window
+    blocks the free space the search is retried for up to `wait` seconds.
+    Returns the chosen (x, y, w, h), or None.
     """
     if user32 is None:
         return None
-    areas = [work_area()]
-    for other, _title, _pid, visible in find_windows("Pebble"):
-        if other == hwnd or not visible:
-            continue
-        cut = window_rect(other)
-        areas = [part for area in areas for part in _subtract(area, cut)]
-    if not areas:
-        return None
-    best = max(areas, key=lambda rect: (rect[2] - rect[0]) * (rect[3] - rect[1]))
-    width = min(best[2] - best[0], 1360)
-    height = min(best[3] - best[1], 798)
-    if width < min_width or height < min_height:
-        return None
-    SWP_NOZORDER = 0x0004
-    SWP_NOACTIVATE = 0x0010
-    if not user32.SetWindowPos(hwnd, 0, best[0], best[1], width, height,
-                               SWP_NOZORDER | SWP_NOACTIVATE):
-        return None
-    return best[0], best[1], width, height
+    left, top, right, bottom = window_rect(hwnd)
+    current_width, current_height = right - left, bottom - top
+    deadline = time.monotonic() + max(wait, 0.0)
+    while True:
+        areas = [work_area()]
+        for other, title, _pid, visible in find_windows("Pebble"):
+            if other == hwnd or not visible:
+                continue
+            if title.strip().casefold() != "pebble":
+                # A substring match can be an unrelated window (e.g. a Discord
+                # channel called "Pebble Fancord"); only the game blocks space.
+                continue
+            cut = window_rect(other)
+            areas = [part for area in areas for part in _subtract(area, cut)]
+        usable = []
+        for area in areas:
+            inset = (area[0] + margin, area[1] + margin,
+                     area[2] - margin, area[3] - margin)
+            if inset[2] - inset[0] >= min_width and inset[3] - inset[1] >= min_height:
+                usable.append(inset)
+        if usable:
+            best = max(usable, key=_area)
+            avail_width, avail_height = best[2] - best[0], best[3] - best[1]
+            width, height = _fit_size((current_width, current_height),
+                                      (avail_width, avail_height),
+                                      (min_width, min_height))
+            SWP_NOZORDER = 0x0004
+            SWP_NOACTIVATE = 0x0010
+            SWP_ASYNCWINDOWPOS = 0x4000
+            if not user32.SetWindowPos(hwnd, 0, best[0], best[1], width, height,
+                                       SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS):
+                return None
+            return best[0], best[1], width, height
+        if time.monotonic() >= deadline:
+            return None
+        log(f"visible: no free area yet, retrying in {interval:.0f}s")
+        time.sleep(interval)
 
 
 def park_window(hwnd, x=-4000, y=0):
@@ -519,7 +557,8 @@ def run_command(hwnd, text, settle=1.0):
 def join_world(launcher_args, saves, username, password="x", commands=(),
                game_pid=None, hwnd=None, first_frame_timeout=120.0,
                login_timeout=45.0, world_delay=4.0, cwd=None, env=None,
-               window_title="Pebble", park=False, visible=False, resume=False, shots=None, log=print):
+               window_title="Pebble", park=False, visible=False, visible_wait=0.0,
+               resume=False, shots=None, log=print):
     """Launch the modded client and drive it into a world, without focus.
 
     `launcher_args` are passed to `mods.clientside.src.launcher` in `cwd`
@@ -594,10 +633,13 @@ def join_world(launcher_args, saves, username, password="x", commands=(),
         log(f"client: hwnd {hwnd:#x} pid {game_pid}")
         placed = None
         if visible:
-            placed = place_visible(hwnd)
+            placed = place_visible(hwnd, wait=visible_wait, log=log)
             log(f"client: on-screen placement: {placed or 'none (no free area)'}")
-        if placed is None and park:
-            log(f"client: parked off-screen: {park_window(hwnd)}")
+        if placed is None:
+            if park:
+                log(f"client: parked off-screen: {park_window(hwnd)}")
+            elif visible:
+                raise TimeoutError("no free on-screen area for the test window")
         login(hwnd, saves, username, password, timeout=login_timeout, shots=shots, log=log)
         enter_world(hwnd, delay=world_delay)
         if shots:

@@ -60,7 +60,9 @@ then watches for `--duration` seconds. Useful flags:
 | `--saves DIR` | reuse a throwaway profile; accounts are re-signed-in unless `--resume` |
 | `--server HOST:PORT`, `--web-url URL` | point at a server or a relay |
 | `--no-park` | leave the test window on screen (default: moved off-screen) |
-| `--visible` | place the window in free on-screen space without activating it; falls back to parking when the desktop is full |
+| `--visible` | place the window in free on-screen space without activating it; the window is resized to fit (largest 16:9 size, min 960x540) and placement is retried while another Pebble window blocks the desktop |
+| `--visible-wait SECONDS` | how long `--visible` retries before giving up (default 120); then it parks, or fails with `--no-park` |
+| `--screenshot PATH` | save a PrintWindow capture of the test window at the end of the run |
 | `--linger SECONDS` | stay in Home before joining the Hall (portal previews draw there) |
 | `--walk/--turn/--look SECONDS` | try to move/rotate the camera with background input |
 | `--inject-marker` | relay the connection and inject the Hall snowman marker (`_re/snowman_relay.py`) |
@@ -112,7 +114,12 @@ attributes frames the server log cannot.
   Home `joined` frame before sending commands.
 - `--visible` can only place the window if some desktop area is free; a
   maximised game covers the whole work area, and then the window is parked
-  instead of covering the user's game.
+  instead of covering the user's game.  Only windows titled exactly `Pebble`
+  count as blockers (a Discord window for a "Pebble" server does not), and the
+  client window is resized when it is larger than the free area.
+- The on-screen client still stalls for tens of seconds while the Hall
+  snapshot loads; a pose gap during the join is a load stall, not a crash
+  (process alive and poses resume afterwards).
 - The relay also logs a sparse pose series (`pose [x,y,z] yaw ...`), the first
   frames after each `joined`, and every chat line, which is the attribution the
   truncated server log cannot give.

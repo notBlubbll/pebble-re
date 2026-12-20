@@ -253,10 +253,13 @@ python -m mods.clientside.src.bglogin --launch --saves "$env:TEMP\throwaway" --u
 ```
 
 Every run uses its own `--saves` root (default: a fresh temp directory) and only
-closes processes it started. The window is moved off-screen by default
-(`--no-park` to keep it visible). See
+closes processes it started. With `--visible` the window is placed in free
+desktop space without being activated (resized to fit if needed; placement is
+retried for `--visible-wait` seconds while another Pebble window blocks it),
+otherwise it is moved off-screen (`--no-park` keeps it where it is). See
 [`../../docs/tooling/INGAME_VERIFICATION.md`](../../docs/tooling/INGAME_VERIFICATION.md)
-for the evidence it checks (server poses, crash dumps, `crash.txt`).
+for the evidence it checks (server poses, crash dumps, `crash.txt`) and the
+`--screenshot` capture.
 
 ## Useful flags
 
