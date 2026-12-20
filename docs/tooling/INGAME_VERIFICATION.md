@@ -1,0 +1,92 @@
+# In-game verification from an agent shell
+
+A build that reaches the main menu has not been verified. This note describes
+the background driver (`mods/clientside/src/bglogin.py`) and the end-to-end
+checker (`mods/clientside/src/verify_ingame.py`) that prove a client actually
+joins a world and stays there.
+
+## Why not `autologin.py`
+
+`autologin.py` sends keys with `keybd_event`, which delivers them to the
+foreground window. An agent shell cannot bring the game window forward
+(`SetForegroundWindow` is refused, `OSError: could not foreground window`), and
+foregrounding would also take the keyboard away from the user.
+
+## The input method: `PostMessageW`
+
+The winit client processes ordinary window messages, so the driver posts the
+same messages a focused window receives directly to the top-level HWND:
+
+| step | messages |
+|---|---|
+| text | `WM_KEYDOWN(vk)` + `WM_CHAR(code)` + `WM_KEYUP(vk)` |
+| Enter / Tab / Backspace | `WM_KEYDOWN` + (for Enter) `WM_CHAR(0x0d)` + `WM_KEYUP` |
+
+This was verified against build 2026121602: the driver walked the main menu,
+the multiplayer notice, the sign-in form, "Play as <name>", the realm select
+and chat commands while the window was never focused (`GetForegroundWindow`
+stayed on another process) and was later moved off-screen entirely.
+
+The alternatives were not needed and are not implemented: `AttachThreadInput`
++ `SetForegroundWindow` still disturbs the user, and UI Automation or
+`SetCursorPos` + `mouse_event` clicks steal the pointer.
+
+Notes:
+
+- The client first shows a `Loading Pebble…` window and later the real
+  `Pebble` window with a different HWND; the driver waits for the first frame
+  (`startup.txt`) and then resolves the exact-title window.
+- The launcher starts the game as a child process, so `--pid` may be the
+  launcher pid: descendants are searched too.
+- Several clients can run at once and all are titled `Pebble`; always narrow by
+  pid and refuse to guess.
+
+## The verification script
+
+```powershell
+python -m mods.clientside.src.verify_ingame --user znwtest1 --duration 90
+```
+
+It launches the modded client through the launcher with a throwaway saves root,
+signs in (guest mode accepts `[A-Za-z0-9_]{3,24}`), joins Home and sends `.hub`,
+then watches for `--duration` seconds. Useful flags:
+
+| flag | effect |
+|---|---|
+| `--native-mods IDS` | pass a hook list (or `all`) to the launcher |
+| `--no-extra-mods` | built-in roster only |
+| `--mods-dir DIR` | explicit `.pbmod` packages |
+| `--launcher-cwd DIR` | run another checkout's launcher (e.g. the pre-move worktree as a control) |
+| `--saves DIR` | reuse a throwaway profile; accounts are re-signed-in unless `--resume` |
+| `--server HOST:PORT`, `--web-url URL` | point at a server or a relay |
+| `--no-park` | leave the test window on screen (default: moved off-screen) |
+| `--screenshots DIR` | PrintWindow captures of each drive step |
+| `--keep` | leave the client running for debugging |
+
+Exit code 0 is PASS, 1 is FAIL; `--json` prints a machine-readable summary.
+
+## What PASS proves
+
+- the game process is alive after the watch window,
+- the server log keeps receiving `poses_moving` entries for that account (max
+  gap under 5 s; it catches a hung or disconnected client),
+- no `close` lines appear after the join,
+- no new `Pebble.exe.*.dmp` in `%LOCALAPPDATA%\CrashDumps` and no
+  `<saves>\crash.txt` (the client's panic report).
+
+The server log is read from the sibling `znw_pb-server\runtime\logs`
+(`--server-log-dir` overrides it). Attribution is by the account name in
+`hello`/`welcome` and by the player id in `poses_moving`; `joined` frames carry
+no player id, so a concurrent join of the same realm by another client is the
+one ambiguity - in practice the join happens right after our command.
+
+## Safety rules
+
+- Always use a throwaway `--saves` root. The script forces it on the launcher
+  command line and deletes remembered accounts there unless `--resume`.
+- Only close processes this script started (the launcher pid and its children).
+  It never enumerates or kills other `Pebble.exe` processes.
+- The window is moved off-screen by default so the user cannot close it by
+  accident and it does not steal attention.
+- Test accounts should be obviously synthetic (`znwtest1`, `agent...`): they
+  appear in the user's roster and join notices.

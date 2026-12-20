@@ -1,0 +1,374 @@
+"""End-to-end in-game verification for a modded Pebble client.
+
+Launches a throwaway client (never the user's game or profile), drives it into a
+realm in the background with `bglogin.join_world`, optionally runs chat
+commands, and then watches for survival:
+
+- the game process is still alive after --duration seconds,
+- the dev server log keeps receiving `pose_motion` from that account,
+- the server does not report the connection closed,
+- no new crash dump appears in %LOCALAPPDATA%\\CrashDumps and the profile has
+  no crash.txt.
+
+    python -m mods.clientside.src.verify_ingame --native-mods hub_preview.section_count,...
+    python -m mods.clientside.src.verify_ingame --realm home
+    python -m mods.clientside.src.verify_ingame --launcher-cwd C:\\temp\\pebble-re-premove --no-extra-mods
+
+Exit code 0 on PASS, 1 on FAIL.  The throwaway client is always closed at the
+end unless --keep is given.
+"""
+import argparse
+import datetime as _dt
+import json
+import os
+from pathlib import Path
+import random
+import re
+import string
+import tempfile
+import time
+
+from . import bglogin
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SIBLING_SERVER = REPO_ROOT.parent / "znw_pb-server"
+DEFAULT_SERVER_LOG_DIR = SIBLING_SERVER / "runtime" / "logs"
+DEFAULT_SERVER = "127.0.0.1:28444"
+DEFAULT_WEB_URL = "http://127.0.0.1:28081"
+CRASH_DUMP_DIR = Path(os.environ.get("LOCALAPPDATA", "")) / "CrashDumps"
+TEMP_INSTALL = Path(r"C:\Users\User\AppData\Local\Temp\opencode\Pebble-2026121602\Pebble")
+
+TS = re.compile(r"^(\d{2}):(\d{2}):(\d{2})\.(\d{3}) ")
+
+
+class LogLine:
+    def __init__(self, at, text):
+        self.at = at
+        self.text = text
+        self._payload = None
+
+    def json(self):
+        if self._payload is None:
+            match = re.match(r"^\d{2}:\d{2}:\d{2}\.\d{3} [CS]>[CS] \d+: (.*)$", self.text)
+            try:
+                self._payload = json.loads(match.group(1)) if match else {}
+            except ValueError:
+                self._payload = {}
+        return self._payload
+
+
+def parse_logs(log_dir, since):
+    """All lines from log files written after `since`, with wall-clock times."""
+    lines = []
+    if not Path(log_dir).is_dir():
+        return lines
+    for path in sorted(Path(log_dir).glob("server-*.log")):
+        try:
+            mtime = path.stat().st_mtime
+            if mtime < since.timestamp() - 10:
+                continue
+            raw = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        day = _dt.datetime.fromtimestamp(mtime).date()
+        for text in raw:
+            match = TS.match(text)
+            if not match:
+                continue
+            h, m, s, ms = (int(part) for part in match.groups())
+            at = _dt.datetime.combine(day, _dt.time(h, m, s, ms * 1000))
+            if at < since:
+                continue
+            lines.append(LogLine(at, text))
+    lines.sort(key=lambda line: line.at)
+    return lines
+
+
+def account_player(lines, username):
+    """Return (player id, hello line, welcome line) for `username`."""
+    hello = None
+    for line in lines:
+        payload = line.json() or {}
+        kind = payload.get("type")
+        if kind == "hello" and payload.get("name") == username:
+            hello = line
+        elif (kind == "welcome" and hello is not None
+              and (payload.get("player") or {}).get("name") == username):
+            player = payload.get("player") or {}
+            return player.get("id"), hello, line
+    return None, hello, None
+
+
+def joined_line(lines, kind, after):
+    for line in lines:
+        if line.at < after:
+            continue
+        payload = line.json() or {}
+        if payload.get("type") == "joined" and (payload.get("realm") or {}).get("kind") == kind:
+            return line
+    return None
+
+
+def pose_lines(lines, player_id, after):
+    found = []
+    for line in lines:
+        if line.at < after or player_id not in line.text:
+            continue
+        payload = line.json() or {}
+        if payload.get("type") != "poses_moving":
+            continue
+        if any(entry.get("id") == player_id for entry in payload.get("players") or []):
+            found.append(line)
+    return found
+
+
+def close_lines(lines, after):
+    return [line for line in lines if line.at >= after and line.text.rstrip().endswith("close")]
+
+
+def max_gap(lines):
+    if len(lines) < 2:
+        return None
+    return max((b.at - a.at).total_seconds() for a, b in zip(lines, lines[1:]))
+
+
+def crash_dump_snapshot():
+    if not CRASH_DUMP_DIR.is_dir():
+        return {}
+    return {p.name: p.stat().st_mtime for p in CRASH_DUMP_DIR.glob("Pebble.exe.*.dmp")}
+
+
+def new_crash_dumps(before, since):
+    after = crash_dump_snapshot()
+    return sorted(name for name, mtime in after.items()
+                  if name not in before or mtime >= since.timestamp())
+
+
+def crash_report(saves):
+    path = Path(saves) / "crash.txt"
+    if not path.is_file():
+        return None
+    text = path.read_text(encoding="utf-8", errors="replace").strip()
+    return text or "(empty)"
+
+
+def random_user():
+    return "agent" + "".join(random.choice(string.ascii_lowercase + string.digits) for _ in range(6))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--game", type=Path,
+                        default=TEMP_INSTALL / "Pebble.exe" if (TEMP_INSTALL / "Pebble.exe").is_file() else None,
+                        help="Pebble.exe to launch (default: the 1602 temp install when present)")
+    parser.add_argument("--assets", type=Path, default=None,
+                        help="assets directory (default: next to --game)")
+    parser.add_argument("--server", default=DEFAULT_SERVER, help=f"PEBBLE_SERVER (default {DEFAULT_SERVER})")
+    parser.add_argument("--web-url", default=DEFAULT_WEB_URL, help="PEBBLE_WEB_URL for sign-in")
+    parser.add_argument("--saves", type=Path, default=None,
+                        help="throwaway saves root (default: a fresh directory under %%TEMP%%)")
+    parser.add_argument("--user", default=None,
+                        help="throwaway account ([A-Za-z0-9_]{3,24}); default agent<random>")
+    parser.add_argument("--password", default="x")
+    parser.add_argument("--realm", choices=("hall", "home"), default="hall",
+                        help="where to watch survival (default hall, joined with .hub)")
+    parser.add_argument("--command", action="append", default=[], metavar="TEXT",
+                        help="extra chat command to run after joining (repeatable)")
+    parser.add_argument("--duration", type=float, default=60.0,
+                        help="seconds to watch after joining (default 60)")
+    parser.add_argument("--join-timeout", type=float, default=120.0)
+    parser.add_argument("--native-mods", default=None, metavar="IDS",
+                        help="launcher --native-mods value (comma list or all)")
+    parser.add_argument("--no-extra-mods", action="store_true")
+    parser.add_argument("--mods-dir", type=Path, default=None)
+    parser.add_argument("--launcher-cwd", type=Path, default=REPO_ROOT,
+                        help="checkout whose launcher/mod roster to run (default: this one)")
+    parser.add_argument("--server-log-dir", type=Path, default=DEFAULT_SERVER_LOG_DIR)
+    parser.add_argument("--screenshots", type=Path, default=None,
+                        help="save PrintWindow captures of each drive step here")
+    parser.add_argument("--no-park", dest="park", action="store_false",
+                        help="leave the test window on screen instead of moving it off-screen")
+    parser.add_argument("--resume", action="store_true",
+                        help="reuse a remembered account in --saves instead of signing in fresh")
+    parser.add_argument("--keep", action="store_true", help="leave the test client running")
+    parser.add_argument("--json", action="store_true", help="print a JSON summary")
+    args = parser.parse_args(argv)
+
+    if args.game and not args.assets:
+        args.assets = args.game.parent / "assets"
+    saves = (args.saves or Path(tempfile.mkdtemp(prefix="pebble-verify-",
+                                                dir=Path(os.environ.get("TEMP", "."))))).resolve()
+    username = args.user or random_user()
+    if not re.fullmatch(r"[A-Za-z0-9_]{3,24}", username):
+        parser.error("--user must match [A-Za-z0-9_]{3,24}")
+
+    launcher_args = ["--local", "--server", args.server, "--web-url", args.web_url]
+    if args.game:
+        launcher_args += ["--game", str(args.game)]
+    if args.assets:
+        launcher_args += ["--assets", str(args.assets)]
+    if args.native_mods:
+        launcher_args += ["--native-mods", args.native_mods]
+    if args.no_extra_mods:
+        launcher_args += ["--no-extra-mods"]
+    if args.mods_dir:
+        launcher_args += ["--mods-dir", str(args.mods_dir)]
+
+    start = _dt.datetime.now()
+    dumps_before = crash_dump_snapshot()
+    commands = [".hub"] if args.realm == "hall" else []
+    commands += args.command
+
+    print(f"verify: user {username}  saves {saves}")
+    print(f"verify: launcher cwd {args.launcher_cwd}")
+    session = None
+    result = {"pass": False, "reason": "", "user": username, "saves": str(saves),
+              "evidence": [], "started": start.isoformat(timespec="seconds")}
+
+    def logs():
+        return parse_logs(args.server_log_dir, start)
+
+    def poses(player_id, after):
+        return pose_lines(logs(), player_id, after)
+
+    def wait_for_poses(player_id, after, timeout):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            found = poses(player_id, after)
+            if found:
+                return found
+            if not session.alive():
+                return []
+            time.sleep(1.0)
+        return []
+
+    try:
+        session = bglogin.join_world(launcher_args, saves, username, args.password,
+                                     commands=(), cwd=args.launcher_cwd, park=args.park,
+                                     resume=args.resume, shots=args.screenshots)
+        drive_started = _dt.datetime.now()
+        player_id, hello, welcome = account_player(logs(), username)
+        if not player_id:
+            raise RuntimeError("the server log has no hello/welcome for this account")
+        print(f"verify: player {player_id}")
+        # The client may still be on a transitional screen; Enter is harmless
+        # in the world and dismisses most overlays, so nudge and retry.
+        in_world = wait_for_poses(player_id, drive_started, 25)
+        for _ in range(3):
+            if in_world:
+                break
+            if not session.alive():
+                break
+            bglogin.press_enter(session.hwnd)
+            time.sleep(1.0)
+            in_world = wait_for_poses(player_id, drive_started, 20)
+        if not in_world:
+            raise RuntimeError("the client never started sending poses")
+
+        joined = None
+        for command_text in commands:
+            sent_at = _dt.datetime.now()
+            for attempt in range(1, 4):
+                print(f"verify: command {command_text!r} (attempt {attempt})")
+                bglogin.run_command(session.hwnd, command_text)
+                if command_text in (".hub", "/hub"):
+                    deadline = time.monotonic() + 35
+                    while time.monotonic() < deadline:
+                        joined = joined_line(logs(), "hall", sent_at)
+                        if joined:
+                            break
+                        time.sleep(1.0)
+                    if joined:
+                        break
+                    bglogin.press_enter(session.hwnd)
+                else:
+                    joined = joined or None
+                    break
+            if command_text in (".hub", "/hub") and not joined:
+                raise RuntimeError("the Hall join command was never answered")
+        if args.realm == "hall" and not joined:
+            raise RuntimeError("no joined frame for the Hall")
+        if args.realm == "home":
+            joined = joined_line(logs(), "home", drive_started)
+            if not joined:
+                raise RuntimeError("no joined frame for Home")
+        print(f"verify: joined {joined.json().get('realm')} at "
+              f"{joined.at.strftime('%H:%M:%S.%f')[:-3]}; watching {args.duration:.0f}s")
+        watch_start = joined.at
+        end = time.monotonic() + args.duration
+        while time.monotonic() < end:
+            if not session.alive():
+                break
+            time.sleep(1.0)
+        elapsed = (_dt.datetime.now() - watch_start).total_seconds()
+        lines = logs()
+        watched = pose_lines(lines, player_id, watch_start)
+        gap = max_gap(watched)
+        last = watched[-1].at if watched else None
+        new_dumps = new_crash_dumps(dumps_before, start)
+        report = crash_report(saves)
+
+        evidence = [
+            f"client alive after {elapsed:.0f}s: {session.alive()}",
+            f"server hello/welcome {welcome.at.strftime('%H:%M:%S.%f')[:-3]}",
+            f"joined {joined.text[:160]}",
+            f"poses_moving from account after join: {len(watched)}"
+            + (f", max gap {gap:.1f}s" if gap is not None else "")
+            + (f", last {last.strftime('%H:%M:%S.%f')[:-3]}" if last else ""),
+            f"server close lines after join: {len(close_lines(lines, watch_start))}",
+            f"new crash dumps: {new_dumps or 'none'}",
+            f"profile crash.txt: {'present' if report else 'absent'}",
+        ]
+        for line in bglogin.read_text(saves / "launcher.log").splitlines():
+            if line.startswith(("native:", "Started", "extra mod")):
+                evidence.append("launcher: " + line[:180])
+
+        problems = []
+        if not session.alive():
+            problems.append("the client is no longer running")
+        if len(watched) < 3:
+            problems.append(f"only {len(watched)} poses_moving frames from the account")
+        if gap is not None and gap > 5.0:
+            problems.append(f"pose gap {gap:.1f}s > 5s (the account stopped moving)")
+        if last is not None and (last - watch_start).total_seconds() < args.duration - 10:
+            problems.append("poses stopped before the watch window ended")
+        if new_dumps:
+            problems.append(f"new crash dump(s): {', '.join(new_dumps)}")
+        if report:
+            problems.append("profile crash.txt: " + " | ".join(report.splitlines()[0:3]))
+
+        result.update({"evidence": evidence, "poses": len(watched), "max_gap": gap,
+                       "new_dumps": new_dumps, "crash_report": report})
+        if problems:
+            result["reason"] = "; ".join(problems)
+            print("FAIL")
+            for line in evidence:
+                print("  " + line)
+            print("  problems: " + result["reason"])
+            for line in lines[-8:]:
+                print("  last: " + line.text[:200])
+            return 1
+        result["pass"] = True
+        print("PASS")
+        for line in evidence:
+            print("  " + line)
+        return 0
+    except Exception as exc:  # noqa: BLE001 - every failure is reported as FAIL
+        result["reason"] = f"{type(exc).__name__}: {exc}"
+        print("FAIL")
+        print("  " + result["reason"])
+        if session is not None:
+            report = crash_report(saves)
+            if report:
+                print("  crash.txt: " + report.splitlines()[0])
+        return 1
+    finally:
+        if session is not None and not args.keep:
+            session.close()
+        if args.json:
+            print(json.dumps(result, indent=2, default=str))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

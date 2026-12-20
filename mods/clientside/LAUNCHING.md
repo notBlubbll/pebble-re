@@ -237,6 +237,26 @@ soon as the process has an established connection to the server port (from
 `PEBBLE_SERVER`, else `28443`); without `psutil` it cannot confirm the join and
 stops after the first press. It foregrounds the window before sending any keys.
 
+## 8. In-game verification (agents, background)
+
+`mods/clientside/src/verify_ingame.py` launches a throwaway client, signs in as a
+throwaway account, joins the Hub and watches for survival. `bglogin.py` drives
+the client by posting `WM_KEYDOWN`/`WM_CHAR`/`WM_KEYUP` to the game's HWND with
+`PostMessageW`, so **no window is foregrounded** and the user's own game is never
+touched:
+
+```powershell
+python -m mods.clientside.src.verify_ingame --user znwtest1 --duration 90
+python -m mods.clientside.src.verify_ingame --native-mods hub_preview.section_count,hub_preview.section_draw,hub_preview.section_block,hub_preview.section_fog_near,hub_preview.section_fog_far --duration 90
+python -m mods.clientside.src.bglogin --launch --saves "$env:TEMP\throwaway" --user znwtest1 --command .hub
+```
+
+Every run uses its own `--saves` root (default: a fresh temp directory) and only
+closes processes it started. The window is moved off-screen by default
+(`--no-park` to keep it visible). See
+[`../../docs/tooling/INGAME_VERIFICATION.md`](../../docs/tooling/INGAME_VERIFICATION.md)
+for the evidence it checks (server poses, crash dumps, `crash.txt`).
+
 ## Useful flags
 
 | flag | effect |
