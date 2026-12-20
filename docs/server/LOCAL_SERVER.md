@@ -54,7 +54,7 @@ only - the client's HomeSize-to-layout mapping is unproven. See
 `/hall` (wire `.hall`) joins the real official Hall read-only. It keeps the
 Hall wire shape, so the client still renders its built-in Hall base, but the
 session uses the separate storage key `hall:real-hall`: no edits, signs,
-chests, snowman or hub portals are shared with our Hub. Its base snapshot is
+chests or hub portals are shared with our Hub. Its base snapshot is
 only an overlay: `PEBBLE_REAL_HALL_CELLS` (default `_re/hall_cells.txt` when that
 capture exists, otherwise empty, which leaves the client's baked-in Hall) -
 never our Hub map. `joined` mirrors the official Hall (`editable:false`) and
@@ -160,7 +160,7 @@ following server-side mechanisms:
   `styled-chat-format` mod selects palette 3 blue→cyan, 4 sunset, 5 emerald or
   6 red→gold and renders it through the client's real gradient path (no `§`
   approximation). First-time players also receive `Welcome to our server!` through the
-  clientside `chat-notice` marker (`\x01\x02` + color code, default `1`
+  znw `chat_notice` marker (`\x01\x02` + color code, default `1`
   darkblue; override with `PEBBLE_GREETING_COLOR`). New-player detection checks
   for existing player, progress or home-edit files before the welcome writes
   one. The notices wait in the per-client notice window until the first pose +
@@ -169,7 +169,7 @@ following server-side mechanisms:
   world` with darkgray brackets, a lime `+` or red `-`, a white name and
   lightgray action text (`§8[§a+§8] §fName §7joined the world`, etc.). The
   marker carrier still starts with `\x01\x02` + `PEBBLE_JOIN_NOTICE_COLOR` so
-  the `chat-notice` mod prints it through the chat printer; the embedded color
+  the znw `chat_notice` mod prints it through the chat printer; the embedded color
     codes set the visible colors. `styled` and `error` carrier shapes carry the
   same colored text.
 - **y=0 overlay cells are never applied or served:** the 1602 client drops the
@@ -183,7 +183,7 @@ following server-side mechanisms:
 - **Command replies:** every private-server command reply (`.hub`, `.home`,
   `.go`, `.realm`, `.seed`, `.pos`, `/tp`, `/up`, `/down`, `/time`, WorldEdit, `/killall`,
   `.tpa`, ...) is a head-less local command line: an `error` message carrying
-  `\x01\x02` + a color code + the text, printed by the `chat-notice` mod
+  `\x01\x02` + a color code + the text, printed by the znw `chat_notice` mod
   through the chat printer exactly like native command output (native `/tp`,
   `/gamemode` and `/time` print light gray `§7`; usage errors are red `§c`).
   There is no `CHEATS` name and no head. `PEBBLE_COMMAND_NOTICE` selects
@@ -215,22 +215,9 @@ following server-side mechanisms:
   27 known 1602 mob kinds `0..26`, spawns locally through `0x140CD6670` and
   sends this ping so the server promotes the sender to realm mob authority.
   `.s item ...` still reaches the proxy's summon-item mirror.
-- **Hall snowman marker:** when a real client (`client_info`) is in the Hall,
-  the server sends the `\x01\x03snowman` notice to one client; the 1602
-  `chat-notice` helper consumes it and calls its snowman handler only when
-  `client+0x8570 == 1`. 1602 has no snowman mob kind; the handler calls the
-  NPC actor constructor `0x140B85350(&client+0x130F8, 2, &pos, 0.0)` to append
-  a `0x2F0`-byte snowman actor at the player's feet plus 3 blocks east/south,
-  with randomised snowman appearance (varied models), kind 0 (snowman model)
-  and walk flag 1 (wandering snowman-villager AI), and no Snowman Shopkeeper
-  `0x90`-byte record. The `chat-notice` mod also hooks actor hits so kind-0
-  snowmen in the Hall cannot be damaged. Its right-click actor speech hook
-  (`0x14031C544`) is enabled by default and skips the call for kind-0 snowmen
-  (the stub validates the actor vector first), so right-clicking the snowman
-  shows no dialogue and plays no speech or sound. Live-verified in the Hall:
-  the snowman wanders, survives hits, and the client survives; the startup of
-  the default roster with the right-click nop is verified (6/6 launches reach
-  the menu), and the in-game right-click itself awaits the user's check.
+- **Hall snowman and other Hub markers:** server-owned clientside mods in
+  `znw_pb-server/mods` (marker bytes `0x01 0x10..0x1F`); this emulator no
+  longer sends them. See `znw_pb-server/mods/README.md`.
 - Pose/`poses_moving` relay: **keep**. Both `pose` and `pose_motion` still
   exist in 1602 and head pitch travels in `motion`. With the server's +1
   `PBMOTN` reply the clientside `pose-motion` NOP mod is **redundant**.
@@ -251,7 +238,7 @@ following server-side mechanisms:
 - **`/killall` / `.killall`**: kills all mobs in the current world. The server
   clears the realm's tracked living-mob state and broadcasts the
   `\x01\x04killall` error marker to every joined client in that realm; the
-  `chat-notice` helper clears the client's local mob Vec length
+  `chat_notice` (znw extra mod) clears the client's local mob Vec length
   (`client+0x420`), and the authority's next `mob_frame` is empty, syncing the
   other clients. It prints `Killed all mobs.` to the requester.
 - **Signs, chests and vehicles are persisted per realm.** The Python parity

@@ -101,9 +101,10 @@ verified static deltas from the 2026121602 offset reports; docs that still cite
   motion), `PBCHST` (channel chat), `PBGRND` (ground ledger), `PBMOBS`
   (mob frames) and `PBFRTV` (mirror capability `client+0x8568`), so the
   `pose-motion` and `chat-channels` mods are redundant for our custom
-  server/client pair and `tpa-unlocker` is mostly redundant. `chat-notice`
-  (colored notices, command replies and the Hall snowman marker) and the
-  command mods (`slash-prefix`, `god-mode`, `speed-command`, `tp-command`,
+  server/client pair and `tpa-unlocker` is mostly redundant.  The marker and
+  Hub mods (`chat-notice`, the Hub snowman, speed and Night Vision) are
+  server-owned and live in `znw_pb-server/mods` (loaded through the `mods/znw`
+  submodule); the command mods (`slash-prefix`, `god-mode`, `tp-command`,
   `summon-1602`, `creative-unlocker`) are still needed; see
   [`docs/src/game/UPDATE_ARCHIVE.md`](docs/src/game/UPDATE_ARCHIVE.md#2026121602-sync-fix-status-researched).
 - **Offsets**: re-derived 1602 anchors include item registry init
@@ -113,6 +114,27 @@ verified static deltas from the 2026121602 offset reports; docs that still cite
   re-harvest procedure and 1602 anchor reference (the older address map is kept
   as the 1207 historical baseline); `_re/harvest_offsets.py` carries the 1602
   reference values.
+
+## Server-owned mods (znw submodule)
+
+Mods that exist because of our server or Hub live in the
+[`znw_pb-server`](https://github.com/notBlubbll/znw_pb-server) repository and are checked
+out here as the `mods/znw` git submodule:
+
+```powershell
+git clone --recurse-submodules <pebble-re url>
+# or in an existing clone:
+git submodule update --init mods/znw
+# update to the newest znw mods and record it:
+git submodule update --remote mods/znw
+git add mods/znw
+git commit -m "Bump znw mods"
+```
+
+The launcher loads them automatically: `PEBBLE_EXTRA_MODS` roots first, then a sibling
+`../znw_pb-server/mods` checkout, then `mods/znw/mods`. `--no-extra-mods` disables all of
+them. Without an initialised submodule pebble-re still runs with its built-in generic
+roster.
 
 ## Docs
 

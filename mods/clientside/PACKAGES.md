@@ -30,10 +30,10 @@ Example using a real built-in patch (`pose-motion`):
 A patch addresses the image either by `va` (a hex string, mapped through the PE
 section table) or by `offset` (a non-negative integer raw file offset, which a
 live PE needs when the patch changes a section header itself). For example,
-`chat-notice`'s `map-reloc-padding` is `{"name": "map-reloc-padding",
-"offset": 760, "original": "94870100", "patch": "00880100"}` - offset `760`
-(`0x2f8`) is the `.reloc` header's `Misc_VirtualSize` field (`0x18794` ->
-`0x18800`).
+`slash-prefix`'s `map-xdata-padding` is `{"name": "map-xdata-padding",
+"offset": 560, "original": "40b61b00", "patch": "00b81b00"}` - offset `560`
+(`0x230`) is the `.xdata` header's `Misc_VirtualSize` field (`0x1BB640` ->
+`0x1BB800`).
 
 Manifest rules:
 

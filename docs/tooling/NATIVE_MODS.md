@@ -39,6 +39,11 @@ Parallel port agents touch **one new file** in `src/mods/`, one `pub mod` line
 in `src/mods/mod.rs`, one `hooks.extend(...)` line in `lib.rs` and one
 `manifest.json` entry. Nothing else is shared.
 
+> **Ownership note:** Server-owned native mod sources (hub_preview, the snowman
+> hit-immunity port) are scheduled to move to `znw_pb-server/mods/<name>/native/`
+> together with the build-time discovery of native modules from extra-mods roots;
+> until then they live here.
+
 ## 2. Toolchain and build
 
 Checked on this machine (2026-12-19):
@@ -268,6 +273,11 @@ hub_preview.section_block,hub_preview.section_fog_near,hub_preview.section_fog_f
 (or `all`). The in-game preview is only checkable by the user: stand at a Home
 portal that leads to the Hub and look at the preview - it should show OUR Hub
 around the arrival point, while `/hall` still shows the official Hall.
+
+> **Ownership note:** Server-owned native mod sources (hub_preview, the snowman
+> hit-immunity port) are scheduled to move to `znw_pb-server/mods/<name>/native/`
+> together with the build-time discovery of native modules from extra-mods roots;
+> until then they live here.
 
 ## 8. Risks
 

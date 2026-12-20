@@ -64,8 +64,33 @@ pose-motion 0.1.0  target build 2026121602
   pose-motion-branch               0x1403b786d       750e -> 9090
 ```
 
-The default set is 15 mods with 93 patches. `--list` writes nothing.
-`--archived` appends the archived `full-illumination` mod (16 mods / 94 patches).
+The default set is 11 built-in mods with 68 patches. `--list` writes nothing.
+`--archived` appends the archived `full-illumination` mod (12 mods / 69 patches).
+
+### Extra mods (server-owned mods from znw_pb-server)
+
+The launcher also loads the server-owned mods (chat notices, Hub snowman, Hub
+speed, Hall Night Vision, ...) from znw_pb-server. Each mod is one folder with
+one `*_1602.py` entry module under a mods root; roots are tried in this order
+and de-duplicated by entry name (first wins):
+
+1. `PEBBLE_EXTRA_MODS` - os.pathsep-separated directories (highest priority),
+2. the sibling checkout `<pebble-re>\..\znw_pb-server\mods`,
+3. the submodule `<pebble-re>\mods\znw\mods`.
+
+An explicitly empty `PEBBLE_EXTRA_MODS` or `--no-extra-mods` disables all of
+them. A missing root is ignored; an uninitialised submodule prints
+`znw_pb-server submodule not initialised - run: git submodule update --init mods/znw`.
+
+```powershell
+mods\launch.cmd --dry-run                 # extras auto-loaded when present
+mods\launch.cmd --dry-run --no-extra-mods # built-in generic roster only
+$env:PEBBLE_EXTRA_MODS = 'C:\src\znw_pb-server\mods'; mods\launch.cmd --dry-run
+```
+
+The dry-run prints `extra mod <entry> <version> from <origin>` for every extra
+mod. The contract is documented in `docs/mods/MOD_COMMANDS.md` ("Extra mods")
+and in `znw_pb-server/mods/README.md`.
 
 ## 3. Memory mode vs `--copy`
 

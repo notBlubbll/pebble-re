@@ -483,47 +483,62 @@ def repo_root():
     return Path(__file__).resolve().parents[3]
 
 
-def sibling_mods_dir():
+def sibling_mods_root():
     """The user's sibling znw_pb-server checkout, next to this pebble-re clone."""
-    return repo_root().parent / ZNW_DIR / "clientside" / "mods"
+    return repo_root().parent / ZNW_DIR / "mods"
 
 
-def submodule_mods_dir():
+def submodule_mods_root():
     """The znw_pb-server git submodule checkout inside this pebble-re clone."""
-    return repo_root() / ZNW_DIR / "clientside" / "mods"
+    return repo_root() / "mods" / "znw" / "mods"
 
 
-def _extra_files(directory):
-    if not directory.is_dir():
+def _extra_entries(root):
+    """Return ``[(entry_path, mod_name)]`` for one extra-mods root.
+
+    One subdirectory holding exactly one ``*_1602.py`` / ``*_1207.py`` entry
+    module is one mod (``mod_name`` is the directory name).  Loose entry files
+    directly in the root are also accepted for convenience.  A subdirectory
+    with several entry modules is ambiguous and rejected.
+    """
+    if not root.is_dir():
         return []
-    return sorted(path for path in directory.iterdir()
-                  if path.is_file() and path.name.endswith(EXTRA_SUFFIXES))
+    entries = []
+    for child in sorted(root.iterdir()):
+        if child.is_dir():
+            files = [path for path in sorted(child.iterdir())
+                     if path.is_file() and path.name.endswith(EXTRA_SUFFIXES)]
+            if len(files) > 1:
+                raise ValueError(f"{child}: expected exactly one entry module "
+                                 f"({', '.join(EXTRA_SUFFIXES)}), found "
+                                 f"{', '.join(path.name for path in files)}")
+            if files:
+                entries.append((files[0], files[0].stem))
+        elif child.is_file() and child.name.endswith(EXTRA_SUFFIXES):
+            entries.append((child, child.stem))
+    return entries
 
 
 def extra_mod_sources(environ=None):
-    """Return ``[(directory, origin, files)]`` in precedence order.
+    """Return ``[(root, origin, entries)]`` in precedence order.
 
-    ``PEBBLE_EXTRA_MODS`` (os.pathsep-separated directories) is highest
-    priority, then the sibling znw_pb-server checkout, then the znw_pb-server
-    submodule.  An explicitly empty ``PEBBLE_EXTRA_MODS`` disables extra mods
-    entirely (same as ``--no-extra-mods``).
+    ``PEBBLE_EXTRA_MODS`` (os.pathsep-separated roots) is highest priority,
+    then the sibling znw_pb-server checkout, then the znw_pb-server submodule.
+    An explicitly empty ``PEBBLE_EXTRA_MODS`` disables extra mods entirely.
     """
     env = os.environ if environ is None else environ
-    sources = []
+    roots = []
     if EXTRA_ENV in env:
         raw = env[EXTRA_ENV]
         if not raw.strip():
             return []
         for part in raw.split(os.pathsep):
             if part.strip():
-                directory = Path(part)
-                sources.append((directory, "PEBBLE_EXTRA_MODS", _extra_files(directory)))
+                roots.append((Path(part), "PEBBLE_EXTRA_MODS"))
     else:
-        sibling = sibling_mods_dir()
-        sources.append((sibling, "znw_pb-server (sibling)", _extra_files(sibling)))
-    submodule = submodule_mods_dir()
-    sources.append((submodule, "znw_pb-server (submodule)", _extra_files(submodule)))
-    return sources
+        roots.append((sibling_mods_root(), "znw_pb-server (sibling)"))
+    roots.append((submodule_mods_root(), "znw_pb-server (submodule)"))
+    return [(root, origin, _extra_entries(root)) for root, origin in roots]
 
 
 def submodule_hint(environ=None):
@@ -531,19 +546,15 @@ def submodule_hint(environ=None):
     env = os.environ if environ is None else environ
     if EXTRA_ENV in env:
         return None
-    root = repo_root() / ZNW_DIR
-    if root.is_dir() and not _extra_files(submodule_mods_dir()):
+    checkout = repo_root() / "mods" / "znw"
+    if checkout.is_dir() and not _extra_entries(checkout / "mods"):
         return ("znw_pb-server submodule not initialised - run: "
-                "git submodule update --init znw_pb-server")
+                "git submodule update --init mods/znw")
     return None
 
 
 def load_extra_module(path):
-    """Import one extra mod file under its stem name and return the module.
-
-    The file's directory is temporarily placed on ``sys.path`` so a mod can
-    import its siblings by stem (``import chat_notice_1602``).
-    """
+    """Import one extra mod entry file under its stem name and return the module."""
     name = path.stem
     existing = sys.modules.get(name)
     if existing is not None and getattr(existing, "__file__", None):
@@ -554,19 +565,12 @@ def load_extra_module(path):
     if spec is None or spec.loader is None:
         raise ValueError(f"{path}: not a loadable Python module")
     module = importlib.util.module_from_spec(spec)
-    directory = str(path.parent.resolve())
-    added = directory not in sys.path
-    if added:
-        sys.path.insert(0, directory)
+    sys.modules[name] = module
     try:
-        sys.modules[name] = module
         spec.loader.exec_module(module)
     except BaseException:
         sys.modules.pop(name, None)
         raise
-    finally:
-        if added:
-            sys.path.remove(directory)
     return module
 
 
@@ -596,26 +600,39 @@ def merge_superseded_patches(mods):
 def load_extra_mods(source, environ=None):
     """Load every extra mod for `source`; returns mod dicts with origin labels.
 
-    Contract: a ``*_1602.py`` / ``*_1207.py`` file in an extra mods directory
-    must define ``mods(source) -> list[mod dict]``, where each dict has the
-    same shape as the built-in roster entries (name, version, target_build,
-    target_sha256, description, patches).
+    Contract: each mod is one directory under an extra-mods root with exactly
+    one ``*_1602.py`` / ``*_1207.py`` entry module defining
+    ``mods(source) -> list[mod dict]`` (the same shape as the built-in roster
+    entries).  Every mod directory of a root is on ``sys.path`` while that
+    root loads, so an entry module can import sibling mods by stem.
     """
     loaded, seen = [], set()
-    for _directory, origin, files in extra_mod_sources(environ):
-        for path in files:
-            if path.stem in seen:
-                continue
-            seen.add(path.stem)
-            module = load_extra_module(path)
-            build = getattr(module, "mods", None)
-            if not callable(build):
-                raise ValueError(f"{path}: an extra mod must define mods(source)")
-            for mod in build(source):
-                mod = dict(mod)
-                mod.setdefault("origin", origin)
-                mod.setdefault("module", path.stem)
-                loaded.append(mod)
+    for root, origin, entries in extra_mod_sources(environ):
+        directories = sorted({str(entry.parent.resolve()) for entry, _name in entries})
+        added = [directory for directory in directories if directory not in sys.path]
+        for directory in added:
+            sys.path.insert(0, directory)
+        try:
+            for path, mod_name in entries:
+                if path.stem in seen:
+                    continue
+                seen.add(path.stem)
+                module = load_extra_module(path)
+                build = getattr(module, "mods", None) or getattr(module, "extra_mod", None)
+                if not callable(build):
+                    raise ValueError(f"{path}: an extra mod must define mods(source) "
+                                     f"(or extra_mod(source))")
+                built = build(source)
+                if isinstance(built, dict):
+                    built = [built]
+                for mod in built:
+                    mod = dict(mod)
+                    mod.setdefault("origin", origin)
+                    mod.setdefault("module", mod_name)
+                    loaded.append(mod)
+        finally:
+            for directory in added:
+                sys.path.remove(directory)
     return merge_superseded_patches(loaded)
 
 

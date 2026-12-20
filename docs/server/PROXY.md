@@ -204,8 +204,8 @@ its new `pose_motion` upstream like normal movement.
 
 ## `.speed 1-5` speed stat
 
-Use the `speed-command` client mod (see
-[`mods/clientside/README.md`](../../mods/clientside/README.md)): `.speed <1-5>`
+Use the server-owned znw `hub_speed` client mod (see
+[`znw_pb-server/mods`](https://github.com/notBlubbll/znw_pb-server/tree/main/mods)): `.speed <1-5>`
 (or `/speed <1-5>`) scales the local speed stat by 1x-5x and prints
 `Speed set.`. In 1602 the stat is `client+0x145EC` (companion `0x145F0`; the
 same stat Boots of Swiftness raises by `+0.25` to 125%): the chat hook is
@@ -311,7 +311,7 @@ The proxy holds presence notices for 30 seconds after the local client joins
 (default 3 seconds, `0` disables). The emulator arms the window after the
 client's first pose following `joined`, queues notices that arrive before that
 pose or during the wait, and flushes them when the window opens. The emulator default notice shape is now
-`lightgray` (an `error` carrier marked for the clientside `chat-notice` mod,
+`lightgray` (an `error` carrier marked for the znw `chat_notice` mod,
 which injects it locally through the chat printer with carrier color code `7`);
 the embedded colors always draw darkgray brackets, a lime/red sign, a white name
 and lightgray action text. `PEBBLE_JOIN_NOTICE_COLOR` changes only the carrier

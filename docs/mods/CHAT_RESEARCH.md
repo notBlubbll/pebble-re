@@ -158,10 +158,10 @@ Chat-related patches:
 - `pose-motion` NOPs the pose-builder branch at `0x1403B786D`
   (`jne 0x1403B787D`, latch `client+0xB94A`); the server's +1 `PBMOTN` pong
   makes it redundant.
-- `chat-notice` hooks the server-error arm at `0x140341AA1` (resume
+- the server-owned znw `chat_notice` mod hooks the server-error arm at `0x140341AA1` (resume
   `0x140341AA9`), keeps its stub in `.reloc` padding, and prints through
   `0x1402C37B0`.
-- `night-vision` is a non-chat per-tick hook at `0x1402D92B1` that gives
+- the server-owned znw `hub_night_vision` mod is a non-chat per-tick hook at `0x1402D92B1` that gives
   Night Vision (effect id 4) in the Hall, refreshed every ~30 s with a 30 s
   duration through the client's effect apply routine `0x1401AB430`.
 - `summon-1602` hooks the connected chat path at `0x14003FB7C` and handles
@@ -190,7 +190,7 @@ until the layout builder strips the prefix. On 1602 the clientside
 `styled-chat-format` mod hooks the styled-chat handler at `0x14031E4A6`
 (resume `0x14031E4AB`), with a 544-byte stub in `.rdata` at `0x14262DF00`
 plus a 193-byte style-dispatch/empty-text patch in the free gap at
-`0x14262E2F0` (between the summon-1602 stub and chat-notice helper).
+`0x14262E2F0` (between the summon-1602 stub and the znw chat_notice helper).
 It rewrites both the entry's from-name String (`entry+0x18/+0x20/+0x28`) and
 the entry text String (`entry+0x00/+0x08/+0x10`), sets `entry+0x38 = 1` so
 the builder uses the from-name-only prefix with a space separator, and NOPs
@@ -205,7 +205,8 @@ from-name with a per-character gradient that does not
 parse section-sign colour codes, so the stub keeps that from-name plain
 (`Name`, without the `§e` prefix) and rewrites the line as
 `Name §8>> §fText`. The local server's default command replies are head-less
-`chat-notice` marker lines instead (`0x01 0x02` + color + text).
+marker lines instead (`0x01 0x02` + color + text), printed by the znw
+`chat_notice` mod.
 For an empty-text pebble line (the `Enjoy your time here :)`
 greeting) the stub copies the name into the text String so the prefix-strip
 leaves nothing after the gradient name and sets `entry+0x3a = 0xff`, which
