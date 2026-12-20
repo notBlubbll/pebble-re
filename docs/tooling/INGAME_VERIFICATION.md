@@ -68,8 +68,8 @@ Exit code 0 is PASS, 1 is FAIL; `--json` prints a machine-readable summary.
 ## What PASS proves
 
 - the game process is alive after the watch window,
-- the server log keeps receiving `poses_moving` entries for that account (max
-  gap under 5 s; it catches a hung or disconnected client),
+- the server log keeps receiving `poses_moving` entries for that account (no
+  gap over 10 s; it catches a hung or disconnected client),
 - no `close` lines appear after the join,
 - no new `Pebble.exe.*.dmp` in `%LOCALAPPDATA%\CrashDumps` and no
   `<saves>\crash.txt` (the client's panic report).
@@ -79,6 +79,29 @@ The server log is read from the sibling `znw_pb-server\runtime\logs`
 `hello`/`welcome` and by the player id in `poses_moving`; `joined` frames carry
 no player id, so a concurrent join of the same realm by another client is the
 one ambiguity - in practice the join happens right after our command.
+
+## The marker relay (`--inject-marker`)
+
+The shared dev server sends the Hall snowman marker only to the first client
+in the Hall (`_hallSnowmanActive`), so a test client joining later never
+exercises the marker path - the path that crashed relocated clients. With
+`--inject-marker`, `_re/snowman_relay.py` relays the client's connection and
+injects the same `error` frame after its Hall `joined` frame (it also rewrites
+an old `\u0001\u0003snowman` marker to the current `\u0001\u0010snowman`). The
+relay log is evidence: `snowman marker injected by relay: True`. The relay also
+records which realms the client joined and which chat lines it sent, which
+attributes frames the server log cannot.
+
+## Known limits
+
+- Portal previews only draw when a portal is in the client's view. Background
+  input cannot reliably aim the camera, so a `hub_preview.*` hook may be
+  injected without ever executing; `--look` / `--turn` try to rotate the view
+  and `peek_realm` lines in the relay log show whether a preview was drawn.
+- The client clears held movement keys when it loses focus, so walking is
+  best-effort (`--walk` repeats `WM_KEYDOWN`).
+- Chat typed while a realm is still loading is lost; the driver waits for the
+  Home `joined` frame before sending commands.
 
 ## Safety rules
 
