@@ -445,6 +445,16 @@ Extension markers `0x01 0x10..0x1F` are server-owned and dispatched by the
 `znw_pb-server/mods` (`0x10` Hub snowman, `0x11`/`0x12` Hub potlings).
 pebble-re documents only `0x01 0x02` and `0x01 0x04` (`/killall`).
 
+Hub creatures are server-owned, not authority-owned: the `0x11` potling cycle
+is sent to every ready client in OUR Hub (the message carries the full cycle
+number after `C<letter>#`, e.g. `0x01 0x11 CB#00000001`), each client spawns its
+own copy with the deterministic record id
+`0x70000000 | (cycle & 0x7ffff) << 9 | site << 8 | ring`, and a `mob_hit` on
+those ids from any client is relayed by the server to every other client in
+the Hub. Shopkeeper folk state stays client-local: the Hub relay drops
+`folk`, `folk_gone` and `shops` from `mob_frame`s so the fixed NPCs keep their
+points on every client.
+
 The official recording's `styled_chat` messages include a packed `look` for the
 speaker. The local server saves a player's own reported `look` from
 `channel_chat`, `outfit` or `publish_head_look` in its private state directory,
