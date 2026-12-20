@@ -140,6 +140,12 @@ is configured, the server refuses that login instead of silently assigning a
 different world. Fresh profiles get separate persisted seeds. Do not change an
 existing world's ID or seed merely to match this example.
 
+Each Home also records its terrain version next to the seed. Homes created
+before that field existed keep terrain `8`; new Homes and new dimensions use
+`33`, the version the official server sends for every world in the Dec-18/20
+captures. A stored terrain is never rewritten just because the default moved
+on, so a client never regenerates an existing world.
+
 ## Build 2026121602 review
 
 Static review plus live local-server smoke tests of the installed 2026121602

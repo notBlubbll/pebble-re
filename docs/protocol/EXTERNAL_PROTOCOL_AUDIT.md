@@ -21,7 +21,7 @@ the official server to reproduce the external live tests.
 |---|---|
 | Transport and framing | TCP, scheme-dependent TLS, 4-byte big-endian length, UTF-8 JSON, `0x4000` cap and `type` tag agree with [our notes](PROTOCOL.md#transport). The largest frame is a sample statistic, not a limit. |
 | `hello` | The illustrated fields and website ticket shape are observed. Official rejection of missing/mismatched credentials, name limits, one-session policy and the external live tests are unverified by us. The local emulator's guest policy is not official policy. Token rotation has been observed locally but is not guaranteed in every session. |
-| `welcome` | The illustrated field names, server-issued reconnect token and subsequent `friends`, `roster`, `poses` agree with captures. `home_terrain:9` is one account's value, not a build-wide replacement for 8. |
+| `welcome` | The illustrated field names, server-issued reconnect token and subsequent `friends`, `roster`, `poses` agree with captures. `home_terrain` is a per-world version: `8`/`9` in older captures, `33` for every world in the Dec-18/Dec-20 captures. |
 | Lobby, join, leave | Many listed message types and `join`/`joined` shapes are observed. Ordering, counts and the exact leaving/save sequence vary by capture. The welcome/joined seed and terrain comparison applies to joining one's own home, not generally to another owner's home. The public external leave log contains `why:"title"`. |
 | Snapshot framing | The public external sample contains one complete 112-byte payload, consistent with 16 ordinary `<HHBH` records. Our ordinary samples independently agree: x and z are little-endian u16, y u8, state u16; JSON positions use x/y/z order. They are edit overlays rather than full terrain dumps. |
 | Snapshot scope and order | Not a universal seven-byte decoder: extended cells set bit 7 (`0x80`) of the y byte, store y with that bit cleared, and append a two-byte little-endian extension after `state` (observed `0xffde`/`0xffdf`). The captured 5389-byte Hall snapshot decodes as 755 cells (52 extended, sorted x/y/z); a live official Hall snapshot on 2026-12-15 (revision 1351) returned 5410 bytes / 758 cells (52 extended). The public 16-record sample is consistent with both orderings and does not distinguish them. |
@@ -44,7 +44,7 @@ the official server to reproduce the external live tests.
 | `friends` / `roster` direction | Both are observed server → client; do not infer direction exclusively from flattened metadata. |
 | `living_mobs` field | `lives` is observed on the wire; `live` appeared in a flattened name run. |
 | Handshake credential | Guest/local server accepts synthetic credentials; the external report's official-server rejection was not reproduced here. These are different servers. |
-| `home_terrain` 8 vs 9 | Both are observed for different accounts. Neither is a universal build constant. |
+| `home_terrain` 8 vs 9 vs 33 | Observed across accounts and time: 8/9 in older captures, 33 for every world in the Dec-18/Dec-20 captures. It is a per-world version, not a build constant. |
 | `pong` nonce | Both unchanged and +1 relationships have been observed; exact behavior remains unknown. |
 
 ## Build 2026121602 vocabulary check

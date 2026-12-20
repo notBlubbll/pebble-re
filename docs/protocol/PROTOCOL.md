@@ -69,6 +69,10 @@ and the server sends `joined`:
 {"type":"joined","realm":{"kind":"home","owner":"<id>"},"seed":<u64>,"terrain":8,"revision":57,"editable":true}
 ```
 after which the client requests `get_block_snapshot` → `block_snapshot_cells`.
+`terrain` is a world version, not a per-world random pick: the Dec-18/Dec-20
+captures carry `33` on every Home, dimension and peek, including dimensions
+that had `8` in earlier captures, and the matching save records
+`terrain_version:33`. The `8` above is the historical handshake value.
 The `cells` field is base64-encoded packed binary, **not gzip**. `progress`
 pages use the `index`/`total`/`data` shape described below.
 `joined.home_size` (`legacy`, `wide` or `streamed`; official captures use
