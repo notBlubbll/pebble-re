@@ -502,6 +502,12 @@ GUEST_MIRROR = os.environ.get("PEBBLE_GUEST_MIRROR", "1") == "1"
 # welcome.mirror is advertised for protocol compatibility, but it does not set
 # the client's /tpa capability byte.
 SERVER_MIRROR = os.environ.get("PEBBLE_SERVER_MIRROR", "1") == "1"
+# Wire terrain version. The official server sends 33 for every realm in the
+# Dec-18/Dec-20 captures (older captures used 8, 9, 2, 4, 5 and 6); 33 is the
+# current version, so newly created Homes and dimensions use it. A world keeps
+# the version it was generated with: pre-terrain Homes stay at 8.
+DEFAULT_TERRAIN = 33
+LEGACY_TERRAIN = 8
 UNTAGGED_CHAT_MODE = os.environ.get("PEBBLE_UNTAGGED_CHAT", "world").strip().lower()
 if UNTAGGED_CHAT_MODE not in ("world", "global", "error"):
     UNTAGGED_CHAT_MODE = "world"
@@ -829,8 +835,20 @@ def home_seed(ident):
                 raise ValueError("legacy home seed unavailable; configure PEBBLE_LEGACY_CONFIG")
             seed = LEGACY_HOME_SEED if legacy else secrets.randbits(64)
             player["home_seed"] = seed
+            # Record the terrain with the seed so a later default change never
+            # regenerates an existing Home.
+            player["home_terrain"] = LEGACY_TERRAIN if legacy else DEFAULT_TERRAIN
             save_player(ident, player)
         return seed
+
+def home_terrain(ident):
+    """Terrain version of the owner's Home; pre-terrain records keep 8."""
+    home_seed(ident)
+    with lock:
+        terrain = load_player(ident).get("home_terrain")
+    if type(terrain) is int and 0 <= terrain < 2**31:
+        return terrain
+    return LEGACY_TERRAIN
 
 def leaderboard_path():
     return os.path.join(STATE, "leaderboard.json")
@@ -4570,7 +4588,7 @@ def handle(c, addr):
                     send(c, {"type": "welcome", "version": 4,
                              "player": {"id": state["id"], "name": state["name"], "realm": {"kind": "hall"}},
                              "reconnect": reconnect, "home_seed": home_seed(state["id"]),
-                             "home_terrain": 8, "mirror": SERVER_MIRROR})
+                             "home_terrain": home_terrain(state["id"]), "mirror": SERVER_MIRROR})
                     send_friend_lists(state, page=True)
                     try:
                         for requester_id, requester_name in FRIEND_STORE.incoming(ident)[:64]:
@@ -6021,9 +6039,15 @@ def new_realm(r):
         info = {"seed": creative_home_seed(creative_home_owner(r["key"])),
                 "terrain": 8}
     seed = info.get("seed", seed)
+    if hall:
+        terrain = None
+    elif r.get("kind") == "home":
+        terrain = home_terrain(r.get("owner"))
+    else:
+        terrain = info.get("terrain", DEFAULT_TERRAIN)
     return {"revision": max(1342, load_revision(realm_key(r))) if hall else load_revision(realm_key(r)),
             "seed": None if hall else seed,
-            "terrain": None if hall else info.get("terrain", 8),
+            "terrain": terrain,
             "cells": ((REAL_HALL_CELLS if is_real_hall(r) else HALL_CELLS) if hall
                       else (CELLS if r == {"kind": "home", "owner": FIXED} else ""))}
 

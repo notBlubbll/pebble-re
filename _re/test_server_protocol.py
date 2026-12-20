@@ -2133,6 +2133,41 @@ class ServerProtocol(unittest.TestCase):
         finally:
             again.close()
 
+    def test_terrain_version_defaults_for_new_worlds_and_keeps_existing(self):
+        # The official server migrated every world to terrain 33 (Dec-18/20
+        # captures). New Homes and dimensions follow it; existing worlds keep
+        # the version they were generated with.
+        self.wire.send({"type": "join", "realm": HOME})
+        self.assertEqual(self.wire.until("joined")["terrain"], 8)
+        fresh = Wire(self.port)
+        try:
+            fresh.send({"type": "hello", "version": 4, "name": "TerrainFresh"})
+            welcome = fresh.until("welcome")
+            self.assertEqual(welcome["home_terrain"], 33)
+            ident = welcome["player"]["id"]
+            fresh.send({"type": "join", "realm": {"kind": "home", "owner": ident}})
+            home = fresh.until("joined")
+            self.assertEqual((home["seed"], home["terrain"]),
+                             (welcome["home_seed"], 33))
+            fresh.send({"type": "join", "realm": DIM})
+            self.assertEqual(fresh.until("joined")["terrain"], 9)
+            fresh.send({"type": "join",
+                        "realm": {"kind": "dimension", "key": "book-00000000000000aa"}})
+            self.assertEqual(fresh.until("joined")["terrain"], 33)
+        finally:
+            fresh.close()
+        self.stop_server()
+        self.start_server()
+        again = Wire(self.port)
+        try:
+            again.send({"type": "hello", "version": 4, "name": "TerrainFresh"})
+            self.assertEqual(again.until("welcome")["home_terrain"], 33)
+        finally:
+            again.close()
+        # The legacy fixture Home was saved with terrain 8 and still joins as 8.
+        self.wire.send({"type": "join", "realm": HOME})
+        self.assertEqual(self.wire.until("joined")["terrain"], 8)
+
     def test_existing_profiles_keep_legacy_seed_without_resetting_data(self):
         legacy_seed = self.join(HOME)["seed"]
         cases = [("OldProgress", "progress"), ("OldPlayer", "player"), ("OldEdits", "edits")]
