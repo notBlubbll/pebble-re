@@ -578,20 +578,32 @@ def merge_superseded_patches(mods):
     """Drop an earlier extra-mod patch when a later one declares the same address.
 
     Two extra mods may target the same address with the same expected original
-    bytes (a mod claims a slot another mod initialised).  The later-loaded patch
-    wins and the earlier one is dropped, so the combined plan stays disjoint.
+    bytes (a mod claims a marker-table slot another mod initialised).  A patch
+    marked ``claim`` wins over unmarked ones whatever the load order; between
+    unmarked patches (or between claims of different owners) the later-loaded
+    patch wins.  Two claims for one address are an error: a slot has exactly
+    one owner.
     """
-    latest = {}
+    groups = {}
     for index, mod in enumerate(mods):
         for patch in mod["patches"]:
             key = (patch.get("va"), patch.get("offset"),
                    patch["original"], len(patch["patch"]))
-            latest[key] = index
+            groups.setdefault(key, []).append(
+                (index, mod["name"], patch["name"], bool(patch.get("claim"))))
+    winners = {}
+    for key, entries in groups.items():
+        claims = [entry for entry in entries if entry[3]]
+        if len(claims) > 1:
+            raise ValueError(
+                f"{key[0] if key[0] is not None else key[1]:#x} is claimed by "
+                + " and ".join(f"{mod}/{name}" for _i, mod, name, _c in claims))
+        winners[key] = (claims[0] if claims else entries[-1])[0]
     merged = []
     for index, mod in enumerate(mods):
         kept = [patch for patch in mod["patches"]
-                if latest[(patch.get("va"), patch.get("offset"),
-                           patch["original"], len(patch["patch"]))] == index]
+                if winners[(patch.get("va"), patch.get("offset"),
+                            patch["original"], len(patch["patch"]))] == index]
         if kept:
             merged.append(dict(mod, patches=kept))
     return merged

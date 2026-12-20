@@ -1,6 +1,7 @@
 """Offline tests for extra-mod discovery from znw_pb-server / PEBBLE_EXTRA_MODS."""
 import os
 from pathlib import Path
+import struct
 import sys
 import tempfile
 import textwrap
@@ -156,6 +157,45 @@ class DiscoveryTests(unittest.TestCase):
         mods = build_pbmod.load_extra_mods(b"source", {"PEBBLE_EXTRA_MODS": str(directory)})
         self.assertEqual([m["name"] for m in mods], ["second"])
         self.assertEqual(len(mods[0]["patches"]), 1)
+
+
+class ClaimMergeTests(unittest.TestCase):
+    """A marker-table slot has exactly one owner, whatever the load order."""
+
+    TABLE = 0x14262E818
+
+    @staticmethod
+    def _mod(name, *patches):
+        return {"name": name, "patches": list(patches)}
+
+    @staticmethod
+    def _patch(va, value, claim=False):
+        entry = {"name": f"p{value:x}", "va": va, "original": bytes(8),
+                 "patch": struct.pack("<q", value)}
+        if claim:
+            entry["claim"] = True
+        return entry
+
+    def test_claim_wins_over_a_default_in_either_order(self):
+        claimer = self._mod("claimer", self._patch(self.TABLE, 0x88, claim=True))
+        default = self._mod("default", self._patch(self.TABLE, 0x80))
+        for mods in ([claimer, default], [default, claimer]):
+            merged = build_pbmod.merge_superseded_patches(mods)
+            kept = [patch for mod in merged for patch in mod["patches"]]
+            self.assertEqual([patch["patch"] for patch in kept],
+                             [struct.pack("<q", 0x88)])
+
+    def test_two_claims_for_one_address_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "claimed by"):
+            build_pbmod.merge_superseded_patches(
+                [self._mod("one", self._patch(self.TABLE, 0x88, claim=True)),
+                 self._mod("two", self._patch(self.TABLE, 0x90, claim=True))])
+
+    def test_unclaimed_duplicates_still_keep_the_later_patch(self):
+        merged = build_pbmod.merge_superseded_patches(
+            [self._mod("first", self._patch(self.TABLE, 0x80)),
+             self._mod("second", self._patch(self.TABLE, 0x88))])
+        self.assertEqual([m["name"] for m in merged], ["second"])
 
 
 @unittest.skipUnless(HAVE, "installed 2026121602 build not available")

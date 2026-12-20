@@ -354,16 +354,22 @@ roots. An uninitialised submodule prints
   "patch"}` and are verified and checked for overlaps exactly like built-ins.
 - Every mod folder of a root is on `sys.path` while it loads, so an entry module
   can `import chat_notice_1602` and use its constants.
-- Two mods may claim the same address with the same `original` bytes: the later
-  patch wins and the earlier is dropped (used for marker-table slots).
+- Two mods may claim the same address with the same `original` bytes. A patch
+  marked `"claim": True` wins over unmarked ones whatever the load order;
+  otherwise the later patch wins. Two claims for one address are refused
+  (a marker-table slot has exactly one owner).
 
 **Marker extension table.** `chat_notice` handles `0x01 0x02` (chat line) and
 `0x01 0x04` (killall) itself. For an error message `0x01 <byte>` with `<byte>`
 in `0x10..0x1F` it calls `EXT_MARKER_TABLE[byte - 0x10]` (`0x14262E818`, 16 qwords,
 every slot initialised to a shared `ret`). A mod claims a slot with
-`chat_notice_1602.extra_marker_patch(byte, handler_va)`. Handler ABI: `rcx` =
-client, `r10` = message pointer, `r9` = message length, normal Win64 stack with
-the return address; preserve nonvolatile registers and `ret`. Any other
+`chat_notice_1602.extra_marker_patch(byte, handler_va)`; the stored value is the
+signed 32-bit offset from the table to the handler (the client is
+ASLR-relocated). Handler ABI: `rcx` = client, `r10` = message pointer, `r9` =
+message length, normal Win64 stack with the return address; preserve
+nonvolatile registers and `ret`. Handlers must be idempotent: the server
+repeats the marker (per session) until the client has finished loading the
+Hall, so a handler can run many times and must not spawn twice. Any other
 `0x01 <byte>` falls through to the client's original red error path.
 
 | byte | owner |
