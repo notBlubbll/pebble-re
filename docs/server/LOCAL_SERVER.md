@@ -249,15 +249,16 @@ following server-side mechanisms:
 - `PEBBLE_SYNC_SIM`: **keep**. The 2026121602 client still speaks
   `mob_frame`, `mob_roles`, `living_mobs`, `clock` and `shots`; this is a
   multi-client emulation feature, not a client workaround. In the Hub the
-  relayed `mob_frame` drops `folk`/`folk_gone`/`shops` (mobs, noises and events
-  still relay): Hub shopkeepers are fixed client-placed NPCs, and letting
-  another client's NPC simulation re-home them moves the frogs off their shop
-  positions on an authority handoff.
+  relayed `mob_frame` drops `folk`/`folk_gone`/`shops`/`mobs`/`full` (noises
+  and events still relay): Hub creatures are client-owned, so a joining
+  client's frame or an authority handoff can never remove or replace another
+  client's creatures, and the fixed shopkeepers keep their points.
 - `SUMMON_SYNC_NONCE`: **keep the server-side nonce**. The 1602
   `summon-1602` clientside mod handles `/summon <mob>` / `.s <mob>` for the
   27 known 1602 mob kinds `0..26`, spawns locally through `0x140CD6670` and
-  sends this ping so the server promotes the sender to realm mob authority.
-  `.s item ...` still reaches the proxy's summon-item mirror.
+   sends this ping so the server promotes the sender to realm mob authority
+   (OUR Hub keeps its current authority: Hub mobs are client-owned).
+   `.s item ...` still reaches the proxy's summon-item mirror.
 - **Hall snowman and other Hub markers:** server-owned clientside mods in
   `znw_pb-server/mods` (marker bytes `0x01 0x10..0x1F`); this emulator no
   longer sends them. See `znw_pb-server/mods/README.md`.

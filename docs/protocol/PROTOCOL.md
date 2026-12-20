@@ -470,9 +470,13 @@ number after `C<letter>#`, e.g. `0x01 0x11 CB#00000001`), each client spawns its
 own copy with the deterministic record id
 `0x70000000 | (cycle & 0x7ffff) << 9 | site << 8 | ring`, and a `mob_hit` on
 those ids from any client is relayed by the server to every other client in
-the Hub. Shopkeeper folk state stays client-local: the Hub relay drops
-`folk`, `folk_gone` and `shops` from `mob_frame`s so the fixed NPCs keep their
-points on every client.
+the Hub. The cycle number advances only on the 60 s boundary: joins, handovers
+and spawner changes resend the current cycle so every client derives the same
+ids. Shopkeeper folk state and the mob list stay client-local: the Hub relay
+drops `folk`, `folk_gone`, `shops`, `mobs` and `full` from `mob_frame`s so a
+joining client's empty frame (or an authority handoff) can never remove or
+replace another client's creatures; noises and events still sync. A join ping
+never changes the Hub's simulation authority.
 
 The Hub server drops `mob_hit` frames whose id is a Hub potling id instead of
 relaying them (`0x70000000` tag, ring 0..9), so a potling cannot be hurt
@@ -532,6 +536,10 @@ the server picks a random remaining active peer as the new authority. Peer id
 lists are sorted like the official server. Every authority change sends a
 `clock` snapshot with the new `lead` flag to all peers, and new followers
 receive one as well, so clients switch simulation and frame ingestion cleanly.
+In OUR Hub a join never changes the authority: the joining client's
+summon-sync ping is ignored there and the previous leader is kept while it is
+present, because Hub creatures are owned by each client and a demotion drops
+them.
 The server relays captured clock and mob-frame shapes to peers and sends peer
 mob hits to the authority. In the Hub (`{"kind":"hall"}`, our editable Hall)
 the relayed `mob_frame` keeps `mobs`, `noises` and events but drops `folk`,
