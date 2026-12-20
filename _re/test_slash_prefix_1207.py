@@ -66,6 +66,12 @@ class SlashPrefixValidationTests(unittest.TestCase):
         self.assertEqual(bridge.TICK_HOOK + 5 + struct.unpack("<i", tick[1:5])[0],
                          bridge.HELPER_ADDRESS + bridge.TICK_OFFSET)
 
+    def test_hub_facing_is_plus_half_pi(self):
+        # The client's native Hall spawn faces -pi/2 (0x1f7b780); /hub
+        # deliberately turns the player 180 degrees to the old helper's +pi/2.
+        self.assertEqual(bridge.HALL_SPAWN_YAW, 1.5707964)
+        self.assertEqual(bridge.HALL_SPAWN_PITCH, 0.0)
+
     def test_helper_embeds_hall_spawn(self):
         helper = bridge.make_helper((11.0, 22.0, 33.0))
         self.assertEqual(struct.unpack_from("<fff", helper, bridge.HALL_SPAWN_OFFSET),
