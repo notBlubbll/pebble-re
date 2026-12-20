@@ -225,7 +225,7 @@ class AgainstInstalledBuild(unittest.TestCase):
         mods = build_pbmod.default_mods(self.source, environ=env)
         self.assertEqual(mods[0]["name"], "creative-unlocker")
         self.assertEqual(mods[-1]["name"], "extra_demo")
-        self.assertEqual(len(mods), 12)
+        self.assertEqual(len(mods), 13)
 
     def test_no_extra_mods_flag_skips_extras(self):
         write_package(self.dir / "mods", "extra_demo", "extra_demo",
@@ -234,9 +234,9 @@ class AgainstInstalledBuild(unittest.TestCase):
         with mock.patch.dict(os.environ, env):
             with_extras = build_pbmod.default_mods(self.source)
             without = build_pbmod.default_mods(self.source, extra_mods=False)
-        self.assertEqual(len(with_extras), 12)
-        self.assertEqual(len(without), 11)
-        self.assertEqual(sum(len(m["patches"]) for m in without), 68)
+        self.assertEqual(len(with_extras), 13)
+        self.assertEqual(len(without), 12)
+        self.assertEqual(sum(len(m["patches"]) for m in without), 74)
 
     def test_combined_plan_is_disjoint_and_verified(self):
         write_package(self.dir / "mods", "extra_demo", "extra_demo",

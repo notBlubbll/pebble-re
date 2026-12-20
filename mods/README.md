@@ -39,7 +39,7 @@ files are required and the installed executable is not modified. `--copy` is
 the optional on-disk patched-exe mode. `mods\pbmod.cmd` remains a compatibility
 alias, and the root `launch.cmd` forwards to `mods\launch.cmd`.
 
-## Built-in mods (11 mods, 68 patches)
+## Built-in mods (12 mods, 74 patches)
 
 | mod | patches | what it adds |
 |---|---:|---|
