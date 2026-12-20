@@ -209,7 +209,11 @@ following server-side mechanisms:
   `PEBBLE_SYNC_PICKUP=1` (the default); `=0` is only for isolation testing.
 - `PEBBLE_SYNC_SIM`: **keep**. The 2026121602 client still speaks
   `mob_frame`, `mob_roles`, `living_mobs`, `clock` and `shots`; this is a
-  multi-client emulation feature, not a client workaround.
+  multi-client emulation feature, not a client workaround. In the Hub the
+  relayed `mob_frame` drops `folk`/`folk_gone`/`shops` (mobs, noises and events
+  still relay): Hub shopkeepers are fixed client-placed NPCs, and letting
+  another client's NPC simulation re-home them moves the frogs off their shop
+  positions on an authority handoff.
 - `SUMMON_SYNC_NONCE`: **keep the server-side nonce**. The 1602
   `summon-1602` clientside mod handles `/summon <mob>` / `.s <mob>` for the
   27 known 1602 mob kinds `0..26`, spawns locally through `0x140CD6670` and

@@ -4134,6 +4134,15 @@ def relay_sim(state, msg):
                 return
             notes = flatten_mob_notes(frame.get("notes"))
             frame = {k: v for k, v in frame.items() if k != "notes"}
+            # The Hub's shopkeepers (snowman/frog/goblin) are fixed,
+            # client-placed NPCs. Relaying another client's folk/shops state
+            # lets its simulation re-home them: on an authority handoff the
+            # survivor applies the departed client's last frame and the
+            # shopkeepers walk off their shop positions. Keep NPC state local
+            # to the Hub client; mobs, noises and events still sync.
+            if is_hub(realm):
+                for key in ("folk", "folk_gone", "shops"):
+                    frame.pop(key, None)
             if len(json.dumps(frame, separators=(",", ":"))) > 262144:
                 return
             sim["frame"] = frame

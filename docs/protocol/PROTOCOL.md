@@ -445,7 +445,11 @@ lists are sorted like the official server. Every authority change sends a
 `clock` snapshot with the new `lead` flag to all peers, and new followers
 receive one as well, so clients switch simulation and frame ingestion cleanly.
 The server relays captured clock and mob-frame shapes to peers and sends peer
-mob hits to the authority. A client that runs a local `/summon`/`.s` handler
+mob hits to the authority. In the Hub (`{"kind":"hall"}`, our editable Hall)
+the relayed `mob_frame` keeps `mobs`, `noises` and events but drops `folk`,
+`folk_gone` and `shops`: Hub shopkeepers are fixed, client-placed NPCs, so
+another client's NPC simulation must not re-home them when authority changes
+hands. Other realms relay the frame unchanged (notes are still omitted). A client that runs a local `/summon`/`.s` handler
 sends a `ping` with nonce `0x53594e43`; the server treats it as a request to
 make that sender the realm's mob authority so its newly spawned mob is included
 in the next `mob_frame`.
