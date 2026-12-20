@@ -127,10 +127,13 @@ class ImagePatchTests(unittest.TestCase):
             def wait(self):
                 return 0
 
+        # --no-extra-mods: the built-in roster only, so extra mods from a
+        # sibling znw_pb-server checkout cannot change the expected counts.
         with mock.patch.object(memory_patch, "launch_patched", return_value=FakeGame()) as launch:
-            self.assertEqual(launcher.main(["--game", str(INSTALLED), "--launch"]), 0)
+            self.assertEqual(launcher.main(["--game", str(INSTALLED), "--launch",
+                                            "--no-extra-mods"]), 0)
         mods = launch.call_args.args[1]
-        self.assertEqual((len(mods), sum(len(mod["patches"]) for mod in mods)), (15, 91))
+        self.assertEqual((len(mods), sum(len(mod["patches"]) for mod in mods)), (13, 75))
 
     def test_launcher_option_adds_one_opt_in_mod(self):
         class FakeGame:
@@ -141,12 +144,12 @@ class ImagePatchTests(unittest.TestCase):
 
         with mock.patch.object(memory_patch, "launch_patched", return_value=FakeGame()) as launch:
             self.assertEqual(launcher.main(["--game", str(INSTALLED), "--launch",
-                                            "--world-size", "128"]), 0)
+                                            "--no-extra-mods", "--world-size", "128"]), 0)
         mods = launch.call_args.args[1]
-        self.assertEqual(len(mods), 16)
+        self.assertEqual(len(mods), 14)
         self.assertEqual(mods[-1]["name"], "world-size")
         self.assertEqual(len(mods[-1]["patches"]), 5)
-        self.assertEqual(sum(len(mod["patches"]) for mod in mods), 96)
+        self.assertEqual(sum(len(mod["patches"]) for mod in mods), 80)
 
     def test_launcher_layout_environment(self):
         class FakeGame:

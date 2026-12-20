@@ -75,7 +75,7 @@ the roster) is documented in [`../../docs/src/world/WORLD_SIZE.md`](../../docs/s
 
 ## Built-in mods
 
-The default launch loads 12 built-in mods (74 patches) from Python definitions in
+The default launch loads 13 built-in mods (75 patches) from Python definitions in
 `src/`. Server-owned mods (chat notices, Hub snowman, Hub speed, Hall Night Vision,
 Online-list style) are loaded from `znw_pb-server/mods` through the `mods/znw`
 submodule - see "Extra mods" in
@@ -96,6 +96,7 @@ default roster (opt in with `--archived`):
 | `chat-channels` | 1 | forces the channel-aware send branch so Global/World/Friends selections send `channel_chat` with flags |
 | `styled-chat-format` | 9 | rewrites native `styled_chat` entries to colored `Name >> Text` with portraits, adds four native gradient palettes; marks `.rdata` executable |
 | `summon-1602` | 3 | client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26` plus `SUMMON_SYNC` ping |
+| `no-splash` | 1 | hides the native `Loading Pebble…` startup window by clearing `WS_VISIBLE`; its thread, message loop and teardown stay intact |
 
 ### Archived mods
 

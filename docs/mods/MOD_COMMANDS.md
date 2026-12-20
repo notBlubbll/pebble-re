@@ -16,7 +16,7 @@ private-server mods in this repository.
 ### Clientside mods (built-in Python memory patches)
 
 ```powershell
-# List every built-in mod and patch (74 patches from 12 built-in mods)
+# List every built-in mod and patch (75 patches from 13 built-in mods)
 mods\launch.cmd
 
 # Verify against the installed 2026121602 Pebble.exe (writes nothing)
@@ -33,8 +33,8 @@ mods\launch.cmd --launch
 mods\launch.cmd --launch --copy
 ```
 
-- Default mod set: the 12 built-in Python mods in `mods/clientside/src/`
-(including `test-realm`, `styled-chat-format` and `summon-1602`); the server-owned mods
+- Default mod set: the 13 built-in Python mods in `mods/clientside/src/`
+(including `test-realm`, `styled-chat-format`, `summon-1602` and `no-splash`); the server-owned mods
 in `mods/znw/mods` load on top when the submodule (or a sibling/`PEBBLE_EXTRA_MODS`
 root) is present. The 1207
   `summon-unlocker` is not enabled; `summon-1602` supplies 1602 `/summon <mob>`
@@ -575,9 +575,10 @@ path; these are local-emulator conveniences, not official-server mods.
 | `styled-chat-format` | 0.3.0 | 9 | Rewrites native `styled_chat` entries to colored `Name >> Text` with portraits; adds four native gradient palettes; marks `.rdata` executable and enables section-sign colors. |
 | `summon-1602` | 0.2.0 | 3 | Client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26`, plus `SUMMON_SYNC` ping. |
 | `back-command` | 0.1.0 | 3 | `.back`/`/back` returns to the last death point when still in the same realm; `.kill`/`/kill` dies through the client's own damage/death path. |
+| `no-splash` | 0.1.0 | 1 | Hides the native `Loading Pebble…` startup window by clearing `WS_VISIBLE` on its `CreateWindowExW` style; window, thread, message loop and teardown stay intact. |
 | `native-rust` (experimental) | 0.1.0 | 6 hooks | Opt-in compiled Rust native mods from `mods/native/pebble_native` (`--native-mods`): `hub_snowman.immune` (Hub snowman hit immunity) and five `hub_preview.*` hooks (Hall portal preview shows OUR Hub). Server-owned Rust sources live in znw_pb-server `mods/<name>/native/`. Off by default; `--copy` unsupported. |
 
-Default total: **74 patches from 12 built-in mods**. The server-owned mods from `znw_pb-server/mods` (chat_notice, hub_snowman, hub_speed, hub_night_vision, hub_online_list_style, hub_signs) add 45 patches when the extra-mods roots are present. The obsolete 1207 `summon-unlocker`
+Default total: **75 patches from 13 built-in mods**. The server-owned mods from `znw_pb-server/mods` (chat_notice, hub_snowman, hub_speed, hub_night_vision, hub_online_list_style, hub_signs) add 45 patches when the extra-mods roots are present. The obsolete 1207 `summon-unlocker`
 (6 patches if exported) is not in the default set and is replaced by
 `summon-1602`. `full-illumination` is archived (off by default; opt in with
 `--archived`).

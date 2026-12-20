@@ -13,7 +13,7 @@ clientside mods on **Pebble build 2026121602**.
   `summon_unlock_1207.py` is still pinned to it and is not loaded.
 - The names below are the built-in Python mods from
   `build_pbmod.default_mods`; `.pbmod` is only an optional export format.
-- The current built-in default set is **12 mods / 74 patches**;
+- The current built-in default set is **13 mods / 75 patches**;
   `mods\launch.cmd --dry-run` verifies it against the installed build. The
   server-owned mods (chat_notice, hub_snowman, hub_speed, hub_night_vision,
   hub_online_list_style) live in `znw_pb-server/mods` and load as extra mods
@@ -37,6 +37,7 @@ clientside mods on **Pebble build 2026121602**.
 | `styled-chat-format` | 0.3.0 | 9 | `.rdata` `0x14262DF00`, 544 B; gradient palette stub `0x14278ED7F` |
 | `summon-1602` | 0.2.0 | 3 | `.rdata` `0x14262E120`, 461 B; table `0x14266A3C0`, 373 B |
 | `back-command` | 0.1.0 | 3 | `.rdata` `0x1427B5278` (code + slots); messages `0x1427B58E0` |
+| `no-splash` | 0.1.0 | 1 | none (style immediate) |
 
 Archived (not in `default_mods`): `full-illumination` 0.1.0, 1 patch (in-place
 WGSL text patch, opt in with `--archived`).
@@ -224,6 +225,29 @@ the connected chat chain after `summon-1602`.
   the one call and restoring the fly flags afterwards. The normal death path
   then runs (death screen, `died` frame, grave), which also gives `/back` its
   death point.
+
+## `no-splash` - hide the native "Loading Pebble…" startup window
+
+Version 0.1.0, 1 patch, no stub:
+
+| patch | VA | original | replacement |
+|---|---|---|---|
+| `hide-splash-window` | `0x140600D86` | `41 B9 01 02 80 90` | `41 B9 01 02 80 80` |
+
+The client's first window is not the winit window: a dedicated thread runs
+`0x140600C60`, which creates a 320x90 centered topmost `STATIC` window titled
+`Loading Pebble…` (`CreateWindowExW(0x88, "STATIC", L"Loading Pebble…",
+0x90800201, ...)`) and then pumps its own message loop. The style
+`0x90800201` is `WS_POPUP | WS_VISIBLE | WS_DISABLED | SS_CENTER |
+SS_CENTERIMAGE`; the patch changes the standalone `mov r9d, imm32` immediate to
+`0x80800201`, clearing only `WS_VISIBLE`. The window is still created, the
+thread still publishes its id, the loop still runs, and the join-handle drop
+`0x140C0A2E0` still ends it with `PostThreadMessageW(thread id, WM_QUIT, 0, 0)`
+followed by the thread's own `DestroyWindow` - the splash is simply never
+shown. The main window is not parented or owned by it (`hWndParent = hMenu =
+0`), it hosts no event loop or GPU surface, and `startup.txt` ("first frame
+shown") is written by the game's own startup path, so startup timing is
+unchanged.
 
 ## `slash-prefix` - `/` as the custom-command prefix
 

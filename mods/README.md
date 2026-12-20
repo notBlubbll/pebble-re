@@ -39,7 +39,7 @@ files are required and the installed executable is not modified. `--copy` is
 the optional on-disk patched-exe mode. `mods\pbmod.cmd` remains a compatibility
 alias, and the root `launch.cmd` forwards to `mods\launch.cmd`.
 
-## Built-in mods (12 mods, 74 patches)
+## Built-in mods (13 mods, 75 patches)
 
 | mod | patches | what it adds |
 |---|---:|---|
@@ -54,6 +54,7 @@ alias, and the root `launch.cmd` forwards to `mods\launch.cmd`.
 | `chat-channels` | 1 | channel-aware chat send |
 | `styled-chat-format` | 9 | colored `Name >> Text` styled chat with portraits and four native gradient palettes; marks `.rdata` executable |
 | `summon-1602` | 3 | client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26` |
+| `no-splash` | 1 | hides the native `Loading Pebble…` startup window (keeps its thread and teardown) |
 
 `full-illumination` (fullbright) is archived in `clientside/archive/` and is not
 in the default roster; opt in with `--archived` or `build_pbmod --archived`.

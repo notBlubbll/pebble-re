@@ -313,6 +313,29 @@ def chat_channels(source):
     }
 
 
+def no_splash(source):
+    """Package the startup splash-window hide patch."""
+    from . import no_splash_1602 as bridge
+
+    if source.count(bridge.SPLASH_STYLE_ORIGINAL) != 1:
+        raise ValueError("unexpected splash window style bytes")
+    return {
+        "name": "no-splash",
+        "version": "0.1.0",
+        "target_build": 2026121602,
+        "target_sha256": bridge.SOURCE_SHA256,
+        "description": ("Hides the native 'Loading Pebble…' splash window by clearing "
+                        "WS_VISIBLE on its CreateWindowExW style; the window, its thread, "
+                        "message loop and teardown are kept intact."),
+        "patches": [{
+            "name": "hide-splash-window",
+            "va": bridge.SPLASH_STYLE_VA,
+            "original": bridge.SPLASH_STYLE_ORIGINAL,
+            "patch": bridge.make_patch(),
+        }],
+    }
+
+
 def full_illumination(source):
     """Package the archived embedded terrain shader full-illumination patch."""
     from ..archive import full_illumination_1207 as bridge
@@ -717,6 +740,7 @@ def default_mods(source, worldedit_routing="local", extra_mods=True, environ=Non
         styled_chat_format(source),
         summon_1602(source),
         back_command(source),
+        no_splash(source),
     ]
     if extra_mods:
         mods += load_extra_mods(source, environ)

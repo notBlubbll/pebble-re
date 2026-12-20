@@ -64,8 +64,8 @@ pose-motion 0.1.0  target build 2026121602
   pose-motion-branch               0x1403b786d       750e -> 9090
 ```
 
-The default set is 12 built-in mods with 74 patches. `--list` writes nothing.
-`--archived` appends the archived `full-illumination` mod (13 mods / 75 patches).
+The default set is 13 built-in mods with 75 patches. `--list` writes nothing.
+`--archived` appends the archived `full-illumination` mod (14 mods / 76 patches).
 
 ### Extra mods (server-owned mods from znw_pb-server)
 
