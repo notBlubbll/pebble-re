@@ -116,21 +116,25 @@ def choose(matches, hwnd=None, first=False, title=None, pid=None):
     return candidates[0]
 
 
-def wait_window(pid, title="Pebble", timeout=60.0):
+def wait_window(pid, title="Pebble", timeout=60.0, exact=False):
     """Wait for a window of `pid` or of one of its descendants; return the match.
 
     The client first shows a "Loading Pebble…" window and only later the real
     "Pebble" window (with a different HWND), so an exact title match wins over
-    a substring match.
+    a substring match and `exact` can refuse the loading window entirely.
     """
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         matches = []
         for candidate in [pid] + child_pids(pid):
             matches.extend(find_windows(title, candidate))
+        if exact:
+            matches = [m for m in matches
+                       if m[1].strip().casefold() == title.strip().casefold()]
         if matches:
-            exact = [m for m in matches if m[1].strip().casefold() == title.strip().casefold()]
-            return (exact or matches)[0]
+            exact_matches = [m for m in matches
+                             if m[1].strip().casefold() == title.strip().casefold()]
+            return (exact_matches or matches)[0]
         time.sleep(0.5)
     return None
 
@@ -398,6 +402,39 @@ def enter_world(hwnd, delay=4.0):
     time.sleep(delay)
 
 
+def hold_key(hwnd, vk, seconds, interval=0.03):
+    """Hold a key down for `seconds`, repeating WM_KEYDOWN like key auto-repeat.
+
+    The client clears pressed keys when it loses focus, so a single keydown
+    would be forgotten; repeats keep re-registering the key without focus.
+    """
+    if user32 is None:
+        raise OSError("window automation is only available on Windows")
+    scan = user32.MapVirtualKeyW(vk, MAPVK_VK_TO_VSC)
+    down = 1 | (scan << 16)
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        _post(hwnd, WM_KEYDOWN, vk, down)
+        time.sleep(min(interval, max(0.0, deadline - time.monotonic())))
+    _post(hwnd, WM_KEYUP, vk, down | (1 << 30) | (1 << 31))
+
+
+def mouse_move(hwnd, dx, dy=0, steps=20, interval=0.01):
+    """Post relative-style mouse moves (WM_MOUSEMOVE) to `hwnd`.
+
+    The client may ignore them without focus, but when it accepts them this
+    turns the camera without ever taking the pointer.
+    """
+    if user32 is None:
+        raise OSError("window automation is only available on Windows")
+    x = y = 0
+    for _ in range(steps):
+        x += dx
+        y += dy
+        _post(hwnd, 0x0200, 0, ((y & 0xFFFF) << 16) | (x & 0xFFFF))
+        time.sleep(interval)
+
+
 def run_command(hwnd, text, settle=1.0):
     """Open chat, replace any remembered compose text, send `text`."""
     press_enter(hwnd)          # open chat
@@ -428,6 +465,13 @@ def join_world(launcher_args, saves, username, password="x", commands=(),
     if not resume:
         for path in (saves / "multiplayer").glob("account-*.json"):
             path.unlink()
+    if hwnd is None:
+        # A reused saves root still has the previous run's startup.txt; remove
+        # it so "first frame shown" really refers to this launch.
+        try:
+            (saves / "startup.txt").unlink()
+        except FileNotFoundError:
+            pass
     cwd = Path(cwd or REPO_ROOT)
     args = [a for a in launcher_args if a != "--saves"]
     # Drop a --saves value that may follow the flag.
@@ -470,7 +514,7 @@ def join_world(launcher_args, saves, username, password="x", commands=(),
             # the first frame, so wait for that before resolving the HWND.
             wait_until(lambda: first_frame_shown(saves), first_frame_timeout,
                        "the first rendered frame (startup.txt)")
-            found = wait_window(game_pid or proc.pid, window_title, timeout=30)
+            found = wait_window(game_pid or proc.pid, window_title, timeout=60, exact=True)
             if not found:
                 raise TimeoutError("the game window never appeared")
             hwnd, _title, game_pid, _visible = found

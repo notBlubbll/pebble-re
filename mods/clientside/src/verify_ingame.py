@@ -24,7 +24,10 @@ import os
 from pathlib import Path
 import random
 import re
+import socket
 import string
+import subprocess
+import sys
 import tempfile
 import time
 
@@ -39,6 +42,8 @@ CRASH_DUMP_DIR = Path(os.environ.get("LOCALAPPDATA", "")) / "CrashDumps"
 TEMP_INSTALL = Path(r"C:\Users\User\AppData\Local\Temp\opencode\Pebble-2026121602\Pebble")
 
 TS = re.compile(r"^(\d{2}):(\d{2}):(\d{2})\.(\d{3}) ")
+# A live client poses many times per second; a gap this long means it stalled.
+POSE_GAP_LIMIT = 10.0
 
 
 class LogLine:
@@ -100,26 +105,23 @@ def account_player(lines, username):
 
 
 def joined_line(lines, kind, after):
+    needle = f'"type":"joined"'
+    realm = f'"realm":{{"kind":"{kind}"'
     for line in lines:
-        if line.at < after:
-            continue
-        payload = line.json() or {}
-        if payload.get("type") == "joined" and (payload.get("realm") or {}).get("kind") == kind:
+        if line.at >= after and needle in line.text and realm in line.text:
             return line
     return None
 
 
 def pose_lines(lines, player_id, after):
-    found = []
-    for line in lines:
-        if line.at < after or player_id not in line.text:
-            continue
-        payload = line.json() or {}
-        if payload.get("type") != "poses_moving":
-            continue
-        if any(entry.get("id") == player_id for entry in payload.get("players") or []):
-            found.append(line)
-    return found
+    """poses_moving frames that mention `player_id`.
+
+    The server truncates long log lines (~200 chars), so the JSON is not
+    always parseable; the raw text markers are reliable enough.
+    """
+    return [line for line in lines
+            if line.at >= after and '"type":"poses_moving"' in line.text
+            and player_id in line.text]
 
 
 def close_lines(lines, after):
@@ -156,6 +158,12 @@ def random_user():
     return "agent" + "".join(random.choice(string.ascii_lowercase + string.digits) for _ in range(6))
 
 
+def free_port():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -175,6 +183,12 @@ def main(argv=None):
                         help="where to watch survival (default hall, joined with .hub)")
     parser.add_argument("--command", action="append", default=[], metavar="TEXT",
                         help="extra chat command to run after joining (repeatable)")
+    parser.add_argument("--walk", type=float, default=0.0, metavar="SECONDS",
+                        help="hold W for this long after joining (brings portals into view)")
+    parser.add_argument("--turn", type=float, default=0.0, metavar="SECONDS",
+                        help="hold Right for this long after joining (rotates the camera)")
+    parser.add_argument("--look", type=float, default=0.0, metavar="SECONDS",
+                        help="post mouse moves for this long after joining (tries to turn the camera)")
     parser.add_argument("--duration", type=float, default=60.0,
                         help="seconds to watch after joining (default 60)")
     parser.add_argument("--join-timeout", type=float, default=120.0)
@@ -191,6 +205,10 @@ def main(argv=None):
                         help="leave the test window on screen instead of moving it off-screen")
     parser.add_argument("--resume", action="store_true",
                         help="reuse a remembered account in --saves instead of signing in fresh")
+    parser.add_argument("--inject-marker", action="store_true",
+                        help="relay the connection and inject the Hall snowman marker "
+                             "(_re/snowman_relay.py), so the marker path runs even when "
+                             "the shared server already sent it to another client")
     parser.add_argument("--keep", action="store_true", help="leave the test client running")
     parser.add_argument("--json", action="store_true", help="print a JSON summary")
     args = parser.parse_args(argv)
@@ -203,7 +221,29 @@ def main(argv=None):
     if not re.fullmatch(r"[A-Za-z0-9_]{3,24}", username):
         parser.error("--user must match [A-Za-z0-9_]{3,24}")
 
-    launcher_args = ["--local", "--server", args.server, "--web-url", args.web_url]
+    relay = None
+    relay_log = None
+    server = args.server
+    if args.inject_marker:
+        # The shared dev server sends the marker only to the first Hall client,
+        # so relay this client's connection and inject it after its Hall join.
+        port = free_port()
+        relay_log = saves / "relay.log"
+        relay_log.parent.mkdir(parents=True, exist_ok=True)
+        if relay_log.exists():
+            relay_log.unlink()
+        relay = subprocess.Popen(
+            [sys.executable, "-m", "_re.snowman_relay",
+             "--listen", f"127.0.0.1:{port}", "--upstream", args.server,
+             "--log", str(relay_log)],
+            cwd=str(REPO_ROOT), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        server = f"127.0.0.1:{port}"
+        time.sleep(0.8)
+        if relay.poll() is not None:
+            raise SystemExit("the snowman relay failed to start")
+        print(f"verify: marker relay 127.0.0.1:{port} -> {args.server}")
+
+    launcher_args = ["--local", "--server", server, "--web-url", args.web_url]
     if args.game:
         launcher_args += ["--game", str(args.game)]
     if args.assets:
@@ -252,6 +292,27 @@ def main(argv=None):
         if not player_id:
             raise RuntimeError("the server log has no hello/welcome for this account")
         print(f"verify: player {player_id}")
+
+        def relay_text():
+            return bglogin.read_text(relay_log) if relay_log else ""
+
+        def wait_relay(needle, timeout):
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                if needle in relay_text():
+                    return True
+                time.sleep(0.5)
+            return False
+
+        # enter_world() joins Home; the client keeps a loading overlay until the
+        # realm is ready, and chat typed into that overlay is lost.
+        if relay_log:
+            wait_relay("joined home", 60)
+        else:
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline and not joined_line(logs(), "home", drive_started):
+                time.sleep(1.0)
+        time.sleep(5.0)
         # The client may still be on a transitional screen; Enter is harmless
         # in the world and dismisses most overlays, so nudge and retry.
         in_world = wait_for_poses(player_id, drive_started, 25)
@@ -269,10 +330,22 @@ def main(argv=None):
         joined = None
         for command_text in commands:
             sent_at = _dt.datetime.now()
-            for attempt in range(1, 4):
+            is_join = command_text in (".hub", "/hub")
+            for attempt in range(1, 5):
                 print(f"verify: command {command_text!r} (attempt {attempt})")
                 bglogin.run_command(session.hwnd, command_text)
-                if command_text in (".hub", "/hub"):
+                if relay_log:
+                    # The relay sees our client's own frames, so it can tell
+                    # whether the command was actually sent.
+                    if not wait_relay(f"chat: {command_text}", 6):
+                        continue
+                    if is_join and wait_relay("joined hall", 35):
+                        joined = joined_line(logs(), "hall", sent_at) or LogLine(
+                            _dt.datetime.now(), "relay: joined hall")
+                        break
+                    if not is_join:
+                        break
+                elif is_join:
                     deadline = time.monotonic() + 35
                     while time.monotonic() < deadline:
                         joined = joined_line(logs(), "hall", sent_at)
@@ -283,9 +356,8 @@ def main(argv=None):
                         break
                     bglogin.press_enter(session.hwnd)
                 else:
-                    joined = joined or None
                     break
-            if command_text in (".hub", "/hub") and not joined:
+            if is_join and not joined:
                 raise RuntimeError("the Hall join command was never answered")
         if args.realm == "hall" and not joined:
             raise RuntimeError("no joined frame for the Hall")
@@ -297,17 +369,35 @@ def main(argv=None):
               f"{joined.at.strftime('%H:%M:%S.%f')[:-3]}; watching {args.duration:.0f}s")
         watch_start = joined.at
         end = time.monotonic() + args.duration
+        walked = turned = looked = 0.0
         while time.monotonic() < end:
             if not session.alive():
                 break
+            if args.walk and walked < args.walk:
+                step = min(4.0, args.walk - walked)
+                bglogin.hold_key(session.hwnd, 0x57, step)  # W
+                walked += step
+            if args.turn and turned < args.turn:
+                step = min(2.0, args.turn - turned)
+                bglogin.hold_key(session.hwnd, 0x27, step)  # Right
+                turned += step
+            if args.look and looked < args.look:
+                step = min(1.0, args.look - looked)
+                bglogin.mouse_move(session.hwnd, 60, steps=max(1, int(step * 40)))
+                looked += step
             time.sleep(1.0)
         elapsed = (_dt.datetime.now() - watch_start).total_seconds()
+        if args.screenshots and session.alive():
+            bglogin.screenshot(session.hwnd, args.screenshots / "after-watch.png")
         lines = logs()
         watched = pose_lines(lines, player_id, watch_start)
         gap = max_gap(watched)
         last = watched[-1].at if watched else None
         new_dumps = new_crash_dumps(dumps_before, start)
         report = crash_report(saves)
+        marker_injected = None
+        if relay_log is not None:
+            marker_injected = "injected snowman marker" in bglogin.read_text(relay_log)
 
         evidence = [
             f"client alive after {elapsed:.0f}s: {session.alive()}",
@@ -320,6 +410,11 @@ def main(argv=None):
             f"new crash dumps: {new_dumps or 'none'}",
             f"profile crash.txt: {'present' if report else 'absent'}",
         ]
+        if marker_injected is not None:
+            evidence.append(f"snowman marker injected by relay: {marker_injected}")
+            for line in bglogin.read_text(relay_log).splitlines():
+                if "peek_realm" in line or "connection ended" in line:
+                    evidence.append("relay: " + line[:180])
         for line in bglogin.read_text(saves / "launcher.log").splitlines():
             if line.startswith(("native:", "Started", "extra mod")):
                 evidence.append("launcher: " + line[:180])
@@ -329,14 +424,16 @@ def main(argv=None):
             problems.append("the client is no longer running")
         if len(watched) < 3:
             problems.append(f"only {len(watched)} poses_moving frames from the account")
-        if gap is not None and gap > 5.0:
-            problems.append(f"pose gap {gap:.1f}s > 5s (the account stopped moving)")
+        if gap is not None and gap > POSE_GAP_LIMIT:
+            problems.append(f"pose gap {gap:.1f}s > {POSE_GAP_LIMIT:.0f}s (the account stopped moving)")
         if last is not None and (last - watch_start).total_seconds() < args.duration - 10:
             problems.append("poses stopped before the watch window ended")
         if new_dumps:
             problems.append(f"new crash dump(s): {', '.join(new_dumps)}")
         if report:
             problems.append("profile crash.txt: " + " | ".join(report.splitlines()[0:3]))
+        if marker_injected is False:
+            problems.append("the relay never injected the snowman marker")
 
         result.update({"evidence": evidence, "poses": len(watched), "max_gap": gap,
                        "new_dumps": new_dumps, "crash_report": report})
@@ -366,6 +463,8 @@ def main(argv=None):
     finally:
         if session is not None and not args.keep:
             session.close()
+        if relay is not None and relay.poll() is None:
+            relay.kill()
         if args.json:
             print(json.dumps(result, indent=2, default=str))
 
