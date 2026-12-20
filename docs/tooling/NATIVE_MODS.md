@@ -48,6 +48,11 @@ A native mod ships next to the mod it belongs to:
 Parallel port agents touch **only their own mod's files**: no shared registry
 file, no shared manifest, no shared check module.
 
+> **Ownership note:** Server-owned native mod sources (hub_preview, the snowman
+> hit-immunity port) are scheduled to move to `znw_pb-server/mods/<name>/native/`
+> together with the build-time discovery of native modules from extra-mods roots;
+> until then they live here.
+
 ## 2. Toolchain and build
 
 Checked on this machine (2026-12-20):

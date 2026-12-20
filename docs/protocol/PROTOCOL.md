@@ -372,23 +372,27 @@ has elapsed; notices arriving before the first pose or during that window are
 queued and flushed together when the window opens. By default the notice is
 sent as an `error` message whose text begins with control bytes `0x01 0x02`,
 a one-byte color code (default `7`, lightgray; override with
-`PEBBLE_JOIN_NOTICE_COLOR`), and the text. The clientside `chat-notice` mod
-intercepts that marker in the client error arm and prints the line locally via
-the chat printer (the same path as `/godmode`) instead of showing a red error.
-In 1602 the error arm is hooked at `0x140341AA1` (resume `0x140341AA9`), the
-stub sits in `.reloc` padding, and the printer is `0x1402C37B0`.
+`PEBBLE_JOIN_NOTICE_COLOR`), and the text. The server-owned `chat_notice` mod
+in `znw_pb-server/mods/chat_notice` intercepts that marker in the client error
+arm (`0x140341AA1`) and prints the line locally via the chat printer
+`0x1402C37B0` instead of showing a red error.
 The local policies are covered by wire tests but still need a multi-client
 rendering test.
 
 Command replies from the local server use the same marker carrier: by default
 an `error` message whose text is `0x01 0x02`, one color byte (default `7`),
-then the reply text, so the clientside mod prints `.hub`, `.home`, `.seed`,
-`/tp`, WorldEdit and similar replies as head-less local command lines. The
+then the reply text, so the znw `chat_notice` mod prints `.hub`, `.home`,
+`.seed`, `/tp`, WorldEdit and similar replies as head-less local command lines. The
 `CHEATS` sender line stays on the official-server proxy. `PEBBLE_COMMAND_NOTICE`
 selects `local` (default), `cheats` (legacy pebble `styled_chat` with sender
 `CHEATS`), `styled` (senderless plain `styled_chat`) or `error` (plain error);
 `PEBBLE_COMMAND_NOTICE_COLOR` overrides the local color byte. Without the mod
 the marker line renders as a red error line.
+
+Extension markers `0x01 0x10..0x1F` are server-owned and dispatched by the
+`chat_notice` marker table; the byte registry and handlers live in
+`znw_pb-server/mods` (`0x10` Hub snowman, `0x11`/`0x12` Hub potlings).
+pebble-re documents only `0x01 0x02` and `0x01 0x04` (`/killall`).
 
 The official recording's `styled_chat` messages include a packed `look` for the
 speaker. The local server saves a player's own reported `look` from
@@ -453,12 +457,7 @@ sending the `SUMMON_SYNC` ping. `.s item ...` still falls through to the
 proxy's summon-item mirror, and the obsolete 1207 `summon-unlocker` is not
 loaded.
 
-When a real client (`client_info` received) joins the Hall and sends its first
-Hall pose, the server sends `error` text `\x01\x03snowman` to one client; the
-clientside `chat-notice` mod's second marker calls the local snowman handler
-only when the 1602 client realm discriminant (`client+0x8570`) is `1` (the
-actual Hall/hub). Only one spawn is requested while the Hall stays occupied;
-the flag resets once the Hall is empty. Mob frame notes are not decoded and are
+Mob frame notes are not decoded and are
 omitted. This does not sync independent server processes, persist clocks/mobs
 across restarts, or implement all mob events. Death reports produce a server
 chat notice; exact official death-notice semantics remain unverified. These
@@ -618,7 +617,7 @@ The Hub portal names `{"kind":"hall"}`. A `peek_realm` for that destination is
 answered with a bounded `realm_peek` of OUR Hub (one page around the arrival
 point, `next:null`, so the preview always terminates) from EVERY session,
 including one inside the real Hall, and the following `join` enters OUR Hub
-(the normal Hall join with our `hall` storage key, signs and snowman
+(the normal Hall join with our `hall` storage key, signs
 included). The real Hall itself is only reachable through the explicit `.hall`
 command; explicit commands (`/hub`, `.home`, `.go ...`) are not redirected, and
 every peek/join still gets a terminating reply.

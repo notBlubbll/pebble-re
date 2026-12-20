@@ -94,10 +94,10 @@ entries).
    `field.spawn_point`, `field.position`, `field.prev_position`,
    `field.velocity`, `field.cleared_state_offset`,
    `field.cleared_state_length`), `god_mode_1207.py` (`field.health`),
-   `speed_1207.py` (`field.speed_stat`), `summon_1602.py` (mob container /
-   registry / position offsets and spawn wrapper), and `chat_notice_1207.py`
-   (stack offsets, realm discriminant, message-loop continuation, snowfolk
-   vector/record offsets and the `0x1400DAD00` helper call).
+   `summon_1602.py` (mob container /
+   registry / position offsets and spawn wrapper). The server-owned mods
+   (chat_notice, hub_snowman, hub_speed, hub_night_vision, hub_online_list_style)
+   live in `znw_pb-server/mods` (submodule `mods/znw`).
 4. Re-run `--verify-1602`, the hash-pinned tests, and
    `mods\launch.cmd --dry-run` before shipping.
 
@@ -626,53 +626,10 @@ fn curve(l: vec3<f32>) -> vec3<f32> {
   `0x14033E27D` re-polls the queue mid-iteration and corrupts it).
 - The arm is only reached when `[client+0x8028] == 0`; on the other path the
   Error String is dropped by the shared arm at `0x140353338`.
-- Stub: hook with `E9 <rel32>` + 3x`90`; test len >= 3 and marker `0x01 0x02`
-  at the pointer, rewrite to UTF-8 section sign, print locally, dealloc, then
-  `jmp 0x14033E290`; otherwise jump to the helper at `0x14262E440`. The helper
-  handles marker `0x01 0x03`, checks `client+0x8570 == 1`, calls the snowman
-  handler at `0x14262E500`, and continues at `0x14033E290`; for other errors it
-  replays `mov rax,[rsp+0x1C0]` and resumes at `0x140341AA9`.
-- Snowman handler `0x14262E500` (202 bytes): computes player feet
-  `[client+0x14550] + (3, 0, 3)`, calls the NPC actor constructor
-  `0x140B85350(&client+0x130F8, 2, &pos, 0.0)` to append a `0x2F0`-byte actor
-  (`[client+0x13100] + index*0x2F0`) with randomised snowman appearance
-  (varied models), then forces kind `0` (`+0x2E2`, snowman model and sounds)
-  and walk flag `1` (`+0x2DC`, wandering snowman-villager AI), and writes live
-  `1` at `+0x190`, position at `+0x194`, yaw `0` at `+0x1A0`, and home position
-  at `+0x218`. No `0x90`-byte Snowman Shopkeeper snowfolk record is created.
-  Live-verified in the Hall: the snowman wanders near its spawn point and does
-  not open the shopkeeper shop.
-- Snowman immunity stub `0x14262E5D0` (35 bytes) hooks the actor-hit call at
-  `0x14031B44E` (original `call 0x140B7C350`): when client `rsi` has
-  `+0x8570 == 1` (Hall) and actor `rcx` has kind `+0x2E2 == 0`, it returns
-  `al=0` without calling `0x140B7C350`, so the actor's hit counter `+0x2ED`
-  and dead flag `+0x2E7` never change. Other hits call the original function.
-  Both paths jump back to `0x14031B453` (after the replaced call), because the
-  5-byte hook jump does not push a return address.
-- Snowman right-click nop stub `0x14262E4A6` (60 bytes, enabled by default;
-  `PEBBLE_CHAT_NOTICE_RIGHTCLICK=0` leaves it out) hooks the right-click
-  actor speech call at `0x14031C544` (original `call 0x140B83E80`). `rcx` is
-  `&client+0x130F8` (actor vector header: cap/ptr/len at `+0/+8/+0x10`),
-  `rdx` is the actor index and `r8` is the output event Vec. The stub skips
-  the call (`xor eax,eax`, resume at `0x14031C549`) when `rcx`, `[rcx+8]` or
-  `rdx < [rcx+0x10]` is invalid, and when the targeted actor kind
-  `+0x2E2 == 0` (snowman): right-clicking the Hall snowman does nothing (no
-  speech, sound or dialogue). Other actor kinds call `0x140B83E80` and then
-  resume at `0x14031C549`. The stub previously lived at `0x14262E5F3`; bytes
-  written there are read during startup and deterministically panicked the
-  client at `src/loadbar.rs:246` (`RefCell already mutably borrowed`) even
-  though the hook never executed before the menu. Moved next to the helper,
-  6/6 launches reach the menu.
-- Online list name style: the Tab player-list row loop calls the shared
-  name-style routine `0x1407F2340` at `0x1400AE255` with the roster entry's
-  `name_styles` byte (`0=plain`, `1=gold`/yellow, `2=pebble`/gradient). The
-  `online-list-style` mod hooks that call with a wrapper at `0x1422A3F70`
-  (`.text` padding) that maps style `2` to the plain path (`0`) with colours
-  from globals at `0x14233B3B0`/`0x14233B3B4` (`.data` padding): main
-  `#FF8C00` (donator orange, `0xFF008CFF` BGRA), shadow `#3F2300`
-  (`0xFF00233F`). The plain path colour instructions at `0x1407F27D4` and
-  `0x1407F2849` load from those globals (defaults white `#FFFFFF` / gray
-  `#3F3F3F`, restored after the orange call).
+- The clientside marker rendering and Hub snowman/right-click/Online-list
+  stubs are server-owned mods in `znw_pb-server/mods` (see their READMEs).
+  The game-side facts above (error arm, stack layout, printer, dealloc,
+  continuation) are what those mods build on.
 
 ## Anchor reference
 

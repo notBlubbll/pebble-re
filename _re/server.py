@@ -32,7 +32,6 @@ CLIENTS = {}
 SESSIONS = {}
 TELEPORT_REQUESTS = {}
 SIM_REALMS = {}
-HALL_SNOWMAN_ACTIVE = False
 PENDING_LEAVES = {}
 STATE = os.environ.get("PEBBLE_STATE_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "state")
 os.makedirs(STATE, exist_ok=True)
@@ -4076,36 +4075,6 @@ def promote_sim_authority(state):
     refresh_sim(realm, prefer=state["id"])
 
 
-def reset_hall_snowman_if_empty():
-    global HALL_SNOWMAN_ACTIVE
-    with lock:
-        if HALL_SNOWMAN_ACTIVE and not any(
-                peer.get("joined") and (peer.get("realm") or {}).get("kind") == "hall"
-                and not is_real_hall(peer.get("realm"))
-                for peer in SESSIONS.values()):
-            HALL_SNOWMAN_ACTIVE = False
-
-
-def maybe_spawn_hall_snowman(c, state, realm):
-    """Ask one Hall client to spawn the single walking hub snowman actor."""
-    global HALL_SNOWMAN_ACTIVE
-    if (not isinstance(realm, dict) or realm.get("kind") != "hall" or is_real_hall(realm)
-            or not state.get("client_info") or not state.get("joined")
-            or state.get("pos") is None):
-        return
-    with lock:
-        if HALL_SNOWMAN_ACTIVE:
-            return
-        HALL_SNOWMAN_ACTIVE = True
-    if SYNC_SIM:
-        refresh_sim(realm, prefer=state["id"])
-    try:
-        send(c, {"type": "error", "message": "\x01\x03snowman"})
-        log(f"hall snowman spawn requested for {state.get('name')}")
-    except OSError:
-        pass
-
-
 def finite_number(value):
     if type(value) not in (int, float):
         return False
@@ -4697,8 +4666,6 @@ def handle(c, addr):
                     broadcast_pose(state, motion)
                     maybe_send_day_clock(c, state)
                     maybe_prune_ground(state.get("realm"))
-                    if (state.get("realm") or {}).get("kind") == "hall":
-                        maybe_spawn_hall_snowman(c, state, state.get("realm"))
                     maybe_enter_hall_home_portal(c, state, pos)
             elif t == "portal_lead":
                 # This describes a portal's destination, not a crossing event.
@@ -5840,7 +5807,6 @@ def handle(c, addr):
                         relay_outfit(state)
             elif t == "client_info":
                 state["client_info"] = True
-                maybe_spawn_hall_snowman(c, state, realm)
             elif t == "wearing":
                 pass
             elif t == "watch_realms":
@@ -5883,7 +5849,6 @@ def handle(c, addr):
                 SESSIONS.pop(state["id"], None)
                 if state.get("joined"):
                     clear_vehicle_rider(state.get("realm"), state["id"])
-                reset_hall_snowman_if_empty()
                 refresh_friend_presence(state["id"])
                 for key in list(TELEPORT_REQUESTS):
                     if state["id"] in key:
@@ -6516,7 +6481,6 @@ def join_realm(c, state, r):
         refresh_friend_presence(state["id"])
         if previous != r:
             refresh_sim(previous)
-            reset_hall_snowman_if_empty()
         refresh_sim(r)
 
 backfill_graves_from_progress()

@@ -3,6 +3,12 @@
 Working notes for agents in this repo. Project overview is in `README.md`, wire format in
 `docs/protocol/PROTOCOL.md`, decompilation assessment in `_re/FINDINGS.md`.
 
+## Mod ownership
+
+Mods that exist because of our server or Hub (markers, Hub rules, our feature set) live in
+`znw_pb-server/mods/<name>/`, never in pebble-re, even though they are clientside mods.
+pebble-re pins znw via the `mods/znw` git submodule; bump the gitlink when znw's mods change.
+
 ## Binary Ninja (primary RE tool)
 
 Binary Ninja Personal 5.3.9757 is installed locally and cracked. Use it for all x86-64

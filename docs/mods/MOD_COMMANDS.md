@@ -16,7 +16,7 @@ private-server mods in this repository.
 ### Clientside mods (built-in Python memory patches)
 
 ```powershell
-# List every built-in mod and patch (93 patches from 15 mods)
+# List every built-in mod and patch (68 patches from 11 built-in mods)
 mods\launch.cmd
 
 # Verify against the installed 2026121602 Pebble.exe (writes nothing)
@@ -33,8 +33,10 @@ mods\launch.cmd --launch
 mods\launch.cmd --launch --copy
 ```
 
-- Default mod set: all 15 built-in Python mods in `mods/clientside/src/`
-(including `test-realm`, `styled-chat-format`, `night-vision` and `summon-1602`). The 1207
+- Default mod set: the 11 built-in Python mods in `mods/clientside/src/`
+(including `test-realm`, `styled-chat-format` and `summon-1602`); the server-owned mods
+in `mods/znw/mods` load on top when the submodule (or a sibling/`PEBBLE_EXTRA_MODS`
+root) is present. The 1207
   `summon-unlocker` is not enabled; `summon-1602` supplies 1602 `/summon <mob>`
   for the 27 known 1602 mob kinds. No `.pbmod` files are needed; `.pbmod` is
   an optional export format via `--mod FILE.pbmod` / `--mods-dir DIR` or
@@ -119,36 +121,18 @@ validation, world state, and damage it chooses to send.
   immediately in the Hall (`0x8570 == 1`). The 1207 max-health routine was
   `0x1400C61D0` and the damage hook `0x1401FE480`.
 
-### `.speed <1-5>`
+### `.speed <1-5>` (server-owned mod)
 
-**Mod:** `speed-command` (0.2.0, 5 patches)
+**Mod:** `hub_speed` in [`znw_pb-server/mods/hub_speed`](https://github.com/notBlubbll/znw_pb-server/tree/main/mods/hub_speed) - loaded as an extra mod (see "Extra mods").
 
-```text
-/speed 1       # 1x (default)
-/speed 3       # 3x
-/speed 5       # 5x
-```
+- Sets a local 1x-5x multiplier on the per-tick speed stat (`client+0x145EC`)
+  and doubles it automatically inside the Hall. Valid values are admin-only
+  (`client+0xB550`); non-admins fall through and the server replies
+  `Speed is admin-only.`, invalid values get `Use /speed <1-5>.`.
+- The mod's README documents the hooks (`0x14003FB72`, `0x1402D92A9`) and the
+  `.tls` cave.
 
-- Sets a local multiplier from 1x to 5x on the per-tick speed stat
-  (`client+0x145EC`, companion `0x145F0`; the same stat Boots of Swiftness
-  raises by `+0.25` to 125%). The Equipment speed readout and walking speed
-  scale together.
-- **Admin-only:** a valid `.speed <1-5>` / `/speed <1-5>` is accepted only
-  when the creative/operator mode byte `client+0xB550` is non-zero (the local
-  server uses `PEBBLE_ADMIN_USERS`, default `test`). Non-admins fall through
-  to the local server, which replies `Speed is admin-only.`.
-- **Automatic Hall speed:** entering the Hall (`client+0x8570 == 1`) sets 2x
-  for everyone; leaving the Hall for Home or a dimension restores 1x. A
-  manual admin `.speed N` overrides until the next realm change.
-- Prints `Speed set.` and consumes the line client-side when accepted.
-- Invalid values (`.speed`, `.speed 0`, `.speed 6`, `.speed 9`) fall through
-  to the proxy/server, which replies `Use /speed <1-5>.`.
-- The multiplier resets to 1x when the client restarts.
-- **1602 anchors:** chat hook `0x14003FB72`; stat hook `0x1402D92A9`
-  (`movss [rsi+0x145EC], xmm0`, resume `0x1402D92B1`); speed helper
-  `0x1402B7310` (Boots bonus and 0.25..1.5 clamp); admin gate `0xB550`;
-  realm `0x8570`; stub in `.tls` padding at `0x142B66010`. The 1207 stat field
-  was `0xE6C4` and the admin gate `0x5EC8`/`0x5ECA`.
+
 
 ### `.tp <x> <y> <z>` coordinate teleport
 
@@ -313,27 +297,18 @@ exercised in a real client. Use only with a throwaway profile.
   `0x14006ECD5`; the stub lives in PE header slack at `0x318`. In 1207 the
   hook was `0x14006880A` and send `0x1411A1A70`.
 
-### Chat notice and channels
-
-**Mod:** `chat-notice` (0.2.8, 8 patches) - no user command.
-
-- The local server sends colored notices as `error` messages whose text
-  starts with the two-byte marker `0x01 0x02`, a one-byte color code, then the
-  text. The mod rewrites the marker to UTF-8 `§<color>`, prints the line
-  through the client chat printer `0x1402C37B0`, and skips the original red
-  error handling. Non-matching errors run the original handler unchanged.
-  The same path prints the private server's command replies (head-less local
-  command lines, see section 4).
-- **1602 anchors:** hook `0x140341AA1`, resume `0x140341AA9`, stub in
-  `.reloc` padding at `0x142B8E794`; Error discriminant `0x69`. Only the
-  dispatcher path with `[client+0x8028] == 0` reaches this arm; the other
-  path drops Error strings at `0x140353338`.
+### Chat channels
 
 **Mod:** `chat-channels` (0.1.0, 1 patch) - no user command.
 
 - NOPs the branch at `0x140047CFD` so Global/World/Friends selections are sent
   as `channel_chat` with their `global`/`friends` flags instead of untagged
   `chat`. The per-process latch is `client+0xB982`.
+
+The server notice / marker handling (`0x01 0x02` chat lines, killall and the
+extension marker table) is the server-owned `chat_notice` mod in
+[`znw_pb-server/mods/chat_notice`](https://github.com/notBlubbll/znw_pb-server/tree/main/mods/chat_notice);
+see "Extra mods".
 
 ### Pose motion and illumination
 
@@ -350,6 +325,56 @@ exercised in a real client. Use only with a throwaway profile.
   the Hall (void sky + sky-light subtraction) receive full illumination; Home
   and normal dimensions keep the original curve. Face shading and corner AO
   stay intact.
+
+### Extra mods (server-owned mods from `znw_pb-server`)
+
+Mods that exist because of our server or Hub live in
+[`znw_pb-server`](https://github.com/notBlubbll/znw_pb-server) under `mods/`, one
+folder per mod, and are loaded by pebble-re's launcher as **extra mods**. pebble-re
+pins them with the `mods/znw` git submodule.
+
+Roots, in priority order (de-duplicated by entry-module name, first wins):
+
+1. `PEBBLE_EXTRA_MODS` - os.pathsep-separated directories,
+2. `<pebble-re>\..\znw_pb-server\mods` (sibling checkout),
+3. `<pebble-re>\mods\znw\mods` (submodule).
+
+A root is one directory of mod folders; a folder with exactly one
+`*_1602.py`/`*_1207.py` entry module is one mod (loose entry files in the root also
+`--no-extra-mods`, or an explicitly empty `PEBBLE_EXTRA_MODS`, disables all
+roots. An uninitialised submodule prints
+`znw_pb-server submodule not initialised - run: git submodule update --init mods/znw`.
+
+**The extra-mod contract** (see `znw_pb-server/mods/README.md` for the reference):
+
+- File naming: `<mod>/<mod>_1602.py` (or `_1207.py` for the old build).
+- Module interface: `mods(source) -> list[dict]`. Each dict has the same shape as
+  a built-in roster entry: `name`, `version`, `target_build`, `target_sha256`,
+  `description`, `patches`. Patches are `{"name", "va"|"offset", "original",
+  "patch"}` and are verified and checked for overlaps exactly like built-ins.
+- Every mod folder of a root is on `sys.path` while it loads, so an entry module
+  can `import chat_notice_1602` and use its constants.
+- Two mods may claim the same address with the same `original` bytes: the later
+  patch wins and the earlier is dropped (used for marker-table slots).
+
+**Marker extension table.** `chat_notice` handles `0x01 0x02` (chat line) and
+`0x01 0x04` (killall) itself. For an error message `0x01 <byte>` with `<byte>`
+in `0x10..0x1F` it calls `EXT_MARKER_TABLE[byte - 0x10]` (`0x14262E818`, 16 qwords,
+every slot initialised to a shared `ret`). A mod claims a slot with
+`chat_notice_1602.extra_marker_patch(byte, handler_va)`. Handler ABI: `rcx` =
+client, `r10` = message pointer, `r9` = message length, normal Win64 stack with
+the return address; preserve nonvolatile registers and `ret`. Any other
+`0x01 <byte>` falls through to the client's original red error path.
+
+| byte | owner |
+|------|-------|
+| `0x10` | Hub snowman (`hub_snowman`) |
+| `0x11`, `0x12` | Hub potlings (`hub_potlings`, in progress) |
+| `0x13..0x1F` | free |
+
+Testing: each mod ships its tests in its folder and they run against the pebble-re
+checkout on `PYTHONPATH` with a fake `LOCALAPPDATA` (see the mod README), e.g.
+`python mods\hub_snowman\tests\test_hub_snowman.py`.
 
 ## 3. Proxy commands (`_re/proxy.py`)
 
@@ -408,9 +433,9 @@ reaches the proxy.
   present.
 - `.tp <x> <y> <z>` is parsed by the proxy as a fallback, but actual local
   teleport movement comes from `tp-command`; see the client-side section.
-- `.speed` is handled by `speed-command` when the value is 1-5 and the admin
-  gate passes; otherwise the proxy replies `Use /speed <1-5>.` (the local
-  server can reply `Speed is admin-only.`).
+- `.speed` is handled by the server-owned znw `hub_speed` mod when it is loaded,
+  the value is 1-5 and the admin gate passes; otherwise the proxy replies
+  `Use /speed <1-5>.` (the local server can reply `Speed is admin-only.`).
 - `/gold`, `/spawn`, `/setspawn`, `/spawnpoint`, `/fly` and `/hub` are handled
   by `slash-prefix` (or the local server) before the proxy; `/clearchat` is
   stock and `/cc`/`/cls` call the stock dispatcher. Use the `/` forms shown in
@@ -435,8 +460,8 @@ reaches the proxy.
 These are implemented by `_re/server.py` with optional policies in
 `mods/private_server/commands/` and `mods/mitm/commands/`.
 
-All emulator command replies are head-less `chat-notice` marker lines by
-default: an `error` message with `\x01\x02` + color `7` + text, printed
+All emulator command replies are head-less marker lines by default (printed
+by the server-owned `chat_notice` mod when it is loaded): an `error` message with `\x01\x02` + color `7` + text, printed
 locally like native command output. `PEBBLE_COMMAND_NOTICE` (`local` default,
 `cheats`, `styled`, `error`) and `PEBBLE_COMMAND_NOTICE_COLOR` (default `7`)
 select the shape; see [`docs/server/LOCAL_SERVER.md`](../server/LOCAL_SERVER.md).
@@ -450,8 +475,8 @@ select the shape; see [`docs/server/LOCAL_SERVER.md`](../server/LOCAL_SERVER.md)
 | `.time [query]`, `.time set <day\|morning\|noon\|sunset\|evening\|night\|midnight\|dawn\|sunrise\|number>`, `.time add <number>`, `.time <day\|noon\|night\|...>` | emulator dot command | Set/query the local clock and send a matching `clock` frame. Day lock (`time=1000`, resynced every 0.5 s) is on by default; set `PEBBLE_DAY_LOCK=0` to disable. |
 | `.day`, `.day-on`, `.day-off`, `.night` | emulator dot command | Day/night helpers mirroring the proxy: `.day`/`.day-on` enable day lock at 1000, `.night` sets 13000 and disables it, `.day-off` disables it. |
 | `.hub` | emulator dot command | Join OUR Hub Hall and reply `Joining Hall`. With `slash-prefix`, `/hub` arms the Hall-spawn snap first and reaches this as `.hub`. |
-| `.hall`, `/hall` | emulator dot command | Join the real (official) Hall read-only, replying `Joining the real Hall`. Same Hall wire shape as `.hub` (the client renders its built-in Hall base) but a separate `hall:real-hall` storage key, so it shows only the official overlay (`PEBBLE_REAL_HALL_CELLS`; default `_re/hall_cells.txt` when captured, otherwise empty = the client's baked-in Hall) and none of our edits, signs, chests, snowman or portals. `joined` mirrors the official Hall (`editable:false`) and the server sends NO `teleported` (any teleport into the real Hall makes the client drop the connection); with `slash-prefix`, `/hall` arms the same client-side Hall-spawn snap as `/hub` before becoming `.hall`. Block and sign edits are rejected with `The real Hall is read-only.` and the client's change is reverted. The Hub portal inside the real Hall previews OUR Hub (one bounded `realm_peek` page) and entering it joins OUR Hall like `.hub`; `/hub`, `.home` and `.go` keep their normal meaning. |
-| `.killall`, `/killall` | emulator dot command | Kill all mobs in the current world: broadcasts the `\x01\x04killall` marker to every joined client in the realm; `chat-notice` clears the local mob Vec (`client+0x420`), the authority's next `mob_frame` syncs followers, and the command prints `Killed all mobs.`. |
+| `.hall`, `/hall` | emulator dot command | Join the real (official) Hall read-only, replying `Joining the real Hall`. Same Hall wire shape as `.hub` (the client renders its built-in Hall base) but a separate `hall:real-hall` storage key, so it shows only the official overlay (`PEBBLE_REAL_HALL_CELLS`; default `_re/hall_cells.txt` when captured, otherwise empty = the client's baked-in Hall) and none of our edits, signs, chests or portals. `joined` mirrors the official Hall (`editable:false`) and the server sends NO `teleported` (any teleport into the real Hall makes the client drop the connection); with `slash-prefix`, `/hall` arms the same client-side Hall-spawn snap as `/hub` before becoming `.hall`. Block and sign edits are rejected with `The real Hall is read-only.` and the client's change is reverted. The Hub portal inside the real Hall previews OUR Hub (one bounded `realm_peek` page) and entering it joins OUR Hall like `.hub`; `/hub`, `.home` and `.go` keep their normal meaning. |
+| `.killall`, `/killall` | emulator dot command | Kill all mobs in the current world: broadcasts the `\x01\x04killall` marker to every joined client in the realm; `chat_notice` (znw extra mod) clears the local mob Vec (`client+0x420`), the authority's next `mob_frame` syncs followers, and the command prints `Killed all mobs.`. |
 | `.pos`, `.coords` | emulator dot command | Report the player's current coordinates (`Position: x, y, z`) in chat; `/pos` and `/coords` reach it after slash-prefix rewriting. |
 | `.tp <x> <y> <z>` | emulator dot command | Teleport with absolute or `~` relative coordinates and print `Teleported to x, y, z.`; `/tp` reaches it after slash-prefix rewriting (the `tp-command` client mod also teleports locally). |
 | `.up <n>`, `.down <n>` | emulator dot command | Move `n` blocks straight up/down (1-1024) from the latest position through the `.tp` path: same `teleported` frame and `Teleported to x, y, z.` reply. `/up <n>` and `/down <n>` reach it after slash-prefix rewriting. |
@@ -501,19 +526,15 @@ path; these are local-emulator conveniences, not official-server mods.
 | `v-trigger` | 0.3.0 | 2 | Experimental `/v` proxy/emulator spectator trigger. |
 | `tp-command` | 0.2.0 | 2 | `.tp` / `/tp` coordinate teleport. |
 | `god-mode` | 0.4.0 | 3 | `.godmode` (alias `.god`) damage immunity and `.heal`. |
-| `speed-command` | 0.2.0 | 5 | `.speed <1-5>` admin-only speed multiplier; automatic 2x in Hall and 1x outside. |
 | `slash-prefix` | 0.6.4 | 16 | Single-`/` custom prefix, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/setspawn`/`/spawnpoint`, `/hub`, `/clearchat`, `/cc`, `/cls`, `/summon` routing, WorldEdit `//` routing in local routing (incl. `//replace`, `//copy`, `//paste`; server routing leaves `//` untouched). |
 | `pose-motion` | 0.1.0 | 1 | Always sends `pose_motion` with the packed motion u64 (head pitch). |
 | `tpa-unlocker` | 1.2.0 | 6 | Bypasses Magic Mirror gates for `/tpa`, `/visit`, `/home` and the friends panel. |
 | `chat-channels` | 0.1.0 | 1 | Forces channel-aware chat sending (`channel_chat` with Global/World/Friends flags) instead of untagged `chat`. |
-| `chat-notice` | 0.2.8 | 8 | Prints marked local-server notices/greetings and command replies through the chat printer with their requested color; handles the snowman marker/immunity and the `/killall` marker. The validated right-click nop (no dialogue/speech/sound for Hall snowmen) is enabled by default; `PEBBLE_CHAT_NOTICE_RIGHTCLICK=0` leaves it out. |
 | `styled-chat-format` | 0.3.0 | 9 | Rewrites native `styled_chat` entries to colored `Name >> Text` with portraits; adds four native gradient palettes; marks `.rdata` executable and enables section-sign colors. |
-| `online-list-style` | 0.1.0 | 5 | Renders the viewer's own Online list name in donator orange `#FF8C00`; remote players keep the default yellow gold style. |
-| `night-vision` | 1.0.0 | 5 | Automatic Night Vision (effect id 4) in the Hall, refreshed every ~30 s with a 60 s duration. |
 | `summon-1602` | 0.2.0 | 3 | Client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26`, plus `SUMMON_SYNC` ping. |
-| `native-rust` (experimental) | 0.1.0 | 1 hook | Opt-in compiled Rust native mods from `mods/native/pebble_native` (`--native-mods`): the `chat_notice.immune` template replaces the chat-notice Hall snowman immune assembly stub. Off by default; `--copy` unsupported. |
+| `native-rust` (experimental) | 0.1.0 | 1 hook | Opt-in compiled Rust native mods from `mods/native/pebble_native` (`--native-mods`): the `chat_notice.immune` template replaces the Hub snowman hit-immunity stub (now in znw `hub_snowman`, patch ids `immune-stub` / `snowman-immune`). Off by default; `--copy` unsupported. |
 
-Default total: **93 patches from 15 mods**. The obsolete 1207 `summon-unlocker`
+Default total: **68 patches from 11 built-in mods**. The server-owned mods from `znw_pb-server/mods` (chat_notice, hub_snowman, hub_speed, hub_night_vision, hub_online_list_style) add 43 patches when the extra-mods roots are present. The obsolete 1207 `summon-unlocker`
 (6 patches if exported) is not in the default set and is replaced by
 `summon-1602`. `full-illumination` is archived (off by default; opt in with
 `--archived`).
@@ -530,7 +551,7 @@ build `2026121602`, SHA-256
 `ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`,
 45,645,824 bytes, image base `0x140000000`. Values are static (PE parsing,
 `.pdata`, Capstone, byte/string scans), with live local-server verification of
-the 1602 client for login/join, chat-notice greetings and server sync; the
+the 1602 client for login/join, marker greetings and server sync; the
 official server was not contacted. The 1207 values are the documented
 historical baseline.
 
@@ -636,7 +657,7 @@ handlers may exist in another form, but the mods provide the local behaviour:
 | `/heal` | absent | `god-mode`: max health `0x1400CF400`, health `0x145A4` |
 | `/fly` | absent | `slash-prefix`: capability `0x14DF5`, toggle `0x1460B` |
 | `/spawnpoint` | absent | `slash-prefix`: spawn `0x1474C`/`0x14754`, respawn copy `0x14404`/`0x1440C` |
-| `/speed` | absent | `speed-command`: admin gate `0xB550`, stat `0x145EC` |
+| `/speed` | absent | `hub_speed` (znw): admin gate `0xB550`, stat `0x145EC` |
 | `/summon` | absent | `slash-prefix` rewrites to `.s`; `summon-1602` spawns known mobs, `.s item` uses proxy mirror |
 
 ### Caveats
@@ -647,7 +668,7 @@ handlers may exist in another form, but the mods provide the local behaviour:
   physics skip, not a byte-identical stock `/fly` handler (none remains).
 - The creative-inventory callers are inventory-insertion sites, but the exact
   UI gesture for each is not proven.
-- `chat-notice` only catches the Error arm on the `[client+0x8028] == 0`
-  dispatcher path; the other path drops Error strings.
+- The server-owned `chat_notice` mod only catches the Error arm on the
+  `[client+0x8028] == 0` dispatcher path; the other path drops Error strings.
 - Static analysis only: no command or patch was run against a live server.
 

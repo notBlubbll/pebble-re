@@ -7,8 +7,10 @@ an optional portable export format:
 """
 import argparse
 from pathlib import Path
+import importlib.util
 import os
 import struct
+import sys
 
 from . import pbmod, unlock_1207
 
@@ -132,53 +134,6 @@ def god_mode(source):
     }
 
 
-def speed_command(source):
-    """Package the `.speed 1-5` speed-stat command and per-tick stat hook."""
-    import pefile
-    from . import speed_1207 as bridge
-
-    pe = pefile.PE(data=bytes(source), fast_load=True)
-    tls = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".tls")
-    old_size = tls.Misc_VirtualSize
-    spare = tls.SizeOfRawData - old_size
-    cave = tls.PointerToRawData + old_size
-    stub_address = bridge.IMAGE_BASE + tls.VirtualAddress + old_size
-    if stub_address != bridge.STUB_ADDRESS:
-        raise ValueError("unexpected .tls padding address")
-    stub = bridge.make_stub(stub_address)
-    if len(stub) > spare:
-        raise ValueError("speed-command stub does not fit .tls padding")
-    if source[cave:cave + spare] != bytes(spare):
-        raise ValueError("expected empty .tls padding is unavailable")
-    header = tls.get_file_offset()
-    return {
-        "name": "speed-command",
-        "version": "0.2.0",
-        "target_build": 2026121602,
-        "target_sha256": bridge.SOURCE_SHA256,
-        "description": ("Adds `.speed <1-5>` (and `/speed <1-5>`) as a local client-side "
-                        "speed-stat multiplier. The chat line is consumed locally; the "
-                        "per-tick speed stat at client+0x145EC (the same stat Boots of "
-                        "Swiftness raises) is multiplied before it is stored, so the "
-                        "Equipment speed readout and movement scale together."),
-        "patches": [
-            {"name": "map-tls-padding", "offset": header + 8,
-             "original": struct.pack("<I", old_size),
-             "patch": struct.pack("<I", tls.SizeOfRawData)},
-            {"name": "tls-executable", "offset": header + 0x24,
-             "original": struct.pack("<I", tls.Characteristics),
-             "patch": struct.pack("<I", tls.Characteristics | 0x20000000)},
-            {"name": "stub", "offset": cave,
-             "original": source[cave:cave + len(stub)],
-             "patch": stub},
-            {"name": "chat-hook", "va": bridge.CHAT_HOOK,
-             "original": bridge.CHAT_ORIGINAL,
-             "patch": bridge.make_chat_jump(stub_address)},
-            {"name": "stat-hook", "va": bridge.STAT_HOOK,
-             "original": bridge.STAT_ORIGINAL,
-             "patch": bridge.make_stat_jump(stub_address)},
-        ],
-    }
 
 
 def slash_prefix(source, worldedit_routing="local"):
@@ -414,137 +369,8 @@ def styled_chat_format(source):
     }
 
 
-def online_list_style(source):
-    """Package the Online-list donator-orange self-name style patch."""
-    import pefile
-    from . import online_list_style_1207 as bridge
-    pe = pefile.PE(data=bytes(source), fast_load=True)
-    checks = (
-        (bridge.WRAPPER_VA, bridge.WRAPPER_ORIGINAL, "wrapper padding"),
-        (bridge.CALL_VA, bridge.CALL_ORIGINAL, "Online-list call"),
-        (bridge.MAIN_COLOR_VA, bridge.MAIN_COLOR_ORIGINAL, "plain main colour"),
-        (bridge.SHADOW_COLOR_VA, bridge.SHADOW_COLOR_ORIGINAL, "plain shadow colour"),
-        (bridge.GLOBALS_VA, bridge.GLOBALS_ORIGINAL, "colour globals padding"),
-    )
-    for va, original, label in checks:
-        offset = pe.get_offset_from_rva(va - bridge.IMAGE_BASE)
-        if source[offset:offset + len(original)] != original:
-            raise ValueError(f"unexpected original {label} bytes")
-    return {
-        "name": "online-list-style",
-        "version": "0.1.0",
-        "target_build": 2026121602,
-        "target_sha256": bridge.SOURCE_SHA256,
-        "description": ("Renders the viewer's own Online list name (style pebble) "
-                        "in donator orange #FF8C00; remote players keep the default "
-                        "yellow gold style."),
-        "patches": [
-            {"name": "wrapper", "va": bridge.WRAPPER_VA,
-             "original": bridge.WRAPPER_ORIGINAL, "patch": bridge.WRAPPER},
-            {"name": "call-hook", "va": bridge.CALL_VA,
-             "original": bridge.CALL_ORIGINAL, "patch": bridge.make_call_patch()},
-            {"name": "main-color", "va": bridge.MAIN_COLOR_VA,
-             "original": bridge.MAIN_COLOR_ORIGINAL,
-             "patch": bridge.MAIN_COLOR_PATCH},
-            {"name": "shadow-color", "va": bridge.SHADOW_COLOR_VA,
-             "original": bridge.SHADOW_COLOR_ORIGINAL,
-             "patch": bridge.SHADOW_COLOR_PATCH},
-            {"name": "color-globals", "va": bridge.GLOBALS_VA,
-             "original": bridge.GLOBALS_ORIGINAL,
-             "patch": bridge.make_globals_patch()},
-        ],
-    }
 
 
-def chat_notice(source, rightclick=None):
-    """Package the local colored chat-notice injection hook.
-
-    The snowman right-click nop is enabled by default; set
-    ``PEBBLE_CHAT_NOTICE_RIGHTCLICK=0`` to leave it out.
-    """
-    import pefile
-    from . import chat_notice_1207 as bridge
-
-    include_rightclick = bridge.rightclick_enabled() if rightclick is None else bool(rightclick)
-
-    pe = pefile.PE(data=bytes(source), fast_load=True)
-    reloc = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".reloc")
-    old_size = reloc.Misc_VirtualSize
-    spare = reloc.SizeOfRawData - old_size
-    cave = reloc.PointerToRawData + old_size
-    stub_address = bridge.IMAGE_BASE + reloc.VirtualAddress + old_size
-    if stub_address != bridge.STUB_ADDRESS:
-        raise ValueError("unexpected reloc padding address")
-    stub = bridge.make_stub(stub_address)
-    helper = bridge.make_helper()
-    snowman = bridge.make_snowman()
-    immune = bridge.make_immune_stub()
-    rightclick = bridge.make_rightclick_stub() if include_rightclick else b""
-    if len(stub) > spare:
-        raise ValueError("chat-notice stub does not fit reloc padding")
-    if source[cave:cave + spare] != bytes(spare):
-        raise ValueError("expected empty reloc padding is unavailable")
-    helper_off = pe.get_offset_from_rva(bridge.HELPER_ADDRESS - bridge.IMAGE_BASE)
-    snowman_off = pe.get_offset_from_rva(bridge.SNOWMAN_HANDLER - bridge.IMAGE_BASE)
-    immune_off = pe.get_offset_from_rva(bridge.IMMUNE_STUB_ADDRESS - bridge.IMAGE_BASE)
-    rightclick_off = pe.get_offset_from_rva(bridge.RIGHTCLICK_STUB_ADDRESS - bridge.IMAGE_BASE)
-    if source[helper_off:helper_off + len(helper)] != bytes(len(helper)):
-        raise ValueError("expected empty .rdata helper space is unavailable")
-    if source[snowman_off:snowman_off + len(snowman)] != bytes(len(snowman)):
-        raise ValueError("expected empty .rdata snowman space is unavailable")
-    if source[immune_off:immune_off + len(immune)] != bytes(len(immune)):
-        raise ValueError("expected empty .rdata immune stub space is unavailable")
-    if include_rightclick and source[rightclick_off:rightclick_off + len(rightclick)] != bytes(len(rightclick)):
-        raise ValueError("expected empty .rdata right-click stub space is unavailable")
-    immune_hook = pe.get_offset_from_rva(bridge.IMMUNE_HOOK - bridge.IMAGE_BASE)
-    if source[immune_hook:immune_hook + len(bridge.IMMUNE_ORIGINAL)] != bridge.IMMUNE_ORIGINAL:
-        raise ValueError("unexpected original actor-hit call")
-    rightclick_hook = pe.get_offset_from_rva(bridge.RIGHTCLICK_HOOK - bridge.IMAGE_BASE)
-    if include_rightclick and source[rightclick_hook:rightclick_hook + len(bridge.RIGHTCLICK_ORIGINAL)] != bridge.RIGHTCLICK_ORIGINAL:
-        raise ValueError("unexpected original right-click actor speech call")
-    header = reloc.get_file_offset()
-    return {
-        "name": "chat-notice",
-        "version": "0.2.8",
-        "target_build": 2026121602,
-        "target_sha256": bridge.SOURCE_SHA256,
-        "description": ("Intercepts marked error messages from the local server and "
-                        "prints them through the client's local chat printer with the "
-                        "requested color code instead of showing a red error; a second "
-                        "marker spawns the wandering, damage-immune Hall snowman "
-                        "villager actor with varied appearance; a third marker clears "
-                        "the local mob vector for /killall. The right-click speech nop "
-                        "skips speech/sound/dialogue for snowmen and is enabled by "
-                        "default (PEBBLE_CHAT_NOTICE_RIGHTCLICK=0 disables it)."),
-        "patches": [
-            {"name": "map-reloc-padding", "offset": header + 8,
-             "original": struct.pack("<I", reloc.Misc_VirtualSize),
-             "patch": struct.pack("<I", reloc.SizeOfRawData)},
-            {"name": "reloc-executable", "offset": header + 0x24,
-             "original": struct.pack("<I", reloc.Characteristics),
-             "patch": struct.pack("<I", reloc.Characteristics | 0x20000000)},
-            {"name": "stub", "offset": cave,
-             "original": source[cave:cave + len(stub)],
-             "patch": stub},
-            {"name": "helper", "va": bridge.HELPER_ADDRESS,
-             "original": bytes(len(helper)), "patch": helper},
-            {"name": "snowman-handler", "va": bridge.SNOWMAN_HANDLER,
-             "original": bytes(len(snowman)), "patch": snowman},
-            {"name": "immune-stub", "va": bridge.IMMUNE_STUB_ADDRESS,
-             "original": bytes(len(immune)), "patch": immune},
-            {"name": "snowman-immune", "va": bridge.IMMUNE_HOOK,
-             "original": bridge.IMMUNE_ORIGINAL,
-             "patch": bridge.make_immune_jump()},
-            *(({"name": "rightclick-stub", "va": bridge.RIGHTCLICK_STUB_ADDRESS,
-                "original": bytes(len(rightclick)), "patch": rightclick},
-               {"name": "snowman-rightclick-nop", "va": bridge.RIGHTCLICK_HOOK,
-                "original": bridge.RIGHTCLICK_ORIGINAL,
-                "patch": bridge.make_rightclick_jump()}) if include_rightclick else ()),
-            {"name": "hook", "va": bridge.HOOK,
-             "original": bridge.ORIGINAL,
-             "patch": bridge.make_hook_jump(stub_address)},
-        ],
-    }
 
 
 def pose_motion(source):
@@ -606,55 +432,6 @@ def tpa_unlocker():
         ],
     }
 
-def night_vision(source):
-    """Package the automatic Hall Night Vision effect mod."""
-    import pefile
-    from . import night_vision_1602 as bridge
-
-    pe = pefile.PE(data=bytes(source), fast_load=True)
-    stub_off = pe.get_offset_from_rva(bridge.STUB_ADDRESS - bridge.IMAGE_BASE)
-    if source[stub_off:stub_off + len(bridge.STUB)] != bytes(len(bridge.STUB)):
-        raise ValueError("expected empty .data tail space is unavailable")
-    hook_off = pe.get_offset_from_rva(bridge.HOOK - bridge.IMAGE_BASE)
-    if source[hook_off:hook_off + len(bridge.HOOK_ORIGINAL)] != bridge.HOOK_ORIGINAL:
-        raise ValueError("unexpected original night-vision hook instructions")
-    max_off = pe.get_offset_from_rva(bridge.MAX_DURATION_VA - bridge.IMAGE_BASE)
-    if source[max_off:max_off + 4] != bridge.MAX_DURATION_ORIGINAL:
-        raise ValueError("unexpected effect duration constant")
-    if source[bridge.DATA_CHARS_OFFSET:bridge.DATA_CHARS_OFFSET + 4] != bridge.DATA_CHARS_ORIGINAL:
-        raise ValueError("unexpected .data characteristics")
-    if source[bridge.BSS_VSIZE_OFFSET:bridge.BSS_VSIZE_OFFSET + 4] != bridge.BSS_VSIZE_ORIGINAL:
-        raise ValueError("unexpected .bss VirtualSize")
-    return {
-        "name": "night-vision",
-        "version": "1.0.0",
-        "target_build": 2026121602,
-        "target_sha256": bridge.SOURCE_SHA256,
-        "description": ("Gives Night Vision (effect id 4) in the Hall, refreshed "
-                        "every ~30 s with a 60 s duration. Hooks the per-tick "
-                        "player update at 0x1402d92b1, calls the client's "
-                        "effect apply routine 0x1401ab430 twice, raises the "
-                        "generic effect refresh ceiling from 8 s to 60 s, and "
-                        "keeps its tick counter in extended .bss space. The "
-                        "effect is applied immediately on entering the Hall "
-                        "and does not run in Home/dimensions."),
-        "patches": [
-            {"name": "data-executable", "offset": bridge.DATA_CHARS_OFFSET,
-             "original": bridge.DATA_CHARS_ORIGINAL,
-             "patch": bridge.DATA_CHARS_PATCH},
-            {"name": "bss-state-space", "offset": bridge.BSS_VSIZE_OFFSET,
-             "original": bridge.BSS_VSIZE_ORIGINAL,
-             "patch": bridge.BSS_VSIZE_PATCH},
-            {"name": "max-effect-duration", "va": bridge.MAX_DURATION_VA,
-             "original": bridge.MAX_DURATION_ORIGINAL,
-             "patch": bridge.MAX_DURATION_PATCH},
-            {"name": "stub", "va": bridge.STUB_ADDRESS,
-             "original": bytes(len(bridge.STUB)), "patch": bridge.make_stub()},
-            {"name": "hook", "va": bridge.HOOK,
-             "original": bridge.HOOK_ORIGINAL,
-             "patch": bridge.make_hook_jump()},
-        ],
-    }
 
 
 def summon_1602(source):
@@ -696,8 +473,171 @@ def summon_1602(source):
     }
 
 
-def default_mods(source, worldedit_routing="local"):
-    """Return the default built-in clientside mod roster for 2026121602.
+EXTRA_ENV = "PEBBLE_EXTRA_MODS"
+EXTRA_SUFFIXES = ("_1602.py", "_1207.py")
+ZNW_DIR = "znw_pb-server"
+
+
+def repo_root():
+    """The pebble-re checkout root (this file is mods/clientside/src/...)."""
+    return Path(__file__).resolve().parents[3]
+
+
+def sibling_mods_root():
+    """The user's sibling znw_pb-server checkout, next to this pebble-re clone."""
+    return repo_root().parent / ZNW_DIR / "mods"
+
+
+def submodule_mods_root():
+    """The znw_pb-server git submodule checkout inside this pebble-re clone."""
+    return repo_root() / "mods" / "znw" / "mods"
+
+
+def _extra_entries(root):
+    """Return ``[(entry_path, mod_name)]`` for one extra-mods root.
+
+    One subdirectory holding exactly one ``*_1602.py`` / ``*_1207.py`` entry
+    module is one mod (``mod_name`` is the directory name).  Loose entry files
+    directly in the root are also accepted for convenience.  A subdirectory
+    with several entry modules is ambiguous and rejected.
+    """
+    if not root.is_dir():
+        return []
+    entries = []
+    for child in sorted(root.iterdir()):
+        if child.is_dir():
+            files = [path for path in sorted(child.iterdir())
+                     if path.is_file() and path.name.endswith(EXTRA_SUFFIXES)]
+            if len(files) > 1:
+                raise ValueError(f"{child}: expected exactly one entry module "
+                                 f"({', '.join(EXTRA_SUFFIXES)}), found "
+                                 f"{', '.join(path.name for path in files)}")
+            if files:
+                entries.append((files[0], files[0].stem))
+        elif child.is_file() and child.name.endswith(EXTRA_SUFFIXES):
+            entries.append((child, child.stem))
+    return entries
+
+
+def extra_mod_sources(environ=None):
+    """Return ``[(root, origin, entries)]`` in precedence order.
+
+    ``PEBBLE_EXTRA_MODS`` (os.pathsep-separated roots) is highest priority,
+    then the sibling znw_pb-server checkout, then the znw_pb-server submodule.
+    An explicitly empty ``PEBBLE_EXTRA_MODS`` disables extra mods entirely.
+    """
+    env = os.environ if environ is None else environ
+    roots = []
+    if EXTRA_ENV in env:
+        raw = env[EXTRA_ENV]
+        if not raw.strip():
+            return []
+        for part in raw.split(os.pathsep):
+            if part.strip():
+                roots.append((Path(part), "PEBBLE_EXTRA_MODS"))
+    else:
+        roots.append((sibling_mods_root(), "znw_pb-server (sibling)"))
+    roots.append((submodule_mods_root(), "znw_pb-server (submodule)"))
+    return [(root, origin, _extra_entries(root)) for root, origin in roots]
+
+
+def submodule_hint(environ=None):
+    """One hint line when the znw_pb-server submodule checkout is empty, else None."""
+    env = os.environ if environ is None else environ
+    if EXTRA_ENV in env:
+        return None
+    checkout = repo_root() / "mods" / "znw"
+    if checkout.is_dir() and not _extra_entries(checkout / "mods"):
+        return ("znw_pb-server submodule not initialised - run: "
+                "git submodule update --init mods/znw")
+    return None
+
+
+def load_extra_module(path):
+    """Import one extra mod entry file under its stem name and return the module."""
+    name = path.stem
+    existing = sys.modules.get(name)
+    if existing is not None and getattr(existing, "__file__", None):
+        # First source wins: an entry module already imported under its stem
+        # (another extras root, or a test importing it directly) is reused.
+        return existing
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ValueError(f"{path}: not a loadable Python module")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(name, None)
+        raise
+    return module
+
+
+def merge_superseded_patches(mods):
+    """Drop an earlier extra-mod patch when a later one declares the same address.
+
+    Two extra mods may target the same address with the same expected original
+    bytes (a mod claims a slot another mod initialised).  The later-loaded patch
+    wins and the earlier one is dropped, so the combined plan stays disjoint.
+    """
+    latest = {}
+    for index, mod in enumerate(mods):
+        for patch in mod["patches"]:
+            key = (patch.get("va"), patch.get("offset"),
+                   patch["original"], len(patch["patch"]))
+            latest[key] = index
+    merged = []
+    for index, mod in enumerate(mods):
+        kept = [patch for patch in mod["patches"]
+                if latest[(patch.get("va"), patch.get("offset"),
+                           patch["original"], len(patch["patch"]))] == index]
+        if kept:
+            merged.append(dict(mod, patches=kept))
+    return merged
+
+
+def load_extra_mods(source, environ=None):
+    """Load every extra mod for `source`; returns mod dicts with origin labels.
+
+    Contract: each mod is one directory under an extra-mods root with exactly
+    one ``*_1602.py`` / ``*_1207.py`` entry module defining
+    ``mods(source) -> list[mod dict]`` (the same shape as the built-in roster
+    entries).  Every mod directory of a root is on ``sys.path`` while that
+    root loads, so an entry module can import sibling mods by stem.
+    """
+    loaded, seen = [], set()
+    for root, origin, entries in extra_mod_sources(environ):
+        directories = sorted({str(entry.parent.resolve()) for entry, _name in entries})
+        added = [directory for directory in directories if directory not in sys.path]
+        for directory in added:
+            sys.path.insert(0, directory)
+        try:
+            for path, mod_name in entries:
+                if path.stem in seen:
+                    continue
+                seen.add(path.stem)
+                module = load_extra_module(path)
+                build = getattr(module, "mods", None) or getattr(module, "extra_mod", None)
+                if not callable(build):
+                    raise ValueError(f"{path}: an extra mod must define mods(source) "
+                                     f"(or extra_mod(source))")
+                built = build(source)
+                if isinstance(built, dict):
+                    built = [built]
+                for mod in built:
+                    mod = dict(mod)
+                    mod.setdefault("origin", origin)
+                    mod.setdefault("module", mod_name)
+                    loaded.append(mod)
+        finally:
+            for directory in added:
+                sys.path.remove(directory)
+    return merge_superseded_patches(loaded)
+
+
+def default_mods(source, worldedit_routing="local", extra_mods=True, environ=None):
+    """Return the default clientside mod roster for 2026121602.
 
     `worldedit_routing` is "local" for our emulator (// WorldEdit is routed to
     dot commands) or "server" when playing through the proxy/official server
@@ -707,24 +647,26 @@ def default_mods(source, worldedit_routing="local"):
     ping.  `.s item ...` still reaches the proxy's summon-item mirror.
     `full-illumination` is archived and no longer in the default roster; use
     `archived_mods(source)` or `--archived` to opt in.
+
+    Extra mods (see `load_extra_mods`) are appended after the built-in roster
+    unless `extra_mods` is False or `PEBBLE_EXTRA_MODS` is explicitly empty.
     """
-    return [
+    mods = [
         creative_unlocker(),
         test_realm(),
         v_trigger(source),
         tp_command(source),
         god_mode(source),
-        speed_command(source),
         slash_prefix(source, worldedit_routing),
         pose_motion(source),
         tpa_unlocker(),
         chat_channels(source),
-        chat_notice(source),
         styled_chat_format(source),
-        online_list_style(source),
-        night_vision(source),
         summon_1602(source),
     ]
+    if extra_mods:
+        mods += load_extra_mods(source, environ)
+    return mods
 
 
 def archived_mods(source):
@@ -739,6 +681,8 @@ def main(argv=None):
                         help="pristine 2026121602 Pebble.exe")
     parser.add_argument("--archived", action="store_true",
                         help="also export archived mods (not in the default roster)")
+    parser.add_argument("--no-extra-mods", action="store_true",
+                        help="skip extra mods (znw_pb-server mods/ (mods/znw submodule) and PEBBLE_EXTRA_MODS)")
     args = parser.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
     game = args.game
@@ -748,7 +692,7 @@ def main(argv=None):
     if not game.is_file():
         raise SystemExit(f"Game executable not found: {game}")
     source = game.read_bytes()
-    mods = default_mods(source)
+    mods = default_mods(source, extra_mods=not args.no_extra_mods)
     if args.archived:
         mods += archived_mods(source)
     for mod in mods:

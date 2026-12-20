@@ -18,8 +18,9 @@ Related notes:
   summon mod applied panicked at `src/loadbar.rs:246`.
 - [`../server/LOCAL_SERVER.md`](../server/LOCAL_SERVER.md) - the local server
   skips the call when the option is disabled.
-- [`../tooling/OFFSETS.md`](../tooling/OFFSETS.md) - the snowman right-click
-  nop stub is next to the loadbar code.
+- [`../tooling/OFFSETS.md`](../tooling/OFFSETS.md) - the `.rdata` zero run that
+  surrounds the loadbar code (the Hub snowman mod in znw documents the
+  startup-panic lesson for `0x14262E5F3`).
 - [`../tooling/RUST_SOURCE_MAP.md`](../tooling/RUST_SOURCE_MAP.md) - how the
   `src/loadbar.rs:246:33` Location was mapped to a function.
 

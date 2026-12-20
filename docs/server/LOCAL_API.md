@@ -12,7 +12,7 @@ are recorded in the private game-server capture logs.
 Current installed client: build `2026121602` (`Pebble.exe`, 45,645,824 bytes,
 image base `0x140000000`, SHA-256
 `ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`). The 1602
-client has been run live against the local server; the clientside `chat-notice`
+client has been run live against the local server; the znw `chat_notice`
 mod now renders the local server's marked `error` notices/greetings locally
 (`\x01\x02<color><text>`), and `styled-chat-format` rewrites native
 `styled_chat` lines with gold/plain styles. Other 1207 observations below

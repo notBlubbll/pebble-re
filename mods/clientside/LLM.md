@@ -111,7 +111,7 @@ mods. Run commands from the repository root in PowerShell.
 - **Tests** (from repo root):
 
   ```powershell
-  python -m unittest _re.test_harvest_offsets _re.test_pbmod _re.test_clientside_unlock_1207 _re.test_god_mode_1207 _re.test_speed_1207 _re.test_slash_prefix_1207 _re.test_tp_bridge_1207 _re.test_v_bridge_1207 _re.test_chat_notice_1207
+  python -m unittest _re.test_harvest_offsets _re.test_pbmod _re.test_extra_mods _re.test_clientside_unlock_1207 _re.test_god_mode_1207 _re.test_slash_prefix_1207 _re.test_tp_bridge_1207 _re.test_v_bridge_1207
   ```
 - If you need a completely clean local restart, stop only the listeners on
   `28444`/`28081` and the newest `Pebble` process, then repeat steps 2-5.
