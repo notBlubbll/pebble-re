@@ -218,26 +218,35 @@ ground-item ledger. Captured official shapes (the scanner found no other key set
 ```
 
 Observed official behavior (`_re/captures/session-20261218-101526.log`):
-on join the server replays every portal stored for the realm (all owners) to
+on a realm entry the server replays the stored portals of **other** players to
 the joining client as `portal_opened` with `player` and `fresh:false`,
 followed by `portal_lead` when a lead is stored (10:19:15.814-815 for one stand
-portal; 10:21:13.824 onwards for a large dimension burst). The client then
-re-announces the portals in its save (`portal_opened` `fresh:false`), which is
-how a rejoin reconciles server state. Live placements are relayed to the other
-players in the realm (`session-20261215-041354.log` 04:23:09.118,
-`fresh:true`); the sender gets no echo of its own frame
-(`session-20261218-101526.log` 10:16:33.434), because an echo makes the client
-see a duplicate portal. The wire id is an owner-relative slot in practice: the
-same stand id is reused for a new portal after the previous one closed.
+portal; 10:21:13.824 onwards for a large dimension burst). It does not replay
+the joining client's own portals: across the 91 single-account captures (563
+`joined` frames) there are 293 replays of other players' portals within 5 s of
+a join and 0 replays of the joining client's own. The client already has its
+own portals in its save and re-announces them after the join (`portal_opened`
+`fresh:false`); echoing them back makes it close some of them. A redundant
+`join` for the realm the client is already in does not replay again either.
 
-The local servers keep this ledger per realm and replay it on join:
-`STATE/<realm>/portals.json` in the Python parity server and `dbo.world_portals`
-(`realm_key`, `state_json`) in the C# server. Entries are keyed by `(owner, id)`,
-so a `portal_closed` from a visitor never removes the owner's portal. A close
-for a portal the client has not (re)claimed in this session is ignored: a
-client that does not have a replayed portal in its save closes it before
-claiming it, and honoring that would undo the persistence. `portal_stroke`
-(drawing in progress) remains unhandled.
+Live placements are relayed to the other players in the realm
+(`session-20261215-041354.log` 04:23:09.118, `fresh:true`); the sender gets no
+echo of its own frame (`session-20261218-101526.log` 10:16:33.434), because an
+echo makes the client see a duplicate portal. The wire `id` is a per-client
+local id: a receiver of a replayed portal assigns its own id and may open+close
+that id (observed loop in `session-20261213-033138.log` 03:49:35, where the
+client re-announces drawn portal 38 as its local `2^60+6` and closes it right
+away). A server must therefore key portals by owner and never let such a close
+delete the owner's entry.
+
+The local servers keep this ledger per realm and replay other players'
+portals on a realm entry: `STATE/<realm>/portals.json` in the Python parity
+server and `dbo.world_portals` (`realm_key`, `state_json`) in the C# server.
+Entries are keyed by `(owner, id)`, so a `portal_closed` from a visitor never
+removes the owner's portal. A close for a portal the client has not
+(re)claimed in this session is ignored: a client that does not have a replayed
+portal in its save closes it before claiming it, and honoring that would undo
+the persistence. `portal_stroke` (drawing in progress) remains unhandled.
 
 ### Local service limitations
 
