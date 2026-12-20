@@ -21,7 +21,7 @@ names).  Port agents never edit this file or another mod's check.
 
     python -m _re.native_check                 # every discovered hook
     python -m _re.native_check --all
-    python -m _re.native_check --hook chat_notice.immune
+    python -m _re.native_check --hook hub_snowman.immune
 """
 import argparse
 import importlib

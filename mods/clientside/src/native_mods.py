@@ -72,8 +72,20 @@ def requested(value=None, environ=None):
 def extra_mod_roots(environ=None):
     """``[(root, origin)]`` extra-mod roots in precedence order.
 
-    Mirrors ``build_pbmod.extra_mod_sources`` (see the module docstring).
+    Delegates to the Python-mod loader's shared ``build_pbmod.extra_mod_sources``
+    so the DLL build and the mod loader can never disagree about where mods
+    live; the fallback keeps older checkouts working.
     """
+    from . import build_pbmod
+
+    sources = getattr(build_pbmod, "extra_mod_sources", None)
+    if sources is not None:
+        return [(Path(root), origin) for root, origin, _entries in sources(environ)]
+    return _fallback_extra_mod_roots(environ)
+
+
+def _fallback_extra_mod_roots(environ=None):
+    """The three roots without build_pbmod (see the module docstring)."""
     env = os.environ if environ is None else environ
     roots = []
     if EXTRA_ENV in env:

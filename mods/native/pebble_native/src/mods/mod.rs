@@ -10,9 +10,9 @@
 //! add one `pub mod` line below and one `manifest/<mod>.json`; nothing else is
 //! shared (`lib.rs` aggregates automatically).
 
-pub mod chat_notice;
-
 /// Append every pebble-re-owned native mod's hooks to `hooks`.
-pub fn registry(hooks: &mut Vec<crate::Hook>) {
-    hooks.extend(chat_notice::registry());
-}
+///
+/// Currently empty: every shipped native hook is server-owned and lives in
+/// znw_pb-server. Add `hooks.extend(<mod>::registry());` lines here when a
+/// pebble-re-owned mod exists.
+pub fn registry(_hooks: &mut Vec<crate::Hook>) {}
