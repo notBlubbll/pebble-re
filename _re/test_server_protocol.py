@@ -2468,6 +2468,41 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(self.join(HOME)["revision"], changed["revision"])
         self.assertIn(expected, self.snapshot(HOME)[1])
 
+    def test_home_peek_cached_revision_answers_unchanged(self):
+        self.join(HOME)
+        edit = {"position": [124, 65, 457], "state": 2501}
+        self.wire.send({"type": "edit_blocks", "realm": HOME, "edits": [edit]})
+        self.wire.until("blocks_changed")
+        self.wire.send({"type": "peek_realm", "realm": HOME, "request": 1,
+                        "after": None, "cached": None})
+        self.wire.until("home_portal_opened")
+        page = self.wire.until("realm_peek")["page"]
+        # Official page shape and key order (captured server frames).
+        self.assertEqual(list(page), ["seed", "terrain", "revision", "unchanged", "edits", "next"])
+        self.assertFalse(page["unchanged"])
+        self.assertIn(edit, page["edits"])
+        self.assertIsNone(page["next"])
+        # A repeated peek with the cached [seed, revision] is ONE terminal
+        # page; restarting the sequence would make the preview re-download
+        # every edit on each peek while the portal stays in view.
+        self.wire.send({"type": "peek_realm", "realm": HOME, "request": 2,
+                        "after": None, "cached": [page["seed"], page["revision"]]})
+        again = self.wire.until("realm_peek")["page"]
+        self.assertTrue(again["unchanged"])
+        self.assertEqual(again["edits"], [])
+        self.assertIsNone(again["next"])
+        self.assertEqual(again["seed"], page["seed"])
+        self.assertEqual(again["terrain"], page["terrain"])
+        self.assertEqual(again["revision"], page["revision"])
+        # A stale revision or a different seed is a fresh page sequence.
+        for cached in ([page["seed"], page["revision"] + 1],
+                       [page["seed"] + 1, page["revision"]]):
+            self.wire.send({"type": "peek_realm", "realm": HOME, "request": 3,
+                            "after": None, "cached": cached})
+            stale = self.wire.until("realm_peek")["page"]
+            self.assertFalse(stale["unchanged"])
+            self.assertIn(edit, stale["edits"])
+
     def test_dimension_edits_are_isolated_and_survive_restart(self):
         self.join(DIM)
         self.wire.send({"type": "edit_blocks", "realm": DIM,

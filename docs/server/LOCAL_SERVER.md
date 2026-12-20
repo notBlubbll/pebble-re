@@ -332,10 +332,15 @@ following server-side mechanisms:
   (`charge:255`) joins the player's own Home. The Hall home portal is entered
   server-side only when the player's feet are inside the portal volume: the
   stand block at `(64,65,64)`, i.e. `x` 64..65, `y` 65..66 and `z` 64..65
-  (min inclusive, max exclusive). Looking at the portal (the client peeks Home
+    (min inclusive, max exclusive). Looking at the portal (the client peeks Home
   from anywhere it is visible) only returns the normal `realm_peek` preview and
   never sends `home_portal_opened` or joins Home; adjacent and diagonal blocks
-  do not trigger either. On entry the server sends `home_portal_opened` and
+  do not trigger either. A repeated peek that carries the client's
+  `cached` `[seed, revision]` is answered with one terminal page
+  (`unchanged:true`, no edits, `next:null`) instead of restarting the whole
+  page sequence, so the preview settles instead of re-downloading every edit
+  while the portal stays in view; an unservable peek answers `realm_peek`
+  with `page:null`, never a plain `error` frame. On entry the server sends `home_portal_opened` and
   then joins Home (the same transition as `mirror_glow` 255 or `/home`). The
   volume is configurable with `PEBBLE_HOME_PORTAL_MIN`/`PEBBLE_HOME_PORTAL_MAX`
   as `x,y,z` (defaults `64,65,64`/`65,66,65`); the C# server exposes the same
