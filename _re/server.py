@@ -2704,16 +2704,22 @@ def claim_portal(state, pid):
         claimed.add(pid)
 
 
-def send_portal_snapshot(c, r):
-    """Replay a realm's stored placed portals to a joining client.
+def send_portal_snapshot(c, r, viewer_id):
+    """Replay a realm's OTHER players' placed portals to a joining client.
 
     Official shape (captures): ``portal_opened`` with the owner in ``player``
     and ``fresh`` false, followed by ``portal_lead`` for portals with a lead.
+    The official server never replays the joining client's own portals: across
+    91 single-account captures and 563 joins there is no own-portal replay,
+    while other players' portals are replayed 293 times. A client already has
+    its own portals in its save and re-announces them after the join; echoing
+    them back makes it close some of them.
     """
     key = realm_key(r)
     with lock:
         entries = [(entry["owner"], entry["id"], entry["portal"],
-                    entry.get("lead")) for entry in portal_state(key)]
+                    entry.get("lead")) for entry in portal_state(key)
+                    if entry["owner"] != viewer_id]
     for owner, pid, portal, lead in entries:
         send(c, {"type": "portal_opened", "player": owner,
                  "portal": portal, "fresh": False})
@@ -6863,7 +6869,11 @@ def join_realm(c, state, r):
                      "editable": True, **home_size})
         # Placed portals are restored right after the join, like the official
         # server does, so a portal outlives the client save that placed it.
-        send_portal_snapshot(c, r)
+        # Only on an actual realm entry: the client sends a redundant `join`
+        # right after walking through a portal, and the official server does
+        # not replay twice for one entry.
+        if previous != r:
+            send_portal_snapshot(c, r, state["id"])
         send(c, {"type": "operator", "op": is_admin(state)})
         # Joining an ordinary world must not enforce a game mode; a Creative
         # Home switches to creative on entry and restores the previous mode on

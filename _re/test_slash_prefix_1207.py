@@ -17,6 +17,7 @@ MSG_GOLD = b"\xc2\xa7aGold set."
 MSG_FLY = b"\xc2\xa7aFlying."
 MSG_LAND = b"\xc2\xa77Landed."
 MSG_NOCAP = b"\xc2\xa7cYou can't fly here."
+MSG_ALREADY = b"\xc2\xa7aAlready in the Hub."
 HALL_SPAWN = bridge.DEFAULT_HALL_SPAWN
 
 
@@ -40,6 +41,8 @@ class SlashPrefixValidationTests(unittest.TestCase):
         # The //replace router sits in the gap between the clear stub and the
         # helper in the .reloc mapped zero tail.
         self.assertLessEqual(bridge.REPLACE_STUB_ADDRESS + len(bridge.make_replace_stub()),
+                             bridge.TRAMPOLINE_ADDRESS)
+        self.assertLessEqual(bridge.TRAMPOLINE_ADDRESS + len(bridge.TRAMPOLINE),
                              bridge.HELPER_ADDRESS)
         self.assertEqual(len(bridge.make_replace_jump()), len(bridge.REPLACE_ORIGINAL))
         self.assertEqual(len(bridge.make_helper()), 0x3A0)
@@ -114,11 +117,12 @@ class SlashPrefixCodeTests(unittest.TestCase):
         machine.mem_write(bridge.CLEAR_STUB_ADDRESS, bridge.make_clear_stub())
         machine.mem_write(bridge.WE_STUB_ADDRESS, bridge.make_we_stub())
         machine.mem_write(bridge.HELPER_ADDRESS, bridge.make_helper())
+        machine.mem_write(bridge.TRAMPOLINE_ADDRESS, bridge.TRAMPOLINE)
         machine.mem_write(bridge.CLEARCHAT_STR, b"/clearchat\0")
         return machine
 
     def _run_chat(self, text, spawn=(12.5, 65.0, 34.5), realm=0, fly_cap=1,
-                  routing="local"):
+                  routing="local", flag=0):
         machine = self._machine(routing)
         client, input_ptr, stack = 0x30000000, 0x50000000, 0x40001000
         machine.mem_write(input_ptr, text)
@@ -128,6 +132,7 @@ class SlashPrefixCodeTests(unittest.TestCase):
         machine.mem_write(client + 0x1455C, struct.pack("<fff", 4.0, 5.0, 6.0))
         machine.mem_write(client + 0x14568, struct.pack("<fff", 7.0, 8.0, 9.0))
         machine.mem_write(client + 0x8570, struct.pack("<i", realm))
+        machine.mem_write(bridge.HELPER_ADDRESS + bridge.HUB_FLAG_OFFSET, bytes([flag]))
         machine.mem_write(client + 0xB551, b"\x01")
         machine.mem_write(client + 0xB550, b"\x01")
         machine.mem_write(client + 0x12F68, struct.pack("<I", 7))
@@ -192,6 +197,8 @@ class SlashPrefixCodeTests(unittest.TestCase):
             bridge.HELPER_ADDRESS + bridge.HALL_SPAWN_OFFSET, 12)))
         observed["pending"] = struct.unpack("<H", bytes(machine.mem_read(
             bridge.HELPER_ADDRESS + bridge.PENDING_OFFSET, 2)))[0]
+        observed["hub_flag"] = bytes(machine.mem_read(
+            bridge.HELPER_ADDRESS + bridge.HUB_FLAG_OFFSET, 1))[0]
         observed["spectator_flag"] = bytes(machine.mem_read(client + 0xB551, 1))[0]
         observed["cleared_state"] = set(bytes(machine.mem_read(client + 0x80, 0x348)))
         observed["coins"] = struct.unpack(
@@ -449,6 +456,50 @@ class SlashPrefixCodeTests(unittest.TestCase):
         helper = bridge.make_helper()
         self.assertEqual(struct.unpack_from("<H", helper, bridge.ARM_OFFSET)[0],
                          bridge.ARM_TICKS)
+
+    def test_hub_in_our_hub_is_swallowed(self):
+        for text in (b"/hub", b"/HUB", b".hub", b".HUB"):
+            with self.subTest(text=text):
+                got = self._run_chat(text, realm=1, flag=1)
+                self.assertEqual(got["end"], bridge.EPILOGUE)
+                self.assertEqual(got["prints"], [MSG_ALREADY])
+                # no join, no reload, no snap, no facing change
+                self.assertEqual(got["pending"], 0)
+                self.assertEqual(got["hub_flag"], 1)
+
+    def test_hub_outside_our_hub_still_arms(self):
+        for text, realm, flag in ((b"/hub", 0, 1), (b"/hub", 1, 0),
+                                  (b"/hub", 1, 2), (b"/hub", 2, 0),
+                                  (b".hub", 0, 0)):
+            with self.subTest(text=text, realm=realm, flag=flag):
+                got = self._run_chat(text, realm=realm, flag=flag)
+                self.assertEqual(got["end"], 0x14003FB60)
+                self.assertEqual(got["pending"], bridge.ARM_TICKS)
+                self.assertEqual(got["hub_flag"], 1)
+
+    def test_hall_marks_the_real_hall_and_arms(self):
+        got = self._run_chat(b"/hall", realm=1, flag=1)
+        self.assertEqual(got["end"], 0x14003FB60)
+        self.assertEqual(got["pending"], bridge.ARM_TICKS)
+        self.assertEqual(got["hub_flag"], 2)
+
+    def test_tick_helper_tracks_the_realm_flag(self):
+        machine = self._machine()
+        client = 0x30000000
+        flag_at = bridge.HELPER_ADDRESS + bridge.HUB_FLAG_OFFSET
+        machine.mem_write(bridge.HELPER_ADDRESS + bridge.PENDING_OFFSET, struct.pack("<H", 5))
+        machine.mem_write(client + 0x8570, struct.pack("<i", 1))
+        # a Hall entry without a command (portal) counts as OUR Hub
+        self._run_ticks(machine, client, 1)
+        self.assertEqual(bytes(machine.mem_read(flag_at, 1)), b"\x01")
+        # the /hall marker survives ticks, even with the counter idle
+        machine.mem_write(flag_at, b"\x02")
+        self._run_ticks(machine, client, 2)
+        self.assertEqual(bytes(machine.mem_read(flag_at, 1)), b"\x02")
+        # leaving the Hall clears it
+        machine.mem_write(client + 0x8570, struct.pack("<i", 0))
+        self._run_ticks(machine, client, 1)
+        self.assertEqual(bytes(machine.mem_read(flag_at, 1)), b"\x00")
 
     def test_clear_chat_and_aliases(self):
         got = self._run_chat(b"/clearchat")

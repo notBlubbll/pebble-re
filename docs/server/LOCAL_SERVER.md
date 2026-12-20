@@ -321,12 +321,16 @@ following server-side mechanisms:
   placement, a relog made it vanish. Both servers now keep the announced
   portals per realm (`STATE/<realm>/portals.json` in Python,
   `dbo.world_portals` in C#), relay opens/leads/closes to the other players in
-  the realm (never to the sender) and replay them on join with the official
-  shape: `portal_opened` with `player` and `fresh:false`, then `portal_lead`.
-  Entries are keyed by `(owner, id)`, so a visitor's `portal_closed` cannot
-  remove the owner's portal, and a close for a portal the client has not
-  claimed in this session is ignored. `portal_stroke` (drawing) is still only
-  logged. See docs/protocol/PROTOCOL.md and docs/src/world/WORLD.md.
+  the realm (never to the sender) and, on a realm entry, replay **other
+  players'** portals with the official shape: `portal_opened` with `player` and
+  `fresh:false`, then `portal_lead`. The owner's own portals are not replayed
+  (the official server does not either - the client has them in its save and
+  re-announces them; echoing them made the client close some of them), and a
+  redundant `join` for the realm the client is already in does not replay
+  again. Entries are keyed by `(owner, id)`, so a visitor's `portal_closed`
+  cannot remove the owner's portal, and a close for a portal the client has
+  not claimed in this session is ignored. `portal_stroke` (drawing) is still
+  only logged. See docs/protocol/PROTOCOL.md and docs/src/world/WORLD.md.
 - **Chest locks and explosion protection:** `.lock` (the wire form of `/lock`)
   stores the locking player on the chest and refuses other players' open,
   edit and break requests; chests also survive explosion-style bulk edits.

@@ -204,7 +204,7 @@ proxy's item-entity mirror.
 
 ### Slash-prefix direct commands
 
-**Mod:** `slash-prefix` (0.6.6, 16 patches)
+**Mod:** `slash-prefix` (0.6.7, 17 patches)
 
 | Command | Behavior |
 |---|---|
@@ -215,7 +215,7 @@ proxy's item-entity mirror.
 | `/gold <n>` | Parse a non-negative decimal amount, write the client coins field `client+0x12F68`, and print `Gold set.`. Local only. |
 | `/spawn` | In the Hall (`client+0x8570 == 1`) copy the Hall spawn into the canonical spawn `client+0x1474C`/`0x14754` and the respawn copy `0x14404`/`0x1440C`; otherwise use the canonical spawn. Reset position/previous/velocity state and print `Respawned.`. |
 | `/setspawn`, `/spawnpoint` | Copy the current position to the canonical spawn `0x1474C`/`0x14754`, the respawn copy `0x14404`/`0x1440C` and the Hall spawn data, then forward `.setspawn`/`.spawnpoint` so the local server persists it and confirms in chat. |
-| `/hub` | Arm a bounded Hall-spawn snap (2-byte counter, 600 ticks) and rewrite to `.hub`; the proxy or local server joins OUR Hub Hall, and the per-tick helper drains the counter and snaps position to the Hall spawn once. On the snap tick it also restores the `/hub` facing once (yaw `+pi/2`, i.e. 180 degrees around from the client's native Hall spawn yaw `-pi/2`, pitch 0); later ticks never touch the look direction. `/hall` arms the same snap and becomes `.hall` (the real official Hall, read-only). |
+| `/hub` | Arm a bounded Hall-spawn snap (2-byte counter, 600 ticks) and rewrite to `.hub`; the proxy or local server joins OUR Hub Hall, and the per-tick helper drains the counter and snaps position to the Hall spawn once. On the snap tick it also restores the `/hub` facing once (yaw `+pi/2`, i.e. 180 degrees around from the client's native Hall spawn yaw `-pi/2`, pitch 0); later ticks never touch the look direction. Typed again while already in OUR Hub (`/hub` or `.hub`) it is swallowed with `Already in the Hub.` - no join, no reload, no snap. `/hall` marks the real Hall, arms the same snap and becomes `.hall` (the real official Hall, read-only); `/hub` there joins OUR Hub. |
 | `/clearchat` | Left as stock `/clearchat`; the stock client clears the chat window. |
 | `/cc`, `/cls` | Exact aliases (no arguments) that call the stock slash dispatcher with `/clearchat` directly. |
 
@@ -375,7 +375,7 @@ Hall, so a handler can run many times and must not spawn twice. Any other
 | byte | owner |
 |------|-------|
 | `0x10` | Hub snowman (`hub_snowman`) |
-| `0x11`, `0x12` | Hub potlings (`hub_potlings`, in progress) |
+| `0x11`, `0x12` | Hub potlings (`hub_potlings`: cycle, dimension rule) |
 | `0x13..0x1F` | free |
 
 Testing: each mod ships its tests in its folder and they run against the pebble-re
@@ -532,7 +532,7 @@ path; these are local-emulator conveniences, not official-server mods.
 | `v-trigger` | 0.3.0 | 2 | Experimental `/v` proxy/emulator spectator trigger. |
 | `tp-command` | 0.2.0 | 2 | `.tp` / `/tp` coordinate teleport. |
 | `god-mode` | 0.4.0 | 3 | `.godmode` (alias `.god`) damage immunity and `.heal`. |
-| `slash-prefix` | 0.6.6 | 16 | Single-`/` custom prefix, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/setspawn`/`/spawnpoint`, `/hub`, `/clearchat`, `/cc`, `/cls`, `/summon` routing, WorldEdit `//` routing in local routing (incl. `//replace`, `//copy`, `//paste`; server routing leaves `//` untouched). |
+| `slash-prefix` | 0.6.7 | 17 | Single-`/` custom prefix, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/setspawn`/`/spawnpoint`, `/hub`, `/clearchat`, `/cc`, `/cls`, `/summon` routing, WorldEdit `//` routing in local routing (incl. `//replace`, `//copy`, `//paste`; server routing leaves `//` untouched). |
 | `pose-motion` | 0.1.0 | 1 | Always sends `pose_motion` with the packed motion u64 (head pitch). |
 | `tpa-unlocker` | 1.2.0 | 6 | Bypasses Magic Mirror gates for `/tpa`, `/visit`, `/home` and the friends panel. |
 | `chat-channels` | 0.1.0 | 1 | Forces channel-aware chat sending (`channel_chat` with Global/World/Friends flags) instead of untagged `chat`. |
@@ -540,7 +540,7 @@ path; these are local-emulator conveniences, not official-server mods.
 | `summon-1602` | 0.2.0 | 3 | Client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26`, plus `SUMMON_SYNC` ping. |
 | `native-rust` (experimental) | 0.1.0 | 6 hooks | Opt-in compiled Rust native mods from `mods/native/pebble_native` (`--native-mods`): `hub_snowman.immune` (Hub snowman hit immunity) and five `hub_preview.*` hooks (Hall portal preview shows OUR Hub). Server-owned Rust sources live in znw_pb-server `mods/<name>/native/`. Off by default; `--copy` unsupported. |
 
-Default total: **68 patches from 11 built-in mods**. The server-owned mods from `znw_pb-server/mods` (chat_notice, hub_snowman, hub_speed, hub_night_vision, hub_online_list_style) add 43 patches when the extra-mods roots are present. The obsolete 1207 `summon-unlocker`
+Default total: **69 patches from 11 built-in mods**. The server-owned mods from `znw_pb-server/mods` (chat_notice, hub_snowman, hub_speed, hub_night_vision, hub_online_list_style) add 43 patches when the extra-mods roots are present. The obsolete 1207 `summon-unlocker`
 (6 patches if exported) is not in the default set and is replaced by
 `summon-1602`. `full-illumination` is archived (off by default; opt in with
 `--archived`).
