@@ -9,11 +9,12 @@ and rewrites input before the existing dot-command hooks run:
 - `//<command>` shifts one byte left so the stock slash dispatcher receives
   `/<command>`. `//pos1`, `//pos2`, `//set <block>` and `//undo [count]` are
   rewritten to `.pos1`, `.pos2`, `.set <block>` and `.undo [count]` for the
-  local server's WorldEdit dot commands; `//replace <from> <to>` is rewritten
-  to `.replace <from> <to>` at the slash-dispatch entry `0x1400416A9`.
+  local server's WorldEdit dot commands; `//replace`, `//copy` and `//paste`
+  (any arguments/flags, case-insensitive) are rewritten to `.replace`,
+  `.copy` and `.paste` at the slash-dispatch entry `0x1400416A9`.
   This WorldEdit routing is a LAUNCH MODE: `make_stub("local")` keeps it for
   our local emulator, while `make_stub("server")` leaves every `//` line
-  completely untouched (no shift, no dot rewrite, inert `//replace` router),
+  completely untouched (no shift, no dot rewrite, inert WorldEdit router),
   so the stock client sends it verbatim to a server with its own WorldEdit
   (the official server). The launcher picks the mode from its preset.
 - `/c` and `/s` (exactly, no arguments) switch the local game mode directly to
@@ -51,9 +52,9 @@ the `/setspawn`/`/spawnpoint`/`/hub` dispatcher, the realm-aware `/spawn`
 wrapper, the `/fly` handler, the per-tick pending `/hub` teleport, and the
 mutable Hall spawn coordinates live in the mapped zero tail of `.reloc`
 (`0x142B8EB00` and `0x142B8EC60`). The WorldEdit `//` helper lives in the
-unused `.rsrc` padding at `0x142B75580`; the `//replace` router lives in the
-mapped zero tail of `.reloc` at `0x142B8EB98` and hooks the stock slash-dispatch
-entry `0x1400416A9`. Section virtual sizes are raised to
+unused `.rsrc` padding at `0x142B75580`; the `//replace`/`//copy`/`//paste`
+router lives in the mapped zero tail of `.reloc` at `0x142B8EB98` and hooks
+the stock slash-dispatch entry `0x1400416A9`. Section virtual sizes are raised to
 their raw sizes and code sections marked executable; `--copy` builds extend
 the `.reloc` section over its mapped zero tail via `pbmod.make_copy_loadable`.
 The Hall spawn default is loaded from `_re/state/hall/spawn.json` when
@@ -284,53 +285,91 @@ def make_we_stub():
 
 
 def make_replace_stub(routing=ROUTING_LOCAL):
-    """Route `/replace ...` (shifted from `//replace`) to the dot-command path.
+    """Route `/replace`, `/copy` and `/paste` (shifted from `//...`) to the dot path.
 
     Runs at the stock slash-dispatch entry, where a leading `/` can only come
-    from `//` (single-slash text was already rewritten to `.`). Exact token
-    `replace` matches; every other command re-executes the displaced load and
-    resumes the stock handler. In server mode the hook is inert: it replays the
-    load and resumes, leaving `//replace` entirely to the server.
+    from `//` (single-slash text was already rewritten to `.`). The token is
+    matched case-insensitively and must be followed by end-of-string, a space
+    or a tab; every other command re-executes the displaced load and resumes
+    the stock handler. In server mode the hook is inert: it replays the load
+    and resumes, leaving `//...` entirely to the server.
     """
     at = REPLACE_STUB_ADDRESS
-    code = bytes.fromhex("488b4c2470")             # mov rcx, [rsp+0x70]
     if routing == ROUTING_SERVER:
+        code = bytes.fromhex("488b4c2470")         # mov rcx, [rsp+0x70]
         return code + relative(b"\xe9", at + len(code), REPLACE_RESUME)
     if routing != ROUTING_LOCAL:
         raise ValueError(f"unknown WorldEdit routing: {routing!r}")
-    code += bytes.fromhex("4883ff08")              # cmp rdi, 8
-    rel8 = [len(code)]
-    code += b"\x72\x00"                            # jb miss
-    code += bytes.fromhex("418b07")                # mov eax, [r15]
-    code += bytes.fromhex("0d20202020")            # or eax, 0x20202020
-    code += bytes.fromhex("3d2f726570")            # cmp eax, '/rep'
-    rel8.append(len(code))
-    code += b"\x75\x00"                            # jne miss
-    code += bytes.fromhex("418b4704")              # mov eax, [r15+4]
-    code += bytes.fromhex("0d20202020")            # or eax, 0x20202020
-    code += bytes.fromhex("3d6c616365")            # cmp eax, 'lace'
-    rel8.append(len(code))
-    code += b"\x75\x00"                            # jne miss
-    code += bytes.fromhex("410fb64708")            # movzx eax, byte [r15+8]
-    code += bytes.fromhex("85c0")                  # test eax, eax
-    hits = [len(code)]
-    code += b"\x74\x00"                            # je hit
-    code += bytes.fromhex("83f820")                # cmp eax, ' '
-    hits.append(len(code))
-    code += b"\x74\x00"                            # je hit
-    code += bytes.fromhex("83f809")                # cmp eax, 9
-    rel8.append(len(code))
-    code += b"\x75\x00"                            # jne miss
-    hit = len(code)
-    code += bytes.fromhex("41c6072e")              # mov byte [r15], '.'
-    code += relative(b"\xe9", at + len(code), CHAT_PATH)
-    miss = len(code)
-    code += relative(b"\xe9", at + len(code), REPLACE_RESUME)
-    code = bytearray(code)
-    for field in rel8:
-        code[field + 1] = (miss - (field + 2)) & 0xFF
-    for field in hits:
-        code[field + 1] = (hit - (field + 2)) & 0xFF
+    code = bytearray(bytes.fromhex("488b4c2470"))  # mov rcx, [rsp+0x70]
+    fixups = []                                   # (displacement offset, label)
+    labels = {}
+
+    def emit(data):
+        code.extend(bytes.fromhex(data))
+
+    def jump(opcode, target):
+        fixups.append((len(code) + 1, target))
+        code.extend(opcode + b"\x00")
+
+    def label(name):
+        labels[name] = len(code)
+
+    emit("4883ff05")                              # cmp rdi, 5
+    jump(b"\x72", "miss")                          # jb miss
+    emit("418b07")                                # mov eax, [r15]
+    emit("0d20202020")                            # or eax, 0x20202020
+    emit("3d2f636f70")                            # cmp eax, '/cop'
+    jump(b"\x74", "copy")                          # je copy
+    emit("3d2f706173")                            # cmp eax, '/pas'
+    jump(b"\x74", "paste")                         # je paste
+    emit("3d2f726570")                            # cmp eax, '/rep'
+    jump(b"\x74", "replace")                       # je replace
+    jump(b"\xeb", "miss")                          # jmp miss
+    label("copy")
+    emit("410fb64704")                            # movzx eax, byte [r15+4]
+    emit("0c20")                                  # or al, 0x20
+    emit("3c79")                                  # cmp al, 'y'
+    jump(b"\x75", "miss")                          # jne miss
+    emit("31c0b005")                                  # mov al, 5
+    jump(b"\xeb", "boundary")                      # jmp boundary
+    label("paste")
+    emit("4883ff06")                              # cmp rdi, 6
+    jump(b"\x72", "miss")                          # jb miss
+    emit("410fb74704")                            # movzx eax, word [r15+4]
+    emit("660d2020")                              # or ax, 0x2020
+    emit("663d7465")                              # cmp ax, 'te'
+    jump(b"\x75", "miss")                          # jne miss
+    emit("31c0b006")                                  # mov al, 6
+    jump(b"\xeb", "boundary")                      # jmp boundary
+    label("replace")
+    emit("4883ff08")                              # cmp rdi, 8
+    jump(b"\x72", "miss")                          # jb miss
+    emit("418b4704")                              # mov eax, [r15+4]
+    emit("0d20202020")                            # or eax, 0x20202020
+    emit("3d6c616365")                            # cmp eax, 'lace'
+    jump(b"\x75", "miss")                          # jne miss
+    emit("31c0b008")                                  # mov al, 8
+    label("boundary")
+    emit("410fb60407")                            # movzx eax, byte [r15+rax]
+    emit("84c0")                                  # test al, al
+    jump(b"\x74", "hit")                           # je hit
+    emit("3c20")                                  # cmp al, ' '
+    jump(b"\x74", "hit")                           # je hit
+    emit("3c09")                                  # cmp al, 9
+    jump(b"\x75", "miss")                          # jne miss
+    label("hit")
+    emit("41c6072e")                              # mov byte [r15], '.'
+    fixups.append((len(code) + 1, "chat"))
+    code.extend(b"\xe9\x00\x00\x00\x00")           # jmp CHAT_PATH
+    label("miss")
+    fixups.append((len(code) + 1, "resume"))
+    code.extend(b"\xe9\x00\x00\x00\x00")           # jmp REPLACE_RESUME
+    absolute = {"chat": CHAT_PATH, "resume": REPLACE_RESUME}
+    for field, target in fixups:
+        if target in absolute:
+            code[field:field + 4] = struct.pack("<i", absolute[target] - (at + field + 4))
+        else:
+            code[field] = (labels[target] - (field + 1)) & 0xFF
     return bytes(code)
 
 
@@ -411,6 +450,12 @@ def patch_image(source, routing=ROUTING_LOCAL):
     clear_at = _tail_offset(pe, CLEAR_STUB_ADDRESS)
     helper_at = _tail_offset(pe, HELPER_ADDRESS)
     replace_at = _tail_offset(pe, REPLACE_STUB_ADDRESS)
+    # The router grows into the free .reloc tail between the clear stub and the
+    # helper; it must never overlap either neighbour.
+    if CLEAR_STUB_ADDRESS + len(CLEAR_STUB) > REPLACE_STUB_ADDRESS:
+        raise ValueError("clear stub overlaps the WorldEdit router")
+    if len(replace) > HELPER_ADDRESS - REPLACE_STUB_ADDRESS:
+        raise ValueError("WorldEdit router does not fit the .reloc tail")
     tail_end = helper_at + len(helper)
     if len(result) < tail_end:
         result.extend(bytes(tail_end - len(result)))
