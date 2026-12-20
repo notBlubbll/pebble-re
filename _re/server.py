@@ -4818,16 +4818,36 @@ def handle(c, addr):
                 try:
                     with lock:
                         ent = REALMS.setdefault(realm_key(r), new_realm(r))
-                        edits = snapshot_edits(r)
                         after = msg.get("after")
-                        if isinstance(after, list):
-                            edits = [edit for edit in edits if edit["position"] > after]
-                        batch = edits[:64]
-                        page = {"seed": ent["seed"], "revision": ent["revision"],
-                                "unchanged": False, "edits": batch,
-                                "next": batch[-1]["position"] if len(edits) > len(batch) else None}
+                        cached = msg.get("cached")
+                        # Official shape: `cached` is [seed, revision] from the
+                        # last completed peek. When both still match, the reply
+                        # is a single terminal page (`unchanged`: true, no
+                        # edits, `next`: null); otherwise the client restarts
+                        # the whole page sequence on every repeated peek while
+                        # the portal is in view.
+                        unchanged = (not (isinstance(after, list) and after)
+                                     and ent["seed"] is not None
+                                     and isinstance(cached, list) and len(cached) == 2
+                                     and type(cached[0]) is int and type(cached[1]) is int
+                                     and cached[0] == ent["seed"] and cached[1] == ent["revision"])
+                        next_pos = None
+                        if unchanged:
+                            batch = []
+                        else:
+                            edits = snapshot_edits(r)
+                            if isinstance(after, list):
+                                edits = [edit for edit in edits if edit["position"] > after]
+                            batch = edits[:64]
+                            if len(edits) > len(batch):
+                                next_pos = batch[-1]["position"]
+                        page = {"seed": ent["seed"]}
                         if ent["terrain"] is not None:
                             page["terrain"] = ent["terrain"]
+                        page["revision"] = ent["revision"]
+                        page["unchanged"] = unchanged
+                        page["edits"] = batch
+                        page["next"] = next_pos
                     # A peek is only a preview. From the Hall the client peeks
                     # Home whenever the player merely LOOKS at the Home portal,
                     # so the Hall peek must never open the portal or join Home;
@@ -4839,7 +4859,7 @@ def handle(c, addr):
                         # The client decodes home_portal_opened strictly, so the
                         # pose-triggered frame must echo a request id too.
                         state["home_peek_request"] = msg["request"]
-                    if (r.get("kind") == "home"
+                    if (not unchanged and r.get("kind") == "home"
                             and not (isinstance(after, list) and len(after) > 0)
                             and (state.get("realm") or {}).get("kind") != "hall"):
                         owner = r.get("owner") or state["id"]
@@ -4854,7 +4874,10 @@ def handle(c, addr):
                              "realm": r, "page": page})
                 except ValueError as exc:
                     log(f"realm peek unavailable: {exc!r}")
-                    send(c, {"type": "error", "message": "Realm preview is not available locally."})
+                    # Official failure shape (captured): realm_peek with
+                    # page:null. A plain error frame is fatal to the client.
+                    send(c, {"type": "realm_peek", "request": msg.get("request"),
+                             "realm": r, "page": None})
             elif t == "mirror_glow":
                 charge = msg.get("charge")
                 if type(charge) is not int or not 0 <= charge <= 255:

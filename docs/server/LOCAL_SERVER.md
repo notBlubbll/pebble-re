@@ -259,8 +259,17 @@ following server-side mechanisms:
   `signs`/`sign_changed` including `sign:null` deletion. Because the 1602
   client does not request `get_signs` in the Hall, both servers proactively
   push the current `signs` snapshot on Hall join and again after
-  `get_chests`, so existing Hall signs populate; Hall `edit_sign` delivery is
-  still awaiting live confirmation. Chest request IDs are parsed as unsigned
+  `get_chests`, so existing Hall signs populate. OUR Hub is a normal editable
+  Hall: an `edit_sign` there is accepted, stored under the `hall` key,
+  broadcast to Hub peers as `sign_changed` and replayed (with the stored
+  revision) in the next join push, and it survives a server restart. The real
+  Hall (`hall:real-hall`) stays read-only: `edit_sign` answers
+  `The real Hall is read-only.` plus `sign_rejected` with `reason:"invalid"`
+  and stores nothing. The 1602 client applies pushed Hall signs (a pushed
+  entry's text was found in a joining client's heap); the client's sign
+  editor has no realm-kind gate, so placing in OUR Hub is expected to work,
+  but the actual in-game placing is still for the user to confirm. Chest
+  request IDs are parsed as unsigned
   32-bit values (C# `ulong`) for `open_chest`, `chest_part`, `close_chest`,
   `open_live_chest` and ground-item claims, so IDs above `int.MaxValue` no
   longer lose their `chest_opened`/`ground_taken` replies. The C# vehicle
@@ -338,10 +347,15 @@ following server-side mechanisms:
   (`charge:255`) joins the player's own Home. The Hall home portal is entered
   server-side only when the player's feet are inside the portal volume: the
   stand block at `(64,65,64)`, i.e. `x` 64..65, `y` 65..66 and `z` 64..65
-  (min inclusive, max exclusive). Looking at the portal (the client peeks Home
+    (min inclusive, max exclusive). Looking at the portal (the client peeks Home
   from anywhere it is visible) only returns the normal `realm_peek` preview and
   never sends `home_portal_opened` or joins Home; adjacent and diagonal blocks
-  do not trigger either. On entry the server sends `home_portal_opened` and
+  do not trigger either. A repeated peek that carries the client's
+  `cached` `[seed, revision]` is answered with one terminal page
+  (`unchanged:true`, no edits, `next:null`) instead of restarting the whole
+  page sequence, so the preview settles instead of re-downloading every edit
+  while the portal stays in view; an unservable peek answers `realm_peek`
+  with `page:null`, never a plain `error` frame. On entry the server sends `home_portal_opened` and
   then joins Home (the same transition as `mirror_glow` 255 or `/home`). The
   volume is configurable with `PEBBLE_HOME_PORTAL_MIN`/`PEBBLE_HOME_PORTAL_MAX`
   as `x,y,z` (defaults `64,65,64`/`65,66,65`); the C# server exposes the same

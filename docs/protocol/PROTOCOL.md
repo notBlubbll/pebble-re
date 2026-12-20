@@ -570,7 +570,14 @@ signs from `signs` and applies `sign_changed` live (verified with two
 clients). In the Hall the 1602 client does not send `get_signs`, so the local
 servers proactively push the current `signs` snapshot on Hall join and again
 after `get_chests` (after the Hall snapshot load) so existing signs populate.
-Whether the client then sends `edit_sign` in the Hall is still unverified;
+The pushed entries are applied by the client (verified by finding a pushed
+entry's text in a joining client's heap), and the client's sign editor code
+path carries no realm-kind gate. OUR Hub is a normal editable Hall: its
+`edit_sign` is accepted, persisted under the `hall` key, broadcast as
+`sign_changed` and replayed on the next join, while the real Hall
+(`hall:real-hall`) rejects it (`sign_rejected`, `reason:"invalid"`, plus
+`The real Hall is read-only.`) and persists nothing. Whether the client
+actually offers placing in the Hall is still unverified in a live session;
 Home/Dimension realms use the request/sync flow.
 
 Per-realm chest and gravestone state is persisted in
@@ -634,6 +641,35 @@ bytes with binary search, and slices 1024-cell pages directly instead of
 decoding, sorting and re-encoding 675k cells on every revision change; this
 removes the multi-second delay when entering the Hall through a portal or
 `/hub`.
+
+### Realm peek pages (`peek_realm` / `realm_peek`)
+
+The client previews a portal destination with `peek_realm` and pages the
+reply with `after`:
+
+```text
+C>S {"type":"peek_realm","request":9,"realm":{"kind":"home","owner":"..."},"after":null,"cached":null}
+S>C {"type":"realm_peek","request":9,"realm":{"kind":"home","owner":"..."},"page":{"seed":9463094174888386366,"terrain":8,"revision":1086,"unchanged":false,"edits":[{"position":[7,61,94],"state":15173},{"position":[112,55,308],"state":15179}],"next":[112,55,308]}}
+C>S {"type":"peek_realm","request":9,"realm":{"kind":"home","owner":"..."},"after":[112,55,308],"cached":null}
+```
+
+- `page.seed` and `page.terrain` describe the destination world (the client
+  generates Home from them); `page.revision` is the realm's edit revision.
+- `edits` are the merged base+edit cells sorted by `position` (x, then y,
+  then z), at most 64 per page. An entry is
+  `{"position":[x,y,z],"state":n}` plus optional `material` and `w`.
+- `next` is the LAST position of the page when more edits follow, otherwise
+  null; the client re-sends `peek_realm` with `after` set to it (same
+  `request` id). The sequence is complete when `next` is null.
+- `cached` is `[seed, revision]` from the last completed sequence. When it
+  matches the server's current values (and `after` is null) the official
+  server answers ONE terminal page with `unchanged:true`, `edits:[]` and
+  `next:null`; otherwise `unchanged:false`. Captured unchanged frame:
+  `{"type":"realm_peek","request":2,"realm":{"kind":"home","owner":"..."},"page":{"seed":10090746429497901987,"terrain":8,"revision":145,"unchanged":true,"edits":[],"next":null}}`.
+- A peek that cannot be served answers `realm_peek` with `page:null`
+  (captured), never a plain `error` frame.
+- Page key order in captures is `seed`, `terrain`, `revision`, `unchanged`,
+  `edits`, `next`; JSON object order carries no meaning for the client.
 
 ### Real Hall peek (`/hall`)
 
