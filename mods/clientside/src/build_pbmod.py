@@ -191,7 +191,7 @@ def slash_prefix(source, worldedit_routing="local"):
         raise ValueError("unexpected spawn helper size")
     return {
         "name": "slash-prefix",
-        "version": "0.6.6",
+        "version": "0.6.7",
         "target_build": 2026121602,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Makes single `/` a custom-command prefix: `/foo` becomes "
@@ -202,7 +202,8 @@ def slash_prefix(source, worldedit_routing="local"):
                         "client's coins, `/spawn` teleports to the client spawn point "
                         "or Hall spawn, `/setspawn`/`/spawnpoint` update both, "
                         "`/summon` is forwarded to `.s`, `/hub` arms the Hall "
-                        "spawn snap and becomes `.hub` for the proxy's Hall join, "
+                        "spawn snap and becomes `.hub` for the proxy's Hall join "
+                        "(swallowed with `Already in the Hub.` when already there), "
                         "`/hall` arms the same snap and becomes `.hall` for the "
                         "read-only real Hall join, "
                         "and `//replace`/`//copy`/`//paste` are routed to "
@@ -244,6 +245,8 @@ def slash_prefix(source, worldedit_routing="local"):
              "original": bytes(len(replace_stub)), "patch": replace_stub},
             {"name": "slash-we-replace-hook", "va": bridge.REPLACE_HOOK,
              "original": bridge.REPLACE_ORIGINAL, "patch": bridge.make_replace_jump()},
+            {"name": "hub-trampoline", "va": bridge.TRAMPOLINE_ADDRESS,
+             "original": bytes(len(bridge.TRAMPOLINE)), "patch": bridge.TRAMPOLINE},
             {"name": "clear-stub", "va": bridge.CLEAR_STUB_ADDRESS,
              "original": bytes(len(clear_stub)), "patch": clear_stub},
             {"name": "spawn-helper", "va": bridge.HELPER_ADDRESS,

@@ -79,6 +79,25 @@ pages use the `index`/`total`/`data` shape described below.
 `streamed`) is appended on Home, Hall and dimension joins, and an absent value
 parses as `legacy` in the 1602 client (see [docs/src/world/WORLD_SIZE.md](../src/world/WORLD_SIZE.md)).
 
+### Join timing
+
+A join is the client's loading screen: while it runs, the client stops sending
+`pose_motion`. Keep every frame of it cheap.
+
+- `joined` answers in well under a second. The official server took 0.23-0.31 s
+  in the captures; the local servers aim lower.
+- A `join` for the realm the session is **already in** is a no-op. The 1602
+  client repeats its join right after entering through a portal; the official
+  server does not answer the duplicate, and a second `joined` makes the client
+  discard its loaded world and request a fresh `get_block_snapshot` (observed:
+  a 4.6 s freeze instead of 0.5 s).
+- `get_block_snapshot` → the first `block_snapshot_cells` page answers in the
+  same ballpark as `joined`; the remaining pages stream in one burst.
+- The dimension directory (`list_realms` → `realms` + `dimension_directory`,
+  and `lookup_dimensions` → `dimension_entries`) must be served from the
+  in-memory realm catalog. Reading each dimension's state per request made it
+  the slowest frame in the session (5-7 s for 65 books on the live server).
+
 ## Recorded progress and realm switching (build 2026121206)
 
 The transparent capture `_re/captures/session-20261213-041729.jsonl` recorded
@@ -218,26 +237,35 @@ ground-item ledger. Captured official shapes (the scanner found no other key set
 ```
 
 Observed official behavior (`_re/captures/session-20261218-101526.log`):
-on join the server replays every portal stored for the realm (all owners) to
+on a realm entry the server replays the stored portals of **other** players to
 the joining client as `portal_opened` with `player` and `fresh:false`,
 followed by `portal_lead` when a lead is stored (10:19:15.814-815 for one stand
-portal; 10:21:13.824 onwards for a large dimension burst). The client then
-re-announces the portals in its save (`portal_opened` `fresh:false`), which is
-how a rejoin reconciles server state. Live placements are relayed to the other
-players in the realm (`session-20261215-041354.log` 04:23:09.118,
-`fresh:true`); the sender gets no echo of its own frame
-(`session-20261218-101526.log` 10:16:33.434), because an echo makes the client
-see a duplicate portal. The wire id is an owner-relative slot in practice: the
-same stand id is reused for a new portal after the previous one closed.
+portal; 10:21:13.824 onwards for a large dimension burst). It does not replay
+the joining client's own portals: across the 91 single-account captures (563
+`joined` frames) there are 293 replays of other players' portals within 5 s of
+a join and 0 replays of the joining client's own. The client already has its
+own portals in its save and re-announces them after the join (`portal_opened`
+`fresh:false`); echoing them back makes it close some of them. A redundant
+`join` for the realm the client is already in does not replay again either.
 
-The local servers keep this ledger per realm and replay it on join:
-`STATE/<realm>/portals.json` in the Python parity server and `dbo.world_portals`
-(`realm_key`, `state_json`) in the C# server. Entries are keyed by `(owner, id)`,
-so a `portal_closed` from a visitor never removes the owner's portal. A close
-for a portal the client has not (re)claimed in this session is ignored: a
-client that does not have a replayed portal in its save closes it before
-claiming it, and honoring that would undo the persistence. `portal_stroke`
-(drawing in progress) remains unhandled.
+Live placements are relayed to the other players in the realm
+(`session-20261215-041354.log` 04:23:09.118, `fresh:true`); the sender gets no
+echo of its own frame (`session-20261218-101526.log` 10:16:33.434), because an
+echo makes the client see a duplicate portal. The wire `id` is a per-client
+local id: a receiver of a replayed portal assigns its own id and may open+close
+that id (observed loop in `session-20261213-033138.log` 03:49:35, where the
+client re-announces drawn portal 38 as its local `2^60+6` and closes it right
+away). A server must therefore key portals by owner and never let such a close
+delete the owner's entry.
+
+The local servers keep this ledger per realm and replay other players'
+portals on a realm entry: `STATE/<realm>/portals.json` in the Python parity
+server and `dbo.world_portals` (`realm_key`, `state_json`) in the C# server.
+Entries are keyed by `(owner, id)`, so a `portal_closed` from a visitor never
+removes the owner's portal. A close for a portal the client has not
+(re)claimed in this session is ignored: a client that does not have a replayed
+portal in its save closes it before claiming it, and honoring that would undo
+the persistence. `portal_stroke` (drawing in progress) remains unhandled.
 
 ### Local service limitations
 
@@ -436,6 +464,16 @@ Extension markers `0x01 0x10..0x1F` are server-owned and dispatched by the
 `znw_pb-server/mods` (`0x10` Hub snowman, `0x11`/`0x12` Hub potlings).
 pebble-re documents only `0x01 0x02` and `0x01 0x04` (`/killall`).
 
+Hub creatures are server-owned, not authority-owned: the `0x11` potling cycle
+is sent to every ready client in OUR Hub (the message carries the full cycle
+number after `C<letter>#`, e.g. `0x01 0x11 CB#00000001`), each client spawns its
+own copy with the deterministic record id
+`0x70000000 | (cycle & 0x7ffff) << 9 | site << 8 | ring`, and a `mob_hit` on
+those ids from any client is relayed by the server to every other client in
+the Hub. Shopkeeper folk state stays client-local: the Hub relay drops
+`folk`, `folk_gone` and `shops` from `mob_frame`s so the fixed NPCs keep their
+points on every client.
+
 The official recording's `styled_chat` messages include a packed `look` for the
 speaker. The local server saves a player's own reported `look` from
 `channel_chat`, `outfit` or `publish_head_look` in its private state directory,
@@ -575,14 +613,15 @@ clients). In the Hall the 1602 client does not send `get_signs`, so the local
 servers proactively push the current `signs` snapshot on Hall join and again
 after `get_chests` (after the Hall snapshot load) so existing signs populate.
 The pushed entries are applied by the client (verified by finding a pushed
-entry's text in a joining client's heap), and the client's sign editor code
-path carries no realm-kind gate. OUR Hub is a normal editable Hall: its
-`edit_sign` is accepted, persisted under the `hall` key, broadcast as
-`sign_changed` and replayed on the next join, while the real Hall
+entry's text in a joining client's heap and text layout), but a live 1602
+session in OUR Hub placed a sign locally without sending any `edit_sign`
+(block edits from the same session are networked), so the client gates sign
+networking for Hall-kind realms in the send path. OUR Hub is a normal
+editable Hall: its `edit_sign` is accepted, persisted under the `hall` key,
+broadcast as `sign_changed` and replayed on the next join, while the real Hall
 (`hall:real-hall`) rejects it (`sign_rejected`, `reason:"invalid"`, plus
-`The real Hall is read-only.`) and persists nothing. Whether the client
-actually offers placing in the Hall is still unverified in a live session;
-Home/Dimension realms use the request/sync flow.
+`The real Hall is read-only.`) and persists nothing. Home/Dimension realms use
+the request/sync flow.
 
 Per-realm chest and gravestone state is persisted in
 `STATE/<realm>/chests.json` (cells with slot-indexed item stacks, owner, grave

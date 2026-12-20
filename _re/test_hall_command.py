@@ -260,8 +260,12 @@ class HallCommand(unittest.TestCase):
         self.wire.send({"type": "chat", "text": ".realm"})
         self.assertEqual(self.notice(),
                          "Realm: the real Hall (official snapshot, read-only)")
-        self.join(".realm real hall")
+        # Already in the real Hall: the join is a no-op, no second joined.
+        self.wire.send({"type": "chat", "text": ".realm real hall"})
+        self.settle()
+        duplicate_joined = [m for m in self.wire.pending if m["type"] == "joined"]
         self.assertEqual(self.notice(), "Joining the real Hall")
+        self.assertFalse(duplicate_joined, "a duplicate join must not replay joined")
         self.wire.send({"type": "chat", "text": ".hall now"})
         self.assertEqual(self.notice(), "Use /hall")
 

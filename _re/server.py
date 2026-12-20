@@ -2704,16 +2704,22 @@ def claim_portal(state, pid):
         claimed.add(pid)
 
 
-def send_portal_snapshot(c, r):
-    """Replay a realm's stored placed portals to a joining client.
+def send_portal_snapshot(c, r, viewer_id):
+    """Replay a realm's OTHER players' placed portals to a joining client.
 
     Official shape (captures): ``portal_opened`` with the owner in ``player``
     and ``fresh`` false, followed by ``portal_lead`` for portals with a lead.
+    The official server never replays the joining client's own portals: across
+    91 single-account captures and 563 joins there is no own-portal replay,
+    while other players' portals are replayed 293 times. A client already has
+    its own portals in its save and re-announces them after the join; echoing
+    them back makes it close some of them.
     """
     key = realm_key(r)
     with lock:
         entries = [(entry["owner"], entry["id"], entry["portal"],
-                    entry.get("lead")) for entry in portal_state(key)]
+                    entry.get("lead")) for entry in portal_state(key)
+                    if entry["owner"] != viewer_id]
     for owner, pid, portal, lead in entries:
         send(c, {"type": "portal_opened", "player": owner,
                  "portal": portal, "fresh": False})
@@ -3322,7 +3328,7 @@ def worldedit_paste(c, state, arg_text):
     edits = []
     undo_cells = []
     with lock:
-        ent = REALMS.setdefault(key, new_realm(realm))
+        ent = realm_entry(realm)
         ed = load_edits(key)
         for x, y, z, block_state, material in planned:
             k = pos_key((x, y, z))
@@ -3431,7 +3437,7 @@ def worldedit_set(c, state, arg_text):
     edits = []
     undo_cells = []
     with lock:
-        ent = REALMS.setdefault(key, new_realm(realm))
+        ent = realm_entry(realm)
         ed = load_edits(key)
         for x in range(lo[0], hi[0] + 1):
             for y in range(lo[1], hi[1] + 1):
@@ -3557,7 +3563,7 @@ def worldedit_replace(c, state, arg_text):
                     ed[k] = block_state
                     edits.append({"position": [x, y, z], "state": block_state})
         if edits:
-            ent = REALMS.setdefault(key, new_realm(realm))
+            ent = realm_entry(realm)
             revision = ent["revision"] + 1
             save_edits(key, ed, revision)
             ent["revision"] = revision
@@ -3604,7 +3610,7 @@ def worldedit_undo(c, state, arg_text):
         key = realm_key(realm)
         restore_edits = []
         with lock:
-            ent = REALMS.setdefault(key, new_realm(realm))
+            ent = realm_entry(realm)
             ed = load_edits(key)
             for cell in entry["cells"]:
                 pos = cell["position"]
@@ -4911,7 +4917,7 @@ def handle(c, addr):
                     continue
                 try:
                     with lock:
-                        ent = REALMS.setdefault(realm_key(r), new_realm(r))
+                        ent = realm_entry(r)
                         after = msg.get("after")
                         cached = msg.get("cached")
                         # Official shape: `cached` is [seed, revision] from the
@@ -5987,7 +5993,7 @@ def handle(c, addr):
                         send(c, {"type": "error", "message": "Could not save block edits"})
                         continue
                     with lock:
-                        ent = REALMS.setdefault(realm_key(state["realm"]), new_realm(state["realm"]))
+                        ent = realm_entry(state["realm"])
                         corrected = []
                         for edit in edits:
                             prev, material = current_block_cell(state["realm"], tuple(edit["position"]))
@@ -6016,7 +6022,7 @@ def handle(c, addr):
                         if not edits:
                             continue
                     with lock:
-                        ent = REALMS.setdefault(key, new_realm(r))
+                        ent = realm_entry(r)
                         ed = load_edits(key)
                         chest_data = load_chest_data(key)
                         chest_cells = chest_data["cells"]
@@ -6324,7 +6330,7 @@ def send_hub_peek(c, state, msg):
     reachable through the explicit ``.hall`` command, never through a peek.
     """
     with lock:
-        ent = REALMS.setdefault("hall", new_realm({"kind": "hall"}))
+        ent = realm_entry({"kind": "hall"})
         page = {"seed": ent["seed"], "revision": ent["revision"],
                 "unchanged": False, "edits": _hub_preview_cells(), "next": None}
     send(c, {"type": "realm_peek", "request": msg.get("request"),
@@ -6367,14 +6373,29 @@ def new_realm(r):
             "cells": ((REAL_HALL_CELLS if is_real_hall(r) else HALL_CELLS) if hall
                       else (CELLS if r == {"kind": "home", "owner": FIXED} else ""))}
 
+
+def realm_entry(r):
+    """The REALMS entry for r, created once.
+
+    new_realm() reads the realm's state files (revision from edits.json), so
+    REALMS.setdefault(key, new_realm(r)) paid that read on EVERY call even
+    when the entry was already there - the dimension directory alone did it
+    once per dimension.
+    """
+    key = realm_key(r)
+    ent = REALMS.get(key)
+    if ent is None:
+        ent = REALMS[key] = new_realm(r)
+    return ent
+
 def dimension_info(r, viewer_id=None):
     key = r["key"]
     if is_creative_home_key(key):
-        ent = REALMS.setdefault(realm_key(r), new_realm(r))
+        ent = realm_entry(r)
         info = creative_home_info(creative_home_owner(key), viewer_id)
         info.update({"seed": ent["seed"], "terrain": ent["terrain"]})
         return info
-    ent = REALMS.setdefault(realm_key(r), new_realm(r))
+    ent = realm_entry(r)
     info = dict(REFERENCE_DIMENSIONS.get(r["key"], {}))
     if r["key"] in HUB_DIMENSIONS:
         info.update(HUB_DIMENSIONS[r["key"]])
@@ -6507,7 +6528,7 @@ def hidden_grave_positions(r, viewer_id, chest_cells=None):
 
 
 def snapshot_edits(r, viewer_id=None):
-    ent = REALMS.setdefault(realm_key(r), new_realm(r))
+    ent = realm_entry(r)
     raw = base64.b64decode(ent["cells"])
     cells = decode_snapshot_cells(raw)
     hidden = hidden_grave_positions(r, viewer_id) if viewer_id else set()
@@ -6714,7 +6735,7 @@ def _build_snapshot_chunks(r, revision, viewer_id=None):
 def send_snapshot(c, r, viewer_id=None):
     key = realm_key(r)
     with lock:
-        ent = REALMS.setdefault(key, new_realm(r))
+        ent = realm_entry(r)
         revision = ent["revision"]
         cache_key = key
         if viewer_id and hidden_grave_positions(r, viewer_id):
@@ -6748,7 +6769,7 @@ def open_hall_home_portal(c, state, home=None):
     if state.get("realm") == home:
         return
     with lock:
-        ent = REALMS.setdefault(realm_key(home), new_realm(home))
+        ent = realm_entry(home)
     send(c, {"type": "home_portal_opened", "owner": home.get("owner") or state["id"],
              "request": state.get("home_peek_request", 0),
              "name": state.get("name") or "Home",
@@ -6802,6 +6823,13 @@ def join_realm(c, state, r):
             request_slot_swap(c, state, "normal", r,
                               "Leaving your Creative Home - reconnecting to restore inventory.")
             return
+        if state.get("joined") and previous is not None and previous == r:
+            # The 1602 client repeats its join right after a realm transition.
+            # The official server answers the duplicate with nothing, so do
+            # not replay the join payload (roster, joined, portals, clock).
+            log(f"duplicate join ignored: {state.get('name')} already in {realm_key(r)}")
+            return
+        started = time.perf_counter()
         state["joined"] = True
         state["realm"] = r
         # Entering the Hall always starts disarmed: the arrival point may be the
@@ -6815,7 +6843,7 @@ def join_realm(c, state, r):
             if previous is not None:
                 clear_vehicle_rider(previous, state["id"])
         broadcast_roster()
-        ent = REALMS.setdefault(realm_key(r), new_realm(r))
+        ent = realm_entry(r)
         reset_notice_window(state)
         if not state.get("greeted"):
             state["greeted"] = True
@@ -6841,7 +6869,11 @@ def join_realm(c, state, r):
                      "editable": True, **home_size})
         # Placed portals are restored right after the join, like the official
         # server does, so a portal outlives the client save that placed it.
-        send_portal_snapshot(c, r)
+        # Only on an actual realm entry: the client sends a redundant `join`
+        # right after walking through a portal, and the official server does
+        # not replay twice for one entry.
+        if previous != r:
+            send_portal_snapshot(c, r, state["id"])
         send(c, {"type": "operator", "op": is_admin(state)})
         # Joining an ordinary world must not enforce a game mode; a Creative
         # Home switches to creative on entry and restores the previous mode on
@@ -6866,6 +6898,7 @@ def join_realm(c, state, r):
         if previous != r:
             refresh_sim(previous)
         refresh_sim(r)
+        log(f"join {realm_key(r)} for {state.get('name')} in {(time.perf_counter() - started) * 1000:.1f} ms")
 
 backfill_graves_from_progress()
 open(LOG, "w").close()

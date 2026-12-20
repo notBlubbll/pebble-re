@@ -74,7 +74,13 @@ pages at 1024 cells so each frame stays under the 16 KiB cap (larger pages
 such as 1500/1700 cells make the client reset the connection). Prepared
 snapshot pages are cached per realm revision, and the decoded Hall base is
 cached once per server process, so only the first join after a restart/edit
-pays snapshot build time. Day lock is on by default outside the Hall
+pays snapshot build time. The realm entry (`REALMS[key]`) is likewise created
+once per realm (`realm_entry`): it carries the revision read from
+`edits.json`, so rebuilding it per access made every catalog walk re-read the
+state files. A `join` for the realm the session is already in is a no-op (the
+client repeats it after a transition; a second `joined` makes it reload the
+world), and each real join logs `join <realm> for <name> in <ms> ms`.
+Day lock is on by default outside the Hall
 (`PEBBLE_DAY_LOCK=0` disables it); the Hall has no automatic day-lock loop and
 other realms only re-send the day clock every 120 s. `.time`/`.day`/`.night`
 dot commands are available locally (explicit commands still work in the Hall). `PEBBLE_ADMIN_USERS` (default `test` in
@@ -315,12 +321,16 @@ following server-side mechanisms:
   placement, a relog made it vanish. Both servers now keep the announced
   portals per realm (`STATE/<realm>/portals.json` in Python,
   `dbo.world_portals` in C#), relay opens/leads/closes to the other players in
-  the realm (never to the sender) and replay them on join with the official
-  shape: `portal_opened` with `player` and `fresh:false`, then `portal_lead`.
-  Entries are keyed by `(owner, id)`, so a visitor's `portal_closed` cannot
-  remove the owner's portal, and a close for a portal the client has not
-  claimed in this session is ignored. `portal_stroke` (drawing) is still only
-  logged. See docs/protocol/PROTOCOL.md and docs/src/world/WORLD.md.
+  the realm (never to the sender) and, on a realm entry, replay **other
+  players'** portals with the official shape: `portal_opened` with `player` and
+  `fresh:false`, then `portal_lead`. The owner's own portals are not replayed
+  (the official server does not either - the client has them in its save and
+  re-announces them; echoing them made the client close some of them), and a
+  redundant `join` for the realm the client is already in does not replay
+  again. Entries are keyed by `(owner, id)`, so a visitor's `portal_closed`
+  cannot remove the owner's portal, and a close for a portal the client has
+  not claimed in this session is ignored. `portal_stroke` (drawing) is still
+  only logged. See docs/protocol/PROTOCOL.md and docs/src/world/WORLD.md.
 - **Chest locks and explosion protection:** `.lock` (the wire form of `/lock`)
   stores the locking player on the chest and refuses other players' open,
   edit and break requests; chests also survive explosion-style bulk edits.
