@@ -682,7 +682,7 @@ def main(argv=None):
     parser.add_argument("--archived", action="store_true",
                         help="also export archived mods (not in the default roster)")
     parser.add_argument("--no-extra-mods", action="store_true",
-                        help="skip extra mods (znw_pb-server clientside/mods and PEBBLE_EXTRA_MODS)")
+                        help="skip extra mods (znw_pb-server mods/ (mods/znw submodule) and PEBBLE_EXTRA_MODS)")
     args = parser.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
     game = args.game

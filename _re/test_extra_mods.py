@@ -165,6 +165,12 @@ class AgainstInstalledBuild(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.dir = Path(self.tmp.name)
+        # Isolate from the real checkout: no sibling and no submodule roots.
+        root = self.dir / "pebble-re"
+        root.mkdir()
+        patcher = mock.patch.object(build_pbmod, "repo_root", return_value=root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         before = set(sys.modules)
 
         def cleanup():
