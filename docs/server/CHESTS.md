@@ -18,6 +18,31 @@ flag marks death chests: non-owners see them hidden (snapshot, `blocks_changed`,
 `open_live_chest` gets `box = "chest:<x,y,z>"`; a grave created through
 `open_chest`/`close_chest` gets a per-session box.
 
+## Loot seeding (`open_live_chest` / `seed_chest`)
+
+The 1602 client owns the loot tables, so the server never rolls chest loot.
+The official server's contract (capture
+`_re/captures/session-20261220-105744.jsonl`):
+
+| `chest_opened` answer | client action |
+|---|---|
+| `items: null` (no record) | rolls the loot and sends `seed_chest` with the stacks |
+| `items: []` (known, empty) | nothing |
+| `items: [...]` (stored) | nothing; the stacks are shown |
+
+Both servers now match it: an unknown live chest answers `items: null`, a
+`seed_chest` for the matching open request stores the stacks verbatim
+(including gear extras like `trim`, `mat`, `origin`) and broadcasts
+`chests_changed` with `filled:true, open:true` (no direct reply). Re-opening a
+seeded chest returns the stored stacks and never re-rolls; the state survives
+relog and restart, and other players in the realm see the contents. A
+`seed_chest` whose request/position does not belong to the sender's open
+session is ignored.
+
+Before this fix the servers answered `items: []` for unknown live chests and
+dropped `seed_chest`, so the client never uploaded the rolled loot and every
+fresh chest looked empty.
+
 ## `/lock`
 
 Wire form: `.lock` (the clientside slash-prefix mod rewrites `/lock`).
@@ -45,6 +70,8 @@ Refusals reuse the shapes already verified for gravestone protection:
 
 - `open_chest`/`open_live_chest`: `chest_opened` with empty stores, then a
   head-less command notice.
+- `seed_chest`: dropped, then the same notice (nothing is stored or
+  broadcast).
 - `edit_chest`: `chest_edited` with `kept: true`, then the notice.
 - `edit_blocks`: the sender gets its exact batch acknowledged (so the client
   clears its pending batch) and then a `blocks_changed` with the current cell
@@ -88,16 +115,21 @@ dimension-realm edit traffic exists, so the fix protects chests in every realm
 ## Settings / tests
 
 - Python: `python -m _re.test_chest_lock` (locks, targeting, refusals, admin
-  unlock, Home rule, explosion survival in a dimension, manual break).
+  unlock, Home rule, explosion survival in a dimension, manual break, loot
+  seeding across restart/relog/second client, locked seed refusal).
 - C#: `ChestLockChecks` in `tests/ZnwPbServer.Tests/Program.cs` (needs
-  `ZNW_SQL_PASSWORD`).
+  `ZNW_SQL_PASSWORD`; includes the null → seed → reopen sequence and locked
+  seed refusal).
 - No new profile keys or settings were added.
 
 ## Verified vs assumed
 
 Verified by wire tests: persistence across restart (Python), lock/unlock,
 look-at and nearest targeting, refusals for open/edit/break, admin unlock,
-Home-owner rule, explosion survival, manual break.
+Home-owner rule, explosion survival, manual break, unknown live chest →
+`items:null`, `seed_chest` → stored (gear extras included), re-open →
+stored, second client sees the contents, locked chest refuses another
+player's open and seed.
 
 Assumed: the exact client reaction to a refused open (the tested grave path
 shows an empty read-only UI; the client also knows a `chest_refused` variant

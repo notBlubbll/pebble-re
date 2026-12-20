@@ -1061,6 +1061,11 @@ def _clean_chest_items(items):
             if type(data) is not int or not 0 <= data < 2**32:
                 raise ValueError("invalid chest item data")
             item["data"] = data
+        # Client-rolled gear carries extra fields (trim, mat, origin, ...) that
+        # the 1602 client round-trips through chest storage; keep them verbatim.
+        for extra_key, extra_value in raw.items():
+            if extra_key not in ("slot", "id", "n", "data"):
+                item[extra_key] = extra_value
         seen.add(slot)
         out.append(item)
     out.sort(key=lambda item: item["slot"])
@@ -5295,17 +5300,32 @@ def handle(c, addr):
                             notices.append("This chest is locked by "
                                            f"{refused['name'] or 'another player'}.")
                             continue
+                        if (cell is not None and cell.get("grave")
+                                and isinstance(cell.get("owner"), str)
+                                and cell["owner"] != state["id"]):
+                            stores.append({"position": pos, "items": []})
+                            continue
+                        known = cell is not None
+                        changed = False
                         if cell is None:
                             cell = {"items": [], "owner": None, "grave": False,
                                     "box": f"chest:{pkey}", "open": True}
                             cells[pkey] = cell
                             dirty = True
+                            changed = True
                         elif not cell.get("open"):
                             cell["open"] = True
                             dirty = True
-                        stores.append({"position": pos, "items": list(cell["items"])})
-                        changed_entries.append({"position": pos,
-                                                "filled": bool(cell["items"]), "open": True})
+                            changed = True
+                        # null = the server has no record, so the client rolls
+                        # loot and uploads it with seed_chest; [] = a known,
+                        # currently empty chest (matches the official server).
+                        stores.append({"position": pos,
+                                       "items": list(cell["items"]) if known else None})
+                        if changed:
+                            changed_entries.append({"position": pos,
+                                                    "filled": bool(cell["items"]),
+                                                    "open": True})
                     if dirty:
                         data["revision"] = int(data.get("revision", 0)) + 1
                         save_chest_data(key, data)
@@ -5315,9 +5335,59 @@ def handle(c, addr):
                              "request": request, "stores": stores})
                     for text in notices:
                         command_notice(c, state, text)
-                    if dirty:
-                        broadcast_chests_changed(r, cells,
-                                                 {pos_key(e["position"]) for e in changed_entries})
+                    if changed_entries:
+                        # The opener already knows; the official server only
+                        # tells the other players in the realm.
+                        broadcast_chests_changed(
+                            r, cells,
+                            {pos_key(e["position"]) for e in changed_entries},
+                            exclude=state["id"])
+            elif t == "seed_chest":
+                # C>S: the client rolled a chest's loot after chest_opened
+                # answered items:null and uploads the stacks here. The official
+                # server stores them and broadcasts chests_changed; it sends no
+                # direct reply (captures session-20261220-105744.jsonl:86689,
+                # :89690 -> chests_changed at :86702, :89704).
+                r = msg.get("realm") if isinstance(msg.get("realm"), dict) else realm
+                if r != state.get("realm"):
+                    r = realm
+                request = msg.get("request")
+                store = msg.get("store")
+                session = state.get("live_chest")
+                if not (isinstance(session, dict) and session.get("request") == request
+                        and session.get("realm") == r and isinstance(store, dict)):
+                    continue
+                try:
+                    pos = _clean_chest_pos(store.get("position"))
+                    items = _clean_chest_items(store.get("items") or [])
+                except (ValueError, TypeError):
+                    continue
+                pkey = pos_key(pos)
+                if pkey not in session.get("cells", []):
+                    continue
+                key = session.get("key") or realm_key(r)
+                with lock:
+                    data = load_chest_data(key)
+                    cells = data["cells"]
+                    cell = cells.get(pkey)
+                    refused = chest_box_locked_by_other(cells, pkey, state)
+                    if refused is not None:
+                        command_notice(c, state, "This chest is locked by "
+                                       f"{refused['name'] or 'another player'}.")
+                        continue
+                    if (cell is not None and cell.get("grave")
+                            and isinstance(cell.get("owner"), str)
+                            and cell["owner"] != state["id"]):
+                        continue
+                    if cell is None:
+                        cell = {"items": [], "owner": None, "grave": False,
+                                "box": f"chest:{pkey}", "open": True}
+                        cells[pkey] = cell
+                    cell["items"] = items
+                    cell["open"] = True
+                    data["revision"] = int(data.get("revision", 0)) + 1
+                    save_chest_data(key, data)
+                broadcast_chests_changed(r, data["cells"], {pkey})
             elif t == "edit_chest":
                 r = msg.get("realm") if isinstance(msg.get("realm"), dict) else realm
                 if r != state.get("realm"):

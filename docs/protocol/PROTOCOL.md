@@ -633,8 +633,22 @@ and echo the exact value in `chest_opened`/`ground_taken`. The server answers
 `get_chests` with `grave_owned` followed by `chests`, handles `open_chest` /
 `chest_part` / `close_chest` for grave creation (`chest_opened` →
 `chest_prepared` → `chests_changed` → `chest_committed`), and supports
-`open_live_chest`, `edit_chest`,
-`shut_live_chest` and `chests_changed` for ordinary chests. Gravestone block
+`open_live_chest`, `seed_chest`, `edit_chest`,
+`shut_live_chest` and `chests_changed` for ordinary chests. Live chest
+contents follow the official 1602 flow (capture
+`_re/captures/session-20261220-105744.jsonl`): `open_live_chest` answers
+`chest_opened` with `items: null` for a cell the server has no record of, and
+the client then rolls the loot locally (the tables are client-side) and
+uploads it with `seed_chest` (`:86686` null → `:86689` seed; `:89689` null →
+`:89690` seed). A known cell answers its stored stacks, or `items: []` when it
+is empty (a re-opened emptied chest at `:87635` gets `[]` and no seed). The
+server stores `seed_chest` items verbatim (including gear fields such as
+`trim`, `mat` and `origin`), marks the cell filled/open and broadcasts
+`chests_changed` (`filled:true, open:true`, `:86702`); it sends no direct
+reply - the official server does neither. A chest with stored contents is
+never re-rolled. `chests` entries carry `filled`/`open` per cell; the official
+server also lists every untouched chest block as `filled:false`, while the
+local servers list only cells they have a record for. Gravestone block
 edits broadcast `blocks_changed` to both players, notify the owner with
 `grave_owned`, and breaking a gravestone removes its whole box and broadcasts
 `chests_changed`. Gravestones are hidden from non-owners in snapshots,
@@ -652,7 +666,8 @@ record as `lock: {"id": <player id>, "name": <name at lock time>}` and apply to
 the whole multi-cell box; they are not exposed in `chests`/`chests_changed`
 entries. A locked chest refuses every other player (the locker and admins are
 exempt): `open_chest`/`open_live_chest` answer `chest_opened` with empty stores
-plus a head-less command notice, `edit_chest` answers `chest_edited` with
+plus a head-less command notice, a `seed_chest` upload is dropped with the same
+notice, `edit_chest` answers `chest_edited` with
 `kept:true`, and `edit_blocks` is acknowledged with the sender's exact batch
 and then followed by a `blocks_changed` carrying the current cell so the
 client restores it (the same ack-then-correct flow used for denied gravestone

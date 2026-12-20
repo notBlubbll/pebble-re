@@ -311,7 +311,11 @@ following server-side mechanisms:
   request IDs are parsed as unsigned
   32-bit values (C# `ulong`) for `open_chest`, `chest_part`, `close_chest`,
   `open_live_chest` and ground-item claims, so IDs above `int.MaxValue` no
-  longer lose their `chest_opened`/`ground_taken` replies. The C# vehicle
+  longer lose their `chest_opened`/`ground_taken` replies. Live chest loot
+  follows the official client-side flow: an unknown chest answers
+  `items:null`, the client rolls the loot and uploads it with `seed_chest`,
+  and the server stores it verbatim and broadcasts `chests_changed` (see
+  [`CHESTS.md`](CHESTS.md)). The C# vehicle
   store saves on a background worker with latest-snapshot-wins (tests call
   `FlushVehicleSaves()` before reading SQL) so minecart move/break handling
   does not wait for a SQL round-trip.

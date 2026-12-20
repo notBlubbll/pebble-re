@@ -2941,7 +2941,7 @@ class ServerProtocol(unittest.TestCase):
         self.wire.send({"type": "open_live_chest", "realm": HOME,
                         "request": 55, "cells": [pos]})
         opened = self.wire.until("chest_opened")
-        self.assertEqual(opened["stores"], [{"position": pos, "items": []}])
+        self.assertEqual(opened["stores"], [{"position": pos, "items": None}])
         self.wire.send({"type": "edit_chest", "realm": HOME, "game": 1,
                         "edit": 1, "position": pos, "slot": 0, "expected": 0,
                         "item": {"slot": 0, "id": 5, "n": 10}})

@@ -116,6 +116,95 @@ class ChestLockProtocol(unittest.TestCase):
                    "request": 1, "cells": [pos]})
         return wire.until("chest_opened")
 
+    def seed(self, pos, items, wire=None, realm=None, request=1):
+        wire = wire or self.wire
+        wire.send({"type": "seed_chest", "realm": realm or HOME,
+                   "request": request,
+                   "store": {"position": pos, "items": items}})
+
+    def test_seed_stores_rolled_loot_and_survives_restart_and_relog(self):
+        self.join(HOME)
+        pos = [5, 65, 5]
+        # An unknown live chest answers null: the client rolls the loot.
+        self.assertEqual(self.open_live(pos)["stores"],
+                         [{"position": pos, "items": None}])
+        items = [
+            {"slot": 3, "id": 355, "n": 1, "data": 1073745595, "trim": 1224742205},
+            {"slot": 6, "id": 557, "n": 4},
+            {"slot": 9, "id": 497, "n": 4, "data": 58785792, "mat": 45,
+             "origin": 9935238895954296960},
+        ]
+        self.seed(pos, items)
+        changed = self.wire.until("chests_changed")
+        self.assertEqual(changed["entries"],
+                         [{"position": pos, "filled": True, "open": True}])
+        # Re-opening never re-rolls a chest that has contents.
+        self.assertEqual(self.open_live(pos)["stores"],
+                         [{"position": pos, "items": items}])
+        self.wire.send({"type": "shut_live_chest", "realm": HOME, "request": 1})
+        self.wire.until("chests_changed")
+        # Survives a restart (chests.json round trip, extras included).
+        self.stop_server()
+        self.start_server()
+        self.join(HOME)
+        self.assertEqual(self.open_live(pos)["stores"],
+                         [{"position": pos, "items": items}])
+        # A second client sees the stored contents, not a fresh roll.
+        other = self.other_client(OTHER)
+        try:
+            self.join(HOME, other)
+            other.send({"type": "open_live_chest", "realm": HOME,
+                        "request": 9, "cells": [pos]})
+            self.assertEqual(other.until("chest_opened")["stores"],
+                             [{"position": pos, "items": items}])
+        finally:
+            other.close()
+        self.wire.send({"type": "get_chests", "realm": HOME, "after": None})
+        self.wire.until("grave_owned")
+        entries = self.wire.until("chests")["entries"]
+        self.assertIn({"position": pos, "filled": True, "open": True}, entries)
+
+    def test_seed_requires_the_matching_open_request(self):
+        self.join(HOME)
+        pos = [12, 65, 12]
+        self.open_live(pos)
+        self.seed(pos, [{"slot": 0, "id": 5, "n": 1}], request=999)
+        # No session with that request: the frame is dropped.
+        self.assertEqual(self.chest_cells(HOME)["12,65,12"]["items"], [])
+        self.seed(pos, [{"slot": 0, "id": 5, "n": 1}])
+        self.wire.until("chests_changed")
+        self.assertEqual(self.chest_cells(HOME)["12,65,12"]["items"],
+                         [{"slot": 0, "id": 5, "n": 1}])
+
+    def test_lock_blocks_open_and_seed_for_other_player(self):
+        self.join(HOME)
+        pos = [8, 65, 8]
+        self.assertIsNone(self.open_live(pos)["stores"][0]["items"])
+        self.chat(".lock 8 65 8")
+        self.assertEqual(self.reply(), "Chest locked.")
+        other = self.other_client(OTHER)
+        try:
+            self.join(HOME, other)
+            other.send({"type": "open_live_chest", "realm": HOME,
+                        "request": 3, "cells": [pos]})
+            self.assertEqual(other.until("chest_opened")["stores"],
+                             [{"position": pos, "items": []}])
+            self.assertEqual(self.reply(other), "This chest is locked by Test.")
+            other.send({"type": "seed_chest", "realm": HOME, "request": 3,
+                        "store": {"position": pos,
+                                  "items": [{"slot": 0, "id": 9, "n": 1}]}})
+            self.assertEqual(self.reply(other), "This chest is locked by Test.")
+            self.assertEqual(self.chest_cells(HOME)["8,65,8"]["items"], [])
+        finally:
+            other.close()
+        # The locking player still sees and seeds the chest.
+        seeded = [{"slot": 0, "id": 9, "n": 1}]
+        self.seed(pos, seeded)
+        self.wire.until("chests_changed")
+        self.assertEqual(self.chest_cells(HOME)["8,65,8"]["items"], seeded)
+        self.assertEqual(self.open_live(pos)["stores"],
+                         [{"position": pos, "items": seeded}])
+
     def test_lock_toggle_persists_and_rejects_unknown_cell(self):
         self.join(HOME)
         pos = [2, 65, 2]
