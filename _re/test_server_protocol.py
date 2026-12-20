@@ -914,6 +914,21 @@ class ServerProtocol(unittest.TestCase):
         replay = self.wire.until("signs")
         self.assertEqual(replay["revision"], 1)
         self.assertEqual(replay["entries"], [expected_entry])
+        # Another player joining and leaving does not disturb the stored sign.
+        peer = Wire(self.port)
+        peer.send({"type": "hello", "version": 4, "name": "Peer"})
+        peer.until("welcome")
+        peer.send({"type": "join", "realm": HALL})
+        peer.until("joined")
+        self.assertEqual(peer.until("signs")["entries"], [expected_entry])
+        peer.close()
+        # A relog (close and reconnect with the same account) still gets it.
+        self.wire.close()
+        self.wire = Wire(self.port)
+        self.wire.send({"type": "hello", "version": 4, "name": "Test"})
+        self.wire.until("welcome")
+        self.join(HALL)
+        self.assertEqual(self.wire.until("signs")["entries"], [expected_entry])
         # The real Hall stays read-only: no sign edit is accepted there.
         self.wire.send({"type": "chat", "text": ".hall"})
         self.wire.until("joined")
