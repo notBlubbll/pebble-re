@@ -80,12 +80,25 @@ def load_mods(args, source):
         if source is None:
             raise SystemExit(f"Game executable not found: {args.game}")
         mods = build_pbmod.default_mods(
-            source, getattr(args, "worldedit_routing", "local"))
+            source, getattr(args, "worldedit_routing", "local"),
+            extra_mods=not getattr(args, "no_extra_mods", False))
     if getattr(args, "archived", False):
         if source is None:
             raise SystemExit(f"Game executable not found: {args.game}")
         mods = mods + build_pbmod.archived_mods(source)
     return mods
+
+
+def print_extra_sources(mods):
+    """Print each loaded extra mod with its origin (and the submodule hint)."""
+    from . import build_pbmod
+    for mod in mods:
+        if "origin" in mod:
+            print(f"extra mod {mod.get('module', mod['name'])} {mod['version']} "
+                  f"from {mod['origin']}")
+    hint = build_pbmod.submodule_hint()
+    if hint:
+        print(hint)
 
 
 def build(game, mods, cache):
@@ -156,6 +169,8 @@ def main(argv=None):
     parser.add_argument("--list", action="store_true", help="show the patches in each mod")
     parser.add_argument("--archived", action="store_true",
                         help="also load archived mods (not in the default roster)")
+    parser.add_argument("--no-extra-mods", action="store_true",
+                        help="skip extra mods (znw_pb-server clientside/mods and PEBBLE_EXTRA_MODS)")
     parser.add_argument("--world-size", type=int, default=None, metavar="BLOCKS",
                         help="experimental opt-in: set the world chunk-grid width "
                              f"({world_size_1602.MIN_BLOCKS}..{world_size_1602.MAX_BLOCKS} "
@@ -198,7 +213,8 @@ def main(argv=None):
         parser.error("--native-mods needs memory mode (--launch without --copy)")
     if args.list:
         for mod in mods:
-            print(f"{mod['name']} {mod['version']}  target build {mod['target_build']}")
+            origin = f"[{mod['origin']}] " if "origin" in mod else ""
+            print(f"{origin}{mod['name']} {mod['version']}  target build {mod['target_build']}")
             if mod["description"]:
                 print(f"  {mod['description']}")
             for patch in mod["patches"]:
@@ -215,6 +231,8 @@ def main(argv=None):
             raise SystemExit(f"Game executable not found: {args.game}")
         _patched, report = pbmod.apply_mods(source, mods)
         print(f"Verified {len(report)} patches from {len(mods)} mod(s) against {args.game}")
+        if not args.no_extra_mods:
+            print_extra_sources(mods)
         print(f"WorldEdit routing: {args.worldedit_routing}")
         if native_hooks:
             print(f"native: {len(native_hooks)} hooks from "

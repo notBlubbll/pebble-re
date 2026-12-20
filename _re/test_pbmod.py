@@ -10,9 +10,9 @@ import unittest
 from unittest import mock
 import zipfile
 
-from mods.clientside.src import (build_pbmod, chat_notice_1207, god_mode_1207,
+from mods.clientside.src import (build_pbmod, god_mode_1207,
                                  launcher, memory_patch, pbmod, slash_prefix_1207,
-                                 speed_1207, tp_bridge_1207, unlock_1207)
+                                 tp_bridge_1207, unlock_1207)
 
 
 def _installed_1602():
@@ -155,13 +155,11 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         mods = build_pbmod.default_mods(self.source)
         self.assertEqual({m["name"] for m in mods}, {
             "creative-unlocker", "test-realm", "v-trigger", "tp-command",
-            "god-mode", "speed-command", "tpa-unlocker",
-            "slash-prefix", "pose-motion", "chat-channels", "chat-notice",
-            "styled-chat-format", "online-list-style", "night-vision",
-            "summon-1602"})
+            "god-mode", "tpa-unlocker", "slash-prefix", "pose-motion",
+            "chat-channels", "styled-chat-format", "summon-1602"})
         self.assertNotIn("full-illumination", {m["name"] for m in mods})
         combined, report = pbmod.apply_mods(self.source, mods)
-        self.assertEqual(len(report), 93)
+        self.assertEqual(len(report), 68)
         self.assertEqual(len(report), sum(len(m["patches"]) for m in mods))
         self.assertEqual(len(combined), len(self.source) + 0x800)
         pe = unlock_1207.pefile.PE(data=self.source, fast_load=True)
@@ -192,15 +190,6 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         self.assertEqual(from_package, god_mode_1207.patch_image(self.source))
         self.assertEqual([name for _, name, _ in report],
                          ["stub", "chat-hook", "damage-hook"])
-
-    def test_speed_command_package_reproduces_the_bridge_exactly(self):
-        target = self.dir / "speed-command.pbmod"
-        pbmod.write(target, build_pbmod.speed_command(self.source))
-        from_package, report = pbmod.apply_mods(self.source, [pbmod.load(target)])
-        self.assertEqual(from_package, speed_1207.patch_image(self.source))
-        self.assertEqual([name for _, name, _ in report],
-                         ["map-tls-padding", "tls-executable", "stub",
-                          "chat-hook", "stat-hook"])
 
     def test_slash_prefix_package_reproduces_the_bridge_exactly(self):
         target = self.dir / "slash-prefix.pbmod"
@@ -256,40 +245,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         self.assertNotIn("full-illumination", {m["name"] for m in default})
         self.assertEqual([m["name"] for m in archived], ["full-illumination"])
         _combined, report = pbmod.apply_mods(self.source, default + archived)
-        self.assertEqual(len(report), 94)
-
-    def test_chat_notice_package_reproduces_the_bridge_exactly(self):
-        target = self.dir / "chat-notice.pbmod"
-        pbmod.write(target, build_pbmod.chat_notice(self.source))
-        from_package, report = pbmod.apply_mods(self.source, [pbmod.load(target)])
-        self.assertEqual(from_package, chat_notice_1207.patch_image(self.source))
-        self.assertEqual([name for _, name, _ in report],
-                         ["map-reloc-padding", "reloc-executable", "stub",
-                          "helper", "snowman-handler", "immune-stub",
-                          "snowman-immune", "rightclick-stub",
-                          "snowman-rightclick-nop", "hook"])
-
-    def test_night_vision_package_reproduces_the_patcher_exactly(self):
-        from mods.clientside.src import night_vision_1602 as bridge
-        target = self.dir / "night-vision.pbmod"
-        pbmod.write(target, build_pbmod.night_vision(self.source))
-        from_package, report = pbmod.apply_mods(self.source, [pbmod.load(target)])
-        self.assertEqual(from_package, bridge.patch_image(self.source))
-        self.assertEqual([name for _, name, _ in report],
-                         ["data-executable", "bss-state-space",
-                          "max-effect-duration", "stub", "hook"])
-        pe = unlock_1207.pefile.PE(data=self.source, fast_load=True)
-        hook = pe.get_offset_from_rva(bridge.HOOK - bridge.IMAGE_BASE)
-        self.assertEqual(from_package[hook:hook + len(bridge.HOOK_ORIGINAL)],
-                         bridge.make_hook_jump())
-        stub = pe.get_offset_from_rva(bridge.STUB_ADDRESS - bridge.IMAGE_BASE)
-        self.assertEqual(from_package[stub:stub + len(bridge.STUB)], bridge.STUB)
-        self.assertEqual(from_package[bridge.DATA_CHARS_OFFSET:bridge.DATA_CHARS_OFFSET + 4],
-                         bridge.DATA_CHARS_PATCH)
-        self.assertEqual(from_package[bridge.BSS_VSIZE_OFFSET:bridge.BSS_VSIZE_OFFSET + 4],
-                         bridge.BSS_VSIZE_PATCH)
-        const = pe.get_offset_from_rva(bridge.MAX_DURATION_VA - bridge.IMAGE_BASE)
-        self.assertEqual(from_package[const:const + 4], bridge.MAX_DURATION_PATCH)
+        self.assertEqual(len(report), 69)
 
     def test_pose_motion_package_matches_python_patcher(self):
         from mods.clientside.src import pose_motion_1207 as bridge
@@ -359,7 +315,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         expected, report = pbmod.apply_mods(self.source, mods)
         plan = memory_patch.memory_patch_plan(self.source, mods)
         self.assertEqual(len(plan), len(report))
-        self.assertEqual(len(plan), 93)
+        self.assertEqual(len(plan), 68)
         # Every mapped RVA must hit the same file bytes the on-disk patcher
         # validates, and writing the plan through the PE section map must
         # reproduce the on-disk result byte for byte.
@@ -375,12 +331,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         by_label = {label: rva for rva, _o, _p, label in plan}
         self.assertEqual(by_label["creative-unlocker/operator-block-creative"],
                          0x14006D25D - 0x140000000)
-        reloc = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".reloc")
         self.assertEqual(by_label["v-trigger/stub"], 0x318)
-        self.assertEqual(by_label["chat-notice/stub"],
-                         reloc.VirtualAddress + reloc.Misc_VirtualSize)
-        self.assertEqual(by_label["chat-notice/map-reloc-padding"],
-                         reloc.get_file_offset() + 8)
         self.assertEqual(by_label["slash-prefix/spawn-helper"],
                          slash_prefix_1207.HELPER_ADDRESS - 0x140000000)
         self.assertEqual(by_label["slash-prefix/clear-stub"],
@@ -420,24 +371,25 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         with mock.patch.object(memory_patch, "launch_patched", return_value=fake) as launch, \
                 mock.patch.object(launcher.subprocess, "Popen", return_value=fake) as popen:
             self.assertEqual(launcher.main(["--game", str(INSTALLED), "--launch",
-                                            "--cache", str(cache)]), 0)
+                                            "--no-extra-mods", "--cache", str(cache)]), 0)
             launch.assert_called_once()
             popen.assert_not_called()
             mods = launch.call_args.args[1]
-            self.assertEqual(len(mods), 15)
-            self.assertEqual(sum(len(m["patches"]) for m in mods), 93)
+            self.assertEqual(len(mods), 11)
+            self.assertEqual(sum(len(m["patches"]) for m in mods), 68)
             self.assertNotIn("full-illumination", {m["name"] for m in mods})
             self.assertFalse(cache.exists())
         with mock.patch.object(memory_patch, "launch_patched", return_value=fake) as launch:
             self.assertEqual(launcher.main(["--game", str(INSTALLED), "--launch",
-                                            "--archived", "--cache", str(cache)]), 0)
+                                            "--archived", "--no-extra-mods",
+                                            "--cache", str(cache)]), 0)
             mods = launch.call_args.args[1]
-            self.assertEqual(len(mods), 16)
-            self.assertEqual(sum(len(m["patches"]) for m in mods), 94)
+            self.assertEqual(len(mods), 12)
+            self.assertEqual(sum(len(m["patches"]) for m in mods), 69)
             self.assertIn("full-illumination", {m["name"] for m in mods})
         with mock.patch.object(launcher.subprocess, "Popen", return_value=fake) as popen:
             self.assertEqual(launcher.main(["--game", str(INSTALLED), "--copy",
-                                            "--cache", str(cache)]), 0)
+                                            "--no-extra-mods", "--cache", str(cache)]), 0)
             popen.assert_not_called()
             self.assertTrue(any(cache.glob("*.exe")))
             built = next(cache.glob("*.exe")).read_bytes()
@@ -449,7 +401,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         fake.wait.return_value = 0
         with mock.patch.object(memory_patch, "launch_patched", return_value=fake) as launch:
             self.assertEqual(launcher.main(["--game", str(INSTALLED), "--launch",
-                                            "--local"]), 0)
+                                            "--local", "--no-extra-mods"]), 0)
             env = launch.call_args.args[2]
             self.assertEqual(env["PEBBLE_SERVER"], "127.0.0.1:28444")
             self.assertEqual(env["PEBBLE_SERVER_NAME"], "Pebble custom")
@@ -457,7 +409,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
             self.assertTrue(env["PEBBLE_SAVES"].endswith("local-profile"))
         with mock.patch.object(memory_patch, "launch_patched", return_value=fake) as launch:
             self.assertEqual(launcher.main(["--game", str(INSTALLED), "--launch",
-                                            "--proxy"]), 0)
+                                            "--proxy", "--no-extra-mods"]), 0)
             env = launch.call_args.args[2]
             self.assertEqual(env["PEBBLE_SERVER"], "127.0.0.1:28443")
             self.assertEqual(env["PEBBLE_SERVER_NAME"], "Pebble proxy")
