@@ -4504,6 +4504,16 @@ def store_living_mobs(state, msg):
         sim["living_by"] = state["id"]
 
 
+HUB_POTLING_ID_TAG = 0x70000000
+HUB_POTLING_ID_MASK = 0xF00000F0
+
+
+def is_hub_potling_id(value):
+    """True for the deterministic ids the Hub cycle assigns (0x70000000 tag, ring 0..9)."""
+    value &= 0xFFFFFFFF
+    return (value & HUB_POTLING_ID_MASK) == HUB_POTLING_ID_TAG and (value & 0xF) <= 9
+
+
 def relay_mob_hit(state, hit):
     realm = state.get("realm")
     if not SYNC_SIM or not state.get("joined") or not realm or not isinstance(hit, dict):
@@ -4513,11 +4523,20 @@ def relay_mob_hit(state, hit):
             or not all(finite_number(v) for v in hit["from"])
             or len(json.dumps(hit)) > 2048):
         return
+    packet = {"type": "mob_hit", "realm": realm, "by": state["id"], "hit": hit}
+    if is_hub(realm):
+        # Hub potlings are invulnerable (hub_potlings.immune): never relay a
+        # hit that targets one.  Everything else goes to every other Hub
+        # client, so reactions do not depend on the sim authority.
+        if is_hub_potling_id(hit["i"]):
+            return
+        broadcast_realm(realm, packet, exclude=state["id"])
+        return
     with lock:
         leader = SIM_REALMS.get(realm_key(realm), {}).get("leader")
         if leader and leader != state["id"]:
             try:
-                send(CLIENTS[leader], {"type": "mob_hit", "realm": realm, "by": state["id"], "hit": hit})
+                send(CLIENTS[leader], packet)
             except (OSError, KeyError):
                 pass
 

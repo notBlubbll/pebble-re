@@ -474,6 +474,13 @@ the Hub. Shopkeeper folk state stays client-local: the Hub relay drops
 `folk`, `folk_gone` and `shops` from `mob_frame`s so the fixed NPCs keep their
 points on every client.
 
+Hub potlings are invulnerable: the native hook `hub_potlings.immune` guards
+the mob damage core (`0x140CE2110`) for kind-15 records in OUR Hub or with a
+Hub potling id, and the Hub server drops `mob_hit` frames whose id is a Hub
+potling id instead of relaying them (`0x70000000` tag, ring 0..9).  The `0x12`
+kill list still removes them because it uses the record destructor, not the
+damage path.
+
 The official recording's `styled_chat` messages include a packed `look` for the
 speaker. The local server saves a player's own reported `look` from
 `channel_chat`, `outfit` or `publish_head_look` in its private state directory,

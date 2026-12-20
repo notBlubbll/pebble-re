@@ -1927,6 +1927,15 @@ class ServerProtocol(unittest.TestCase):
             other.send({"type": "mob_hit", "hit": hit})
             hit_msg = self.wire.until("mob_hit")
             self.assertEqual((hit_msg["realm"], hit_msg["by"], hit_msg["hit"]), (HALL, other_id, hit))
+            # A hit on a Hub potling id is dropped (the potlings are invulnerable).
+            other.send({"type": "mob_hit",
+                        "hit": {"i": 0x70000A01, "damage": 2, "from": [1.0, 2.0, 3.0]}})
+            self.wire.send({"type": "ping", "nonce": 122})
+            while True:
+                msg = self.wire.recv()
+                self.assertNotEqual(msg.get("type"), "mob_hit")
+                if msg.get("type") == "pong" and msg.get("nonce") == 122:
+                    break
             self.join(HOME)
             self.assertEqual(other.until("mob_roles")["authority"], other_id)
             promoted = other.until("clock")

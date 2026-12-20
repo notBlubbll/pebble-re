@@ -267,6 +267,7 @@ in that repo:
 | mod | native source | documents |
 |---|---|---|
 | `hub_snowman` | `mods/hub_snowman/native/` | Hall snowman damage immunity (`hub_snowman.immune`) |
+| `hub_potlings` | `mods/hub_potlings/native/` | Hub potling damage immunity at the mob damage core (`hub_potlings.immune`) |
 | `hub_preview` | `mods/hub_preview/native/` | Hall portal preview draws OUR Hub (`hub_preview.*`) |
 
 Each has its own `README.md` next to the Rust module. The roots are discovered
