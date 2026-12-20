@@ -185,6 +185,9 @@ def main(argv=None):
                         help="extra chat command to run after joining (repeatable)")
     parser.add_argument("--walk", type=float, default=0.0, metavar="SECONDS",
                         help="hold W for this long after joining (brings portals into view)")
+    parser.add_argument("--walk-after", type=float, default=40.0, metavar="SECONDS",
+                        help="start walking this long after the join (the Hall is still "
+                             "loading before that; default 40)")
     parser.add_argument("--turn", type=float, default=0.0, metavar="SECONDS",
                         help="hold Right for this long after joining (rotates the camera)")
     parser.add_argument("--look", type=float, default=0.0, metavar="SECONDS",
@@ -215,6 +218,8 @@ def main(argv=None):
                              "retry for this long (default 120)")
     parser.add_argument("--screenshot", type=Path, default=None,
                         help="save a PrintWindow capture of the test window at the end")
+    parser.add_argument("--shots", type=Path, default=None,
+                        help="save a timestamped capture every 10 s of the watch")
     parser.add_argument("--resume", action="store_true",
                         help="reuse a remembered account in --saves instead of signing in fresh")
     parser.add_argument("--inject-marker", action="store_true",
@@ -305,6 +310,11 @@ def main(argv=None):
         if actual_user != username:
             print(f"verify: sign-in form produced account {actual_user!r} (requested {username!r})")
         player_id, hello, welcome = account_player(logs(), actual_user)
+        # The server's log writer may flush a moment after the welcome; retry.
+        deadline = time.monotonic() + 20
+        while not player_id and time.monotonic() < deadline:
+            time.sleep(1.0)
+            player_id, hello, welcome = account_player(logs(), actual_user)
         if not player_id:
             raise RuntimeError("the server log has no hello/welcome for this account")
         print(f"verify: player {player_id}")
@@ -387,20 +397,28 @@ def main(argv=None):
         print(f"verify: joined {joined.json().get('realm')} at "
               f"{joined.at.strftime('%H:%M:%S.%f')[:-3]}; watching {args.duration:.0f}s")
         watch_start = joined.at
-        end = time.monotonic() + args.duration
+        watch_wall = time.monotonic()
+        end = watch_wall + args.duration
         walked = turned = looked = 0.0
+        next_shot = 0.0
         while time.monotonic() < end:
             if not session.alive():
                 break
-            if args.walk and walked < args.walk:
-                step = min(4.0, args.walk - walked)
+            passed = time.monotonic() - watch_wall
+            if args.shots and passed >= next_shot:
+                shot = Path(args.shots) / f"{time.strftime('%H%M%S')}-{int(passed):03d}s.png"
+                if bglogin.screenshot(session.hwnd, shot):
+                    print(f"verify: shot {shot}")
+                next_shot = passed + 10.0
+            if args.walk and passed >= args.walk_after and walked < args.walk:
+                step = min(2.0, args.walk - walked)
                 bglogin.hold_key(session.hwnd, 0x57, step)  # W
                 walked += step
-            if args.turn and turned < args.turn:
-                step = min(2.0, args.turn - turned)
+            if args.turn and passed >= args.walk_after and turned < args.turn:
+                step = min(1.0, args.turn - turned)
                 bglogin.hold_key(session.hwnd, 0x27, step)  # Right
                 turned += step
-            if args.look and looked < args.look:
+            if args.look and passed >= args.walk_after and looked < args.look:
                 step = min(1.0, args.look - looked)
                 bglogin.mouse_move(session.hwnd, 60, steps=max(1, int(step * 40)))
                 looked += step

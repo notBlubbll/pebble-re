@@ -63,8 +63,9 @@ then watches for `--duration` seconds. Useful flags:
 | `--visible` | place the window in free on-screen space without activating it; the window is resized to fit (largest 16:9 size, min 960x540) and placement is retried while another Pebble window blocks the desktop |
 | `--visible-wait SECONDS` | how long `--visible` retries before giving up (default 120); then it parks, or fails with `--no-park` |
 | `--screenshot PATH` | save a PrintWindow capture of the test window at the end of the run |
+| `--shots DIR` | save a timestamped capture every 10 s of the watch |
 | `--linger SECONDS` | stay in Home before joining the Hall (portal previews draw there) |
-| `--walk/--turn/--look SECONDS` | try to move/rotate the camera with background input |
+| `--walk/--turn/--look SECONDS` | try to move/rotate the camera with background input, starting `--walk-after` seconds after the join (default 40, while the Hall loads the keys are ignored) |
 | `--inject-marker` | relay the connection and inject the Hall snowman marker (`_re/snowman_relay.py`) |
 | `--screenshots DIR` | PrintWindow captures of each drive step |
 | `--keep` | leave the client running for debugging |
