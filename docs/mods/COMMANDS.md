@@ -50,7 +50,8 @@ Hall (`client+0x8570 == 1`); `/setspawn` and `/spawnpoint` copy the current
 position into the client spawn point, its respawn copy `client+0x14404` and
 the Hall spawn, then continue as `.setspawn`/`.spawnpoint` so the local server
 persists it and prints the confirmation; `/summon <...>` becomes `.s <...>`;
-`/hub` arms the Hall-spawn snap and becomes `.hub`; `/hall` becomes `.hall`
+`/hub` arms the Hall-spawn snap (position and a one-time spawn facing) and
+becomes `.hub`; `/hall` becomes `.hall`
 and joins the real official Hall read-only (our Hub stays on `/hub`);
 `/clearchat` stays stock,
 while `/cc` and `/cls` call the stock `/clearchat`. `/hub`, `/home`, `/goto`,

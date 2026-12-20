@@ -490,15 +490,24 @@ class SlashPrefixCodeTests(unittest.TestCase):
             self.assertAlmostEqual(a, b, places=3)
         self.assertEqual(struct.unpack("<fff", bytes(machine.mem_read(client + 0x14568, 12))),
                          (0.0, 0.0, 0.0))
-        # the camera belongs to the player: the /hub snap must not force yaw/pitch
-        self.assertEqual(struct.unpack("<f", bytes(machine.mem_read(client + 0x14574, 4)))[0], 0.25)
-        self.assertEqual(struct.unpack("<f", bytes(machine.mem_read(client + 0x14578, 4)))[0], 0.5)
+        # the snap tick restores the Hall-spawn facing exactly once
+        self.assertAlmostEqual(
+            struct.unpack("<f", bytes(machine.mem_read(client + 0x14574, 4)))[0],
+            bridge.HALL_SPAWN_YAW, places=6)
+        self.assertEqual(
+            struct.unpack("<f", bytes(machine.mem_read(client + 0x14578, 4)))[0],
+            bridge.HALL_SPAWN_PITCH)
         self.assertEqual(self._pending(machine), 0)
-        # with the counter cleared a later tick must not touch the player
+        # with the counter cleared a later tick must not touch the player: the
+        # look direction belongs to the player again (the old freeze regression)
         machine.mem_write(client + 0x14550, struct.pack("<fff", 9.0, 9.0, 9.0))
+        machine.mem_write(client + 0x14574, struct.pack("<f", 0.25))
+        machine.mem_write(client + 0x14578, struct.pack("<f", 0.5))
         self._run_ticks(machine, client, 1)
         self.assertEqual(struct.unpack("<fff", bytes(machine.mem_read(client + 0x14550, 12))),
                          (9.0, 9.0, 9.0))
+        self.assertEqual(struct.unpack("<f", bytes(machine.mem_read(client + 0x14574, 4)))[0], 0.25)
+        self.assertEqual(struct.unpack("<f", bytes(machine.mem_read(client + 0x14578, 4)))[0], 0.5)
 
     def test_tick_helper_counter_drains_and_expires(self):
         machine = self._machine()
@@ -506,15 +515,30 @@ class SlashPrefixCodeTests(unittest.TestCase):
         machine.mem_write(bridge.HELPER_ADDRESS + bridge.PENDING_OFFSET, struct.pack("<H", 3))
         machine.mem_write(client + 0x8570, struct.pack("<i", 1))
         machine.mem_write(client + 0x14550, struct.pack("<fff", *HALL_SPAWN))
+        machine.mem_write(client + 0x14574, struct.pack("<f", 0.25))
+        machine.mem_write(client + 0x14578, struct.pack("<f", 0.5))
         # standing on the spawn point drains the counter one tick at a time
+        # without a snap, so the look direction is left alone
         for expected in (2, 1, 0):
             self._run_ticks(machine, client, 1)
             self.assertEqual(self._pending(machine), expected)
+            self.assertEqual(struct.unpack("<f", bytes(machine.mem_read(client + 0x14574, 4)))[0], 0.25)
+            self.assertEqual(struct.unpack("<f", bytes(machine.mem_read(client + 0x14578, 4)))[0], 0.5)
         # expired: stepping away no longer snaps the player back
         machine.mem_write(client + 0x14550, struct.pack("<fff", 1.0, 2.0, 3.0))
         self._run_ticks(machine, client, 1)
         self.assertEqual(struct.unpack("<fff", bytes(machine.mem_read(client + 0x14550, 12))),
                          (1.0, 2.0, 3.0))
+
+    def test_tick_helper_leaves_look_alone_when_not_armed(self):
+        machine = self._machine()
+        client = 0x30000000
+        machine.mem_write(client + 0x8570, struct.pack("<i", 1))
+        machine.mem_write(client + 0x14574, struct.pack("<f", 0.25))
+        machine.mem_write(client + 0x14578, struct.pack("<f", 0.5))
+        self._run_ticks(machine, client, 3)
+        self.assertEqual(struct.unpack("<f", bytes(machine.mem_read(client + 0x14574, 4)))[0], 0.25)
+        self.assertEqual(struct.unpack("<f", bytes(machine.mem_read(client + 0x14578, 4)))[0], 0.5)
 
     def test_tick_helper_ignores_other_realms(self):
         machine = self._machine()
