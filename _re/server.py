@@ -4613,6 +4613,12 @@ def handle(c, addr):
                     # (see maybe_enter_hall_home_portal).
                     if (r.get("kind") == "home"
                             and not (isinstance(after, list) and len(after) > 0)
+                            and isinstance(msg.get("request"), int)):
+                        # The client decodes home_portal_opened strictly, so the
+                        # pose-triggered frame must echo a request id too.
+                        state["home_peek_request"] = msg["request"]
+                    if (r.get("kind") == "home"
+                            and not (isinstance(after, list) and len(after) > 0)
                             and (state.get("realm") or {}).get("kind") != "hall"):
                         owner = r.get("owner") or state["id"]
                         peer = SESSIONS.get(owner) or {}
@@ -6372,6 +6378,7 @@ def open_hall_home_portal(c, state, home=None):
     with lock:
         ent = REALMS.setdefault(realm_key(home), new_realm(home))
     send(c, {"type": "home_portal_opened", "owner": home.get("owner") or state["id"],
+             "request": state.get("home_peek_request", 0),
              "name": state.get("name") or "Home",
              "seed": ent["seed"], "terrain": ent["terrain"]})
     join_realm(c, state, home)
