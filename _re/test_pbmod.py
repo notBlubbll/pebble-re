@@ -152,7 +152,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
                              expected)
 
     def test_all_builtin_mods_apply_together(self):
-        mods = build_pbmod.default_mods(self.source)
+        mods = build_pbmod.default_mods(self.source, extra_mods=False)
         self.assertEqual({m["name"] for m in mods}, {
             "creative-unlocker", "test-realm", "v-trigger", "tp-command",
             "god-mode", "tpa-unlocker", "slash-prefix", "pose-motion",
@@ -240,7 +240,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
                          bridge.CURVE_REPLACEMENT)
 
     def test_full_illumination_is_archived_not_in_default_roster(self):
-        default = build_pbmod.default_mods(self.source)
+        default = build_pbmod.default_mods(self.source, extra_mods=False)
         archived = build_pbmod.archived_mods(self.source)
         self.assertNotIn("full-illumination", {m["name"] for m in default})
         self.assertEqual([m["name"] for m in archived], ["full-illumination"])
@@ -311,7 +311,7 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         self.assertFalse(cache.exists())
 
     def test_memory_patch_plan_matches_file_patcher_for_every_builtin_mod(self):
-        mods = build_pbmod.default_mods(self.source)
+        mods = build_pbmod.default_mods(self.source, extra_mods=False)
         expected, report = pbmod.apply_mods(self.source, mods)
         plan = memory_patch.memory_patch_plan(self.source, mods)
         self.assertEqual(len(plan), len(report))

@@ -558,9 +558,9 @@ def load_extra_module(path):
     name = path.stem
     existing = sys.modules.get(name)
     if existing is not None and getattr(existing, "__file__", None):
-        if Path(existing.__file__).resolve() == path.resolve():
-            return existing
-        raise ValueError(f"extra mod {name} already loaded from {existing.__file__}")
+        # First source wins: an entry module already imported under its stem
+        # (another extras root, or a test importing it directly) is reused.
+        return existing
     spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
         raise ValueError(f"{path}: not a loadable Python module")
