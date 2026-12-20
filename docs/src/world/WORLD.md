@@ -164,10 +164,19 @@ integer)` records over a concatenated `world-…` name blob at `offset 0x20f7138
 integers are `0x100…0x700` for the first five entries and then `0x1…0x28` (with `0x1f`
 missing). What consumes this table is **unverified**.
 
-The wire `terrain` value is a plain integer. The older handshake sample contains
+The wire `terrain` value is a plain integer and behaves like the saved record's
+`terrain_version`, not like a row index. The older handshake sample contains
 `8`; a later transparent 1207 home join used `9`, and the isolated local home
-uses `8`. Which preset a given integer selects is **unverified** — nothing
-captured proves that terrain value 8 is the ninth row of the 300-row table.
+uses `8`. A Dec-13 capture lists `book-b3e62f942ad25dab` ("Ruukoto", seed
+`12963100890852646315`) with `terrain:8`, while the Dec-20 capture lists the
+same key, seed and custom pack entry with `terrain:33`: the official server
+migrated existing worlds instead of resampling them. Every `terrain` in the
+Dec-18 and Dec-20 captures is `33` (older captures also show `2`, `4`, `5`,
+`6`, `8` and `9`), and a Dec-20 player save records `terrain_version:33` on all
+65 `book` entries. Which preset a given integer selects is **unverified** —
+nothing captured proves that terrain value 8 is the ninth row of the 300-row
+table. Our servers treat `33` as the current version for new worlds and keep
+the stored version of an existing world.
 
 Source modules behind this (from `_re/extracted/source_modules.txt`): `src/terrain.rs`
 (line 691), `src/terrain/beach_spawn.rs` (692), `src/terrain/spawn_camp.rs` (693),
@@ -479,6 +488,17 @@ The Hall snapshot contains no `portal_stand` block IDs; the portal positions are
 metadata/template data, not cells. Replaying those exit shapes keeps portal
 links compatible with the 1207 client; `portal_opened` does not need to be sent
 for the Hall's built-in portals.
+
+**Placed portals are server-owned realm objects.** The client announces its
+portals with `portal_opened`/`portal_lead` and removes them with
+`portal_closed`; the official server keeps them per realm, relays them to the
+other players and replays them to every client that joins (see
+`docs/protocol/PROTOCOL.md`, "Placed portals"). The client also keeps its own
+copy in the progress save (`stand_portals`, and `portal_origins` for Hall door
+links; `docs/protocol/FORMATS.md`), but that copy is only as fresh as the last
+progress upload. Both local servers now persist the announced portals per realm
+(`STATE/<realm>/portals.json`, `dbo.world_portals`) and replay them on join, so
+a portal survives a relog or reconnect even when the client's save predates it.
 
 **Structures in dimensions.** The dimension pack's `place` rules place
 `pillar`, `statue`, `tree`, `island` and `structure` objects; structure names include

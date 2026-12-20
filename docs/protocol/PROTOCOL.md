@@ -69,6 +69,10 @@ and the server sends `joined`:
 {"type":"joined","realm":{"kind":"home","owner":"<id>"},"seed":<u64>,"terrain":8,"revision":57,"editable":true}
 ```
 after which the client requests `get_block_snapshot` → `block_snapshot_cells`.
+`terrain` is a world version, not a per-world random pick: the Dec-18/Dec-20
+captures carry `33` on every Home, dimension and peek, including dimensions
+that had `8` in earlier captures, and the matching save records
+`terrain_version:33`. The `8` above is the historical handshake value.
 The `cells` field is base64-encoded packed binary, **not gzip**. `progress`
 pages use the `index`/`total`/`data` shape described below.
 `joined.home_size` (`legacy`, `wide` or `streamed`; official captures use
@@ -196,6 +200,44 @@ semantics as `take_ground_item`) and logs/ignores `portal_ground_item` and
 `throw_ground_coins`. Ground drops are also pruned after 300 s (stale items
 without a timestamp expire immediately). Do not assume the illustrative
 examples above constitute a full working transaction.
+
+### Placed portals: opened / lead / closed
+
+Stand and drawn portals placed in a world are realm objects, separate from the
+ground-item ledger. Captured official shapes (the scanner found no other key sets):
+
+```json
+// Client registers/updates a portal it owns; fresh is true for a new one.
+{"type":"portal_opened","portal":{"id":9223372036854775808,"tint":[150,150,162],"shape":{"kind":"stand","stands":[[181,98,80]],"axis":0}},"fresh":false}
+{"type":"portal_lead","id":9223372036854775808,"lead":{"realm":{"kind":"hall"},"open_both":true,"exit_open_both":false}}
+// Server relays another player's portal (player = owner); never to the sender.
+{"type":"portal_opened","player":"<owner id>","portal":{"...":"..."},"fresh":true}
+{"type":"portal_lead","player":"<owner id>","id":9223372036854775808,"lead":{"...":"..."}}
+{"type":"portal_closed","id":9223372036854775808}
+{"type":"portal_closed","player":"<owner id>","id":9223372036854775808}
+```
+
+Observed official behavior (`_re/captures/session-20261218-101526.log`):
+on join the server replays every portal stored for the realm (all owners) to
+the joining client as `portal_opened` with `player` and `fresh:false`,
+followed by `portal_lead` when a lead is stored (10:19:15.814-815 for one stand
+portal; 10:21:13.824 onwards for a large dimension burst). The client then
+re-announces the portals in its save (`portal_opened` `fresh:false`), which is
+how a rejoin reconciles server state. Live placements are relayed to the other
+players in the realm (`session-20261215-041354.log` 04:23:09.118,
+`fresh:true`); the sender gets no echo of its own frame
+(`session-20261218-101526.log` 10:16:33.434), because an echo makes the client
+see a duplicate portal. The wire id is an owner-relative slot in practice: the
+same stand id is reused for a new portal after the previous one closed.
+
+The local servers keep this ledger per realm and replay it on join:
+`STATE/<realm>/portals.json` in the Python parity server and `dbo.world_portals`
+(`realm_key`, `state_json`) in the C# server. Entries are keyed by `(owner, id)`,
+so a `portal_closed` from a visitor never removes the owner's portal. A close
+for a portal the client has not (re)claimed in this session is ignored: a
+client that does not have a replayed portal in its save closes it before
+claiming it, and honoring that would undo the persistence. `portal_stroke`
+(drawing in progress) remains unhandled.
 
 ### Local service limitations
 
