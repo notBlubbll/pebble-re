@@ -1,0 +1,4 @@
+[submodule "mods/znw"]
+	path = mods/znw
+	url = https://github.com/notBlubbll/znw_pb-server.git
+	branch = main
