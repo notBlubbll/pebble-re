@@ -209,6 +209,7 @@ class SlashPrefixCodeTests(unittest.TestCase):
     def test_single_slash_is_forwarded_to_dot_path(self):
         for text, expected in ((b"/foo", b".foo"), (b"/tp 1 2 3", b".tp 1 2 3"),
                                (b"/speed 2", b".speed 2"),
+                               (b"/where", b".where"), (b"/where Test", b".where Test"),
                                (b"/home", b".home"), (b"/goto Notch", b".goto Notch"),
                                (b"/dimension astra", b".dimension astra"),
                                (b"/id", b".id"), (b"/s pig", b".s pig"),

@@ -3270,6 +3270,62 @@ class ServerProtocol(unittest.TestCase):
         self.wire.send({"type": "channel_chat", "text": ".go nope", "global": True})
         self.assertEqual(self.reply(), "Unknown realm: nope")
 
+    def test_where_command_reports_worlds_without_leaking_homes(self):
+        def where_reply():
+            while True:
+                text = self.reply()
+                if "joined the server" in text or "left the server" in text:
+                    continue
+                return text
+
+        self.join(HOME)
+        self.wire.send({"type": "channel_chat", "text": ".where", "global": True})
+        self.assertEqual(where_reply(), "You are in a private world.")
+        self.join(HALL)
+        self.wire.send({"type": "channel_chat", "text": ".where", "global": True})
+        self.assertEqual(where_reply(), "You are in the Hub.")
+        self.wire.send({"type": "chat", "text": ".hall"})
+        self.wire.until("joined")
+        self.assertEqual(where_reply(), "Joining the real Hall")
+        self.wire.send({"type": "channel_chat", "text": ".where", "global": True})
+        self.assertEqual(where_reply(), "You are in the Hall.")
+        self.join(HALL)
+
+        other = Wire(self.port)
+        ghost = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "WhereGuest"})
+            other_id = other.until("welcome")["player"]["id"]
+            ghost.send({"type": "hello", "version": 4, "name": "WhereGhost"})
+            ghost.until("welcome")
+            ghost.send({"type": "join", "realm": HALL})
+            ghost.until("joined")
+
+            other.send({"type": "join", "realm": DIM})
+            other.until("joined")
+            self.wire.send({"type": "channel_chat", "text": ".where WhereGue", "global": True})
+            self.assertEqual(where_reply(),
+                             "WhereGuest is in the public world Test realm.")
+
+            other.send({"type": "join", "realm": {"kind": "home", "owner": other_id}})
+            other.until("joined")
+            self.wire.send({"type": "channel_chat", "text": ".where " + other_id, "global": True})
+            self.assertEqual(where_reply(), "WhereGuest is in a private world.")
+            self.wire.send({"type": "channel_chat", "text": ".where WhereGuest", "global": True})
+            reply = where_reply()
+            self.assertEqual(reply, "WhereGuest is in a private world.")
+            self.assertNotIn(other_id, reply)
+            self.assertNotIn("home", reply)
+
+            self.wire.send({"type": "channel_chat", "text": ".where WhereG", "global": True})
+            self.assertEqual(where_reply(),
+                             "Several players match 'WhereG': WhereGhost, WhereGuest.")
+            self.wire.send({"type": "channel_chat", "text": ".where Nobody", "global": True})
+            self.assertEqual(where_reply(), "Nobody is not online.")
+        finally:
+            other.close()
+            ghost.close()
+
     def test_hub_and_home_replies_are_headless_command_lines(self):
         self.join(HALL)
         self.wire.send({"type": "channel_chat", "text": ".home", "global": True})

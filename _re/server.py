@@ -3705,6 +3705,70 @@ def resolve_local_realm(state, query):
     return None, None, None
 
 
+def online_peers():
+    """Joined sessions with a real name, snapshot under the server lock."""
+    with lock:
+        return [peer for peer in SESSIONS.values()
+                if peer.get("joined") and isinstance(peer.get("name"), str)]
+
+
+def resolve_online_player(query):
+    """Resolve a player by exact id, exact name, then unique prefix.
+
+    Returns ``(target, matches)``: ``target`` is the resolved session or None;
+    ``matches`` is the non-empty prefix match list when the query was ambiguous.
+    """
+    wanted = (query or "").lstrip("@").casefold()
+    if not wanted:
+        return None, []
+    peers = online_peers()
+    exact = [peer for peer in peers if (peer.get("id") or "").casefold() == wanted]
+    if not exact:
+        exact = [peer for peer in peers if peer["name"].casefold() == wanted]
+    if len(exact) == 1:
+        return exact[0], []
+    matches = [peer for peer in peers if peer["name"].casefold().startswith(wanted)]
+    if len(matches) == 1:
+        return matches[0], []
+    return None, matches
+
+
+def world_label(realm):
+    """Player-facing world label: never a Home owner, seed or coordinate."""
+    if not isinstance(realm, dict):
+        return "a world"
+    if is_real_hall(realm):
+        return "the Hall"
+    kind = realm.get("kind")
+    if kind == "hall":
+        return "the Hub"
+    if kind == "home":
+        return "a private world"
+    if kind == "dimension":
+        if is_creative_home_key(realm.get("key") or ""):
+            return "a private world"
+        title = dimension_info(realm).get("title") or realm.get("key") or "unknown"
+        return f"the public world {title}"
+    return "a world"
+
+
+def where_command(c, state, arg_text):
+    """`.where [player]`: report the world a player (or you) is in."""
+    if not arg_text:
+        command_notice(c, state, f"You are in {world_label(state.get('realm'))}.")
+        return
+    target, matches = resolve_online_player(arg_text)
+    if target is None:
+        if matches:
+            names = ", ".join(sorted(peer["name"] for peer in matches))
+            command_notice(c, state, f"Several players match '{arg_text}': {names}.")
+        else:
+            command_notice(c, state, f"{arg_text} is not online.")
+        return
+    command_notice(c, state,
+                   f"{target['name']} is in {world_label(target.get('realm'))}.")
+
+
 def realm_list_lines(query="", state=None):
     dimensions = list(realm_catalog())
     ident = state.get("id") if isinstance(state, dict) else None
@@ -4141,6 +4205,8 @@ def dot_command(c, state, text):
                 join_realm(c, state, target)
                 suffix = "'s realm" if kind == "player" else ""
                 command_notice(c, state, f"Joining {label}{suffix}")
+    elif head == ".where":
+        where_command(c, state, arg_text)
     elif head == ".home" and len(parts) == 1:
         join_realm(c, state, {"kind": "home", "owner": state["id"]})
         command_notice(c, state, "Joining Home")
