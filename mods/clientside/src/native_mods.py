@@ -166,13 +166,12 @@ def load_manifest(path=MANIFEST, environ=None):
     """The merged native mod manifest (``{"hooks": [...]}``).
 
     With the default path the per-mod sources are merged on the fly so the
-    launcher always sees the current files; an explicit ``path`` reads that
-    file (tests, or a prebuilt manifest).
+    launcher always sees the current files (and never a stale generated
+    ``manifest.json``); an explicit ``path`` reads that file (tests, or a
+    prebuilt manifest).
     """
     if Path(path) == MANIFEST:
-        sources = manifest_sources(environ)
-        if sources:
-            return merge_manifests(sources)
+        return merge_manifests(manifest_sources(environ))
     try:
         manifest = json.loads(Path(path).read_text(encoding="utf-8"))
     except FileNotFoundError:

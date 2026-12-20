@@ -128,8 +128,8 @@ default; without it nothing changes. The launcher injects
 each selected hook, and omits the byte patches that hook replaces:
 
 ```powershell
-python -m mods.clientside.src.launcher --dry-run --native-mods chat_notice.immune
-python -m mods.clientside.src.launcher --launch --local --native-mods chat_notice.immune
+python -m mods.clientside.src.launcher --dry-run --native-mods hub_snowman.immune
+python -m mods.clientside.src.launcher --launch --local --native-mods hub_snowman.immune
 ```
 
 The DLL is built on demand (`cargo build --release` in the crate; Rust
