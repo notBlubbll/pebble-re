@@ -576,7 +576,7 @@ path; these are local-emulator conveniences, not official-server mods.
 | `back-command` | 0.1.0 | 3 | `.back`/`/back` returns to the last death point when still in the same realm; `.kill`/`/kill` dies through the client's own damage/death path. |
 | `native-rust` (experimental) | 0.1.0 | 6 hooks | Opt-in compiled Rust native mods from `mods/native/pebble_native` (`--native-mods`): `hub_snowman.immune` (Hub snowman hit immunity) and five `hub_preview.*` hooks (Hall portal preview shows OUR Hub). Server-owned Rust sources live in znw_pb-server `mods/<name>/native/`. Off by default; `--copy` unsupported. |
 
-Default total: **74 patches from 12 built-in mods**. The server-owned mods from `znw_pb-server/mods` (chat_notice, hub_snowman, hub_speed, hub_night_vision, hub_online_list_style) add 43 patches when the extra-mods roots are present. The obsolete 1207 `summon-unlocker`
+Default total: **74 patches from 12 built-in mods**. The server-owned mods from `znw_pb-server/mods` (chat_notice, hub_snowman, hub_speed, hub_night_vision, hub_online_list_style, hub_signs) add 45 patches when the extra-mods roots are present. The obsolete 1207 `summon-unlocker`
 (6 patches if exported) is not in the default set and is replaced by
 `summon-1602`. `full-illumination` is archived (off by default; opt in with
 `--archived`).

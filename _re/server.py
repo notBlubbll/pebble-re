@@ -5111,7 +5111,15 @@ def handle(c, addr):
                         pkey = pos_key(pos)
                         cur = entries.get(pkey)
                         cur_rev = cur.get("revision", 0) if isinstance(cur, dict) else 0
-                        if expected != cur_rev:
+                        # OUR Hub: the 1602 client does not track per-sign revisions
+                        # for Hall-kind realms and sends expected 0 for edits/deletes
+                        # of existing signs. Treat 0 as "unknown revision" there (the
+                        # Hub already grants sign permission to every player, so this
+                        # is only the lost-update guard). A non-zero expected is still
+                        # checked, and the real Hall never reaches this point.
+                        untracked = (expected == 0 and isinstance(cur, dict)
+                                     and r.get("kind") == "hall" and not is_real_hall(r))
+                        if expected != cur_rev and not untracked:
                             entry = cur if isinstance(cur, dict) else {
                                 "position": list(pos), "revision": 0,
                                 "sign": sign if isinstance(sign, dict) else None}

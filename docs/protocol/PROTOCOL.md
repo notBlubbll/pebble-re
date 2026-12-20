@@ -616,12 +616,30 @@ The pushed entries are applied by the client (verified by finding a pushed
 entry's text in a joining client's heap and text layout), but a live 1602
 session in OUR Hub placed a sign locally without sending any `edit_sign`
 (block edits from the same session are networked), so the client gates sign
-networking for Hall-kind realms in the send path. OUR Hub is a normal
-editable Hall: its `edit_sign` is accepted, persisted under the `hall` key,
-broadcast as `sign_changed` and replayed on the next join, while the real Hall
+networking for Hall-kind realms. The gate is the signs-session initializer at
+`0x1415B0700` (build 2026121602): for `Realm::Hall` it leaves the realm unset
+(`mov qword ptr [rsi+0x10], -1` at `0x1415B0866`) and the request state idle
+(`mov dword ptr [rsi+0x30], 2` at `0x1415B086E`), so the per-tick sync
+`0x1403BC120` returns immediately - no `get_signs` on join, no pending-edit
+flush - and the local edit hook `0x1403BBF20` drops the edit. The `hub_signs`
+clientside mod (znw_pb-server `mods/hub_signs`) patches both stores to
+`realm = 1` (Hall) and state `0`, which restores the request/flush cycle in
+Hall-kind realms; Home and Dimension overwrite the realm value later in the
+same initializer and are unchanged. OUR Hub is a normal editable Hall: its
+`edit_sign` is accepted, persisted under the `hall` key, broadcast as
+`sign_changed` and replayed on the next join, while the real Hall
 (`hall:real-hall`) rejects it (`sign_rejected`, `reason:"invalid"`, plus
 `The real Hall is read-only.`) and persists nothing. Home/Dimension realms use
 the request/sync flow.
+
+OUR Hub also accepts `expected: 0` for an existing entry as "the client does not
+track per-sign revisions": the 1602 client sends the revision it holds in its
+per-realm revision map, which stays 0 for entries it has never seen a revision
+for, so without this an edit or delete of a stored Hub sign is rejected as
+`stale`. A non-zero `expected` is still checked against the stored revision in
+the Hub, the Hub already grants sign permission to every player (this only
+relaxes the lost-update guard), and Home/Dimension and the real Hall keep the
+strict check.
 
 Per-realm chest and gravestone state is persisted in
 `STATE/<realm>/chests.json` (cells with slot-indexed item stacks, owner, grave
