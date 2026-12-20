@@ -80,11 +80,18 @@ other realms only re-send the day clock every 120 s. `.time`/`.day`/`.night`
 dot commands are available locally (explicit commands still work in the Hall). `PEBBLE_ADMIN_USERS` (default `test` in
 `start_local.ps1`) controls the operator/admin flag; admin-only commands include
 `/speed` and WorldEdit (`//pos1`, `//pos2`, `//set <block>`, `//replace <from> <to>`,
-`//undo [count]`,
+`//copy`, `//paste [-a] [-o]`, `//undo [count]`,
 saved to the realm edits file and broadcast in batches; Hall selection is
 clamped to x/z `0..127`, y `1..127`, rejects bedrock/ids >=304, and is capped
 at 262144 blocks; numeric block arguments are block IDs, and each `//set`
-records the previous state/material in memory for repeated undo). WorldEdit
+records the previous state/material in memory for repeated undo). `//copy`
+stores a per-player clipboard in `STATE/clipboard-<player id>.json`
+(run-length encoded `(state, material)` runs anchored to the player's floored
+feet position; the C# server keeps the same JSON in `dbo.kv_store` under
+`worldedit:clipboard:<id>`). `//paste` is anchored to the current position
+(`-o`: the original position), clips to the realm bounds, applies the Hall
+block restrictions to every destination cell, skips air with `-a`, and pushes
+the overwritten cells on the same undo stack. WorldEdit
 `blocks_changed` frames use `by: ""` rather than the sender's id: the client
 treats `by == own id` as an acknowledgement for a pending `edit_blocks` batch
 and ignores it when the server initiated the edit.

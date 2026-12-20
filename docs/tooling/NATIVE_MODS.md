@@ -5,9 +5,10 @@ memory mods. The goal is **1:1 behaviour**: a native hook must do exactly what
 the assembly stub did, byte for byte in its observable effects, while being
 written, reviewed and tested as Rust instead of hex.
 
-Status: **pipeline verified, template port done**. The `chat-notice` actor-hit
-immunity stub is ported, differentially tested and live-verified at the menu.
-The other logic-bearing mods (`styled-chat-format`, `slash-prefix`,
+Status: **pipeline verified, template port done, first non-port hook shipped**.
+The `chat-notice` actor-hit immunity stub is ported, differentially tested and
+live-verified at the menu; `hub-preview` (below) is a new hook with no assembly
+counterpart. The other logic-bearing mods (`styled-chat-format`, `slash-prefix`,
 `tp-command`, `god-mode`, `speed-command`, `summon-1602`, `v-trigger`) are
 **pending**; their placeholder module files do not exist yet, and each one is
 an independent port that drops a new file into `src/mods/`.
@@ -231,7 +232,44 @@ native: hook chat_notice.immune at 0x7ff6b35db44e -> thunk 0x7ff6bb2c0000 -> tra
   panic across the FFI boundary would abort the game. Handlers validate
   pointers and fail closed.
 
-## 7. Risks
+## 7. hub-preview: Hall portal previews show OUR Hub
+
+A portal whose destination is `{"kind":"hall"}` is previewed from the client's
+own Hall world - the preview never sends `peek_realm` for a Hall-kind
+destination, so the baked-in Hall template is drawn even though the server
+would answer a peek with OUR Hub. `hub-preview` replaces the preview's cell
+source with OUR Hub's cells.
+
+The preview function is `sub_140196e40` (`src/multiplayer/portal_preview.rs:121`,
+range `0x140196E40..0x140199C64`). It works on **16x16x16 sections**, not
+individual blocks, and reads the destination world only through
+
+* `sub_1400f1180(world, x_chunk, z_chunk)` - section-column presence, and
+* `sub_1417009f0(world, &section_pos)` - the 32-byte section record
+  `{u8 kind, u16 state @2, u16 *blocks @8}` (kind 0: uniform `state`; else
+  4096 `u16` states indexed `(x&15) | ((z&15) << 4) | ((y&15) << 8)` at
+  `blocks`), indexed `(z_chunk * 8 + x_chunk) * 8 + y_chunk`.
+
+Five call-site hooks (`hub_preview.section_count/_draw/_block/_fog_near/
+_fog_far`) cover every world read in that function; nothing else in the client
+is patched, so the real Hall (`/hall`) keeps the official template. Sections
+with `y_chunk >= 3` (our cells start at `y = 48`) are answered from OUR Hub;
+anything else returns `ACTION_CALL_ORIGINAL` (template fallback).
+
+Data: `_re/export_hub_preview_cells.py --source <hall cells>` writes
+`src/mods/hub_preview_cells.bin` (magic `HUBP`, version 1, cell/run counts,
+then per run `varint delta_key, varint run_length, u16 state`; key is
+`x | y<<7 | z<<14`, air dropped). The 1602 Hub is 314,315 non-air cells in
+41k runs / 115 KB; the DLL expands it once into a 4 MiB BSS table. Regenerate
+after a Hub map change and run `python -m _re.test_hub_preview_cells`.
+
+Launch with `--native-mods hub_preview.section_count,hub_preview.section_draw,
+hub_preview.section_block,hub_preview.section_fog_near,hub_preview.section_fog_far`
+(or `all`). The in-game preview is only checkable by the user: stand at a Home
+portal that leads to the Hub and look at the preview - it should show OUR Hub
+around the arrival point, while `/hall` still shows the official Hall.
+
+## 8. Risks
 
 * **Injection**: `CreateRemoteThread` + `LoadLibraryW` in a suspended process is
   a well-known technique but is still code injection; antivirus may flag it.
@@ -246,7 +284,7 @@ native: hook chat_notice.immune at 0x7ff6b35db44e -> thunk 0x7ff6bb2c0000 -> tra
 * The handler runs on the game's own thread with a small stack budget; keep
   it allocation-free (the template does no allocation).
 
-## 8. Verified vs assumed
+## 9. Verified vs assumed
 
 Verified on this machine (2026-12-19):
 

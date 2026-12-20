@@ -182,7 +182,7 @@ def slash_prefix(source, worldedit_routing="local"):
         raise ValueError("unexpected spawn helper size")
     return {
         "name": "slash-prefix",
-        "version": "0.6.3",
+        "version": "0.6.4",
         "target_build": 2026121602,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Makes single `/` a custom-command prefix: `/foo` becomes "
@@ -196,9 +196,10 @@ def slash_prefix(source, worldedit_routing="local"):
                         "spawn snap and becomes `.hub` for the proxy's Hall join, "
                         "`/hall` arms the same snap and becomes `.hall` for the "
                         "read-only real Hall join, "
-                        "and `//replace` is routed to `.replace` for WorldEdit in "
-                        "local routing mode. With server routing (proxy/official), "
-                        "`//` lines are left untouched for the server's WorldEdit."),
+                        "and `//replace`/`//copy`/`//paste` are routed to "
+                        "`.replace`/`.copy`/`.paste` for WorldEdit in local routing "
+                        "mode. With server routing (proxy/official), `//` lines are "
+                        "left untouched for the server's WorldEdit."),
         "patches": [
             {"name": "map-xdata-padding", "offset": xdata.get_file_offset() + 8,
              "original": struct.pack("<I", xdata.Misc_VirtualSize),

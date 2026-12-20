@@ -5,3 +5,4 @@
 //! one `hooks.extend(...)` line in `lib.rs`. Nothing else is shared.
 
 pub mod chat_notice;
+pub mod hub_preview;

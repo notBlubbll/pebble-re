@@ -363,6 +363,18 @@ official snapshot bytes are replayed unchanged (including the 52 extended
 cells); an alternative client must reproduce the hardcoded base template as
 well.
 
+**Hall portal previews use the same Hall world, section by section.** The
+portal preview (`sub_140196e40`, `src/multiplayer/portal_preview.rs:121`, range
+`0x140196E40..0x140199C64`) draws a Hall-kind destination from the client's
+Hall world - it never sends `peek_realm` for `{"kind":"hall"}`. It works on
+16x16x16 sections and reads them only through `sub_1400f1180` (section-column
+presence) and `sub_1417009f0` (the 32-byte section record: uniform state, or a
+pointer to 4096 `u16` block states). Because the preview and the real Hall share
+that world, OUR Hub cells (the server base snapshot) only reach the preview if
+the preview's section source is overridden; the `hub-preview` native mod does
+exactly that (see [`NATIVE_MODS.md`](../../tooling/NATIVE_MODS.md)). `/hall`
+never runs the preview function, so it keeps the official template.
+
 **Live Hall snapshot limits (1207 client).** Snapshot probes show the Hall
 world accepts cells only inside x/z `0..127` and y `1..127`; a cell at y=0 or
 x/z>=128 resets the connection. Cells must be ordered by x/y/z across the

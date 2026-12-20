@@ -30,11 +30,13 @@ through the dot-command hooks and the proxy (`.tp`, `.godmode`/`.god`,
 `.heal`, `.speed`, `.s`, proxy commands), while `//<command>` goes to the stock
 vanilla dispatcher (local routing strips one leading slash first; server
 routing leaves it exactly as typed).
-`//pos1`, `//pos2`, `//set <block>`, `//replace <from> <to>` and `//undo [count]`
+`//pos1`, `//pos2`, `//set <block>`, `//replace <from> <to>`, `//copy`,
+`//paste [flags]` and `//undo [count]`
 are the exceptions **in local routing** (the launcher's `--local` preset):
 the client routes them to the local server's WorldEdit `.pos1`, `.pos2`,
-`.set`, `.replace` and `.undo` commands (the server also accepts raw `//`
-chat). In **server routing** (`--proxy` or any non-emulator server) no `//`
+`.set`, `.replace`, `.copy`, `.paste` and `.undo` commands (the server also
+accepts raw `//` chat). In **server routing** (`--proxy` or any non-emulator
+server) no `//`
 line is rewritten: `//pos1` etc. go verbatim to that server's own WorldEdit.
 Direct
 handlers in `slash-prefix`: `/c` and `/s` (exactly, no arguments) force local
