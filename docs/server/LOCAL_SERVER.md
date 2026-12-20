@@ -256,8 +256,17 @@ following server-side mechanisms:
   `signs`/`sign_changed` including `sign:null` deletion. Because the 1602
   client does not request `get_signs` in the Hall, both servers proactively
   push the current `signs` snapshot on Hall join and again after
-  `get_chests`, so existing Hall signs populate; Hall `edit_sign` delivery is
-  still awaiting live confirmation. Chest request IDs are parsed as unsigned
+  `get_chests`, so existing Hall signs populate. OUR Hub is a normal editable
+  Hall: an `edit_sign` there is accepted, stored under the `hall` key,
+  broadcast to Hub peers as `sign_changed` and replayed (with the stored
+  revision) in the next join push, and it survives a server restart. The real
+  Hall (`hall:real-hall`) stays read-only: `edit_sign` answers
+  `The real Hall is read-only.` plus `sign_rejected` with `reason:"invalid"`
+  and stores nothing. The 1602 client applies pushed Hall signs (a pushed
+  entry's text was found in a joining client's heap); the client's sign
+  editor has no realm-kind gate, so placing in OUR Hub is expected to work,
+  but the actual in-game placing is still for the user to confirm. Chest
+  request IDs are parsed as unsigned
   32-bit values (C# `ulong`) for `open_chest`, `chest_part`, `close_chest`,
   `open_live_chest` and ground-item claims, so IDs above `int.MaxValue` no
   longer lose their `chest_opened`/`ground_taken` replies. The C# vehicle
