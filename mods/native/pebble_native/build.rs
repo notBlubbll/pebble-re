@@ -228,8 +228,7 @@ fn write_manifest(mods: &[NativeMod]) {
 
     let mut fragments = Vec::new();
     let mut ids: Vec<String> = Vec::new();
-    for (label, path) in &sources {
-        let _ = label;
+    for (_label, path) in &sources {
         let text = fs::read_to_string(path)
             .unwrap_or_else(|exc| panic!("{}: {exc}", path.display()));
         let inner = array_inner(&text).unwrap_or_else(|| {
@@ -282,7 +281,6 @@ fn array_inner(text: &str) -> Option<&str> {
 /// Every `"id": "..."` value in a JSON fragment (ids are plain ASCII).
 fn hook_ids(fragment: &str) -> Vec<String> {
     let mut ids = Vec::new();
-    let bytes = fragment.as_bytes();
     let mut index = 0;
     while let Some(found) = fragment[index..].find("\"id\"") {
         index += found + 4;
@@ -297,7 +295,6 @@ fn hook_ids(fragment: &str) -> Vec<String> {
             ids.push(id.to_string());
             index += open + 1 + close + 1;
         }
-        let _ = bytes;
     }
     ids
 }
