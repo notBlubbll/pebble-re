@@ -105,7 +105,9 @@ class ManifestTests(unittest.TestCase):
             bytes.fromhex(hook["original"])
             self.assertEqual(len(bytes.fromhex(hook["original"])), 5)
             self.assertTrue(hook["trampoline_export"])
-            self.assertTrue(hook["exclude_patches"])
+            # A ported assembly mod excludes the patches it replaces; a
+            # brand-new hook (no assembly counterpart) legitimately has none.
+            self.assertIsInstance(hook["exclude_patches"], list)
             if hook["entry"] == "jmp":
                 int(hook["resume_va"], 16)
 

@@ -57,6 +57,7 @@ pub struct Hook {
 pub fn registry() -> Vec<Hook> {
     let mut hooks = Vec::new();
     hooks.extend(mods::chat_notice::registry());
+    hooks.extend(mods::hub_preview::registry());
     // PORTS: append each ported mod's registry() here (one line per mod).
     hooks
 }
