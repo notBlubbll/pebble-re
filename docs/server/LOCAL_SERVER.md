@@ -165,9 +165,9 @@ following server-side mechanisms:
   for existing player, progress or home-edit files before the welcome writes
   one. The notices wait in the per-client notice window until the first pose +
   `PEBBLE_JOIN_NOTICE_DELAY`.
-- **Join/leave notices:** `[+] Name joined the world` / `[-] Name left the
-  world` with darkgray brackets, a lime `+` or red `-`, a white name and
-  lightgray action text (`§8[§a+§8] §fName §7joined the world`, etc.). The
+- **Join/leave notices:** `[+] Name joined the server` / `[-] Name left the
+  server` with darkgray brackets, a lime `+` or red `-`, a white name and
+  lightgray action text (`§8[§a+§8] §fName §7joined the server`, etc.). The
   marker carrier still starts with `\x01\x02` + `PEBBLE_JOIN_NOTICE_COLOR` so
   the znw `chat_notice` mod prints it through the chat printer; the embedded color
     codes set the visible colors. `styled` and `error` carrier shapes carry the

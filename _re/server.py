@@ -1962,10 +1962,10 @@ def announce_connection(state, joined):
     if vanish_mod.hidden(state, PRIVATE_VANISH):
         return
     action = "joined" if joined else "left"
-    text = f"{state['name']} {action} the world"
+    text = f"{state['name']} {action} the server"
     webhook = globals().get("DISCORD_WEBHOOK")
     if webhook:
-        webhook.submit_notice(f"**{state['name']}** {action} the world")
+        webhook.submit_notice(f"**{state['name']}** {action} the server")
     if JOIN_NOTICE in ("join_leave", "native"):
         notice = {"type": "join_leave", "name": state["name"],
                   "joined": bool(joined),
@@ -1973,7 +1973,7 @@ def announce_connection(state, joined):
                            else {"kind": "hall"}}
     else:
         notice = notice_packet(
-            join_leave_notice(state["name"], joined, f"{action} the world"))
+            join_leave_notice(state["name"], joined, f"{action} the server"))
     with lock:
         targets = [peer for ident, peer in SESSIONS.items()
                    if ident != state["id"] and peer.get("joined")]

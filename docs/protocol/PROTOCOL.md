@@ -332,8 +332,8 @@ one pass. Both clients were verified with the real head portrait and the custom
 colors.
 Server leave notices wait 5 seconds by default (`PEBBLE_NOTICE_GRACE_SECONDS`);
 reconnecting during that window cancels the leave and suppresses a duplicate
-server-join notice. Join/leave notices are colored `[+] Name joined the world`
-/ `[-] Name left the world` lines (darkgray brackets, lime/red sign, white
+server-join notice. Join/leave notices are colored `[+] Name joined the server`
+/ `[-] Name left the server` lines (darkgray brackets, lime/red sign, white
 name, lightgray action text). The first realm join sends the returning
 `Enjoy your time here :)` line as native `styled_chat` with `style: "pebble"`
 and empty text so the client draws its real gradient. The optional
@@ -346,7 +346,7 @@ gets a `"\ue000<id>"` sentinel prefix (palette IDs `2` pebble, `3` blue→cyan,
 strips the sentinel and writes the palette ID into the entry style byte; a
 native gradient hook and `.rdata` palette stub then lerp the matching RGB
 ramp. Realm changes send no extra world-entry notice (the server-connect
-`joined the world` line already covers joining).
+`joined the server` line already covers joining).
 Server notices are local-server policies, not verified official logic.
 
 In a transparent 1207 capture, the client connected with `hello` and received

@@ -660,7 +660,7 @@ class ServerProtocol(unittest.TestCase):
             other.until("welcome")
             notice = self.wire.until("styled_chat")
             self.assertEqual((notice["from"]["name"], notice["text"], notice["style"], notice["global"]),
-                             ("", join_notice_text("RegularGuest", True, "joined the world"), "plain", True))
+                             ("", join_notice_text("RegularGuest", True, "joined the server"), "plain", True))
             other.send({"type": "ping", "nonce": 91})
             while True:
                 msg = other.recv()
@@ -688,7 +688,7 @@ class ServerProtocol(unittest.TestCase):
             other.close()
         notice = self.wire.until("styled_chat")
         self.assertEqual((notice["from"]["name"], notice["text"], notice["style"], notice["global"]),
-                         ("", join_notice_text("RegularGuest", False, "left the world"), "plain", True))
+                         ("", join_notice_text("RegularGuest", False, "left the server"), "plain", True))
 
     def test_join_notice_defaults_to_the_local_colored_injection_marker(self):
         # The clientside chat-notice mod intercepts this marker and prints the
@@ -700,7 +700,7 @@ class ServerProtocol(unittest.TestCase):
             other.until("welcome")
             notice = self.wire.until("error")
             self.assertEqual(notice["message"],
-                             "" + "7" + join_notice_text("RegularGuest", True, "joined the world"))
+                             "" + "7" + join_notice_text("RegularGuest", True, "joined the server"))
             self.wire.send({"type": "ping", "nonce": 94})
             while True:
                 msg = self.wire.recv()
@@ -710,7 +710,7 @@ class ServerProtocol(unittest.TestCase):
         finally:
             other.close()
         self.assertEqual(self.wire.until("error")["message"],
-                         "" + "7" + join_notice_text("RegularGuest", False, "left the world"))
+                         "" + "7" + join_notice_text("RegularGuest", False, "left the server"))
 
     def test_custom_greeting_for_new_and_returning_players(self):
         self.stop_server()
@@ -814,7 +814,7 @@ class ServerProtocol(unittest.TestCase):
             time.sleep(0.4)
             notice = self.wire.until("error")
             self.assertEqual(notice["message"],
-                             "" + "a" + join_notice_text("RegularGuest", True, "joined the world"))
+                             "" + "a" + join_notice_text("RegularGuest", True, "joined the server"))
         finally:
             other.close()
 
@@ -851,7 +851,7 @@ class ServerProtocol(unittest.TestCase):
                     break
             time.sleep(0.4)
             self.assertEqual(other.until("styled_chat")["text"],
-                             join_notice_text("OfflineTest3", True, "joined the world"))
+                             join_notice_text("OfflineTest3", True, "joined the server"))
         finally:
             if third is not None:
                 third.close()
@@ -1120,7 +1120,7 @@ class ServerProtocol(unittest.TestCase):
             other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
             other.until("welcome")
             self.assertEqual(self.wire.until("styled_chat")["text"],
-                         join_notice_text("RegularGuest", True, "joined the world"))
+                         join_notice_text("RegularGuest", True, "joined the server"))
             other.close()
             while len(self.wire.until("roster")["players"]) != 1:
                 pass
@@ -1136,7 +1136,7 @@ class ServerProtocol(unittest.TestCase):
         finally:
             other.close()
         self.assertEqual(self.wire.until("styled_chat")["text"],
-                         join_notice_text("RegularGuest", False, "left the world"))
+                         join_notice_text("RegularGuest", False, "left the server"))
 
     def test_realm_join_sends_no_extra_world_entry_notice(self):
         self.stop_server()
@@ -1147,7 +1147,7 @@ class ServerProtocol(unittest.TestCase):
         try:
             other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
             other.until("welcome")
-            self.wire.until("styled_chat")  # "RegularGuest joined the world"
+            self.wire.until("styled_chat")  # "RegularGuest joined the server"
             other.send({"type": "join", "realm": HOME})
             other.until("joined")
             self.wire.send({"type": "ping", "nonce": 95})
@@ -1316,7 +1316,7 @@ class ServerProtocol(unittest.TestCase):
             other.send({"type": "hello", "version": 4, "name": "OfflineTest2"})
             other.until("welcome")
             self.assertEqual(self.wire.until("styled_chat")["text"],
-                             join_notice_text("OfflineTest2", True, "joined the world"))
+                             join_notice_text("OfflineTest2", True, "joined the server"))
             other.send({"type": "join", "realm": HOME})
             other.until("joined")
             self.wire.send({"type": "channel_chat", "text": "hello global", "global": True, "look": 123})
@@ -1395,7 +1395,7 @@ class ServerProtocol(unittest.TestCase):
             other.send({"type": "hello", "version": 4, "name": "OfflineTest2"})
             other.until("welcome")
             self.assertEqual(self.wire.until("styled_chat")["text"],
-                             join_notice_text("OfflineTest2", True, "joined the world"))
+                             join_notice_text("OfflineTest2", True, "joined the server"))
             other.send({"type": "join", "realm": HOME})
             other.until("joined")
             self.wire.send({"type": "chat", "text": "fallback global"})

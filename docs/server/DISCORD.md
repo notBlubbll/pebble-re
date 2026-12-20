@@ -4,8 +4,8 @@ The local server can forward server join/leave notices, explicit global in-game
 chat, and newly published in-game paintings to Discord webhooks. Chat and
 presence use `chat_url` (falling back to `url`); paintings use
 `paintings_url` (falling back to `url`), so they can target separate
-channels. Join/leave posts use `**Name** joined the world` / `**Name** left the
-world` and obey the same reconnect grace as the in-game notice. Global chat
+channels. Join/leave posts use `**Name** joined the server` / `**Name** left the
+server` and obey the same reconnect grace as the in-game notice. Global chat
 posts use `**Name**: text`. Paintings are rendered to PNG with the server's
 `painting_png` exporter, nearest-neighbour upscaled so the longest side is
 512 px (square paintings are 512x512), and uploaded as a `multipart/form-data` attachment

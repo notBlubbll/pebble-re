@@ -272,10 +272,10 @@ class DiscordWebhookTests(unittest.TestCase):
                     time.sleep(.01)
                 payloads = [json.loads(line) for line in lines]
                 self.assertEqual([p["content"] for p in payloads],
-                                 ["**WebhookTest** joined the world",
+                                 ["**WebhookTest** joined the server",
                                   "**WebhookTest**: tagged public",
                                   "**WebhookTest**: explicit public",
-                                  "**WebhookTest** left the world"])
+                                  "**WebhookTest** left the server"])
                 self.assertTrue(all(p["allowed_mentions"] == {"parse": []} for p in payloads))
             finally:
                 if wire:
