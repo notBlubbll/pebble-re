@@ -189,6 +189,9 @@ def main(argv=None):
                         help="hold Right for this long after joining (rotates the camera)")
     parser.add_argument("--look", type=float, default=0.0, metavar="SECONDS",
                         help="post mouse moves for this long after joining (tries to turn the camera)")
+    parser.add_argument("--linger", type=float, default=0.0, metavar="SECONDS",
+                        help="stay in Home this long before joining the Hall "
+                             "(portal previews draw there)")
     parser.add_argument("--duration", type=float, default=60.0,
                         help="seconds to watch after joining (default 60)")
     parser.add_argument("--join-timeout", type=float, default=120.0)
@@ -203,6 +206,10 @@ def main(argv=None):
                         help="save PrintWindow captures of each drive step here")
     parser.add_argument("--no-park", dest="park", action="store_false",
                         help="leave the test window on screen instead of moving it off-screen")
+    parser.add_argument("--visible", action="store_true",
+                        help="place the test window in free on-screen space (never over "
+                             "another Pebble window); falls back to parking when the "
+                             "desktop is full")
     parser.add_argument("--resume", action="store_true",
                         help="reuse a remembered account in --saves instead of signing in fresh")
     parser.add_argument("--inject-marker", action="store_true",
@@ -286,9 +293,13 @@ def main(argv=None):
     try:
         session = bglogin.join_world(launcher_args, saves, username, args.password,
                                      commands=(), cwd=args.launcher_cwd, park=args.park,
-                                     resume=args.resume, shots=args.screenshots)
+                                     visible=args.visible, resume=args.resume,
+                                     shots=args.screenshots)
         drive_started = _dt.datetime.now()
-        player_id, hello, welcome = account_player(logs(), username)
+        actual_user = bglogin.account_name(bglogin.account_file(saves)) or username
+        if actual_user != username:
+            print(f"verify: sign-in form produced account {actual_user!r} (requested {username!r})")
+        player_id, hello, welcome = account_player(logs(), actual_user)
         if not player_id:
             raise RuntimeError("the server log has no hello/welcome for this account")
         print(f"verify: player {player_id}")
@@ -312,6 +323,9 @@ def main(argv=None):
             deadline = time.monotonic() + 60
             while time.monotonic() < deadline and not joined_line(logs(), "home", drive_started):
                 time.sleep(1.0)
+        if args.linger:
+            print(f"verify: lingering {args.linger:.0f}s in Home (portal previews)")
+            time.sleep(args.linger)
         time.sleep(5.0)
         # The client may still be on a transitional screen; Enter is harmless
         # in the world and dismisses most overlays, so nudge and retry.

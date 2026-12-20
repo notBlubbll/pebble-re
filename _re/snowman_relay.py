@@ -89,9 +89,10 @@ def pump_frames(source, sink, log_path, state, write_lock):
                                           separators=(",", ":")).encode("utf-8")
                 if kind == "joined":
                     realm_kind = (message.get("realm") or {}).get("kind", "?")
-                    if realm_kind not in state.setdefault("joined_kinds", set()):
-                        state["joined_kinds"].add(realm_kind)
-                        log_to(log_path, f"joined {realm_kind}")
+                    state["joined_count"] = state.get("joined_count", 0) + 1
+                    state["joined_kinds"] = state.get("joined_kinds", set())
+                    state["joined_kinds"].add(realm_kind)
+                    log_to(log_path, f"joined {realm_kind} #{state['joined_count']}")
             send_frame(sink, payload, write_lock)
             if injected is not None and not state.get("injected"):
                 state["injected"] = True
@@ -143,6 +144,15 @@ def handle(client, upstream_addr, log_path):
                         text = str(message.get("text"))[:80]
                         state["chats"].append(text)
                         log_to(log_path, f"chat: {text}")
+                    elif message.get("type") == "pose_motion":
+                        # A sparse time series of the client's own pose: enough
+                        # to see camera turns and movement without flooding.
+                        state["pose_count"] = state.get("pose_count", 0) + 1
+                        if state["pose_count"] % 30 == 0:
+                            position = message.get("position") or [0, 0, 0]
+                            log_to(log_path, "pose [%.3f,%.3f,%.3f] yaw %.4f" % (
+                                position[0], position[1], position[2],
+                                message.get("yaw") or 0.0))
         except OSError:
             pass
         finally:

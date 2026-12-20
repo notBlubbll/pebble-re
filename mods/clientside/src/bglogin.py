@@ -244,6 +244,76 @@ def screenshot(hwnd, path):
     return path
 
 
+def window_rect(hwnd):
+    rect = wintypes.RECT()
+    user32.GetWindowRect(hwnd, ctypes.byref(rect))
+    return rect.left, rect.top, rect.right, rect.bottom
+
+
+def work_area():
+    rect = wintypes.RECT()
+    user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0)
+    return rect.left, rect.top, rect.right, rect.bottom
+
+
+def _intersection(a, b):
+    left, top = max(a[0], b[0]), max(a[1], b[1])
+    right, bottom = min(a[2], b[2]), min(a[3], b[3])
+    if left >= right or top >= bottom:
+        return None
+    return (left, top, right, bottom)
+
+
+def _subtract(area, cut):
+    """The parts of rectangle `area` not covered by `cut` (up to four rects)."""
+    overlap = _intersection(area, cut)
+    if overlap is None:
+        return [area]
+    left, top, right, bottom = area
+    oleft, otop, oright, obottom = overlap
+    parts = []
+    if top < otop:
+        parts.append((left, top, right, otop))
+    if obottom < bottom:
+        parts.append((left, obottom, right, bottom))
+    if left < oleft:
+        parts.append((left, top, oleft, bottom))
+    if oright < right:
+        parts.append((oright, top, right, bottom))
+    return parts
+
+
+def place_visible(hwnd, min_width=480, min_height=360):
+    """Move `hwnd` into free on-screen space without activating it.
+
+    The user's own Pebble window is treated as immovable: the free area is the
+    work area minus every other visible Pebble window.  Returns the chosen
+    (x, y, w, h), or None when nothing big enough is free (a maximised game
+    covers the whole desktop, and then the driver must not cover it).
+    """
+    if user32 is None:
+        return None
+    areas = [work_area()]
+    for other, _title, _pid, visible in find_windows("Pebble"):
+        if other == hwnd or not visible:
+            continue
+        cut = window_rect(other)
+        areas = [part for area in areas for part in _subtract(area, cut)]
+    if not areas:
+        return None
+    best = max(areas, key=lambda rect: (rect[2] - rect[0]) * (rect[3] - rect[1]))
+    width = min(best[2] - best[0], 1360)
+    height = min(best[3] - best[1], 798)
+    if width < min_width or height < min_height:
+        return None
+    SWP_NOZORDER = 0x0004
+    SWP_NOACTIVATE = 0x0010
+    if not user32.SetWindowPos(hwnd, 0, best[0], best[1], width, height,
+                               SWP_NOZORDER | SWP_NOACTIVATE):
+        return None
+    return best[0], best[1], width, height
+
+
 def park_window(hwnd, x=-4000, y=0):
     """Move the window off-screen without activating it.
 
@@ -449,7 +519,7 @@ def run_command(hwnd, text, settle=1.0):
 def join_world(launcher_args, saves, username, password="x", commands=(),
                game_pid=None, hwnd=None, first_frame_timeout=120.0,
                login_timeout=45.0, world_delay=4.0, cwd=None, env=None,
-               window_title="Pebble", park=False, resume=False, shots=None, log=print):
+               window_title="Pebble", park=False, visible=False, resume=False, shots=None, log=print):
     """Launch the modded client and drive it into a world, without focus.
 
     `launcher_args` are passed to `mods.clientside.src.launcher` in `cwd`
@@ -522,7 +592,11 @@ def join_world(launcher_args, saves, username, password="x", commands=(),
             wait_until(lambda: first_frame_shown(saves), first_frame_timeout,
                        "the first rendered frame (startup.txt)")
         log(f"client: hwnd {hwnd:#x} pid {game_pid}")
-        if park:
+        placed = None
+        if visible:
+            placed = place_visible(hwnd)
+            log(f"client: on-screen placement: {placed or 'none (no free area)'}")
+        if placed is None and park:
             log(f"client: parked off-screen: {park_window(hwnd)}")
         login(hwnd, saves, username, password, timeout=login_timeout, shots=shots, log=log)
         enter_world(hwnd, delay=world_delay)

@@ -248,6 +248,7 @@ touched:
 ```powershell
 python -m mods.clientside.src.verify_ingame --user znwtest1 --duration 90
 python -m mods.clientside.src.verify_ingame --native-mods hub_preview.section_count,hub_preview.section_draw,hub_preview.section_block,hub_preview.section_fog_near,hub_preview.section_fog_far --duration 90
+python -m mods.clientside.src.verify_ingame --visible --linger 20 --inject-marker --user znwtest1
 python -m mods.clientside.src.bglogin --launch --saves "$env:TEMP\throwaway" --user znwtest1 --command .hub
 ```
 

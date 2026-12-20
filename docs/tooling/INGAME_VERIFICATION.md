@@ -60,6 +60,10 @@ then watches for `--duration` seconds. Useful flags:
 | `--saves DIR` | reuse a throwaway profile; accounts are re-signed-in unless `--resume` |
 | `--server HOST:PORT`, `--web-url URL` | point at a server or a relay |
 | `--no-park` | leave the test window on screen (default: moved off-screen) |
+| `--visible` | place the window in free on-screen space without activating it; falls back to parking when the desktop is full |
+| `--linger SECONDS` | stay in Home before joining the Hall (portal previews draw there) |
+| `--walk/--turn/--look SECONDS` | try to move/rotate the camera with background input |
+| `--inject-marker` | relay the connection and inject the Hall snowman marker (`_re/snowman_relay.py`) |
 | `--screenshots DIR` | PrintWindow captures of each drive step |
 | `--keep` | leave the client running for debugging |
 
@@ -98,10 +102,20 @@ attributes frames the server log cannot.
   input cannot reliably aim the camera, so a `hub_preview.*` hook may be
   injected without ever executing; `--look` / `--turn` try to rotate the view
   and `peek_realm` lines in the relay log show whether a preview was drawn.
+- Which realm the client enters after sign-in is not fully deterministic: the
+  welcome carries the last realm, and the realm-select Enter may join it
+  instead of Home. `.hub` is therefore always sent, and `--linger` only has an
+  effect when Home is actually entered.
 - The client clears held movement keys when it loses focus, so walking is
   best-effort (`--walk` repeats `WM_KEYDOWN`).
 - Chat typed while a realm is still loading is lost; the driver waits for the
   Home `joined` frame before sending commands.
+- `--visible` can only place the window if some desktop area is free; a
+  maximised game covers the whole work area, and then the window is parked
+  instead of covering the user's game.
+- The relay also logs a sparse pose series (`pose [x,y,z] yaw ...`), the first
+  frames after each `joined`, and every chat line, which is the attribution the
+  truncated server log cannot give.
 
 ## Safety rules
 
