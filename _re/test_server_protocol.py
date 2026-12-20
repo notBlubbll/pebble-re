@@ -2479,8 +2479,9 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(changed["revision"], home["revision"] + 1)
         self.assertIn(struct.pack("<HHBH", 123, 456, 65, 2501), self.snapshot(HOME)[1])
 
-        self.assertIsNone(self.join(HALL)["seed"])
-        self.assertTrue(self.join(HALL)["editable"])
+        hall = self.join(HALL)
+        self.assertIsNone(hall["seed"])
+        self.assertTrue(hall["editable"])
         joined = self.join(DIM)
         self.assertEqual((joined["seed"], joined["terrain"]), (42, 9))
         self.assertEqual(self.snapshot(DIM)[1], b"")
@@ -3242,6 +3243,9 @@ class ServerProtocol(unittest.TestCase):
                 self.assertEqual(self.wire.until("joined")["realm"], DIM)
                 self.assertEqual(self.reply(),
                                  "Joining Test realm")
+                # Back to the Hall so the next alias performs a real join too:
+                # a join for the realm the session is already in is a no-op.
+                self.join(HALL)
         self.wire.send({"type": "channel_chat", "text": ".home", "global": True})
         self.assertEqual(self.wire.until("joined")["realm"], HOME)
         self.assertEqual(self.reply(), "Joining Home")
@@ -3308,13 +3312,18 @@ class ServerProtocol(unittest.TestCase):
                 self.wire.send({"type": "channel_chat", "text": ".seed", "global": True})
                 self.assertEqual(self.wire.until(frame_type), frame)
                 if env.get("PEBBLE_COMMAND_NOTICE") == "cheats":
+                    # Already in the Hall: the join is a no-op, so only the
+                    # notice goes out - no second joined frame.
+                    mark = len(self.wire.pending)
                     self.wire.send({"type": "channel_chat", "text": ".hub", "global": True})
-                    self.assertEqual(self.wire.until("joined")["realm"], HALL)
-                    self.assertEqual(self.wire.until("styled_chat"),
-                                     {"type": "styled_chat",
-                                      "from": {"id": "f" * 32, "name": "CHEATS", "realm": HALL},
-                                      "text": "Joining Hall", "global": False,
-                                      "style": "pebble"})
+                    self.wire.send({"type": "ping", "nonce": 0x48554200})
+                    self.wire.wait_pong(0x48554200)
+                    frames = self.wire.pending[mark:]
+                    self.assertIn({"type": "styled_chat",
+                                   "from": {"id": "f" * 32, "name": "CHEATS", "realm": HALL},
+                                   "text": "Joining Hall", "global": False,
+                                   "style": "pebble"}, frames)
+                    self.assertEqual([m for m in frames if m["type"] == "joined"], [])
 
     def test_reference_worlds_shop_and_leaderboard(self):
         self.wire.send({"type": "list_realms"})
@@ -3529,9 +3538,7 @@ class ServerProtocol(unittest.TestCase):
     def test_owner_gets_no_portal_replay_on_rejoin(self):
         self.join(HOME)
         self.place_portal()
-        mark = len(self.wire.pending)
-        self.join(HOME)
-        self.assertEqual(self.portal_frames_since(self.wire, mark), [])
+        self.assertEqual(self.rejoin_home(self.wire), [])
 
     def test_placed_portal_is_restored_for_second_client(self):
         self.join(HOME)
@@ -3558,11 +3565,13 @@ class ServerProtocol(unittest.TestCase):
                      if m["type"] == "portal_opened"]
             self.assertEqual(len(first), 1)
             # The client sends a redundant join right after a portal crossing;
-            # that must not replay the realm again.
+            # the official server answers it with nothing, so neither the realm
+            # nor its portals may be replayed.
             mark = len(other.pending)
             other.send({"type": "join", "realm": HOME})
-            other.until("joined")
             self.drain_portal(other)
+            frames = other.pending[mark:]
+            self.assertEqual([m for m in frames if m["type"] == "joined"], [])
             self.assertEqual(self.portal_frames_since(other, mark), [])
         finally:
             other.close()
@@ -3570,7 +3579,7 @@ class ServerProtocol(unittest.TestCase):
     def test_owner_reannouncements_are_idempotent(self):
         self.join(HOME)
         self.place_portal()
-        self.join(HOME)  # no own-portal replay
+        self.rejoin_home(self.wire)  # no own-portal replay
         self.wire.send({"type": "portal_opened", "portal": self.PORTAL,
                         "fresh": False})
         self.wire.send({"type": "portal_lead", "id": self.PORTAL["id"],
