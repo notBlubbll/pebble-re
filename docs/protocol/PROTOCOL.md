@@ -632,6 +632,15 @@ same initializer and are unchanged. OUR Hub is a normal editable Hall: its
 `The real Hall is read-only.`) and persists nothing. Home/Dimension realms use
 the request/sync flow.
 
+OUR Hub also accepts `expected: 0` for an existing entry as "the client does not
+track per-sign revisions": the 1602 client sends the revision it holds in its
+per-realm revision map, which stays 0 for entries it has never seen a revision
+for, so without this an edit or delete of a stored Hub sign is rejected as
+`stale`. A non-zero `expected` is still checked against the stored revision in
+the Hub, the Hub already grants sign permission to every player (this only
+relaxes the lost-update guard), and Home/Dimension and the real Hall keep the
+strict check.
+
 Per-realm chest and gravestone state is persisted in
 `STATE/<realm>/chests.json` (cells with slot-indexed item stacks, owner, grave
 flag and box id). Chest request IDs are unsigned 32-bit values on the wire

@@ -946,6 +946,53 @@ class ServerProtocol(unittest.TestCase):
         self.assertIn("The real Hall is read-only.", notice["message"])
         self.assertEqual(rejected["reason"], "invalid")
 
+    def test_hub_untracked_expected_zero_edits_and_deletes_existing_sign(self):
+        """The 1602 client sends expected 0 for existing signs in the Hub.
+
+        Revisions are not tracked for Hall-kind realms, so OUR Hub treats
+        expected 0 as "unknown" (last writer wins, every player may edit signs
+        there anyway) while a non-zero expected is still checked.
+        """
+        self.join(HALL)
+        self.wire.until("signs")
+        pos = [23, 66, 23]
+        sign = {"facing": 2, "mount": 0, "elevation": 0,
+                "front": ["first", "", "", ""], "back": ["", "", "", ""]}
+        self.wire.send({"type": "edit_sign", "realm": HALL, "position": pos,
+                        "expected": 0, "sign": sign})
+        self.assertEqual(self.wire.until("sign_changed")["entry"],
+                         {"position": pos, "revision": 1, "sign": sign})
+        edited = dict(sign, front=["second", "", "", ""])
+        self.wire.send({"type": "edit_sign", "realm": HALL, "position": pos,
+                        "expected": 0, "sign": edited})
+        self.assertEqual(self.wire.until("sign_changed")["entry"],
+                         {"position": pos, "revision": 2, "sign": edited})
+        # A non-zero expected is still checked against the stored revision.
+        self.wire.send({"type": "edit_sign", "realm": HALL, "position": pos,
+                        "expected": 1, "sign": sign})
+        rejected = self.wire.until("sign_rejected")
+        self.assertEqual(rejected["reason"], "stale")
+        self.assertEqual(rejected["entry"]["revision"], 2)
+        # Untracked delete.
+        self.wire.send({"type": "edit_sign", "realm": HALL, "position": pos,
+                        "expected": 0, "sign": None})
+        self.assertEqual(self.wire.until("sign_changed")["entry"],
+                         {"position": pos, "revision": 3, "sign": None})
+
+    def test_home_keeps_revision_checks_for_expected_zero(self):
+        self.join(HOME)
+        self.wire.send({"type": "get_signs", "realm": HOME, "after": None})
+        self.wire.until("signs")
+        pos = [13, 71, 13]
+        sign = {"facing": 5, "mount": 2, "elevation": 0,
+                "front": ["hello", "", "", ""], "back": ["", "", "", ""]}
+        self.wire.send({"type": "edit_sign", "realm": HOME, "position": pos,
+                        "expected": 0, "sign": sign})
+        self.wire.until("sign_changed")
+        self.wire.send({"type": "edit_sign", "realm": HOME, "position": pos,
+                        "expected": 0, "sign": dict(sign, front=["x", "", "", ""])})
+        self.assertEqual(self.wire.until("sign_rejected")["reason"], "stale")
+
     def test_signs_crud_sync_reject_delete_and_persist(self):
         self.join(HOME)
         self.wire.send({"type": "get_signs", "realm": HOME, "after": None})
