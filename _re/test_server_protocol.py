@@ -883,6 +883,54 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(changed["entry"], {"position": pos, "revision": 2,
                                             "sign": None})
 
+    def test_hub_signs_broadcast_persist_across_restart_and_real_hall_rejects(self):
+        self.join(HALL)
+        first = self.wire.until("signs")
+        self.assertEqual(first, {"type": "signs", "realm": HALL,
+                                 "revision": 0, "entries": [], "next": None})
+        # A second Hub client receives the live broadcast.
+        peer = Wire(self.port)
+        peer.send({"type": "hello", "version": 4, "name": "Peer"})
+        peer.until("welcome")
+        peer.send({"type": "join", "realm": HALL})
+        peer.until("joined")
+        peer.until("signs")
+        pos = [21, 66, 21]
+        sign = {"facing": 3, "mount": 0, "elevation": 0,
+                "front": ["hub sign", "", "", ""], "back": ["", "", "", ""]}
+        self.wire.send({"type": "edit_sign", "realm": HALL, "position": pos,
+                        "expected": 0, "sign": sign})
+        changed = self.wire.until("sign_changed")
+        peer_changed = peer.until("sign_changed")
+        expected_entry = {"position": pos, "revision": 1, "sign": sign}
+        self.assertEqual(changed, {"type": "sign_changed", "realm": HALL,
+                                   "by": PLAYER, "entry": expected_entry})
+        self.assertEqual(peer_changed["entry"], expected_entry)
+        peer.close()
+        # The Hub sign survives a server restart and is pushed on the next join.
+        self.stop_server()
+        self.start_server()
+        self.join(HALL)
+        replay = self.wire.until("signs")
+        self.assertEqual(replay["revision"], 1)
+        self.assertEqual(replay["entries"], [expected_entry])
+        # The real Hall stays read-only: no sign edit is accepted there.
+        self.wire.send({"type": "chat", "text": ".hall"})
+        self.wire.until("joined")
+        self.wire.until("signs")
+        self.wire.send({"type": "edit_sign", "realm": HALL, "position": pos,
+                        "expected": 1, "sign": sign})
+        notice = rejected = None
+        while notice is None or rejected is None:
+            frame = self.wire.recv()
+            if frame["type"] == "error" and "read-only" in (frame.get("message") or ""):
+                notice = frame
+            elif frame["type"] == "sign_rejected":
+                rejected = frame
+        self.assertTrue(notice["message"].startswith("\x01\x02"))
+        self.assertIn("The real Hall is read-only.", notice["message"])
+        self.assertEqual(rejected["reason"], "invalid")
+
     def test_signs_crud_sync_reject_delete_and_persist(self):
         self.join(HOME)
         self.wire.send({"type": "get_signs", "realm": HOME, "after": None})

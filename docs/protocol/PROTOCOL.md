@@ -536,7 +536,14 @@ signs from `signs` and applies `sign_changed` live (verified with two
 clients). In the Hall the 1602 client does not send `get_signs`, so the local
 servers proactively push the current `signs` snapshot on Hall join and again
 after `get_chests` (after the Hall snapshot load) so existing signs populate.
-Whether the client then sends `edit_sign` in the Hall is still unverified;
+The pushed entries are applied by the client (verified by finding a pushed
+entry's text in a joining client's heap), and the client's sign editor code
+path carries no realm-kind gate. OUR Hub is a normal editable Hall: its
+`edit_sign` is accepted, persisted under the `hall` key, broadcast as
+`sign_changed` and replayed on the next join, while the real Hall
+(`hall:real-hall`) rejects it (`sign_rejected`, `reason:"invalid"`, plus
+`The real Hall is read-only.`) and persists nothing. Whether the client
+actually offers placing in the Hall is still unverified in a live session;
 Home/Dimension realms use the request/sync flow.
 
 Per-realm chest and gravestone state is persisted in
