@@ -80,8 +80,15 @@ With the `slash-prefix` mod loaded:
   the same box was sent as ordinary chat (the server logged
   `unknown cheat command: .godmode`). `slash-prefix` widens that first-byte
   test, so `.foo` now enters the chain exactly like `/foo`, and `//foo` is
-  unchanged. Commands the chain does not consume are still forwarded to the
-  server as chat, as before. Plain chat (no `.`/`/` prefix) is unaffected.
+  unchanged.  The stock dispatcher claims dot lines without forwarding them,
+  so `slash-prefix` also makes it decline them: a dot line that no local mod
+  consumes is then sent to the server once through the stock chat send
+  (`.home`, `.where`, `.test`, `.pos1`, `.tpa`, ... all work again).  `.hub` /
+  `/hub` arm the Hall landing snap, join the Hub and snap on arrival; `.hub`
+  inside our Hub prints `Already in the Hub.` with no frame.  Local commands
+  (`godmode`/`god`/`heal`, `back`/`kill`, `speed`, coordinate `tp`,
+  `summon`/`s`, clear-chat) are consumed with no frame.  Plain chat (no
+  `.`/`/` prefix) is unaffected.
 
 ### Proxy and local server
 

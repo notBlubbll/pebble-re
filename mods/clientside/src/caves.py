@@ -162,8 +162,13 @@ CAVES = {
             "header_slack", 0x140000318, 0xE8, ".headers", status="proposed",
             note="SizeOfHeaders is still 0x400 and 0x318..0x400 is zero"),
         "text_padding": Cave(
-            "text_padding", 0x1425E2110, 0xF0, ".text", status="proposed",
-            slots=_slots(("hub-online-list-style", "wrapper", 0, 0x62)),
+            "text_padding", 0x1425E2110, 0xF0, ".text",
+            slots=_slots(("hub-online-list-style", "wrapper", 0, 0x62),
+                         ("slash-prefix", "decline-mark", 0x62, 0x38),
+                         ("slash-prefix", "decline-call", 0xA0, 0x38),
+                         ("slash-prefix", "decline-client", 0xD8, 0x8),
+                         ("slash-prefix", "decline-flag", 0xE0, 0x1),
+                         ("slash-prefix", "decline-len", 0xE8, 0x8)),
             note=".text VA + VirtualSize; zero run, 0 relocs, 0 qword refs"),
         "data_padding": Cave(
             "data_padding", 0x14267B940, 0xC0, ".data",             status="proposed",
@@ -273,9 +278,10 @@ CAVES = {
                  "0x1433CD000; gold goes directly after spawn"),
 
         "tls_padding": Cave(
-            "tls_padding", 0x1433CD010, 0x1F0, ".tls",             status="proposed",
+            "tls_padding", 0x1433CD010, 0x1F0, ".tls",
             slots=_slots(("hub-speed", "stub", 0, 0x199),
-                         ("slash-prefix", "local-slots", 0x1AA, 0x11))),
+                         ("slash-prefix", "local-slots", 0x1AA, 0x11),
+                         ("slash-prefix", "dispatch-decline", 0x1C0, 0x13))),
         "rsrc_padding": Cave(
             "rsrc_padding", 0x1433DC580, 0x80, ".rsrc",             status="proposed",
             slots=_slots(("slash-prefix", "worldedit-stub", 0, 0x7F)),
