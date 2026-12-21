@@ -1011,6 +1011,37 @@ catalogue `0x142EB1E90` (755 entries, bound `0x2F4`). Test-realm handler
 `0x1401A3420`. Pose builder `0x1403FFC50`. Splash dialog function
 `0x140D84A30` (the 2001 `0x14098F450` equivalent).
 
+### Items / blocks / loot anchors (2103)
+
+Full derivation and 2001 -> 2103 diffs: [`docs/builds/2103/items.md`](../builds/2103/items.md),
+[`blocks.md`](../builds/2103/blocks.md), [`loot-tables.md`](../builds/2103/loot-tables.md).
+`.rdata` in 2103 is RVA `0x26DF000` / raw `0x26DD800`.
+
+| anchor | 2103 VA | note |
+|---|---:|---|
+| `item.name_table` | `0x142732150` | `stickStickcoalCoal` marker, file `0x2730950` |
+| `item.record_table` | `0x142EB7E38` | 500 records, ids 256-755, stride `0x60`, 8-mod-16 aligned |
+| `item.registry_init_start` | `0x1407D9BA0` | .pdata function containing the `item ids out of order` xref |
+| `item.registry_init_end` | `0x1407E8434` | size `0xE894` |
+| `item.ids_out_of_order` | `0x142734459` | xref `0x1407E7E46` |
+| `item.creative_catalogue` | `0x142EB1E80` | 755 entries, stride `0x60`, id word at `+0x50` |
+| `creative_inventory.function` | `0x14046D8C0` | end `0x14046DD15` |
+| `creative_inventory.hard_deny_mask` | `0x14046DA55` | `movabs rdx,0x8201580001`, ids `0x27D..0x2A4` |
+| `creative_inventory.hard_deny_id` | `0x14046DA6C` | `cmp r15d,0x13A` |
+| `block.string_pool` | `0x142F178D0` | `airAir`, file `0x2F160D0` |
+| `block.constructor_start` | `0x141A90AA0` | .pdata, end `0x141AA6FE8` |
+| `block.registry_ptr` / `len` | `0x142649548` / `0x142649550` | lookup `0x140935F2F` / `0x140935F36` |
+| `block.lookup` | `0x140935E70` | 9 decode copies |
+| `block.copy_list` | `0x142732A72` | 38 u16, duplicate `0x142F19058` |
+| `loot.roller` | `0x1403AA3A0` | `src_loot_rs_596`, end `0x1403AD7B7` |
+| `loot.chest_state_cmp` | `0x1403AA707`, `0x1403AB5F4`, `0x1403AB7BC` | `cmp eax,0x1b80` |
+| `loot.main_item_table` | `0x142731028` | 56 u16 |
+| `loot.second_item_table` | `0x1427310E0` | 12 u16 |
+| `loot.weighted_table` | `0x142E01CC0` | ids `500 800 950 995` |
+| `loot.weight_block` | `0x142727DB0` | rows 0-14 identical to 2001 |
+| `loot.chest_filter` | `0x142703E68`, `0x14272DF48`, `0x142E1DEB0`, `0x142EDA880` | `339 340 341 342 344 343 615 616` |
+| `loot.tier_array` | `0x142DE0730` | 18-byte tier array |
+
 ## Historical 1207 baseline
 
 Build `2026121207` (SHA-256

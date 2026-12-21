@@ -35,6 +35,9 @@ pristine 2103 image's bytes and disassembly.
 | `analysis-pack.md` | summary of the shared analysis working set (Ghidra project, Binary Ninja database, Rust source map, key functions, name pools, PE layout, module plan) |
 | `caves.md` | the runtime-audited cave map (see `mods/clientside/src/caves.py`) |
 | `protocol-formats-saves.md` | 2103 protocol, formats and save notes |
+| `items.md` | item record array, id space, creative catalogue, hard-denied ids, full 2103 table |
+| `blocks.md` | block registry/lookup/constructor, state decode, copy list |
+| `loot-tables.md` | loot roller and tables, chest filter, server impact |
 
 Cross-check notes live in `docs/tooling/UPDATING.md` (the "2103 in porting"
 paragraph) and `docs/tooling/RETOOLS.md` (Ghidra/Binary Ninja setup).
@@ -95,3 +98,11 @@ Details and per-patch tables are in `mods/clientside/PATCHES.md` and
 
 Nothing in this folder launches the game; the verification ladder in
 `docs/tooling/UPDATING.md` is what gates the switch.
+
+## Files
+
+| File | Scope | Baseline doc it extends |
+|---|---|---|
+| [`items.md`](items.md) | item record array, id space, creative catalogue, hard-denied ids, full 2103 table | `docs/builds/2001/items.md`, `docs/src/items/ITEMS.md` |
+| [`blocks.md`](blocks.md) | block registry/lookup/constructor, state decode, copy list | `docs/builds/2001/blocks.md`, `docs/src/blocks/BLOCKS.md` |
+| [`loot-tables.md`](loot-tables.md) | loot roller and tables, chest filter, server impact | `docs/builds/2001/loot-tables.md`, `docs/server/CHESTS.md` |
