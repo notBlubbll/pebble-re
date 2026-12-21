@@ -188,6 +188,7 @@ class TpPlayer2001Tests(unittest.TestCase):
         client, stack, input_ptr = 0x30000000, 0x40001000, 0x50000000
         code, data = bridge._make_player_stub_2001(self.T["PLAYER_STUB_ADDRESS"])
         machine = Uc(UC_ARCH_X86, UC_MODE_64)
+        pages = {}
         for address, size in ((self.T["PLAYER_STUB_ADDRESS"] & ~0xFFF, 0x2000),
                               (self.T["PLAYER_DATA_ADDRESS"] & ~0xFFF, 0x2000),
                               (client, 0x1000), (stack - 0x1000, 0x4000),
@@ -195,7 +196,10 @@ class TpPlayer2001Tests(unittest.TestCase):
                               (self.T["PRINTER"] & ~0xFFF, 0x2000),
                               (self.T["EPILOGUE"] & ~0xFFF, 0x2000),
                               (self.T["COORD_STUB"] & ~0xFFF, 0x2000)):
-            machine.mem_map(address, size)
+            page = address & ~0xFFF
+            pages[page] = max(pages.get(page, 0), size)
+        for page, size in pages.items():
+            machine.mem_map(page, size)
         machine.mem_write(self.T["PLAYER_STUB_ADDRESS"], code)
         machine.mem_write(self.T["PLAYER_DATA_ADDRESS"], data)
         machine.mem_write(input_ptr, text)
@@ -229,8 +233,8 @@ class TpPlayer2001Tests(unittest.TestCase):
 
     def test_2001_table_and_budgets(self):
         table = bridge.BUILDS["2001"]
-        self.assertEqual(table["PLAYER_STUB_ADDRESS"], 0x1430DAE73)
-        self.assertEqual(table["PLAYER_DATA_ADDRESS"], 0x142FE2D4D)
+        self.assertEqual(table["PLAYER_STUB_ADDRESS"], 0x142FBC800)
+        self.assertEqual(table["PLAYER_DATA_ADDRESS"], 0x14313F8D0)
         code, data = bridge._make_player_stub_2001(self.T["PLAYER_STUB_ADDRESS"])
         self.assertLessEqual(len(code), self.T["PLAYER_STUB_LIMIT"])
         self.assertLessEqual(len(data), self.T["PLAYER_DATA_LIMIT"])

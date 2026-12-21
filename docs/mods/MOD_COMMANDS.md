@@ -115,6 +115,11 @@ validation, world state, and damage it chooses to send.
   suppresses the client's local damage path.
 - `god-mode` combines with all other shipped mods (it uses the mapped zero
   tail of `.reloc`).
+- **Native (opt-in):** `god_mode.chat` (`Entry::Jmp` at `0x14003FB6D`) replaces
+  the chat hook when requested - it supersedes only the `chat-hook` patch, the
+  stub that owns the flag byte stays - and `god_mode.damage` replaces the damage
+  hook. Enable them with `--native-mods god_mode.chat,god_mode.damage`;
+  `--no-native` restores the assembly stubs.
 - **1602 anchors:** chat hook `0x14003FB6D`; damage hook `0x1402A2BD0`
   (resume `0x1402A2BD6`); health field `0x145A4`; max-health routine
   `0x1400CF400`; realm discriminant `0x8570`. The damage hook also returns
@@ -151,6 +156,15 @@ validation, world state, and damage it chooses to send.
   `0x14568`; yaw / pitch `0x14574` / `0x14578`; health `0x145A4`; hurt
   cooldown `0x145AC`; dead flag `0x1460C`; fly guards `0x14DF5` / `0x14DF6`;
   damage/death function entry `0x1402A2BD0` (stub enters `0x1402A2BD6`).
+- **2001 anchors:** hook `0x1400793BF` (`test al,al; jne 0x140079808`, after
+  the dispatcher call; resume `0x1400793C7`), stub `0x1430DAE73`, data
+  `0x142FBC740`; DeathOrigin record `client+0x19648` (realm tag/len `+0x10`,
+  pointer `+0x18`), current realm `0xEB50` (tag) / `0xEB78` (key length) /
+  `0xEB70` (key pointer); position / previous / velocity `0x19D9C` /
+  `0x19DA8` / `0x19DB4`; health `0x19DF0`; hurt cooldown `0x19DF8`; dead
+  flag `0x19E58`; fly guards `0x1A3E9` / `0x1A3EA`; damage/death entry
+  `0x140300760` (stub enters `0x140300766`); `void` cause string
+  `0x142702975`, kind `31`.
 
 ### `.speed <1-5>` (server-owned mod)
 
@@ -201,7 +215,8 @@ validation, world state, and damage it chooses to send.
   one-token `.tp <player>` form is **not ported**: the 2001 remote-player
   render entry has no evidenced location, so the 2001 player stub only prints
   `.tp <player> is not available on this build.` and the name form is left
-  alone.
+  alone. Its 2001 stub/data are at `0x142FBC800` / `0x14313F8D0` (the earlier
+  `.data`/`.rdata` proposals were not free at runtime).
 - **1602 anchors:** hook `0x14003FB60` (offline arm `0x140041696`);
   `tp.teleport_routine = 0x14006F1C0` (was `0x140077E20`). Position /
   previous / velocity are `0x14550` / `0x1455C` / `0x14568` (was
@@ -238,6 +253,10 @@ proxy's item-entity mirror.
   [`docs/src/entities/ENTITIES.md`](../src/entities/ENTITIES.md)). It sends the `SUMMON_SYNC` ping so
   the server promotes this client to mob authority. The 1207
   `summon-unlocker` is obsolete and not loaded.
+- **Native (opt-in):** `summon_1602.dot_s` (`Entry::Jmp` at `0x14003FB7C`)
+  replaces the stub, the name table and the hook patch; enable it with
+  `--native-mods summon_1602.dot_s` (the Python stub is the oracle and comes
+  back with `--no-native`).
 - `.s item <item> [count] [x y z]` (also `/s item ...`, `.summon item ...`,
   `/summon item ...` after rewriting) is the proxy's item-entity mirror. It
   sends a server-visible `throw_ground_item`; coordinates are block-centered
@@ -371,6 +390,9 @@ handler is `0x14019FFA0` and the gate is `0x14019FFB0` (owner byte
   `0x14006CF8B`, offline `0x14006E238`, send `0x1406BF720`, done
   `0x14006ECD5`; the stub lives in PE header slack at `0x318`. In 1207 the
   hook was `0x14006880A` and send `0x1411A1A70`.
+- **Native (opt-in):** `v_trigger.vanish` (`Entry::Jmp` at `0x14006CF7C`)
+  replaces the stub and hook patches; enable it with
+  `--native-mods v_trigger.vanish`.
 
 ### Chat channels
 

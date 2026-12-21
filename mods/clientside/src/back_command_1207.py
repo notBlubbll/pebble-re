@@ -23,7 +23,9 @@ The stub lives in zero `.rdata` padding (`0x1427B5278` code + slots,
 `0x1427B58E0` messages; memory mode makes the touched pages executable; on-disk
 `--copy` builds need `.rdata` marked executable, which the default
 `styled-chat-format` mod already does).
-Exact 2026121602 build only (SHA-256 ddda...23bd).
+Exact 2026121602 build only (SHA-256 ddda...23bd) plus the 2001 table at the end
+of this module (DeathOrigin `client+0x19648`, realm `0xEB50`/`0xEB70`/`0xEB78`,
+hook `0x1400793BF`, damage `0x140300766`).
 """
 import argparse
 import hashlib
@@ -381,3 +383,301 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+# --------------------------------------------------------------------------- #
+# build 2001
+#
+# The 2001 chat-submit function 0x140079310 trims the line, runs the inline
+# dot-commands and calls the slash dispatcher 0x1403F6350; the back-command
+# hook sits on the dispatcher result at 0x1400793BF (`test al,al; jne
+# 0x140079808`, 8 bytes).  rax/rsi = text, rdi = length, rbx = client; a
+# non-zero al means the dispatcher already consumed the line, so the stub
+# replays the original branch before matching anything.
+#
+# 2001 client fields (all from the 2001 decompilation):
+#   DeathOrigin record 0x19648 (position +0, realm tag/len +0x10, realm
+#   pointer +0x18, -2 = no death)  - written by the damage/death function
+#   0x140300760 from the current realm and cleared to -2 elsewhere;
+#   current realm Option at 0xEB50 (tag), key pointer +0xEB70, key length
+#   +0xEB78; position 0x19D9C, previous 0x19DA8, velocity 0x19DB4.
+# Damage/death entry 0x140300760, three entry pushes end at 0x140300766.
+# --------------------------------------------------------------------------- #
+from .slash_prefix_1207 import _Asm as _Asm2001  # noqa: E402
+
+_B2001 = {
+    "SOURCE_SHA256": "25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816",
+    # chat chain
+    "CHAT_HOOK": 0x1400793BF,
+    "CHAT_ORIGINAL": bytes.fromhex("84c00f8541040000"),   # test al,al ; jne 0x140079808
+    "CHAT_RESUME": 0x1400793C7,
+    "EPILOGUE": 0x140079808,
+    "PRINTER": 0x1403243D0,
+    # damage/death
+    "DAMAGE_ENTRY": 0x140300760,
+    "DAMAGE_RESUME": 0x140300766,
+    # client fields
+    "DEATH_POS": 0x19648,
+    "DEATH_REALM_LEN": 0x19658,
+    "DEATH_REALM_PTR": 0x19660,
+    "REALM_TAG": 0xEB50,
+    "REALM_LEN": 0xEB78,
+    "REALM_PTR": 0xEB70,
+    "POSITION": 0x19D9C,
+    "PREVIOUS": 0x19DA8,
+    "VELOCITY": 0x19DB4,
+    "HEALTH": 0x19DF0,
+    "HURT_COOLDOWN": 0x19DF8,
+    "DEAD": 0x19E58,
+    "FLY_CAPABILITY": 0x1A3E9,
+    "FLY_TOGGLE": 0x1A3EA,
+    "STUB_ADDRESS": 0x1430DAE73,       # .rdata zero run (0x303)
+    "STUB_LIMIT": 0x303,
+    "DATA_ADDRESS": 0x142FBC740,       # free tail of the .rdata gradient run
+    "DATA_LIMIT": 0x240,
+    # the "void" death-cause string (entry 31 of the 43-entry table 0x1427029C8)
+    "CAUSE": 0x142702975,
+    "CAUSE_INDEX": 31,
+}
+
+
+def _b2001_mov_rip(a, opcode, label):
+    """Emit a rip-relative instruction whose disp32 is `label`."""
+    a.emit(opcode)
+    a.fixups.append((len(a.code), 4, label))
+    a.code.extend(b"\x00" * 4)
+
+
+def _b2001_snap(a):
+    """Snap the record position at [rbx+DEATH_POS] into the player fields.
+
+    rbx = client.  Writes position, previous position and velocity, adding
+    +0.5 to y (the stock `/back` lift).
+    """
+    pos, vel = _B2001["POSITION"], _B2001["VELOCITY"]
+    src = _B2001["DEATH_POS"]
+    # movss xmm1/xmm2/xmm3, [rbx+DEATH_POS+0/4/8]
+    for offset, opcode in ((0, "f30f108b"), (4, "f30f1093"), (8, "f30f109b")):
+        a.emit(opcode + struct.pack("<I", src + offset).hex())
+    a.emit("b80000003f")               # mov eax, 0x3f000000 (0.5f)
+    a.emit("660f6ec0")                 # movd xmm0, eax
+    a.emit("f30f58d0")                 # addss xmm2, xmm0
+    # position (+0) and previous position (+0xC) share the 12-byte layout
+    for offset, opcode in ((0, "f30f118b"), (4, "f30f1193"), (8, "f30f119b"),
+                           (0xC, "f30f118b"), (0x10, "f30f1193"),
+                           (0x14, "f30f119b")):
+        a.emit(opcode + struct.pack("<I", pos + offset).hex())
+    a.emit("0f57c0")                   # xorps xmm0, xmm0
+    a.emit("0f1183" + struct.pack("<I", vel).hex())          # movlps [rbx+vel], xmm0
+    a.emit("f30f1183" + struct.pack("<I", vel + 8).hex())    # movss [rbx+vel+8], xmm0
+
+
+def _b2001_print(a, label, length):
+    a.emit("4889d9")                   # mov rcx, rbx
+    a.lea("rdx", label)
+    a.emit("41b8" + struct.pack("<I", length).hex())   # mov r8d, length
+    a.call(_B2001["PRINTER"])
+    a.jmp("epilogue")
+
+
+def _make_stub_2001(address):
+    if address != _B2001["STUB_ADDRESS"]:
+        raise ValueError("back-command stub is assembled for the fixed 2001 address")
+    h = _B2001
+    a = _Asm2001(address)
+    a.emit("84c0")                     # test al, al
+    a.jcc("85", "epilogue")            # jne epilogue (dispatcher handled it)
+    a.emit("4883ff05")                 # cmp rdi, 5
+    a.jcc("82", "resume")              # jb resume
+    a.emit("8b4601")                   # mov eax, [rsi+1]
+    a.emit("0d20202020")               # or eax, 0x20202020
+    a.emit("3d6261636b")               # cmp eax, 'back'
+    a.jcc("84", "back")               # je back
+    a.emit("3d6b696c6c")               # cmp eax, 'kill'
+    a.jcc("84", "kill")               # je kill
+    a.jmp("resume")
+
+    # --- /back ------------------------------------------------------------- #
+    a.label("back")
+    a.emit("0fb606")                   # movzx eax, byte [rsi]
+    a.emit("3c2e")                     # cmp al, '.'
+    a.jcc("84", "back_args")          # je
+    a.emit("3c2f")                     # cmp al, '/'
+    a.jcc("85", "resume")             # jne resume
+    a.label("back_args")
+    a.emit("4883ff05")                 # cmp rdi, 5
+    a.jcc("84", "do_back")            # je
+    a.emit("8a4605")                   # mov al, [rsi+5]
+    a.emit("3c20")                     # cmp al, ' '
+    a.jcc("84", "do_back")            # je
+    a.emit("3c09")                     # cmp al, 9
+    a.jcc("85", "resume")             # jne resume
+    a.label("do_back")
+    a.emit("488b83" + struct.pack("<I", h["DEATH_REALM_LEN"]).hex())   # mov rax, [rbx+rec.realm]
+    a.emit("483dfeffffff")             # cmp rax, -2
+    a.jcc("84", "no_death")           # je no_death
+    a.emit("4885c0")                   # test rax, rax
+    a.jcc("8e", "rec_none")           # jle rec_none
+    a.emit("483d00100000")             # cmp rax, 0x1000
+    a.jcc("87", "other_realm")        # ja other_realm
+    a.emit("4883bb" + struct.pack("<I", h["REALM_TAG"]).hex() + "ff")  # cmp qword [rbx+realm], -1
+    a.jcc("84", "other_realm")        # je other_realm
+    a.emit("483b83" + struct.pack("<I", h["REALM_LEN"]).hex())         # cmp rax, [rbx+realm.len]
+    a.jcc("85", "other_realm")        # jne other_realm
+    a.emit("488b8b" + struct.pack("<I", h["DEATH_REALM_PTR"]).hex())   # mov rcx, [rbx+rec.ptr]
+    a.emit("488b93" + struct.pack("<I", h["REALM_PTR"]).hex())         # mov rdx, [rbx+realm.ptr]
+    a.label("compare")
+    a.emit("448a09")                   # mov r9b, [rcx]
+    a.emit("443a0a")                   # cmp r9b, [rdx]
+    a.jcc("85", "other_realm")        # jne
+    a.emit("48ffc1")                   # inc rcx
+    a.emit("48ffc2")                   # inc rdx
+    a.emit("48ffc8")                   # dec rax
+    a.jcc("85", "compare")            # jne compare
+    a.jmp("snap")
+    a.label("rec_none")
+    a.emit("4883bb" + struct.pack("<I", h["REALM_TAG"]).hex() + "ff")  # cmp qword [rbx+realm], -1
+    a.jcc("85", "other_realm")        # jne other_realm
+    a.label("snap")
+    _b2001_snap(a)
+    _b2001_print(a, "msg_ok", len(MSG_OK))
+    a.label("no_death")
+    _b2001_print(a, "msg_none", len(MSG_NONE))
+    a.label("other_realm")
+    _b2001_print(a, "msg_other", len(MSG_OTHER))
+
+    # --- /kill ------------------------------------------------------------- #
+    a.label("kill")
+    a.emit("0fb606")                   # movzx eax, byte [rsi]
+    a.emit("3c2e")                     # cmp al, '.'
+    a.jcc("84", "kill_args")          # je
+    a.emit("3c2f")                     # cmp al, '/'
+    a.jcc("85", "resume")             # jne resume
+    a.label("kill_args")
+    a.emit("4883ff05")                 # cmp rdi, 5
+    a.jcc("84", "do_kill")            # je
+    a.emit("8a4605")                   # mov al, [rsi+5]
+    a.emit("3c20")                     # cmp al, ' '
+    a.jcc("84", "do_kill")            # je
+    a.emit("3c09")                     # cmp al, 9
+    a.jcc("85", "resume")             # jne resume
+    a.label("do_kill")
+    a.emit("80bb" + struct.pack("<I", h["DEAD"]).hex() + "00")   # cmp byte [rbx+dead], 0
+    a.jcc("85", "epilogue")           # jne epilogue
+    _b2001_mov_rip(a, "488925", "save_rsp")          # mov [rip+save_rsp], rsp
+    _b2001_mov_rip(a, "48891d", "save_client")       # mov [rip+save_client], rbx
+    a.emit("8a83" + struct.pack("<I", h["FLY_CAPABILITY"]).hex())  # mov al, [rbx+fly1]
+    _b2001_mov_rip(a, "8805", "save_fly1")           # mov [rip+save_fly1], al
+    a.emit("8a83" + struct.pack("<I", h["FLY_TOGGLE"]).hex())      # mov al, [rbx+fly2]
+    _b2001_mov_rip(a, "8805", "save_fly2")           # mov [rip+save_fly2], al
+    a.emit("c683" + struct.pack("<I", h["FLY_CAPABILITY"]).hex() + "00")  # mov byte [..], 0
+    a.emit("c683" + struct.pack("<I", h["FLY_TOGGLE"]).hex() + "00")
+    a.emit("c783" + struct.pack("<I", h["HURT_COOLDOWN"]).hex() + "00000000")
+    a.emit("4883e4f0")                 # and rsp, -16
+    a.emit("4883ec50")                 # sub rsp, 0x50
+    # 0x140300766 expects the three entry pushes (r15, r14, r13) done.
+    a.emit("4c892c24")                 # mov [rsp], r13
+    a.emit("4c89742408")               # mov [rsp+8], r14
+    a.emit("4c897c2410")               # mov [rsp+0x10], r15
+    a.emit("488d05")                  # lea rax, [rip+kill_return]
+    a.fixups.append((len(a.code), 4, "kill_return"))
+    a.code.extend(b"\x00" * 4)
+    a.emit("4889442418")               # mov [rsp+0x18], rax
+    for slot in (0x20, 0x28, 0x30, 0x38):
+        a.emit("48c74424" + format(slot, "02x") + "00000000")   # mov qword [rsp+slot], 0
+    a.emit("48c7442440" + struct.pack("<I", 4).hex())           # cause length
+    a.emit("48c7442448" + struct.pack("<I", h["CAUSE_INDEX"]).hex())  # cause kind
+    a.lea("r8", "zero_vec")
+    a.lea("r9", "cause_abs")
+    a.emit("4889d9")                   # mov rcx, rbx
+    a.emit("8b93" + struct.pack("<I", h["HEALTH"]).hex())       # mov edx, [rbx+health]
+    a.emit("81c2e8030000")             # add edx, 1000
+    a.emit("e9" + struct.pack("<i", h["DAMAGE_RESUME"] - (address + len(a.code) + 5)).hex())
+    a.label("kill_return")
+    _b2001_mov_rip(a, "488b25", "save_rsp")          # mov rsp, [rip+save_rsp]
+    _b2001_mov_rip(a, "488b1d", "save_client")       # mov rbx, [rip+save_client]
+    _b2001_mov_rip(a, "8a0d", "save_fly1")           # mov cl, [rip+save_fly1]
+    a.emit("888b" + struct.pack("<I", h["FLY_CAPABILITY"]).hex())  # mov [rbx+fly1], cl
+    _b2001_mov_rip(a, "8a0d", "save_fly2")           # mov cl, [rip+save_fly2]
+    a.emit("888b" + struct.pack("<I", h["FLY_TOGGLE"]).hex())      # mov [rbx+fly2], cl
+    a.jmp("epilogue")
+
+    # --- shared exits ------------------------------------------------------- #
+    a.label("resume")
+    a.jmp("resume_abs")
+    a.label("epilogue")
+    a.jmp("epilogue_abs")
+    return a.finish({"resume_abs": h["CHAT_RESUME"],
+                     "epilogue_abs": h["EPILOGUE"],
+                     "cause_abs": h["CAUSE"],
+                     "zero_vec": h["DATA_ADDRESS"],
+                     "save_rsp": h["DATA_ADDRESS"] + _DATA2001_OFFSETS["save_rsp"],
+                     "save_client": h["DATA_ADDRESS"] + _DATA2001_OFFSETS["save_client"],
+                     "save_fly1": h["DATA_ADDRESS"] + _DATA2001_OFFSETS["save_fly1"],
+                     "save_fly2": h["DATA_ADDRESS"] + _DATA2001_OFFSETS["save_fly2"],
+                     "msg_ok": h["DATA_ADDRESS"] + _DATA2001_OFFSETS["msg_ok"],
+                     "msg_none": h["DATA_ADDRESS"] + _DATA2001_OFFSETS["msg_none"],
+                     "msg_other": h["DATA_ADDRESS"] + _DATA2001_OFFSETS["msg_other"]}), _DATA2001
+
+
+def _make_data_2001():
+    out = bytearray()
+    offsets = {}
+
+    def place(name, payload, align=8):
+        while (len(out) + 0) % align:
+            out.append(0)
+        offsets[name] = len(out)
+        out.extend(payload)
+
+    place("zero_vec", b"\x00" * 0x20, align=16)
+    place("save_rsp", b"\x00" * 8)
+    place("save_client", b"\x00" * 8)
+    place("save_fly1", b"\x00", align=1)
+    place("save_fly2", b"\x00", align=1)
+    place("msg_ok", MSG_OK)
+    place("msg_none", MSG_NONE)
+    place("msg_other", MSG_OTHER)
+    return bytes(out), offsets
+
+
+_DATA2001, _DATA2001_OFFSETS = _make_data_2001()
+
+
+def _make_hook_jump_2001():
+    return (relative(b"\xe9", _B2001["CHAT_HOOK"], _B2001["STUB_ADDRESS"])
+            + b"\x90" * (len(_B2001["CHAT_ORIGINAL"]) - 5))
+
+
+BUILDS = {
+    "2001": {
+        "SOURCE_SHA256": _B2001["SOURCE_SHA256"],
+        "CHAT_HOOK": _B2001["CHAT_HOOK"],
+        "CHAT_ORIGINAL": _B2001["CHAT_ORIGINAL"],
+        "CHAT_RESUME": _B2001["CHAT_RESUME"],
+        "EPILOGUE": _B2001["EPILOGUE"],
+        "PRINTER": _B2001["PRINTER"],
+        "DAMAGE_RESUME": _B2001["DAMAGE_RESUME"],
+        "DEATH_POS": _B2001["DEATH_POS"],
+        "DEATH_REALM_LEN": _B2001["DEATH_REALM_LEN"],
+        "DEATH_REALM_PTR": _B2001["DEATH_REALM_PTR"],
+        "REALM_TAG": _B2001["REALM_TAG"],
+        "REALM_LEN": _B2001["REALM_LEN"],
+        "REALM_PTR": _B2001["REALM_PTR"],
+        "POSITION": _B2001["POSITION"],
+        "PREVIOUS": _B2001["PREVIOUS"],
+        "VELOCITY": _B2001["VELOCITY"],
+        "HEALTH": _B2001["HEALTH"],
+        "HURT_COOLDOWN": _B2001["HURT_COOLDOWN"],
+        "DEAD": _B2001["DEAD"],
+        "FLY_CAPABILITY": _B2001["FLY_CAPABILITY"],
+        "FLY_TOGGLE": _B2001["FLY_TOGGLE"],
+        "STUB_ADDRESS": _B2001["STUB_ADDRESS"],
+        "STUB_LIMIT": _B2001["STUB_LIMIT"],
+        "DATA_ADDRESS": _B2001["DATA_ADDRESS"],
+        "DATA_LIMIT": _B2001["DATA_LIMIT"],
+        "make_stub": _make_stub_2001,
+        "make_data": _make_data_2001,
+        "make_hook_jump": _make_hook_jump_2001,
+    },
+}

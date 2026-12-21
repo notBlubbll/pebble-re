@@ -186,6 +186,12 @@ dispatcher return `0x14006ECD5`. The proxy and emulator read the reserved
 nonce as a private vanish toggle. The trigger path is experimental and
 unverified in a real client.
 
+Native: `v_trigger.vanish` (`Entry::Jmp` at `0x14006CF7C`, opt-in with
+`--native-mods`) replaces `stub` and `hook`. It always selects the
+continuation with `Action::Skip` (the displaced `je` is a relative branch and
+cannot be replayed by the continuation sled) and reads the hook-site `rsp`
+from `JmpContext` for the message buffer.
+
 ## `tp-command` - coordinate and player-name teleport without a client gate
 
 Version 0.3.0, 4 patches. The hook is on the chat-submit path at
@@ -249,6 +255,15 @@ The damage hook jumps to `stub+0x13C` from the local damage/death function
 is 1 (Hall), the stub returns immediately, skipping health loss, knockback,
 hurt cooldown and death. Otherwise it replays the three overwritten pushes and
 resumes at `0x1402A2BD6`. The Hall exemption applies even when the flag is off.
+
+Native: `god_mode.chat` (`Entry::Jmp` at `0x14003FB6D`, opt-in with
+`--native-mods`)
+replaces `chat-hook`: the handler parses the line, toggles the flag, runs
+`.heal` through the max-health routine and the printer, and selects its
+continuation (call site, next hook or epilogue) itself. `god_mode.damage`
+replaces `damage-hook` when requested. The `stub` patch stays in both cases -
+it writes the flag byte `0x142B8EAAB` that both hooks read, and the launcher
+only makes that page writable because of it.
 
 Build 2001 (`2026122001`) is supported through the per-build table. The chat
 hook is the plain-chat path entry `0x140079466` (`lea rax,[rsp+0x190]`,
@@ -590,6 +605,12 @@ the 0x3b8-byte critter collection spawner `0x140C9DED0` (manager
 `client+0x778`). Anything else (notably `.s item ...`) resumes the original
 path (`0x14003FB82`).
 
+Native: `summon_1602.dot_s` (`Entry::Jmp` at `0x14003FB7C`, opt-in with
+`--native-mods`) replaces `stub`, `name-table` and `hook`; the name table is
+embedded in the Rust module and no-match lines continue through the launcher's
+continuation sled to `0x14003FB82`. The Python stub stays the oracle
+(`--no-native` restores all three patches).
+
 ## `summon-unlocker` - obsolete 1207 mod
 
 The 1207 `summon-unlocker` (`summon_unlock_1207.py`, still pinned to the 1207
@@ -685,11 +706,11 @@ stay the 1602 table). Full address evidence is in
 | mod | 2001 table | patches | notes |
 |---|---|---:|---|
 | `slash-prefix` | yes | 17 | same feature set; the 2001 chat chain is at `0x14007938D` (main), `0x1400793AB` (WorldEdit router), helper/trampoline/clear in the `.reloc` mapped tail |
-| `tp-command` | yes | 4 | `.tp x y z` works (`0x14007C050` teleport); `.tp <player>` is **not ported** (the remote-player render entry has no evidenced 2001 location) and the player stub says so |
+| `tp-command` | yes | 4 | `.tp x y z` works (`0x14007C050` teleport); `.tp <player>` is **not ported** (the remote-player render entry has no evidenced 2001 location) and the player stub says so. The 2001 player stub/data moved off the `.data`/`.rdata` proposals that were not free at runtime: stub `0x142FBC800` (gradient run tail), data `0x14313F8D0` |
 | `god-mode` | yes | 3 | chat hook `0x140079466` (continuation `0x14007946E`), damage hook `0x140300760` (resume `0x140300766`), max-health `0x1400E96C0`, health `0x19DF0`, realm `0x6DC0`, stub `0x1433F6910` |
 | `pose-motion` | yes | 1 | branch `0x1403F6144`; pose latch `0xC68A`, motion variant `0x60` vs pose `0x5F` |
 | `chat-channels` | yes | 1 | branch `0x14004FBBC`; channel latch `0xC959`, channel flags `0x18A93`/`0x18A94` |
-| `back-command` | no | 0 | not ported: the DeathOrigin record (`client+0x13E40`) and the current-realm key (`0x1CC0/0x1CD8/0x1CE0`) have no evidenced 2001 location, so `/back` cannot be implemented without guessing |
+| `back-command` | yes | 3 | `/back` reads the 2001 DeathOrigin record `client+0x19648` (realm tag/len `+0x10`, pointer `+0x18`, `-2` = none) and compares it with the current realm Option `client+0xEB50` (tag), key pointer `+0xEB70`, key length `+0xEB78`; `/kill` jumps to `0x140300766` (past god mode's entry guard) with lethal damage, the `void` cause (entry 31 of the 43-entry table `0x1427029C8`, string `0x142702975`) and the cause kind/length on the stack. Hook `0x1400793BF` (`test al,al; jne`, after the dispatcher), stub `0x1430DAE73` (`.rdata` run), data `0x142FBC740` (gradient run tail) |
 
 2001 anchors for these mods: chat-submit `0x140079310`, dispatcher
 `0x1403F6350`, trimmer `0x1417E3320`, teleport routine `0x14007C050`, printer
@@ -697,7 +718,11 @@ stay the 1602 table). Full address evidence is in
 `0x140300760`. 2001 client fields: position `0x19D9C`, previous `0x19DA8`,
 velocity `0x19DB4`, yaw `0x19DC0`, pitch `0x19DC4`, spawn `0x19EA4`,
 respawn `0x19CAC`, realm discriminant `0x6DC0`, coins `0xD6E8`, fly capability
-`0x1A3E9`, fly toggle `0x19E57`, health `0x19DF0`, hurt cooldown `0x19DF8`,
-dead `0x19E58`, online roster `0xB730`/`0xB738` (stride `0x50`, name `+0x40/+0x48`).
+`0x1A3E9`/`0x1A3EA`, fly toggle `0x19E57`, health `0x19DF0`, hurt cooldown
+`0x19DF8`, dead `0x19E58`, online roster `0xB730`/`0xB738` (stride `0x50`,
+name `+0x40/+0x48`). Death/realm fields for `/back`: DeathOrigin record
+`0x19648` (realm tag/len `+0x10` = `0x19658`, pointer `+0x18` = `0x19660`),
+current realm Option `0xEB50` (key pointer `+0x20` = `0xEB70`, key length
+`+0x28` = `0xEB78`).
 
 
