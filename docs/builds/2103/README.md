@@ -69,6 +69,13 @@ Entity documentation for 2103:
 - [`mob-ai-potling.md`](mob-ai-potling.md) - the potling (kind 15) state machine
   in full, with constants; [`mob-ai-potling.json`](mob-ai-potling.json) is the
   machine-readable summary.
+- [`mob-ai-framework.md`](mob-ai-framework.md) - the shared mob/NPC AI
+  framework: update loop, dispatch tables, look-at, locomotion, the
+  `mob_frame` JSON fields and the 27 mob kinds.
+- [`mob-ai-snowfolk.md`](mob-ai-snowfolk.md) - the Hub snowman (snowfolk NPC
+  actor) AI in full: record layout, state machine, wander, constants;
+  [`mob-ai-snowfolk.json`](mob-ai-snowfolk.json) is the machine-readable
+  summary.
 
 ## Client field shifts (2001 -> 2103)
 
