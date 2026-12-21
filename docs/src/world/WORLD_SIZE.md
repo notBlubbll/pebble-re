@@ -3,6 +3,17 @@
 Status: **static analysis only, not yet live-verified.** This is an opt-in
 experiment; it is not in the default mod roster.
 
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+In build `2026122001` the width field moved from `World+0x1724` to
+**`World+0x1814`** (the `World` struct grew by `0xF0`), and the layout builder
+moved to `0x140CCCF80`. The **layout widths are unchanged**: mode 0 = 78 chunks
+(1248 blocks), mode 1 = 24 (384), modes 2/3 = 156 (2496), so the default
+network world is still **2496 blocks** wide with the same PBW1 1..256 limit.
+Details: [`docs/builds/2001/world-dimensions.md`](../../builds/2001/world-dimensions.md).
+
 ## Mechanism
 
 A client world stores its horizontal chunk-grid width `S` at `World+0x1724`

@@ -18,6 +18,25 @@ Addresses below are 1207 image-base virtual addresses
 (image base `0x140000000`). The repository-root 1206 binary is a different
 build; do not reuse these addresses for it.
 
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+Build `2026122001` (`Pebble.exe`, 54,460,928 bytes, SHA-256
+`25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`) moved the
+block constructor to **`0x140CE5E10`-`0x140CFC4A6`** and the registry string
+pool to **`0x142722F48`**; the registry vector global is
+**`0x1425E3F58`** (ptr) / **`0x1425E3F60`** (len). The state decode
+(`data = state & 0x3f`, `block_id = state >> 6`) and the 38-entry copy-index
+list (`0x1427246D0`) are **unchanged**. Exactly **two block records were added**
+(`beanstalk`, `bean_leaf`) and five display names changed (`magma_crystal` ->
+Magic Crystal, `magma_crystal_block`, `purple_lichen` -> Glow Lichen,
+`purple_foliage` -> Lichen Sprouts, `magnetic_fuse` -> Magic Dust). The registry
+is expected to hold **333** records (1602: 331; medium confidence, inferred
+from 212 vs 210 constructor pushes). No sign block exists in either build.
+A complete per-ID 2001 table was **not** measured (no 2001 client was run).
+Full details: [`docs/builds/2001/blocks.md`](../../builds/2001/blocks.md).
+
 ## Current build 2026121602
 
 The installed build is now **2026121602**, SHA256

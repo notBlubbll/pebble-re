@@ -55,6 +55,125 @@ every address below is still the 1602 one.
 - The full stub set does not fit in file-backed caves alone; the mapped tail is
   what makes the 1602 allocation fit. See `cave.reloc_tail`.
 
+## Build 2001 offsets
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+Build `2026122001`: `Pebble.exe` 54,460,928 bytes, image base `0x140000000`,
+`.pdata` 53,740 functions, `SizeOfImage = 0x33F7000` (1602: 49,617 functions,
+`0x2B8F000`). The method was exact-bytes-at-site relocation plus normalized
+function fingerprints; no full 2001 decompilation was needed. Full table with
+per-row evidence and caveats: [`docs/builds/2001/offsets.md`](../builds/2001/offsets.md).
+
+### PE layout (2001)
+
+| Section | VA | VirtualSize | RawSize | RawPtr | Cave VA |
+|---|---|---:|---:|---:|---:|
+| .text | 0x140001000 | 0x25E1110 | 0x25E1200 | 0x400 | 0x1425E2110 |
+| .data | 0x1425E3000 | 0x98940 | 0x98A00 | 0x25E1600 | 0x14267B940 |
+| .rdata | 0x14267C000 | 0xAC38D0 | 0xAC3A00 | 0x267A000 | 0x14313F8D0 |
+| .pdata | 0x143140000 | 0x9D710 | 0x9D800 | 0x313DA00 | 0x1431DD710 |
+| .xdata | 0x1431DE000 | 0x1E7B54 | 0x1E7C00 | 0x31DB200 | 0x1433C5B54 |
+| .bss | 0x1433C6000 | 0x5C0 | 0x0 | 0x0 | 0x1433C65C0 |
+| .idata | 0x1433C7000 | 0x52FC | 0x5400 | 0x33C2E00 | 0x1433CC2FC |
+| .tls | 0x1433CD000 | 0x10 | 0x200 | 0x33C8200 | 0x1433CD010 |
+| .rsrc | 0x1433CE000 | 0xE580 | 0xE600 | 0x33C8400 | 0x1433DC580 |
+| .reloc | 0x1433DD000 | 0x197E0 | 0x19800 | 0x33D6A00 | 0x1433F67E0 |
+
+`SizeOfHeaders = 0x400`, `FileAlignment = 0x200`, `SectionAlignment = 0x1000`,
+`CheckSum = 0x33F892A`, `DllCharacteristics = 0x160`. Every section grew except
+`.tls` and `.rsrc` (`.text` +0x33E1A0, `.rdata` +0x4EF320).
+
+### Summary of the 66 documented anchors
+
+| status | count |
+|---|---:|
+| unchanged bytes | 0 |
+| moved, same bytes | 4 |
+| moved, bytes changed | 36 |
+| not found | 26 |
+
+### Relocated anchors (selected, high confidence)
+
+| name | 1602 | 2001 |
+|---|---:|---:|
+| `dispatcher.entry` | 0x14006CF30 | **0x1403F6350** |
+| `chat.formatter` | 0x14071B1A0 | **0x1417E3320** |
+| `tp.teleport_routine` | 0x14006F1C0 | **0x14007C050** |
+| `god.damage_hook` / resume | 0x1402A2BD0 / 0x1402A2BD6 | **0x140300760 / 0x140300766** |
+| `speed.stat_hook` / resume | 0x1402D92A9 / 0x1402D92B1 | **0x14033B86D / 0x14033B876** |
+| `slash.mode_apply` | 0x14031E5D0 | **0x140387750** |
+| `chat_notice.hook` / resume | 0x140341AA1 / 0x140341AA9 | **0x1403E7870 / 0x1403E7878** |
+| `styled_chat.hook` / resume | 0x14031E4A6 / 0x14031E4AB | **0x14038761B / 0x140387620** |
+| `summon.hook` | 0x14006D98F | **0x1403F71B6** |
+| `time.set_function` | 0x1400E4610 | **0x140102B30** |
+| `creative_inventory.function` | 0x1403B70E0 | **0x140462620** (catalogue now 755 entries) |
+| `item.registry_init_start` | 0x140BDE4A0 | **0x141A3BAE0** |
+| `block.constructor_start` | 0x140814980 | **0x140CE5E10** |
+| `test_realm.owner_gate` | 0x14016B790 | **0x14019FFB0** |
+| `full_illumination.curve` | 0x1425F6FAB | **0x142E8B186** |
+
+### Client field shifts (complete)
+
+| field | 1602 | 2001 |
+|---|---:|---:|
+| connection/parser state | 0x8328 | UNKNOWN |
+| creative/operator mode | 0xB550 | 0xB354 |
+| operator flag | 0xB552 | 0xB357 |
+| operator/creative latch | **0xB553** | **0xB358** |
+| time permission | 0x8130 | 0x6912 |
+| Magic Mirror capability | **0x8568** | **0x6DB8** |
+| home mirror state / realm discriminant | **0x8570** | **0x6DC0** |
+| test owner | 0x8030 | 0x67F0 |
+| fly capability | 0x14DF5 | 0x1A3E9 |
+| spectator flag | 0xB551 | UNKNOWN |
+| speed stat (companion +4) | 0x145EC (+0x145F0) | 0x19E38 |
+| health | 0x145A4 | 0x19DF0 |
+| chat-channel latch | 0xB982 | UNKNOWN |
+| pose-motion latch | 0xB94A | UNKNOWN |
+| coins | 0x12F68 | 0xD6E8 |
+| spawn point (canonical) | 0x1474C / 0x14754 | 0x19EA4 / 0x19EAC |
+| spawn point (respawn anchor) | 0x14404 / 0x1440C | 0x19CAC / 0x19CB4 |
+
+The struct was reordered, so these are per-field moves, not one delta.
+
+### Not found (26 anchors)
+
+The whole chat hook cluster (`slash_hook`, `tp_hook`, `god_hook`, `speed_hook`,
+`summon_dot_hook/resume`, `slash_target`, `tp_offline/connected`, `epilogue`),
+`friends.panel_flag/gate`, `tick.hook/resume`, `v.send`, `heal.max_health`,
+`pose_motion.branch`, `chat_channels.branch`, `styled_chat.color_gate`,
+`time.set_permission`, `dispatcher.v_hook/v_connected/v_offline/epilogue/v_done`,
+and most 1602 reference writers at `0x14034xxxx`. The chat-submit path was
+refactored (in 1602 the `/` test jumps to a slash target that calls the
+dispatcher; in 2001 the dispatcher call returns a bool and the `/` test comes
+after it). The `.rdata` string tables (`multiplayer`, `death_cause`,
+`model_keys`, `mob_rules`) were not found as 16-byte `(ptr,len)` arrays by
+pointer voting.
+
+### Disagreements between findings (both values kept)
+
+| thing | one finding | the other finding |
+|---|---|---|
+| `death_cause` table base | OFFSETS.md: UNKNOWN (no pointer-voting base) | `entities.md`: **0x1427029C8** (exact table decode, 43 entries) |
+| `model_keys` table base | OFFSETS.md: UNKNOWN | `entities.md`: **0x14273AD60** (159 entries) |
+| `mob_rules` table base | OFFSETS.md: UNKNOWN | `entities.md`: **0x142E59468** (9 entries) |
+| `multiplayer` command table | OFFSETS.md: UNKNOWN (no consistent table) | `entities.md`: **0x14276E3F0** (12 entries) |
+| mob spawner | OFFSETS.md: `mob.spawn_routine` UNKNOWN | `entities.md`: **0x140ABBF00** (prologue/vector-append match) |
+| mob kind getter | OFFSETS.md: UNKNOWN | `entities.md`: **0x140A481F0** |
+| `unlock.day_night_creative` | OFFSETS.md: **0x1403F6ECB** (aligned block) | drift.md: 0x1403F6EC5 (k-mer vote 2/10) |
+| `unlock.time_weather_permission` | OFFSETS.md: **0x1403F6F02** | drift.md: 0x1403F6F06 |
+| `unlock.visit_mirror` | OFFSETS.md: **0x1403F710D** | drift.md: 0x1403F7128 |
+| `unlock.local_dispatch_in_test_realm` | OFFSETS.md: **0x1403F6F22** | drift.md: 0x1403F6F28 |
+| `time.set_permission` | OFFSETS.md: UNKNOWN | drift.md: 0x14016F0C2 (moved candidate) |
+| `god.damage_hook` | OFFSETS.md: **0x140300760** | drift.md: 0x140300750 |
+| `tpa.home_mirror_gate` | OFFSETS.md: **0x1403F7FEB** | drift.md: ambiguous (0x1400014EC, ...) |
+
+The drift report's candidates come from normalized byte matching with a k-mer
+vote; OFFSETS.md's values come from masked exact patterns or aligned instruction
+blocks. Neither is upgraded here: confirm in the 2001 disassembly before
+patching.
+
 ## Quick start after an update
 
 ```powershell
