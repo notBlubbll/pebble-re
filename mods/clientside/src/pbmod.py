@@ -158,6 +158,20 @@ def _patch_offset(pe, base, rva):
         raise ModError(f"address RVA {rva:#x} is outside the file and mapped section tails") from None
 
 
+def _absolute_image_pointer(data, image_base, image_size):
+    """The first 8-byte little-endian value in `data` inside the image range.
+
+    Patch data is written verbatim into the loaded image and is NOT relocated
+    by the loader, so a preferred-base absolute address in it breaks under
+    ASLR.  Returns ``(offset, value)`` or None.
+    """
+    for offset in range(0, max(0, len(data) - 7)):
+        value = int.from_bytes(data[offset:offset + 8], "little")
+        if image_base <= value < image_base + image_size:
+            return offset, value
+    return None
+
+
 def apply_mods(source, mods):
     """Return (patched_bytes, report). Never mutates `source`."""
     digest = hashlib.sha256(source).hexdigest()
@@ -181,6 +195,15 @@ def apply_mods(source, mods):
                     f"{mod['name']}/{patch['name']}: patch length {len(patch['patch'])} "
                     f"differs from its original length {len(patch['original'])}; a patch "
                     f"must overwrite exactly its original bytes")
+            if not patch.get("relocated"):
+                hit = _absolute_image_pointer(patch["patch"], base,
+                                              pe.OPTIONAL_HEADER.SizeOfImage)
+                if hit is not None:
+                    raise ModError(
+                        f"{mod['name']}/{patch['name']}: patch data contains the "
+                        f"absolute image pointer {hit[1]:#x} at +{hit[0]:#x}; the "
+                        f"loader does not relocate patch data (declare the patch "
+                        f"relocated only if a runtime rewrite handles it)")
             end = offset + len(patch["original"])
             if end > len(result):
                 if not virtual_tail:

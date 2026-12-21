@@ -109,6 +109,7 @@ the shared Binary Ninja pack (source map, name pools, key functions) is summaris
 | `slash.mode_apply` | 0x14031E5D0 | **0x140387750** |
 | `chat_notice.hook` / resume | 0x140341AA1 / 0x140341AA9 | **0x1403CC65B / 0x1403CC663** (the port's arm; an earlier pass matched 0x1403E7870 / 0x1403E7878, which is the connection-status path with the same instruction shape) |
 | `styled_chat.hook` / resume | 0x14031E4A6 / 0x14031E4AB | **0x14038761B / 0x140387620** |
+| `hub_snowman.rightclick` hook / callee | 0x14031C544 / 0x140B83E80 | **0x140385652 / 0x140A51E50** (same guard chain; `rcx` = client+0x18C38 actor vector header, `rdx` = actor index, `r8` = out event Vec; callee panics at `snowfolk.rs:778` on index >= len) |
 | `summon.hook` | 0x14006D98F | **0x1403F71B6** |
 | `time.set_function` | 0x1400E4610 | **0x140102B30** |
 | `creative_inventory.function` | 0x1403B70E0 | **0x140462620** (catalogue now 755 entries) |

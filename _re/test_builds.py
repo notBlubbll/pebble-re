@@ -1,5 +1,6 @@
 """Offline tests for the build registry and the per-build cave map."""
 from pathlib import Path
+import struct
 import types
 import unittest
 
@@ -61,6 +62,24 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(update, Path(r"C:\roam\Pebble\updates\2026122001\Pebble"))
         self.assertEqual(fallback, Path(r"C:\local\Programs\Pebble"))
         self.assertEqual(builds.by_id("2001").installed_root(environ), fallback)
+
+
+class PatchPointerGuardTests(unittest.TestCase):
+    """Patch data is not relocated: an absolute image pointer is rejected."""
+
+    BASE, SIZE = 0x140000000, 0x33F7000
+
+    def test_absolute_image_pointer_is_found(self):
+        blob = b"\x90" * 5 + struct.pack("<Q", self.BASE + 0x1234) + b"\x90"
+        self.assertEqual(pbmod._absolute_image_pointer(blob, self.BASE, self.SIZE),
+                         (5, self.BASE + 0x1234))
+
+    def test_relative_offset_and_out_of_range_values_pass(self):
+        for value in (0, 0x1234, self.BASE - 8, self.BASE + self.SIZE,
+                      self.BASE + self.SIZE + 0x100):
+            with self.subTest(value=value):
+                blob = struct.pack("<Q", value)
+                self.assertIsNone(pbmod._absolute_image_pointer(blob, self.BASE, self.SIZE))
 
 
 class ModTableTests(unittest.TestCase):

@@ -101,6 +101,12 @@ Rules:
 - A new client build invalidates every clientside pin. Follow
   `docs/tooling/UPDATING.md` (drift tool, cave rules, source map, protocol diff,
   verification ladder) instead of editing addresses ad hoc.
+- Cross references and static callers: `python -m _re.xrefs_rip <exe> <va> [...]`
+  (`call`/`jmp` sites with their `.pdata` function, `rip` operands, `ptr64`/`rva32` data
+  references; about 3 s and 600 MB for the client). Never disassemble a whole section
+  with a capstone `disasm` generator: with `detail = True` it retains every instruction
+  (18.9 GB private per scan on 2026-12-21, twice) and starves every other process on the
+  machine. Indirect calls still need Binary Ninja or Ghidra `xrefs`.
 - If the server reports `License is not valid`, run `_re\bn.py status`; a `BNInitUI -> 0`
   means the DLL was replaced by an update - re-apply the crack (see above).
 
