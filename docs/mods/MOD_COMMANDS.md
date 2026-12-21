@@ -120,6 +120,14 @@ validation, world state, and damage it chooses to send.
   `0x1400CF400`; realm discriminant `0x8570`. The damage hook also returns
   immediately in the Hall (`0x8570 == 1`). The 1207 max-health routine was
   `0x1400C61D0` and the damage hook `0x1401FE480`.
+- **2001 anchors:** chat hook `0x140079466` (plain-chat path entry in the
+  chat-submit function `0x140079310`, replayed continuation `0x14007946E`);
+  damage hook `0x140300760` (resume `0x140300766`, the player damage/death
+  function - the mob damage core is `0x140AC82F0`); health field `0x19DF0`;
+  max-health routine `0x1400E96C0` (called with the client and compared
+  against `[client+0x19DF0]`); realm discriminant `0x6DC0`; printer
+  `0x1403243D0`; epilogue `0x140079808`; stub `0x1433F6910` (`.reloc` mapped
+  tail `+0x110`).
 
 ### `.back` / `.kill`
 

@@ -123,8 +123,14 @@ Hook metadata that selects behaviour (all optional, all backward compatible):
 - `"entry": "function"` - a function-entry hook: `original` is the displaced
   prologue prefix (5+ bytes), the launcher writes a `jmp` and a continuation
   sled, and `original_export` names the `AtomicU64` slot that receives the sled
-  address. `"entry": "call"` is unchanged. `"entry": "jmp"` is refused (unsafe
-  alignment; see `NATIVE_MODS.md` section 3.8).
+  address. `"entry": "call"` is unchanged.
+- `"entry": "jmp"` - a mid-function hook: `original` is the displaced
+  instruction stream (5+ bytes, position independent), `resume_va` follows it,
+  `original_export` receives the continuation sled address, and `skip_va` +
+  `skip_export` describe the `ACTION_SKIP` target (the function's epilogue).
+  The trampoline aligns dynamically; `NATIVE_MODS.md` section 6.4 has the
+  contract. Relocating it means re-checking that the displaced instructions
+  are still complete, position-independent and not a branch target.
 
 Per-build overrides: `manifest-<build>.json` next to `manifest.json` (or
 `manifest/<mod>-<build>.json` next to `manifest/<mod>.json`) REPLACES the base
