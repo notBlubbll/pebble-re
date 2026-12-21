@@ -283,6 +283,10 @@ proxy's item-entity mirror.
 
 **Mod:** `slash-prefix` (0.6.7, 17 patches)
 
+Two of its hooks have opt-in native ports: `slash_prefix.router` (the
+`//replace`/`//copy`/`//paste` router) and `slash_prefix.tick` (the `/hub` snap).
+They behave exactly like the Python stubs; the main `/` rewrite stays Python.
+
 | Command | Behavior |
 |---|---|
 | `/c` | Force local creative mode via the client mode-apply routine `0x14031E5D0` (clears the spectator byte `0xB551`). |
@@ -491,6 +495,14 @@ Hall, so a handler can run many times and must not spawn twice. Any other
 | `0x11`, `0x12` | Hub potlings (`hub_potlings`: cycle, dimension rule) |
 | `0x13..0x1F` | free |
 
+**Native dispatcher.** `chat_notice.dispatch` (Rust, `mods/chat_notice/native/` in
+znw_pb-server) replaces the assembly stub, helper and hook with one mid-function
+`Entry::Jmp` handler at the same error-arm instruction (`0x140341AA1` on 1602,
+`0x1403CC65B` on 2001). It keeps the table-relative design and the marker
+table/ret/claim patches stay Python data patches; per-build stack slots and
+addresses come from the manifest `slots`. Enable with
+`--native-mods chat_notice.dispatch`; `--no-native` restores the Python stubs.
+
 Testing: each mod ships its tests in its folder and they run against the pebble-re
 checkout on `PYTHONPATH` with a fake `LOCALAPPDATA` (see the mod README), e.g.
 `python mods\hub_snowman\tests\test_hub_snowman.py`.
@@ -698,7 +710,7 @@ historical baseline.
 | chat.slash_target | 0x14003B7A3 | **0x1400416A9** | UNKNOWN |
 | chat.formatter | 0x140DEEFD0 | **0x14071B1A0** | 0x1417E3320 |
 | chat.epilogue | 0x14003E75F | **0x140046DB7** | UNKNOWN |
-| v.send | 0x1411A1A70 | **0x1406BF720** | UNKNOWN |
+| v.send | 0x1411A1A70 | **0x1406BF720** | 0x140FC7220 (rcx = `client+0x6B08`, the connection object) |
 | tp.teleport_routine | 0x140077E20 | **0x14006F1C0** | 0x14007C050 |
 | slash.mode_apply | 0x140268CE0 | **0x14031E5D0** | 0x140387750 |
 | slash.clearchat_string | 0x142218338 | **0x1425119E8** | ambiguous: 0x1426ADE31 / 0x14276E3E2 |

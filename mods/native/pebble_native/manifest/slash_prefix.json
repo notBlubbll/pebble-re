@@ -1,0 +1,37 @@
+[
+  {
+    "id": "slash_prefix.router",
+    "mod": "slash-prefix",
+    "hook_va": "0x1400416A9",
+    "original": "488b4c2470",
+    "entry": "jmp",
+    "resume_va": "0x1400416AE",
+    "skip_va": "0x14003FB7C",
+    "original_export": "PEBBLE_ORIGINAL_SLASH_PREFIX_ROUTER",
+    "skip_export": "PEBBLE_SKIP_SLASH_PREFIX_ROUTER",
+    "trampoline_export": "PEBBLE_TRAMP_SLASH_PREFIX_ROUTER",
+    "exclude_patches": [
+      ["slash-prefix", "slash-we-replace"],
+      ["slash-prefix", "slash-we-replace-hook"]
+    ],
+    "builds": ["1602"],
+    "description": "Mid-function hook at 0x1400416A9 (mov rcx,[rsp+0x70] before the slash dispatcher). The //replace, //copy and //paste tokens (shifted to one slash by the main stub) are matched case-insensitively and must end at NUL, space or tab; a hit rewrites the leading '/' to '.' and jumps to the chat path 0x14003FB7C, every other command replays the displaced load and resumes at 0x1400416AE. In server routing the Python patch is inert; the native handler has no routing mode, so it is only selected in local routing (see PATCHES.md)."
+  },
+  {
+    "id": "slash_prefix.tick",
+    "mod": "slash-prefix",
+    "hook_va": "0x1402D92B9",
+    "original": "488d8c2490020000",
+    "entry": "jmp",
+    "resume_va": "0x1402D92C1",
+    "skip_va": "0x1402D92C1",
+    "original_export": "PEBBLE_ORIGINAL_SLASH_PREFIX_TICK",
+    "skip_export": "PEBBLE_SKIP_SLASH_PREFIX_TICK",
+    "trampoline_export": "PEBBLE_TRAMP_SLASH_PREFIX_TICK",
+    "exclude_patches": [
+      ["slash-prefix", "tick-hook"]
+    ],
+    "builds": ["1602"],
+    "description": "Mid-function hook at 0x1402D92B9 (lea rcx,[rsp+0x290]). The per-tick /hub and /hall Hall-spawn snap: a realm dword of 1 arms the Hub flag (0 outside the Hall, 1 our Hub, 2 the real Hall), a nonzero bounded pending counter drains and snaps the player once to the shared Hall spawn (position + previous = spawn, velocity zero, yaw +pi/2, pitch 0) unless already standing on it. It reads and writes the Python helper cave's data at fixed VAs (spawn 0x142B8EF60, pending 0x142B8EF70, flag 0x142B8EF72), so the chat stub keeps owning that state; only the tick-hook patch is superseded."
+  }
+]

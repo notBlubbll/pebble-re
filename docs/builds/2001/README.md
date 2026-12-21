@@ -67,6 +67,30 @@ clearly labelled build section, not as a replacement.
   Hall and stays connected against the 1602-era dev server. The protocol delta is four
   new client frame types (`get_homes`, `get_market`, `mailbox`, `put_work`) plus
   pre-login `ping` probes; no hello/welcome/joined field changed.
+- **In-game integration (2026-12-21)**: the first launch of the full ported roster
+  failed in the launcher's runtime memory check - `tp-command/player-data` sat five
+  bytes inside a relocated pointer (zero in the file, `0x7f...` in memory). A vanilla
+  2001 client was audited with `ReadProcessMemory` at four moments (first frame,
+  after sign-in, Home, Hub): `rdata_back_stub`, `rdata_back_data`,
+  `rdata_tp_player_data`, `rdata_summon_table` and `bss_head` were live and were
+  relocated to runtime-verified zero runs; `caves.RUNTIME_VERIFIED` records the
+  evidence and the launcher dry-run reports verified vs proposed caves.
+  `homes`: after joining Home the 2001 client asks `get_homes`; the dev server's
+  guessed `{"type":"homes","list":[]}` makes the client drop the connection and give
+  up after four reconnects (the realm select then shows "Lost connection to the
+  server"). With that frame suppressed by the test relay the client enters Home and
+  plays normally. The `homes` element shape still needs re-deriving on the server
+  (`znw_pb-server`).
+- **In-game roster run (2026-12-21)**: `verify_ingame --build 2001` passed against
+  the local Python parity server (`_re/server.py`, throwaway state, throwaway
+  account): `115 patches from 18 mod(s)` applied in memory, 3812 `poses_moving`
+  frames over the 90 s watch (max gap 0.3 s), no new crash dump, no `crash.txt`.
+  A second run with the snowman marker injected by the relay also passed (1214
+  poses, marker injected). `.hub`/`.home`/`.tp 100 65 100` were answered by the
+  server; `/hub`, `//pos1` and `//set` are handled before the wire (no frame);
+  `.godmode` and `.back` still reached the server as unknown cheat commands, so
+  their 2001 client stubs did not consume them and need a re-check. The Hub
+  screenshot shows the Night Vision effect icon.
 
 ## Files
 

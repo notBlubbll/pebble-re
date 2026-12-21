@@ -153,6 +153,39 @@ A cave is free space that the patch overwrites. Rules:
   zero at the chosen VA.
 - Never move a cave into another mod's cave. The launcher rejects overlaps.
 
+### Runtime cave audit (required before a cave is trusted)
+
+A zero run in the file is only half the evidence. The loader applies base
+relocations and fills the IAT before the first thread runs, and the client uses
+its `.data`/`.bss` afterwards - a run can start five bytes into a relocated
+pointer (zero in the file, non-zero in memory) and still look clean statically.
+The launcher's memory-mode check (it re-reads every patch's original bytes from
+the suspended process, fail-closed) catches that only as a launch failure.
+
+Do this once per build, with the machine-wide game-launch lock held and ONE
+throwaway client:
+
+1. Launch a **vanilla** client (no mods) for the build, on a throwaway saves
+   root and a throwaway account (`bglogin join --dry-run` seeds settings and
+   the 2001 account latch; the sign-in form is driven with `bglogin login`).
+2. At several moments - right after the first frame, after sign-in, in Home,
+   in the Hub - read EVERY cave range (and every zero-origin patch site) with
+   `ReadProcessMemory`, and record `VirtualQueryEx` state/protection.
+3. A region is free only if it is zero at every moment. Classify each one:
+   `zero` / `non-zero (first bytes)` / protection. Watch for the three
+   sources of non-zero bytes: relocations (check them width-aware: an 8-byte
+   DIR64 entry covers 8 bytes), IAT/TLS-index writes, and the client's own
+   `.bss`/`.data` use.
+4. Record the verified families in `caves.RUNTIME_VERIFIED`; the launcher
+   `--dry-run` prints `caves <build>: N runtime-verified, M proposed` and names
+   the proposed ones.
+5. Relocate anything that is not free, then repeat the audit for the new VAs
+   (the old snapshots can be intersected if the run was complete).
+
+On 2001 this found four "proposed" families sitting on relocated pointers
+(`rdata_back_stub`, `rdata_back_data`, `rdata_tp_player_data`,
+`rdata_summon_table`) and a `.bss` head the client uses; all were moved.
+
 ## 6. Regenerate the Rust source map and pseudocode
 
 ```powershell
@@ -300,9 +333,10 @@ Rules:
 with the same rules the 1602 regions satisfy: a zero run in the pristine exe
 (file-backed padding, a mapped page tail, or `.bss`), no base relocation
 targeting it, no pointer-sized value in the image pointing into it, no
-`.pdata` coverage, and the same relative slot order as 1602. Every 2001 entry
-is marked `proposed`: the static evidence is strong but a port agent must
-confirm it at runtime.
+`.pdata` coverage, and the same relative slot order as 1602. Every 2001 entry is
+marked `proposed` (statically derived); `RUNTIME_VERIFIED` lists the families
+that were then read zero from a live client at several moments (see the runtime
+audit above), and the launcher `--dry-run` reports both counts.
 
 | family | 1602 VA (size) | 2001 VA (size) | 2001 hosts |
 |---|---|---|---|
@@ -311,17 +345,18 @@ confirm it at runtime.
 | `data_padding` | `0x14233B3B0` (0x50) | `0x14267B940` (0xC0) | hub-online-list-style, hub-night-vision, styled-chat-format |
 | `rdata_block` | `0x14262DEC9` (0x757) | `0x14270FD29` (0x787) | styled-chat-format, summon-1602, chat-notice, hub-snowman |
 | `rdata_markers` | `0x14262E818` (0x120) | `0x1426CF2A8` (0x140) | hub-snowman, hub-potlings, chat-notice |
-| `rdata_gradient` | `0x14278ED7F` (0x501) | `0x142FBC47F` (0x501) | styled-chat-format |
-| `rdata_tp_player_stub` | `0x1428ACB33` (0x303) | `0x1430DAE73` (0x303) | tp-command |
+| `rdata_gradient` | `0x14278ED7F` (0x501) | `0x142FBC47F` (0x2B9) | styled-chat-format |
+| `rdata_tp_player_stub` | `0x1428ACB33` (0x303) | `0x142FBC800` (0x180) | tp-command |
 | `rdata_potlings` | `0x1428ACE38` (0x3CC) | `0x1430DB178` (0x3CC) | hub-potlings |
-| `rdata_back_stub` | `0x1427B5275` (0x303) | `0x142FE2975` (0x303) | back-command |
-| `rdata_back_data` | `0x1427B58DD` (0x2DB) | `0x142FE2FDD` (0x2DB) | back-command |
-| `rdata_tp_player_data` | `0x1427B564D` (0x24B) | `0x142FE2D4D` (0x24B) | tp-command |
-| `rdata_summon_table` | `0x14266A3B5` (0x1F3) | `0x1426D059D` (0x1F4) | summon-1602 |
+| `rdata_back_stub` | `0x1427B5275` (0x303) | `0x1430DAE73` (0x303) | back-command |
+| `rdata_back_data` | `0x1427B58DD` (0x2DB) | `0x142FBC740` (0xC0) | back-command |
+| `rdata_tp_player_data` | `0x1427B564D` (0x24B) | `0x14313F8D0` (0x130) | tp-command |
+| `rdata_summon_table` | `0x14266A3B5` (0x1F3) | `0x142E0AE8C` (0x1F4) | summon-1602 |
 | `pdata_padding` | `0x1429A25CC` (0x34) | `0x1431DD710` (0xF0) | - |
-| `rdata_padding` | `0x1429105B0` (0x50) | `0x14313F8D0` (0x130) | - |
+| `rdata_padding` | `0x1429105B0` (0x50) | `0x142E0AAB0` (0x130) | - |
 | `xdata_padding` | `0x142B5E640` (0x1C0) | `0x1433C5B54` (0x4AC) | slash-prefix |
-| `bss_head` | `0x142B5F000` (0x560) | `0x1433C6000` (0x5C0) | - |
+| `bss_head` | `0x142B5F000` (0x560) | `0x1433C6A40` (0x5C0) | - |
+| `bss_nv_state` | - | `0x1433C65C0` (0x40) | hub-night-vision |
 | `idata_padding` | `0x142B6525C` (0x1A4) | `0x1433CC2FC` (0xD04) | slash-prefix |
 | `tls_padding` | `0x142B66010` (0x1F0) | `0x1433CD010` (0x1F0) | hub-speed |
 | `rsrc_padding` | `0x142B75580` (0x80) | `0x1433DC580` (0x80) | slash-prefix |

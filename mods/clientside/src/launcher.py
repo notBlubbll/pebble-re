@@ -23,7 +23,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from . import builds, memory_patch, native_mods, pbmod, world_size_1602
+from . import builds, caves, memory_patch, native_mods, pbmod, world_size_1602
 
 BUILD = str(builds.by_id(builds.DEFAULT_ID).number)
 
@@ -274,6 +274,12 @@ def main(argv=None):
         if not args.no_extra_mods:
             print_extra_sources(mods)
         print(f"WorldEdit routing: {args.worldedit_routing}")
+        verified, proposed = caves.audit_status(target_build.id)
+        cave_line = (f"caves {target_build.id}: {len(verified)} runtime-verified, "
+                     f"{len(proposed)} proposed")
+        if proposed:
+            cave_line += f" ({', '.join(proposed)})"
+        print(cave_line)
         if native_hooks:
             print(f"native: {len(native_hooks)} hooks from "
                   f"{len({hook['mod'] for hook in native_hooks})} mods; "

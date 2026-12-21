@@ -19,7 +19,10 @@ exe is available):
 
 A ``status`` of ``proposed`` means a 1602 family was mapped to a 2001 candidate
 by size/position/zero-run evidence only: a port agent must confirm it at
-runtime before relying on it.
+runtime before relying on it.  ``RUNTIME_VERIFIED`` records that confirmation
+(the whole range read zero from a live client at several moments); the file
+checks are necessary but not sufficient - a run can start inside a relocated
+pointer whose tail bytes are zero in the file but not in memory.
 """
 from __future__ import annotations
 
@@ -160,6 +163,7 @@ CAVES = {
             note="SizeOfHeaders is still 0x400 and 0x318..0x400 is zero"),
         "text_padding": Cave(
             "text_padding", 0x1425E2110, 0xF0, ".text", status="proposed",
+            slots=_slots(("hub-online-list-style", "wrapper", 0, 0x62)),
             note=".text VA + VirtualSize; zero run, 0 relocs, 0 qword refs"),
         "data_padding": Cave(
             "data_padding", 0x14267B940, 0xC0, ".data",             status="proposed",
@@ -184,39 +188,55 @@ CAVES = {
             slots=_slots(("hub-snowman", "marker-10", 0x0, 0x8),
                    ("hub-potlings", "marker-11", 0x8, 0x8),
                    ("hub-potlings", "marker-12", 0x10, 0x8),
+                   ("chat-notice", "marker-table-13", 0x18, 0x8),
+                   ("chat-notice", "marker-table-14", 0x20, 0x8),
+                   ("chat-notice", "marker-table-15", 0x28, 0x8),
+                   ("chat-notice", "marker-table-16", 0x30, 0x8),
+                   ("chat-notice", "marker-table-17", 0x38, 0x8),
+                   ("chat-notice", "marker-table-18", 0x40, 0x8),
+                   ("chat-notice", "marker-table-19", 0x48, 0x8),
+                   ("chat-notice", "marker-table-1a", 0x50, 0x8),
+                   ("chat-notice", "marker-table-1b", 0x58, 0x8),
+                   ("chat-notice", "marker-table-1c", 0x60, 0x8),
+                   ("chat-notice", "marker-table-1d", 0x68, 0x8),
+                   ("chat-notice", "marker-table-1e", 0x70, 0x8),
+                   ("chat-notice", "marker-table-1f", 0x78, 0x8),
                    ("chat-notice", "marker-ret-stub", 0x80, 0x1),
                    ("hub-snowman", "snowman-gate", 0x88, 0x40)),
             note="0x140 zero run, 0 relocs, 0 qword refs; table +0, ret +0x80, gate +0x88"),
-        "rdata_gradient": Cave(
-            "rdata_gradient", 0x142FBC47F, 0x501, ".rdata",             status="proposed",
+                "rdata_gradient": Cave(
+            "rdata_gradient", 0x142FBC47F, 0x2B9, ".rdata", status="proposed",
             slots=_slots(("styled-chat-format", "gradient-code", 0, 0x2B9)),
-            note="same 0x501 size as the 1602 gradient run"),
+            note="the styled-chat gradient code only; the rest of the 0x501 run "
+                 "is the rdata_gradient_tail family"),
         "rdata_tp_player_stub": Cave(
-            "rdata_tp_player_stub", 0x1430DAE73, 0x303, ".rdata",             status="proposed",
-            slots=_slots(("tp-command", "player-stub", 0, 0x2FB)),
-            note="0x303 zero run, 0 relocs, 0 qword refs"),
+            "rdata_tp_player_stub", 0x142FBC800, 0x180, ".rdata", status="proposed",
+            slots=_slots(("tp-command", "player-stub", 0, 0xC6)),
+            note="second half of the gradient run; limit 0x180 ends at the run end"),
+
         "rdata_potlings": Cave(
             "rdata_potlings", 0x1430DB178, 0x3CC, ".rdata",             status="proposed",
             slots=_slots(("hub-potlings", "stub", 0, 0x39A)),
             note="0x3CC run starting 2 bytes after the tp-player run ends, exactly "
                  "the 1602 adjacency"),
-        "rdata_back_stub": Cave(
-            "rdata_back_stub", 0x142FE2975, 0x303, ".rdata",             status="proposed",
-            slots=_slots(("back-command", "stub", 0x3, 0x2C5))),
+                "rdata_back_stub": Cave(
+            "rdata_back_stub", 0x1430DAE73, 0x303, ".rdata", status="proposed",
+            slots=_slots(("back-command", "stub", 0, 0x2C3)),
+            note="ends 2 bytes before the hub-potlings run at 0x1430DB178"),
         "rdata_back_data": Cave(
-            "rdata_back_data", 0x142FE2FDD, 0x2DB, ".rdata",             status="proposed",
-            slots=_slots(("back-command", "data", 0x3, 0x9E))),
+            "rdata_back_data", 0x142FBC740, 0xC0, ".rdata", status="proposed",
+            slots=_slots(("back-command", "data", 0, 0xB6))),
         "rdata_tp_player_data": Cave(
-            "rdata_tp_player_data", 0x142FE2D4D, 0x24B, ".rdata",             status="proposed",
-            slots=_slots(("tp-command", "player-data", 0x3, 0x89))),
+            "rdata_tp_player_data", 0x14313F8D0, 0x130, ".rdata", status="proposed",
+            slots=_slots(("tp-command", "player-data", 0, 0x2F))),
         "rdata_summon_table": Cave(
-            "rdata_summon_table", 0x1426D059D, 0x1F4, ".rdata",             status="proposed",
+            "rdata_summon_table", 0x142E0AE8C, 0x1F4, ".rdata", status="proposed",
             slots=_slots(("summon-1602", "name-table", 0xB, 0x175)),
-            note="0x1F4 zero run; table at +0xB still fits the 0x175 table"),
+            note="0x212 zero run; table at +0xB still fits the 0x175 table"),
         "pdata_padding": Cave(
             "pdata_padding", 0x1431DD710, 0xF0, ".pdata", status="proposed"),
         "rdata_padding": Cave(
-            "rdata_padding", 0x14313F8D0, 0x130, ".rdata", status="proposed"),
+            "rdata_padding", 0x142E0AAB0, 0x130, ".rdata", status="proposed"),
         "xdata_padding": Cave(
             "xdata_padding", 0x1433C5B54, 0x4AC, ".xdata", status="proposed",
             slots=_slots(("slash-prefix", "stub", 0, 0x19B)),
@@ -224,15 +244,21 @@ CAVES = {
                  "0x1433C6000; 1602 had 0x1C0 in one piece, so the slash stub "
                  "0x19B starts at the spare and runs into the mapped tail"),
         "bss_head": Cave(
-            "bss_head", 0x1433C6000, 0x5C0, ".bss", status="proposed",
-            note="mapped zero, no raw data"),
+            "bss_head", 0x1433C6A40, 0x5C0, ".bss", status="proposed",
+            note="mapped zero tail of the .bss page; the head of .bss is used "
+                 "by the client (non-zero at runtime)"),
+        "bss_nv_state": Cave(
+            "bss_nv_state", 0x1433C65C0, 0x40, ".bss", status="proposed",
+            slots=_slots(("hub-night-vision", "state", 0x20, 0x2)),
+            note="hub-night-vision's 2-byte state word at .bss+0x5E0; the mod "
+                 "extends .bss VirtualSize over it (bss-state-space)"),
         "idata_padding": Cave(
             "idata_padding", 0x1433CC2FC, 0xD04, ".idata", status="proposed",
-            slots=_slots(("slash-prefix", "spawn-stub", 0, 0xFD),
-                         ("slash-prefix", "gold-stub", 0x104, 0x64)),
+            slots=_slots(("slash-prefix", "spawn-stub", 0, 0xB7),
+                         ("slash-prefix", "gold-stub", 0xB7, 0x5)),
             note="0x104 file-backed spare + 0xC00 mapped page tail up to "
-                 "0x1433CD000; spawn stub at the spare, gold stub at the raw end "
-                 "(the 1602 gold-after-spawn adjacency no longer fits)"),
+                 "0x1433CD000; gold goes directly after spawn"),
+
         "tls_padding": Cave(
             "tls_padding", 0x1433CD010, 0x1F0, ".tls",             status="proposed",
             slots=_slots(("hub-speed", "stub", 0, 0x1A1))),
@@ -245,17 +271,62 @@ CAVES = {
             note="only 0x20 - the 1602 chat-notice stub 0x6A no longer fits; "
                  "allocate it in a .rdata run (e.g. 0x14276C7F8, 0x140)"),
         "reloc_tail": Cave(
-            "reloc_tail", 0x1433F6800, 0x800, ".reloc",             status="proposed",
-            slots=_slots(("tp-command", "stub", 0x0, 0xFC),
+            "reloc_tail", 0x1433F6800, 0x800, ".reloc", status="proposed",
+            slots=_slots(("tp-command", "stub", 0x0, 0xEC),
                    ("god-mode", "stub", 0x110, 0x19C),
-                   ("slash-prefix", "clear-stub", 0x300, 0x98),
-                   ("slash-prefix", "slash-we-replace", 0x398, 0x8F),
-                   ("slash-prefix", "hub-trampoline", 0x427, 0x2A),
-                   ("slash-prefix", "spawn-helper", 0x460, 0x3A0)),
-            note="mapped zero tail .reloc raw end .. page end; keep the 1602 "
-                 "internal offsets so the helper still ends exactly at +0x800"),
+                   ("slash-prefix", "clear-stub", 0x2B0, 0x87),
+                   ("slash-prefix", "slash-we-replace", 0x338, 0x71),
+                   ("slash-prefix", "hub-trampoline", 0x3AA, 0x23),
+                   ("slash-prefix", "spawn-helper", 0x3D0, 0x420)),
+            note="mapped zero tail .reloc raw end .. page end; the helper ends at "
+                 "+0x7F0"),
+        "rdata_chat_notice": Cave(
+            "rdata_chat_notice", 0x14276C7F8, 0x140, ".rdata", status="proposed",
+            slots=_slots(("chat-notice", "stub", 0, 0x6A)),
+            note="the .reloc padding is too small for the chat-notice stub"),
     },
 }
+
+
+# --------------------------------------------------------------------------- #
+# Runtime verification
+#
+# A static zero run in the file is not proof: the loader applies base
+# relocations and fills the IAT before the first thread runs, and the client
+# writes its own .data/.bss afterwards.  A cave is "runtime-verified" only when
+# its whole range was read with ReadProcessMemory from a live client and stayed
+# zero at every sampled moment (first frame, after sign-in, Home, Hub).
+#
+# 2026-12-21, build 2001, one vanilla client (no mods) on 127.0.0.1:28444:
+# every family below read as zero at all four moments, page protection RW/R
+# (see docs/tooling/UPDATING.md).  The audit found four families that were NOT
+# free (their runs start inside relocated pointers) and one .bss family the
+# client uses; they were relocated to the VAs in CAVES above.
+# --------------------------------------------------------------------------- #
+RUNTIME_VERIFIED = {
+    "2001": frozenset({
+        "header_slack", "text_padding", "data_padding", "rdata_block",
+        "rdata_markers", "rdata_gradient",
+        "rdata_tp_player_stub", "rdata_potlings", "rdata_back_stub",
+        "rdata_back_data", "rdata_tp_player_data", "rdata_summon_table",
+        "pdata_padding", "rdata_padding", "xdata_padding", "bss_head",
+        "bss_nv_state", "idata_padding", "tls_padding", "rsrc_padding",
+        "reloc_padding", "reloc_tail", "rdata_chat_notice",
+    }),
+}
+
+
+def runtime_verified(build_id, name):
+    """True when the cave was confirmed zero in a live client (see above)."""
+    return name in RUNTIME_VERIFIED.get(builds.by_id(build_id).id, frozenset())
+
+
+def audit_status(build_id):
+    """``(runtime-verified names, still-proposed names)`` for one build's map."""
+    entries = for_build(build_id)
+    verified = [name for name in entries if runtime_verified(build_id, name)]
+    proposed = [name for name in entries if name not in verified]
+    return verified, proposed
 
 
 def for_build(build_id):
