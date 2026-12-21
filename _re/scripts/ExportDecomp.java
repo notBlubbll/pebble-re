@@ -53,7 +53,7 @@ public class ExportDecomp extends GhidraScript {
 
         String c = res.getDecompiledFunction().getC();
         try (PrintWriter pw = new PrintWriter(new OutputStreamWriter(new FileOutputStream(out), "UTF-8"))) {
-            pw.println("// Pebble build 2001 - Ghidra 12.2 headless decompiler");
+            pw.println("// " + currentProgram.getName() + " - Ghidra 12.2 headless decompiler");
             pw.println("// function: " + f.getName());
             pw.println("// entry:    0x" + Long.toHexString(f.getEntryPoint().getOffset()));
             pw.println("// queried:  0x" + Long.toHexString(a.getOffset()));
