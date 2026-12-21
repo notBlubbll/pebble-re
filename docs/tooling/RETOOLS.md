@@ -318,6 +318,12 @@ $env:GHIDRA_HEADLESS_MAXMEM = '6G'
 - x86:LE:64:default:windows, full auto-analysis, 6 GB heap. A first run with the
   default heap (2 GB) died with `OutOfMemoryError` in `X86Analyzer` after ~90
   minutes and saved nothing - always set `GHIDRA_HEADLESS_MAXMEM=6G`.
+- import + analysis took **7,334 s (~2h02m)**; the analysis phase (7,199 s) hit
+  the 7,200 s per-file timeout, so the tail of the analyzer list was skipped.
+  The database still answers `decompile`/`xrefs` queries (`entry` at
+  `0x140001420`, dispatcher `0x1404000B0`); rerun with `-process Pebble-2103.exe`
+  if a specific late analyzer is needed. Dominated by `WindowsResourceReference`
+  (3,827 s) and `Decompiler Switch Analysis` (1,005 s).
 - gitignored: `_re/ghidra_proj_2103/`, dumps under `_re/decompiled/2103/`
 
 Rebuild:
