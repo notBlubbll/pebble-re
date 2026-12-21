@@ -63,6 +63,11 @@ Entity documentation for 2103:
   SYNC ping) and the critter spawner.
 - [`dialogue-character.md`](dialogue-character.md) - dialogue pools and
   character-model anchors.
+- [`mob-ai-kinds.md`](mob-ai-kinds.md) - mob AI pipeline, per-kind dispatch
+  tables, the 27-kind table, determinism/RNG and render-vs-AI split.
+- [`mob-ai-potling.md`](mob-ai-potling.md) - the potling (kind 15) state machine
+  in full, with constants; [`mob-ai-potling.json`](mob-ai-potling.json) is the
+  machine-readable summary.
 
 ## Client field shifts (2001 -> 2103)
 
