@@ -319,8 +319,8 @@ def install_native(pid: int, plan: dict, image_base: int) -> dict:
                     for hook in hooks]
         thunk_base = _allocate_thunks(handle, hook_vas, image_base, len(hooks))
         page_end = thunk_base + 0x1000
-        # Continuation sleds for function-entry hooks share the RWX thunk page,
-        # after the 16-byte-strided thunks.
+        # Continuation sleds for function-entry and mid-function hooks share
+        # the RWX thunk page, after the 16-byte-strided thunks.
         sled_cursor = thunk_base + ((len(hooks) * 16 + 15) & ~15)
         writes = []
         installed = []
@@ -334,7 +334,7 @@ def install_native(pid: int, plan: dict, image_base: int) -> dict:
                 raise MemoryPatchError(
                     f"{hook['id']}: bytes at {hook_va:#x} are {current.hex()}, "
                     f"expected {hook['original']}")
-            kind = hook.get("entry", "call")
+            kind = native_mods.hook_entry(hook)
             sled_va = None
             if kind == "call":
                 patch = native_mods.make_call(hook_va, thunk_va)
@@ -360,10 +360,29 @@ def install_native(pid: int, plan: dict, image_base: int) -> dict:
                 sled_cursor += (len(sled) + 15) & ~15
                 patch = native_mods.make_jump(hook_va, thunk_va)
             elif kind == "jmp":
-                raise MemoryPatchError(
-                    f"{hook['id']}: entry 'jmp' is unsafe (unknown stack "
-                    f"alignment; see docs/tooling/NATIVE_MODS.md) - use a "
-                    f"function-entry hook")
+                # Mid-function entry: the trampoline aligns its own frame, so
+                # the site's rsp parity does not matter.  It needs the same
+                # continuation sled as a function entry (replay the displaced
+                # instructions, then resume) plus a skip target: a live VA the
+                # ACTION_SKIP path jumps to (normally the function's epilogue).
+                resume_va = image_base + (int(hook["resume_va"], 16) - 0x140000000)
+                sled = native_mods.make_continuation(original, resume_va, sled_cursor)
+                if sled_cursor + len(sled) > page_end:
+                    raise MemoryPatchError(
+                        f"{hook['id']}: continuation sled does not fit the thunk page")
+                _write_memory(handle, sled_cursor, sled)
+                for slot, value in (
+                        (hook.get("original_export"), sled_cursor),
+                        (hook.get("skip_export"),
+                         image_base + (int(hook["skip_va"], 16) - 0x140000000))):
+                    if not slot or slot not in exports:
+                        raise MemoryPatchError(
+                            f"{hook['id']}: native DLL has no slot {slot!r}")
+                    _write_memory(handle, dll_base + exports[slot],
+                                  struct.pack("<Q", value))
+                sled_va = sled_cursor
+                sled_cursor += (len(sled) + 15) & ~15
+                patch = native_mods.make_jump(hook_va, thunk_va)
             else:
                 raise MemoryPatchError(f"{hook['id']}: unknown entry {kind!r}")
             writes.append((hook_va, patch + b"\x90" * (len(original) - len(patch))))

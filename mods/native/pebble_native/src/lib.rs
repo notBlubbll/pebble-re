@@ -23,6 +23,8 @@
 pub mod context;
 pub mod game;
 pub mod mods;
+/// Test seam for the mid-function trampoline (registers no hook).
+pub mod probe;
 pub mod trampoline;
 
 /// Extra native mods discovered by `build.rs` (znw-owned or from any other
@@ -31,7 +33,7 @@ mod extra_native_mods {
     include!(concat!(env!("OUT_DIR"), "/extra_native_mods.rs"));
 }
 
-pub use context::Context;
+pub use context::{Context, JmpContext};
 
 /// Return from the trampoline without calling the original; the handler's
 /// `Context::rax` is the value the hooked caller observes.
@@ -40,17 +42,31 @@ pub const ACTION_RETURN: u32 = 0;
 /// hook site's stack intact (the original returns to the resume address).
 pub const ACTION_CALL_ORIGINAL: u32 = 1;
 
+/// Mid-function entry (`Entry::Jmp`): replay the displaced instructions and
+/// continue at the resume address (the continuation sled).
+pub const ACTION_CONTINUE: u32 = 2;
+/// Mid-function entry (`Entry::Jmp`): do NOT replay the displaced
+/// instructions; jump to the hook's skip target instead (the function's
+/// epilogue, or any address the handler selected in the skip slot).
+pub const ACTION_SKIP: u32 = 3;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Entry {
     /// The hook site is a 5-byte `call`; the trampoline was entered with the
     /// resume address already on the stack.
     Call,
-    /// LEGACY, UNSAFE, refused by the launcher: a plain `jmp` at a site whose
-    /// stack alignment is unknown.  The documented shape pushed `resume` as a
-    /// fake return address, which misaligns the trampoline frame at a function
-    /// entry (the `hub_potlings.immune` crash).  Use [`Entry::Function`] at a
-    /// function entry instead.
-    Jmp { resume: usize },
+    /// The hook site is an arbitrary instruction boundary **inside** a
+    /// function, hooked with a 5-byte `jmp` over `Hook::original` (the
+    /// displaced instructions, padded with `nop`s).
+    ///
+    /// The site is entered by a `jmp`, so no return address is pushed and
+    /// `rsp % 16` is 0 or 8 depending on the function's frame: the
+    /// `pebble_jmp_trampoline!` glue aligns its own frame dynamically, saves
+    /// the full register state ([`JmpContext`]) and restores it exactly.
+    /// `resume` is the address after the displaced instructions and `skip`
+    /// the image-base VA the `ACTION_SKIP` path jumps to (normally the
+    /// function's epilogue).
+    Jmp { resume: usize, skip: usize },
     /// The hook site is a **function entry**, hooked with a 5-byte `jmp` over
     /// the prologue prefix in `Hook::original` (padded with `nop`s).
     ///

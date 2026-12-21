@@ -54,6 +54,37 @@ class SelectTests(unittest.TestCase):
         with self.assertRaisesRegex(native_mods.NativeModError, "unknown native mod hook"):
             native_mods.select(["no.such.hook"], FIXTURE)
 
+    def test_entry_kind_defaults_to_call(self):
+        self.assertEqual(native_mods.hook_entry({"id": "x.hook"}), "call")
+
+    def test_unknown_entry_kind_is_rejected(self):
+        with self.assertRaisesRegex(native_mods.NativeModError, "unknown entry 'ret'"):
+            native_mods.hook_entry({"id": "x.hook", "entry": "ret"})
+
+    def test_function_entry_needs_its_sled_slot(self):
+        with self.assertRaisesRegex(native_mods.NativeModError,
+                                    "entry 'function' needs resume_va, original_export"):
+            native_mods.hook_entry({"id": "x.hook", "entry": "function"})
+
+    def test_mid_function_entry_needs_every_field(self):
+        hook = {"id": "x.hook", "entry": "jmp"}
+        with self.assertRaisesRegex(native_mods.NativeModError,
+                                    "entry 'jmp' needs resume_va, skip_va, "
+                                    "original_export, skip_export"):
+            native_mods.hook_entry(hook)
+        hook.update({"resume_va": "0x140001005", "skip_va": "0x140002000",
+                     "original_export": "PEBBLE_ORIGINAL_X",
+                     "skip_export": "PEBBLE_SKIP_X"})
+        self.assertEqual(native_mods.hook_entry(hook), "jmp")
+
+    def test_select_validates_the_chosen_hooks(self):
+        manifest = {"hooks": [
+            {"id": "bad.hook", "entry": "jmp", "hook_va": "0x140001000",
+             "original": "9090909090", "trampoline_export": "T",
+             "exclude_patches": []}]}
+        with self.assertRaisesRegex(native_mods.NativeModError, "entry 'jmp' needs"):
+            native_mods.select(["bad.hook"], manifest)
+
 
 class ExclusionTests(unittest.TestCase):
     def test_excluded_patches_come_from_every_hook(self):
@@ -137,7 +168,8 @@ class DefaultAndBuildTests(unittest.TestCase):
             {"id": "old.hook", "mod": "demo", "entry": "call", "default": True,
              "builds": ["1602"], "exclude_patches": []},
             {"id": "new.hook", "mod": "other", "entry": "function", "default": True,
-             "builds": ["2001"], "resume_va": "0x140000006", "exclude_patches": []},
+             "builds": ["2001"], "resume_va": "0x140000006",
+             "original_export": "PEBBLE_ORIGINAL_NEW", "exclude_patches": []},
         ]}
 
     def test_default_ids_are_per_build(self):
@@ -200,6 +232,7 @@ class ManifestTests(unittest.TestCase):
         self.assertIsInstance(MANIFEST["hooks"], list)
         for hook in MANIFEST["hooks"]:
             self.assertIn(hook["entry"], ("call", "function", "jmp"))
+            native_mods.hook_entry(hook)
             int(hook["hook_va"], 16)
             original = bytes.fromhex(hook["original"])
             # A call hook replaces one call (5 bytes); a function-entry hook
@@ -217,6 +250,11 @@ class ManifestTests(unittest.TestCase):
             if hook["entry"] == "function":
                 # The launcher writes the continuation sled into this slot.
                 self.assertTrue(hook["original_export"])
+            if hook["entry"] == "jmp":
+                # Mid-function: the sled plus the skip target slot.
+                int(hook["skip_va"], 16)
+                self.assertTrue(hook["original_export"])
+                self.assertTrue(hook["skip_export"])
             if "builds" in hook:
                 self.assertIsInstance(hook["builds"], list)
                 self.assertTrue(hook["builds"])
@@ -324,6 +362,58 @@ class NativeCheckDiscoveryTests(unittest.TestCase):
             self.assertIn("demo.hook", hooks)
             self.assertIn("mods/demo/native/native_check.py",
                           hooks["demo.hook"]["source"])
+
+
+class JmpTrampolineTests(unittest.TestCase):
+    """The mid-function trampoline's real compiled bytes, emulated in unicorn.
+
+    Runs the same emulation as ``_re/native_checks/jmp_entry.py`` (which
+    ``python -m _re.native_check --all`` executes) at both possible entry
+    parities: the game must see identical registers, flags and ``rsp`` at the
+    continuation sled and at the skip target.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            cls.dll = native_mods.build_dll()
+        except Exception as exc:  # no cargo and no prebuilt DLL
+            raise unittest.SkipTest(f"native mod DLL not available: {exc}")
+
+    def emulate(self, alignment, skip=False, patch=None):
+        from _re.native_checks.common import emulate_jmp_trampoline
+
+        return emulate_jmp_trampoline(self.dll, alignment, skip, patch=patch)
+
+    def assert_restored(self, result, path):
+        self.assertIsNone(result["fault"], result)
+        self.assertEqual(result["path"], path)
+        self.assertTrue(result["rsp_restored"], result)
+        self.assertEqual(result["flags"], "0x0246")
+        self.assertTrue(result["gprs_restored"], result)
+        self.assertTrue(result["xmm_restored"], result)
+        self.assertTrue(result["stack_intact"], result)
+        # The handler's frame is 16-byte aligned whichever parity we entered.
+        self.assertEqual(result["handler_rsp_mod16"], 0, result)
+
+    def test_continue_restores_everything_at_both_parities(self):
+        for alignment in (0, 8):
+            with self.subTest(alignment=alignment):
+                self.assert_restored(self.emulate(alignment), "continue")
+
+    def test_skip_lands_on_the_target_with_the_original_state(self):
+        for alignment in (0, 8):
+            with self.subTest(alignment=alignment):
+                self.assert_restored(self.emulate(alignment, skip=True), "skip")
+
+    def test_a_broken_alignment_is_caught(self):
+        # Negative control: drop the `add rsp, 8` that makes the frame aligned
+        # for an rsp%16==8 entry.  The handler then runs on a misaligned stack
+        # (its movaps spills would fault on real hardware) - the check must see
+        # it, proving the positive cases above are not vacuous.
+        result = self.emulate(0, patch=(bytes.fromhex("4883c408"),
+                                        bytes.fromhex("4883c400")))
+        self.assertEqual(result["handler_rsp_mod16"], 8, result)
 
 
 if __name__ == "__main__":
