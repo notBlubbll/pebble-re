@@ -344,6 +344,20 @@ server-side mirror bypass. `/home` also checks for the item in the client. The
 local server represents supporter
 appearance with gold name-style/cape metadata, not verified reward grants.
 
+`.tp <player>` / `/tp <player>` is a server-side teleport whenever the line
+reaches the server: the server resolves the name among online players (exact
+id, exact name, unique prefix), refuses a player in another realm
+(`<name> is not in this world.`), and answers the requester with the same
+`teleported` frame shape as the coordinate form (`target` is a three-number
+array) pointing one block beside the target's last pose, then
+`Teleported to <name>.`. It never emits `teleport_request`, never moves the
+target and never joins another realm. Unknown names answer `No player named
+<name>.`, ambiguous prefixes `Several players match '<name>': ...` (every
+match, sorted), and your own name `You cannot teleport to yourself.`. This has
+no permission gate (private-server cheat command). On 1602 the `tp-command`
+client mod still consumes the name form locally; on 2001 the client forwards
+it because it has no stable remote-player pose store.
+
 `channel_chat` sends `text`, a `global` boolean and a packed `look`; friends-only
 also sets `friends:true` (verified with a 2026121207 official client). The local
 server relays global messages to connected players and, experimentally, routes

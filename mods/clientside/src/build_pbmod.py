@@ -143,13 +143,16 @@ def tp_command(source, build=None):
         "version": "0.3.0",
         "target_build": target.number,
         "target_sha256": bridge.SOURCE_SHA256,
-        "description": ("Intercepts .tp <x> <y> <z> and /tp <x> <y> <z> (and ~ "
+                "description": ("Intercepts .tp <x> <y> <z> and /tp <x> <y> <z> (and ~ "
                         "relative coordinates) on the chat submit path and calls the "
                         "client's local coordinate-teleport routine directly, with no "
-                        "operator/state gate. The player-name form .tp <name> / /tp "
-                        "<name> snaps to an online player's pose in the same realm "
-                        "without a teleport request. The client then streams its new "
-                        "pose upstream like normal movement."),
+                        "operator/state gate. On 1602 the player-name form .tp <name> / "
+                        "/tp <name> snaps to an online player's pose in the same realm "
+                        "without a teleport request; on 2001 the client has no stable "
+                        "remote pose store, so that form is forwarded to the server, "
+                        "which owns every pose and resolves it same-realm only. The "
+                        "client then streams its new pose upstream like normal movement."),
+
         "patches": [
             {"name": "stub", "va": bridge.STUB_ADDRESS,
              "original": bytes(len(bridge.STUB)), "patch": bridge.STUB},

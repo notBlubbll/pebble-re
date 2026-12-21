@@ -4523,7 +4523,6 @@ def dot_command(c, state, text):
         set_spawn_here(c, state)
     elif head == ".tp":
         tp_command(c, state, parts, arg_text)
-
     elif head in (".up", ".down"):
         teleport_vertical(c, state, parts, 1 if head == ".up" else -1)
     elif head in (".tpa", ".tpahere"):
@@ -6464,7 +6463,6 @@ def handle(c, addr):
                         set_spawn_here(c, state)
                     elif slash_cmd == "tp":
                         tp_command(c, state, slash_parts)
-
                     elif slash_cmd in ("up", "down"):
                         teleport_vertical(c, state, slash_parts, 1 if slash_cmd == "up" else -1)
                     elif slash_cmd in ("tpa", "tpahere", "tpaccept", "tpdeny"):
@@ -6511,7 +6509,6 @@ def handle(c, addr):
                         set_spawn_here(c, state)
                     elif cmd == "tp":
                         tp_command(c, state, parts)
-
                     elif cmd in ("up", "down"):
                         teleport_vertical(c, state, parts, 1 if cmd == "up" else -1)
                     elif cmd in ("tpa", "tpahere", "tpaccept", "tpdeny"):

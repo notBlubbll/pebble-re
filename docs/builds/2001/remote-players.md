@@ -96,5 +96,11 @@ established yet:
   (a stack/scratch buffer), and no stable container pointing at them was found
   from `client+0`.
 
-`.tp <player>` on 2001 therefore prints `<player> is not available on this
-build.`; the coordinate form `.tp x y z` is ported and works.
+`.tp <player>` on 2001 is therefore a **server-side** command.  The client
+stub only recognizes the one-token name form and hands the line back to the
+dispatcher; the server already knows every player's pose and realm (it relays
+`poses_moving`), resolves the name like `.tpa`, and - same realm only - sends
+the requester a `teleported` frame to the target's pose plus one block to the
+side.  It never sends a `teleport_request`, never moves the target and never
+joins another realm.  The coordinate form `.tp x y z` stays client-side and
+works as before.
