@@ -396,8 +396,9 @@ roots. An uninitialised submodule prints
 
 **Marker extension table.** `chat_notice` handles `0x01 0x02` (chat line) and
 `0x01 0x04` (killall) itself. For an error message `0x01 <byte>` with `<byte>`
-in `0x10..0x1F` it calls `EXT_MARKER_TABLE[byte - 0x10]` (`0x14262E818`, 16 qwords,
-every slot initialised to a shared `ret`). A mod claims a slot with
+in `0x10..0x1F` it calls `EXT_MARKER_TABLE[byte - 0x10]` (1602: `0x14262E818`,
+2001: `0x1426CF2A8`; 16 qwords, every slot initialised to a shared `ret`). A mod
+claims a slot with
 `chat_notice_1602.extra_marker_patch(byte, handler_va)`; the stored value is the
 signed 32-bit offset from the table to the handler (the client is
 ASLR-relocated). Handler ABI: `rcx` = client, `r10` = message pointer, `r9` =
@@ -517,7 +518,7 @@ select the shape; see [`docs/server/LOCAL_SERVER.md`](../server/LOCAL_SERVER.md)
 | `.day`, `.day-on`, `.day-off`, `.night` | emulator dot command | Day/night helpers mirroring the proxy: `.day`/`.day-on` enable day lock at 1000, `.night` sets 13000 and disables it, `.day-off` disables it. |
 | `.hub` | emulator dot command | Join OUR Hub Hall and reply `Joining Hall`. With `slash-prefix`, `/hub` arms the Hall-spawn snap first and reaches this as `.hub`. |
 | `.hall`, `/hall` | emulator dot command | Join the real (official) Hall read-only, replying `Joining the real Hall`. Same Hall wire shape as `.hub` (the client renders its built-in Hall base) but a separate `hall:real-hall` storage key, so it shows only the official overlay (`PEBBLE_REAL_HALL_CELLS`; default `_re/hall_cells.txt` when captured, otherwise empty = the client's baked-in Hall) and none of our edits, signs, chests or portals. `joined` mirrors the official Hall (`editable:false`) and the server sends NO `teleported` (any teleport into the real Hall makes the client drop the connection); with `slash-prefix`, `/hall` arms the same client-side Hall-spawn snap as `/hub` before becoming `.hall`. Block and sign edits are rejected with `The real Hall is read-only.` and the client's change is reverted. The Hub portal inside the real Hall previews OUR Hub (one bounded `realm_peek` page) and entering it joins OUR Hall like `.hub`; `/hub`, `.home` and `.go` keep their normal meaning. |
-| `.killall`, `/killall` | emulator dot command | Kill all mobs in the current world: broadcasts the `\x01\x04killall` marker to every joined client in the realm; `chat_notice` (znw extra mod) clears the local mob Vec (`client+0x420`), the authority's next `mob_frame` syncs followers, and the command prints `Killed all mobs.`. |
+| `.killall`, `/killall` | emulator dot command | Kill all mobs in the current world: broadcasts the `\x01\x04killall` marker to every joined client in the realm; `chat_notice` (znw extra mod) clears the local mob Vec length (`client+0x420` on 1602, `client+0x4E0` on 2001 - the mob container moved to `client+0x4C0`), the authority's next `mob_frame` syncs followers, and the command prints `Killed all mobs.`. |
 | `.pos`, `.coords` | emulator dot command | Report the player's current coordinates (`Position: x, y, z`) in chat; `/pos` and `/coords` reach it after slash-prefix rewriting. |
 | `.tp <x> <y> <z>` | emulator dot command | Teleport with absolute or `~` relative coordinates and print `Teleported to x, y, z.`; `/tp` reaches it after slash-prefix rewriting (the `tp-command` client mod also teleports locally). |
 | `.up <n>`, `.down <n>` | emulator dot command | Move `n` blocks straight up/down (1-1024) from the latest position through the `.tp` path: same `teleported` frame and `Teleported to x, y, z.` reply. `/up <n>` and `/down <n>` reach it after slash-prefix rewriting. |
@@ -689,6 +690,27 @@ not occur in the 1602 image; `summon` appears only in a gear-effect
 description. The 1602 mob-kind names are recovered from the getter at
 `0x140C79D10` (27 kinds `0..26`, listed in `docs/src/entities/ENTITIES.md`); the 1207
 completion names are not a 1602 table.
+
+### Build 2001 anchors (marker block: `chat_notice`, `hub_snowman`)
+
+| Anchor | 1602 | 2001 | evidence |
+|---|---:|---:|---|
+| `chat_notice.hook` / resume | 0x140341AA1 / 0x140341AA9 | **0x1403CC65B / 0x1403CC663** | error arm of the message loop: hook = `mov rax,[rsp+0x108]`, then `cmp dword [rax],-1`, three loads of the message `String` (cap `[rsp+0x268]`, ptr `[rsp+0x270]`, len `[rsp+0x278]`) and `jne` to the format+print+dealloc path - the 1602 shape with new stack slots |
+| `chat_notice.continuation` | 0x14033E290 | **0x1403CABC5** | message-loop head, element stride 0x150 |
+| `chat_notice.printer` | 0x1402C37B0 | **0x1403243D0** | same prologue and `§`-prefix check, signature `(client, text, len)` |
+| `chat_notice.dealloc` | 0x141777B20 | **0x141AA4430** | thunk pair shape; called `(ptr, cap, 1)` from the arm's error path |
+| `EXT_MARKER_TABLE` / `EXT_MARKER_RET` | 0x14262E818 / 0x14262E898 | **0x1426CF2A8 / 0x1426CF328** | 2001 cave map `rdata_markers` (zero run, 0 relocs, 0 qword refs) |
+| chat stub (page) | `.reloc` padding 0x142B8E794 | **0x14276C7F8** (`.rdata`) | `.reloc` padding is only 0x20 in 2001; 0x140-byte zero run, 0 relocs, 0 qword refs |
+| `hub_snowman.gate` | 0x14262E8A0 | **0x1426CF330** | `rdata_markers +0x88` |
+| `hub_snowman.handler` | 0x14262E500 | **0x142710360** | `rdata_block +0x637` |
+| `hub_snowman.immune-stub` | 0x14262E5D0 | **0x142710430** | `rdata_block +0x707` |
+| `hub_snowman.rightclick-stub` | 0x14262E4A6 | **not ported** | right-click hook site not identified in 2001 |
+| `hub_snowman.immune` hook | 0x14031B44E | **0x140384E62** | `call 0x140A48730`; neighbouring instructions byte-identical to 1602 |
+| realm discriminant | 0x8570 | **0x6DC0** | `/home` mirror gate aligns: `cmp dword [rbx+0x6dc0],1` at 0x1403F7FE4 with the same following code (`lea rcx,..`, `mov dx,0x1f4`) |
+| mob container | client+0x400 | **client+0x4C0** (len +0x4E0) | damage-core caller `lea rcx,[rsi+0x4c0]` mirrors the 1602 `lea rcx,[rsi+0x400]` |
+| NPC actor vector | 0x130F8 | **0x18C38** (ptr 0x18C40, len 0x18C48) | 0x1400F7B74: `imul rdx,rdx,0x2f0`, vector loads, live `+0x190`, pos `+0x194` |
+| player position | 0x14550 | **0x19D9C** (y 0x19DA0, z 0x19DA4) | 0x1400F7EBB reads x and z of the same Vec3 |
+| actor constructor | 0x140B85350 | **0x140A52350** | same bytes; reads kind `+0x2E2` / walk `+0x2DC` (actor record layout unchanged) |
 
 ### Stock commands absent in 1602, and their mod replacements
 
