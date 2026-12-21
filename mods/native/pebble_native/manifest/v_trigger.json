@@ -1,0 +1,20 @@
+[
+  {
+    "id": "v_trigger.vanish",
+    "mod": "v-trigger",
+    "hook_va": "0x14006CF7C",
+    "original": "4183bc2428830000ff0f84ad120000",
+    "entry": "jmp",
+    "resume_va": "0x14006CF8B",
+    "skip_va": "0x14006CF8B",
+    "original_export": "PEBBLE_ORIGINAL_V_TRIGGER",
+    "skip_export": "PEBBLE_SKIP_V_TRIGGER",
+    "trampoline_export": "PEBBLE_TRAMP_V_TRIGGER",
+    "exclude_patches": [
+      ["v-trigger", "hook"],
+      ["v-trigger", "stub"]
+    ],
+    "builds": ["1602"],
+    "description": "Mid-function hook at 0x14006CF7C (cmp [r12+0x8328],-1; je). An exact /v or /V token sends the reserved vanish ping nonce through client+0x41F0 and finishes at 0x14006ECD5; offline goes to 0x14006E238, everything else continues at 0x14006CF8B."
+  }
+]

@@ -156,6 +156,15 @@ validation, world state, and damage it chooses to send.
   `0x14568`; yaw / pitch `0x14574` / `0x14578`; health `0x145A4`; hurt
   cooldown `0x145AC`; dead flag `0x1460C`; fly guards `0x14DF5` / `0x14DF6`;
   damage/death function entry `0x1402A2BD0` (stub enters `0x1402A2BD6`).
+- **2001 anchors:** hook `0x1400793BF` (`test al,al; jne 0x140079808`, after
+  the dispatcher call; resume `0x1400793C7`), stub `0x1430DAE73`, data
+  `0x142FBC740`; DeathOrigin record `client+0x19648` (realm tag/len `+0x10`,
+  pointer `+0x18`), current realm `0xEB50` (tag) / `0xEB78` (key length) /
+  `0xEB70` (key pointer); position / previous / velocity `0x19D9C` /
+  `0x19DA8` / `0x19DB4`; health `0x19DF0`; hurt cooldown `0x19DF8`; dead
+  flag `0x19E58`; fly guards `0x1A3E9` / `0x1A3EA`; damage/death entry
+  `0x140300760` (stub enters `0x140300766`); `void` cause string
+  `0x142702975`, kind `31`.
 
 ### `.speed <1-5>` (server-owned mod)
 
@@ -206,7 +215,8 @@ validation, world state, and damage it chooses to send.
   one-token `.tp <player>` form is **not ported**: the 2001 remote-player
   render entry has no evidenced location, so the 2001 player stub only prints
   `.tp <player> is not available on this build.` and the name form is left
-  alone.
+  alone. Its 2001 stub/data are at `0x142FBC800` / `0x14313F8D0` (the earlier
+  `.data`/`.rdata` proposals were not free at runtime).
 - **1602 anchors:** hook `0x14003FB60` (offline arm `0x140041696`);
   `tp.teleport_routine = 0x14006F1C0` (was `0x140077E20`). Position /
   previous / velocity are `0x14550` / `0x1455C` / `0x14568` (was
@@ -631,7 +641,7 @@ path; these are local-emulator conveniences, not official-server mods.
 | `pose-motion` | 0.1.0 | 1 | Always sends `pose_motion` with the packed motion u64 (head pitch). |
 | `tpa-unlocker` | 1.2.0 | 6 | Bypasses Magic Mirror gates for `/tpa`, `/visit`, `/home` and the friends panel. |
 | `chat-channels` | 0.1.0 | 1 | Forces channel-aware chat sending (`channel_chat` with Global/World/Friends flags) instead of untagged `chat`. |
-| `styled-chat-format` | 0.3.0 | 9 | Rewrites native `styled_chat` entries to colored `Name >> Text` with portraits; adds four native gradient palettes; marks `.rdata` executable and enables section-sign colors. |
+| `styled-chat-format` | 0.3.0 | 9 | Rewrites native `styled_chat` entries to colored `Name >> Text` with portraits; adds four native gradient palettes; marks `.rdata` executable and enables section-sign colors. The entry formatter is ported to Rust (`styled_chat_format.format`, opt-in via `--native-mods`); the gradient hooks stay Python. |
 | `summon-1602` | 0.2.0 | 3 | Client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26`, plus `SUMMON_SYNC` ping. |
 | `back-command` | 0.1.0 | 3 | `.back`/`/back` returns to the last death point when still in the same realm; `.kill`/`/kill` dies through the client's own damage/death path. |
 | `no-splash` | 0.1.0 | 1 | Hides the native `Loading Pebble…` startup window by clearing `WS_VISIBLE` on its `CreateWindowExW` style; window, thread, message loop and teardown stay intact. |
@@ -703,6 +713,7 @@ formatter).
 | chat_notice.hook / resume | 0x1402A56C9 / 0x1402A56D1 | **0x140341AA1 / 0x140341AA9** | 0x1403E7870 / 0x1403E7878 |
 | chat_notice.continuation | 0x14029F640 | **0x14033E290** (not 0x14033E27D) | 0x1403CABC5 |
 | styled_chat.hook / resume | 0x140268BB6 / 0x140268BBB | **0x14031E4A6 / 0x14031E4AB** | 0x14038761B / 0x140387620 |
+| styled_chat.entry_copy (native hook) | - | **0x14031E4A1** (`call 0x1422A29E0`, resume 0x14031E4A6) | UNKNOWN |
 | styled_chat.color_gate | 0x14109BBF8 | **0x140B90578** | UNKNOWN |
 | chat_channels.branch | 0x14003FD76 | **0x140047CFD** | UNKNOWN |
 | pose_motion.branch | 0x1402F376D | **0x1403B786D** | UNKNOWN |

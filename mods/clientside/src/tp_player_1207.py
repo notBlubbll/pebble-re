@@ -290,10 +290,10 @@ from .slash_prefix_1207 import _Asm as _Asm2001  # noqa: E402
 
 _TPP2001 = {
     "HOOK": 0x1400793A2,
-    "PLAYER_STUB_ADDRESS": 0x1430DAE73,       # .rdata zero run (0x303)
-    "PLAYER_STUB_LIMIT": 0x303,
-    "PLAYER_DATA_ADDRESS": 0x142FE2D4D,       # neighbouring .rdata zero run (0x24B)
-    "PLAYER_DATA_LIMIT": 0x24B,
+    "PLAYER_STUB_ADDRESS": 0x142FBC800,       # free tail of the .rdata gradient run
+    "PLAYER_STUB_LIMIT": 0x180,
+    "PLAYER_DATA_ADDRESS": 0x14313F8D0,       # .rdata zero run
+    "PLAYER_DATA_LIMIT": 0x130,
     "COORD_STUB": 0x1433F6800,
     "EPILOGUE": 0x140079808,
     "PRINTER": 0x1403243D0,
