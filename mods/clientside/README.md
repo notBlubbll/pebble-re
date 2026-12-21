@@ -88,7 +88,7 @@ default roster (opt in with `--archived`):
 | `creative-unlocker` | 24 | local command gates (`/day`, `/night`, `/time`, `/weather`, `/visit`, operator block) + creative-inventory unlock |
 | `test-realm` | 1 | optional `/test` owner-gate bypass (unverified) |
 | `v-trigger` | 2 | experimental `/v` trigger (reserved ping nonce read by the proxy/emulator as a vanish toggle) |
-| `tp-command` | 2 | `.tp` / `/tp` coordinate teleport (including `~` relative coordinates) |
+| `tp-command` | 4 | `.tp` / `/tp` coordinate teleport (including `~` relative coordinates) and the 1602 player-name form (2001 forwards `.tp <player>` to the server) |
 | `god-mode` | 3 | `.godmode` / `.god` damage immunity + `.heal` |
 | `slash-prefix` | 16 | single `/` custom-command prefix, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/setspawn`/`/spawnpoint`, `/clearchat`/`/cc`/`/cls`, `/summon` -> `.s`, `/hub` routing; `//` WorldEdit routing (incl. `//replace`) only in local routing - server routing leaves `//` untouched |
 | `pose-motion` | 1 | always sends `pose_motion` with the packed motion u64 (including head pitch) |

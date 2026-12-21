@@ -282,9 +282,11 @@ def make_hook_jump(address=PLAYER_STUB_ADDRESS):
 # build 2001: the chat chain was refactored (hook 0x1400793A2, rax = text,
 # rdx = length, rbx = client).  The remote-player render entry the 1602 stub
 # reads (client+0x1180/+0x1188, id at entry+0x58/+0x60, pose at entry-0x10) has
-# no evidenced 2001 location yet, so the name form is not ported: the 2001
-# player stub only recognizes `.tp <one name token>` and says so; the
-# coordinate form (tp_bridge) still handles `.tp x y z`.
+# no evidenced 2001 location (docs/builds/2001/remote-players.md).  The SERVER
+# already knows every player's pose and realm, so `.tp <player>` is a server
+# command on 2001: this stub recognizes the name form only to hand it back to
+# the game dispatcher untouched (no local snap, no local reply).  The
+# coordinate form still goes to the tp_bridge stub.
 # --------------------------------------------------------------------------- #
 from .slash_prefix_1207 import _Asm as _Asm2001  # noqa: E402
 
@@ -296,19 +298,29 @@ _TPP2001 = {
     "PLAYER_DATA_LIMIT": 0x130,
     "COORD_STUB": 0x1433F6800,
     "EPILOGUE": 0x140079808,
+    "FALL": 0x1400793AB,                      # dispatcher continuation after the hook
     "PRINTER": 0x1403243D0,
-    "MSG": b"\xc2\xa7c.tp <player> is not available on this build.",
+    # Reserved: the 2001 stub never prints it, but the data patch keeps the
+    # verified tp-command patch set (and its dry-run count) intact.
+    "MSG": b"\xc2\xa7c.tp <player> is handled by the server.",
 }
 
 
 def _make_player_stub_2001(address):
+    """Hand `.tp <one name token>` back to the dispatcher; keep coordinates local.
+
+    On 2001 there is no reliable client-side pose store for other players, so
+    the name form must reach the server like any unconsumed dot command.  The
+    stub only classifies the line: one non-coordinate token falls through to
+    ``FALL`` (rax/rdx restored), everything else goes to the coordinate stub.
+    """
     if address != _TPP2001["PLAYER_STUB_ADDRESS"]:
         raise ValueError("tp player stub is assembled for the fixed 2001 .rdata address")
     a = _Asm2001(address)
-    a.emit("50")                       # push rax
-    a.emit("52")                       # push rdx
+    a.emit("50")                       # push rax (text)
+    a.emit("52")                       # push rdx (length)
     a.emit("4883fa05")                 # cmp rdx, 5
-    a.jcc("82", "fall")                # jb fall
+    a.jcc("82", "coord")               # jb coord
     a.emit("4989c2")                   # mov r10, rax
     a.emit("4989d3")                   # mov r11, rdx
     a.emit("418b02")                   # mov eax, [r10]
@@ -316,7 +328,7 @@ def _make_player_stub_2001(address):
     a.emit("3d2e747020")               # cmp eax, '.tp '
     a.jcc("84", "prefix")              # je
     a.emit("3d2f747020")               # cmp eax, '/tp '
-    a.jcc("85", "fall")                # jne fall
+    a.jcc("85", "coord")               # jne coord
     a.label("prefix")
     a.emit("4983c204")                 # add r10, 4
     a.emit("4983eb04")                 # sub r11, 4
@@ -331,7 +343,7 @@ def _make_player_stub_2001(address):
     a.jcc("84", "adv")                 # je
     a.emit("41ffc1")                   # inc r9d
     a.emit("4183f902")                 # cmp r9d, 2
-    a.jcc("83", "fall")                # jae fall
+    a.jcc("83", "coord")               # jae coord (more than one token)
     a.label("tok")
     a.emit("4d85db")                   # test r11, r11
     a.jcc("84", "done")                # jz done
@@ -349,21 +361,18 @@ def _make_player_stub_2001(address):
     a.jmp("loop")
     a.label("done")
     a.emit("4183f901")                 # cmp r9d, 1
-    a.jcc("85", "fall")                # jne fall
-    a.emit("4889d9")                   # mov rcx, rbx
-    a.lea("rdx", "msg")
-    a.emit("41b8" + struct.pack("<I", len(_TPP2001["MSG"])).hex())   # mov r8d, len
-    a.call(_TPP2001["PRINTER"])
-    a.jmp("epilogue")
-    a.label("fall")
+    a.jcc("85", "coord")               # jne coord
+    # Exactly one name token: restore the dispatcher registers and let the
+    # game forward the line to the server.  The player form is never consumed.
     a.emit("5a")                       # pop rdx
     a.emit("58")                       # pop rax
-    a.jmp("coord")
-    a.label("epilogue")
-    a.jmp("epilogue_abs")
-    code = a.finish({"msg": _TPP2001["PLAYER_DATA_ADDRESS"],
-                     "coord": _TPP2001["COORD_STUB"],
-                     "epilogue_abs": _TPP2001["EPILOGUE"]})
+    a.jmp("fall_abs")
+    a.label("coord")
+    a.emit("5a")                       # pop rdx
+    a.emit("58")                       # pop rax
+    a.jmp("coord_abs")
+    code = a.finish({"fall_abs": _TPP2001["FALL"],
+                     "coord_abs": _TPP2001["COORD_STUB"]})
     return code, _TPP2001["MSG"]
 
 
