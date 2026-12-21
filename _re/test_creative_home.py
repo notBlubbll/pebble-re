@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent
 PLAYER = "00000000000000000000000000000002"
 OTHER = "00000000000000000000000000000001"
 HALL = {"kind": "hall"}
+HUB_DIM = {"kind": "dimension", "key": "zhub"}
 HOME = {"kind": "home", "owner": PLAYER}
 FLAT = "flat-" + PLAYER
 FLAT_OTHER = "flat-" + OTHER
@@ -223,7 +224,7 @@ class CreativeHome(unittest.TestCase):
         self.assertEqual(self.wire.until("game_mode")["mode"], "survival")
         self.enter_flat()
         joined, mode, saved = self.leave_flat(".hub")
-        self.assertEqual(joined["realm"], HALL)
+        self.assertEqual(joined["realm"], HUB_DIM)
         self.assertEqual(mode, "survival")
 
     def test_slot_swap_routes_saves_and_reconnects_both_ways(self):
@@ -240,7 +241,7 @@ class CreativeHome(unittest.TestCase):
         self.assertEqual(self.saved_slot("creative"), CREATIVE_SAVE)
         self.assertEqual(self.saved_slot(), NORMAL_SAVE)
         joined, mode, saved = self.leave_flat(".hub")
-        self.assertEqual(joined["realm"], HALL)
+        self.assertEqual(joined["realm"], HUB_DIM)
         self.assertEqual(mode, "survival")
         self.assertEqual(saved, NORMAL_SAVE)
 
@@ -269,7 +270,7 @@ class CreativeHome(unittest.TestCase):
         self.reconnect()
         self.download_progress()
         self.wire.send({"type": "join", "realm": FLAT_REALM})
-        self.assertEqual(self.wire.until("joined")["realm"], HALL)
+        self.assertEqual(self.wire.until("joined")["realm"], HUB_DIM)
 
     def test_visit_another_players_creative_home(self):
         self.join(self.wire, HALL)
