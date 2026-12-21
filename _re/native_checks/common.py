@@ -86,10 +86,14 @@ def emulate_jmp_trampoline(dll, alignment, skip=False, patch=None):
     """Run the real mid-function trampoline bytes from ``dll`` in unicorn.
 
     ``alignment`` is the hook site's ``rsp % 16`` (0 or 8: a mid-function entry
-    can be either).  ``skip`` seeds ``r9 == 1`` so the fake handler returns
+    can be either).      ``skip`` seeds ``r9 == 1`` so the fake handler returns
     ``ACTION_SKIP``.  ``patch`` is an optional ``(find, replace)`` byte edit
-    applied to the trampoline (the negative control that breaks the dynamic
-    alignment).
+    applied to the first occurrence of ``find``, which must lie in the
+    trampoline prologue before the handler ``call`` (the negative control that
+    breaks the dynamic alignment).  Anchoring on "the first occurrence at the
+    trampoline entry" keeps the control deterministic as the DLL grows: the
+    prologue is emitted first, so a look-alike later in the probe window can
+    never be patched instead.
 
     Returns the comparable fields used by the checks: ``path`` (which sentinel
     was reached), ``rsp_restored``, ``flags``, ``gprs_restored``,
@@ -132,8 +136,14 @@ def emulate_jmp_trampoline(dll, alignment, skip=False, patch=None):
     call_at = calls[0]
     if patch is not None:
         find, replace = patch
-        assert code.count(find) == 1, f"negative-control bytes not unique: {find.hex()}"
-        machine.mem_write(tramp + code.index(find), replace)
+        index = code.find(find)
+        assert index != -1, f"negative-control bytes not found: {find.hex()}"
+        # The trampoline starts exactly at `tramp`, so its prologue is the
+        # first bytes in `code`: the first occurrence of a prologue instruction
+        # is the real one, whatever look-alikes the rest of the window holds.
+        assert index < call_at, (
+            f"negative-control bytes not in the prologue: {find.hex()} at {index:#x}")
+        machine.mem_write(tramp + index, replace)
 
     # The fake handler must be mapped outside the DLL image and within rel32
     # of the trampoline's `call` (the image grows as native mods are added).
