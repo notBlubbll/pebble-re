@@ -1,0 +1,21 @@
+[
+  {
+    "id": "summon_1602.dot_s",
+    "mod": "summon-1602",
+    "hook_va": "0x14003FB7C",
+    "original": "4c89f94889fa",
+    "entry": "jmp",
+    "resume_va": "0x14003FB82",
+    "skip_va": "0x140046DB7",
+    "original_export": "PEBBLE_ORIGINAL_SUMMON_1602",
+    "skip_export": "PEBBLE_SKIP_SUMMON_1602",
+    "trampoline_export": "PEBBLE_TRAMP_SUMMON_1602",
+    "exclude_patches": [
+      ["summon-1602", "hook"],
+      ["summon-1602", "stub"],
+      ["summon-1602", "name-table"]
+    ],
+    "builds": ["1602"],
+    "description": "Mid-function hook at 0x14003FB7C (mov rcx,r15; mov rdx,rdi before the dispatcher call). Parses .s <mob> against the embedded 1602 name table, spawns the mob or critter 1.5 units east/south of the player, sends the SYNC ping nonce and jumps to the chat epilogue; every non-match replays the displaced instructions and resumes at the call."
+  }
+]

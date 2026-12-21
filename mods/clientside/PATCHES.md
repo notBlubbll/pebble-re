@@ -186,6 +186,12 @@ dispatcher return `0x14006ECD5`. The proxy and emulator read the reserved
 nonce as a private vanish toggle. The trigger path is experimental and
 unverified in a real client.
 
+Native: `v_trigger.vanish` (`Entry::Jmp` at `0x14006CF7C`, opt-in with
+`--native-mods`) replaces `stub` and `hook`. It always selects the
+continuation with `Action::Skip` (the displaced `je` is a relative branch and
+cannot be replayed by the continuation sled) and reads the hook-site `rsp`
+from `JmpContext` for the message buffer.
+
 ## `tp-command` - coordinate and player-name teleport without a client gate
 
 Version 0.3.0, 4 patches. The hook is on the chat-submit path at
@@ -249,6 +255,15 @@ The damage hook jumps to `stub+0x13C` from the local damage/death function
 is 1 (Hall), the stub returns immediately, skipping health loss, knockback,
 hurt cooldown and death. Otherwise it replays the three overwritten pushes and
 resumes at `0x1402A2BD6`. The Hall exemption applies even when the flag is off.
+
+Native: `god_mode.chat` (`Entry::Jmp` at `0x14003FB6D`, opt-in with
+`--native-mods`)
+replaces `chat-hook`: the handler parses the line, toggles the flag, runs
+`.heal` through the max-health routine and the printer, and selects its
+continuation (call site, next hook or epilogue) itself. `god_mode.damage`
+replaces `damage-hook` when requested. The `stub` patch stays in both cases -
+it writes the flag byte `0x142B8EAAB` that both hooks read, and the launcher
+only makes that page writable because of it.
 
 Build 2001 (`2026122001`) is supported through the per-build table. The chat
 hook is the plain-chat path entry `0x140079466` (`lea rax,[rsp+0x190]`,
@@ -333,6 +348,15 @@ applied but two stubs differ: the main stub's shift block becomes
 the WorldEdit router becomes an inert `mov rcx,[rsp+0x70]; jmp 0x1400416AE`
 (replay + resume). The `.rsrc` helper is therefore unreachable in server mode
 and `//pos1` reaches the server's own WorldEdit verbatim.
+
+Three of these patches are superseded when the corresponding native hook is
+selected (`--native-mods slash_prefix.router,slash_prefix.tick`):
+`slash-we-replace` and `slash-we-replace-hook` by `slash_prefix.router`, and
+`tick-hook` by `slash_prefix.tick`. The WorldEdit router native handler has no
+launch-mode variant, so it is only selected in local routing; in server mode
+the Python inert router must stay. `spawn-helper` is still written (the chat
+stub jumps into it), so the tick handler shares its data at fixed VAs and the
+section-padding patches are all still required.
 
 | patch | location | original | replacement |
 |---|---|---|---|
@@ -558,6 +582,25 @@ render the literal `e` (previously `7`) in the gradient. The entry's look at
 `0x140B90578` in draw routine `0x140B900B0` is NOPed so section-sign colors
 render in styled chat text and names.
 
+Build 2001 re-links the same code: hook `0x14038761B` (the 1602
+`0x14031E490..0x14031E4D3` block is instruction-identical at
+`0x140387605..0x140387648`), resume `0x140387620`, chat Vec
+`0x19200/0x19208/0x19210`, alloc `0x141AA4420` / dealloc `0x141AA4430`
+(the same jmp-thunk block, called as the deallocator at `0x14038768C`),
+stub `0x14270FD60`, stub-extra `0x142710150`, gradient code `0x142FBC47F`.
+The color gate is `0x140D8EF58` (`74 16`, a short `je`, so 2 x `90`) inside
+the 2001 text-draw function `0x140D8EB80` (called by the style hook at
+`0x140AE58F1`; 1602: `0x140B900B0` called at `0x1407F28E1`) - the same
+`cmp byte [rsp+0x210],0` / `cmp r9d,0xa7` pair, and BN HLIL reads
+`if (arg14 == 0 || r9_3 != 0xa7)`. The gradient style/color hooks are
+`0x140AE58FB`/`0x1406A9718` (same original bytes, same resume blocks
+`0x140AE5903`/`0x1406A97C5`); the `roundf` thunk is `0x1425E0CB0` (1602
+`0x1422A2B28` -> IAT `0x142B619E0`; 2001 IAT `0x1433C8A18`); the 1.0f/255.0f
+constants live in the style hook's padding. The gradient selector byte is
+the last byte of the `.tls` padding (`0x1433CD1FF`, after hub-speed's
+`0x1433CD010+0x1A1` stub): `.tls` is writable, so the selector works in both
+memory and `--copy` mode.
+
 The entry formatter is also available as a Rust native hook
 (`styled_chat_format.format`, `--native-mods`): it hooks the 0xB8-byte entry
 copy call at `0x14031E4A1` (resume `0x14031E4A6`), performs the copy and the
@@ -589,6 +632,12 @@ horse 7, deer 8) are table entries with kind | 0x80 and spawn locally through
 the 0x3b8-byte critter collection spawner `0x140C9DED0` (manager
 `client+0x778`). Anything else (notably `.s item ...`) resumes the original
 path (`0x14003FB82`).
+
+Native: `summon_1602.dot_s` (`Entry::Jmp` at `0x14003FB7C`, opt-in with
+`--native-mods`) replaces `stub`, `name-table` and `hook`; the name table is
+embedded in the Rust module and no-match lines continue through the launcher's
+continuation sled to `0x14003FB82`. The Python stub stays the oracle
+(`--no-native` restores all three patches).
 
 ## `summon-unlocker` - obsolete 1207 mod
 
@@ -690,6 +739,7 @@ stay the 1602 table). Full address evidence is in
 | `pose-motion` | yes | 1 | branch `0x1403F6144`; pose latch `0xC68A`, motion variant `0x60` vs pose `0x5F` |
 | `chat-channels` | yes | 1 | branch `0x14004FBBC`; channel latch `0xC959`, channel flags `0x18A93`/`0x18A94` |
 | `back-command` | yes | 3 | `/back` reads the 2001 DeathOrigin record `client+0x19648` (realm tag/len `+0x10`, pointer `+0x18`, `-2` = none) and compares it with the current realm Option `client+0xEB50` (tag), key pointer `+0xEB70`, key length `+0xEB78`; `/kill` jumps to `0x140300766` (past god mode's entry guard) with lethal damage, the `void` cause (entry 31 of the 43-entry table `0x1427029C8`, string `0x142702975`) and the cause kind/length on the stack. Hook `0x1400793BF` (`test al,al; jne`, after the dispatcher), stub `0x1430DAE73` (`.rdata` run), data `0x142FBC740` (gradient run tail) |
+| `styled-chat-format` | yes | 9 | entry hook `0x14038761B` (resume `0x140387620`), chat Vec `0x19200/0x19208/0x19210`, color-parse gate `0x140D8EF58` (`74 16`, 2 x `90`), gradient style/color hooks `0x140AE58FB`/`0x1406A9718`, alloc `0x141AA4420` / dealloc `0x141AA4430`, stub `0x14270FD60`, stub-extra `0x142710150`, gradient code `0x142FBC47F` (shared run), gradient selector `0x1433CD1FF` (last byte of `.tls` padding) |
 
 2001 anchors for these mods: chat-submit `0x140079310`, dispatcher
 `0x1403F6350`, trimmer `0x1417E3320`, teleport routine `0x14007C050`, printer

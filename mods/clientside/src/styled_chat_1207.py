@@ -33,7 +33,12 @@ actual head portrait in front.  The hook replaces the 5-byte
 executable).  A second patch NOPs
 the six-byte color-parse gate at 0x140b90578 in the text draw routine
 0x140b900b0, forcing section-sign color parsing for styled chat text and
-sender names.  Exact 2026121602 build only (SHA-256 ddda...23bd).
+sender names. Exact 2026121602 build only (SHA-256 ddda...23bd).
+
+Build 2001 (SHA-256 25bc...1816) is a re-link of the same stubs, hooks and
+palette code: same instruction streams, 2001 addresses for the hook sites, the
+chat Vec, the allocator and the `roundf` thunk (the per-build `_2001` table and
+`BUILDS` entry at the end of the module carry every value with its evidence).
 """
 import hashlib
 import struct
@@ -164,3 +169,159 @@ def patch_image(source):
     result[hook:hook + len(ORIGINAL)] = make_hook_jump()
     result[color:color + len(COLOR_PARSE_PATCH)] = COLOR_PARSE_PATCH
     return bytes(result)
+
+
+# --------------------------------------------------------------------------- #
+# build 2001 (2026122001, SHA-256 25bc...1816)
+# --------------------------------------------------------------------------- #
+# Evidence (pristine 2001 exe):
+#   * styled_chat entry append: the 1602 code at 0x14031E490..0x14031E4D3 is
+#     instruction-for-instruction identical at 0x140387605..0x140387648
+#     (`add ecx,[rsi+0x19208]` / `mov r8d,0xb8` / call memcpy / `lea rdx,[r12+1]`
+#     / `mov [r14+0x19210],rdx` / `imul rcx,r12,0xb8`), so HOOK=0x14038761B,
+#     RESUME=0x140387620 and the entry is still 0xb8 bytes with text at
+#     +0/+8/+0x10, from-name at +0x18/+0x20/+0x28, style at +0x38 (the entry
+#     builder at 0x14038758F stores the from-name String to [rsp+0x58]=entry
+#     +0x18 and the style byte to [rsp+0x78]=entry+0x38).
+#     The chat Vec is client+0x19200 cap / +0x19208 ptr / +0x19210 len
+#     (0x1602: 0x13848/0x13850/0x13858).
+#   * ALLOC/DEALLOC: 0x141AA4420/0x141AA4430 is the same jmp-thunk block as the
+#     1602 0x141777B10/0x141777B20 (`jmp 0x142558A50`, `jmp 0x142558AC0`, ...,
+#     ret); 0x141AA4430 is called as the Rust deallocator right after the hook
+#     at 0x14038768C with (rcx=ptr, rdx=len, r8d=1).
+#   * color-parse gate: 1602 0x140B90570..0x140B90585 is identical at
+#     0x140D8EF50..0x140D8EF61 (`cmp byte [rsp+0x210],0` / je / `cmp r9d,0xa7`
+#     / jne); BN HLIL of the 2001 text-draw function 0x140D8EB80 (called by the
+#     style hook at 0x140AE58F1; 1602: 0x140B900B0 called at 0x1407F28E1) reads
+#     `label_140d8ef50: if (arg14 == 0 || r9_3 != 0xa7)`.  The NOP'd je is
+#     0x140D8EF58 `0f8412000000`.
+#   * gradient style hook: 1602 0x1407F28EB `c744247400000000 ... e955 3b06fe`
+#     is identical at 0x140AE58FB (same 8-byte original, same resume 0x140AE5903).
+#   * gradient color hook: 1602 0x1404C0C78 `0f57ff0f57c9f30f5fc8 ...` is
+#     identical at 0x1406A9718, and the block after it 0x1406A97C5 is the same
+#     epilogue as 1602 0x1404C0D25.
+#   * roundf thunk: 1602 0x1422A2B28 is `jmp [rip+..]` to the roundf IAT slot
+#     0x142B619E0; the 2001 roundf slot is 0x1433C8A18 and its only thunk is
+#     0x1425E0CB0.
+_2001 = {
+    "SOURCE_SHA256": "25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816",
+    "HOOK": 0x14038761B,
+    "RESUME": 0x140387620,
+    "STUB_ADDRESS": 0x14270FD60,          # rdata_block + 0x37
+    "STUB_EXTRA_ADDRESS": 0x142710150,    # rdata_block + 0x427
+    "ALLOC": 0x141AA4420,
+    "DEALLOC": 0x141AA4430,
+    "CHAT_VEC_PTR": 0x19208,
+    "COLOR_PARSE_VA": 0x140D8EF58,
+    "COLOR_PARSE_ORIGINAL": bytes.fromhex("7416"),   # je short (2001 folded the two tests)
+    "COLOR_PARSE_PATCH": b"\x90\x90",
+    "GRADIENT_SELECTOR_ADDRESS": 0x1433CD1FF,   # last byte of tls_padding (writable .tls)
+    "GRADIENT_STYLE_HOOK_VA": 0x140AE58FB,
+    "GRADIENT_COLOR_HOOK_VA": 0x1406A9718,
+    "GRADIENT_CAVE_ADDRESS": 0x142FBC47F,
+    "ROUNDF": 0x1425E0CB0,
+    "STYLE_RESUME": 0x140AE5903,
+    "PALETTE_RESUME": 0x1406A97C5,
+}
+
+
+def _relink(blob, old_base, new_base, fixups):
+    """Rewrite rel32 fields; each fixup is (field_offset, old_target, new_target)."""
+    out = bytearray(blob)
+    for at, expected, target in fixups:
+        rel = struct.unpack_from("<i", out, at)[0]
+        got = old_base + at + 4 + rel
+        if got != expected:
+            raise ValueError(f"unexpected rel32 target at {old_base + at:#x}: {got:#x}")
+        struct.pack_into("<i", out, at, target - (new_base + at + 4))
+    return bytes(out)
+
+
+def _make_stub_2001(address=_2001["STUB_ADDRESS"]):
+    if address != _2001["STUB_ADDRESS"]:
+        raise ValueError("styled-chat 2001 stub is assembled for the fixed .rdata cave")
+    stub = bytearray(STUB)
+    if struct.unpack_from("<I", stub, 3)[0] != 0x13850:
+        raise ValueError("unexpected 1602 chat Vec displacement")
+    struct.pack_into("<I", stub, 3, _2001["CHAT_VEC_PTR"])
+    return _relink(stub, STUB_ADDRESS, address, (
+        (0xAE, ALLOC, _2001["ALLOC"]),
+        (0x119, ALLOC, _2001["ALLOC"]),
+        (0x1B7, DEALLOC, _2001["DEALLOC"]),
+        (0x1D3, DEALLOC, _2001["DEALLOC"]),
+        (0x219, RESUME, _2001["RESUME"]),
+    ))
+
+
+def _make_stub_extra_2001(address=_2001["STUB_EXTRA_ADDRESS"]):
+    if address != _2001["STUB_EXTRA_ADDRESS"]:
+        raise ValueError("styled-chat 2001 extra stub is assembled for the fixed .rdata cave")
+    return _relink(_STUB_EXTRA, STUB_EXTRA_ADDRESS, address, (
+        (0x7E, ALLOC, _2001["ALLOC"]),
+        (0xBE, ALLOC, _2001["ALLOC"]),
+    ))
+
+
+def _make_gradient_code_2001():
+    """Re-link the gradient code to 2001 addresses (same instruction stream)."""
+    base = _2001["GRADIENT_CAVE_ADDRESS"]
+    style = _relink(_STYLE_HOOK, GRADIENT_CAVE_ADDRESS, base, (
+        (0x12, GRADIENT_SELECTOR_ADDRESS, _2001["GRADIENT_SELECTOR_ADDRESS"]),
+        (0x1B, 0x1407F28F3, _2001["STYLE_RESUME"]),
+    ))
+    palette = _relink(_PALETTE_STUB, GRADIENT_CAVE_ADDRESS + 0x41, base + 0x41, (
+        (0x0B, 0x142372530, base + 0x1F),      # 1.0f, stored in the hook padding
+        (0x16, GRADIENT_SELECTOR_ADDRESS, _2001["GRADIENT_SELECTOR_ADDRESS"]),
+        (0x2A, 0x14278EFC0, base + 0x241),     # palette table
+        (0x47, 0x1422A2B28, _2001["ROUNDF"]),
+        (0x56, 0x14237253C, base + 0x23),      # 255.0f, stored in the hook padding
+        (0x7F, 0x1422A2B28, _2001["ROUNDF"]),
+        (0x8E, 0x14237253C, base + 0x23),
+        (0xB8, 0x1422A2B28, _2001["ROUNDF"]),
+        (0xC7, 0x14237253C, base + 0x23),
+        (0xF6, 0x1404C0D25, _2001["PALETTE_RESUME"]),
+    ))
+    head = bytearray(style.ljust(0x41, b"\0"))
+    head[0x1F:0x27] = struct.pack("<ff", 1.0, 255.0)
+    return bytes(head) + palette.ljust(0x200, b"\0") + _GRADIENT_TABLE
+
+
+def _make_gradient_style_patch_2001():
+    return relative(b"\xe9", _2001["GRADIENT_STYLE_HOOK_VA"],
+                    _2001["GRADIENT_CAVE_ADDRESS"]) + b"\x90" * 3
+
+
+def _make_gradient_color_patch_2001():
+    return relative(b"\xe9", _2001["GRADIENT_COLOR_HOOK_VA"],
+                    _2001["GRADIENT_CAVE_ADDRESS"] + 0x41) + b"\x90" * 4
+
+
+def _make_hook_jump_2001():
+    return relative(b"\xe9", _2001["HOOK"], _2001["STUB_ADDRESS"])
+
+
+BUILDS = {
+    "2001": {
+        "SOURCE_SHA256": _2001["SOURCE_SHA256"],
+        "HOOK": _2001["HOOK"],
+        "RESUME": _2001["RESUME"],
+        "STUB_ADDRESS": _2001["STUB_ADDRESS"],
+        "STUB_EXTRA_ADDRESS": _2001["STUB_EXTRA_ADDRESS"],
+        "ALLOC": _2001["ALLOC"],
+        "DEALLOC": _2001["DEALLOC"],
+        "COLOR_PARSE_VA": _2001["COLOR_PARSE_VA"],
+        "COLOR_PARSE_ORIGINAL": _2001["COLOR_PARSE_ORIGINAL"],
+        "COLOR_PARSE_PATCH": _2001["COLOR_PARSE_PATCH"],
+        "GRADIENT_SELECTOR_ADDRESS": _2001["GRADIENT_SELECTOR_ADDRESS"],
+        "GRADIENT_STYLE_HOOK_VA": _2001["GRADIENT_STYLE_HOOK_VA"],
+        "GRADIENT_STYLE_HOOK_PATCH": _make_gradient_style_patch_2001(),
+        "GRADIENT_COLOR_HOOK_VA": _2001["GRADIENT_COLOR_HOOK_VA"],
+        "GRADIENT_COLOR_HOOK_PATCH": _make_gradient_color_patch_2001(),
+        "GRADIENT_CAVE_ADDRESS": _2001["GRADIENT_CAVE_ADDRESS"],
+        "STUB": _make_stub_2001(),
+        "_STUB_EXTRA": _make_stub_extra_2001(),
+        "GRADIENT_CODE": _make_gradient_code_2001(),
+        "make_stub": _make_stub_2001,
+        "make_hook_jump": _make_hook_jump_2001,
+    },
+}
