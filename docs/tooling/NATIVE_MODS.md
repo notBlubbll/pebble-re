@@ -841,9 +841,9 @@ Verified on this machine (2026-12-21, build 2103 `native-slash-2103`):
   into the DLL needs the main-stub port, not this one.
 * `_re/test_slash_prefix_1207.py`: 59 tests pass, including a check that
   zeroing the superseded pieces leaves every chat-chain path unchanged.
-* Launcher dry run on 2103: `Verified 86 patches from 9 mod(s)` without native
-  hooks, `79` with `--native-mods slash_prefix.router,slash_prefix.tick`
-  (`--native-mods all` selects exactly those two on 2103), `86` again with
+* Launcher dry run on 2103: `Verified 102 patches from 12 mod(s)` without
+  native hooks, `95` with `--native-mods slash_prefix.router,slash_prefix.tick`
+  (`--native-mods all` selects exactly those two on 2103), back to `102` with
   `--no-native`. 1602 unchanged (75 / 72).
 
 
