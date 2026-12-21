@@ -657,6 +657,16 @@ embedded in the Rust module and no-match lines continue through the launcher's
 continuation sled to `0x14003FB82`. The Python stub stays the oracle
 (`--no-native` restores all three patches).
 
+**Build 2001** (same mod, `BUILDS["2001"]`): 4 patches - `stub` at
+`0x14270FF80`, `name-table` at `0x142E0AE97` and the two local-command rows
+`local-row-summon` / `local-row-s` at `0x142E0AB14` / `0x142E0AB28` (no chat
+hook of its own; see [`docs/builds/2001/mob-spawn.md`](../../docs/builds/2001/mob-spawn.md)).
+The handler is assembled for the slash-prefix choke point
+(`rsi` text, `rdi` length, `rbx` client), spawns through `0x140ABBF00`
+(`client+0x4C0`, `client+0xFBF0`, position `client+0x19D9C`) and sends the
+`Ping` discriminant `0x69` with the same `SUMMON_SYNC` nonce through
+`0x140FC7220` (`client+0x6B08`). Critter names fall through on 2001.
+
 ## `summon-unlocker` - obsolete 1207 mod
 
 The 1207 `summon-unlocker` (`summon_unlock_1207.py`, still pinned to the 1207
@@ -751,7 +761,7 @@ stay the 1602 table). Full address evidence is in
 
 | mod | 2001 table | patches | notes |
 |---|---|---:|---|
-| `slash-prefix` | yes | 20 | same feature set; the 2001 chat chain is at `0x14007938D` (main), `0x1400793AB` (WorldEdit router), helper/trampoline/clear in the `.reloc` mapped tail. It also owns the pre-dispatch local-command scan/table, miss router and handler router in `.pdata`/`.xdata` padding; god-mode and back-command claim table rows (T-chat bypasses this chain in-game - see `docs/builds/2001/commands-anchors.md`) |
+| `slash-prefix` | yes | 23 | same feature set; the 2001 chat chain is at `0x14007938D` (main), `0x1400793AB` (WorldEdit router), helper/trampoline/clear in the `.reloc` mapped tail. It also owns the pre-dispatch local-command scan/table, miss router and handler router in `.pdata`/`.xdata` padding; god-mode and back-command claim table rows. The T-chat input routing (`0x14004D9AC`, stub at `0x1433C5BEE`) lets lines starting with `.` enter the same chain as `/` lines - see `docs/builds/2001/commands-anchors.md` |
 | `tp-command` | yes | 4 | `.tp x y z` works (`0x14007C050` teleport); `.tp <player>` is **not ported** (the remote-player render entry has no evidenced 2001 location) and the player stub says so. The 2001 player stub/data moved off the `.data`/`.rdata` proposals that were not free at runtime: stub `0x142FBC800` (gradient run tail), data `0x14313F8D0` |
 | `god-mode` | yes | 6 | chat hook `0x140079466` (continuation `0x14007946E`), damage hook `0x140300760` (resume `0x140300766`), max-health `0x1400E96C0`, health `0x19DF0`, realm `0x6DC0`, stub `0x1433F6910`; three local-table rows (`godmode`, `god`, `heal`) so the dispatcher never sees them |
 | `pose-motion` | yes | 1 | branch `0x1403F6144`; pose latch `0xC68A`, motion variant `0x60` vs pose `0x5F` |

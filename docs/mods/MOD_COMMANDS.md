@@ -75,6 +75,13 @@ With the `slash-prefix` mod loaded:
 - Plain dot commands (`.godmode`, `.speed`, `.give`, ...) still work without
   `slash-prefix` for commands that the stock client forwards as plain chat.
   Unknown single-slash commands are normally eaten by the stock client.
+- **Build 2001 chat box:** the 2001 client originally routed only lines
+  starting with `/` into its command chain; a line starting with `.` typed in
+  the same box was sent as ordinary chat (the server logged
+  `unknown cheat command: .godmode`). `slash-prefix` widens that first-byte
+  test, so `.foo` now enters the chain exactly like `/foo`, and `//foo` is
+  unchanged. Commands the chain does not consume are still forwarded to the
+  server as chat, as before. Plain chat (no `.`/`/` prefix) is unaffected.
 
 ### Proxy and local server
 
@@ -225,7 +232,11 @@ validation, world state, and damage it chooses to send.
   render entry has no evidenced location, so the 2001 player stub only prints
   `.tp <player> is not available on this build.` and the name form is left
   alone. Its 2001 stub/data are at `0x142FBC800` / `0x14313F8D0` (the earlier
-  `.data`/`.rdata` proposals were not free at runtime).
+  `.data`/`.rdata` proposals were not free at runtime). The 2001 online roster
+  is `client+0xB728` (0x50-byte records: id `+0x28`/`+0x30`, name
+  `+0x40`/`+0x48`), and `client+0xD9B0` is the dimension directory (0x180-byte
+  records), not a player list - see
+  [`docs/builds/2001/remote-players.md`](../builds/2001/remote-players.md).
 - **1602 anchors:** hook `0x14003FB60` (offline arm `0x140041696`);
   `tp.teleport_routine = 0x14006F1C0` (was `0x140077E20`). Position /
   previous / velocity are `0x14550` / `0x1455C` / `0x14568` (was
@@ -278,6 +289,15 @@ proxy's item-entity mirror.
   36-entry table at `0x141F366B0` and could spawn mobs client-side. That
   implementation is 1207-pinned and not part of the 1602 default set; the
   1207 mob name/id lists do not apply to 1602.
+- **Build 2001:** `summon-1602` 0.3.0 ports the mob path: the spawner is
+  `0x140ABBF00` (`client+0x4C0` container, `client+0xFBF0` registry,
+  `client+0x19D9C` position) and the `SUMMON_SYNC` ping uses discriminant
+  `0x69` through `0x140FC7220` (`client+0x6B08`). There is no dedicated chat
+  hook: the command claims rows 5 (`summon`) and 6 (`s`) in slash-prefix's
+  2001 local-command table, so `.s`, `.summon`, `/s` and `/summon` all reach
+  the same handler. The critter collection has no located 2001 spawner yet,
+  so critter names fall through. Recipe:
+  [`docs/builds/2001/mob-spawn.md`](../builds/2001/mob-spawn.md).
 
 ### Slash-prefix direct commands
 
@@ -663,7 +683,7 @@ path; these are local-emulator conveniences, not official-server mods.
 | `tpa-unlocker` | 1.2.0 | 6 | Bypasses Magic Mirror gates for `/tpa`, `/visit`, `/home` and the friends panel. |
 | `chat-channels` | 0.1.0 | 1 | Forces channel-aware chat sending (`channel_chat` with Global/World/Friends flags) instead of untagged `chat`. |
 | `styled-chat-format` | 0.3.0 | 9 | Rewrites native `styled_chat` entries to colored `Name >> Text` with portraits; adds four native gradient palettes; marks `.rdata` executable and enables section-sign colors. The entry formatter is ported to Rust (`styled_chat_format.format`, opt-in via `--native-mods`); the gradient hooks stay Python. |
-| `summon-1602` | 0.2.0 | 3 | Client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26`, plus `SUMMON_SYNC` ping. |
+| `summon-1602` | 0.3.0 | 3 (1602) / 4 (2001) | Client-side `/summon <mob>` / `.s <mob>` for the 27 known mob kinds `0..26`, plus `SUMMON_SYNC` ping; 2001 mob path through slash-prefix's local-command rows. |
 | `back-command` | 0.1.0 | 3 | `.back`/`/back` returns to the last death point when still in the same realm; `.kill`/`/kill` dies through the client's own damage/death path. |
 | `no-splash` | 0.1.0 | 1 | Hides the native `Loading Pebble…` startup window by clearing `WS_VISIBLE` on its `CreateWindowExW` style; window, thread, message loop and teardown stay intact. |
 | `native-rust` (experimental) | 0.1.0 | 11 hooks | Opt-in compiled Rust native mods from `mods/native/pebble_native` (`--native-mods`): `hub_snowman.immune` (Hub snowman hit immunity), `hub_snowman.rightclick` (right-click speech nop, native hook on 1602), five `hub_preview.*` hooks (Hall portal preview shows OUR Hub), `hub_online_list_style.self_name` (online-list self name in donator orange; on by default on 1602, `--no-native` restores the Python wrapper), `hub_night_vision.hall_effect` (Hall Night Vision refresh, 1602), `god_mode.damage` and the retired `hub_potlings.immune`. Server-owned Rust sources live in znw_pb-server `mods/<name>/native/`. Off by default except hooks that declare themselves ready; `--copy` unsupported. |

@@ -26,7 +26,8 @@ try:
     from unicorn import Uc, UC_ARCH_X86, UC_MODE_64, UC_HOOK_CODE
     from unicorn.x86_const import (UC_X86_REG_RBX, UC_X86_REG_RCX, UC_X86_REG_RDX,
                                    UC_X86_REG_RDI, UC_X86_REG_RIP, UC_X86_REG_R8,
-                                   UC_X86_REG_RSI, UC_X86_REG_RSP, UC_X86_REG_R15,
+                                   UC_X86_REG_RSI, UC_X86_REG_RSP, UC_X86_REG_R14,
+                                   UC_X86_REG_R15,
                                    UC_X86_REG_RAX, UC_X86_REG_XMM0, UC_X86_REG_XMM1)
 except ImportError:                                        # pragma: no cover
     Uc = None
@@ -111,7 +112,7 @@ class ChatChain2001Tests(unittest.TestCase):
         cls.HS = hub_speed_1602._table(_Chain.source or Path(EXE).read_bytes())[1]
 
     def run_chat(self, text, routing="server", dispatcher_handles=False,
-                 realm=0, flag=0, fields=None, image_base=None):
+                 realm=0, flag=0, fields=None, route=False, image_base=None):
         chain = _Chain(routing, image_base=image_base)
         uc, H, DATA = chain.uc, self.H, self.DATA
         A = chain.at
@@ -134,6 +135,10 @@ class ChatChain2001Tests(unittest.TestCase):
         uc.mem_write(A(H["HELPER_ADDRESS"]) + DATA["hub_flag"], bytes([flag]))
         uc.mem_write(STACK + 0x70, struct.pack("<Q", CLIENT))
         terminals = {A(H["EPILOGUE"]): "epilogue", A(H["CHAT_PATH"]): "chat"}
+        if route:
+            # Enter at the T-chat routing block (0x14004D9A3): the plain-chat
+            # path is then a terminal too, before it builds/sends a message.
+            terminals[A(0x14004DE90)] = "plain_chat"
 
         def on_code(uc, address, size, userdata):
             if address in terminals:
@@ -202,12 +207,21 @@ class ChatChain2001Tests(unittest.TestCase):
                 events.append("helper")
 
         uc.hook_add(UC_HOOK_CODE, on_code)
-        uc.reg_write(UC_X86_REG_RBX, CLIENT)
-        uc.reg_write(UC_X86_REG_RCX, CLIENT)
-        uc.reg_write(UC_X86_REG_RDX, TEXT)
-        uc.reg_write(UC_X86_REG_R8, len(text))
-        uc.reg_write(UC_X86_REG_RSP, STACK)
-        uc.emu_start(A(0x140079310), 0, count=60000)
+        if route:
+            # Registers as the real routing block sees them: rdi = client,
+            # r14 = text, r15 = length.  The chain entry sets rbx from rcx.
+            uc.reg_write(UC_X86_REG_RDI, CLIENT)
+            uc.reg_write(UC_X86_REG_R14, TEXT)
+            uc.reg_write(UC_X86_REG_R15, len(text))
+            uc.reg_write(UC_X86_REG_RSP, STACK)
+            uc.emu_start(A(0x14004D9A3), 0, count=60000)
+        else:
+            uc.reg_write(UC_X86_REG_RBX, CLIENT)
+            uc.reg_write(UC_X86_REG_RCX, CLIENT)
+            uc.reg_write(UC_X86_REG_RDX, TEXT)
+            uc.reg_write(UC_X86_REG_R8, len(text))
+            uc.reg_write(UC_X86_REG_RSP, STACK)
+            uc.emu_start(A(0x140079310), 0, count=60000)
         return dict(events=events, dispatches=dispatches, prints=prints,
                     teleports=teleports, damages=damages,
                     text=bytes(uc.mem_read(TEXT, len(text) + 4)),
@@ -396,6 +410,53 @@ class ChatChain2001Tests(unittest.TestCase):
                 got = self.run_chat(text, dispatcher_handles=True)
                 self.assert_chain_dispatch(got, text)
 
+    def test_route_dot_lines_into_the_chain(self):
+        # The T-chat routing block tested only '/' before the routing patch;
+        # every line starting with '.' now enters the chain like '/' does.
+        for text in (b".godmode", b".god", b".heal", b".back", b".kill",
+                     b".speed 3", b".tp 100 65 100", b".hub", b".home",
+                     b".zzz", b"..", b". ", b".godmode extra"):
+            with self.subTest(text=text):
+                got = self.run_chat(text, route=True)
+                self.assertNotIn("plain_chat", got["events"], got["events"])
+
+    def test_route_keeps_slash_and_plain_chat(self):
+        for text in (b"/godmode", b"/hub", b"//pos1"):
+            with self.subTest(text=text):
+                got = self.run_chat(text, route=True)
+                self.assertNotIn("plain_chat", got["events"], got["events"])
+        for text in (b"hello", b"", b"!", b" /spaced", b",comma", b"1st"):
+            with self.subTest(text=text):
+                got = self.run_chat(text, route=True)
+                self.assertIn("plain_chat", got["events"])
+
+    def test_route_dot_godmode_is_consumed_end_to_end(self):
+        # From the real routing block, through the chain, to the local
+        # handler: no dispatcher call, the god flag is set.
+        got = self.run_chat(b".godmode", route=True, dispatcher_handles=True)
+        self.assertEqual(got["dispatches"], [])
+        self.assertEqual(got["prints"], [b"\xc2\xa7aGod mode enabled."])
+        self.assertEqual(got["god_flag"], 1)
+        self.assertIn("epilogue", got["events"])
+
+    def test_route_is_position_independent(self):
+        # The live client is ASLR'd (observed base 0x7FF77A570000): the routing
+        # hook and stub are rel32-only, so the same decision holds at a slid
+        # base, all the way through the chain.
+        base = 0x7FF700000000
+        for text in (b".godmode", b"/godmode", b"//pos1", b". "):
+            with self.subTest(text=text):
+                got = self.run_chat(text, route=True, image_base=base,
+                                    dispatcher_handles=True)
+                self.assertNotIn("plain_chat", got["events"], got["events"])
+        for text in (b"hello", b"", b"!"):
+            with self.subTest(text=text):
+                got = self.run_chat(text, route=True, image_base=base)
+                self.assertIn("plain_chat", got["events"])
+        got = self.run_chat(b".godmode", route=True, image_base=base,
+                            dispatcher_handles=True)
+        self.assertEqual(got["dispatches"], [])
+        self.assertEqual(got["god_flag"], 1)
 
 @unittest.skipUnless(HAVE, "2001 executable or znw_pb-server mods not available")
 class StatChain2001Tests(unittest.TestCase):

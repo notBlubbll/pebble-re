@@ -106,10 +106,12 @@ clearly labelled build section, not as a replacement.
 | [`loot-tables.md`](loot-tables.md) | loot roller and tables, pantry message, server impact | `docs/server/CHESTS.md` |
 | [`offsets.md`](offsets.md) | 66 patch/hook/function anchors, client fields, PE layout | `docs/tooling/OFFSETS.md` |
 | [`commands-anchors.md`](commands-anchors.md) | chat-submit chain layout, command-family anchors, 2001 client fields, cave-map corrections | `docs/tooling/OFFSETS.md` |
+| [`mob-spawn.md`](mob-spawn.md) | spawning a mob client-side: spawner, container/registry/position, SYNC ping, command registration | `docs/mods/MOD_COMMANDS.md` (summon section) |
 | [`analysis-pack.md`](analysis-pack.md) | the shared Binary Ninja analysis pack: source map, module plan, PE layout, name pools, key functions, open address disagreements | - |
 | [`vanilla-vs-server.md`](vanilla-vs-server.md) | live 2001 client against the 1602-era dev server | `docs/server/LOCAL_SERVER.md` |
 | [`drift.md`](drift.md) | mod-port drift report (per-patch status) + no-splash addendum | `docs/tooling/UPDATING.md` |
 | [`portal-preview-research.md`](portal-preview-research.md) | portal-preview / aperture address map and blocker (Hub preview) | `docs/src/world/WORLD.md` |
+| [`remote-players.md`](remote-players.md) | online roster and dimension-directory records, Vec layout, missing remote-player pose list | `docs/tooling/OFFSETS.md`, `docs/mods/MOD_COMMANDS.md` |
 
 ## Confidence
 

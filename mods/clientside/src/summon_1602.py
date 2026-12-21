@@ -30,6 +30,14 @@ The stub lives in the zero run inside .rdata at 0x14262e120 (after the
 styled-chat stub) and the name table at 0x14266a3c0.  .rdata is marked
 executable by the styled-chat-format mod; memory mode maps the patched page
 RWX.  Exact 2026121602 build only (SHA-256 ddda...23bd).
+
+Build 2001 (this file's ``BUILDS["2001"]`` table, assembled below) has no
+dedicated chat hook: slash-prefix's pre-dispatch local-command table owns the
+entry and this mod claims rows 5 (``summon``) and 6 (``s``).  The 2001
+handler spawns through 0x140abbf00 (client+0x4c0 container, client+0xfbf0
+registry, position client+0x19d9c), sends the Ping discriminant 0x69 with the
+same SYNC nonce through 0x140fc7220 (client+0x6b08) and has no critter
+spawner yet.  See docs/builds/2001/mob-spawn.md.
 """
 import hashlib
 import struct
@@ -208,3 +216,214 @@ def patch_image(source):
     result[table_off:table_off + len(table)] = table
     result[hook:hook + len(ORIGINAL)] = make_hook_jump()
     return bytes(result)
+
+
+# --------------------------------------------------------------------------- #
+# Build 2001
+#
+# The 2001 chat chain has no per-command hook of its own: slash-prefix owns a
+# pre-dispatch local-command table and every local command claims a row there
+# (see `slash_prefix_1207.LOCAL_ROWS`).  The handler runs with
+# rsi = text, rdi = length, rbx = client, exactly like the 1602 stub's fields
+# but in different registers, so this is a separate stub.
+#
+# Everything the 2001 stub calls was re-derived for this port:
+#   spawn 0x140ABBF00 (client+0x4C0 container, client+0xFBF0 registry,
+#         kind, &pos) - caller 0x14013D3C3 does
+#         `lea rcx,[rbx+0x4c0]; lea rdx,[rbx+0xfbf0]; mov r8d,edi; mov r9,r14`
+#         right before `call 0x140abbf00`, and reads the Vec back at
+#         [rbx+0x4d8]/[rbx+0x4e0];
+#   send  0x140FC7220 (client+0x6B08 connection);
+#   position client+0x19D9C (x/y/z) - same offset as back-command's table.
+# The Ping discriminant is 0x69: the 2001 ClientMessage arm list has
+# `102:ping` and discriminant = arm + 3 (docs/builds/2001/
+# protocol-formats-saves.md section 3), and the sender's two special-cased
+# discriminants (0x3C/0x56 in 1602) are 0x4F/0x69 in 2001.  The SYNC nonce is
+# the server-side constant 0x53594E43, unchanged.
+# --------------------------------------------------------------------------- #
+_2001_SHA256 = "25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816"
+_2001_STUB = 0x14270FF80          # rdata_block + 0x257 (1602 slot offset)
+_2001_TABLE = 0x142E0AE97         # rdata_summon_table + 0xB
+_2001_SPAWN = 0x140ABBF00
+_2001_SEND = 0x140FC7220
+_2001_CONTAINER = 0x4C0
+_2001_REGISTRY = 0xFBF0
+_2001_POSITION = 0x19D9C
+_2001_CONNECTION = 0x6B08
+_2001_PING = 0x69
+
+from .slash_prefix_1207 import (  # noqa: E402
+    LOCAL_ROWS as _SLASH_LOCAL_ROWS,
+    MISS_ROUTER_ADDRESS as _2001_MISS_ROUTER,
+    SHARED_ROUTER_ADDRESS as _2001_SHARED_ROUTER,
+)
+
+
+def _build_stub_2001(address):
+    """The 2001 handler: parse `.s`/`.summon`, spawn one mob, send SYNC ping.
+
+    Entry contract (slash-prefix local-command scan): rsi = text pointer,
+    rdi = text length, rbx = client.  rax/rcx/rdx/r8-r11 are scratch; the scan
+    guarantees the command prefix matched and is followed by end/space/tab.
+    A non-match restores rsi/rdi and jumps to the miss router (the stored
+    continuation), a match spawns, pings and jumps to the shared router.
+    """
+    if address != _2001_STUB:
+        raise ValueError("2001 summon stub is assembled for its .rdata cave")
+    from .slash_prefix_1207 import _Asm
+
+    a = _Asm(address)
+    a.emit("56")                          # push rsi (text)
+    a.emit("57")                          # push rdi (length)
+    a.emit("4883ff02")                    # cmp rdi, 2
+    a.jcc("82", "miss")                   # jb miss
+    a.emit("4c8d4601")                    # lea r8, [rsi+1]
+    a.emit("4989f9")                      # mov r9, rdi
+    a.emit("49ffc9")                      # dec r9
+    a.label("word")
+    a.emit("4d85c9")                     # test r9, r9
+    a.jcc("84", "miss")                   # jz miss
+    a.emit("418a00")                      # mov al, [r8]
+    a.emit("49ffc0")                      # inc r8
+    a.emit("49ffc9")                      # dec r9
+    a.emit("3c20")                        # cmp al, ' '
+    a.jcc8("74", "spaces")                # je spaces
+    a.emit("3c09")                        # cmp al, 9
+    a.jcc8("74", "spaces")                # je spaces
+    a.jcc8("eb", "word")                  # jmp word (short back)
+    a.label("spaces")
+    a.emit("4d85c9")                     # test r9, r9
+    a.jcc("84", "miss")                   # jz miss
+    a.emit("418a00")                      # mov al, [r8]
+    a.emit("3c20")                        # cmp al, ' '
+    a.jcc8("74", "skip")                  # je skip
+    a.emit("3c09")                        # cmp al, 9
+    a.jcc8("75", "token")                 # jne token
+    a.label("skip")
+    a.emit("49ffc0")                      # inc r8
+    a.emit("49ffc9")                      # dec r9
+    a.jcc8("eb", "spaces")                # jmp spaces (short back)
+    a.label("token")
+    a.emit("4d89c2")                      # mov r10, r8
+    a.emit("31c9")                        # xor ecx, ecx
+    a.label("toklen")
+    a.emit("4c39c9")                      # cmp rcx, r9
+    a.jcc("83", "tokdone")                # jae tokdone
+    a.emit("418a0408")                    # mov al, [r8+rcx]
+    a.emit("3c20")                        # cmp al, ' '
+    a.jcc8("74", "tokdone")               # je tokdone
+    a.emit("3c09")                        # cmp al, 9
+    a.jcc8("74", "tokdone")               # je tokdone
+    a.emit("48ffc1")                      # inc rcx
+    a.jcc8("eb", "toklen")                # jmp toklen (short back)
+    a.label("tokdone")
+    a.emit("4885c9")                      # test rcx, rcx
+    a.jcc("84", "miss")                   # jz miss
+    a.emit("410fb602")                    # movzx eax, byte [r10]
+    a.emit("83e830")                      # sub eax, '0'
+    a.emit("83f809")                      # cmp eax, 9
+    a.jcc("87", "names")                  # ja names
+    a.emit("4531db")                      # xor r11d, r11d
+    a.emit("31d2")                        # xor edx, edx
+    a.label("num")
+    a.emit("4839ca")                      # cmp rdx, rcx
+    a.jcc("83", "numdone")                # jae numdone
+    a.emit("410fb60412")                  # movzx eax, byte [r10+rdx]
+    a.emit("83e830")                      # sub eax, '0'
+    a.emit("83f809")                      # cmp eax, 9
+    a.jcc("87", "miss")                   # ja miss
+    a.emit("456bdb0a")                    # imul r11d, r11d, 10
+    a.emit("4101c3")                      # add r11d, eax
+    a.emit("48ffc2")                      # inc rdx
+    a.jcc8("eb", "num")                   # jmp num (short back)
+    a.label("numdone")
+    a.emit("4183fb1a")                    # cmp r11d, 0x1a
+    a.jcc("87", "miss")                   # ja miss
+    a.jmp("spawn")
+    a.label("names")
+    a.lea("r8", "table")                  # lea r8, [rip+table]
+    a.label("entry")
+    a.emit("410fb600")                    # movzx eax, byte [r8]
+    a.emit("85c0")                        # test eax, eax
+    a.jcc("84", "miss")                   # jz miss (terminator)
+    a.emit("4839c8")                      # cmp rax, rcx
+    a.jcc("85", "next")                   # jne next
+    a.emit("31d2")                        # xor edx, edx
+    a.label("cmp")
+    a.emit("4839ca")                      # cmp rdx, rcx
+    a.jcc("83", "match")                  # jae match
+    a.emit("458a0c12")                    # mov r9b, [r10+rdx]
+    a.emit("453a4c1002")                  # cmp r9b, [r8+rdx+2]
+    a.jcc8("74", "cmpnext")               # je cmpnext
+    a.emit("4180c920")                    # or r9b, 0x20
+    a.emit("453a4c1002")                  # cmp r9b, [r8+rdx+2]
+    a.jcc("85", "next")                   # jne next
+    a.label("cmpnext")
+    a.emit("48ffc2")                      # inc rdx
+    a.jcc8("eb", "cmp")                   # jmp cmp (short back)
+    a.label("match")
+    a.emit("450fb65801")                  # movzx r11d, byte [r8+1]
+    a.emit("41f6c380")                    # test r11b, 0x80
+    a.jcc("85", "miss")                   # jnz miss (critter: no 2001 spawner)
+    a.label("spawn")
+    a.emit("4883ec20")                    # sub rsp, 0x20 (pos + ping buffer)
+    a.emit("f30f1083" + struct.pack("<I", _2001_POSITION).hex())      # movss xmm0,[rbx+pos.x]
+    a.emit("b80000c03f")                  # mov eax, 0x3fc00000 (1.5f)
+    a.emit("660f6ec8")                    # movd xmm1, eax
+    a.emit("f30f58c1")                    # addss xmm0, xmm1
+    a.emit("f30f110424")                  # movss [rsp], xmm0
+    a.emit("f30f1083" + struct.pack("<I", _2001_POSITION + 4).hex())  # movss xmm0,[rbx+pos.y]
+    a.emit("f30f11442404")                # movss [rsp+4], xmm0
+    a.emit("f30f1083" + struct.pack("<I", _2001_POSITION + 8).hex())  # movss xmm0,[rbx+pos.z]
+    a.emit("f30f58c1")                    # addss xmm0, xmm1
+    a.emit("f30f11442408")                # movss [rsp+8], xmm0
+    a.emit("488d8b" + struct.pack("<I", _2001_CONTAINER).hex())       # lea rcx,[rbx+0x4c0]
+    a.emit("488d93" + struct.pack("<I", _2001_REGISTRY).hex())        # lea rdx,[rbx+0xfbf0]
+    a.emit("4589d8")                     # mov r8d, r11d
+    a.emit("4989e1")                     # mov r9, rsp
+    a.call(_2001_SPAWN)
+    a.emit("48c7042469000000")            # mov qword [rsp], 0x69 (Ping)
+    a.emit("48b8434e595300000000")        # movabs rax, 0x53594e43 (SYNC)
+    a.emit("4889442408")                  # mov [rsp+8], rax
+    a.emit("488d8b" + struct.pack("<I", _2001_CONNECTION).hex())     # lea rcx,[rbx+0x6b08]
+    a.emit("488d1424")                    # lea rdx, [rsp]
+    a.call(_2001_SEND)
+    a.emit("4883c420")                    # add rsp, 0x20
+    a.emit("5f")                          # pop rdi
+    a.emit("5e")                          # pop rsi
+    a.jmp("shared")
+    a.label("next")
+    a.emit("4901c0")                     # add r8, rax
+    a.emit("4983c002")                    # add r8, 2
+    a.jmp("entry")
+    a.label("miss")
+    a.emit("5f")                          # pop rdi
+    a.emit("5e")                          # pop rsi
+    a.jmp("miss_router")
+    return a.finish({"table": _2001_TABLE,
+                     "shared": _2001_SHARED_ROUTER,
+                     "miss_router": _2001_MISS_ROUTER})
+
+
+_STUB_2001 = _build_stub_2001(_2001_STUB)
+
+BUILDS = {
+    "2001": {
+        "SOURCE_SHA256": _2001_SHA256,
+        "STUB_ADDRESS": _2001_STUB,
+        "STUB": _STUB_2001,
+        "TABLE_ADDRESS": _2001_TABLE,
+        "SPAWN": _2001_SPAWN,
+        "SEND": _2001_SEND,
+        "CONTAINER_OFFSET": _2001_CONTAINER,
+        "REGISTRY_OFFSET": _2001_REGISTRY,
+        "POSITION_OFFSET": _2001_POSITION,
+        "CONNECTION_OFFSET": _2001_CONNECTION,
+        "PING_VARIANT": _2001_PING,
+        # Rows claimed in slash-prefix's 2001 local-command table.
+        "LOCAL_ROWS": (
+            (_SLASH_LOCAL_ROWS["summon"], b"summon", _2001_STUB),
+            (_SLASH_LOCAL_ROWS["s"], b"s", _2001_STUB),
+        ),
+    },
+}
