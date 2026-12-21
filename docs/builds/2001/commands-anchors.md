@@ -69,9 +69,10 @@ the call (back-command at `0x1400793BF`) or on the plain-chat path
 command must be claimed **before** `0x1400793BA`.
 
 `slash-prefix` owns one shared choke point in its first hook
-(`0x14007938D`): after the trim it scans a fixed 5-row table and jumps to the
+(`0x14007938D`): after the trim it scans a fixed 7-row table and jumps to the
 row's handler on a match.  The scan is at `0x1431DD710` (`.pdata` padding,
-marked executable) and the table at `0x1431DD780` (16-byte rows):
+marked executable) and the table at `0x142E0AAB0` (`.rdata` padding, 16-byte
+rows - it moved out of the `.pdata` cave when summon claimed two more rows):
 
 ```
 +0   u8   prefix length (0 = unused row)
@@ -97,6 +98,8 @@ independent of mod order:
 | 2 | `heal` | god-mode | its chat stub |
 | 3 | `back` | back-command | its stub after the dispatcher-result replay |
 | 4 | `kill` | back-command | same |
+| 5 | `summon` | summon-1602 | its 2001 spawn/ping handler |
+| 6 | `s` | summon-1602 | same |
 
 After a miss the scan falls through to the rest of the main stub unchanged:
 `/`-commands still reach the helper, `//` still reaches the WorldEdit router,
