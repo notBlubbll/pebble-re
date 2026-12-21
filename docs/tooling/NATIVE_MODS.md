@@ -271,6 +271,26 @@ What exists for 2001 today (the current build; no hook is on by default there):
 `--native-mods all` on 2001 therefore enables exactly two hooks (2 hooks from
 2 mods, 127 byte patches): every other port still carries 1602 constants.
 
+What exists for 2103:
+
+| hook | 2103 | where |
+|---|---|---|
+| `chat_notice.dispatch` | available, `native/manifest-2103.json` | znw `mods/chat_notice` |
+| `hub_snowman.hall_gate`, `hub_snowman.rightclick` | available, `native/manifest-2103.json` | znw `mods/hub_snowman` |
+| `hub_snowman.immune` | 1602 only | znw `mods/hub_snowman` |
+| `hub_night_vision.hall_effect` | available, `native/manifest-2103.json` | znw `mods/hub_night_vision` |
+| `hub_online_list_style.self_name` | available, `native/manifest-2103.json` (opt-in; not default there) | znw `mods/hub_online_list_style` |
+| `hub_speed.chat`, `hub_speed.stat` | available, `native/manifest.json` (`"builds": ["2103"]`) | znw `mods/hub_speed` |
+| `hub_potlings.*`, `hub_preview.*` | no 2103 entries (`manifest-2103.json` is `[]`) | znw |
+| `god_mode.*`, `slash_prefix.*`, `styled_chat_format.format`, `summon_1602.dot_s`, `tp_command.chat`, `back_command.chat`, `v_trigger.vanish` | 1602 only (`"builds": ["1602"]`) | pebble-re `mods/native/pebble_native` |
+
+`--native-mods all` on 2103 therefore enables seven hooks from five mods
+(`chat_notice.dispatch`, `hub_snowman.hall_gate`, `hub_snowman.rightclick`,
+`hub_night_vision.hall_effect`, `hub_online_list_style.self_name`,
+`hub_speed.chat`, `hub_speed.stat`). No hook is on by default on 2103:
+`hub_online_list_style.self_name` is default on 1602 only, and the 2103
+override deliberately does not carry `"default": true`.
+
 Re-checked in the 2026-12-21 final acceptance run (znw main cf215f9,
 `PEBBLE_EXTRA_MODS` set): the 2001 inventory is unchanged - only
 `chat_notice.dispatch` and `hub_snowman.hall_gate` have 2001 slots, and no hook
@@ -655,7 +675,8 @@ in that repo:
 | `hub_night_vision` | `mods/hub_night_vision/native/` | Hall Night Vision refresh (`hub_night_vision.hall_effect`) |
 | `hub_potlings` | `mods/hub_potlings/native/` | RETIRED - `hub_potlings.immune` crashed the client (unaligned trampoline stack at a function-entry hook; a post-prologue site was also tried and faulted with a garbage saved rcx); not registered |
 | `hub_preview` | `mods/hub_preview/native/` | Hall portal preview draws OUR Hub (`hub_preview.*`) |
-| `chat_notice` | `mods/chat_notice/native/` | the error-arm marker dispatcher (`chat_notice.dispatch`, both builds: chat lines, killall, extension table, dealloc) |
+| `chat_notice` | `mods/chat_notice/native/` | the error-arm marker dispatcher (`chat_notice.dispatch`, every build: chat lines, killall, extension table, dealloc) |
+| `hub_speed` | `mods/hub_speed/native/` | `.speed 1-5` chat parser and the per-tick speed-stat multiplier (`hub_speed.chat`, `hub_speed.stat`, 2103) |
 
 Each has its own `README.md` next to the Rust module. The roots are discovered
 by both the Python-mod loader and the DLL build:
