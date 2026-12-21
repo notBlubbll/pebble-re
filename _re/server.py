@@ -718,6 +718,9 @@ def in_home_portal(pos):
     except TypeError:
         return False
 ADMIN_NAMES = {name.strip().casefold() for name in os.environ.get("PEBBLE_ADMIN_USERS", "").split(",") if name.strip()}
+# Runtime operator grants from the admin API: in-memory only, forgotten on
+# restart (the profile/env admin list is the durable source).
+ADMIN_GRANTS = set()
 PEBBLE_STYLE_NAMES = {name.strip().casefold() for name in os.environ.get("PEBBLE_PEBBLE_STYLE_USERS", "").split(",") if name.strip()}
 
 def load_reference_capture():
@@ -1874,7 +1877,8 @@ def relay_outfit(state):
                     pass
 
 def is_admin(state):
-    return state.get("name", "").casefold() in ADMIN_NAMES
+    name = state.get("name", "").casefold()
+    return name in ADMIN_NAMES or name in ADMIN_GRANTS
 
 def name_style(state):
     return "pebble" if is_admin(state) or state.get("name", "").casefold() in PEBBLE_STYLE_NAMES else "gold"
@@ -5453,6 +5457,31 @@ def admin_hub_peek(size=None):
     return {"peek_page_size": HUB_PEEK_PAGE_CONFIG["size"]}
 
 
+def admin_admin(action, name=None):
+    """Read, grant or revoke operator names at runtime (admin API)."""
+    if action in ("grant", "revoke"):
+        if not isinstance(name, str):
+            return None
+        name = name.strip()
+        if not name or len(name) > 32 or not all(33 <= ord(ch) <= 126 for ch in name):
+            return None
+        folded = name.casefold()
+        if action == "grant":
+            ADMIN_GRANTS.add(folded)
+        else:
+            ADMIN_GRANTS.discard(folded)
+        op = action == "grant" or folded in ADMIN_NAMES
+        with lock:
+            for ident, peer in SESSIONS.items():
+                if peer.get("joined") and (peer.get("name") or "").casefold() == folded:
+                    try:
+                        send(CLIENTS[ident], {"type": "operator", "op": op})
+                    except (OSError, KeyError):
+                        pass
+    return {"admins": sorted(ADMIN_NAMES | ADMIN_GRANTS),
+            "granted": sorted(ADMIN_GRANTS)}
+
+
 def admin_online():
     with lock:
         entries = []
@@ -7741,24 +7770,6 @@ def is_hub_dimension(r):
             and r.get("key") == HUB_KEY)
 
 
-def hub_spawn():
-    """The Hub arrival point (the same spawn the Hall alias uses)."""
-    spawn = load_realm_spawn("hall")
-    return list(spawn) if isinstance(spawn, list) and len(spawn) == 3 else list(DEFAULT_HALL_SPAWN)
-
-
-def send_hub_teleport(c, state):
-    """Place the player after a Hub dimension join, like the official server.
-
-    The `teleported` frame carries only `target` (a three-number array); it has
-    no yaw field, so no facing is sent.
-    """
-    pos = hub_spawn()
-    state["pos"] = pos
-    send(c, {"type": "teleported", "target": pos})
-    broadcast_pose(state)
-
-
 def open_hall_home_portal(c, state, home=None):
     """Open the Hall Home portal and join Home (the entry transition)."""
     home = home or {"kind": "home", "owner": state["id"]}
@@ -7830,9 +7841,6 @@ def join_realm(c, state, r, hub_editable=None):
             # The 1602 client repeats its join right after a realm transition.
             # The official server answers the duplicate with nothing, so do
             # not replay the join payload (roster, joined, portals, clock).
-            # A /hub or /edit repeat only needs the arrival teleport.
-            if is_hub_dimension(r):
-                send_hub_teleport(c, state)
             log(f"duplicate join ignored: {state.get('name')} already in {realm_key(r)}")
             return
         started = time.perf_counter()
@@ -7865,7 +7873,11 @@ def join_realm(c, state, r, hub_editable=None):
                      "terrain": wire_terrain(terrain, state),
                      "revision": ent["revision"],
                      "editable": bool(state.get("hub_editable")), **home_size})
-            send_hub_teleport(c, state)
+            # No `teleported` after the join: the 2103 client closes the
+            # connection on an unsolicited bare-target teleport (the real Hall
+            # documented the same). Landing is client-side (the /hub snap) or
+            # would need the official handshake, which the captures do not
+            # prove.
         elif r.get("kind") == "hall":
             real = is_real_hall(r)
             send(c, {"type": "joined", "realm": r, "seed": None,
@@ -7932,7 +7944,8 @@ if os.environ.get("PEBBLE_ADMIN_API_PORT"):
     with open(os.environ["PEBBLE_ADMIN_API_TOKEN_FILE"], encoding="utf-8") as f:
         token = f.read().strip()
     admin_api.start(int(os.environ["PEBBLE_ADMIN_API_PORT"]), token,
-                    admin_status, admin_message, admin_online, admin_hub_peek)
+                    admin_status, admin_message, admin_online, admin_hub_peek,
+                    admin_admin)
 log("listening")
 while True:
     try:

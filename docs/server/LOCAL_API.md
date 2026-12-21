@@ -46,6 +46,15 @@ remain historical unless noted.
   `player` name is required to limit this unverified experiment to one client.
   **The client may reject the packet or disconnect.** This is not known to be
   a valid official packet.
+- `GET /v1/hub/peek_page` / `POST /v1/hub/peek_page`: read or set the Hub
+  dimension peek page size (`{ "size": n }`, 1..4096). It applies to the next
+  `peek_realm`, no restart needed.
+- `GET /v1/admin/list`: `{ "admins": [...], "granted": [...] }` (configured plus
+  runtime operator names).
+- `POST /v1/admin/grant` / `POST /v1/admin/revoke`: JSON `{ "name": "<player>" }`
+  adds/removes a runtime operator grant, effective immediately (an online
+  player gets an `operator` frame). Grants are in-memory only and are lost when
+  the server restarts; the profile/env admin list is the durable source.
 
 Optional `player` targets one joined local player by name; otherwise `notice`
 and `chat` are sent to all joined players. Responses are JSON

@@ -93,12 +93,12 @@ The Hub is also served as a hidden dimension `{"kind":"dimension","key":"zhub"}`
 alias. The key is not `hub`: the 2103 client normalises a realm key of exactly
 `hub` to `hall`. It is omitted from the realm directory and the
 `.realm`/`.go`/`.random` resolvers but is joinable by name.
-`/hub` (`.hub`) joins it read-only (`editable:false`) and the server then sends
-`teleported` with the arrival point (`PEBBLE_HALL_CELLS`' spawn file, default
-`[70.7053, 65.0, 64.4698]`); the frame has no yaw field. `/edit` (`.edit`) is
-admin-only (`Hub editing is admin-only.` otherwise) and joins it with
-`editable:true`; block and sign edits there are stored once and broadcast to
-every client in BOTH refs, while `/hub` acknowledges and reverts them with
+`/hub` (`.hub`) joins it read-only (`editable:false`) with NO `teleported`
+after the join: the 2103 client closes the connection on an unsolicited
+bare-target teleport, so landing is client-side (the `/hub` snap). `/edit`
+(`.edit`) is admin-only (`Hub editing is admin-only.` otherwise) and joins it
+with `editable:true`; block and sign edits there are stored once and broadcast
+to every client in BOTH refs, while `/hub` acknowledges and reverts them with
 `The Hub is read-only here; use /edit.`. `/hubportal [x y z]` (`.hubportal`,
 admin debug) opens a stand portal in the current realm whose destination is
 `zhub` (default cell: 4 blocks ahead of the pose along its yaw, snapped to the
