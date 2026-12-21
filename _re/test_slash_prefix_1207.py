@@ -1,4 +1,6 @@
 """Offline tests for the 1602 `/` custom-command prefix hook."""
+import json
+from pathlib import Path
 import struct
 import unittest
 
@@ -20,6 +22,9 @@ MSG_LAND = b"\xc2\xa77Landed."
 MSG_NOCAP = b"\xc2\xa7cYou can't fly here."
 MSG_ALREADY = b"\xc2\xa7aAlready in the Hub."
 HALL_SPAWN = bridge.DEFAULT_HALL_SPAWN
+#: The 2103 native override manifest (the per-build hook tables).
+NATIVE_MANIFEST_2103 = (Path(__file__).resolve().parents[1] / "mods" / "native"
+                       / "pebble_native" / "manifest" / "slash_prefix-2103.json")
 
 
 class SlashPrefixValidationTests(unittest.TestCase):
@@ -905,6 +910,9 @@ class SlashPrefix2103Tests(unittest.TestCase):
 
     H = bridge._H2103
     CLIENT, TEXT, STACK = 0x30000000, 0x50000000, 0x40001000
+    #: Helper-piece indices emulated as unpatched zeros (the native tick
+    #: supersedes some of them; see the exclusion test).
+    ZERO_PIECES = ()
 
     def _machine(self, routing="local"):
         machine = Uc(UC_ARCH_X86, UC_MODE_64)
@@ -933,8 +941,9 @@ class SlashPrefix2103Tests(unittest.TestCase):
         machine.mem_map(self.CLIENT, 0x20000)
         machine.mem_map(self.TEXT, 0x4000)
         machine.mem_map(0x40000000, 0x4000)
-        for address, blob in bridge._HELPER_2103_PIECES:
-            machine.mem_write(address, blob)
+        for index, (address, blob) in enumerate(bridge._HELPER_2103_PIECES):
+            machine.mem_write(address, bytes(len(blob))
+                              if index in self.ZERO_PIECES else blob)
         machine.mem_write(self.H["HELPER_DATA_ADDRESS"], bytes(bridge._HELPER_2103_DATA_BLOCK))
         machine.mem_write(self.H["STUB_ADDRESS"], bridge._make_main_stub_2103(routing))
         machine.mem_write(self.H["LOCAL_SCAN_ADDRESS"], bridge._LOCAL_SCAN_2103)
@@ -1181,6 +1190,45 @@ class SlashPrefix2103Tests(unittest.TestCase):
             bridge.HALL_SPAWN_YAW, places=6)
         self.assertEqual(struct.unpack("<H", bytes(machine.mem_read(
             data + bridge._H2103_DATA["pending"], 2)))[0], 0)
+
+    def _tick_only_pieces(self):
+        """Helper-piece indices the native tick supersedes (from the manifest)."""
+        manifest = json.loads(NATIVE_MANIFEST_2103.read_text(encoding="utf-8"))
+        hook = next(entry for entry in manifest if entry["id"] == "slash_prefix.tick")
+        excluded = {patch for _mod, patch in hook["exclude_patches"]}
+        self.assertIn("tick-hook", excluded)
+        indices = {index for index in range(len(bridge._HELPER_2103_PIECES))
+                   if f"spawn-helper-{index}" in excluded}
+        self.assertTrue(indices)
+        # The helper is one instruction stream placed piece by piece: the tick
+        # entry sits in one piece and every piece placed after it holds only
+        # tick code, while the pieces up to it carry the dispatch, /hub, /hall,
+        # /fly and /spawn code the chat stub still jumps to.
+        tick_at = bridge._HELPER_2103_OFFSETS["tick"]
+        owner = next(index for index, (address, blob)
+                     in enumerate(bridge._HELPER_2103_PIECES)
+                     if address <= tick_at < address + len(blob))
+        self.assertEqual(indices, set(range(owner + 1, len(bridge._HELPER_2103_PIECES))))
+        return indices
+
+    def test_2103_native_tick_superseded_pieces_are_not_needed_by_chat(self):
+        """Zeroing the pieces the native tick replaces changes nothing else.
+
+        The helper is one instruction stream split over the caves; the tick is
+        its tail.  With the native tick selected those tail pieces are not
+        written, so every other chat-chain path must be byte-identical.
+        """
+        tick_only = self._tick_only_pieces()
+        try:
+            for text in (b"/hub", b"/hall", b"/fly", b"/spawn", b"/summon pig",
+                         b"/cc", b"/foo", b"//set stone", b".hub"):
+                with self.subTest(text=text):
+                    self.ZERO_PIECES = ()
+                    expected = self._run_chat(text)
+                    self.ZERO_PIECES = tick_only
+                    self.assertEqual(self._run_chat(text), expected)
+        finally:
+            self.ZERO_PIECES = ()
 
 
 if __name__ == "__main__":

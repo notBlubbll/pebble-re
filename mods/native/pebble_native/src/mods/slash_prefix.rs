@@ -24,6 +24,14 @@
 //! it means simultaneously porting every cave it jumps to (and the tick, which
 //! owns the same state), which cannot be verified in game on this machine (no
 //! 1602 client is present). See `docs/tooling/NATIVE_MODS.md`.
+//!
+//! Build 2103 gets its own handler variants ([`ROUTER_HOOK_2103`],
+//! [`TICK_HOOK_2103`]) because the displaced instructions and the client-struct
+//! offsets differ; `manifest/slash_prefix-2103.json` overrides the base
+//! manifest for that build. The 2103 tick shares the Python helper data block
+//! (the `/hub` arm and guard still live in the chat stub) and supersedes the
+//! tick-hook patch plus the four helper pieces that hold only tick code, which
+//! frees those cave slots.
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
@@ -73,43 +81,40 @@ fn byte_at(line: &[u8], index: usize) -> u8 {
 /// The token compare folds the input with `| 0x20` before comparing, so it is
 /// case-insensitive on the input and exact on the table.
 pub fn route(line: &[u8]) -> Route {
+    route_with(line, true)
+}
+
+/// [`route`] with the token boundary check optional.
+///
+/// The canonical 1602 stub checks that the token is followed by NUL, space or
+/// tab. The per-build chain variants (`_make_router_2001` /
+/// `_make_router_2103`) dropped that check to fit their cave - on 2103 the
+/// router stub slot is exactly full (0x8F) - so a 1:1 port of the installed
+/// 2103 stub passes `require_boundary = false`. With the boundary it would
+/// route `/copyx` to the chat path where the installed 2103 stub does not.
+pub fn route_with(line: &[u8], require_boundary: bool) -> Route {
     if line.len() < 5 {
         return Route::Resume;
     }
     let head = u32::from_le_bytes([line[0], line[1], line[2], line[3]]) | 0x2020_2020;
-    if head == u32::from_le_bytes(*b"/cop") {
-        if (line[4] | 0x20) != b'y' {
-            return Route::Resume;
-        }
-        return boundary(line, 5);
+    let (index, tail_matches) = if head == u32::from_le_bytes(*b"/cop") {
+        (5, (line[4] | 0x20) == b'y')
+    } else if head == u32::from_le_bytes(*b"/pas") {
+        (6, line.len() >= 6
+            && (u16::from_le_bytes([line[4], line[5]]) | 0x2020)
+                == u16::from_le_bytes(*b"te"))
+    } else if head == u32::from_le_bytes(*b"/rep") {
+        (8, line.len() >= 8
+            && (u32::from_le_bytes([line[4], line[5], line[6], line[7]]) | 0x2020_2020)
+                == u32::from_le_bytes(*b"lace"))
+    } else {
+        return Route::Resume;
+    };
+    if !tail_matches {
+        return Route::Resume;
     }
-    if head == u32::from_le_bytes(*b"/pas") {
-        if line.len() < 6 {
-            return Route::Resume;
-        }
-        let word = u16::from_le_bytes([line[4], line[5]]) | 0x2020;
-        if word != u16::from_le_bytes(*b"te") {
-            return Route::Resume;
-        }
-        return boundary(line, 6);
-    }
-    if head == u32::from_le_bytes(*b"/rep") {
-        if line.len() < 8 {
-            return Route::Resume;
-        }
-        let tail = u32::from_le_bytes([line[4], line[5], line[6], line[7]]) | 0x2020_2020;
-        if tail != u32::from_le_bytes(*b"lace") {
-            return Route::Resume;
-        }
-        return boundary(line, 8);
-    }
-    Route::Resume
-}
-
-/// The shared tail: the byte after the token must be NUL, space or tab.
-fn boundary(line: &[u8], index: usize) -> Route {
     let byte = byte_at(line, index);
-    if byte == 0 || byte == b' ' || byte == b'\t' {
+    if !require_boundary || byte == 0 || byte == b' ' || byte == b'\t' {
         Route::Chat { boundary: byte }
     } else {
         Route::Resume
@@ -237,24 +242,69 @@ pub const PITCH_OFFSET: usize = 0x14578;
 pub const SNAP_YAW: f32 = f32::from_bits(0x3FC9_0FDB);
 pub const SNAP_PITCH: f32 = 0.0;
 
-/// The per-tick snap, transcribed from the tick code of
-/// `slash_prefix_1207.HELPER_TEMPLATE` (offset `TICK_OFFSET`).
+/// The client-struct and helper-data offsets one build's snap works on.
 ///
-/// `client` is `rsi` at the hook site; `helper` is the Python helper cave base.
-/// The Python chat path owns the helper data, so this reads and writes exactly
-/// the same words it does.
+/// The snap logic is identical on every build; only where it reads and writes
+/// moves (the client struct grew, and the helper data block sits in another
+/// cave), so it is a per-build table instead of a second transcription.
+#[derive(Clone, Copy)]
+pub struct TickLayout {
+    pub realm: usize,
+    pub position: usize,
+    pub previous: usize,
+    pub velocity: usize,
+    pub yaw: usize,
+    pub pitch: usize,
+    pub hall_spawn: usize,
+    pub pending: usize,
+    pub hub_flag: usize,
+}
+
+/// 1602: helper cave data at `HELPER + 0x300`.
+pub const TICK_LAYOUT_1602: TickLayout = TickLayout {
+    realm: REALM_OFFSET,
+    position: POSITION_OFFSET,
+    previous: PREVIOUS_OFFSET,
+    velocity: VELOCITY_OFFSET,
+    yaw: YAW_OFFSET,
+    pitch: PITCH_OFFSET,
+    hall_spawn: HALL_SPAWN_OFFSET,
+    pending: PENDING_OFFSET,
+    hub_flag: HUB_FLAG_OFFSET,
+};
+
+/// 2103: the helper data block starts at `HELPER_DATA_2103` (spawn +0x00,
+/// pending +0x0C, Hub flag +0x0E) and the client block moved.
+pub const TICK_LAYOUT_2103: TickLayout = TickLayout {
+    realm: REALM_OFFSET_2103,
+    position: POSITION_OFFSET_2103,
+    previous: PREVIOUS_OFFSET_2103,
+    velocity: VELOCITY_OFFSET_2103,
+    yaw: YAW_OFFSET_2103,
+    pitch: PITCH_OFFSET_2103,
+    hall_spawn: HALL_SPAWN_OFFSET_2103,
+    pending: PENDING_OFFSET_2103,
+    hub_flag: HUB_FLAG_OFFSET_2103,
+};
+
+/// The per-tick snap, transcribed from the tick code of
+/// `slash_prefix_1207`'s helper (offset `TICK_OFFSET`), for one build layout.
+///
+/// `client` is the client struct; `helper` is the Python helper/data block
+/// base. The Python chat path owns the arm/guard state, so this reads and
+/// writes exactly the same words it does.
 ///
 /// # Safety
 /// `client` and `helper` must point to the mapped client struct and helper
-/// cave of the running client.
-pub unsafe fn tick(client: *mut u8, helper: *mut u8) {
+/// data of the running client.
+pub unsafe fn tick_with(client: *mut u8, helper: *mut u8, layout: &TickLayout) {
     if client.is_null() || helper.is_null() {
         return;
     }
-    let pending = helper.add(PENDING_OFFSET) as *mut u16;
-    let flag = helper.add(HUB_FLAG_OFFSET);
-    let spawn = helper.add(HALL_SPAWN_OFFSET);
-    let realm = core::ptr::read_unaligned(client.add(REALM_OFFSET).cast::<u32>());
+    let pending = helper.add(layout.pending) as *mut u16;
+    let flag = helper.add(layout.hub_flag);
+    let spawn = helper.add(layout.hall_spawn);
+    let realm = core::ptr::read_unaligned(client.add(layout.realm).cast::<u32>());
     if realm != HALL_REALM {
         *flag = 0;
         return;
@@ -266,7 +316,7 @@ pub unsafe fn tick(client: *mut u8, helper: *mut u8) {
         return;
     }
     *pending = pending.read().wrapping_sub(1);
-    let position = client.add(POSITION_OFFSET);
+    let position = client.add(layout.position);
     let same_xy = core::ptr::read_unaligned(position.cast::<u64>())
         == core::ptr::read_unaligned(spawn.cast::<u64>());
     let same_z = core::ptr::read_unaligned(position.add(8).cast::<u32>())
@@ -279,17 +329,25 @@ pub unsafe fn tick(client: *mut u8, helper: *mut u8) {
     for (index, value) in values.iter_mut().enumerate() {
         *value = core::ptr::read_unaligned(spawn.cast::<f32>().add(index));
     }
-    for base in [position, client.add(PREVIOUS_OFFSET)] {
+    for base in [position, client.add(layout.previous)] {
         for (index, value) in values.iter().enumerate() {
             core::ptr::write_unaligned(base.cast::<f32>().add(index), *value);
         }
     }
-    let velocity = client.add(VELOCITY_OFFSET).cast::<f32>();
+    let velocity = client.add(layout.velocity).cast::<f32>();
     for index in 0..3 {
         core::ptr::write_unaligned(velocity.add(index), 0.0);
     }
-    core::ptr::write_unaligned(client.add(YAW_OFFSET).cast::<f32>(), SNAP_YAW);
-    core::ptr::write_unaligned(client.add(PITCH_OFFSET).cast::<f32>(), SNAP_PITCH);
+    core::ptr::write_unaligned(client.add(layout.yaw).cast::<f32>(), SNAP_YAW);
+    core::ptr::write_unaligned(client.add(layout.pitch).cast::<f32>(), SNAP_PITCH);
+}
+
+/// The 1602 snap (the base table).
+///
+/// # Safety
+/// As [`tick_with`].
+pub unsafe fn tick(client: *mut u8, helper: *mut u8) {
+    tick_with(client, helper, &TICK_LAYOUT_1602)
 }
 
 /// Differential seam for `_re/native_checks/slash_prefix.py`: run one [`tick`].
@@ -335,12 +393,216 @@ pub unsafe extern "C" fn pebble_handler_slash_prefix_tick(
 }
 
 // ------------------------------------------------------------------------- //
+// build 2103
+// ------------------------------------------------------------------------- //
+//
+// Same two hook sites as 1602, at the 2103 addresses (the 2001 chain shifted
+// by -0xA20, plus the client-struct moves of `docs/builds/2103/commands-anchors.md`).
+// The 2103 constants live in their own handlers rather than in slots: the
+// router's displaced instruction is a different pair of `mov`s, so the two
+// builds do not share a handler body. `manifest/slash_prefix-2103.json`
+// overrides the base manifest for this build.
+
+pub const ROUTER_HOOK_2103: usize = 0x14007898B;
+/// `mov rsi, rax; mov rdi, rdx` - the displaced instruction pair.
+pub const ROUTER_ORIGINAL_2103: &[u8] = &[0x48, 0x89, 0xC6, 0x48, 0x89, 0xD7];
+pub const ROUTER_RESUME_2103: usize = 0x140078991;
+/// The chat path a hit jumps to (the god-mode chat hook site).
+pub const CHAT_PATH_2103: usize = 0x140078A46;
+
+pub const TICK_HOOK_2103: usize = 0x1403434EF;
+/// `mov rcx, [r15+0xd6f0]` - the displaced instruction.
+pub const TICK_ORIGINAL_2103: &[u8] = &[0x49, 0x8B, 0x8F, 0xF0, 0xD6, 0x00, 0x00];
+pub const TICK_RESUME_2103: usize = 0x1403434F6;
+
+/// The helper data block (Hall spawn, pending snap, Hub flag, messages) in the
+/// `.rdata` padding; the Python chat stub owns it and this hook shares it.
+pub const HELPER_DATA_2103: usize = 0x142EC541C;
+pub const HALL_SPAWN_OFFSET_2103: usize = 0x00;
+pub const PENDING_OFFSET_2103: usize = 0x0C;
+pub const HUB_FLAG_OFFSET_2103: usize = 0x0E;
+
+pub const REALM_OFFSET_2103: usize = 0x6D00;
+pub const POSITION_OFFSET_2103: usize = 0x19D3C;
+pub const PREVIOUS_OFFSET_2103: usize = 0x19D48;
+pub const VELOCITY_OFFSET_2103: usize = 0x19D54;
+pub const YAW_OFFSET_2103: usize = 0x19D60;
+pub const PITCH_OFFSET_2103: usize = 0x19D64;
+
+/// Upper bound for the chat line handed to `slice::from_raw_parts`: the router
+/// reads at most 8 bytes, and a real chat line is far shorter, so this only
+/// keeps a garbage length from forming an invalid slice.
+const MAX_LINE: usize = 0x10000;
+
+/// The 2103 router decision, observable at the two exits.
+#[repr(C)]
+#[derive(Clone, Copy, Default, PartialEq)]
+pub struct RouterOutcome2103 {
+    /// 0 = resumed at `ROUTER_RESUME_2103`, 1 = skipped to the chat path.
+    pub path: u32,
+    pub rax: u64,
+    pub rsi: u64,
+    pub rdi: u64,
+    /// The skip slot after the run (the launcher's chat-path target).
+    pub slot: u64,
+}
+
+/// Continuation sled slot (launcher-written, manifest `original_export`).
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_SLASH_PREFIX_ROUTER_2103: AtomicU64 = AtomicU64::new(0);
+/// Skip target slot (launcher-written from `skip_va`, read by the handler).
+#[no_mangle]
+pub static PEBBLE_SKIP_SLASH_PREFIX_ROUTER_2103: AtomicU64 = AtomicU64::new(0);
+
+/// The live chat-path target: the launcher's skip slot when written (the same
+/// image-base VA under ASLR), else resolved from the module base.
+fn chat_target_2103() -> u64 {
+    let slot = PEBBLE_SKIP_SLASH_PREFIX_ROUTER_2103.load(Ordering::Relaxed);
+    if slot != 0 {
+        return slot;
+    }
+    game::va(CHAT_PATH_2103) as u64
+}
+
+/// Mid-function handler at [`ROUTER_HOOK_2103`].
+///
+/// At this site the text pointer is `rax` and the length `rdx`: the displaced
+/// `mov rsi, rax; mov rdi, rdx` is what publishes them to the chain (unlike
+/// 1602, where the text is already in `r15`).
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_slash_prefix_router_2103(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    if ctx.is_null() {
+        return ACTION_CONTINUE;
+    }
+    let state = &mut *ctx;
+    let text = state.rax as *mut u8;
+    if text.is_null() {
+        return ACTION_CONTINUE;
+    }
+    let len = (state.rdx as usize).min(MAX_LINE);
+    let line = core::slice::from_raw_parts(text, len);
+    match route_with(line, false) {
+        Route::Resume => {
+            // The stub's trailing `mov rax, rsi` (rsi was just replayed from
+            // rax, so rax is the text pointer at the resume).
+            state.rax = text as u64;
+            ACTION_CONTINUE
+        }
+        Route::Chat { boundary } => {
+            let target = chat_target_2103();
+            if target == 0 {
+                return ACTION_CONTINUE; // fail closed: never jump to a null target
+            }
+            *text = b'.';
+            state.rsi = state.rax; // replayed `mov rsi, rax`
+            state.rdi = state.rdx; // replayed `mov rdi, rdx`
+            state.rax = u64::from(boundary);
+            PEBBLE_SKIP_SLASH_PREFIX_ROUTER_2103.store(target, Ordering::Relaxed);
+            ACTION_SKIP
+        }
+    }
+}
+
+/// Differential seam for `_re/native_checks/slash_prefix.py` (build 2103).
+///
+/// Seeds the hook-site state (`rax` = text, `rdx` = len, `rsi`), pre-writes the
+/// skip slot with `target` (the launcher's job), runs the real handler and
+/// reports the state at the exit the handler chose; for the continue path it
+/// also models the continuation sled's replay of the two displaced `mov`s.
+///
+/// # Safety
+/// `text` must point to `len` readable bytes, `out` to a writable outcome.
+#[no_mangle]
+pub unsafe extern "C" fn pebble_test_slash_prefix_router_2103(
+    text: *mut u8,
+    len: usize,
+    rsi_in: u64,
+    target: u64,
+    out: *mut RouterOutcome2103,
+) -> u32 {
+    if out.is_null() {
+        return 0;
+    }
+    let out = &mut *out;
+    *out = RouterOutcome2103::default();
+    if text.is_null() {
+        return 0;
+    }
+    PEBBLE_SKIP_SLASH_PREFIX_ROUTER_2103.store(target, Ordering::Relaxed);
+    let mut ctx: JmpContext = core::mem::zeroed();
+    ctx.rax = text as u64;
+    ctx.rdx = len as u64;
+    ctx.rsi = rsi_in;
+    let action = pebble_handler_slash_prefix_router_2103(
+        &mut ctx, core::ptr::null_mut());
+    out.path = u32::from(action == ACTION_SKIP);
+    out.rax = ctx.rax;
+    out.slot = PEBBLE_SKIP_SLASH_PREFIX_ROUTER_2103.load(Ordering::Relaxed);
+    if action == ACTION_SKIP {
+        out.rsi = ctx.rsi;
+        out.rdi = ctx.rdi;
+    } else {
+        // The sled replays `mov rsi, rax; mov rdi, rdx` before the resume.
+        out.rsi = ctx.rax;
+        out.rdi = ctx.rdx;
+    }
+    out.path
+}
+
+/// Continuation sled slot (launcher-written, manifest `original_export`).
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_SLASH_PREFIX_TICK_2103: AtomicU64 = AtomicU64::new(0);
+/// Skip target slot (unused: the tick always continues, but the entry shape
+/// requires it).
+#[no_mangle]
+pub static PEBBLE_SKIP_SLASH_PREFIX_TICK_2103: AtomicU64 = AtomicU64::new(0);
+
+/// Differential seam for the 2103 tick: run one snap.
+///
+/// # Safety
+/// `client` and `helper` must point to mapped client struct / helper data.
+#[no_mangle]
+pub unsafe extern "C" fn pebble_test_slash_prefix_tick_2103(
+    client: *mut u8,
+    helper: *mut u8,
+) -> u32 {
+    if client.is_null() || helper.is_null() {
+        return 0;
+    }
+    tick_with(client, helper, &TICK_LAYOUT_2103);
+    1
+}
+
+/// Mid-function handler at [`TICK_HOOK_2103`] (`r15` is the client there).
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_slash_prefix_tick_2103(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    if ctx.is_null() {
+        return ACTION_CONTINUE;
+    }
+    let client = (*ctx).r15 as *mut u8;
+    let helper = game::va(HELPER_DATA_2103);
+    if client.is_null() || helper.is_null() {
+        return ACTION_CONTINUE;
+    }
+    tick_with(client, helper, &TICK_LAYOUT_2103);
+    ACTION_CONTINUE
+}
+
+// ------------------------------------------------------------------------- //
 // Registration
 // ------------------------------------------------------------------------- //
 
 extern "C" {
     fn pebble_tramp_slash_prefix_router();
     fn pebble_tramp_slash_prefix_tick();
+    fn pebble_tramp_slash_prefix_router_2103();
+    fn pebble_tramp_slash_prefix_tick_2103();
 }
 
 #[no_mangle]
@@ -349,6 +611,12 @@ pub static PEBBLE_TRAMP_SLASH_PREFIX_ROUTER: unsafe extern "C" fn() =
 #[no_mangle]
 pub static PEBBLE_TRAMP_SLASH_PREFIX_TICK: unsafe extern "C" fn() =
     pebble_tramp_slash_prefix_tick;
+#[no_mangle]
+pub static PEBBLE_TRAMP_SLASH_PREFIX_ROUTER_2103: unsafe extern "C" fn() =
+    pebble_tramp_slash_prefix_router_2103;
+#[no_mangle]
+pub static PEBBLE_TRAMP_SLASH_PREFIX_TICK_2103: unsafe extern "C" fn() =
+    pebble_tramp_slash_prefix_tick_2103;
 
 crate::pebble_jmp_trampoline!(
     pebble_tramp_slash_prefix_router,
@@ -362,6 +630,20 @@ crate::pebble_jmp_trampoline!(
     pebble_handler_slash_prefix_tick,
     PEBBLE_ORIGINAL_SLASH_PREFIX_TICK,
     PEBBLE_SKIP_SLASH_PREFIX_TICK
+);
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_slash_prefix_router_2103,
+    pebble_handler_slash_prefix_router_2103,
+    PEBBLE_ORIGINAL_SLASH_PREFIX_ROUTER_2103,
+    PEBBLE_SKIP_SLASH_PREFIX_ROUTER_2103
+);
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_slash_prefix_tick_2103,
+    pebble_handler_slash_prefix_tick_2103,
+    PEBBLE_ORIGINAL_SLASH_PREFIX_TICK_2103,
+    PEBBLE_SKIP_SLASH_PREFIX_TICK_2103
 );
 
 pub fn registry() -> Vec<Hook> {
@@ -601,5 +883,105 @@ mod tests {
         assert_eq!(hooks[1].entry,
                    Entry::Jmp { resume: TICK_RESUME, skip: TICK_RESUME });
         assert_eq!(hooks[1].exclude_patches, &[("slash-prefix", "tick-hook")]);
+    }
+
+    // --- build 2103 ------------------------------------------------------ //
+
+    #[test]
+    fn documented_2103_addresses_match_the_python_stubs() {
+        use crate::game::{rva, IMAGE_BASE};
+        assert_eq!(rva(ROUTER_HOOK_2103), 0x7898B);
+        assert_eq!(rva(ROUTER_RESUME_2103), 0x78991);
+        assert_eq!(rva(CHAT_PATH_2103), 0x78A46);
+        assert_eq!(rva(TICK_HOOK_2103), 0x3434EF);
+        assert_eq!(rva(TICK_RESUME_2103), 0x3434F6);
+        assert_eq!(rva(HELPER_DATA_2103), 0x2EC541C);
+        assert_eq!(IMAGE_BASE + 0x7898B, ROUTER_HOOK_2103);
+        // `mov rsi, rax; mov rdi, rdx` is 6 bytes; `mov rcx, [r15+0xd6f0]` 7.
+        assert_eq!(ROUTER_ORIGINAL_2103.len(), 6);
+        assert_eq!(ROUTER_RESUME_2103, ROUTER_HOOK_2103 + ROUTER_ORIGINAL_2103.len());
+        assert_eq!(TICK_ORIGINAL_2103.len(), 7);
+        assert_eq!(TICK_RESUME_2103, TICK_HOOK_2103 + TICK_ORIGINAL_2103.len());
+        // The 2103 layout is a different table, not the 1602 one.
+        assert_ne!(POSITION_OFFSET_2103, POSITION_OFFSET);
+        assert_ne!(REALM_OFFSET_2103, REALM_OFFSET);
+        assert_ne!(PENDING_OFFSET_2103, PENDING_OFFSET);
+    }
+
+    #[test]
+    fn router_2103_seam_skips_or_replays() {
+        // The installed 2103 stub has no token boundary check (its cave is
+        // exactly full), so `/copyx` hits there while the canonical 1602 stub
+        // resumes.
+        assert_eq!(route(b"/copyx"), Route::Resume);
+        assert_eq!(route_with(b"/copyx", false), chat(b'x'));
+
+        let mut hit = *b"/copy 1";
+        let text = hit.as_mut_ptr() as u64;
+        let mut out = RouterOutcome2103::default();
+        let path = unsafe {
+            pebble_test_slash_prefix_router_2103(hit.as_mut_ptr(), hit.len(), 0x1111,
+                                                 0x2222, &mut out)
+        };
+        assert_eq!(path, 1);
+        assert_eq!(hit[0], b'.');
+        assert_eq!(out.rsi, text);
+        assert_eq!(out.rdi, hit.len() as u64);
+        assert_eq!(out.slot, 0x2222);
+
+        let mut miss = *b"/foo";
+        let text = miss.as_mut_ptr() as u64;
+        let mut out = RouterOutcome2103::default();
+        let path = unsafe {
+            pebble_test_slash_prefix_router_2103(miss.as_mut_ptr(), miss.len(), 0x1111,
+                                                 0x2222, &mut out)
+        };
+        assert_eq!(path, 0);
+        assert_eq!(miss, *b"/foo");
+        // The stub's `mov rax, rsi` leaves the text pointer in rax.
+        assert_eq!(out.rax, text);
+        assert_eq!(out.rsi, text);
+        assert_eq!(out.rdi, miss.len() as u64);
+
+        // Past the end of the text the stub reads the NUL terminator.
+        let mut bare = *b"/paste";
+        let mut out = RouterOutcome2103::default();
+        let path = unsafe {
+            pebble_test_slash_prefix_router_2103(bare.as_mut_ptr(), bare.len(), 0, 1,
+                                                 &mut out)
+        };
+        assert_eq!(path, 1);
+    }
+
+    #[test]
+    fn tick_2103_snaps_once_with_the_2103_layout() {
+        let mut client = vec![0u8; PITCH_OFFSET_2103 + 4];
+        let mut helper = vec![0u8; HUB_FLAG_OFFSET_2103 + 1];
+        client[REALM_OFFSET_2103..REALM_OFFSET_2103 + 4]
+            .copy_from_slice(&1u32.to_le_bytes());
+        for (index, value) in [1.0f32, 2.0, 3.0].iter().enumerate() {
+            let at = POSITION_OFFSET_2103 + index * 4;
+            client[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        helper[PENDING_OFFSET_2103..PENDING_OFFSET_2103 + 2]
+            .copy_from_slice(&5u16.to_le_bytes());
+        for (index, value) in [70.7053f32, 65.0, 64.4698].iter().enumerate() {
+            let at = HALL_SPAWN_OFFSET_2103 + index * 4;
+            helper[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        unsafe {
+            pebble_test_slash_prefix_tick_2103(client.as_mut_ptr(),
+                                               helper.as_mut_ptr())
+        };
+        let position = f32::from_le_bytes(
+            client[POSITION_OFFSET_2103..POSITION_OFFSET_2103 + 4].try_into().unwrap());
+        assert!((position - 70.7053).abs() < 1e-3);
+        let yaw = f32::from_le_bytes(
+            client[YAW_OFFSET_2103..YAW_OFFSET_2103 + 4].try_into().unwrap());
+        assert_eq!(yaw, SNAP_YAW);
+        let pending = u16::from_le_bytes(
+            [helper[PENDING_OFFSET_2103], helper[PENDING_OFFSET_2103 + 1]]);
+        assert_eq!(pending, 0);
+        assert_eq!(helper[HUB_FLAG_OFFSET_2103], 1);
     }
 }
