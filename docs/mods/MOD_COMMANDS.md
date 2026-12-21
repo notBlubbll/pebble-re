@@ -716,3 +716,32 @@ handlers may exist in another form, but the mods provide the local behaviour:
   `[client+0x8028] == 0` dispatcher path; the other path drops Error strings.
 - Static analysis only: no command or patch was run against a live server.
 
+
+### Build 2001 port anchors - znw Hub mods
+
+The server-owned Hub mods (`hub_signs`, `hub_speed`, `hub_night_vision`,
+`hub_online_list_style`) now declare a 2001 table in their entry modules
+(`BUILD_IDS`/`BUILDS`) and verify against build 2001
+(`25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`,
+54,460,928 bytes, image base `0x140000000`). Every row below was re-derived from
+the 2001 image (Capstone/`pefile`), not copied from 1602.
+
+| Anchor | 1602 | 2001 | Evidence |
+|---|---:|---:|---|
+| realm discriminant (`client+`) | `0x8570` | **`0x6DC0`** | `83 bb c0 6d 00 00 01` = `cmp dword [rbx+0x6DC0], 1` at `0x1403F7FE4`, immediately before the relocated `/home` branch; the 2001 offsets pass also lists it |
+| creative/operator mode | `0xB550` | **`0xB354`** | `cmp byte [rbx+0xB354], 0` in the relocated creative gate; 2001 offsets pass |
+| primary speed stat | `0x145EC` | **`0x19E38`** | `f34 0f 11 87 38 9e 01 00` = `movss [r15+0x19E38], xmm0` at `0x14033B86D` |
+| companion speed stat | `0x145F0` | **`0x19E3C`** | next store `f34 0f 11 8f 3c 9e 01 00` at `0x14033B876` |
+| speed helper | `0x1402B7310` | **`0x140315870`** | the effect-scan loop `cmp byte [rax+r8], 2` is unique in both images; 2001 call sites `0x14026F373`, `0x14033B868` |
+| hub_signs session stores | `0x1415B0866`, `0x1415B086E` | **`0x140926376`, `0x14092637E`** | the 2001 initializer is instruction-for-instruction identical around both stores (`[rsi+0x10]` realm, `[rsi+0x30]` state, later `cmp realm, -1` / `cmp realm, 1` Hall special case) |
+| night-vision hook | `0x1402D92B1` | **`0x14033B876`** | the companion stat store above |
+| effect apply routine | `0x1401AB430` | **`0x1401FD5C0`** | same jump-table/append shape with the effect vector `+0x19550/+0x19558/+0x19560` (1602 `+0x13D70/+0x13D78/+0x13D80`); `.pdata` start |
+| effect refresh ceiling (8.0f) | `0x1423470E0` | **`0x142688EE8`** | `maxss xmm0, [rip+...]` at `0x1401FD999` resolves to this dword (`00000041`) |
+| hub_online_list_style name-style routine | `0x1407F2340` | **`0x140AE5350`** | identical prologue; the plain-path colour sites inside it match instruction-for-instruction |
+| hub_online_list_style call site | `0x1400AE255` | **`0x1400B9C59`** | `e8 f2 b6 a2 00` = `call 0x140AE5350`, followed by the same deallocation block as 1602 |
+| hub_online_list_style main/shadow colour | `0x1407F27D4`, `0x1407F2849` | **`0x140AE57E4`, `0x140AE5859`** | identical `lea ebx,[r15+0xffffff]` / `or r15d,0x3f3f3f` |
+| hub_online_list_style globals / wrapper | `0x14233B3B0` / `0x1422A3F70` | **`0x14267B940`** / **`0x1425E2110`** | 2001 `.data` / `.text` zero-run slots (see `caves.py`) |
+
+`hub_preview` stays 1602-only: `native/manifest-2001.json` is empty because
+four of its five hooks call the streamed section accessor, which has no verified
+2001 address, and the feature is parked on 1602 anyway.
