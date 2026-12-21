@@ -353,3 +353,11 @@ reached 18.9 GB private on 2026-12-21 and nearly exhausted the pagefile under th
 agents and the running game clients. Indirect calls (vtables, runtime function pointers)
 are not visible to it - Binary Ninja or Ghidra `xrefs` remain the richer source.
 Tests: `python -m _re.test_xrefs_rip`.
+
+Crash triage without symbols: `python -m _re.dump_peek <crash-dump> [image]` prints the
+exception code and address, the registers as `module+0xrva` (with RVAs inside the client
+image) and the stack values that point into the client (candidate return addresses, newest
+first). Crash dumps land in `%LOCALAPPDATA%\CrashDumps\Pebble.exe.<pid>.dmp`. A DEP execute
+violation at a `0x14...` address in a process loaded elsewhere is a preferred-base absolute
+pointer in a patch: the launcher writes such values as plain data and the loader never
+relocates them.
