@@ -582,6 +582,25 @@ render the literal `e` (previously `7`) in the gradient. The entry's look at
 `0x140B90578` in draw routine `0x140B900B0` is NOPed so section-sign colors
 render in styled chat text and names.
 
+Build 2001 re-links the same code: hook `0x14038761B` (the 1602
+`0x14031E490..0x14031E4D3` block is instruction-identical at
+`0x140387605..0x140387648`), resume `0x140387620`, chat Vec
+`0x19200/0x19208/0x19210`, alloc `0x141AA4420` / dealloc `0x141AA4430`
+(the same jmp-thunk block, called as the deallocator at `0x14038768C`),
+stub `0x14270FD60`, stub-extra `0x142710150`, gradient code `0x142FBC47F`.
+The color gate is `0x140D8EF58` (`74 16`, a short `je`, so 2 x `90`) inside
+the 2001 text-draw function `0x140D8EB80` (called by the style hook at
+`0x140AE58F1`; 1602: `0x140B900B0` called at `0x1407F28E1`) - the same
+`cmp byte [rsp+0x210],0` / `cmp r9d,0xa7` pair, and BN HLIL reads
+`if (arg14 == 0 || r9_3 != 0xa7)`. The gradient style/color hooks are
+`0x140AE58FB`/`0x1406A9718` (same original bytes, same resume blocks
+`0x140AE5903`/`0x1406A97C5`); the `roundf` thunk is `0x1425E0CB0` (1602
+`0x1422A2B28` -> IAT `0x142B619E0`; 2001 IAT `0x1433C8A18`); the 1.0f/255.0f
+constants live in the style hook's padding. The gradient selector byte is
+the last byte of the `.tls` padding (`0x1433CD1FF`, after hub-speed's
+`0x1433CD010+0x1A1` stub): `.tls` is writable, so the selector works in both
+memory and `--copy` mode.
+
 The entry formatter is also available as a Rust native hook
 (`styled_chat_format.format`, `--native-mods`): it hooks the 0xB8-byte entry
 copy call at `0x14031E4A1` (resume `0x14031E4A6`), performs the copy and the
@@ -720,6 +739,7 @@ stay the 1602 table). Full address evidence is in
 | `pose-motion` | yes | 1 | branch `0x1403F6144`; pose latch `0xC68A`, motion variant `0x60` vs pose `0x5F` |
 | `chat-channels` | yes | 1 | branch `0x14004FBBC`; channel latch `0xC959`, channel flags `0x18A93`/`0x18A94` |
 | `back-command` | yes | 3 | `/back` reads the 2001 DeathOrigin record `client+0x19648` (realm tag/len `+0x10`, pointer `+0x18`, `-2` = none) and compares it with the current realm Option `client+0xEB50` (tag), key pointer `+0xEB70`, key length `+0xEB78`; `/kill` jumps to `0x140300766` (past god mode's entry guard) with lethal damage, the `void` cause (entry 31 of the 43-entry table `0x1427029C8`, string `0x142702975`) and the cause kind/length on the stack. Hook `0x1400793BF` (`test al,al; jne`, after the dispatcher), stub `0x1430DAE73` (`.rdata` run), data `0x142FBC740` (gradient run tail) |
+| `styled-chat-format` | yes | 9 | entry hook `0x14038761B` (resume `0x140387620`), chat Vec `0x19200/0x19208/0x19210`, color-parse gate `0x140D8EF58` (`74 16`, 2 x `90`), gradient style/color hooks `0x140AE58FB`/`0x1406A9718`, alloc `0x141AA4420` / dealloc `0x141AA4430`, stub `0x14270FD60`, stub-extra `0x142710150`, gradient code `0x142FBC47F` (shared run), gradient selector `0x1433CD1FF` (last byte of `.tls` padding) |
 
 2001 anchors for these mods: chat-submit `0x140079310`, dispatcher
 `0x1403F6350`, trimmer `0x1417E3320`, teleport routine `0x14007C050`, printer
