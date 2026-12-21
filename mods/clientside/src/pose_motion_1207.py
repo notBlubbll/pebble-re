@@ -33,6 +33,15 @@ BUILDS = {
         "POSE_MOTION_BRANCH_VA": 0x1403F6144,
         "POSE_MOTION_BRANCH_ORIGINAL": bytes.fromhex("742a"),   # je 0x1403F6170
     },
+    # Build 2103: pose builder 0x1403FFC50; the latch is client+0xC69A and the
+    # branch at 0x1403FFEA4 selects bare `pose` (0x60 path skipped) when clear,
+    # the motion packer 0x14022C260 (variant 0x60) when set.  Still redundant
+    # with a server that answers the PBMOTN record, so the same status holds.
+    "2103": {
+        "SOURCE_SHA256": "3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada",
+        "POSE_MOTION_BRANCH_VA": 0x1403FFEA4,
+        "POSE_MOTION_BRANCH_ORIGINAL": bytes.fromhex("742a"),   # je 0x1403FFED0
+    },
 }
 
 
