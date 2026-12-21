@@ -269,3 +269,66 @@ extra native mods through the same roots as the Python-mod loader
 (the frozen public API) is exercised by `mods/native/pebble_native/tests/
 contract.rs`. Prefer a native Rust port for new stub logic instead of a new
 hand-assembled stub.
+
+## 11. Ghidra headless database (build 2001)
+
+Ghidra 12.2 is the independent second decompiler when Binary Ninja has no database
+for a build. The BN pack never produced a savable database for build 2001, so
+`_re/ghidra_proj` (gitignored) holds a full headless Ghidra database instead:
+
+- project `Pebble-2001`, program `Pebble-2001.exe`
+- imported from `C:\Users\User\AppData\Local\Temp\opencode\Pebble-2001\Pebble\Pebble.exe`
+  (SHA-256 `25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`; a
+  byte-identical copy named `Pebble-2001.exe` was imported so the program carries
+  the build name)
+- PE x86-64 (`x86:LE:64:default`), full auto-analysis, 6 GB heap
+  (`GHIDRA_HEADLESS_MAXMEM=6G`), `-max-cpu 4`
+- analysis took **3842 s (~64 min)** on this machine; the project is ~542 MB.
+  Dominated by `Decompiler Switch Analysis - One Time` (1105 s), `Stack` (652 s),
+  `x86 Constant Reference Analyzer` (535 s), `Function ID` (282 s) and
+  `Scalar Operand References` (268 s). `Decompiler Parameter ID` did not run (not a
+  default analyzer; `SetAnalysisOptions.java` also forces it off).
+- gitignored: `_re/ghidra_proj/`, dumps under `_re/decompiled/2001/`
+
+Rebuild (delete the old project first; run exactly one analysis at a time):
+
+```powershell
+$env:GHIDRA_HEADLESS_MAXMEM = '6G'
+& "$env:USERPROFILE\scoop\apps\ghidra\current\support\analyzeHeadless.bat" `
+    _re\ghidra_proj Pebble-2001 `
+    -import C:\Users\User\AppData\Local\Temp\opencode\ghidra-2001\Pebble-2001.exe `
+    -scriptPath _re\scripts -preScript SetAnalysisOptions.java `
+    -analysisTimeoutPerFile 7200 -max-cpu 4
+```
+
+`SetAnalysisOptions.java` is optional: it prints every analysis option and sets
+`Decompiler Parameter ID = false` / `Aggressive Instruction Finder = true`.
+
+### Query tool: `_re/ghidra.py`
+
+One `analyzeHeadless` invocation per query against the existing project
+(`-process Pebble-2001.exe -noanalysis -readOnly`), so a query costs a JVM start
+(~24 s measured) and never re-analyzes. Calls serialise on a lock file inside the
+project (a local Ghidra project can only be opened by one process).
+
+```powershell
+python _re\ghidra.py decompile 0x140462620      # -> _re/decompiled/2001/<name>__<addr>.c
+python _re\ghidra.py decompile 0x1403F6350 --out _re\decompiled\2001\dispatcher.c
+python _re\ghidra.py xrefs 0x1403F6350
+python _re\ghidra.py xrefs-str "Test inventory cleared."
+python _re\ghidra.py funcs-like "FUN_1403F"
+```
+
+- `decompile <addr>` resolves the function CONTAINING the address, so an address
+  inside a function works (`0x1400793BA` -> `FUN_140079310`). Output defaults to
+  `<project dir>/../decompiled/2001/<sanitized name>__<entry hex>.c`.
+- `--project-dir` (or `PEBBLE_GHIDRA_PROJECT`) overrides the project location when
+  running from a worktree; `PEBBLE_GHIDRA_TIMEOUT` (900 s) and
+  `PEBBLE_GHIDRA_LOCK_TIMEOUT` (1800 s) tune the timeouts.
+- The Ghidra-side helper scripts live in `_re/scripts/`: `ExportDecomp.java`,
+  `Xrefs.java`, `XrefsStr.java`, `FuncsLike.java` (plus `SetAnalysisOptions.java`).
+  Ghidra caches the compiled classes, so only the first run pays compilation.
+- Build 2001 only: the program in the project is the 2001 client. Binary Ninja
+  stays primary for 1602 (and for interactive navigation generally). Rust
+  functions have no symbols, so they are `FUN_<addr>` in Ghidra - identify them by
+  callers (`xrefs`) or by cross-checking a BN/module-map dump.

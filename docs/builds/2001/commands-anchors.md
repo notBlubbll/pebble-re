@@ -1,0 +1,109 @@
+# Command-family 2001 anchors (slash-prefix / tp / back)
+
+Target: 2001 `Pebble.exe`, SHA-256 `25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`,
+54,460,928 bytes, image base 0x140000000. 1602 baseline `ddda72d4...`.
+
+This is the anchor sheet the command-family port (slash-prefix, tp-command,
+back-command) was built from. The full per-patch drift table is in
+[`drift.md`](drift.md); general patch/hook anchors are in [`offsets.md`](offsets.md).
+
+## Anchors (2001 VA + evidence)
+
+| name | 1602 | 2001 | evidence |
+|---|---:|---:|---|
+| dispatcher entry | 0x14006CF30 | 0x1403F6350 | string cluster `Magic Mirror: /home`, `Owner: /test switches be`, `.creative-test:` referenced from one function 0x1403F6350..0x1403F9615; unique prologue pattern (offsets.md) |
+| chat-submit function | 0x14003B990 (chain part) | 0x140079310..0x14007B9D2 | only caller of dispatcher 0x1400793BA; calls trimmer 0x1417E3320 then dispatcher |
+| trimmer | 0x14071B1A0 | 0x1417E3320 | called with (text,len) at 0x14007938D; UTF-8 whitespace trim loop `shr r11b,1; test r11b,1` |
+| teleport routine | 0x14006F1C0 | 0x14007C050 | aligned 123 insns (offsets.md); same prologue + `^` parser (`cmp bpl,0x5e` at 0x14007C0B8). Open disagreement: the analysis pack proposes 0x14007A310 (medium), but .pdata puts that address inside the chat-submit function 0x140079310..0x14007B9D2, while 0x14007C050 starts its own function 0x14007C050..0x14007C944 - the tp stub calls 0x14007C050. |
+| chat epilogue/cleanup | 0x140046DB7 | 0x140079808 | shared return block of 0x140079310 (restores xmm6-15, `add rsp,0x5e8`, pops) |
+| chat send path | 0x14003FB7C | 0x140079466 | builds message from stored slice [rsp+0x190]/[rsp+0x198], calls 0x1403243D0 |
+| printer | 0x1402C37B0 | 0x1403243D0 | unique pattern (offsets.md) |
+| mode apply | 0x14031E5D0 | 0x140387750 | function fingerprint + caller count (offsets.md) |
+| damage/death | 0x1402A2BD0 | 0x140300760 | aligned 31 insns (offsets.md); `cmp byte [rcx+0x1460c]` -> `cmp byte [rsi+0x19e58]` |
+| per-tick site (speed block) | 0x1402D92A9 | 0x14033B86D | offsets.md speed.stat_hook; 0x1402D92B9 (tick hook) -> next 7-byte instr 0x14033B87F `mov rcx,[r15+0xd6e0]` |
+| /clearchat literal | 0x1425119E8 | 0x1426ADE31 (first copy) | 17 copies of `/clearchat` exist; any readable copy works for the dispatcher call |
+
+## Chain layout in 2001
+
+`0x140079310` (client in rbx; text/len in rsi/rdi after trim; args to the call are rcx=client, rdx=text, r8=len):
+
+```
+0x140079384  mov rbx, rcx          ; client
+0x140079387  mov rcx, rdx          ; text
+0x14007938A  mov rdx, r8           ; len
+0x14007938D  call 0x1417E3320      <-- slash-prefix main hook (5 bytes e8 8e 9f 76 01)
+0x140079392  mov [rsp+0x190], rax
+0x14007939A  mov [rsp+0x198], rdx
+0x1400793A2  test rdx, rdx         <-- tp-command hook (9 bytes 48 85 d2 0f 84 5d 04 00 00)
+0x1400793A5  je 0x140079808
+0x1400793AB  mov rsi, rax          <-- WorldEdit router hook (6 bytes 48 89 c6 48 89 d7)
+0x1400793AE  mov rdi, rdx
+0x1400793B1  mov rcx, rbx
+0x1400793B4  mov rdx, rax
+0x1400793B7  mov r8, rdi
+0x1400793BA  call 0x1403F6350      ; dispatcher (only caller)
+0x1400793BF  test al, al          <-- back-command hook (8 bytes 84 c0 0f 85 41 04 00 00)
+0x1400793C1  jne 0x140079808
+0x1400793C7  cmp byte [rsi], '/'   ; '/' test is AFTER the dispatcher call in 2001
+```
+
+### The resume contract
+
+`0x140079392` is the resume point of every hook in this chain, and the code
+there treats **`rax` as the text pointer and `rdx` as its length** (they are
+stored to `[rsp+0x190]`/`[rsp+0x198]` and later re-loaded for the dispatcher
+call and the `/` test). Any stub that resumes there must leave
+`rax = text, rdx = len`; in particular it must restore them after loading
+`eax` for a comparison. The slash-prefix helper's own resume exit does this
+(`mov rax, rsi; mov rdx, rdi`), and the trampoline and the clear-stub
+fall-through reuse that exit.
+
+## Client fields (2001) used by the family
+
+| field | 1602 | 2001 | evidence |
+|---|---:|---:|---|
+| position | 0x14550 | 0x19D9C | entities.md; teleport routine alignment |
+| previous position | 0x1455C | 0x19DA8 | same alignment |
+| velocity | 0x14568 | 0x19DB4 | same alignment |
+| yaw | 0x14574 | 0x19DC0 | same alignment |
+| pitch | 0x14578 | 0x19DC4 | same alignment |
+| health | 0x145A4 | 0x19DF0 | offsets.md |
+| hurt cooldown | 0x145AC | 0x19DF8 | mode_apply + damage alignments agree |
+| dead | 0x1460C | 0x19E58 | damage alignment |
+| fly toggle | 0x1460B | 0x19E57 | adjacent to dead; teleport writes it |
+| spawn point | 0x1474C | 0x19EA4 | offsets.md |
+| spawn z | 0x14754 | 0x19EAC | offsets.md |
+| respawn point | 0x14404 | 0x19CAC | offsets.md |
+| respawn z | 0x1440C | 0x19CB4 | offsets.md |
+| realm discriminant | 0x8570 | 0x6DC0 | offsets.md (/home gate `cmp dword [rbx+0x6dc0],1`) |
+| magic mirror cap | 0x8568 | 0x6DB8 | offsets.md |
+| coins | 0x12F68 | 0xD6E8 | offsets.md |
+| fly capability | 0x14DF5 | 0x1A3E9 | mode_apply alignment (offsets.md) |
+| fly capability 2 | 0x14DF6 | 0x1A3EA | mode_apply alignment |
+| connection state | 0x8328 | 0x6B08 | damage + mode_apply alignments agree |
+| online roster ptr | 0xAC00 | 0xB730 | .tpa handler alignment (0x1400E6540 <-> 0x140104460) |
+| online roster count | 0xAC08 | 0xB738 | same |
+| roster record stride | 0x50 | 0x50 | 2001 .tpa handler loop `add rdi,0x50` |
+| roster name ptr/len | +0x40/+0x48 | +0x40/+0x48 | same loop |
+| roster id | +0x20/+0x28 | +0x20/+0x28 | `lea rdx,[rdi+0x20]` at 0x14010456C |
+
+The same table with the field-shift summary lives in
+[`docs/tooling/OFFSETS.md`](../../tooling/OFFSETS.md#build-2001-offsets).
+
+## Not yet placed
+
+- DeathOrigin record (1602 client+0x13E40, realm len +0x10, ptr +0x18) - no 2001 evidence yet.
+- Current realm key (1602 client+0x1CC0/0x1CD8/0x1CE0) - candidate 0xEB50/0xEB68/0xEB70 from one alignment (12/17 votes), not trusted.
+- Remote-player render entry (1602 client+0x1180 count +0x1188, id +0x58/+0x60, pose entry-0x10).
+- spectator flag (1602 client+0xB551): 0xB550->0xB354, 0xB552->0xB357, 0xB553->0xB358 documented; 0xB551 lies between.
+
+## Cave map corrections
+
+- `.xdata` file-backed spare is 0xAC; the mapped page tail (0x1433C5C00..0x1433C6000) is only
+  zero *at runtime*, its file bytes are .idata raw data. A stub longer than 0xAC is fine in
+  memory mode but a `--copy` build would write over .idata raw data, so this port keeps the
+  main stub <= 0xAC.
+- `.idata` spawn+gold: `build_pbmod` requires `len(spawn)+len(gold) <= 0x104` and gold at
+  `icave+len(spawn)`; the gold stub goes directly after the spawn stub (0x1433CC2FC+len)
+  and must be a small jump/relocated piece. It cannot sit at `+0x104` as an earlier
+  cave-map proposal said.

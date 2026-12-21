@@ -23,12 +23,12 @@ constants; a declared table with wrong original bytes still hard-fails. See
 ## Binary Ninja (primary RE tool)
 
 Binary Ninja Personal 5.3.9757 is installed locally and cracked. It is the primary RE
-tool for all x86-64 work on `Pebble.exe`; the shared 2001 database is being built under
-`C:\Users\User\AppData\Local\Temp\opencode\bn-2001\`. There is no Ghidra database for
-this build any more (`_re/ghidra_proj` was deleted on 2026-12-21); Ghidra is only an
-optional cross-check, created on demand for the current build with
-`analyzeHeadless.bat <projDir> <projName> -import <binary> -postScript <script.py>`.
-angr/Oxidizer stays the second decompiler (below).
+tool for all x86-64 work on `Pebble.exe` and stays primary for the 1602 build; the
+shared 2001 database is being built under
+`C:\Users\User\AppData\Local\Temp\opencode\bn-2001\`. A Ghidra database for build 2001
+now exists at `_re/ghidra_proj` (gitignored, program `Pebble-2001.exe`) as the
+independent second decompiler - query it headlessly with `_re/ghidra.py` (see
+`docs/tooling/RETOOLS.md`). angr/Oxidizer is the third option (below).
 
 - Install: `C:\Users\User\AppData\Local\Programs\Vector35\BinaryNinja`
 - License: `%APPDATA%\Binary Ninja\license.dat` (self-signed, product `Binary Ninja Personal`)
@@ -91,6 +91,26 @@ Rules:
   verification ladder) instead of editing addresses ad hoc.
 - If the server reports `License is not valid`, run `_re\bn.py status`; a `BNInitUI -> 0`
   means the DLL was replaced by an update - re-apply the crack (see above).
+
+### Ghidra (second decompiler, build 2001)
+
+`_re/ghidra_proj` (gitignored) holds the headless Ghidra 12.2 database for build 2001:
+project `Pebble-2001`, program `Pebble-2001.exe`, imported from the 2001 `Pebble.exe`
+(SHA-256 `25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`) with full
+auto-analysis. Use it when Binary Ninja has no database for the build, or as an
+independent cross-check; Binary Ninja is still primary for 1602. Query it without the
+GUI (one analyzeHeadless run per query, `-noanalysis`, project reused):
+
+```powershell
+python _re\ghidra.py decompile 0x140462620   # -> _re/decompiled/2001/<name>__<addr>.c
+python _re\ghidra.py xrefs 0x1400793BA
+python _re\ghidra.py xrefs-str "text"
+python _re\ghidra.py funcs-like "command"
+```
+
+Concurrent calls serialise on a lock file inside the project; never run two Ghidra
+analyses at once. Details, rebuild command and the helper scripts
+(`_re/scripts/*.java`) are in `docs/tooling/RETOOLS.md`.
 
 ### Native Rust mods (compiled stubs)
 

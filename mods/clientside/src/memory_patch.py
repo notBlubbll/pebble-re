@@ -372,6 +372,17 @@ def install_native(pid: int, plan: dict, image_base: int) -> dict:
                               "thunk_va": thunk_va,
                               "trampoline_va": trampolines[index],
                               "sled_va": sled_va})
+        # Per-build constants: each hook's `slots` go into the injected DLL's
+        # exported AtomicU64 statics, which the Rust handler reads at runtime.
+        # A manifest-<build>.json can therefore supply another build's
+        # addresses without recompiling the handler.
+        for hook in hooks:
+            for name, value in native_mods.hook_slots(hook):
+                if name not in exports:
+                    raise MemoryPatchError(
+                        f"{hook['id']}: native DLL has no slot export {name!r}")
+                _write_memory(handle, dll_base + exports[name],
+                              struct.pack("<Q", value))
         old_protect = wintypes.DWORD(0)
         for hook_va, _patch in writes:
             page = hook_va & ~0xFFF

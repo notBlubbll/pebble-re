@@ -66,7 +66,31 @@ class LocalAuthTests(unittest.TestCase):
         self.assertEqual(self.request({"username": "a" * 25})[0], 400)
         for _ in range(10):
             self.assertEqual(self.request({"username": "OfflinePlayer"}, {"Origin": "https://example.com"})[0], 403)
-            self.assertEqual(self.request({"username": "OfflinePlayer"}, path="/api/device/start")[0], 404)
+            self.assertEqual(self.request({"username": "OfflinePlayer"}, path="/api/unknown")[0], 404)
+
+    def test_2001_web_endpoints_are_absorbed_locally(self):
+        # The 2001 client calls these against the website; a custom server
+        # answers them itself and never forwards anything upstream.
+        status, payload = self.request({}, path="/api/device/start")
+        self.assertEqual(status, 200)
+        self.assertEqual(sorted(payload), ["deviceCode", "expiresIn", "interval", "userCode"])
+        self.assertIsInstance(payload["expiresIn"], int)
+        status, payload = self.request({"deviceCode": payload["deviceCode"]}, path="/api/device/poll")
+        self.assertEqual(status, 200)
+        self.assertEqual(sorted(payload), ["ticket", "username"])
+        self.assertRegex(payload["ticket"], r"^pb_[0-9a-f]{64}$")
+        status, payload = self.request({}, path="/api/device/download")
+        self.assertEqual(status, 200)
+        self.assertIn("ticket", payload)
+        for path in ("/api/startup/v1", "/api/game-start", "/api/game-crash", "/api/game-report"):
+            conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
+            try:
+                conn.request("POST", path, "{}", {"Content-Type": "application/json"})
+                response = conn.getresponse()
+                self.assertEqual(response.status, 204)
+                self.assertEqual(response.read(), b"")
+            finally:
+                conn.close()
 
 
 if __name__ == "__main__":
