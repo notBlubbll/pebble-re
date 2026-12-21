@@ -10,6 +10,21 @@ observations are kept as historical unless a section says they were re-derived f
 from the shipped binary, the extracted content tables and captured protocol frames.
 `offset 0x…` means a **file offset into `Pebble.exe`** unless stated otherwise.
 
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+Build `2026122001` (`Pebble.exe`, 54,460,928 bytes) writes **world/terrain
+version `0x27` (39)** for a newly built world (1602: `0x21` = 33) and the
+`World` struct grew by **`0xF0`** (`World+0x1724` -> `+0x1814` size,
+`+0x1738` -> `+0x1828` version, `+0x173F/0x1740` -> `+0x1830/0x1831` wrap flags,
+section vector `+0x0/+0x8` -> `+0xAC8/+0xAD0`). Layout widths (78/24/156/156),
+the default 2496-block network world, the vertical limit (y < 128) and the
+PBW1 horizontal limit (1..256) are **unchanged**. The built-in dimension pack
+is **byte-identical**, `Dim` (27) and `Terrain` (16) are unchanged, and `Book`
+grew from 20 to **21** elements (`dungeon_maps` replaces `visited`).
+Function moves, evidence and gaps: [`docs/builds/2001/world-dimensions.md`](../../builds/2001/world-dimensions.md).
+
 ## 1. A world is a function of `seed` + `terrain`
 
 Every message that hands a player a world carries the same two values:

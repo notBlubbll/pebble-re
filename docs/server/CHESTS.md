@@ -18,6 +18,20 @@ flag marks death chests: non-owners see them hidden (snapshot, `blocks_changed`,
 `open_live_chest` gets `box = "chest:<x,y,z>"`; a grave created through
 `open_chest`/`close_chest` gets a per-session box.
 
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+Loot is still rolled **client-side** in build `2026122001`: the `src/loot.rs`
+roller still branches on `state & 0xffc0 == 0x1b80`, uses the same RNG
+constants and reads the same tables. Every documented loot table is
+byte-identical except the main item table at `0x1426E0780`, where entries 5
+and 8 changed **`557` -> `625`** (the `magic_dust` id move). A new message
+**`pantry_stock`** exists (client and server tag; new module
+`src/multiplayer/pantry.rs`); neither server handles it yet. `seed_chest`
+needs no data change, but its exact 2001 wire shape is **unverified**.
+Details: [`docs/builds/2001/loot-tables.md`](../builds/2001/loot-tables.md).
+
 ## Loot seeding (`open_live_chest` / `seed_chest`)
 
 The 1602 client owns the loot tables, so the server never rolls chest loot.

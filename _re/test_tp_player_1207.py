@@ -9,7 +9,7 @@ try:
     from unicorn import Uc, UC_ARCH_X86, UC_MODE_64, UC_HOOK_CODE
     from unicorn.x86_const import (UC_X86_REG_RAX, UC_X86_REG_RCX, UC_X86_REG_RDX, UC_X86_REG_R8,
                                    UC_X86_REG_R11, UC_X86_REG_R15, UC_X86_REG_RDI,
-                                   UC_X86_REG_RSP, UC_X86_REG_RIP)
+                                   UC_X86_REG_RSP, UC_X86_REG_RIP, UC_X86_REG_RBX)
 except ImportError:
     Uc = None
 
@@ -176,6 +176,73 @@ class TpPlayerCodeTests(unittest.TestCase):
             with self.subTest(text=text):
                 result = self.run_stub(text, run_old_stub=True)
                 self.assertEqual(result["end"], "connected")
+
+
+@unittest.skipIf(Uc is None, "unicorn package not installed")
+class TpPlayer2001Tests(unittest.TestCase):
+    """The 2001 player stub: the name form reports it is unavailable."""
+
+    T = bridge._TPP2001
+
+    def run_stub(self, text):
+        client, stack, input_ptr = 0x30000000, 0x40001000, 0x50000000
+        code, data = bridge._make_player_stub_2001(self.T["PLAYER_STUB_ADDRESS"])
+        machine = Uc(UC_ARCH_X86, UC_MODE_64)
+        for address, size in ((self.T["PLAYER_STUB_ADDRESS"] & ~0xFFF, 0x2000),
+                              (self.T["PLAYER_DATA_ADDRESS"] & ~0xFFF, 0x2000),
+                              (client, 0x1000), (stack - 0x1000, 0x4000),
+                              (input_ptr, 0x1000),
+                              (self.T["PRINTER"] & ~0xFFF, 0x2000),
+                              (self.T["EPILOGUE"] & ~0xFFF, 0x2000),
+                              (self.T["COORD_STUB"] & ~0xFFF, 0x2000)):
+            machine.mem_map(address, size)
+        machine.mem_write(self.T["PLAYER_STUB_ADDRESS"], code)
+        machine.mem_write(self.T["PLAYER_DATA_ADDRESS"], data)
+        machine.mem_write(input_ptr, text)
+        machine.reg_write(UC_X86_REG_RAX, input_ptr)
+        machine.reg_write(UC_X86_REG_RDX, len(text))
+        machine.reg_write(UC_X86_REG_RBX, client)
+        machine.reg_write(UC_X86_REG_RSP, stack)
+        observed = {"prints": []}
+
+        def on_instruction(uc, address, size, userdata):
+            if address == self.T["PRINTER"]:
+                rdx = uc.reg_read(UC_X86_REG_RDX)
+                length = uc.reg_read(UC_X86_REG_R8)
+                observed["prints"].append(bytes(uc.mem_read(rdx, length)))
+                rsp = uc.reg_read(UC_X86_REG_RSP)
+                ret = struct.unpack("<Q", uc.mem_read(rsp, 8))[0]
+                uc.reg_write(UC_X86_REG_RSP, rsp + 8)
+                uc.reg_write(UC_X86_REG_RIP, ret)
+            elif address == self.T["EPILOGUE"]:
+                observed["end"] = "epilogue"
+                uc.emu_stop()
+            elif address == self.T["COORD_STUB"]:
+                observed["end"] = "coord"
+                uc.emu_stop()
+
+        machine.hook_add(UC_HOOK_CODE, on_instruction)
+        machine.emu_start(self.T["PLAYER_STUB_ADDRESS"], 0, count=1000)
+        observed["rax"] = machine.reg_read(UC_X86_REG_RAX)
+        observed["rdx"] = machine.reg_read(UC_X86_REG_RDX)
+        return observed
+
+    def test_2001_table_and_budgets(self):
+        table = bridge.BUILDS["2001"]
+        self.assertEqual(table["PLAYER_STUB_ADDRESS"], 0x1430DAE73)
+        self.assertEqual(table["PLAYER_DATA_ADDRESS"], 0x142FE2D4D)
+        code, data = bridge._make_player_stub_2001(self.T["PLAYER_STUB_ADDRESS"])
+        self.assertLessEqual(len(code), self.T["PLAYER_STUB_LIMIT"])
+        self.assertLessEqual(len(data), self.T["PLAYER_DATA_LIMIT"])
+
+    def test_2001_name_form_reports_unavailable_and_coordinates_pass(self):
+        got = self.run_stub(b".tp Notch")
+        self.assertEqual(got["end"], "epilogue")
+        self.assertEqual(got["prints"], [self.T["MSG"]])
+        got = self.run_stub(b".tp 1 2 3")
+        self.assertEqual(got["end"], "coord")
+        self.assertEqual(got["rax"], 0x50000000)
+        self.assertEqual(got["rdx"], len(b".tp 1 2 3"))
 
 
 if __name__ == "__main__":

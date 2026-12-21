@@ -105,22 +105,121 @@ class ThunkTests(unittest.TestCase):
         with self.assertRaisesRegex(native_mods.NativeModError, "rel32"):
             native_mods.make_call(0x14031B44E, 0x14031B44E + 2**31 + 0x1000)
 
+    def test_jump_rel32_round_trips(self):
+        hook, thunk = 0x1402A2BD0, 0x142B00000
+        patch = native_mods.make_jump(hook, thunk)
+        self.assertEqual(patch[0], 0xE9)
+        self.assertEqual(len(patch), 5)
+        delta = struct.unpack_from("<i", patch, 1)[0]
+        self.assertEqual(hook + 5 + delta, thunk)
+
+    def test_continuation_replays_the_prologue_then_resumes(self):
+        original = bytes.fromhex("415741564155")
+        resume, sled = 0x1402A2BD6, 0x142B00000
+        continuation = native_mods.make_continuation(original, resume, sled)
+        self.assertEqual(continuation[:len(original)], original)
+        self.assertEqual(continuation[len(original)], 0xE9)
+        at = sled + len(original)
+        delta = struct.unpack_from("<i", continuation, len(original) + 1)[0]
+        self.assertEqual(at + 5 + delta, resume)
+
+    def test_continuation_needs_a_full_hook_patch(self):
+        with self.assertRaises(native_mods.NativeModError):
+            native_mods.make_continuation(b"\x90\x90", 0x140000000, 0x142B00000)
+
+
+class DefaultAndBuildTests(unittest.TestCase):
+    def fixture(self):
+        return {"hooks": [
+            {"id": "always.hook", "mod": "demo", "entry": "call", "exclude_patches": []},
+            {"id": "default.hook", "mod": "demo", "entry": "call", "default": True,
+             "exclude_patches": []},
+            {"id": "old.hook", "mod": "demo", "entry": "call", "default": True,
+             "builds": ["1602"], "exclude_patches": []},
+            {"id": "new.hook", "mod": "other", "entry": "function", "default": True,
+             "builds": ["2001"], "resume_va": "0x140000006", "exclude_patches": []},
+        ]}
+
+    def test_default_ids_are_per_build(self):
+        self.assertEqual(native_mods.default_ids("1602", self.fixture()),
+                         ["default.hook", "old.hook"])
+        self.assertEqual(native_mods.default_ids("2001", self.fixture()),
+                         ["default.hook", "new.hook"])
+
+    def test_default_ids_need_the_owning_mod_in_the_roster(self):
+        self.assertEqual(
+            native_mods.default_ids("1602", self.fixture(),
+                                    mods=[{"name": "demo"}]),
+            ["default.hook", "old.hook"])
+        self.assertEqual(
+            native_mods.default_ids("2001", self.fixture(),
+                                    mods=[{"name": "demo"}]),
+            ["default.hook"])
+        self.assertEqual(
+            native_mods.default_ids("2001", self.fixture(),
+                                    mods=[{"name": "other"}]),
+            ["new.hook"])
+
+    def test_no_native_wins_over_everything(self):
+        fixture = self.fixture()
+        self.assertEqual(
+            native_mods.resolve_requested("always.hook", {}, no_native=True,
+                                          build="1602", manifest=fixture), [])
+        self.assertEqual(
+            native_mods.resolve_requested(None, {native_mods.ENV: "always.hook"},
+                                          no_native=True, build="1602",
+                                          manifest=fixture), [])
+
+    def test_explicit_list_wins_over_defaults(self):
+        self.assertEqual(
+            native_mods.resolve_requested("always.hook", {}, build="1602",
+                                          manifest=self.fixture()),
+            ["always.hook"])
+
+    def test_defaults_apply_without_an_explicit_list(self):
+        self.assertEqual(
+            native_mods.resolve_requested(None, {}, build="1602",
+                                          manifest=self.fixture()),
+            ["default.hook", "old.hook"])
+
+    def test_select_respects_builds(self):
+        fixture = self.fixture()
+        self.assertEqual([h["id"] for h in native_mods.select(["all"], fixture, "1602")],
+                         ["always.hook", "default.hook", "old.hook"])
+        self.assertEqual([h["id"] for h in native_mods.select(["all"], fixture, "2001")],
+                         ["always.hook", "default.hook", "new.hook"])
+        with self.assertRaisesRegex(native_mods.NativeModError, "not available for build 2001"):
+            native_mods.select(["old.hook"], fixture, "2001")
+
+    def test_select_without_a_build_keeps_every_hook(self):
+        self.assertEqual(len(native_mods.select(["all"], self.fixture())), 4)
+
 
 class ManifestTests(unittest.TestCase):
     def test_every_hook_is_complete(self):
         self.assertIsInstance(MANIFEST["hooks"], list)
         for hook in MANIFEST["hooks"]:
-            self.assertIn(hook["entry"], ("call", "jmp"))
+            self.assertIn(hook["entry"], ("call", "function", "jmp"))
             int(hook["hook_va"], 16)
-            bytes.fromhex(hook["original"])
-            self.assertEqual(len(bytes.fromhex(hook["original"])), 5)
+            original = bytes.fromhex(hook["original"])
+            # A call hook replaces one call (5 bytes); a function-entry hook
+            # covers the displaced prologue prefix (5 bytes or more).
+            self.assertGreaterEqual(len(original), 5)
+            if hook["entry"] == "call":
+                self.assertGreaterEqual(len(original), 5)
             self.assertTrue(hook["trampoline_export"])
             # A ported assembly mod excludes the patches it replaces; a
             # brand-new hook (no assembly counterpart) legitimately has none.
             self.assertIsInstance(hook["exclude_patches"], list)
             self.assertTrue(hook["source"])
-            if hook["entry"] == "jmp":
+            if hook["entry"] in ("jmp", "function"):
                 int(hook["resume_va"], 16)
+            if hook["entry"] == "function":
+                # The launcher writes the continuation sled into this slot.
+                self.assertTrue(hook["original_export"])
+            if "builds" in hook:
+                self.assertIsInstance(hook["builds"], list)
+                self.assertTrue(hook["builds"])
 
     def test_manifest_is_merged_from_per_mod_files(self):
         # One file per mod, no shared hand-edited manifest: every hook comes

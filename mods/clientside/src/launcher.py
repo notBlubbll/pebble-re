@@ -181,7 +181,13 @@ def main(argv=None):
                         help="experimental opt-in: compiled Rust native mods "
                              "(comma list of hook ids, or 'all'; env "
                              f"{native_mods.ENV}). Default off: the historical "
-                             "byte-patch roster is used unchanged.")
+                             "byte-patch roster is used unchanged, except for "
+                             "hooks a mod declares native-by-default.")
+    parser.add_argument("--no-native", action="store_true",
+                        help="disable every native hook, including the ones "
+                             "enabled by default for a mod; the Python stubs "
+                             "are used (ignores --native-mods and "
+                             f"{native_mods.ENV})")
     parser.add_argument("--layout", choices=("streamed", "normal", "none"), default="streamed",
                         help="PEBBLE_LAYOUT for the launched client: streamed (default, "
                              "2496-block wrap), normal (1248-block wrap) or none (leave it "
@@ -199,6 +205,8 @@ def main(argv=None):
                            else DEFAULT_ASSETS)
     if args.local and args.proxy:
         parser.error("choose either --local or --proxy")
+    if args.no_native and args.native_mods is not None:
+        parser.error("--no-native and --native-mods are mutually exclusive")
     if args.local:
         args.server = args.server or "127.0.0.1:28444"
         args.server_name = args.server_name or "Pebble custom"
@@ -231,8 +239,10 @@ def main(argv=None):
         if source is None:
             raise SystemExit(f"Game executable not found: {args.game}")
         mods = mods + [world_size_1602.make_mod(source, args.world_size)]
-    native_hooks = native_mods.select(native_mods.requested(args.native_mods),
-                                      build=target_build)
+    native_hooks = native_mods.select(
+        native_mods.resolve_requested(args.native_mods, no_native=args.no_native,
+                                      build=target_build, mods=mods),
+        build=target_build)
     if native_hooks:
         mods = native_mods.filter_mods(mods, native_mods.excluded_patches(native_hooks))
     if native_hooks and args.copy:
@@ -341,8 +351,10 @@ def main(argv=None):
                   f"({len(native_report['hooks'])} hook(s), "
                   f"thunk page {native_report['thunk_base']:#x})")
             for hook in native_report["hooks"]:
+                sled = (f" -> sled {hook['sled_va']:#x}"
+                        if hook.get("sled_va") else "")
                 print(f"native: hook {hook['id']} at {hook['hook_va']:#x} -> thunk "
-                      f"{hook['thunk_va']:#x} -> trampoline {hook['trampoline_va']:#x}")
+                      f"{hook['thunk_va']:#x} -> trampoline {hook['trampoline_va']:#x}{sled}")
     elif args.launch:
         game = subprocess.Popen([str(target)], cwd=str(target.parent), env=env,
                                 startupinfo=startup)
