@@ -240,6 +240,45 @@ vote; OFFSETS.md's values come from masked exact patterns or aligned instruction
 blocks. Neither is upgraded here: confirm in the 2001 disassembly before
 patching.
 
+## Build 2103 offsets
+
+> Derived from the 2103 exe SHA-256 `3781888a...`, 2026-12-21.
+
+Build `2026122103`: `Pebble.exe` 54,910,976 bytes, image base `0x140000000`,
+`SizeOfImage = 0x3464000`, SHA-256
+`3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada`. The cave
+map is `mods/clientside/src/caves.py` (2103 column, runtime-verified); the
+2001 -> 2103 drift report is `.opencode-findings/2103/drift.md` and the
+consolidated notes are [`docs/builds/2103/README.md`](../builds/2103/README.md).
+
+### Client field shifts (2001 -> 2103)
+
+| field | 2001 | 2103 | evidence |
+|---|---:|---:|---|
+| home mirror state / Hall discriminant | 0x6DC0 | 0x6D00 | `/home` gate `cmp dword [rbx+0x6D00],1` at `0x140401D44` (2001 `0x1403F7FE4`), followed by `lea rcx,[rbx+0xd310]; mov dx,0x1f4` |
+| NPC actor vector cap / ptr / len | 0x18C38 / 0x18C40 / 0x18C48 | 0x18868 / 0x18870 / 0x18878 | proximity scan `0x1400F7A24` reads `[rcx+0x18878]` len and `[rcx+0x18870]` ptr, stride 0x2F0 |
+| player position (x, y, z) | 0x19D9C | 0x19D3C | teleport store group `0x14007BA56` (`movss [rsi+0x19d3c]` .. `[rsi+0x19d54] = 0`), same block as 2001 `0x14007C466` |
+| mob container / ptr / len | 0x4C0 / 0x4D8 / 0x4E0 | 0x4C0 / 0x4D8 / 0x4E0 | the client's own drop `0x1405AB841` reads `[client+0x420]` (2001 `0x1405A1F71`) |
+| mob registry | 0xFBF0 | 0xF820 | `add rdx,0xf820` in `0x1400E6640` (2001 `0x1400E67F0`: `add rdx,0xfbf0`) |
+
+### Hub-mod anchors (2103)
+
+| anchor | 2001 | 2103 |
+|---|---:|---:|
+| NPC actor constructor | 0x140A52350 | 0x140798900 |
+| actor-hit (damage) | 0x140A48730 | 0x14077D030 |
+| actor speech (right-click) | 0x140A51E50 | 0x140797430 |
+| mob spawner | 0x140ABBF00 | 0x140B8D950 |
+| mob record destructor | 0x14060F7F0 | 0x140618CA0 |
+| damage function | 0x140300760 | 0x1403079B0 |
+| snowman immune hook | 0x140384E62 | 0x14038C352 |
+| snowman right-click hook | 0x140385652 | 0x14038CB42 |
+| Hall sign-sync stores | 0x140926376 / 0x14092637E | 0x140E37686 / 0x140E3768E |
+
+The 0x2F0 NPC actor record and the 0x360 mob record keep their 2001 field
+offsets (actor kind +0x2E2, live +0x190, position +0x194; mob kind +0x356,
+y/z +0x1D4/+0x1D8, id +0x338).
+
 ## Quick start after an update
 
 ```powershell

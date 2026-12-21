@@ -47,6 +47,16 @@ Ported and verified against the 2103 image in this tree:
 | `pose-motion` | 1 | `0x1403FFEA4` (pose builder `0x1403FFC50`) |
 | `no-splash` | 1 | `0x140D84B06` (`mov r9d, 0x90800000` -> `0x80800000`) |
 
+The znw-owned Hub extra mods (`znw_pb-server/mods`, ported in the same round):
+
+| mod | patches | key 2103 sites |
+|---|---:|---|
+| `hub-snowman` | 7 + native `hub_snowman.hall_gate` | marker `0x10` at `0x142E3C5D8`, gate `0x142E3C660`, handler `0x142EC4048`, right-click stub `0x142EC3FEE` (hook `0x14038CB42`, `call 0x140797430`), immunity stub `0x142EC4118` (hook `0x14038C352`, `call 0x14077D030`) |
+| `hub-potlings` | 3 | stub `0x143140038`, marker claims `0x142E3C5E0` / `0x142E3C5E8` |
+| `hub-signs` | 2 | `0x140E37686`, `0x140E3768E` |
+
+The `bglogin` driver treats 2103 like 2001 (sign-in form, `T` opens chat).
+
 Still 1602-only at this commit: `v-trigger`, `tp-command`, `god-mode`,
 `slash-prefix`, `chat-channels`, `styled-chat-format`, `summon-1602`,
 `back-command` (the launcher skips them for 2103).
