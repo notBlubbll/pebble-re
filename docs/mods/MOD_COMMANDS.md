@@ -396,8 +396,8 @@ roots. An uninitialised submodule prints
 
 **Marker extension table.** `chat_notice` handles `0x01 0x02` (chat line) and
 `0x01 0x04` (killall) itself. For an error message `0x01 <byte>` with `<byte>`
-in `0x10..0x1F` it calls `EXT_MARKER_TABLE[byte - 0x10]` (`0x14262E818`, 16 qwords,
-every slot initialised to a shared `ret`). A mod claims a slot with
+in `0x10..0x1F` it calls `EXT_MARKER_TABLE[byte - 0x10]` (`0x14262E818` on 1602, `0x1426CF2A8` on 2001;
+16 qwords, every slot initialised to a shared `ret`). A mod claims a slot with
 `chat_notice_1602.extra_marker_patch(byte, handler_va)`; the stored value is the
 signed 32-bit offset from the table to the handler (the client is
 ASLR-relocated). Handler ABI: `rcx` = client, `r10` = message pointer, `r9` =
