@@ -947,6 +947,44 @@ Generated from the 1602 harvest report (`--verify-1602`: all anchors `OK`).
 | `item.registry_init_end` | `0x140BEC6A6` | end of item registry initializer from .pdata |
 | `block.constructor_start` | `0x140814980` | function containing initial air/Air record builder |
 
+## Build 2103 (ported mods)
+
+Build `2026122103` (SHA-256 `3781888abf…`) is registered in
+`mods/clientside/src/builds.py`. The five mods below declare a `BUILDS["2103"]`
+table; every original below was re-read from the pristine 2103 image. Field
+shifts from 2001: creative `0xB354 -> 0xB294`, operator `0xB357 -> 0xB297`,
+creative latch `0xB358 -> 0xB295`, time permission `0x6912 -> 0x6852`,
+test owner `0x67F0 -> 0x6730`, mirror capability `0x6DB8 -> 0x6CF8`,
+home mirror state `0x6DC0 -> 0x6D00`, fly capability `0x1A3E9 -> 0x1A389`,
+pose latch `0xC68A -> 0xC69A`.
+
+| mod / patch | VA | original -> patch |
+|---|---|---|
+| creative-unlocker / operator-block-creative | `0x14040066F` | `75 48` -> `90 90` |
+| creative-unlocker / operator-block-flag | `0x140400678` | `74 3F` -> `90 90` |
+| creative-unlocker / day-night-creative | `0x140400C2B` | `74 2E` -> `EB 2E` |
+| creative-unlocker / time-weather-mode | `0x140400C59` | `74 2D` -> `90 90` |
+| creative-unlocker / time-weather-permission | `0x140400C62` | `75 24` -> `90 90` |
+| creative-unlocker / visit-mirror | `0x140400E6D` | `0F 84 2C 1F 00 00` -> 6 x `90` |
+| creative-unlocker / local-dispatch-in-test-realm | `0x140400C82` | `0F 84 D8 00 00 00` -> `E9 D9 00 00 00 90` |
+| creative-unlocker / creative-inventory-gate-1..16 | `0x14046D93E`, `-2 0x14046D94B`, `-3 0x14046D958`, `-4 0x14046D965`, `-5 0x14046D975`, `-6 0x14046D985`, `-7 0x14046D995`, `-8 0x14046D99E`, `-9 0x14046D9A7`, `-10 0x14046D9BC`, `-11 0x14046D9CB`, `-12 0x14046D9DA`, `-13 0x14046D9E5`, `-14 0x14046D9EE`, `-15 0x14046D9F7`, `-16 0x14046DA00` | each branch to deny `0x14046DA15` NOPed; gate-12 `75 0B` -> `EB 0B` |
+| creative-unlocker / creative-inventory-hard-deny-1 | `0x14046DA6C` | `74 A7` -> `90 90` |
+| creative-unlocker / creative-inventory-hard-deny-2 | `0x14046DA55` | `48 BA 01 00 58 01 82 00 00 00` -> `48 BA 00 00 58 01 82 00 00 00` |
+| test-realm / test-realm-owner-gate | `0x1401A3430` | `75 14` -> `90 90` |
+| tpa-unlocker / tpa-mirror-gate | `0x140104F3E` | `74 0A` -> `90 90` |
+| tpa-unlocker / tpa-send-helper-mirror-gate | `0x140105452` | `75 18` -> `EB 18` |
+| tpa-unlocker / visit-helper-mirror-gate | `0x1401055FD` | `80 B9 F8 6C 00 00 01 75 22` -> 9 x `90` |
+| tpa-unlocker / home-mirror-gate | `0x140401D4B` | `74 18` -> `EB 18` |
+| tpa-unlocker / friends-panel-mirror-flag | `0x14040F92C` | `44 0F B6 B8 F8 6C 00 00` -> `41 BF 01 00 00 00 90 90` |
+| tpa-unlocker / friends-panel-mirror-gate | `0x140412ECB` | `80 B8 F8 6C 00 00 00` -> `80 B8 F8 6C 00 00 FF` |
+| pose-motion / pose-motion-branch | `0x1403FFEA4` | `74 2A` -> `90 90` |
+| no-splash / hide-splash-window | `0x140D84B06` | `41 B9 00 00 80 90` -> `41 B9 00 00 80 80` |
+
+Creative-inventory anchors: function `0x14046D8C0`, deny block `0x14046DA15`,
+catalogue `0x142EB1E90` (755 entries, bound `0x2F4`). Test-realm handler
+`0x1401A3420`. Pose builder `0x1403FFC50`. Splash dialog function
+`0x140D84A30` (the 2001 `0x14098F450` equivalent).
+
 ## Historical 1207 baseline
 
 Build `2026121207` (SHA-256
