@@ -125,7 +125,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(len(report), 75)
         self.assertEqual({mod["target_build"] for mod in mods}, {2026121602})
 
-    def test_2001_plan_partitions_ported_and_skipped_mods(self):
+    def test_2001_plan_builds_only_ported_mods(self):
         from mods.clientside.src import build_pbmod
         source = self._source("2001")
         skipped = []
@@ -135,11 +135,15 @@ class PlanTests(unittest.TestCase):
                   "god-mode", "slash-prefix", "pose-motion", "tpa-unlocker",
                   "chat-channels", "styled-chat-format", "summon-1602",
                   "back-command", "no-splash"}
-        ported = {mod["name"] for mod in mods}
-        self.assertFalse(ported & {name for name, _build in skipped})
-        self.assertEqual(ported | {name for name, _build in skipped}, roster)
+        built = {mod["name"] for mod in mods}
+        skipped_names = {name for name, _build in skipped}
+        # every roster entry is either built for 2001 or skipped exactly once
+        self.assertEqual(built | skipped_names, roster)
+        self.assertEqual(built & skipped_names, set())
         self.assertEqual({build for _name, build in skipped}, {"2001"})
         self.assertEqual({mod["target_build"] for mod in mods}, {2026122001} if mods else set())
+        # no-splash is ported to 2001 in this tree
+        self.assertIn("no-splash", built)
         _patched, report = pbmod.apply_mods(source, mods)
         self.assertEqual(len(report), sum(len(mod["patches"]) for mod in mods))
 

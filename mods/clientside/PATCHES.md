@@ -292,6 +292,16 @@ shown. The main window is not parented or owned by it (`hWndParent = hMenu =
 shown") is written by the game's own startup path, so startup timing is
 unchanged.
 
+Build 2001 (`2026122001`) is supported through the per-build table as well.
+The splash is now a 480x150 cancellable startup dialog created by
+`0x14098F450`: `mov r9d, 0x90800000` (`WS_POPUP | WS_VISIBLE | WS_BORDER`) at
+`0x14098F526`, patched to `0x80800000` (`41 B9 00 00 80 90` ->
+`41 B9 00 00 80 80`). The window is still the top-level `STATIC` window
+(`CreateWindowExW(0x88, "STATIC", NULL, ...)`), and the only `ShowWindow` in
+that function targets the "Keep waiting" child, so clearing `WS_VISIBLE` at
+creation still hides the splash. The original instruction is unique in the
+2001 image.
+
 ## `slash-prefix` - `/` as the custom-command prefix
 
 Version 0.6.7, 17 patches. The main 411-byte stub is in `.xdata` padding at

@@ -8,6 +8,22 @@
 > For the current **1602** build the id space is 256-749: ids 650-749 are new
 > and id 625 is renamed Magnetic Dust (see §2.5.7).
 
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+Build `2026122001` (`Pebble.exe`, 54,460,928 bytes, SHA-256
+`25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`) keeps the
+1602 table index-stable and grows it. The record array moved from
+`0x14257CF40` to **`0x142DFEB00`** and now holds **500** records, ids
+**256-755** (1602: 494 records, ids 256-749), stride `0x60`. Added (750-755):
+`beanstalk`, `bean_leaf`, `cloud_jelly`, `magic_bean`, `pumpkin_seeds`,
+`stone_knight_shield`. 0 removed, 39 changed records, and **no id in 256-749 was
+renumbered**. `magic_dust` moved from id **557 to 625**; 656/657/659/670/676 are
+now `retired_*` tokens (no longer `steel`, `steel_block`, `wire`,
+`magnetic_battery`, `creative_magnetic_battery`). Full diff, complete 2001 table
+and confidence/gaps: [`docs/builds/2001/items.md`](../../builds/2001/items.md).
+
 Jump to the [numeric item table](#254-named-numeric-item-records-generated),
 [item token table](#10-item-token-catalogue-generated-1207), or
 [inventory and equipment fields](#15-inventory-and-equipment-slots-1207).

@@ -344,6 +344,10 @@ identical, so only the `map-*-padding` originals need re-deriving.
 - protocol: pool `0x14237d8a0` -> `0x142e56420`; `hello` build
   `2026121602` -> `2026122001`; string inventory 35,857 common, 4,574 only in
   1602, 73,664 only in 2001.
+- consolidated findings: [`docs/builds/2001/`](../builds/2001/README.md) - the
+  full drift report with every per-patch status is
+  [`drift.md`](../builds/2001/drift.md); [`offsets.md`](../builds/2001/offsets.md)
+  has the relocated anchors and client-field shifts.
 
 Port agents are assigned per mod family from the drift report. Do not port a
 mod and change a launcher default in the same change.

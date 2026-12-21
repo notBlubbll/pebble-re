@@ -12,6 +12,19 @@ module map and stack notes below were first extracted from build `2026121207`
 `8ade0046db32508823d699e5fdaf936ad945e6850a4a7be91f7b71146d535610`);
 findings specific to 1602 are marked as such.
 
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+Build `2026122001` (`Pebble.exe`, 54,460,928 bytes, image base
+`0x140000000`) keeps the stack unchanged (wgpu/naga 30.0.2, winit 0.30.13,
+image 0.25.10, rodio 0.23.0, base64 0.23.1, rustc `20ddd017`). New first-party
+modules: `src/assets/pack.rs`, `src/render/tile_pages.rs`, `src/render/mist.rs`,
+`src/startup/package.rs` (`src/startup.rs` still exists). Install layout gains
+`installed.txt` / `portable.txt`, and runtime assets may be an `assets\`
+directory or a `Pebble.pak` bundle. Details:
+[`docs/builds/2001/render-engine-distribution.md`](../builds/2001/render-engine-distribution.md).
+
 ## Stack
 
 | layer | choice |
