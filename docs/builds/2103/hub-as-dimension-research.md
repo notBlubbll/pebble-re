@@ -26,6 +26,7 @@ world target our Hub instead of the standard Hall destination.
 | Existing portals that already name `hall` | **unchanged** - they still enter our Hub; their preview stays the client-built Hall |
 | Rotating Hub doors (`hub_portals.json`) | **expected to keep working** - they are progress bindings (`portal_origins`) to dimension keys, independent of the Hub's realm kind |
 | `/hub` Hall-spawn snap mod | **must be reworked** if `/hub` stops joining the Hall |
+| `/edit` editable clone shared with `/hub` (`editable:false`) | **feasible** as one dimension key with a per-session read-only flag; needs server code |
 
 ## a. Portal destination model and the default for a new Home portal
 
@@ -376,6 +377,70 @@ Hub-specific progress overlay keyed on the old `hall` key must be re-pointed.
 - **Rework `/hub` snap** in `slash_prefix_1207.py` (or rely on the server
   teleport and drop the snap for the Hub).
 
+## Follow-up design: `/edit` and a shared editable Hub dimension
+
+Two follow-up requests: (1) inject our blocks into the Hall type so `/hub`
+lands in the Hall "dimension" with the real terrain, and (2) add `/edit`, an
+editable Hub clone whose chunks `/hub` shows, with `/hub` `editable:false`.
+
+### (1) Injecting into the Hall type is already what a join does
+
+`/hub` joins the Hall realm (`GameServer.Social.cs:2021-2024`,
+`JoinRealm(state, RealmRef.Hall)`) and the Hall block snapshot is OUR map:
+
+```csharp
+// GameServer.World.cs:626
+if (realm.Kind == "hall") return _hub.Cells;
+```
+
+`/hall` is the same realm kind with the `real-hall` key and the official
+overlay. So on join you already land in the Hall realm kind with our imported
+map. What cannot be injected that way is the client's hardcoded Hall base and
+the preview aperture: a Hall `joined` has `seed:null`, no `terrain`, and the
+client draws its own Hall template around the server overlay
+(`docs/src/world/WORLD.md:296-307`, `:390-400`). The overlay can add or
+override cells but cannot replace the generated base; only a dimension join
+gives the client a base it regenerates from `seed`/`terrain` with our edits on
+top. That is why the preview problem needs the dimension route, not more
+injection into the Hall.
+
+### (2) `/edit` + `/hub` on one dimension key
+
+- One dimension key (e.g. `hub-edit`) backs both commands and one world
+  record, so edits made in `/edit` are the chunks `/hub` reads.
+- `/edit` joins `{"kind":"dimension","key":"hub-edit"}` with
+  `editable:true` and a server `teleported` to the Hub arrival point.
+- `/hub` joins the SAME key with `editable:false` (read-only view). The
+  `joined` frame's `editable` field is server-sent (`GameServer.Social.cs:184`,
+  `_re/server.py:7544`), so a per-session read-only flag is enough; the client
+  then shows the realm as non-editable. `editable` is not part of the realm
+  identity, so both sessions share the same world and revision.
+- A revision bump from an `/edit` edit invalidates `/hub`'s cached peek
+  `[seed,revision]` (`docs/protocol/PROTOCOL.md:802-806`), so the `/hub`
+  preview re-pages and shows the edit chunks.
+- The key is omitted from `realms`/`dimension_directory` (section e), so it is
+  joinable but not listed.
+
+Implementation points:
+
+- C#: a `HubEditKey` constant + `RealmRef.Dimension(HubEditKey)`; command arms
+  next to `.hub`/`.hall` (`GameServer.Social.cs:2021-2032`); a session
+  read-only flag consumed where `editable` is written
+  (`GameServer.Social.cs:180-187`) and where block edits are accepted;
+  `teleported` after join; route `HubMap` cells to the dimension key; omit it
+  from `RealmCatalog`.
+- Python parity: the same arms in `_re/server.py:4726-4731`, the same
+  `editable` expression in `join_realm` (`_re/server.py:7541-7544`), a
+  read-only session flag, `teleported`, and `realm_entry`/`new_realm` serving
+  the Hub cells for the key.
+- Client: no patch for `/edit` or for `/hub editable:false`. The Home-portal
+  default lead still needs the patch from section b before any of this is
+  visible in a Home portal preview.
+
+Scope note: this session is the documentation-only research pass (the task
+explicitly excludes mod and server code changes), so the server changes above
+are specified but not applied here.
+
 ## Risks
 
 - **Preview volume/latency** (largest): 675k cells at 64 cells/page is 10,560
@@ -409,6 +474,12 @@ Hub-specific progress overlay keyed on the old `hall` key must be re-pointed.
 6. Enter the portal: confirm the join and arrival point, then walk back.
 7. Use one of the eight Hub doors and confirm it still reaches its dimension.
 8. Reconnect and confirm portals persist (server ledger + client save).
+9. `/edit`: confirm the editable clone loads, edit a block, then `/hub` and
+   confirm the `joined` frame has `editable:false` and the changed chunk is
+   present (and the portal preview re-pages after the revision bump).
+10. In `/hub`, try to edit a block: confirm the server refuses and corrects it
+   (`blocks_rejected` / `blocks_changed` with `by:""`), i.e. read-only is
+   enforced server-side, not only by the `editable` flag.
 
 ## Open unknowns
 
@@ -419,3 +490,5 @@ Hub-specific progress overlay keyed on the old `hall` key must be re-pointed.
 - Whether the preview draws progressively or only after the sequence ends.
 - Whether `DimensionInfo.shown:false` hides an entry client-side.
 - Whether a peek-derived base terrain can be suppressed with a chosen seed.
+- Whether the client fully honours `editable:false` for a dimension, or still
+  sends edits that the server must reject and correct.
