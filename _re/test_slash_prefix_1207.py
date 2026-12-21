@@ -1101,6 +1101,22 @@ class SlashPrefix2103Tests(unittest.TestCase):
                 self.assertEqual(got["prints"], [b"\xc2\xa7aAlready in the Hub."])
                 self.assertEqual(got["pending"], 0)
 
+    def test_2103_hub_dimension_counts_as_our_hub(self):
+        # The native tick sets the same Hub flag in the Hub DIMENSION (realm
+        # 2, key "hub"), so the guard swallows /hub there too.
+        for text in (b"/hub", b".hub"):
+            with self.subTest(text=text):
+                got = self._run_chat(text, realm=2, flag=1)
+                self.assertEqual(got["end"], "epilogue")
+                self.assertEqual(got["prints"], [b"\xc2\xa7aAlready in the Hub."])
+                self.assertEqual(got["pending"], 0)
+        # Another dimension (flag 0) arms the snap like any other realm.
+        got = self._run_chat(b"/hub", realm=2, flag=0)
+        self.assertEqual(got["pending"], bridge._ARM_TICKS)
+        # The real Hall (flag 2) still arms: /hub must leave it.
+        got = self._run_chat(b"/hub", realm=1, flag=2)
+        self.assertEqual(got["pending"], bridge._ARM_TICKS)
+
     def test_2103_spawn_uses_the_stored_spawn(self):
         got = self._run_chat(b"/spawn")
         self.assertEqual(got["end"], "epilogue")
@@ -1208,7 +1224,11 @@ class SlashPrefix2103Tests(unittest.TestCase):
         owner = next(index for index, (address, blob)
                      in enumerate(bridge._HELPER_2103_PIECES)
                      if address <= tick_at < address + len(blob))
-        self.assertEqual(indices, set(range(owner + 1, len(bridge._HELPER_2103_PIECES))))
+        # When the tick starts exactly at a piece boundary that whole piece is
+        # tick code (the guard grew into the previous piece), so it is excluded
+        # too; otherwise the owner piece still holds chat code before the tick.
+        first = owner if tick_at == bridge._HELPER_2103_PIECES[owner][0] else owner + 1
+        self.assertEqual(indices, set(range(first, len(bridge._HELPER_2103_PIECES))))
         return indices
 
     def test_2103_native_tick_superseded_pieces_are_not_needed_by_chat(self):

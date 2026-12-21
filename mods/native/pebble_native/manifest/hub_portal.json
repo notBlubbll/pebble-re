@@ -1,0 +1,47 @@
+[
+  {
+    "id": "hub_portal.record_a",
+    "mod": "hub_portal",
+    "hook_va": "0x1402FC922",
+    "original": "c70068616c6c",
+    "entry": "jmp",
+    "resume_va": "0x1402FC928",
+    "skip_va": "0x1402FC934",
+    "original_export": "PEBBLE_ORIGINAL_HUB_PORTAL_RECORD_A",
+    "skip_export": "PEBBLE_SKIP_HUB_PORTAL_RECORD_A",
+    "trampoline_export": "PEBBLE_TRAMP_HUB_PORTAL_RECORD_A",
+    "exclude_patches": [],
+    "builds": ["2103"],
+    "description": "2103 mid-function hook at 0x1402FC922 (mov dword [rax],'hall'; client at [rsp+0x40]). A new portal record's default destination: while the current realm is a Home world ([client+0x6D00]==0) the 4-byte key buffer is rewritten to 'hub' with length 3 (capacity stays 4) and the code skips the length store to resume at 0x1402FC934; every other realm replays the original 'hall' store. The Hub is our server's dimension key, so the owner's preview peeks it and portal_lead names a dimension instead of the Hall."
+  },
+  {
+    "id": "hub_portal.record_b",
+    "mod": "hub_portal",
+    "hook_va": "0x1402FA102",
+    "original": "c70068616c6c",
+    "entry": "jmp",
+    "resume_va": "0x1402FA108",
+    "skip_va": "0x1402FA114",
+    "original_export": "PEBBLE_ORIGINAL_HUB_PORTAL_RECORD_B",
+    "skip_export": "PEBBLE_SKIP_HUB_PORTAL_RECORD_B",
+    "trampoline_export": "PEBBLE_TRAMP_HUB_PORTAL_RECORD_B",
+    "exclude_patches": [],
+    "builds": ["2103"],
+    "description": "2103 mid-function hook at 0x1402FA102 (the second new-record default in the portal-block resolution; client at [rsp+0x40], length word [rsp+0xf0]). Same rewrite as hub_portal.record_a: in a Home world the default Hall key becomes 'hub' (length 3, capacity 4) and the hook skips to the pointer store at 0x1402FA114; otherwise the displaced 'hall' store is replayed."
+  },
+  {
+    "id": "hub_portal.normalise",
+    "mod": "hub_portal",
+    "hook_va": "0x1402CF70B",
+    "original": "c70068616c6c",
+    "entry": "jmp",
+    "resume_va": "0x1402CF711",
+    "skip_va": "0x1402CF718",
+    "original_export": "PEBBLE_ORIGINAL_HUB_PORTAL_NORMALISE",
+    "skip_export": "PEBBLE_SKIP_HUB_PORTAL_NORMALISE",
+    "trampoline_export": "PEBBLE_TRAMP_HUB_PORTAL_NORMALISE",
+    "exclude_patches": [],
+    "builds": ["2103"],
+    "description": "2103 mid-function hook at 0x1402CF70B inside the realm-key normaliser 0x1402CF5F0 (rdx = client, rsi = out String). The normaliser maps the key 'hub' to 'hall'; while the current realm is a Home world the hook keeps 'hub' (length 3, capacity 4) and skips to the pointer store at 0x1402CF718, so a Home portal that names our Hub dimension stays a dimension destination instead of being folded into the Hall. Outside Home the official 'hub'->'hall' mapping is replayed unchanged."
+  }
+]

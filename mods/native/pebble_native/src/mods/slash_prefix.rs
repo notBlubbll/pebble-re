@@ -259,6 +259,11 @@ pub struct TickLayout {
     pub hall_spawn: usize,
     pub pending: usize,
     pub hub_flag: usize,
+    /// `String` pointer/length of the current realm key, when this build
+    /// knows them: used to recognise the Hub DIMENSION (`kind == 2`, key
+    /// `hub`) so the guard and the flag work there too. `None` keeps the
+    /// historical Hall-only behaviour exactly (1602).
+    pub realm_key: Option<(usize, usize)>,
 }
 
 /// 1602: helper cave data at `HELPER + 0x300`.
@@ -272,6 +277,7 @@ pub const TICK_LAYOUT_1602: TickLayout = TickLayout {
     hall_spawn: HALL_SPAWN_OFFSET,
     pending: PENDING_OFFSET,
     hub_flag: HUB_FLAG_OFFSET,
+    realm_key: None,
 };
 
 /// 2103: the helper data block starts at `HELPER_DATA_2103` (spawn +0x00,
@@ -286,14 +292,39 @@ pub const TICK_LAYOUT_2103: TickLayout = TickLayout {
     hall_spawn: HALL_SPAWN_OFFSET_2103,
     pending: PENDING_OFFSET_2103,
     hub_flag: HUB_FLAG_OFFSET_2103,
+    realm_key: Some((REALM_KEY_PTR_2103, REALM_KEY_LEN_2103)),
 };
+
+/// Whether the current realm is the Hub DIMENSION (`kind == Dimension`,
+/// key `hub`), for a layout that carries the realm-key offsets.
+///
+/// # Safety
+/// `client` must point to the mapped client struct and `layout` be this
+/// build's table.
+unsafe fn in_hub_dimension(client: *mut u8, layout: &TickLayout) -> bool {
+    let Some((ptr_offset, len_offset)) = layout.realm_key else {
+        return false;
+    };
+    let len = core::ptr::read_unaligned(client.add(len_offset).cast::<usize>());
+    if len != HUB_DIMENSION_KEY.len() {
+        return false;
+    }
+    let ptr = core::ptr::read_unaligned(client.add(ptr_offset).cast::<usize>())
+        as *const u8;
+    if ptr.is_null() {
+        return false;
+    }
+    core::slice::from_raw_parts(ptr, len) == HUB_DIMENSION_KEY
+}
 
 /// The per-tick snap, transcribed from the tick code of
 /// `slash_prefix_1207`'s helper (offset `TICK_OFFSET`), for one build layout.
 ///
 /// `client` is the client struct; `helper` is the Python helper/data block
 /// base. The Python chat path owns the arm/guard state, so this reads and
-/// writes exactly the same words it does.
+/// writes exactly the same words it does. In the Hub dimension (2103 layout)
+/// the flag is set to 1 and nothing else happens: the guard then answers
+/// `Already in the Hub.` and the server owns the landing pose.
 ///
 /// # Safety
 /// `client` and `helper` must point to the mapped client struct and helper
@@ -306,6 +337,14 @@ pub unsafe fn tick_with(client: *mut u8, helper: *mut u8, layout: &TickLayout) {
     let flag = helper.add(layout.hub_flag);
     let spawn = helper.add(layout.hall_spawn);
     let realm = core::ptr::read_unaligned(client.add(layout.realm).cast::<u32>());
+    if realm == DIMENSION_REALM && in_hub_dimension(client, layout) {
+        // The Hub as a dimension: the guard and the flag treat it as OUR Hub,
+        // but the Hall-spawn snap stays off - the server places the player at
+        // the Hub arrival point, and a snap would rewrite the pose (yaw
+        // pi/2, pitch 0) on top of the server's placement.
+        *flag = 1;
+        return;
+    }
     if realm != HALL_REALM {
         *flag = 0;
         return;
@@ -424,6 +463,17 @@ pub const PENDING_OFFSET_2103: usize = 0x0C;
 pub const HUB_FLAG_OFFSET_2103: usize = 0x0E;
 
 pub const REALM_OFFSET_2103: usize = 0x6D00;
+/// Current realm key `String` (Vec layout `cap +0x00, ptr +0x08, len +0x10`:
+/// `[client+0x6D10]` pointer, `[client+0x6D18]` length - the AI's own
+/// `.creative-test:` comparison at `0x1402FB4D0` reads exactly this pair).
+pub const REALM_KEY_PTR_2103: usize = 0x6D10;
+pub const REALM_KEY_LEN_2103: usize = 0x6D18;
+/// `Realm::Home { owner }`.
+pub const HOME_REALM: u32 = 0;
+/// `Realm::Dimension { key }`.
+pub const DIMENSION_REALM: u32 = 2;
+/// Our Hub dimension's key on the server.
+pub const HUB_DIMENSION_KEY: &[u8] = b"hub";
 pub const POSITION_OFFSET_2103: usize = 0x19D3C;
 pub const PREVIOUS_OFFSET_2103: usize = 0x19D48;
 pub const VELOCITY_OFFSET_2103: usize = 0x19D54;
@@ -998,5 +1048,39 @@ mod tests {
             [helper[PENDING_OFFSET_2103], helper[PENDING_OFFSET_2103 + 1]]);
         assert_eq!(pending, 0);
         assert_eq!(helper[HUB_FLAG_OFFSET_2103], 1);
+    }
+
+    #[test]
+    fn tick_2103_recognises_the_hub_dimension_without_snapping() {
+        const KEY_AT: usize = 0x400;
+        let mut client = vec![0u8; REALM_KEY_LEN_2103 + 8];
+        let mut helper = vec![0u8; HUB_FLAG_OFFSET_2103 + 1];
+        client[REALM_OFFSET_2103..REALM_OFFSET_2103 + 4]
+            .copy_from_slice(&DIMENSION_REALM.to_le_bytes());
+        client[KEY_AT..KEY_AT + 3].copy_from_slice(b"hub");
+        let key_ptr = client.as_ptr() as usize + KEY_AT;
+        client[REALM_KEY_PTR_2103..REALM_KEY_PTR_2103 + 8]
+            .copy_from_slice(&(key_ptr as u64).to_le_bytes());
+        client[REALM_KEY_LEN_2103..REALM_KEY_LEN_2103 + 8]
+            .copy_from_slice(&3u64.to_le_bytes());
+        helper[PENDING_OFFSET_2103..PENDING_OFFSET_2103 + 2]
+            .copy_from_slice(&5u16.to_le_bytes());
+        unsafe {
+            tick_with(client.as_mut_ptr(), helper.as_mut_ptr(),
+                      &TICK_LAYOUT_2103)
+        };
+        // In OUR Hub dimension: the flag marks it, the pending arm is untouched
+        // and nothing was snapped.
+        assert_eq!(helper[HUB_FLAG_OFFSET_2103], 1);
+        assert_eq!(u16::from_le_bytes(
+            [helper[PENDING_OFFSET_2103], helper[PENDING_OFFSET_2103 + 1]]), 5);
+
+        // A different dimension is not our Hub.
+        client[KEY_AT..KEY_AT + 3].copy_from_slice(b"abc");
+        unsafe {
+            tick_with(client.as_mut_ptr(), helper.as_mut_ptr(),
+                      &TICK_LAYOUT_2103)
+        };
+        assert_eq!(helper[HUB_FLAG_OFFSET_2103], 0);
     }
 }

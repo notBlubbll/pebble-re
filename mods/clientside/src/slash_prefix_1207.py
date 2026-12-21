@@ -47,7 +47,11 @@ and rewrites input before the existing dot-command hooks run:
   `Already in the Hub.` notice: no join, no reload, no snap. The flag is 0
   outside the Hall, 1 in OUR Hub and 2 after `/hall`; the tick sets 0 outside
   the Hall, 1 on a Hall entry without a command (portal arrivals) and keeps 2
-  for the real Hall.
+  for the real Hall. On 2103 the Hub is also a DIMENSION (key `hub`): the
+  native tick sets the same flag 1 there (recognising the realm key) but
+  performs no snap - the server places the player at the Hub arrival point,
+  so the guard's realm test accepts dimension 2 as well and `/hub` in the Hub
+  dimension is swallowed like in the Hall Hub.
 - `/hall` marks the real Hall in that flag, arms the same bounded Hall-spawn
   snap and becomes `.hall` (the
   read-only real Hall join). The real Hall is the same realm kind as our Hub,
@@ -2031,10 +2035,12 @@ def _build_helper_2103(spawn=DEFAULT_HALL_SPAWN):
     # --- /hub guard and the shared arm -------------------------------------- #
     a.label("hub_guard")
     a.lea("r11", "pending")
-    a.emit("83bb" + struct.pack("<I", h["REALM"]).hex() + "01")   # cmp dword [rbx+REALM], 1
+    a.emit("41807b0201")               # cmp byte [r11+2], 1 (OUR Hub)
     a.jcc("85", "arm")                 # jne arm
-    a.emit("41807b0201")               # cmp byte [r11+2], 1
-    a.jcc("85", "arm")                 # jne arm
+    a.emit("8b83" + struct.pack("<I", h["REALM"]).hex())  # mov eax, [rbx+REALM]
+    a.emit("ffc8")                     # dec eax
+    a.emit("83f801")                   # cmp eax, 1
+    a.jcc("87", "arm")                 # ja arm   (1 = Hall, 2 = hub dimension)
     a.emit("4889d9")                   # mov rcx, rbx
     a.lea("rdx", "msg_already")
     a.emit("41b8" + struct.pack("<I", len(_H2103_MSG["msg_already"])).hex())
