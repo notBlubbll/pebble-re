@@ -30,7 +30,118 @@ def relative(opcode, at, target):
     return opcode + struct.pack("<i", target - (at + size))
 
 
+# --------------------------------------------------------------------------- #
+# build 2001: the chat chain was refactored; the hook sits on
+# 0x1400793A2 (test rdx,rdx; je) where rax = text, rdx = length and
+# rbx = client.  Evidence: .opencode-findings/2001-commands-anchors.md.
+# --------------------------------------------------------------------------- #
+from .slash_prefix_1207 import _Asm  # noqa: E402  (shared command-family emitter)
+
+_TP2001 = {
+    "HOOK": 0x1400793A2,
+    "ORIGINAL": bytes.fromhex("4885d20f845d040000"),   # test rdx,rdx ; je 0x140079808
+    "STUB_ADDRESS": 0x1433F6800,                      # .reloc mapped tail + 0
+    "TELEPORT": 0x14007C050,
+    "EPILOGUE": 0x140079808,
+    "FALL": 0x1400793AB,
+}
+
+
+def _make_stub_2001():
+    """Parse `.tp x y z` / `/tp x y z` and call the client's teleport routine."""
+    at = _TP2001["STUB_ADDRESS"]
+    a = _Asm(at)
+    a.emit("50")                       # push rax (text)
+    a.emit("52")                       # push rdx (len)
+    a.emit("4883fa05")                 # cmp rdx, 5
+    a.jcc("82", "fall")                # jb fall
+    a.emit("4989c2")                   # mov r10, rax
+    a.emit("4989d3")                   # mov r11, rdx
+    a.emit("418b02")                   # mov eax, [r10]
+    a.emit("0d20202020")               # or eax, 0x20202020
+    a.emit("3d2e747020")               # cmp eax, '.tp '
+    a.jcc("84", "prefix")              # je
+    a.emit("3d2f747020")               # cmp eax, '/tp '
+    a.jcc("85", "fall")                # jne fall
+    a.label("prefix")
+    a.emit("4983c204")                 # add r10, 4
+    a.emit("4983eb04")                 # sub r11, 4
+    a.emit("4883ec40")                 # sub rsp, 0x40
+    a.emit("4989e0")                   # mov r8, rsp
+    a.emit("4531c9")                   # xor r9d, r9d
+    a.label("skip_ws")
+    a.emit("4d85db")                   # test r11, r11
+    a.jcc("84", "fall_clean")          # jz
+    a.emit("418a02")                   # mov al, [r10]
+    a.emit("3c20")                     # cmp al, ' '
+    a.jcc("84", "adv")                 # je
+    a.emit("3c09")                     # cmp al, 9
+    a.jcc("84", "adv")                 # je
+    a.jmp("token")
+    a.label("adv")
+    a.emit("49ffc2")                   # inc r10
+    a.emit("49ffcb")                   # dec r11
+    a.jmp("skip_ws")
+    a.label("token")
+    a.emit("4d8910")                   # mov [r8], r10
+    a.emit("31c9")                     # xor ecx, ecx
+    a.label("scan")
+    a.emit("4d85db")                   # test r11, r11
+    a.jcc("84", "end_token")           # jz
+    a.emit("418a02")                   # mov al, [r10]
+    a.emit("3c20")                     # cmp al, ' '
+    a.jcc("84", "end_token")           # je
+    a.emit("3c09")                     # cmp al, 9
+    a.jcc("84", "end_token")           # je
+    a.emit("49ffc2")                   # inc r10
+    a.emit("49ffcb")                   # dec r11
+    a.emit("48ffc1")                   # inc rcx
+    a.jmp("scan")
+    a.label("end_token")
+    a.emit("49894808")                 # mov [r8+8], rcx
+    a.emit("4983c010")                 # add r8, 0x10
+    a.emit("41ffc1")                   # inc r9d
+    a.emit("4183f903")                 # cmp r9d, 3
+    a.jcc("84", "have3")               # je
+    a.jmp("skip_ws")
+    a.label("have3")
+    a.emit("4889d9")                   # mov rcx, rbx
+    a.emit("4889e2")                   # mov rdx, rsp
+    a.emit("41b803000000")             # mov r8d, 3
+    a.call(_TP2001["TELEPORT"])
+    a.emit("4883c440")                 # add rsp, 0x40
+    a.emit("5a")                       # pop rdx
+    a.emit("58")                       # pop rax
+    a.jmp("epilogue")
+    a.label("fall_clean")
+    a.emit("4883c440")                 # add rsp, 0x40
+    a.label("fall")
+    a.emit("5a")                       # pop rdx
+    a.emit("58")                       # pop rax
+    a.emit("4885d2")                   # test rdx, rdx
+    a.jcc("84", "epilogue")            # je
+    a.jmp("fall_abs")
+    a.label("epilogue")
+    a.jmp("epilogue_abs")
+    return a.finish({"fall_abs": _TP2001["FALL"], "epilogue_abs": _TP2001["EPILOGUE"]})
+
+
+_TP2001_STUB = _make_stub_2001()
+
+BUILDS = {
+    "2001": {
+        "SOURCE_SHA256": "25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816",
+        "HOOK": _TP2001["HOOK"],
+        "ORIGINAL": _TP2001["ORIGINAL"],
+        "STUB_ADDRESS": _TP2001["STUB_ADDRESS"],
+        "STUB": _TP2001_STUB,
+    },
+}
+
+
 def make_stub(address=STUB_ADDRESS):
+    if address == _TP2001["STUB_ADDRESS"]:
+        return _TP2001_STUB
     if address != STUB_ADDRESS:
         raise ValueError("tp-command stub is assembled for the fixed .reloc tail address")
     return STUB

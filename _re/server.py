@@ -506,8 +506,93 @@ SERVER_MIRROR = os.environ.get("PEBBLE_SERVER_MIRROR", "1") == "1"
 # Dec-18/Dec-20 captures (older captures used 8, 9, 2, 4, 5 and 6); 33 is the
 # current version, so newly created Homes and dimensions use it. A world keeps
 # the version it was generated with: pre-terrain Homes stay at 8.
+# PEBBLE_WORLD_VERSION overrides it for NEW worlds: a 2001 client writes 39.
 DEFAULT_TERRAIN = 33
+_configured_terrain = os.environ.get("PEBBLE_WORLD_VERSION", "").strip()
+if _configured_terrain:
+    try:
+        DEFAULT_TERRAIN = int(_configured_terrain)
+    except ValueError:
+        DEFAULT_TERRAIN = 33
+if not 1 <= DEFAULT_TERRAIN <= 255:
+    DEFAULT_TERRAIN = 33
 LEGACY_TERRAIN = 8
+# First client build that generates terrain version 39.
+BUILD_2001 = 2026122001
+
+
+def wire_terrain(terrain, state):
+    """Clamp a world version to what the session's client build can generate.
+
+    A 1602 client only knows up to 33, so a world created by a 2001 client
+    (39) must not be announced to it as 39. Unknown builds are left alone.
+    """
+    if terrain is None:
+        return None
+    build = (state or {}).get("build")
+    if type(build) is int and build < BUILD_2001:
+        return min(terrain, 33)
+    return terrain
+
+
+def wire_terrain_id(terrain, viewer_id):
+    return wire_terrain(terrain, SESSIONS.get(viewer_id) if viewer_id else None)
+
+
+# Build-2001 client vocabulary. This server has no feature behind most of
+# these, and the 2001 reply shapes are only partly re-derived yet, so each
+# frame gets an explicit, logged decision instead of the generic
+# "(unhandled ...)" line:
+#   notify     - a pure client notification; no reply is expected
+#   request    - a request whose exact 2001 reply shape is not established;
+#                never answered with a guessed frame (a malformed reply can
+#                be fatal, an unanswered one is retried)
+#   persisted  - a notification that changes world state we already store
+NEW_2001_MESSAGES = {
+    "operator": "request",
+    "get_market": "request",
+    "pantry_stock": "request",
+    "fair_clay": "notify",
+    "put_work": "request",
+    "fetch_work": "request",
+    "open_work": "request",
+    "create_traveler": "request",
+    "send_work": "request",
+    "publish_work": "request",
+    "fetch_painting": "request",
+    "fetch_book": "request",
+    "tower_book": "request",
+    "fetch_letter": "request",
+    "reset_profile_scoped": "request",
+    "get_homes": "request",
+    "switch_home": "request",
+    "make_home": "request",
+    "mailbox": "request",
+    "op_teleport_player": "request",
+    "op_give": "request",
+    "op_new_dimension": "request",
+    "op_samples": "request",
+    "op_heal": "request",
+    "op_clear": "request",
+    "op_where": "request",
+    "op_summon": "request",
+    "op_inv": "request",
+    "op_inv_set": "request",
+    "op_inv_show": "request",
+    "player_lead": "notify",
+    "portal_shot": "notify",
+    "fish_cast": "request",
+    "fish_hook": "request",
+    "fish_reel": "request",
+    "take_built_picture": "persisted",
+    "edit_built_prop": "persisted",
+    "break_realm_prop": "persisted",
+    "hitch_creature": "notify",
+    "dungeon_floor": "notify",
+    # Not in the 40-type static list but sent by the live 2001 client.
+    "block_motion": "notify",
+    "leaving": "notify",
+}
 UNTAGGED_CHAT_MODE = os.environ.get("PEBBLE_UNTAGGED_CHAT", "world").strip().lower()
 if UNTAGGED_CHAT_MODE not in ("world", "global", "error"):
     UNTAGGED_CHAT_MODE = "world"
@@ -2407,6 +2492,13 @@ def broadcast_blocks_changed(r, revision, by, edits, chest_cells, ack_edits=None
     """
     with lock:
         targets = [(ident, CLIENTS.get(ident)) for ident in CLIENTS]
+    # 2001 clients send an extra per-edit "o" (their previous state). It is a
+    # client-side conflict token, not world state: the C# server never echoes
+    # it, so drop it here too (serde would ignore it, but both servers must
+    # render the same blocks_changed).
+    edits = [{k: v for k, v in e.items() if k != "o"} for e in edits]
+    if ack_edits is not None:
+        ack_edits = [{k: v for k, v in e.items() if k != "o"} for e in ack_edits]
     rendered = {}
     for ident, sock in targets:
         if sock is None:
@@ -5205,6 +5297,15 @@ def handle(c, addr):
         for msg in recv_frames(c):
             t = msg.get("type")
             log_frame("C>S", msg, len(json.dumps(msg)))
+            if t == "ping" and state["id"] is None:
+                # The 2001 client probes with an unauthenticated ping before
+                # its hello. Answering "Log in first." and closing makes it
+                # retry every ~5 s for minutes, so answer the pong and keep the
+                # connection open. A ping after login keeps its existing
+                # handler (summon sync, vanish).
+                nonce = msg.get("nonce")
+                send(c, {"type": "pong", "nonce": pong_nonce(nonce)})
+                continue
             if t != "hello" and state["id"] is None:
                 send(c, {"type": "error", "message": "Log in first."})
                 continue
@@ -5250,6 +5351,8 @@ def handle(c, addr):
                     if pending:
                         pending[1].cancel()
                     state["id"], state["name"] = ident, name
+                    build = msg.get("build")
+                    state["build"] = build if type(build) is int else None
                     if first_hello:
                         state["new_player"] = is_new_player(ident)
                         state["look"] = load_look(ident)
@@ -5268,7 +5371,7 @@ def handle(c, addr):
                     send(c, {"type": "welcome", "version": 4,
                              "player": {"id": state["id"], "name": state["name"], "realm": {"kind": "hall"}},
                              "reconnect": reconnect, "home_seed": home_seed(state["id"]),
-                             "home_terrain": home_terrain(state["id"]), "mirror": SERVER_MIRROR})
+                             "home_terrain": wire_terrain(home_terrain(state["id"]), state), "mirror": SERVER_MIRROR})
                     send_friend_lists(state, page=True)
                     try:
                         for requester_id, requester_name in FRIEND_STORE.incoming(ident)[:64]:
@@ -5328,7 +5431,7 @@ def handle(c, addr):
                                 next_pos = batch[-1]["position"]
                         page = {"seed": ent["seed"]}
                         if ent["terrain"] is not None:
-                            page["terrain"] = ent["terrain"]
+                            page["terrain"] = wire_terrain(ent["terrain"], state)
                         page["revision"] = ent["revision"]
                         page["unchanged"] = unchanged
                         page["edits"] = batch
@@ -5354,7 +5457,7 @@ def handle(c, addr):
                                  "owner": owner,
                                  "name": peer.get("name") or "Home",
                                  "seed": ent["seed"],
-                                 "terrain": ent["terrain"]})
+                                 "terrain": wire_terrain(ent["terrain"], state)})
                     send(c, {"type": "realm_peek", "request": msg.get("request"),
                              "realm": r, "page": page})
                 except ValueError as exc:
@@ -5428,6 +5531,15 @@ def handle(c, addr):
                     set_player_mode(c, state, vanish_mod.toggle_mode(state), view="creative")
                 else:
                     send(c, {"type": "pong", "nonce": pong_nonce(nonce)})
+            elif t == "get_homes":
+                # Homes variant shape: one field, `list` (serde metadata:
+                # "struct variant ServerMessage::Homes with 1 element" right
+                # after the `list` literal). The element shape is not
+                # re-derived yet, so answer with an empty, well-formed list.
+                send(c, {"type": "homes", "list": []})
+            elif t in NEW_2001_MESSAGES:
+                log(f"  2001 {NEW_2001_MESSAGES[t]}: {t} "
+                    f"{json.dumps(msg, separators=(',', ':'))[:200]}")
             elif t in ("get_block_snapshot", "get_blocks"):
                 r = msg.get("realm") or realm
                 send_snapshot(c, r, state.get("id"))
@@ -6494,10 +6606,19 @@ def handle(c, addr):
                         corrected = []
                         broken = []
                         refusals = []
+                        stale_previous = 0
                         for edit in edits:
                             pos = list(edit["position"])
                             new_state = edit["state"]
                             prev, prev_material = current_block_cell(r, tuple(pos))
+                            expected = edit.get("o")
+                            if (type(expected) is int and isinstance(prev, int)
+                                    and expected != prev):
+                                # 2001 sends the previous state as "o"; the
+                                # official server can use it for conflict
+                                # detection. We only record the mismatch for
+                                # now (see docs/protocol/PROTOCOL.md).
+                                stale_previous += 1
                             prev_edit = {"position": pos,
                                          "state": prev if isinstance(prev, int) else 0}
                             if prev_material is not None:
@@ -6546,6 +6667,9 @@ def handle(c, addr):
                                         corrected.append(above_edit)
                                         continue
                             corrected.append(edit)
+                        if stale_previous:
+                            log(f"{stale_previous} edit(s) carried a stale 'o' "
+                                "(client previous state)")
                         for edit in corrected:
                             ed[pos_key(edit["position"])] = stored_edit(
                                 edit["state"], edit.get("material"), edit.get("w"))
@@ -6845,14 +6969,14 @@ def dimension_info(r, viewer_id=None):
     if is_creative_home_key(key):
         ent = realm_entry(r)
         info = creative_home_info(creative_home_owner(key), viewer_id)
-        info.update({"seed": ent["seed"], "terrain": ent["terrain"]})
+        info.update({"seed": ent["seed"], "terrain": wire_terrain_id(ent["terrain"], viewer_id)})
         return info
     ent = realm_entry(r)
     info = dict(REFERENCE_DIMENSIONS.get(r["key"], {}))
     if r["key"] in HUB_DIMENSIONS:
         info.update(HUB_DIMENSIONS[r["key"]])
     info.update({"key": r["key"], "title": info.get("title", r["key"]),
-                 "seed": ent["seed"], "terrain": ent["terrain"]})
+                 "seed": ent["seed"], "terrain": wire_terrain_id(ent["terrain"], viewer_id)})
     return info
 
 def edit_state(value):
@@ -7225,7 +7349,7 @@ def open_hall_home_portal(c, state, home=None):
     send(c, {"type": "home_portal_opened", "owner": home.get("owner") or state["id"],
              "request": state.get("home_peek_request", 0),
              "name": state.get("name") or "Home",
-             "seed": ent["seed"], "terrain": ent["terrain"]})
+             "seed": ent["seed"], "terrain": wire_terrain(ent["terrain"], state)})
     join_realm(c, state, home)
 
 
@@ -7317,7 +7441,7 @@ def join_realm(c, state, r):
                      "entries": entries, "next": None})
         else:
             send(c, {"type": "joined", "realm": r, "seed": ent["seed"],
-                     "terrain": ent["terrain"], "revision": ent["revision"],
+                     "terrain": wire_terrain(ent["terrain"], state), "revision": ent["revision"],
                      "editable": True, **home_size})
         # Placed portals are restored right after the join, like the official
         # server does, so a portal outlives the client save that placed it.

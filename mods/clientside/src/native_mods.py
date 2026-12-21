@@ -27,8 +27,10 @@ a hook came from.  The DLL's Rust registry is the runtime source of truth.
 Optional hook fields read here: ``builds`` (only registered for those build
 ids), ``default`` (enabled without ``--native-mods``), ``entry`` (``call``,
 ``function`` or ``jmp``), ``resume_va``/``original_export`` (function-entry and
-mid-function hooks) and ``skip_va``/``skip_export`` (mid-function hooks: the
-``ACTION_SKIP`` target).  A per-build ``manifest-<build>.json`` replaces its
+mid-function hooks), ``skip_va``/``skip_export`` (mid-function hooks: the
+``ACTION_SKIP`` target) and ``slots`` (per-build constants written into
+exported ``AtomicU64`` statics, see :func:`hook_slots`).  A per-build
+``manifest-<build>.json`` replaces its
 base manifest for that build.
 
 Extra-mod roots
@@ -108,6 +110,39 @@ def hook_entry(hook):
         raise NativeModError(
             f"{hook.get('id', '?')}: entry {kind!r} needs {', '.join(missing)}")
     return kind
+
+
+def hook_slots(hook):
+    """``[(export, value)]`` per-build constants the launcher writes into the DLL.
+
+    A hook entry may carry ``"slots": {"EXPORT_NAME": "0x..."}``: game
+    addresses or struct offsets that the Rust handler reads from an exported
+    ``AtomicU64`` static instead of hard-coding one build's values.  A
+    ``manifest-<build>.json`` supplies that build's values for the same
+    exports, so one compiled handler serves every build it is registered for.
+    """
+    slots = hook.get("slots")
+    if slots is None:
+        return []
+    if not isinstance(slots, dict):
+        raise NativeModError(f"{hook.get('id', '?')}: slots must be an object")
+    result = []
+    for name, raw in slots.items():
+        if not isinstance(name, str) or not name.isidentifier():
+            raise NativeModError(f"{hook.get('id', '?')}: bad slot export {name!r}")
+        try:
+            if isinstance(raw, bool) or not isinstance(raw, (int, str)):
+                raise TypeError(raw)
+            value = int(raw, 0) if isinstance(raw, str) else raw
+        except (TypeError, ValueError):
+            raise NativeModError(
+                f"{hook.get('id', '?')}: slot {name} value {raw!r} is not an integer"
+            ) from None
+        if not 0 <= value <= 0xFFFFFFFFFFFFFFFF:
+            raise NativeModError(
+                f"{hook.get('id', '?')}: slot {name} value {raw!r} does not fit 64 bits")
+        result.append((name, value))
+    return result
 
 
 def hook_applies(hook, build_id):

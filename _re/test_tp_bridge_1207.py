@@ -8,7 +8,7 @@ try:
     from unicorn import Uc, UC_ARCH_X86, UC_MODE_64, UC_HOOK_CODE
     from unicorn.x86_const import (UC_X86_REG_RAX, UC_X86_REG_RCX, UC_X86_REG_RDX,
                                    UC_X86_REG_R8, UC_X86_REG_R15, UC_X86_REG_RDI,
-                                   UC_X86_REG_RSP, UC_X86_REG_RIP)
+                                   UC_X86_REG_RSP, UC_X86_REG_RIP, UC_X86_REG_RBX)
 except ImportError:
     Uc = None
 
@@ -97,6 +97,74 @@ class TpBridgeCodeTests(unittest.TestCase):
                                  {"calls": [], "end": bridge.CONNECTED})
         self.assertEqual(self.run_stub(b".tp 1 2 3", connected=False),
                          {"calls": [], "end": bridge.OFFLINE})
+
+
+@unittest.skipIf(Uc is None, "unicorn package not installed")
+class TpBridge2001Tests(unittest.TestCase):
+    """Emulate the 2001 tp stub: rax = text, rdx = length, rbx = client."""
+
+    T = bridge._TP2001
+
+    def run_stub(self, text):
+        stub = self.T["STUB_ADDRESS"]
+        client, stack, input_ptr = 0x30000000, 0x40001000, 0x50000000
+        machine = Uc(UC_ARCH_X86, UC_MODE_64)
+        for address, size in ((stub & ~0xfff, 0x2000), (client, 0x10000),
+                              (stack - 0x1000, 0x4000), (input_ptr, 0x1000),
+                              (self.T["TELEPORT"] & ~0xfff, 0x2000),
+                              (self.T["FALL"] & ~0xfff, 0x2000)):
+            machine.mem_map(address, size)
+        machine.mem_write(stub, bridge._TP2001_STUB)
+        machine.mem_write(input_ptr, text)
+        machine.reg_write(UC_X86_REG_RAX, input_ptr)
+        machine.reg_write(UC_X86_REG_RDX, len(text))
+        machine.reg_write(UC_X86_REG_RBX, client)
+        machine.reg_write(UC_X86_REG_RSP, stack)
+        observed = {"calls": []}
+
+        def on_instruction(uc, address, size, userdata):
+            if address == self.T["TELEPORT"]:
+                slices = uc.reg_read(UC_X86_REG_RDX)
+                argc = uc.reg_read(UC_X86_REG_R8)
+                tokens = []
+                for index in range(argc):
+                    ptr, length = struct.unpack("<QQ", bytes(uc.mem_read(slices + index * 16, 16)))
+                    tokens.append(bytes(uc.mem_read(ptr, length)))
+                observed["calls"].append((uc.reg_read(UC_X86_REG_RCX), argc, tokens))
+                rsp = uc.reg_read(UC_X86_REG_RSP)
+                ret = struct.unpack("<Q", uc.mem_read(rsp, 8))[0]
+                uc.reg_write(UC_X86_REG_RSP, rsp + 8)
+                uc.reg_write(UC_X86_REG_RIP, ret)
+            elif address in (self.T["FALL"], self.T["EPILOGUE"]):
+                observed["end"] = address
+                uc.emu_stop()
+
+        machine.hook_add(UC_HOOK_CODE, on_instruction)
+        machine.emu_start(stub, 0, count=400)
+        self.assertEqual(machine.reg_read(UC_X86_REG_RSP), stack)
+        self.assertEqual(machine.reg_read(UC_X86_REG_RAX), input_ptr)
+        self.assertEqual(machine.reg_read(UC_X86_REG_RDX), len(text))
+        return observed
+
+    def test_2001_dot_and_slash_tp_parse_three_arguments(self):
+        cases = {
+            b".tp 1 2 3": [b"1", b"2", b"3"],
+            b"/tp 10.5 ~ ~-2": [b"10.5", b"~", b"~-2"],
+            b".TP  1\t2  3": [b"1", b"2", b"3"],
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                result = self.run_stub(text)
+                self.assertEqual(result["end"], self.T["EPILOGUE"])
+                self.assertEqual(result["calls"], [(0x30000000, 3, expected)])
+
+    def test_2001_unrelated_text_falls_through(self):
+        for text in (b"hello", b".tpa 1 2 3", b".tp 1 2", b"/tp home"):
+            with self.subTest(text=text):
+                self.assertEqual(self.run_stub(text),
+                                 {"calls": [], "end": self.T["FALL"]})
+        # empty text replays the displaced `je 0x140079808`
+        self.assertEqual(self.run_stub(b""), {"calls": [], "end": self.T["EPILOGUE"]})
 
 
 if __name__ == "__main__":
