@@ -1,4 +1,5 @@
-﻿INFO  Using log config file: jar:file:/C:/Users/User/scoop/apps/ghidra/12.2-20261016/Ghidra/Framework/Generic/lib/Generic.jar!/generic.log4j.xml (LoggingInitialization)  
+﻿NOTE: the Ghidra project these logs refer to (_re/ghidra_proj) was deleted on 2026-12-21.
+INFO  Using log config file: jar:file:/C:/Users/User/scoop/apps/ghidra/12.2-20261016/Ghidra/Framework/Generic/lib/Generic.jar!/generic.log4j.xml (LoggingInitialization)  
 INFO  Using log file: C:\Users\User\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\application.log (LoggingInitialization)  
 INFO  Loading user preferences: C:\Users\User\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\preferences (Preferences)  
 INFO  Loading previous preferences: C:\Users\User\AppData\Roaming\ghidra\ghidra_11.4.3_PUBLIC\preferences (Preferences)  

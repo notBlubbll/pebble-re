@@ -11,6 +11,12 @@ clientside mods on **Pebble build 2026121602**.
   every patcher in the current set targets 2026121602. Build 2026121207
   (`8ade0046...5610`) is only the historical baseline; the obsolete
   `summon_unlock_1207.py` is still pinned to it and is not loaded.
+- Per-build tables: a module's own constants are its 1602 table; another build
+  is declared with a `BUILDS` dict in the same module and selected through the
+  SHA-256 registry `builds.py`. A mod with no table for the target build is
+  skipped (`skipped <mod>: no table for build <id>`), never built from another
+  build's constants. The per-build cave map is `caves.py`. See
+  [`docs/tooling/UPDATING.md`](../../docs/tooling/UPDATING.md#porting-a-mod-to-a-new-build).
 - The names below are the built-in Python mods from
   `build_pbmod.default_mods`; `.pbmod` is only an optional export format.
 - The current built-in default set is **13 mods / 75 patches**;

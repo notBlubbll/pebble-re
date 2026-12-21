@@ -1,33 +1,25 @@
 """Offline tests for the .pbmod format and launcher; never starts a game."""
 import hashlib
 import json
-import os
 from pathlib import Path
-import struct
-import sys
 import tempfile
 import unittest
 from unittest import mock
 import zipfile
 
-from mods.clientside.src import (build_pbmod, god_mode_1207,
+from mods.clientside.src import (builds, build_pbmod, god_mode_1207,
                                  launcher, memory_patch, pbmod, slash_prefix_1207,
                                  tp_bridge_1207, unlock_1207)
 
 
 def _installed_1602():
-    candidates = [
-        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Pebble" / "Pebble.exe",
-        Path(os.environ.get("APPDATA", "")) / "Pebble" / "updates" / "2026121602" / "Pebble" / "Pebble.exe",
-    ]
-    for path in candidates:
-        if path.is_file():
-            return path
-    return candidates[-1]
+    """The 1602 exe through the build registry (install dirs or TEMP copies)."""
+    return builds.by_id(builds.DEFAULT_ID).find_exe()
 
 
 INSTALLED = _installed_1602()
-HAVE = INSTALLED.is_file() and hashlib.sha256(INSTALLED.read_bytes()).hexdigest() == unlock_1207.SOURCE_SHA256
+HAVE = (INSTALLED is not None
+        and hashlib.sha256(INSTALLED.read_bytes()).hexdigest() == unlock_1207.SOURCE_SHA256)
 
 
 def fake_package(path, manifest):
@@ -309,8 +301,10 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
     def test_launcher_dry_run_and_list_write_nothing(self):
         packaged = self._packaged()
         cache = self.dir / "cache"
-        self.assertEqual(launcher.main(["--mod", str(packaged), "--dry-run", "--cache", str(cache)]), 0)
-        self.assertEqual(launcher.main(["--mod", str(packaged), "--list"]), 0)
+        self.assertEqual(launcher.main(["--mod", str(packaged), "--game", str(INSTALLED),
+                                        "--dry-run", "--cache", str(cache)]), 0)
+        self.assertEqual(launcher.main(["--mod", str(packaged), "--game", str(INSTALLED),
+                                        "--list"]), 0)
         self.assertFalse(cache.exists())
 
     def test_memory_patch_plan_matches_file_patcher_for_every_builtin_mod(self):
@@ -354,15 +348,15 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         fake.wait.return_value = 0
         with mock.patch.object(memory_patch, "launch_patched", return_value=fake) as launch, \
                 mock.patch.object(launcher.subprocess, "Popen", return_value=fake) as popen:
-            self.assertEqual(launcher.main(["--mod", str(packaged), "--launch",
-                                            "--cache", str(cache)]), 0)
+            self.assertEqual(launcher.main(["--mod", str(packaged), "--game", str(INSTALLED),
+                                            "--launch", "--cache", str(cache)]), 0)
             launch.assert_called_once()
             popen.assert_not_called()
             self.assertFalse(cache.exists())
         with mock.patch.object(memory_patch, "launch_patched", return_value=fake) as launch, \
                 mock.patch.object(launcher.subprocess, "Popen", return_value=fake) as popen:
-            self.assertEqual(launcher.main(["--mod", str(packaged), "--launch", "--copy",
-                                            "--cache", str(cache)]), 0)
+            self.assertEqual(launcher.main(["--mod", str(packaged), "--game", str(INSTALLED),
+                                            "--launch", "--copy", "--cache", str(cache)]), 0)
             launch.assert_not_called()
             popen.assert_called_once()
             self.assertTrue(any(cache.glob("*.exe")))

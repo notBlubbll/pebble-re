@@ -23,6 +23,12 @@ PE32+ (x86-64), `SizeOfHeaders = 0x400`, `FileAlignment = 0x200`,
 `cave = VA + VirtualSize`, `spare = SizeOfRawData - VirtualSize`; every spare
 region listed below was read and is zero.
 
+The per-build cave map (every stub/cave family with its 1602 and 2001 address)
+lives in `mods/clientside/src/caves.py`; [UPDATING.md](UPDATING.md#the-2001-cave-map)
+renders the 2001 table. The build registry (SHA-256 -> build id) is
+`mods/clientside/src/builds.py`. Builds other than 1602 are not ported yet, so
+every address below is still the 1602 one.
+
 | Section | VA | VirtualSize | RawSize | RawPtr | Cave VA | Spare |
 |---|---|---:|---:|---:|---:|---:|
 | .text | 0x140001000 | 0x22A2F70 | 0x22A3000 | 0x400 | 0x1422A3F70 | 0x90 |

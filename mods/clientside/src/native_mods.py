@@ -41,6 +41,8 @@ import shutil
 import struct
 import subprocess
 
+from . import builds
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 NATIVE_ROOT = REPO_ROOT / "mods" / "native" / "pebble_native"
 MANIFEST = NATIVE_ROOT / "manifest.json"
@@ -121,14 +123,30 @@ def native_mod_dirs(environ=None):
     return found
 
 
-def manifest_sources(environ=None):
-    """``[(path, source_label)]`` per-mod manifest files in merge order."""
+def manifest_sources(environ=None, build=None):
+    """``[(path, source_label)]`` per-mod manifest files in merge order.
+
+    ``build`` selects a per-build override: next to a manifest ``x.json`` an
+    ``x-<build>.json`` fully replaces it (and the override file is not treated
+    as a separate mod manifest).  Keep every hook id the new build still needs
+    in the override.
+    """
+    build_id = None if build is None else builds.resolve_id(build)
     sources = []
     if MANIFEST_DIR.is_dir():
         for path in sorted(MANIFEST_DIR.glob("*.json")):
-            sources.append((path, f"pebble-re: manifest/{path.name}"))
+            if build_id and path.stem.endswith(f"-{build_id}"):
+                continue
+            override = (path.with_name(f"{path.stem}-{build_id}.json")
+                        if build_id else None)
+            chosen = override if override is not None and override.is_file() else path
+            sources.append((chosen, f"pebble-re: manifest/{chosen.name}"))
     for mod_dir, origin in native_mod_dirs(environ):
-        path = mod_dir / "native" / "manifest.json"
+        directory = mod_dir / "native"
+        path = directory / "manifest.json"
+        override = directory / f"manifest-{build_id}.json" if build_id else None
+        if override is not None and override.is_file():
+            path = override
         if path.is_file():
             sources.append((path, f"{origin}: mods/{mod_dir.name}/native"))
     return sources
@@ -162,16 +180,17 @@ def merge_manifests(sources):
     return {"name": "pebble_native", "version": "0.1.0", "hooks": hooks}
 
 
-def load_manifest(path=MANIFEST, environ=None):
+def load_manifest(path=MANIFEST, environ=None, build=None):
     """The merged native mod manifest (``{"hooks": [...]}``).
 
     With the default path the per-mod sources are merged on the fly so the
     launcher always sees the current files (and never a stale generated
     ``manifest.json``); an explicit ``path`` reads that file (tests, or a
-    prebuilt manifest).
+    prebuilt manifest).  ``build`` selects per-build override files
+    (``manifest-<build>.json`` next to each manifest).
     """
     if Path(path) == MANIFEST:
-        return merge_manifests(manifest_sources(environ))
+        return merge_manifests(manifest_sources(environ, build))
     try:
         manifest = json.loads(Path(path).read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -183,9 +202,10 @@ def load_manifest(path=MANIFEST, environ=None):
     return manifest
 
 
-def select(ids, manifest=None):
+def select(ids, manifest=None, build=None):
     """Return the manifest hook entries for ``ids`` (``all`` = everything)."""
-    hooks = (manifest if manifest is not None else load_manifest())["hooks"]
+    hooks = (manifest if manifest is not None
+             else load_manifest(build=build))["hooks"]
     if not ids:
         return []
     if "all" in ids:

@@ -23,19 +23,13 @@ from pathlib import Path
 import subprocess
 import sys
 
-from . import memory_patch, native_mods, pbmod, world_size_1602
+from . import builds, memory_patch, native_mods, pbmod, world_size_1602
 
-BUILD = "2026121602"
+BUILD = str(builds.by_id(builds.DEFAULT_ID).number)
+
 
 def _installed_root():
-    candidates = [
-        Path(os.environ.get("APPDATA", "")) / "Pebble" / "updates" / BUILD / "Pebble",
-        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Pebble",
-    ]
-    for root in candidates:
-        if (root / "Pebble.exe").is_file() and (root / "assets").is_dir():
-            return root
-    return candidates[-1]
+    return builds.by_id(builds.DEFAULT_ID).installed_root()
 
 _INSTALLED = _installed_root()
 DEFAULT_ASSETS = _INSTALLED / "assets"
@@ -72,7 +66,7 @@ def discover(explicit, directory):
     return paths
 
 
-def load_mods(args, source):
+def load_mods(args, source, on_skip=None):
     from . import build_pbmod
     if args.mod or args.mods_dir:
         mods = [pbmod.load(p) for p in discover(args.mod, args.mods_dir)]
@@ -81,11 +75,12 @@ def load_mods(args, source):
             raise SystemExit(f"Game executable not found: {args.game}")
         mods = build_pbmod.default_mods(
             source, getattr(args, "worldedit_routing", "local"),
-            extra_mods=not getattr(args, "no_extra_mods", False))
+            extra_mods=not getattr(args, "no_extra_mods", False),
+            build=getattr(args, "build", None), on_skip=on_skip)
     if getattr(args, "archived", False):
         if source is None:
             raise SystemExit(f"Game executable not found: {args.game}")
-        mods = mods + build_pbmod.archived_mods(source)
+        mods = mods + build_pbmod.archived_mods(source, build=getattr(args, "build", None))
     return mods
 
 
@@ -131,7 +126,11 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--game", type=Path, default=DEFAULT_GAME,
-                        help=f"unmodified {BUILD} Pebble.exe (default: {DEFAULT_GAME})")
+                        help=f"unmodified Pebble.exe (default: the {BUILD} install at {DEFAULT_GAME}); "
+                             "its build is identified by SHA-256")
+    parser.add_argument("--build", default=None, choices=builds.ids(),
+                        help="testing only: force the target build id instead of "
+                             "identifying --game by its SHA-256")
     parser.add_argument("--mod", action="append", default=[], metavar="FILE.pbmod",
                         help="optional .pbmod package (repeatable); default: built-in Python mods")
     parser.add_argument("--mods-dir", type=Path, default=None,
@@ -201,12 +200,22 @@ def main(argv=None):
     if not (args.launch or args.copy or args.list or args.dry_run):
         args.list = True
     source = args.game.read_bytes() if args.game.is_file() else None
-    mods = load_mods(args, source)
+    target_build = builds.resolve(args.build, source)
+    skipped = []
+
+    def report_skip(name, build_id):
+        skipped.append(name)
+        print(f"skipped {name}: no table for build {build_id}")
+
+    if args.dry_run:
+        print(f"Build {target_build.id} ({target_build.number}) from {args.game}")
+    mods = load_mods(args, source, on_skip=report_skip)
     if args.world_size is not None:
         if source is None:
             raise SystemExit(f"Game executable not found: {args.game}")
         mods = mods + [world_size_1602.make_mod(source, args.world_size)]
-    native_hooks = native_mods.select(native_mods.requested(args.native_mods))
+    native_hooks = native_mods.select(native_mods.requested(args.native_mods),
+                                      build=target_build)
     if native_hooks:
         mods = native_mods.filter_mods(mods, native_mods.excluded_patches(native_hooks))
     if native_hooks and args.copy:
@@ -231,7 +240,10 @@ def main(argv=None):
         if source is None:
             raise SystemExit(f"Game executable not found: {args.game}")
         _patched, report = pbmod.apply_mods(source, mods)
-        print(f"Verified {len(report)} patches from {len(mods)} mod(s) against {args.game}")
+        line = f"Verified {len(report)} patches from {len(mods)} mod(s)"
+        if skipped:
+            line += f", skipped {len(skipped)}"
+        print(line)
         if not args.no_extra_mods:
             print_extra_sources(mods)
         print(f"WorldEdit routing: {args.worldedit_routing}")

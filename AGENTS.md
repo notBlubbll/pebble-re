@@ -9,11 +9,26 @@ Mods that exist because of our server or Hub (markers, Hub rules, our feature se
 `znw_pb-server/mods/<name>/`, never in pebble-re, even though they are clientside mods.
 pebble-re pins znw via the `mods/znw` git submodule; bump the gitlink when znw's mods change.
 
+## Per-build mod tables
+
+Every clientside mod is pinned to one exact build, and its pins are per-build
+tables: the registry is `mods/clientside/src/builds.py` (SHA-256 -> build id,
+the only identity), the cave map is `mods/clientside/src/caves.py`, and a mod
+module's own constants are its 1602 table with other builds added as a
+`BUILDS` dict of overrides. A mod with no table for the target build is skipped
+(`skipped <mod>: no table for build 2001`), never built from another build's
+constants; a declared table with wrong original bytes still hard-fails. See
+`docs/tooling/UPDATING.md#porting-a-mod-to-a-new-build`.
+
 ## Binary Ninja (primary RE tool)
 
-Binary Ninja Personal 5.3.9757 is installed locally and cracked. Use it for all x86-64
-work on `Pebble.exe`; keep Ghidra only for the existing `_re/ghidra_proj` database and
-for architectures BN Personal cannot load.
+Binary Ninja Personal 5.3.9757 is installed locally and cracked. It is the primary RE
+tool for all x86-64 work on `Pebble.exe`; the shared 2001 database is being built under
+`C:\Users\User\AppData\Local\Temp\opencode\bn-2001\`. There is no Ghidra database for
+this build any more (`_re/ghidra_proj` was deleted on 2026-12-21); Ghidra is only an
+optional cross-check, created on demand for the current build with
+`analyzeHeadless.bat <projDir> <projName> -import <binary> -postScript <script.py>`.
+angr/Oxidizer stays the second decompiler (below).
 
 - Install: `C:\Users\User\AppData\Local\Programs\Vector35\BinaryNinja`
 - License: `%APPDATA%\Binary Ninja\license.dat` (self-signed, product `Binary Ninja Personal`)
@@ -60,8 +75,8 @@ One-shot CLI for a single query (pays full analysis each run):
 
 Rules:
 
-- Decompiled output goes to `_re/decompiled/<name>__<addr>.c` (same naming as the
-  existing Ghidra dumps), one function per file. The tree is derived data and is
+- Decompiled output goes to `_re/decompiled/<name>__<addr>.c` (the historical
+  Ghidra dump naming), one function per file. The tree is derived data and is
   not checked in: it is regenerated for each client build (see
   `docs/tooling/UPDATING.md`).
 - Per-module Rust pseudocode under `_re/decompiled/rust/` mirrors the real

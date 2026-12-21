@@ -100,6 +100,22 @@ TEST_REALM_PATCHES = [
 ]
 
 
+# Magic Mirror capability gates used by /tpa, /visit, /home and the friends
+# panel (field.mirror_capability = client+0x8568, field.home_mirror_state =
+# client+0x8570).  The /visit dispatcher gate is in SCALAR_PATCHES already.
+TPA_PATCHES = [
+    ("tpa-mirror-gate", 0x1400E655E, b"\x74\x0a", NOP2),
+    ("tpa-send-helper-mirror-gate", 0x1400E6A72, b"\x75\x18", b"\xeb\x18"),
+    ("visit-helper-mirror-gate", 0x1400E6C1D,
+     b"\x80\xb9\x68\x85\x00\x00\x01\x75\x22", b"\x90" * 9),
+    ("home-mirror-gate", 0x14006E1F7, b"\x74\x19", b"\xeb\x19"),
+    ("friends-panel-mirror-flag", 0x14036DDAE,
+     b"\x0f\xb6\xae\x68\x85\x00\x00", b"\xbd\x01\x00\x00\x00\x90\x90"),
+    ("friends-panel-mirror-gate", 0x1403717CB,
+     b"\x80\xb9\x68\x85\x00\x00\x00", b"\x80\xb9\x68\x85\x00\x00\xff"),
+]
+
+
 def patch_image(source, expect_sha256=SOURCE_SHA256, with_test_realm=False):
     """Return (patched_bytes, [applied patch names]).
 

@@ -14,10 +14,12 @@ so.
 
 | pin | where |
 |---|---|
-| build number, installed exe path | `mods/clientside/src/launcher.py` (`BUILD`, `DEFAULT_GAME`) |
-| exe SHA-256 per mod | `SOURCE_SHA256` in `mods/clientside/src/*.py` |
-| patch VAs, original bytes, caves/stubs | `mods/clientside/src/*.py` (`HOOK`, `STUB_ADDRESS`, ...) |
-| native hook sites | `mods/native/pebble_native/manifest/*.json` and znw `mods/<mod>/native/manifest.json` |
+| build registry (id, number, SHA-256, timestamp, size, install paths) | `mods/clientside/src/builds.py` |
+| per-build cave map | `mods/clientside/src/caves.py` (see [the cave map](#per-build-tables-the-build-registry-and-the-cave-map)) |
+| build number, installed exe path | `mods/clientside/src/launcher.py` (`BUILD`, `DEFAULT_GAME`, derived from the registry) |
+| exe SHA-256 per mod | `SOURCE_SHA256` in `mods/clientside/src/*.py` (per-build tables below) |
+| patch VAs, original bytes, caves/stubs | `mods/clientside/src/*.py` (`HOOK`, `STUB_ADDRESS`, ... and their `BUILDS` overrides) |
+| native hook sites | `mods/native/pebble_native/manifest/*.json` and znw `mods/<mod>/native/manifest.json` (per-build `manifest-<build>.json` overrides) |
 | marker table / shared ret / Hall gate | znw `mods/chat_notice`, `mods/hub_snowman` (`0x14262E818`, `0x14262E898`, `0x14262E8A0` in 1602) |
 | Rust module map | `_re/rust_source_map.json`, consumed by `_re/bn_name_from_map.py` |
 | pseudocode | `_re/decompiled/rust/` (regenerated, not checked in) |
@@ -44,6 +46,9 @@ python -c "import pefile; pe=pefile.PE(r'.\Pebble.exe', fast_load=True); print(p
 
 Write the SHA, size, PE timestamp and image base into `docs/tooling/OFFSETS.md`
 and into each mod's `SOURCE_SHA256` only when that mod is actually ported.
+First, register the build in `mods/clientside/src/builds.py` (id, build number,
+SHA-256, PE timestamp, size): every tool identifies the exe through it, and an
+unregistered hash is a hard error naming the SHA.
 
 ## 2. Run the drift tool first
 
@@ -72,10 +77,11 @@ python -m _re.build_drift 'C:\...\Pebble-2001\Pebble\Pebble.exe' --json drift.js
 The tool also prints the exe identity, the message-name pool diff and the
 string-inventory delta. It never writes to the executables.
 
-The launcher dry-run itself is only meaningful once a build is pinned: it
-aborts while *building* the plan on a different build (the mod builders read
-the PE they patch) or at the `target_sha256` check. Record that result, but use
-the drift tool for per-patch status.
+The launcher dry-run is now meaningful on an unported build: it identifies the
+build by SHA-256 and skips every mod without a table for it
+(`skipped <mod>: no table for build 2001`), so it prints
+`Verified 0 patches from 0 mod(s), skipped 20` against 2001 instead of aborting.
+Per-patch status for porting still comes from the drift tool.
 
 ## 3. Relocate byte patches
 
@@ -193,6 +199,127 @@ Only after the drift report is clean enough to port:
 
 Do not skip 1; a bad `original` byte is caught there, not in game.
 
+## Per-build tables, the build registry and the cave map
+
+Every mod is pinned to one exact build, so every pin is now organised per
+build instead of one shared 1602 set:
+
+- `mods/clientside/src/builds.py` - the **registry**, one entry per build
+  (`id`, build number, SHA-256, PE timestamp, size). The SHA-256 is the only
+  identity: the launcher, `build_pbmod` and `_re/build_drift.py` call
+  `builds.identify(exe_bytes)`, and an unknown hash raises `UnknownBuild`
+  naming the SHA. `PEBBLE_BUILD` / `--build` force an id for tests only.
+- `mods/clientside/src/caves.py` - the **cave map** (below), one entry per
+  cave family per build.
+
+### Porting a mod to a new build
+
+A mod module (`slash_prefix_1207.py`, `unlock_1207.py`, ...) keeps its own
+constants as the **1602** table. To declare another build, add a module-level
+`BUILDS` dict of overrides:
+
+```python
+BUILDS = {
+    "2001": {
+        "SOURCE_SHA256": "<the 2001 exe sha>",
+        "STUB_ADDRESS": 0x...,
+        "HOOK": 0x...,
+        # only the names that differ; the rest falls back to the 1602 constant
+    },
+}
+```
+
+When one module backs several mods (`unlock_1207.py` serves creative-unlocker,
+test-realm and tpa-unlocker), nest one table per mod name:
+
+```python
+BUILDS = {"2001": {"creative-unlocker": {...}, "test-realm": {...}}}
+```
+
+The builder in `build_pbmod.py` resolves the table with
+`builds.mod_table(module, target.id, "<mod-name>")`. No table for the target
+build means the loader **skips** the mod with exactly one line:
+
+```text
+skipped slash-prefix: no table for build 2001
+```
+
+so a partially ported roster still runs and every port is verified
+incrementally (against 2001 today: `Verified 0 patches from 0 mod(s), skipped
+20`). A table that exists but whose `original` bytes do not match still
+hard-fails in `pbmod.apply_mods`: never edit `original` to make it apply.
+
+Rules:
+
+- `target_build` is set by the loader from the resolved build - do not hardcode it.
+- `target_sha256` must come from the table's `SOURCE_SHA256`, never from another build.
+- Extra mods (znw_pb-server): the entry module declares `BUILD = "2001"` or
+  `BUILD_IDS = ("1602", "2001")`; without a declaration the filename suffix
+  decides (`_1602` / `_1207` -> 1602, `_2001` -> 2001). Same skip line.
+- Native manifests: `manifest-<build>.json` next to `manifest.json` (or
+  `manifest/<mod>-<build>.json` next to `manifest/<mod>.json`) replaces it for
+  that build - keep every hook id the new build still needs.
+- `merge_superseded_patches` (the `claim` rule) runs after the build filter,
+  so it never sees another build's patches.
+
+### The 2001 cave map
+
+`mods/clientside/src/caves.py` holds both maps. The 2001 column was derived
+with the same rules the 1602 regions satisfy: a zero run in the pristine exe
+(file-backed padding, a mapped page tail, or `.bss`), no base relocation
+targeting it, no pointer-sized value in the image pointing into it, no
+`.pdata` coverage, and the same relative slot order as 1602. Every 2001 entry
+is marked `proposed`: the static evidence is strong but a port agent must
+confirm it at runtime.
+
+| family | 1602 VA (size) | 2001 VA (size) | 2001 hosts |
+|---|---|---|---|
+| `header_slack` | `0x140000318` (0xE8) | `0x140000318` (0xE8) | v-trigger |
+| `text_padding` | `0x1422A3F70` (0x90) | `0x1425E2110` (0xF0) | hub-online-list-style |
+| `data_padding` | `0x14233B3B0` (0x50) | `0x14267B940` (0xC0) | hub-online-list-style, hub-night-vision, styled-chat-format |
+| `rdata_block` | `0x14262DEC9` (0x757) | `0x14270FD29` (0x787) | styled-chat-format, summon-1602, chat-notice, hub-snowman |
+| `rdata_markers` | `0x14262E818` (0x120) | `0x1426CF2A8` (0x140) | hub-snowman, hub-potlings, chat-notice |
+| `rdata_gradient` | `0x14278ED7F` (0x501) | `0x142FBC47F` (0x501) | styled-chat-format |
+| `rdata_tp_player_stub` | `0x1428ACB33` (0x303) | `0x1430DAE73` (0x303) | tp-command |
+| `rdata_potlings` | `0x1428ACE38` (0x3CC) | `0x1430DB178` (0x3CC) | hub-potlings |
+| `rdata_back_stub` | `0x1427B5275` (0x303) | `0x142FE2975` (0x303) | back-command |
+| `rdata_back_data` | `0x1427B58DD` (0x2DB) | `0x142FE2FDD` (0x2DB) | back-command |
+| `rdata_tp_player_data` | `0x1427B564D` (0x24B) | `0x142FE2D4D` (0x24B) | tp-command |
+| `rdata_summon_table` | `0x14266A3B5` (0x1F3) | `0x1426D059D` (0x1F4) | summon-1602 |
+| `pdata_padding` | `0x1429A25CC` (0x34) | `0x1431DD710` (0xF0) | - |
+| `rdata_padding` | `0x1429105B0` (0x50) | `0x14313F8D0` (0x130) | - |
+| `xdata_padding` | `0x142B5E640` (0x1C0) | `0x1433C5B54` (0x4AC) | slash-prefix |
+| `bss_head` | `0x142B5F000` (0x560) | `0x1433C6000` (0x5C0) | - |
+| `idata_padding` | `0x142B6525C` (0x1A4) | `0x1433CC2FC` (0xD04) | slash-prefix |
+| `tls_padding` | `0x142B66010` (0x1F0) | `0x1433CD010` (0x1F0) | hub-speed |
+| `rsrc_padding` | `0x142B75580` (0x80) | `0x1433DC580` (0x80) | slash-prefix |
+| `reloc_padding` | `0x142B8E794` (0x6C) | `0x1433F67E0` (0x20) | - |
+| `reloc_tail` | `0x142B8E800` (0x800) | `0x1433F6800` (0x800) | tp-command, god-mode, slash-prefix |
+
+Where the 1:1 mapping needs a decision:
+
+- `.xdata` spare shrank to 0xAC; the slash main stub (0x19B) starts there and
+  continues into the 0x400 mapped page tail (up to `0x1433C6000`).
+- `.idata` has 0x104 file-backed plus a 0xC00 mapped tail up to
+  `0x1433CD000`: the spawn stub fits at the spare, the gold stub moves to the
+  raw end (`+0x104`) instead of directly after the spawn stub.
+- `.reloc` padding is only 0x20, so chat-notice's 0x6A stub cannot sit right
+  before the mapped tail any more; allocate it in a `.rdata` run (e.g.
+  `0x14276C7F8`, 0x140 zero bytes) and re-check its `rel32` fields.
+- The `.reloc` mapped tail keeps the 1602 internal layout byte for byte
+  (`tp +0`, `god +0x110`, `clear +0x300`, router `+0x398`, trampoline
+  `+0x427`, helper `+0x460..+0x800`).
+- Every `.rdata`/`.data` family moved to the zero run with the same size and
+  neighbours; keep the 1602 offset inside the run (e.g. `rdata_block` slots at
+  `+0x37`, `+0x257`, `+0x427`, `+0x577`, `+0x5DD`, `+0x637`, `+0x707`).
+
+The page-permission patches keep their section-header **offsets** (the section
+table has the same 10 entries in the same order) but most of their original
+values changed: `.xdata` VirtualSize `0x1BB640` -> `0x1E7B54`, `.idata`
+`0x525C` -> `0x52FC`, `.reloc` `0x18794` -> `0x197E0`; `.rsrc` (`0xE580`) and
+`.tls` (`0x10`) are unchanged, and every section's `Characteristics` is
+identical, so only the `map-*-padding` originals need re-deriving.
+
 ## 10. Worked example - build 2001
 
 - exe: `C:\Users\User\AppData\Local\Temp\opencode\Pebble-2001\Pebble\Pebble.exe`,
@@ -209,10 +336,11 @@ Do not skip 1; a bad `original` byte is caught there, not in game.
   1 ambiguous.
 - data pins: the three 1602 VAs are still zero at the same address, but that is
   weak evidence for a cave - re-find the 128-byte block before claiming it.
-- launcher dry-run against 2001 aborts while building the plan
-  (`ValueError: slash-prefix stub does not fit .xdata padding`), so it verifies
-  0 patches until the mods are ported. That is expected: `--dry-run` builds
-  stubs from the exe it is given.
+- launcher dry-run against 2001 now builds a plan: `Build 2001 (2026122001)`,
+  20 `skipped` lines and `Verified 0 patches from 0 mod(s), skipped 20`. It
+  verifies nothing until mods are ported - expected, the roster is 1602-only.
+  Against 1602 the same command still prints `Verified 121 patches from 20
+  mod(s)`.
 - protocol: pool `0x14237d8a0` -> `0x142e56420`; `hello` build
   `2026121602` -> `2026122001`; string inventory 35,857 common, 4,574 only in
   1602, 73,664 only in 2001.

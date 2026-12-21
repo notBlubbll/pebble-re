@@ -116,9 +116,17 @@ class Image:
         self.size = len(self.data)
 
     # -- identity ---------------------------------------------------------- #
+    def build_label(self) -> str | None:
+        """The clientside build registry id for this image, or None if unknown."""
+        try:
+            return _registry().by_sha256(self.sha256).id
+        except ValueError:
+            return None
+
     def identity(self) -> dict:
         return {"path": str(self.path) if self.path else "(in-memory)",
                 "sha256": self.sha256, "size": self.size,
+                "build": self.build_label() or "unknown",
                 "pe_timestamp": self.timestamp,
                 "pe_timestamp_utc": (self._timestamp_text()),
                 "image_base": self.image_base}
@@ -378,20 +386,20 @@ def find_masked(image: Image, pattern: bytes, mask: bytes,
 # --------------------------------------------------------------------------- #
 # plan loading (mirrors the launcher's --dry-run)
 # --------------------------------------------------------------------------- #
+def _registry():
+    """The clientside build registry (REPO_ROOT is put on sys.path on demand)."""
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
+    from mods.clientside.src import builds
+    return builds
+
+
 def default_plan_exe() -> Path | None:
-    """The pinned 1602 exe the plan builders expect, if it is on this machine."""
-    candidates = []
-    if os.environ.get("PEBBLE_PLAN_EXE"):
-        candidates.append(Path(os.environ["PEBBLE_PLAN_EXE"]))
-    candidates += [
-        Path(os.environ.get("APPDATA", "")) / "Pebble" / "updates" / "2026121602" / "Pebble" / "Pebble.exe",
-        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Pebble" / "Pebble.exe",
-        Path(r"C:\Users\User\AppData\Local\Temp\opencode\Pebble-2026121602\Pebble\Pebble.exe"),
-    ]
-    for path in candidates:
-        if path.is_file():
-            return path
-    return None
+    """The pinned default-build exe the plan builders expect, if it is on this machine."""
+    explicit = os.environ.get("PEBBLE_PLAN_EXE")
+    if explicit and Path(explicit).is_file():
+        return Path(explicit)
+    return _registry().by_id(_registry().DEFAULT_ID).find_exe()
 
 
 def load_plan(source: bytes, routing: str = "server", extra: bool = True,
@@ -404,11 +412,11 @@ def load_plan(source: bytes, routing: str = "server", extra: bool = True,
                                    environ=environ)
 
 
-def load_native_hooks(environ=None):
+def load_native_hooks(environ=None, build=None):
     if str(REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(REPO_ROOT))
     from mods.clientside.src import native_mods
-    return native_mods.select(["all"], native_mods.load_manifest(environ=environ))
+    return native_mods.select(["all"], native_mods.load_manifest(environ=environ, build=build))
 
 
 # --------------------------------------------------------------------------- #
@@ -755,7 +763,7 @@ def _resolve_second_pass(plan: Image, new: Image, rows: list[Drift],
 def analyse(target: Image, plan: Image, extra: bool = True,
             routing: str = "server", environ=None) -> dict:
     mods = load_plan(plan.data, routing, extra, environ)
-    hooks = load_native_hooks(environ)
+    hooks = load_native_hooks(environ, build=plan.build_label())
     # collect every anchor first so one pass over the new image resolves them all
     anchors: set[str] = set()
     for mod in mods:
@@ -992,7 +1000,7 @@ def _print_section(title: str, rows: list[dict], limit: int | None = None) -> No
 
 def render_text(report: dict, limit: int | None = None) -> None:
     for label, ident in (("target", report["target"]), ("plan", report["plan"])):
-        print(f"{label}: {ident['path']}")
+        print(f"{label}: {ident['path']}  [build {ident['build']}]")
         print(f"  sha256 {ident['sha256']}  size {ident['size']:,}  "
               f"PE timestamp {ident['pe_timestamp']} ({ident['pe_timestamp_utc']})  "
               f"image base 0x{ident['image_base']:x}")
@@ -1035,6 +1043,7 @@ def render_markdown(report: dict) -> str:
     ident = report["target"]
     lines = ["# Build drift report", "",
              f"- target: `{ident['path']}`",
+             f"- build: `{ident['build']}`",
              f"- sha256: `{ident['sha256']}`",
              f"- size: {ident['size']:,} bytes",
              f"- PE timestamp: {ident['pe_timestamp']} ({ident['pe_timestamp_utc']})",
