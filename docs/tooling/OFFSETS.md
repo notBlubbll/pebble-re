@@ -158,6 +158,32 @@ The struct was reordered, so these are per-field moves, not one delta. The lower
 rows (position through the roster) come from the command port; see
 [`docs/builds/2001/commands-anchors.md`](../builds/2001/commands-anchors.md#client-fields-2001-used-by-the-family).
 
+### Client field shifts (2103)
+
+2103 keeps the 2001 struct shape with smaller per-group moves. Every row below
+was paired field-by-field between the 2001 and 2103 pseudocode of the same
+function (Tarnish decompiles of the player damage/death function and the
+chat-submit function), never by assuming one delta:
+
+| field | 2001 | 2103 | evidence |
+|---|---:|---:|---|
+| realm discriminant (god-mode / hub-speed) | 0x6DC0 | **0x6D00** | same `cmp dword [..],1` block in the damage function, `-0xC0` |
+| creative/operator mode (hub-speed) | 0xB354 | **0xB294** | `movzx eax, byte [rbx+..]` at 2001 `0x1403F6906` / 2103 `0x140400666`, same `cmp al,1; jne` block (`-0xC0`) |
+| position | 0x19D9C | **0x19D3C** | same expressions in the damage function (`-0x60`) |
+| previous position | 0x19DA8 | **0x19D48** | idem |
+| velocity | 0x19DB4 | **0x19D54** | idem |
+| health | 0x19DF0 | **0x19D90** | same damage subtraction and `< 1` test |
+| hurt cooldown | 0x19DF8 | **0x19D98** | same store of `0x3f000000` |
+| dead | 0x19E58 | **0x19DF8** | same early `!= 0` return and final `= 1` |
+| fly capability | 0x1A3E9 | **0x1A389** | same guard in the damage function (`-0x60`) |
+| fly toggle | 0x1A3EA | **0x1A38A** | idem |
+| speed stat (companion +4) | 0x19E38 (+0x19E3C) | **0x19DD8 (+0x19DDC)** | same `movss [r15+..],xmm0` / `xmm1` pair after the speed helper (`0x1403434DD`) |
+| DeathOrigin position | 0x19648 | **0x195E8** | same record write in the damage function (`-0x60`) |
+| DeathOrigin realm len/tag | 0x19658 | **0x195F8** | idem |
+| DeathOrigin realm ptr | 0x19660 | **0x19600** | idem |
+| current realm tag | 0xEB50 | **0xE780** | same `Option` test before the key conversion |
+| current realm key cap/ptr/len | 0xEB68/0xEB70/0xEB78 | **0xE798/0xE7A0/0xE7A8** | the header at 0xE798 is passed to the key conversion; the 2001 doc's cap/ptr/len layout gives the other two (`-0x3D0`) |
+
 ### Remote players and realms (2001)
 
 This build lays `Vec`-like fields out as **cap, ptr, len** (the destructor frees
@@ -1012,6 +1038,75 @@ Generated from the 1602 harvest report (`--verify-1602`: all anchors `OK`).
 | `item.registry_init_start` | `0x140BDE4A0` | function containing 'item ids out of order' xref |
 | `item.registry_init_end` | `0x140BEC6A6` | end of item registry initializer from .pdata |
 | `block.constructor_start` | `0x140814980` | function containing initial air/Air record builder |
+
+## Build 2103 (ported mods)
+
+Build `2026122103` (SHA-256 `3781888abf…`) is registered in
+`mods/clientside/src/builds.py`. The five mods below declare a `BUILDS["2103"]`
+table; every original below was re-read from the pristine 2103 image. Field
+shifts from 2001: creative `0xB354 -> 0xB294`, operator `0xB357 -> 0xB297`,
+creative latch `0xB358 -> 0xB295`, time permission `0x6912 -> 0x6852`,
+test owner `0x67F0 -> 0x6730`, mirror capability `0x6DB8 -> 0x6CF8`,
+home mirror state `0x6DC0 -> 0x6D00`, fly capability `0x1A3E9 -> 0x1A389`,
+pose latch `0xC68A -> 0xC69A`.
+
+| mod / patch | VA | original -> patch |
+|---|---|---|
+| creative-unlocker / operator-block-creative | `0x14040066F` | `75 48` -> `90 90` |
+| creative-unlocker / operator-block-flag | `0x140400678` | `74 3F` -> `90 90` |
+| creative-unlocker / day-night-creative | `0x140400C2B` | `74 2E` -> `EB 2E` |
+| creative-unlocker / time-weather-mode | `0x140400C59` | `74 2D` -> `90 90` |
+| creative-unlocker / time-weather-permission | `0x140400C62` | `75 24` -> `90 90` |
+| creative-unlocker / visit-mirror | `0x140400E6D` | `0F 84 2C 1F 00 00` -> 6 x `90` |
+| creative-unlocker / local-dispatch-in-test-realm | `0x140400C82` | `0F 84 D8 00 00 00` -> `E9 D9 00 00 00 90` |
+| creative-unlocker / creative-inventory-gate-1..16 | `0x14046D93E`, `-2 0x14046D94B`, `-3 0x14046D958`, `-4 0x14046D965`, `-5 0x14046D975`, `-6 0x14046D985`, `-7 0x14046D995`, `-8 0x14046D99E`, `-9 0x14046D9A7`, `-10 0x14046D9BC`, `-11 0x14046D9CB`, `-12 0x14046D9DA`, `-13 0x14046D9E5`, `-14 0x14046D9EE`, `-15 0x14046D9F7`, `-16 0x14046DA00` | each branch to deny `0x14046DA15` NOPed; gate-12 `75 0B` -> `EB 0B` |
+| creative-unlocker / creative-inventory-hard-deny-1 | `0x14046DA6C` | `74 A7` -> `90 90` |
+| creative-unlocker / creative-inventory-hard-deny-2 | `0x14046DA55` | `48 BA 01 00 58 01 82 00 00 00` -> `48 BA 00 00 58 01 82 00 00 00` |
+| test-realm / test-realm-owner-gate | `0x1401A3430` | `75 14` -> `90 90` |
+| tpa-unlocker / tpa-mirror-gate | `0x140104F3E` | `74 0A` -> `90 90` |
+| tpa-unlocker / tpa-send-helper-mirror-gate | `0x140105452` | `75 18` -> `EB 18` |
+| tpa-unlocker / visit-helper-mirror-gate | `0x1401055FD` | `80 B9 F8 6C 00 00 01 75 22` -> 9 x `90` |
+| tpa-unlocker / home-mirror-gate | `0x140401D4B` | `74 18` -> `EB 18` |
+| tpa-unlocker / friends-panel-mirror-flag | `0x14040F92C` | `44 0F B6 B8 F8 6C 00 00` -> `41 BF 01 00 00 00 90 90` |
+| tpa-unlocker / friends-panel-mirror-gate | `0x140412ECB` | `80 B8 F8 6C 00 00 00` -> `80 B8 F8 6C 00 00 FF` |
+| pose-motion / pose-motion-branch | `0x1403FFEA4` | `74 2A` -> `90 90` |
+| no-splash / hide-splash-window | `0x140D84B06` | `41 B9 00 00 80 90` -> `41 B9 00 00 80 80` |
+
+Creative-inventory anchors: function `0x14046D8C0`, deny block `0x14046DA15`,
+catalogue `0x142EB1E90` (755 entries, bound `0x2F4`). Test-realm handler
+`0x1401A3420`. Pose builder `0x1403FFC50`. Splash dialog function
+`0x140D84A30` (the 2001 `0x14098F450` equivalent).
+
+### Items / blocks / loot anchors (2103)
+
+Full derivation and 2001 -> 2103 diffs: [`docs/builds/2103/items.md`](../builds/2103/items.md),
+[`blocks.md`](../builds/2103/blocks.md), [`loot-tables.md`](../builds/2103/loot-tables.md).
+`.rdata` in 2103 is RVA `0x26DF000` / raw `0x26DD800`.
+
+| anchor | 2103 VA | note |
+|---|---:|---|
+| `item.name_table` | `0x142732150` | `stickStickcoalCoal` marker, file `0x2730950` |
+| `item.record_table` | `0x142EB7E38` | 500 records, ids 256-755, stride `0x60`, 8-mod-16 aligned |
+| `item.registry_init_start` | `0x1407D9BA0` | .pdata function containing the `item ids out of order` xref |
+| `item.registry_init_end` | `0x1407E8434` | size `0xE894` |
+| `item.ids_out_of_order` | `0x142734459` | xref `0x1407E7E46` |
+| `item.creative_catalogue` | `0x142EB1E80` | 755 entries, stride `0x60`, id word at `+0x50` |
+| `creative_inventory.function` | `0x14046D8C0` | end `0x14046DD15` |
+| `creative_inventory.hard_deny_mask` | `0x14046DA55` | `movabs rdx,0x8201580001`, ids `0x27D..0x2A4` |
+| `creative_inventory.hard_deny_id` | `0x14046DA6C` | `cmp r15d,0x13A` |
+| `block.string_pool` | `0x142F178D0` | `airAir`, file `0x2F160D0` |
+| `block.constructor_start` | `0x141A90AA0` | .pdata, end `0x141AA6FE8` |
+| `block.registry_ptr` / `len` | `0x142649548` / `0x142649550` | lookup `0x140935F2F` / `0x140935F36` |
+| `block.lookup` | `0x140935E70` | 9 decode copies |
+| `block.copy_list` | `0x142732A72` | 38 u16, duplicate `0x142F19058` |
+| `loot.roller` | `0x1403AA3A0` | `src_loot_rs_596`, end `0x1403AD7B7` |
+| `loot.chest_state_cmp` | `0x1403AA707`, `0x1403AB5F4`, `0x1403AB7BC` | `cmp eax,0x1b80` |
+| `loot.main_item_table` | `0x142731028` | 56 u16 |
+| `loot.second_item_table` | `0x1427310E0` | 12 u16 |
+| `loot.weighted_table` | `0x142E01CC0` | ids `500 800 950 995` |
+| `loot.weight_block` | `0x142727DB0` | rows 0-14 identical to 2001 |
+| `loot.chest_filter` | `0x142703E68`, `0x14272DF48`, `0x142E1DEB0`, `0x142EDA880` | `339 340 341 342 344 343 615 616` |
+| `loot.tier_array` | `0x142DE0730` | 18-byte tier array |
 
 ## Historical 1207 baseline
 

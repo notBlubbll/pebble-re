@@ -24,31 +24,41 @@ def mod_table(module, build=None, source=None, mod=None):
     return builds.mod_table(module, builds.resolve(build, source, strict=False).id, mod)
 
 
-def local_rows(bridge, target):
+def local_rows(bridge, target=None):
     """Patches claiming this mod's rows in slash-prefix's command table.
 
-    A mod declares ``LOCAL_ROWS`` (``(row index, prefix, handler VA)``) in its
-    own BUILDS table; slash-prefix owns the scan and the table cave, so the
-    row patch is just data at a fixed address.  Rows are independent of mod
-    order: slash-prefix never patches the table itself.  The table address is
-    resolved for the target build, not taken from the 1602 module defaults.
+    A mod declares ``LOCAL_ROWS`` (``(row index, prefix, handler VA[, table
+    address])``) in its own BUILDS table; slash-prefix owns the scan and the
+    table cave, so the row patch is just data at a fixed address.  Rows are
+    independent of mod order: slash-prefix never patches the table itself.
+
+    The table address is the row's 4th element when given, else the
+    slash-prefix table of ``target`` (the build being built), else the base
+    build's table - never blindly the 1602 module default for a newer build.
     """
     rows = getattr(bridge, "LOCAL_ROWS", ())
     if not rows:
         return []
     from . import slash_prefix_1207 as slash
 
-    table = builds.mod_table(slash, target.id, "slash-prefix")
-    if table is None:
-        return []
+    table = None
+    if target is not None:
+        table = builds.mod_table(slash, target.id, "slash-prefix")
+        if table is None:
+            return []
+    default_table = (table.LOCAL_TABLE_ADDRESS if table is not None
+                     else slash.LOCAL_TABLE_ADDRESS)
     patches = []
-    for index, prefix, handler in rows:
+    for row in rows:
+        index, prefix, handler = row[:3]
+        table_address = row[3] if len(row) > 3 else default_table
+        row_address = table_address + index * slash.LOCAL_ROW_SIZE
+        prefix = bytes(prefix).lower()
         patches.append({
-            "name": "local-row-" + bytes(prefix).decode("ascii", "replace"),
-            "va": table.LOCAL_TABLE_ADDRESS + index * table.LOCAL_ROW_SIZE,
-            "original": bytes(table.LOCAL_ROW_SIZE),
-            "patch": slash.make_local_row(index, prefix, handler,
-                                          table.LOCAL_TABLE_ADDRESS),
+            "name": "local-row-" + prefix.decode("ascii", "replace"),
+            "va": row_address,
+            "original": bytes(slash.LOCAL_ROW_SIZE),
+            "patch": slash.make_local_row(index, prefix, handler, table_address),
         })
     return patches
 

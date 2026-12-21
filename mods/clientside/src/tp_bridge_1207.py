@@ -47,9 +47,9 @@ _TP2001 = {
 }
 
 
-def _make_stub_2001():
+def _make_stub(h):
     """Parse `.tp x y z` / `/tp x y z` and call the client's teleport routine."""
-    at = _TP2001["STUB_ADDRESS"]
+    at = h["STUB_ADDRESS"]
     a = _Asm(at)
     a.emit("50")                       # push rax (text)
     a.emit("52")                       # push rdx (len)
@@ -108,7 +108,7 @@ def _make_stub_2001():
     a.emit("4889d9")                   # mov rcx, rbx
     a.emit("4889e2")                   # mov rdx, rsp
     a.emit("41b803000000")             # mov r8d, 3
-    a.call(_TP2001["TELEPORT"])
+    a.call(h["TELEPORT"])
     a.emit("4883c440")                 # add rsp, 0x40
     a.emit("5a")                       # pop rdx
     a.emit("58")                       # pop rax
@@ -123,10 +123,23 @@ def _make_stub_2001():
     a.jmp("fall_abs")
     a.label("epilogue")
     a.jmp("epilogue_abs")
-    return a.finish({"fall_abs": _TP2001["FALL"], "epilogue_abs": _TP2001["EPILOGUE"]})
+    return a.finish({"fall_abs": h["FALL"], "epilogue_abs": h["EPILOGUE"]})
 
 
-_TP2001_STUB = _make_stub_2001()
+_TP2001_STUB = _make_stub(_TP2001)
+
+# 2103: chat-submit 0x1400788F0, hook 0x140078982 (`test rdx,rdx; je`), the
+# teleport routine 0x14007B640 (same 394-line body as 2001's 0x14007C050),
+# fall 0x14007898B, epilogue 0x140078DE8, stub at reloc_tail + 0.
+_TP2103 = {
+    "HOOK": 0x140078982,
+    "ORIGINAL": bytes.fromhex("4885d20f845d040000"),   # test rdx,rdx ; je 0x140078de8
+    "STUB_ADDRESS": 0x143463A00,                      # .reloc mapped tail + 0
+    "TELEPORT": 0x14007B640,
+    "EPILOGUE": 0x140078DE8,
+    "FALL": 0x14007898B,
+}
+_TP2103_STUB = _make_stub(_TP2103)
 
 BUILDS = {
     "2001": {
@@ -136,12 +149,21 @@ BUILDS = {
         "STUB_ADDRESS": _TP2001["STUB_ADDRESS"],
         "STUB": _TP2001_STUB,
     },
+    "2103": {
+        "SOURCE_SHA256": "3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada",
+        "HOOK": _TP2103["HOOK"],
+        "ORIGINAL": _TP2103["ORIGINAL"],
+        "STUB_ADDRESS": _TP2103["STUB_ADDRESS"],
+        "STUB": _TP2103_STUB,
+    },
 }
 
 
 def make_stub(address=STUB_ADDRESS):
     if address == _TP2001["STUB_ADDRESS"]:
         return _TP2001_STUB
+    if address == _TP2103["STUB_ADDRESS"]:
+        return _TP2103_STUB
     if address != STUB_ADDRESS:
         raise ValueError("tp-command stub is assembled for the fixed .reloc tail address")
     return STUB

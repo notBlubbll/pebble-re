@@ -424,5 +424,36 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         return target
 
 
+class PoseMotion2103(unittest.TestCase):
+    """The 2103 overlay of the always-send-pose_motion branch."""
+
+    def test_2103_table_nops_the_motion_branch(self):
+        from mods.clientside.src import pose_motion_1207 as module
+        table = builds.mod_table(module, "2103")
+        self.assertIsNotNone(table)
+        self.assertEqual(table.SOURCE_SHA256, builds.by_id("2103").sha256)
+        self.assertEqual(table.POSE_MOTION_BRANCH_VA, 0x1403FFEA4)
+        self.assertEqual(table.POSE_MOTION_BRANCH_ORIGINAL, bytes.fromhex("742a"))
+        self.assertEqual(table.make_patch(), b"\x90\x90")
+        # the 2001 overlay is untouched
+        self.assertEqual(builds.mod_table(module, "2001").POSE_MOTION_BRANCH_VA,
+                         0x1403F6144)
+
+    def test_2103_exe_package_verifies(self):
+        exe = builds.by_id("2103").find_exe()
+        if exe is None:
+            self.skipTest("2103 executable not available")
+        source = exe.read_bytes()
+        if hashlib.sha256(source).hexdigest() != builds.by_id("2103").sha256:
+            self.skipTest("2103 executable is not the registered build")
+        mod = build_pbmod.pose_motion(source)
+        self.assertEqual(mod["target_build"], 2026122103)
+        patch = mod["patches"][0]
+        self.assertEqual((patch["va"], patch["original"], patch["patch"]),
+                         (0x1403FFEA4, bytes.fromhex("742a"), b"\x90\x90"))
+        _patched, report = pbmod.apply_mods(source, [mod])
+        self.assertEqual(len(report), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
