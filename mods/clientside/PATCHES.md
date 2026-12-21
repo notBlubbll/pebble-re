@@ -285,6 +285,13 @@ chat-submit `0x1400788F0`; the coordinate stub is at `.reloc` tail
 still forwards the one-name form to the server; it falls back to the coordinate
 stub. Epilogue `0x140078DE8`, printer `0x14032BDB0`.
 
+Native 2103: `tp_command.chat` (`Entry::Jmp` at `0x140078982`, `manifest/tp_command-2103.json`)
+supersedes `hook`, `stub`, `player-stub` and `player-data`. The handler takes
+`rax` = text, `rdx` = length and `rbx` = client, calls `0x14007B640` for the
+three-token form and otherwise continues at `0x14007898B`; an empty line goes
+to the epilogue. The 2103 coordinate stub stops after the third token, so a
+fourth token is ignored exactly like the stub.
+
 ## `god-mode` - `.godmode`/`.god` damage immunity and `.heal`
 
 Version 0.4.0, 3 patches sharing one 412-byte stub at `0x142B8E910` in the
@@ -339,6 +346,14 @@ max-health getter `0x1400E94F0`, printer `0x14032BDB0`, epilogue
 `0x140078DE8`. The stub lives in the `.reloc` mapped tail at `0x143463B10`
 (`+0x110`), flag `+0x19B`, damage entry `+0x13C`.
 
+Native 2103 (`manifest/god_mode-2103.json` and `god_mode_chat-2103.json`):
+`god_mode.damage` replaces `damage-hook` (`Entry::Function` at `0x1403079B0`,
+realm `client+0x6D00`) and `god_mode.chat` replaces `chat-hook`
+(`Entry::Jmp` at `0x140078A46`, resume `0x140078A4E`; ordinary chat replays the
+displaced `lea rax,[rsp+0x190]`, a consumed command skips to `0x140078DE8`).
+The `stub` patch stays - it owns the flag byte `0x143463CAB` and the
+`local-row-godmode/god/heal` rows the native hooks do not replace.
+
 ## `back-command` - `.back` and `.kill`
 
 Version 0.1.0, 3 patches: a stub in the zero `.rdata` padding at
@@ -377,6 +392,16 @@ position `0x19D3C`, previous `0x19D48`, velocity `0x19D54`, health `0x19D90`,
 hurt cooldown `0x19D98`, dead `0x19DF8`, fly `0x1A389`/`0x1A38A`. The `void`
 death cause is still index 31 (`&str` table `0x142786F28`, string
 `0x142786ED5`).
+
+Native 2103: `back_command.chat` (`Entry::Jmp` at `0x14007899F`,
+`manifest/back_command-2103.json`) supersedes only `chat-hook`. The handler
+reads the client from `[rsp+0x70]` and the line from `rsi`/`rdi`, runs the same
+`.back`/`.kill` logic on the 2103 layout and skips to `0x140078DE8` (handled) or
+`0x1400789A7` (fall-through), replaying the displaced `test al,al; jne` in the
+chosen target. The `.kill` frame writes the damage arguments at
+`[rsp+0x40]`/`[rsp+0x48]`, where the 2103 damage function reads them (the 1602
+frame used `0x20`/`0x28`). The stub, its data and the `local-row-back/kill` rows
+stay Python.
 
 ## `no-splash` - hide the native "Loading Pebble…" startup window
 
@@ -446,6 +471,20 @@ launch-mode variant, so it is only selected in local routing; in server mode
 the Python inert router must stay. `spawn-helper` is still written (the chat
 stub jumps into it), so the tick handler shares its data at fixed VAs and the
 section-padding patches are all still required.
+
+Build 2103 has its own entries (`manifest/slash_prefix-2103.json` in the native
+mod): `slash_prefix.router` at `0x14007898B` (`48 89 C6 48 89 D7`, resume
+`0x140078991`, chat path `0x140078A46`) and `slash_prefix.tick` at
+`0x1403434EF` (`49 8B 8F F0 D6 00 00`, resume `0x1403434F6`). The 2103 helper is
+one instruction stream split over eight caves, and the tick is its tail:
+selecting the tick hook supersedes `tick-hook` plus `spawn-helper-4` through
+`spawn-helper-7`, the pieces placed after the tick entry, so those cave slots
+(`.idata +0xC0`, `.pdata +0xC6`, `.rsrc +0x5F`, `.text +0x00`) stay free. The
+rest of the helper (dispatch, `/hub`, `/hall`, `/fly`, `/spawn`, the arm and the
+in-Hub guard) is still needed by the chat stub, so `spawn-helper-0..3`, the data
+block (`spawn-helper-8`) and every page-permission patch stay. The snap's arm
+counter and Hub flag still live in the helper data block because the arm and
+the guard are chat-path code.
 
 | patch | location | original | replacement |
 |---|---|---|---|
@@ -667,6 +706,10 @@ Build 2001: the latch is `client+0xC959` (written by the `PBCHST` v4 handler at
 0x140051DF1`). When clear the client sends chat tag `0x49`; the fall-through
 builds tag `0x4C` with the channel flags from `client+0x18A93`/`0x18A94`.
 
+Build 2103: latch `client+0xC969` (`cmp byte [rdi+0xC969],0` at `0x14004F083`)
+and branch `0x14004F08A` (`0F 84 51 22 00 00`, `je 0x1400512E1`). Same
+fall-through channel-flag path as 2001.
+
 ## `styled-chat-format` - colored `Name >> Text` styled chat
 
 Version 0.1.1, 4 patches. The 544-byte stub lives in the `.rdata` zero run at
@@ -721,6 +764,30 @@ same String rewrite through the client allocator, and supersedes the `stub`,
 `stub-extra` and `hook` patches. The two gradient hooks are mid-function `jmp`
 sites and stay in Python.
 
+**Build 2103** (`BUILDS["2103"]`, all patches re-linked): hook
+`0x14038EB0B` (`49 8D 54 24 01`, resume `0x14038EB10`) in `0x14038E8C0` - the
+2103 twin of the 2001 append function; chat Vec
+`client+0x19108/0x19110/0x19118`; alloc `0x141AE7E30` / dealloc
+`0x141AE7E40` (adjacent thunks, 10115 call xrefs); stub `0x142EC3A48`,
+stub-extra `0x142EC3E38`; color gate `0x140EE1618` (`74 16`, same two-test
+gate, 2 x `90`); gradient style hook `0x140D504AE` (2103 original
+`C7 44 24 68 00 00 00 00`, style byte at `[rsp+0x1F0]`, resume
+`0x140D504B6`); gradient color hook `0x1406B2276` with the 2103 palette stub
+(the 2103 renderer builds a colour-stop struct and calls `0x140E95C90`, so the
+stub packs the client's `0xBBGGRR` return itself and jumps to the function
+epilogue `0x1406B22F4`; `roundf` thunk `0x142644528`); selector
+`0x14343A1FF` (last byte of the 2103 `.tls` padding); gradient code
+`0x1430213FF`; printer copy hook `0x14032BFBF` (`E8 0C 84 31 02`, memcpy
+`0x1426443D0`, printer `0x14032BDB0`) with its trampoline at
+`0x142E5F07A`.
+
+Native 2103: `styled_chat_format.format` (`Entry::Call` at `0x14038EB06`, the
+entry-copy call whose resume is the Python hook `0x14038EB0B`;
+`manifest/styled_chat_format-2103.json`) performs the copy and the same entry
+rewrite through the 2103 allocator `0x141AE7E30` / deallocator `0x141AE7E40`,
+superseding `stub`, `stub-extra` and `hook`. The gradient style/colour hooks and
+the printer trampoline stay Python.
+
 ## `summon-1602` - client-side `/summon <mob|critter>`
 
 Version 0.2.0, 3 patches. The 461-byte stub is in `.rdata` at
@@ -761,6 +828,23 @@ The handler is assembled for the slash-prefix choke point
 (`client+0x4C0`, `client+0xFBF0`, position `client+0x19D9C`) and sends the
 `Ping` discriminant `0x69` with the same `SUMMON_SYNC` nonce through
 `0x140FC7220` (`client+0x6B08`). Critter names fall through on 2001.
+
+**Build 2103**: 4 patches - `stub` at `0x142EC3C68`, `name-table` at
+`0x142EC5793` and the rows `local-row-summon` / `local-row-s` (slash-prefix's
+2103 table). The handler is the same local-command stub re-linked: spawner
+`0x140B8D950` (`src/world.rs:366`, container `client+0x4C0`, registry
+`client+0xF820`, position `client+0x19D3C`), sender `0x1407A1AF0`
+(connection `client+0x6A48`), `Ping` `0x69` with the same `SUMMON_SYNC` nonce.
+Critter names now spawn through `0x140B57440` (manager `client+0x186E8`,
+`spawn(manager, kind, pos)`, kinds 3..8) on both 2001 (`0x140A889A0`,
+manager `client+0x18AB8`) and 2103.
+
+`summon_1602.dot_s` has no 2103 native entry on purpose. On 2103 `.summon`/`.s`
+are rows of slash-prefix's local-command table that jump straight into the summon
+stub (`0x142EC3C68`); there is no chat-chain hook to re-pin like the 1602
+`Entry::Jmp` at `0x14003FB7C`. A native summon would have to own a new hook in
+the slash-prefix chain (its scan/router stubs are still Python), so it stays
+Python until that chain is ported as a whole.
 
 ## `summon-unlocker` - obsolete 1207 mod
 

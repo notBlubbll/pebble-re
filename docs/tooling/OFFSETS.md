@@ -158,6 +158,7 @@ The struct was reordered, so these are per-field moves, not one delta. The lower
 rows (position through the roster) come from the command port; see
 [`docs/builds/2001/commands-anchors.md`](../builds/2001/commands-anchors.md#client-fields-2001-used-by-the-family).
 
+
 ### Client field shifts (2103)
 
 2103 keeps the 2001 struct shape with smaller per-group moves. Every row below
@@ -183,6 +184,19 @@ chat-submit function), never by assuming one delta:
 | DeathOrigin realm ptr | 0x19660 | **0x19600** | idem |
 | current realm tag | 0xEB50 | **0xE780** | same `Option` test before the key conversion |
 | current realm key cap/ptr/len | 0xEB68/0xEB70/0xEB78 | **0xE798/0xE7A0/0xE7A8** | the header at 0xE798 is passed to the key conversion; the 2001 doc's cap/ptr/len layout gives the other two (`-0x3D0`) |
+
+Chat-family fields (this port; full evidence in
+`.opencode-findings/2103/port-chat.md`):
+
+| field | 2001 | 2103 | evidence |
+|---|---:|---:|---|
+| chat Vec (cap/ptr/len) | 0x19200/08/10 | **0x19108/10/18** | styled-chat append `0x14038E8C0` |
+| chat-channel latch | 0xC959 | **0xC969** | `cmp byte [rdi+0xC969],0` at `0x14004F083` |
+| connection | 0x6B08 | **0x6A48** | dispatcher `0x140400C64` (same `cmp dword [rax],-1` block) |
+| mob container | 0x4C0 | 0x4C0 | spawner caller `0x14013D3DE` |
+| mob registry | 0xFBF0 | **0xF820** | same caller |
+
+
 
 ### Remote players and realms (2001)
 
@@ -1067,7 +1081,7 @@ Generated from the 1602 harvest report (`--verify-1602`: all anchors `OK`).
 
 ## Build 2103 (ported mods)
 
-Build `2026122103` (SHA-256 `3781888abf…`) is registered in
+Build `2026122103` (SHA-256 `3781888abfâ€¦`) is registered in
 `mods/clientside/src/builds.py`. The five mods below declare a `BUILDS["2103"]`
 table; every original below was re-read from the pristine 2103 image. Field
 shifts from 2001: creative `0xB354 -> 0xB294`, operator `0xB357 -> 0xB297`,
@@ -1103,6 +1117,41 @@ catalogue `0x142EB1E90` (755 entries, bound `0x2F4`). Test-realm handler
 `0x1401A3420`. Pose builder `0x1403FFC50`. Splash dialog function
 `0x140D84A30` (the 2001 `0x14098F450` equivalent).
 
+### Entity / mob / actor anchors (2103)
+
+> Derived from the 2103 exe SHA-256 `3781888a...`. Details and evidence:
+> [`docs/builds/2103/entities.md`](../builds/2103/entities.md),
+> [`mob-spawn.md`](../builds/2103/mob-spawn.md).
+
+| item | 2001 | 2103 |
+|---|---:|---:|
+| mob-kind name getter | `0x140A481F0` | `0x140B2F3F0` |
+| mob-kind jump table | `0x1426F095C` | `0x142761E2C` |
+| mob-kind generic lengths / pointers | `0x142711570` / `0x142711580` | `0x14277D8A0` / `0x14277D8B0` |
+| death_cause table (43) | `0x1427029C8` | `0x142786F28` |
+| model_keys (159) | `0x14273AD60` | `0x142777810` |
+| mob_rules (9) | `0x142E59468` | `0x142ED4168` |
+| multiplayer commands (12) | `0x14276E3F0` | `0x14272E918` |
+| mob spawner | `0x140ABBF00` | `0x140B8D950` |
+| mob damage core | `0x140AC82F0` | `0x140B99C50` |
+| critter spawner | `0x140A889A0` | `0x140B57440` |
+| message sender | `0x140FC7220` | `0x1407A1AF0` |
+| damage/death | `0x140300760` | `0x1403079B0` |
+| actor speech | `0x140A51E50` | `0x140797430` |
+| mob container (client) | `+0x4C0` | `+0x4C0` (Vec `+0x10/+0x18/+0x20`) |
+| mob registry (client) | `+0xFBF0` | `+0xF820` |
+| critter manager (client) | `+0x18AB8` | `+0x186E8` |
+| NPC actor vector (cap/ptr/len) | `+0x18C38/+0x18C40/+0x18C48` | `+0x18868/+0x18870/+0x18878` |
+| roster vector (cap/ptr/len) | `+0xB728/+0xB730/+0xB738` | `+0xB668/+0xB670/+0xB678` |
+| snowfolk vector (cap/ptr/len) | `+0x16830/+0x16838/+0x16840` | `+0x16460/+0x16468/+0x16470` |
+| DeathOrigin record | `+0x19648` | `+0x195E8` |
+| mob record size | `0x360` | `0x360` |
+| mob record kind / variant / id / health | `+0x356/+0x355/+0x338/+0x1FC` | `+0x356/+0x355/+0x338/+0x1FC` |
+| critter record size | `0x408` | `0x408` |
+
+The 2103 deltas are **not uniform**: `-0xC0` in the `0x5xxx-0xBxxx` client
+region, `-0x60` in `0x19xxx`, `-0x3D0` in `0x18xxx`, `+0x10` for the pose latch.
+
 ### Items / blocks / loot anchors (2103)
 
 Full derivation and 2001 -> 2103 diffs: [`docs/builds/2103/items.md`](../builds/2103/items.md),
@@ -1133,6 +1182,7 @@ Full derivation and 2001 -> 2103 diffs: [`docs/builds/2103/items.md`](../builds/
 | `loot.weight_block` | `0x142727DB0` | rows 0-14 identical to 2001 |
 | `loot.chest_filter` | `0x142703E68`, `0x14272DF48`, `0x142E1DEB0`, `0x142EDA880` | `339 340 341 342 344 343 615 616` |
 | `loot.tier_array` | `0x142DE0730` | 18-byte tier array |
+
 
 ## Historical 1207 baseline
 

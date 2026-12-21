@@ -90,7 +90,7 @@ def _assembly(line, style, fail_at=None):
     }
 
 
-def _native(dll):
+def _native_runner(dll, hook_va, hook_original, max_shift, build=None):
     lib = ctypes.WinDLL(str(dll))
     alloc_type = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t)
     dealloc_type = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_size_t,
@@ -98,12 +98,13 @@ def _native(dll):
     entry = lib.pebble_test_styled_chat_format
     entry.argtypes = [ctypes.c_void_p, alloc_type, dealloc_type]
     entry.restype = ctypes.c_uint32
-    hook = next(h for h in native_mods.load_manifest()["hooks"]
+    hook = next(h for h in native_mods.load_manifest(build=build)["hooks"]
                 if h["id"] == HOOK_ID)
 
-    def run(line, style, fail_at=None):
-        assert hook["hook_va"] == HOOK_VA, hook["hook_va"]
-        assert hook["original"] == HOOK_ORIGINAL, hook["original"]
+    def run(line, style, fail_at=None, relocated=False):
+        assert hook["hook_va"] == hook_va, hook["hook_va"]
+        assert hook["original"] == hook_original, hook["original"]
+        shift = max_shift if relocated else 0
         text_bytes = line.encode()
         kept = []
         allocs = []
@@ -126,52 +127,159 @@ def _native(dll):
                                                max(len(text_bytes), 1))
         old_name = ctypes.create_string_buffer(b"oldname", 7)
         kept += [old_text, old_name]
-        chat = ctypes.create_string_buffer(0xB8)
-        struct.pack_into("<QQQ", chat, 0x00, len(text_bytes),
+        buffer = ctypes.create_string_buffer(0xB8 + shift)
+        chat = ctypes.addressof(buffer) + shift
+        struct.pack_into("<QQQ", buffer, shift + 0x00, len(text_bytes),
                          ctypes.addressof(old_text), len(text_bytes))
-        struct.pack_into("<QQQ", chat, 0x18, 7, ctypes.addressof(old_name), 7)
-        chat[0x38] = 0
-        chat[0x39] = style
-        entry(ctypes.cast(chat, ctypes.c_void_p), alloc_cb, dealloc_cb)
-        cap, pointer, length = struct.unpack_from("<QQQ", chat, 0x00)
-        name_cap, name_pointer, name_length = struct.unpack_from("<QQQ", chat, 0x18)
+        struct.pack_into("<QQQ", buffer, shift + 0x18, 7,
+                         ctypes.addressof(old_name), 7)
+        buffer[shift + 0x38] = 0
+        buffer[shift + 0x39] = style
+        entry(chat, alloc_cb, dealloc_cb)
+        cap, pointer, length = struct.unpack_from("<QQQ", buffer, shift + 0x00)
+        name_cap, name_pointer, name_length = struct.unpack_from("<QQQ", buffer,
+                                                                 shift + 0x18)
         assert cap == length and name_cap == name_length
         return {
             "name": ctypes.string_at(name_pointer, name_length),
             "text": ctypes.string_at(pointer, length),
-            "selector": bytes(chat[0x38:0x3B]),
+            "selector": bytes(buffer[shift + 0x38:shift + 0x3B]),
             "allocs": allocs,
         }
 
     return run
 
 
+def _native(dll):
+    return _native_runner(dll, HOOK_VA, HOOK_ORIGINAL, 0)
+
+
+def _native_2103(dll):
+    return _native_runner(dll, "0x14038EB06", "e8c5582b02", 0x1000,
+                          build="2103")
+
+
+# --------------------------------------------------------------------------- #
+# Build 2103
+# --------------------------------------------------------------------------- #
+
+RELOC_DELTA = 0x40000000
+
+
+def _assembly_2103(line, style, fail_at=None, relocated=False):
+    from unicorn import Uc, UC_ARCH_X86, UC_HOOK_CODE, UC_MODE_64
+    from unicorn.x86_const import (UC_X86_REG_RAX, UC_X86_REG_R12,
+                                  UC_X86_REG_R14, UC_X86_REG_RCX,
+                                  UC_X86_REG_RSP)
+
+    delta = RELOC_DELTA if relocated else 0
+    stub = 0x142EC3A48 + delta
+    extra = 0x142EC3E38 + delta
+    alloc = 0x141AE7E30 + delta
+    dealloc = 0x141AE7E40 + delta
+    resume = 0x14038EB10 + delta
+    text_bytes = line.encode()
+    machine = Uc(UC_ARCH_X86, UC_MODE_64)
+    for base, size in ((stub & ~0xFFF, 0x2000), (alloc & ~0xFFF, 0x2000),
+                       (resume & ~0xFFF, 0x2000),
+                       (0x30000000, 0x10000), (0x50000000, 0x20000)):
+        map_memory(machine, base, size)
+    machine.mem_write(stub, bridge._make_stub_2103())
+    machine.mem_write(extra, bridge._make_stub_extra_2103())
+    machine.mem_write(alloc, b"\xc3")
+    machine.mem_write(dealloc, b"\xc3")
+    machine.mem_write(resume, b"\xc3")
+    client = 0x50000000
+    chat = 0x30001000
+    machine.mem_write(client + 0x19110, struct.pack("<Q", chat))
+    machine.mem_write(client + 0x19108, struct.pack("<Q", 4))
+    machine.mem_write(client + 0x19118, struct.pack("<Q", 0))
+    old_text = 0x30002000
+    old_name = 0x30008000
+    machine.mem_write(old_text, text_bytes)
+    machine.mem_write(old_name, b"oldname")
+    machine.mem_write(chat, struct.pack("<QQQ", len(text_bytes), old_text,
+                                        len(text_bytes)))
+    machine.mem_write(chat + 0x18, struct.pack("<QQQ", 7, old_name, 7))
+    machine.mem_write(chat + 0x38, bytes([0, style, 0]))
+    heap = [0x50006000]
+    allocs = []
+
+    def on_code(uc, address, _size, _userdata):
+        if address == alloc:
+            size = uc.reg_read(UC_X86_REG_RCX)
+            allocs.append(size)
+            if fail_at is not None and len(allocs) - 1 == fail_at:
+                uc.reg_write(UC_X86_REG_RAX, 0)
+                return
+            pointer = heap[0]
+            heap[0] += (size + 15) & ~15
+            uc.reg_write(UC_X86_REG_RAX, pointer)
+        elif address == resume:
+            uc.emu_stop()
+
+    machine.hook_add(UC_HOOK_CODE, on_code)
+    stack = 0x50018000
+    machine.reg_write(UC_X86_REG_RSP, stack)
+    machine.reg_write(UC_X86_REG_R14, client)
+    machine.reg_write(UC_X86_REG_R12, 0)
+    machine.emu_start(stub, 0, count=100000)
+    cap, pointer, length = struct.unpack("<QQQ", machine.mem_read(chat, 24))
+    name_cap, name_pointer, name_length = struct.unpack(
+        "<QQQ", machine.mem_read(chat + 0x18, 24))
+    assert cap == length and name_cap == name_length
+    return {
+        "name": bytes(machine.mem_read(name_pointer, name_length)),
+        "text": bytes(machine.mem_read(pointer, length)),
+        "selector": bytes(machine.mem_read(chat + 0x38, 3)),
+        "allocs": allocs,
+    }
+
+
+def _cases():
+    return [
+        # (label, line, style, fail_at)
+        ("own gold", "WireGuest \u00bb hello from remote", 1, None),
+        ("other plain", "WireGuest \u00bb hello from remote", 0, None),
+        ("pebble", "CHEATS \u00bb unknown cheat command: .s", 2, None),
+        ("pebble short", "A \u00bb x", 2, None),
+        ("pebble empty text", "Enjoy your time here :) \u00bb ", 2, None),
+        ("sentinel 3", "\ue0003BlueGuest \u00bb hello", 2, None),
+        ("sentinel 4 empty", "\ue0004Enjoy your time here :) \u00bb ", 2, None),
+        ("sentinel out of range", "\ue0007X \u00bb y", 2, None),
+        ("plain short", "A \u00bb hi", 0, None),
+        ("no separator", "plain message with no marker", 0, None),
+        ("too short", "abc", 0, None),
+        ("empty line", "", 0, None),
+        ("empty name", " \u00bb hello", 0, None),
+        ("second separator", "A \u00bb B \u00bb C", 0, None),
+        ("long strings", "LongName" + "X" * 200 + " \u00bb " + "y" * 600, 1, None),
+        ("name alloc fails", "Name \u00bb text", 0, 0),
+        ("text alloc fails", "Name \u00bb text", 0, 1),
+        ("empty name alloc fails", "Enjoy \u00bb ", 2, 0),
+    ]
+
+
+def _cases_2103():
+    prepared = []
+    for label, line, style, fail_at in _cases():
+        prepared.append((f"{label} @base", line, style, fail_at, False))
+        prepared.append((f"{label} @reloc", line, style, fail_at, True))
+    return prepared
+
+
 HOOKS = {
     HOOK_ID: {
         "manifest_id": HOOK_ID,
-        "cases": [
-            # (label, line, style, fail_at)
-            ("own gold", "WireGuest \u00bb hello from remote", 1, None),
-            ("other plain", "WireGuest \u00bb hello from remote", 0, None),
-            ("pebble", "CHEATS \u00bb unknown cheat command: .s", 2, None),
-            ("pebble short", "A \u00bb x", 2, None),
-            ("pebble empty text", "Enjoy your time here :) \u00bb ", 2, None),
-            ("sentinel 3", "\ue0003BlueGuest \u00bb hello", 2, None),
-            ("sentinel 4 empty", "\ue0004Enjoy your time here :) \u00bb ", 2, None),
-            ("sentinel out of range", "\ue0007X \u00bb y", 2, None),
-            ("plain short", "A \u00bb hi", 0, None),
-            ("no separator", "plain message with no marker", 0, None),
-            ("too short", "abc", 0, None),
-            ("empty line", "", 0, None),
-            ("empty name", " \u00bb hello", 0, None),
-            ("second separator", "A \u00bb B \u00bb C", 0, None),
-            ("long strings", "LongName" + "X" * 200 + " \u00bb " + "y" * 600, 1, None),
-            ("name alloc fails", "Name \u00bb text", 0, 0),
-            ("text alloc fails", "Name \u00bb text", 0, 1),
-            ("empty name alloc fails", "Enjoy \u00bb ", 2, 0),
-        ],
+        "cases": _cases(),
         "assembly": _assembly,
         "native": _native,
+        "compare": ("name", "text", "selector", "allocs"),
+    },
+    "styled_chat_format.format@2103": {
+        "cases": _cases_2103(),
+        "assembly": _assembly_2103,
+        "native": _native_2103,
         "compare": ("name", "text", "selector", "allocs"),
     },
 }

@@ -689,7 +689,7 @@ def summon_1602(source, build=None):
         {"name": "name-table", "va": bridge.TABLE_ADDRESS,
          "original": bytes(len(table)), "patch": table},
     ]
-    if target.id == "2001":
+    if target.id in ("2001", "2103"):
         # No hook patch: slash-prefix's local-command table owns the entry and
         # this mod claims its rows (see local_rows).
         patches += local_rows(bridge, target)

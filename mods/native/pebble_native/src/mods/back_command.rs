@@ -43,7 +43,8 @@
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use crate::game;
-use crate::{Context, Entry, Hook, ACTION_CALL_ORIGINAL, ACTION_RETURN};
+use crate::{Context, Entry, Hook, JmpContext, ACTION_CALL_ORIGINAL, ACTION_RETURN,
+            ACTION_SKIP};
 
 pub const MOD_NAME: &str = "back-command";
 pub const HOOK_ID: &str = "back_command.chat";
@@ -92,6 +93,86 @@ pub const MSG_OK: &[u8] = b"\xc2\xa7aBack to where you died.";
 pub const MSG_NONE: &[u8] = b"\xc2\xa77No death to go back to.";
 pub const MSG_OTHER: &[u8] =
     b"\xc2\xa7cYou died in another world. Go back there first, then /back.";
+
+/// The client-struct offsets one build's stub reads and writes.
+///
+/// The logic is identical on every build; only where it reads and writes moved
+/// (the client struct changed between builds), so it is a per-build table
+/// instead of a second transcription.
+#[derive(Clone, Copy)]
+pub struct BackLayout {
+    pub death_pos: usize,
+    pub death_realm_len: usize,
+    pub death_realm_ptr: usize,
+    pub realm_tag: usize,
+    pub realm_len: usize,
+    pub realm_ptr: usize,
+    pub position: usize,
+    pub previous: usize,
+    pub velocity: usize,
+    pub health: usize,
+    pub hurt_cooldown: usize,
+    pub dead: usize,
+    pub fly_capability: usize,
+    pub fly_toggle: usize,
+    /// Where the damage function's stack arguments sit in the kill frame
+    /// ([`kill_call`]): 0x20 for the 1602 frame, 0x40 for the larger
+    /// 2001/2103 frame.
+    pub damage_arg_offset: usize,
+}
+
+pub const BACK_LAYOUT_1602: BackLayout = BackLayout {
+    death_pos: DEATH_POS,
+    death_realm_len: DEATH_REALM_LEN,
+    death_realm_ptr: DEATH_REALM_PTR,
+    realm_tag: REALM_TAG,
+    realm_len: REALM_LEN,
+    realm_ptr: REALM_PTR,
+    position: POSITION,
+    previous: PREVIOUS,
+    velocity: VELOCITY,
+    health: HEALTH,
+    hurt_cooldown: HURT_COOLDOWN,
+    dead: DEAD,
+    fly_capability: FLY_CAPABILITY,
+    fly_toggle: FLY_TOGGLE,
+    damage_arg_offset: 0x20,
+};
+
+// Build 2103 client fields (port-gods: player block -0x60, realm -0x3D0,
+// DeathOrigin -0x60).
+pub const DEATH_POS_2103: usize = 0x195E8;
+pub const DEATH_REALM_LEN_2103: usize = 0x195F8;
+pub const DEATH_REALM_PTR_2103: usize = 0x19600;
+pub const REALM_TAG_2103: usize = 0xE780;
+pub const REALM_LEN_2103: usize = 0xE7A8;
+pub const REALM_PTR_2103: usize = 0xE7A0;
+pub const POSITION_2103: usize = 0x19D3C;
+pub const PREVIOUS_2103: usize = 0x19D48;
+pub const VELOCITY_2103: usize = 0x19D54;
+pub const HEALTH_2103: usize = 0x19D90;
+pub const HURT_COOLDOWN_2103: usize = 0x19D98;
+pub const DEAD_2103: usize = 0x19DF8;
+pub const FLY_CAPABILITY_2103: usize = 0x1A389;
+pub const FLY_TOGGLE_2103: usize = 0x1A38A;
+
+pub const BACK_LAYOUT_2103: BackLayout = BackLayout {
+    death_pos: DEATH_POS_2103,
+    death_realm_len: DEATH_REALM_LEN_2103,
+    death_realm_ptr: DEATH_REALM_PTR_2103,
+    realm_tag: REALM_TAG_2103,
+    realm_len: REALM_LEN_2103,
+    realm_ptr: REALM_PTR_2103,
+    position: POSITION_2103,
+    previous: PREVIOUS_2103,
+    velocity: VELOCITY_2103,
+    health: HEALTH_2103,
+    hurt_cooldown: HURT_COOLDOWN_2103,
+    dead: DEAD_2103,
+    fly_capability: FLY_CAPABILITY_2103,
+    fly_toggle: FLY_TOGGLE_2103,
+    damage_arg_offset: 0x40,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Command {
@@ -144,13 +225,21 @@ unsafe fn field(base: usize, offset: usize) -> u64 {
 /// # Safety
 /// `client` must be the mapped client struct.
 pub unsafe fn back_outcome(client: *mut u8) -> BackOutcome {
+    back_outcome_with(client, &BACK_LAYOUT_1602)
+}
+
+/// [`back_outcome`] with one build's client offsets.
+///
+/// # Safety
+/// `client` must be the mapped client struct of that build.
+pub unsafe fn back_outcome_with(client: *mut u8, layout: &BackLayout) -> BackOutcome {
     let base = client as usize;
-    let record_len = field(base, DEATH_REALM_LEN);
+    let record_len = field(base, layout.death_realm_len);
     if record_len == TAG_NONE {
         return BackOutcome::NoDeath;
     }
     if (record_len as i64) <= 0 {
-        return if field(base, REALM_TAG) != u64::MAX {
+        return if field(base, layout.realm_tag) != u64::MAX {
             BackOutcome::OtherRealm
         } else {
             BackOutcome::Snap
@@ -159,14 +248,14 @@ pub unsafe fn back_outcome(client: *mut u8) -> BackOutcome {
     if record_len > MAX_REALM_KEY {
         return BackOutcome::OtherRealm;
     }
-    if field(base, REALM_TAG) == u64::MAX {
+    if field(base, layout.realm_tag) == u64::MAX {
         return BackOutcome::OtherRealm;
     }
-    if record_len != field(base, REALM_LEN) {
+    if record_len != field(base, layout.realm_len) {
         return BackOutcome::OtherRealm;
     }
-    let recorded = field(base, DEATH_REALM_PTR);
-    let current = field(base, REALM_PTR);
+    let recorded = field(base, layout.death_realm_ptr);
+    let current = field(base, layout.realm_ptr);
     if recorded == 0 || current == 0 {
         return BackOutcome::OtherRealm;
     }
@@ -186,19 +275,27 @@ pub unsafe fn back_outcome(client: *mut u8) -> BackOutcome {
 /// # Safety
 /// `client` must be the mapped client struct.
 pub unsafe fn snap(client: *mut u8) {
+    snap_with(client, &BACK_LAYOUT_1602)
+}
+
+/// [`snap`] with one build's client offsets.
+///
+/// # Safety
+/// `client` must be the mapped client struct of that build.
+pub unsafe fn snap_with(client: *mut u8, layout: &BackLayout) {
     let base = client as usize;
-    let source = (base + DEATH_POS) as *const f32;
+    let source = (base + layout.death_pos) as *const f32;
     let x = core::ptr::read_unaligned(source);
     let y = core::ptr::read_unaligned(source.add(1)) + 0.5;
     let z = core::ptr::read_unaligned(source.add(2));
-    for destination in [POSITION, PREVIOUS] {
+    for destination in [layout.position, layout.previous] {
         let target = (base + destination) as *mut f32;
         core::ptr::write_unaligned(target, x);
         core::ptr::write_unaligned(target.add(1), y);
         core::ptr::write_unaligned(target.add(2), z);
     }
     // movlps [vel], xmm0 (8 bytes) + movss [vel+8], xmm0 (4 bytes).
-    core::ptr::write_bytes((base + VELOCITY) as *mut u8, 0, 12);
+    core::ptr::write_bytes((base + layout.velocity) as *mut u8, 0, 12);
 }
 
 /// The game calls the stub makes, behind one boundary: the handler runs them
@@ -232,24 +329,28 @@ pub enum Action {
 ///
 /// # Safety
 /// `client` must be the mapped client struct.
-unsafe fn kill<E: Effects>(client: *mut u8, effects: &mut E) {
+/// The `.kill` half with one build's client offsets.
+///
+/// # Safety
+/// `client` must be the mapped client struct of that build.
+unsafe fn kill_with<E: Effects>(client: *mut u8, effects: &mut E, layout: &BackLayout) {
     let base = client as usize;
-    if core::ptr::read_unaligned((base + DEAD) as *const u8) != 0 {
+    if core::ptr::read_unaligned((base + layout.dead) as *const u8) != 0 {
         return;
     }
-    let fly_capability = core::ptr::read_unaligned((base + FLY_CAPABILITY) as *const u8);
-    let fly_toggle = core::ptr::read_unaligned((base + FLY_TOGGLE) as *const u8);
-    core::ptr::write_unaligned((base + FLY_CAPABILITY) as *mut u8, 0);
-    core::ptr::write_unaligned((base + FLY_TOGGLE) as *mut u8, 0);
-    core::ptr::write_unaligned((base + HURT_COOLDOWN) as *mut u32, 0);
-    let health = core::ptr::read_unaligned((base + HEALTH) as *const u32);
+    let fly_capability = core::ptr::read_unaligned((base + layout.fly_capability) as *const u8);
+    let fly_toggle = core::ptr::read_unaligned((base + layout.fly_toggle) as *const u8);
+    core::ptr::write_unaligned((base + layout.fly_capability) as *mut u8, 0);
+    core::ptr::write_unaligned((base + layout.fly_toggle) as *mut u8, 0);
+    core::ptr::write_unaligned((base + layout.hurt_cooldown) as *mut u32, 0);
+    let health = core::ptr::read_unaligned((base + layout.health) as *const u32);
     let zero_vec = [0u8; 16];
     let mut cause = [0u8; 4];
     cause.copy_from_slice(CAUSE);
     effects.damage(client, health.wrapping_add(1000), zero_vec.as_ptr(),
                    cause.as_ptr(), CAUSE_INDEX);
-    core::ptr::write_unaligned((base + FLY_CAPABILITY) as *mut u8, fly_capability);
-    core::ptr::write_unaligned((base + FLY_TOGGLE) as *mut u8, fly_toggle);
+    core::ptr::write_unaligned((base + layout.fly_capability) as *mut u8, fly_capability);
+    core::ptr::write_unaligned((base + layout.fly_toggle) as *mut u8, fly_toggle);
 }
 
 /// The stub's effectful half: match, then run the command through `effects`.
@@ -258,15 +359,25 @@ unsafe fn kill<E: Effects>(client: *mut u8, effects: &mut E) {
 /// `client` must point to the mapped client struct (or be null) and `effects`
 /// must accept the client pointer.
 pub unsafe fn apply<E: Effects>(client: *mut u8, line: &[u8], effects: &mut E) -> Action {
+    apply_with(client, line, effects, &BACK_LAYOUT_1602)
+}
+
+/// [`apply`] with one build's client offsets.
+///
+/// # Safety
+/// `client` must point to the mapped client struct of that build (or be null)
+/// and `effects` must accept the client pointer.
+pub unsafe fn apply_with<E: Effects>(client: *mut u8, line: &[u8], effects: &mut E,
+                                    layout: &BackLayout) -> Action {
     if client.is_null() {
         return Action::Formatter;
     }
     match command(line) {
         None => Action::Formatter,
         Some(Command::Back) => {
-            match back_outcome(client) {
+            match back_outcome_with(client, layout) {
                 BackOutcome::Snap => {
-                    snap(client);
+                    snap_with(client, layout);
                     effects.print(client, MSG_OK);
                 }
                 BackOutcome::NoDeath => effects.print(client, MSG_NONE),
@@ -275,7 +386,7 @@ pub unsafe fn apply<E: Effects>(client: *mut u8, line: &[u8], effects: &mut E) -
             Action::Consumed
         }
         Some(Command::Kill) => {
-            kill(client, effects);
+            kill_with(client, effects, layout);
             Action::Consumed
         }
     }
@@ -292,11 +403,16 @@ pub struct DamageProbe {
     pub arg5: u64,
     pub arg6: u64,
     pub rsp_mod16: u64,
+    /// The 2001/2103 frame slots (the damage function's stack args sit
+    /// 0x20 higher there than in the 1602 frame).
+    pub arg5_hi: u64,
+    pub arg6_hi: u64,
 }
 
 impl DamageProbe {
     pub const fn zero() -> Self {
-        DamageProbe { rcx: 0, rdx: 0, r8: 0, r9: 0, arg5: 0, arg6: 0, rsp_mod16: 0 }
+        DamageProbe { rcx: 0, rdx: 0, r8: 0, r9: 0, arg5: 0, arg6: 0,
+                      rsp_mod16: 0, arg5_hi: 0, arg6_hi: 0 }
     }
 }
 
@@ -318,6 +434,10 @@ core::arch::global_asm!(concat!(
     "mov qword ptr [rip + PEBBLE_TEST_DAMAGE_PROBE + 32], rax\n",
     "mov rax, qword ptr [rsp + 0x28]\n",
     "mov qword ptr [rip + PEBBLE_TEST_DAMAGE_PROBE + 40], rax\n",
+    "mov rax, qword ptr [rsp + 0x40]\n",
+    "mov qword ptr [rip + PEBBLE_TEST_DAMAGE_PROBE + 56], rax\n",
+    "mov rax, qword ptr [rsp + 0x48]\n",
+    "mov qword ptr [rip + PEBBLE_TEST_DAMAGE_PROBE + 64], rax\n",
     "mov rax, rsp\n",
     "and rax, 15\n",
     "mov qword ptr [rip + PEBBLE_TEST_DAMAGE_PROBE + 48], rax\n",
@@ -332,11 +452,50 @@ extern "C" {
     fn pebble_test_damage_probe();
 }
 
-/// Enter the damage function at [`DAMAGE_RESUME_VA`] with the stub's frame,
-/// then return once it unwinds to the cleanup label.
+/// One kill frame: the 1602 stub reserves 0x40 bytes below the aligned base
+/// (arguments at `[rsp+0x20]`), the 2001/2103 stubs 0x50 (at `[rsp+0x40]`).
+macro_rules! kill_frame {
+    ($arg5:literal, $arg6:literal, $client:expr, $amount:expr, $zero_vec:expr,
+     $cause:expr, $cause_index:expr, $damage:expr) => {
+        core::arch::asm!(
+            "mov r12, rsp",
+            "and rsp, -16",
+            // The stub's layout starts at the entry rsp; the extra 0x1B0
+            // bytes keep even the callee's shadow-space accesses below the
+            // aligned base (nothing it writes can reach this handler's frame).
+            "sub rsp, 0x200",
+            "mov qword ptr [rsp], 0",
+            "mov qword ptr [rsp + 8], 0",
+            "mov qword ptr [rsp + 0x10], 0",
+            "lea rax, [rip + 2f]",
+            "mov [rsp + 0x18], rax",
+            concat!("mov qword ptr [rsp + ", $arg5, "], 4"),
+            concat!("mov [rsp + ", $arg6, "], {cause_index}"),
+            "jmp {damage}",
+            "2:",
+            "mov rsp, r12",
+            // The damage routine's entry arguments, already in their slots.
+            inlateout("rcx") $client => _,
+            inlateout("rdx") $amount => _,
+            inlateout("r8") $zero_vec => _,
+            inlateout("r9") $cause => _,
+            cause_index = in(reg) $cause_index,
+            damage = in(reg) $damage,
+            out("rax") _, lateout("r10") _, lateout("r11") _,
+            lateout("r12") _,
+            lateout("r13") _, lateout("r14") _, lateout("r15") _,
+            out("xmm0") _, out("xmm1") _, out("xmm2") _, out("xmm3") _,
+            out("xmm4") _, out("xmm5") _,
+            options(nostack),
+        )
+    };
+}
+
+/// Enter the damage function at the build's damage entry with the stub's
+/// frame, then return once it unwinds to the cleanup label.
 ///
 /// The callee expects the three entry pushes already done, its stack arguments
-/// at `[rsp+0x20]`/`[rsp+0x28]`, and a 16-aligned `rsp`; the frame's cleanup
+/// at `arg_offset`/`arg_offset+8`, and a 16-aligned `rsp`; the frame's cleanup
 /// address at `[rsp+0x18]` is where its epilogue returns to.  `r13`/`r14`/`r15`
 /// are popped from the frame by the epilogue, so they are declared clobbers and
 /// the compiler keeps the caller's values.
@@ -346,38 +505,14 @@ extern "C" {
 /// readable.
 #[inline(never)]
 pub unsafe fn kill_call(client: *mut u8, amount: u32, zero_vec: *const u8,
-                        cause: *const u8, cause_index: u64, damage: usize) {
-    core::arch::asm!(
-        "mov r12, rsp",
-        "and rsp, -16",
-        // The section 0x40 layout starts at the entry rsp; the extra 0x1C0
-        // bytes keep even the callee's shadow-space accesses below the
-        // aligned base (nothing it writes can reach this handler's frame).
-        "sub rsp, 0x200",
-        "mov qword ptr [rsp], 0",
-        "mov qword ptr [rsp + 8], 0",
-        "mov qword ptr [rsp + 0x10], 0",
-        "lea rax, [rip + 2f]",
-        "mov [rsp + 0x18], rax",
-        "mov qword ptr [rsp + 0x20], 4",
-        "mov [rsp + 0x28], {cause_index}",
-        "jmp {damage}",
-        "2:",
-        "mov rsp, r12",
-        // The contest routine's entry arguments, already in their slots.
-        inlateout("rcx") client => _,
-        inlateout("rdx") amount => _,
-        inlateout("r8") zero_vec => _,
-        inlateout("r9") cause => _,
-        cause_index = in(reg) cause_index,
-        damage = in(reg) damage,
-        out("rax") _, lateout("r10") _, lateout("r11") _,
-        lateout("r12") _,
-        lateout("r13") _, lateout("r14") _, lateout("r15") _,
-        out("xmm0") _, out("xmm1") _, out("xmm2") _, out("xmm3") _,
-        out("xmm4") _, out("xmm5") _,
-        options(nostack),
-    );
+                        cause: *const u8, cause_index: u64, damage: usize,
+                        arg_offset: usize) {
+    match arg_offset {
+        0x40 => kill_frame!("0x40", "0x48", client, amount, zero_vec, cause,
+                             cause_index, damage),
+        _ => kill_frame!("0x20", "0x28", client, amount, zero_vec, cause,
+                         cause_index, damage),
+    }
 }
 
 /// Observable result of one seam run, mirrored field by field by the assembly
@@ -397,6 +532,10 @@ pub struct Outcome {
     pub damage_arg5: u64,
     /// Stack argument at `[rsp+0x28]` (cause index).
     pub damage_arg6: u64,
+    /// Stack argument at `[rsp+0x40]` (cause length, 2001/2103 frame).
+    pub damage_arg5_hi: u64,
+    /// Stack argument at `[rsp+0x48]` (cause index, 2001/2103 frame).
+    pub damage_arg6_hi: u64,
     /// `rsp % 16` at the damage entry (must be 0).
     pub damage_rsp_mod16: u32,
     /// The 16 bytes at the `r8` argument.
@@ -409,6 +548,7 @@ impl Outcome {
     pub const fn zero() -> Self {
         Outcome { path: 0, msg: [0; 96], msg_len: 0, damage_client: 0,
                   damage_amount: 0, damage_arg5: 0, damage_arg6: 0,
+                  damage_arg5_hi: 0, damage_arg6_hi: 0,
                   damage_rsp_mod16: 0, damage_zero: [0; 16], damage_cause: [0; 4] }
     }
 }
@@ -422,12 +562,12 @@ impl Outcome {
 /// # Safety
 /// `line` must point to `len` readable bytes, `client` to a mapped client
 /// struct and `out` to a writable [`Outcome`].
-#[no_mangle]
-pub unsafe extern "C" fn pebble_test_back_command(
+unsafe fn seam(
     line: *const u8,
     len: usize,
     client: *const u8,
     out: *mut Outcome,
+    layout: &BackLayout,
 ) -> u32 {
     if out.is_null() {
         return 0;
@@ -440,8 +580,9 @@ pub unsafe extern "C" fn pebble_test_back_command(
     let text = core::slice::from_raw_parts(line, len);
     let probe = pebble_test_damage_probe as unsafe extern "C" fn() as usize;
     let action = {
-        let mut recorder = Recorder { out, damage: probe };
-        apply(client as *mut u8, text, &mut recorder)
+        let mut recorder = Recorder { out, damage: probe,
+                                      arg_offset: layout.damage_arg_offset };
+        apply_with(client as *mut u8, text, &mut recorder, layout)
     };
     out.path = match action {
         Action::Formatter => 0,
@@ -450,11 +591,37 @@ pub unsafe extern "C" fn pebble_test_back_command(
     out.path
 }
 
+#[no_mangle]
+pub unsafe extern "C" fn pebble_test_back_command(
+    line: *const u8,
+    len: usize,
+    client: *const u8,
+    out: *mut Outcome,
+) -> u32 {
+    seam(line, len, client, out, &BACK_LAYOUT_1602)
+}
+
+/// 2103 seam: the same run against the 2103 client layout.
+///
+/// # Safety
+/// As for [`pebble_test_back_command`].
+#[no_mangle]
+pub unsafe extern "C" fn pebble_test_back_command_2103(
+    line: *const u8,
+    len: usize,
+    client: *const u8,
+    out: *mut Outcome,
+) -> u32 {
+    seam(line, len, client, out, &BACK_LAYOUT_2103)
+}
+
 /// [`Effects`] that records the printer and runs the damage entry against the
 /// probe.
 struct Recorder<'a> {
     out: &'a mut Outcome,
     damage: usize,
+    /// The kill frame's stack-argument offset of this build.
+    arg_offset: usize,
 }
 
 impl Effects for Recorder<'_> {
@@ -466,12 +633,15 @@ impl Effects for Recorder<'_> {
 
     unsafe fn damage(&mut self, client: *mut u8, amount: u32, zero_vec: *const u8,
                      cause: *const u8, cause_index: u64) {
-        kill_call(client, amount, zero_vec, cause, cause_index, self.damage);
+        kill_call(client, amount, zero_vec, cause, cause_index, self.damage,
+                   self.arg_offset);
         let probe = core::ptr::read(&raw const PEBBLE_TEST_DAMAGE_PROBE);
         self.out.damage_client = probe.rcx;
         self.out.damage_amount = probe.rdx as u32;
         self.out.damage_arg5 = probe.arg5;
         self.out.damage_arg6 = probe.arg6;
+        self.out.damage_arg5_hi = probe.arg5_hi;
+        self.out.damage_arg6_hi = probe.arg6_hi;
         self.out.damage_rsp_mod16 = probe.rsp_mod16 as u32;
         for index in 0..16 {
             self.out.damage_zero[index] =
@@ -499,7 +669,7 @@ impl Effects for GameEffects {
         if damage == 0 {
             return;
         }
-        kill_call(client, amount, zero_vec, cause, cause_index, damage);
+        kill_call(client, amount, zero_vec, cause, cause_index, damage, 0x20);
     }
 }
 
@@ -578,8 +748,109 @@ pub unsafe extern "C" fn pebble_handler_back_command(
     }
 }
 
+// --------------------------------------------------------------------------- //
+// build 2103
+// --------------------------------------------------------------------------- //
+//
+// The 2103 hook is the post-dispatcher site 0x14007899F
+// (`test al,al; jne epilogue`), a mid-function entry: the displaced branch is
+// relative and cannot be replayed, so every path is ACTION_SKIP with its exact
+// target selected.  The stub, its data block and the local-command rows stay
+// Python (the rows own the stub entry and the flag-free data); only
+// `back-command/chat-hook` is superseded.
+
+pub const HOOK_VA_2103: usize = 0x14007899F;
+/// `test al,al; jne 0x140078DE8` - the displaced bytes.
+pub const ORIGINAL_2103: &[u8] =
+    &[0x84, 0xC0, 0x0F, 0x85, 0x41, 0x04, 0x00, 0x00];
+/// Continue of a non-command line (`cmp byte [rsi], 0x2f`).
+pub const RESUME_VA_2103: usize = 0x1400789A7;
+/// Chat epilogue of the 2103 chat-submit function.
+pub const EPILOGUE_VA_2103: usize = 0x140078DE8;
+/// 2103 local chat printer.
+pub const PRINTER_VA_2103: usize = 0x14032BDB0;
+/// 2103 damage function, entered after its three entry pushes.
+pub const DAMAGE_RESUME_VA_2103: usize = 0x1403079B6;
+/// The client pointer at `[rsp+0x70]` (the stub's source).
+pub const CLIENT_STACK_OFFSET_2103: usize = 0x70;
+
+/// 2103 continuation sled slot (unused: the displaced branch is never
+/// replayed, but the entry shape requires it).
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_BACK_COMMAND_2103: AtomicU64 = AtomicU64::new(0);
+/// 2103 skip target slot (launcher default, handler-selected per path).
+#[no_mangle]
+pub static PEBBLE_SKIP_BACK_COMMAND_2103: AtomicU64 = AtomicU64::new(0);
+
+fn select_2103(target_va: usize) {
+    let target = game::va(target_va) as u64;
+    if target != 0 {
+        PEBBLE_SKIP_BACK_COMMAND_2103.store(target, Ordering::Relaxed);
+    }
+}
+
+/// The real 2103 game calls behind [`Effects`].
+struct GameEffects2103;
+
+impl Effects for GameEffects2103 {
+    unsafe fn print(&mut self, client: *mut u8, text: &[u8]) {
+        let call: PrintFn = core::mem::transmute(game::va(PRINTER_VA_2103));
+        call(client, text.as_ptr(), text.len())
+    }
+
+    unsafe fn damage(&mut self, client: *mut u8, amount: u32, zero_vec: *const u8,
+                     cause: *const u8, cause_index: u64) {
+        let damage = game::va(DAMAGE_RESUME_VA_2103) as usize;
+        if damage == 0 {
+            return;
+        }
+        kill_call(client, amount, zero_vec, cause, cause_index, damage, 0x40);
+    }
+}
+
+/// 2103 mid-function handler at [`HOOK_VA_2103`].
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_back_command_2103(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    if ctx.is_null() {
+        return ACTION_SKIP;
+    }
+    let state = &*ctx;
+    let client = core::ptr::read_unaligned(
+        (state.rsp as usize + CLIENT_STACK_OFFSET_2103) as *const usize) as *mut u8;
+    let line: &[u8] = if state.rdi == 0 || state.rsi == 0 {
+        &[]
+    } else {
+        core::slice::from_raw_parts(state.rsi as *const u8, state.rdi as usize)
+    };
+    let target = select_target_2103(
+        state.rax as u8,
+        apply_with(client, line, &mut GameEffects2103, &BACK_LAYOUT_2103));
+    select_2103(target);
+    ACTION_SKIP
+}
+
+/// The 2103 continuation: a handled line goes to the chat epilogue, and a
+/// non-command replays the displaced `test al,al; jne epilogue` by choosing
+/// between the epilogue and the resume.
+pub fn select_target_2103(al: u8, action: Action) -> usize {
+    match action {
+        Action::Consumed => EPILOGUE_VA_2103,
+        Action::Formatter => {
+            if al != 0 {
+                EPILOGUE_VA_2103
+            } else {
+                RESUME_VA_2103
+            }
+        }
+    }
+}
+
 extern "C" {
     fn pebble_tramp_back_command();
+    fn pebble_tramp_back_command_2103();
 }
 
 /// Export read by the launcher: holds the trampoline address.
@@ -590,6 +861,18 @@ crate::pebble_trampoline!(
     pebble_tramp_back_command,
     pebble_handler_back_command,
     PEBBLE_ORIGINAL_BACK_COMMAND
+);
+
+/// 2103 trampoline export read by the launcher.
+#[no_mangle]
+pub static PEBBLE_TRAMP_BACK_COMMAND_2103: unsafe extern "C" fn() =
+    pebble_tramp_back_command_2103;
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_back_command_2103,
+    pebble_handler_back_command_2103,
+    PEBBLE_ORIGINAL_BACK_COMMAND_2103,
+    PEBBLE_SKIP_BACK_COMMAND_2103
 );
 
 /// Registry entry: the stub, its data and the chat hook are all superseded.
@@ -787,5 +1070,109 @@ mod tests {
         assert_eq!(hooks[0].exclude_patches,
                    &[("back-command", "stub"), ("back-command", "data"),
                      ("back-command", "chat-hook")]);
+    }
+
+    // --- build 2103 ------------------------------------------------------ //
+
+    #[test]
+    fn documented_2103_addresses_match_the_python_stub() {
+        use crate::game::{rva, IMAGE_BASE};
+        assert_eq!(rva(HOOK_VA_2103), 0x7899F);
+        assert_eq!(rva(RESUME_VA_2103), 0x789A7);
+        assert_eq!(rva(EPILOGUE_VA_2103), 0x78DE8);
+        assert_eq!(rva(PRINTER_VA_2103), 0x32BDB0);
+        assert_eq!(rva(DAMAGE_RESUME_VA_2103), 0x3079B6);
+        assert_eq!(IMAGE_BASE + 0x7899F, HOOK_VA_2103);
+        assert_eq!(HOOK_VA_2103 + ORIGINAL_2103.len(), RESUME_VA_2103);
+        // A different table, not the 1602 one.
+        assert_ne!(BACK_LAYOUT_2103.position, BACK_LAYOUT_1602.position);
+        assert_ne!(BACK_LAYOUT_2103.realm_tag, BACK_LAYOUT_1602.realm_tag);
+        assert_ne!(BACK_LAYOUT_2103.death_pos, BACK_LAYOUT_1602.death_pos);
+    }
+
+    #[test]
+    fn back_outcome_2103_reads_the_2103_layout() {
+        let size = [DEATH_REALM_LEN_2103, DEATH_REALM_PTR_2103, REALM_TAG_2103,
+                    REALM_LEN_2103, REALM_PTR_2103].into_iter().max().unwrap() + 8;
+        let mut client = vec![0u8; size];
+        let write = |client: &mut [u8], offset: usize, value: u64| {
+            client[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+        };
+        write(&mut client, DEATH_REALM_LEN_2103, TAG_NONE);
+        assert_eq!(unsafe { back_outcome_with(client.as_mut_ptr(), &BACK_LAYOUT_2103) },
+                   BackOutcome::NoDeath);
+        // The 1602 offset must not be consulted: a zero-key record there is a
+        // snap only when the 2103 realm tag is absent.
+        write(&mut client, DEATH_REALM_LEN_2103, 0);
+        write(&mut client, REALM_TAG_2103, u64::MAX);
+        assert_eq!(unsafe { back_outcome_with(client.as_mut_ptr(), &BACK_LAYOUT_2103) },
+                   BackOutcome::Snap);
+        write(&mut client, REALM_TAG_2103, 0);
+        assert_eq!(unsafe { back_outcome_with(client.as_mut_ptr(), &BACK_LAYOUT_2103) },
+                   BackOutcome::OtherRealm);
+        // Keyed record: length, tag and bytes must all match.
+        let key = [1u8, 2, 3, 4];
+        let recorded = client.len();
+        client.extend_from_slice(&key);
+        let current = client.len();
+        client.extend_from_slice(&key);
+        let base = client.as_ptr() as usize;
+        write(&mut client, DEATH_REALM_PTR_2103, (base + recorded) as u64);
+        write(&mut client, DEATH_REALM_LEN_2103, key.len() as u64);
+        write(&mut client, REALM_LEN_2103, key.len() as u64);
+        write(&mut client, REALM_PTR_2103, (base + current) as u64);
+        write(&mut client, REALM_TAG_2103, 0);
+        assert_eq!(unsafe { back_outcome_with(client.as_mut_ptr(), &BACK_LAYOUT_2103) },
+                   BackOutcome::Snap);
+        client[current + 3] = 9;
+        assert_eq!(unsafe { back_outcome_with(client.as_mut_ptr(), &BACK_LAYOUT_2103) },
+                   BackOutcome::OtherRealm);
+    }
+
+    #[test]
+    fn snap_2103_writes_the_2103_position_fields() {
+        let mut client = vec![0u8; VELOCITY_2103 + 12];
+        let death = [10.0f32, 20.0, 30.0];
+        for (index, value) in death.iter().enumerate() {
+            let at = DEATH_POS_2103 + index * 4;
+            client[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        unsafe { snap_with(client.as_mut_ptr(), &BACK_LAYOUT_2103) };
+        let read = |offset: usize, index: usize| -> f32 {
+            let at = offset + index * 4;
+            f32::from_le_bytes(client[at..at + 4].try_into().unwrap())
+        };
+        assert_eq!([read(POSITION_2103, 0), read(POSITION_2103, 1),
+                    read(POSITION_2103, 2)], [10.0, 20.5, 30.0]);
+        assert_eq!([read(PREVIOUS_2103, 0), read(PREVIOUS_2103, 1),
+                    read(PREVIOUS_2103, 2)], [10.0, 20.5, 30.0]);
+        assert_eq!([read(VELOCITY_2103, 0), read(VELOCITY_2103, 1),
+                    read(VELOCITY_2103, 2)], [0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn the_2103_selection_replays_the_displaced_branch() {
+        assert_eq!(select_target_2103(0, Action::Formatter), RESUME_VA_2103);
+        assert_eq!(select_target_2103(1, Action::Formatter), EPILOGUE_VA_2103);
+        assert_eq!(select_target_2103(0, Action::Consumed), EPILOGUE_VA_2103);
+        assert_eq!(select_target_2103(1, Action::Consumed), EPILOGUE_VA_2103);
+    }
+
+    #[test]
+    fn seam_2103_kill_uses_the_2103_fields() {
+        let mut client = vec![0u8; FLY_TOGGLE_2103 + 1];
+        client[HEALTH_2103..HEALTH_2103 + 4].copy_from_slice(&7u32.to_le_bytes());
+        client[FLY_CAPABILITY_2103] = 1;
+        client[FLY_TOGGLE_2103] = 1;
+        let mut out = Outcome::zero();
+        let line = b".kill";
+        let path = unsafe {
+            pebble_test_back_command_2103(line.as_ptr(), line.len(),
+                                          client.as_mut_ptr(), &mut out)
+        };
+        assert_eq!(path, 1);
+        assert_eq!(out.damage_amount, 1007);
+        assert_eq!(out.damage_rsp_mod16, 0);
+        assert_eq!(&client[FLY_CAPABILITY_2103..FLY_TOGGLE_2103 + 1], &[1u8, 1]);
     }
 }

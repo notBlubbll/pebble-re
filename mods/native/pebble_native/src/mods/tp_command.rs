@@ -84,6 +84,29 @@ pub const VELOCITY: usize = 0x14568;
 /// Longest roster id the entry id may match (`cmp r9, 0x40; ja`).
 pub const MAX_ID: usize = 0x40;
 
+// Build 2103: the chat chain moved and the player-name form is server-side
+// (`manifest/tp_command-2103.json` overrides the base manifest).
+//
+// The hook is the post-return site `0x140078982` (`test rdx,rdx; je epilogue`),
+// where `rax` = text, `rdx` = length and `rbx` = client.  There is no local
+// roster/remote-pose store with 2103 evidence: a one-token `.tp <name>` is
+// classified and handed back to the dispatcher (the 2103 player stub restores
+// rax/rdx and jumps to the fall-through), exactly like 2001.
+
+/// 2103 hook site.
+pub const HOOK_VA_2103: usize = 0x140078982;
+/// `test rdx,rdx; je 0x140078DE8` - the displaced bytes.
+pub const ORIGINAL_2103: &[u8] =
+    &[0x48, 0x85, 0xD2, 0x0F, 0x84, 0x5D, 0x04, 0x00, 0x00];
+/// Where a non-command line continues (`mov rsi,rax; mov rdi,rdx`).
+pub const RESUME_VA_2103: usize = 0x14007898B;
+/// Chat epilogue of the 2103 chat-submit function.
+pub const EPILOGUE_VA_2103: usize = 0x140078DE8;
+/// 2103 coordinate-teleport routine.
+pub const TELEPORT_VA_2103: usize = 0x14007B640;
+/// 2103 local chat printer (the player form is server-side and never prints).
+pub const PRINTER_VA_2103: usize = 0x14032BDB0;
+
 pub const MSG_TELEPORTED: &[u8] = b"\xc2\xa7aTeleported to ";
 pub const MSG_NOT_HERE: &[u8] = b" is not in this world.";
 pub const MSG_NO_PLAYER: &[u8] = b"\xc2\xa7cNo player named ";
@@ -121,6 +144,22 @@ fn is_space(byte: u8) -> bool {
 /// whitespace after it) or exactly three (nothing but whitespace after the
 /// third).
 pub fn parse(line: &[u8]) -> Option<Parsed> {
+    parse_inner(line, true)
+}
+
+/// The 2103 coordinate form: the 2001/2103 stub scans exactly three tokens
+/// and calls the teleport routine without checking what follows them, so a
+/// fourth token is ignored (unlike the 1602 stub, see [`parse`]).
+pub fn parse_three_2103(line: &[u8]) -> Option<[Token; 3]> {
+    match parse_inner(line, false) {
+        Some(Parsed::Three(tokens)) => Some(tokens),
+        _ => None,
+    }
+}
+
+/// Shared scanner: with `require_end` the line must end after the token count
+/// (1602); without it the scan stops at the third token (2001/2103).
+fn parse_inner(line: &[u8], require_end: bool) -> Option<Parsed> {
     if line.len() < 5 {
         return None;
     }
@@ -151,6 +190,9 @@ pub fn parse(line: &[u8]) -> Option<Parsed> {
         }
     }
     if count == 3 {
+        if !require_end {
+            return Some(Parsed::Three(tokens));
+        }
         while pos < line.len() && is_space(line[pos]) {
             pos += 1;
         }
@@ -354,6 +396,43 @@ pub unsafe fn apply<E: Effects>(client: *mut u8, line: &[u8], effects: &mut E) -
     }
 }
 
+/// The continuation of the 2103 chain after [`apply_2103`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Action2103 {
+    /// Not handled (including the one-token player form): continue at
+    /// [`RESUME_VA_2103`].
+    Pass,
+    /// Empty line: the displaced `je` goes to [`EPILOGUE_VA_2103`].
+    Empty,
+    /// The line was handled: jump to [`EPILOGUE_VA_2103`].
+    Consumed,
+}
+
+/// The 2103 chain: the player stub only classifies `.tp <name>` (it is the
+/// server's), while three coordinate tokens call the client's teleport routine.
+///
+/// # Safety
+/// `client` must point to the mapped 2103 client struct (or be null) and
+/// `effects` must accept the client pointer.
+pub unsafe fn apply_2103<E: Effects>(client: *mut u8, line: &[u8],
+                                    effects: &mut E) -> Action2103 {
+    if line.is_empty() {
+        return Action2103::Empty;
+    }
+    if client.is_null() {
+        return Action2103::Pass;
+    }
+    match parse_three_2103(line) {
+        Some(tokens) => {
+            effects.teleport(client, line, &tokens);
+            Action2103::Consumed
+        }
+        // Everything else (one token included) falls through to the
+        // dispatcher; the player form is the server's.
+        None => Action2103::Pass,
+    }
+}
+
 /// Observable result of one seam run, mirrored field by field by the assembly
 /// oracle in `_re/native_checks/tp_command.py`.
 #[repr(C)]
@@ -419,6 +498,40 @@ pub unsafe extern "C" fn pebble_test_tp_command(
                 2
             }
         }
+    };
+    out.path
+}
+
+/// 2103 seam: the same decision against the 2103 chain.
+///
+/// Returns 0 = pass, 1 = empty line, 2 = teleport, 3 = reply.
+///
+/// # Safety
+/// As for [`pebble_test_tp_command`].
+#[no_mangle]
+pub unsafe extern "C" fn pebble_test_tp_command_2103(
+    line: *const u8,
+    len: usize,
+    client: *const u8,
+    out: *mut Outcome,
+) -> u32 {
+    if out.is_null() {
+        return 0;
+    }
+    let out = &mut *out;
+    *out = Outcome::zero();
+    if line.is_null() || client.is_null() {
+        return 0;
+    }
+    let text = core::slice::from_raw_parts(line, len);
+    let action = {
+        let mut recorder = Recorder { out };
+        apply_2103(client as *mut u8, text, &mut recorder)
+    };
+    out.path = match action {
+        Action2103::Pass => 0,
+        Action2103::Empty => 1,
+        Action2103::Consumed => if out.msg_len > 0 { 3 } else { 2 },
     };
     out.path
 }
@@ -529,8 +642,71 @@ pub unsafe extern "C" fn pebble_handler_tp_command(
     ACTION_SKIP
 }
 
+// --------------------------------------------------------------------------- //
+// build 2103
+// --------------------------------------------------------------------------- //
+
+/// The real 2103 game calls behind [`Effects`].
+struct GameEffects2103;
+
+impl Effects for GameEffects2103 {
+    unsafe fn teleport(&mut self, client: *mut u8, line: &[u8], tokens: &[Token]) {
+        let call: TeleportFn = core::mem::transmute(game::va(TELEPORT_VA_2103));
+        let mut slices = [Slice { ptr: core::ptr::null(), len: 0 }; 3];
+        for (slice, token) in slices.iter_mut().zip(tokens) {
+            *slice = Slice { ptr: line.as_ptr().add(token.start), len: token.len };
+        }
+        call(client, slices.as_ptr(), tokens.len() as u32);
+    }
+
+    unsafe fn print(&mut self, client: *mut u8, text: &[u8]) {
+        let call: PrintFn = core::mem::transmute(game::va(PRINTER_VA_2103));
+        call(client, text.as_ptr(), text.len())
+    }
+}
+
+/// 2103 continuation sled slot (unused: the displaced `je` is never replayed).
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_TP_COMMAND_2103: AtomicU64 = AtomicU64::new(0);
+/// 2103 skip target slot (launcher default, handler-selected per path).
+#[no_mangle]
+pub static PEBBLE_SKIP_TP_COMMAND_2103: AtomicU64 = AtomicU64::new(0);
+
+fn select_2103(target_va: usize) {
+    let target = game::va(target_va) as u64;
+    if target != 0 {
+        PEBBLE_SKIP_TP_COMMAND_2103.store(target, Ordering::Relaxed);
+    }
+}
+
+/// 2103 mid-function handler at [`HOOK_VA_2103`] (`rax` = text, `rdx` = length,
+/// `rbx` = client).
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_tp_command_2103(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    if ctx.is_null() {
+        return ACTION_SKIP;
+    }
+    let state = &*ctx;
+    let client = state.rbx as *mut u8;
+    let line: &[u8] = if state.rdx == 0 || state.rax == 0 {
+        &[]
+    } else {
+        core::slice::from_raw_parts(state.rax as *const u8, state.rdx as usize)
+    };
+    let target = match apply_2103(client, line, &mut GameEffects2103) {
+        Action2103::Pass => RESUME_VA_2103,
+        Action2103::Empty | Action2103::Consumed => EPILOGUE_VA_2103,
+    };
+    select_2103(target);
+    ACTION_SKIP
+}
+
 extern "C" {
     fn pebble_tramp_tp_command();
+    fn pebble_tramp_tp_command_2103();
 }
 
 /// Export read by the launcher: holds the trampoline address.
@@ -542,6 +718,18 @@ crate::pebble_jmp_trampoline!(
     pebble_handler_tp_command,
     PEBBLE_ORIGINAL_TP_COMMAND,
     PEBBLE_SKIP_TP_COMMAND
+);
+
+/// 2103 trampoline export read by the launcher.
+#[no_mangle]
+pub static PEBBLE_TRAMP_TP_COMMAND_2103: unsafe extern "C" fn() =
+    pebble_tramp_tp_command_2103;
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_tp_command_2103,
+    pebble_handler_tp_command_2103,
+    PEBBLE_ORIGINAL_TP_COMMAND_2103,
+    PEBBLE_SKIP_TP_COMMAND_2103
 );
 
 /// Registry entry: the whole tp chain is superseded (hook, coordinate stub,
@@ -705,6 +893,58 @@ mod tests {
         assert_eq!(rva(PRINTER_VA), 0x2C37B0);
         assert_eq!(ORIGINAL.len(), 13);
         assert_eq!(CONNECTED_VA - HOOK_VA, ORIGINAL.len());
+    }
+
+    #[test]
+    fn documented_2103_addresses_match_the_python_stub() {
+        use crate::game::{rva, IMAGE_BASE};
+        assert_eq!(rva(HOOK_VA_2103), 0x78982);
+        assert_eq!(rva(RESUME_VA_2103), 0x7898B);
+        assert_eq!(rva(EPILOGUE_VA_2103), 0x78DE8);
+        assert_eq!(rva(TELEPORT_VA_2103), 0x7B640);
+        assert_eq!(IMAGE_BASE + 0x78982, HOOK_VA_2103);
+        assert_eq!(HOOK_VA_2103 + ORIGINAL_2103.len(), RESUME_VA_2103);
+    }
+
+    #[test]
+    fn seam_2103_teleports_only_three_tokens() {
+        let mut client = vec![0u8; CONNECTED_OFFSET + 4];
+        let mut out = Outcome::zero();
+        let line = b".tp 100 65 100";
+        assert_eq!(unsafe {
+            pebble_test_tp_command_2103(line.as_ptr(), line.len(),
+                                        client.as_mut_ptr(), &mut out)
+        }, 2);
+        assert_eq!(out.argc, 3);
+        assert_eq!(out.token_len, [3, 2, 3]);
+        // A one-token form is the server's: fall through, no reply.
+        let line = b".tp alice";
+        assert_eq!(unsafe {
+            pebble_test_tp_command_2103(line.as_ptr(), line.len(),
+                                        client.as_mut_ptr(), &mut out)
+        }, 0);
+        assert_eq!(out.msg_len, 0);
+        // The empty line is the displaced `je` path.
+        assert_eq!(unsafe {
+            pebble_test_tp_command_2103(b"".as_ptr(), 0, client.as_mut_ptr(),
+                                        &mut out)
+        }, 1);
+        // Nothing else is handled.
+        let line = b".tp 1 2";
+        assert_eq!(unsafe {
+            pebble_test_tp_command_2103(line.as_ptr(), line.len(),
+                                        client.as_mut_ptr(), &mut out)
+        }, 0);
+        // The 2103 stub stops at the third token: a fourth is ignored.
+        let line = b".tp 1 2 3 4";
+        assert_eq!(unsafe {
+            pebble_test_tp_command_2103(line.as_ptr(), line.len(),
+                                        client.as_mut_ptr(), &mut out)
+        }, 2);
+        assert_eq!(out.token_len, [1, 1, 1]);
+        assert_eq!(parse_three_2103(b".tp 1 2 3 4").map(|t| t[2]),
+                   Some(Token { start: 8, len: 1 }));
+        assert_eq!(parse(b".tp 1 2 3 4"), None);
     }
 
     #[test]

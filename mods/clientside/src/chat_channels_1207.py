@@ -28,6 +28,14 @@ _2001_SHA256 = "25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816
 #: channel flags built from client+0x18A93/0x18A94.  NOPing the `je` keeps the
 #: channel-aware path, as in 1602.
 BUILDS = {
+    "2103": {
+        "SOURCE_SHA256": "3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada",
+        # 0x14004F083 `cmp byte [rdi+0xc969],0` / 0x14004F08A `0f8451220000
+        # je 0x1400512E1` - the same send-path branch as 2001 (latch
+        # client+0xC969, 2001: client+0xC959 at 0x14004FBB5).
+        "CHAT_BRANCH_VA": 0x14004F08A,
+        "CHAT_BRANCH_ORIGINAL": bytes.fromhex("0f8451220000"),  # je 0x1400512E1
+    },
     "2001": {
         "SOURCE_SHA256": _2001_SHA256,
         "CHAT_BRANCH_VA": 0x14004FBBC,

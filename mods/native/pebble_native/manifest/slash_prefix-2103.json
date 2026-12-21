@@ -1,0 +1,41 @@
+[
+  {
+    "id": "slash_prefix.router",
+    "mod": "slash-prefix",
+    "hook_va": "0x14007898B",
+    "original": "4889c64889d7",
+    "entry": "jmp",
+    "resume_va": "0x140078991",
+    "skip_va": "0x140078A46",
+    "original_export": "PEBBLE_ORIGINAL_SLASH_PREFIX_ROUTER_2103",
+    "skip_export": "PEBBLE_SKIP_SLASH_PREFIX_ROUTER_2103",
+    "trampoline_export": "PEBBLE_TRAMP_SLASH_PREFIX_ROUTER_2103",
+    "exclude_patches": [
+      ["slash-prefix", "slash-we-replace"],
+      ["slash-prefix", "slash-we-replace-hook"]
+    ],
+    "builds": ["2103"],
+    "description": "2103 mid-function hook at 0x14007898B (mov rsi,rax; mov rdi,rdx at the chat-submit chain). The //replace, //copy and //paste tokens (shifted to one slash by the main stub) are matched case-insensitively and must end at NUL, space or tab; a hit rewrites the leading '/' to '.' and jumps to the chat path 0x140078A46, every other command replays the displaced pair and resumes at 0x140078991. Same launch-mode caveat as 1602: the handler has no server-routing variant, so select it only in local routing."
+  },
+  {
+    "id": "slash_prefix.tick",
+    "mod": "slash-prefix",
+    "hook_va": "0x1403434EF",
+    "original": "498b8ff0d60000",
+    "entry": "jmp",
+    "resume_va": "0x1403434F6",
+    "skip_va": "0x1403434F6",
+    "original_export": "PEBBLE_ORIGINAL_SLASH_PREFIX_TICK_2103",
+    "skip_export": "PEBBLE_SKIP_SLASH_PREFIX_TICK_2103",
+    "trampoline_export": "PEBBLE_TRAMP_SLASH_PREFIX_TICK_2103",
+    "exclude_patches": [
+      ["slash-prefix", "tick-hook"],
+      ["slash-prefix", "spawn-helper-4"],
+      ["slash-prefix", "spawn-helper-5"],
+      ["slash-prefix", "spawn-helper-6"],
+      ["slash-prefix", "spawn-helper-7"]
+    ],
+    "builds": ["2103"],
+    "description": "2103 mid-function hook at 0x1403434EF (mov rcx,[r15+0xd6f0], client in r15). The per-tick /hub and /hall Hall-spawn snap: a realm dword of 1 arms the Hub flag (0 outside the Hall, 1 our Hub, 2 the real Hall), a nonzero bounded pending counter drains and snaps the player once to the Hall spawn (position + previous = spawn, velocity zero, yaw +pi/2, pitch 0) unless already standing on it. It shares the Python helper data block at 0x142EC541C (spawn +0x00, pending +0x0C, flag +0x0E) because the /hub arm and guard still live in the chat stub. Supersedes tick-hook and the four helper pieces (spawn-helper-4..7) that hold only tick code; the remaining helper pieces and the page-permission patches other stubs need stay."
+  }
+]

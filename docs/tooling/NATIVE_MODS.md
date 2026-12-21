@@ -268,8 +268,51 @@ What exists for 2001 today (the current build; no hook is on by default there):
 | `hub_potlings.*`, `hub_preview.*` | no 2001 entries (`manifest-2001.json` is `[]`) | znw |
 | `god_mode.damage`, `god_mode.chat`, `slash_prefix.router/tick`, `styled_chat_format.format`, `summon_1602.dot_s`, `tp_command.chat`, `back_command.chat`, `v_trigger.vanish` | 1602 only (`"builds": ["1602"]`) | pebble-re `mods/native/pebble_native` |
 
+`slash_prefix.router` and `slash_prefix.tick` also exist for 2103 through
+`manifest/slash_prefix-2103.json` (the override replaces the base file for that
+build): same hook ids, the 2103 hook sites and trampoline exports
+(`PEBBLE_TRAMP_SLASH_PREFIX_*_2103`), because the router's displaced
+instructions and every client-struct offset moved.  On 2103 the tick handler
+also supersedes the four helper pieces that hold only tick code, so those cave
+slots are free (see section 10).
+
 `--native-mods all` on 2001 therefore enables exactly two hooks (2 hooks from
 2 mods, 127 byte patches): every other port still carries 1602 constants.
+
+What exists for 2103 (no hook is on by default there; a per-build override file
+replaces its base manifest for that build):
+
+| hook | 2103 | where |
+|---|---|---|
+| `chat_notice.dispatch` | available, `native/manifest-2103.json` | znw `mods/chat_notice` |
+| `hub_snowman.hall_gate`, `hub_snowman.rightclick` | available, `native/manifest-2103.json` | znw `mods/hub_snowman` |
+| `hub_snowman.immune` | 1602 only | znw `mods/hub_snowman` |
+| `hub_night_vision.hall_effect` | available, `native/manifest-2103.json` | znw `mods/hub_night_vision` |
+| `hub_online_list_style.self_name` | available, `native/manifest-2103.json` (opt-in; not default there) | znw `mods/hub_online_list_style` |
+| `hub_speed.chat`, `hub_speed.stat` | available, `native/manifest.json` (`"builds": ["2103"]`) | znw `mods/hub_speed` |
+| `hub_potlings.*`, `hub_preview.*` | no 2103 entries (`manifest-2103.json` is `[]`) | znw |
+| `god_mode.damage` | `function` @ `0x1403079B0`, resume `0x1403079B6`; supersedes `god-mode/damage-hook` | `manifest/god_mode-2103.json` |
+| `god_mode.chat` | `jmp` @ `0x140078A46`, resume `0x140078A4E`; supersedes `god-mode/chat-hook` | `manifest/god_mode_chat-2103.json` |
+| `back_command.chat` | `jmp` @ `0x14007899F`, resume `0x1400789A7`; supersedes `back-command/chat-hook` | `manifest/back_command-2103.json` |
+| `tp_command.chat` | `jmp` @ `0x140078982`, resume `0x14007898B`; supersedes `tp-command/hook`, `stub`, `player-stub`, `player-data` | `manifest/tp_command-2103.json` |
+| `styled_chat_format.format` | `call` @ `0x14038EB06` (the Python hook is at `0x14038EB0B`); supersedes `styled-chat-format/stub`, `stub-extra`, `hook` | `manifest/styled_chat_format-2103.json` |
+| `slash_prefix.router` / `.tick` | `jmp` @ `0x14007898B` / `0x1403434EF`; router supersedes `slash-we-replace`, `slash-we-replace-hook`, tick `tick-hook` + `spawn-helper-4..7` | `manifest/slash_prefix-2103.json` |
+| `summon_1602.dot_s`, `v_trigger.vanish` | 1602 only (`"builds": ["1602"]`) | pebble-re `mods/native/pebble_native` |
+
+`--native-mods all` on 2103 therefore enables the znw hooks
+(`chat_notice.dispatch`, `hub_snowman.hall_gate`, `hub_snowman.rightclick`,
+`hub_night_vision.hall_effect`, `hub_online_list_style.self_name`,
+`hub_speed.chat`, `hub_speed.stat`) plus the pebble-re hooks listed above. No
+hook is on by default on 2103: `hub_online_list_style.self_name` is default on
+1602 only, and no 2103 override carries `"default": true`.
+
+The god-mode and back-command stubs stay on 2103: they own the flag byte and
+the local-command rows (`local-row-godmode/god/heal/back/kill`) the native chat
+hooks do not replace. `summon_1602.dot_s` has no 2103 entry: on that build
+`.summon`/`.s` are rows of the local-command table routed into the summon stub
+inside the slash-prefix chain, whose scan/router stubs are still Python - a
+native summon would need a new hook in that chain, not a re-pin of the 1602
+`Entry::Jmp` site.
 
 Re-checked in the 2026-12-21 final acceptance run (znw main cf215f9,
 `PEBBLE_EXTRA_MODS` set): the 2001 inventory is unchanged - only
@@ -422,7 +465,7 @@ names and sizes are from the 1602 roster (`build_pbmod.default_mods`); a mod's
 | `hub-snowman` (znw) | marker 8 B; gate 64 B; handler 202 B; immune-stub 35 B; `snowman-immune` 5 B (native); rightclick 60 B; rightclick nop 5 B | spawns/guards the Hall snowman | logic + data | `hub_snowman.immune` and `hub_snowman.rightclick` (`Entry::Call` @ `0x14031C544`, native hook 1602 only; the assembly stub is ported to 2001) are native; the gate/handler remain (reached only through chat_notice's mid-function marker dispatch, `Entry::Jmp`) | medium | 11 |
 | `hub-potlings` (znw) | stub 922 B @ `.rdata`; 2 marker inits | Hub potling cycle + damage rule | logic | its entry hook is the cautionary tale (crashed); port last, in game only | high | 12 |
 | `styled-chat-format` (pebble-re) | stub 544 B; extra 258 B; `hook` 5 B @ `0x14031E4A6`; color-parse 6 B; gradient hooks 8/10 B; gradient code 697 B | rewrites chat entry `String`s, calls the allocator, gradient palettes | logic + data | **formatter ported**: `styled_chat_format.format` = `Entry::Call` at the entry-copy call `0x14031E4A1` (the stub's site is the next instruction); handler copies the entry and rewrites the `String`s through the client allocator. The gradient style/colour hooks stay Python for now (`Entry::Jmp` sites; the style hook also needs the hook site's own `rsp`); the palette table stays data | very high (allocator + string ownership) | 13 |
-| `slash-prefix` (pebble-re) | 8 stubs (main 411 B, spawn 253, gold 100, clear 152, WorldEdit 127, router 143, trampoline 42, helper 928) + 3 section-header patches + 5 hooks | `/` prefix rewriting, `/hub` snap, `/spawn`, `/gold`, `/setspawn`, `/fly`, tick helper | logic + data | many interconnected mid-function hooks, a per-tick hook and a launch-mode-dependent stub; port last. **Partial**: `slash_prefix.router` (Entry::Jmp @ `0x1400416A9`) and `slash_prefix.tick` (Entry::Jmp @ `0x1402D92B9`) are native; the main chat hook stays Python (all-or-nothing over all 8 stubs + the shared helper state + the launch-mode `//` routing) | very high | 14 |
+| `slash-prefix` (pebble-re) | 8 stubs (main 411 B, spawn 253, gold 100, clear 152, WorldEdit 127, router 143, trampoline 42, helper 928) + 3 section-header patches + 5 hooks | `/` prefix rewriting, `/hub` snap, `/spawn`, `/gold`, `/setspawn`, `/fly`, tick helper | logic + data | many interconnected mid-function hooks, a per-tick hook and a launch-mode-dependent stub; port last. **Partial**: `slash_prefix.router` (Entry::Jmp @ `0x1400416A9`) and `slash_prefix.tick` (Entry::Jmp @ `0x1402D92B9`) are native, with 2103 variants in `manifest/slash_prefix-2103.json` (`0x14007898B` / `0x1403434EF`); on 2103 the tick supersedes the four tick-only helper pieces and frees those caves. The main chat hook stays Python (all-or-nothing over all 8 stubs + the shared helper state + the launch-mode `//` routing) | very high | 14 |
 | `creative-unlocker`, `test-realm`, `pose-motion`, `tpa-unlocker`, `chat-channels`, `no-splash`, `hub-signs` (pebble-re/znw) | scalar branch/flag patches only (2-9 B each, 24+1+1+6+1+1+2 patches) | remove client gates / flip branches | data | none - stays byte patches (a native hook would only add risk) | - | - |
 
 Priority is smallest/safest first. `hub_preview.*` is already native (section
@@ -655,7 +698,8 @@ in that repo:
 | `hub_night_vision` | `mods/hub_night_vision/native/` | Hall Night Vision refresh (`hub_night_vision.hall_effect`) |
 | `hub_potlings` | `mods/hub_potlings/native/` | RETIRED - `hub_potlings.immune` crashed the client (unaligned trampoline stack at a function-entry hook; a post-prologue site was also tried and faulted with a garbage saved rcx); not registered |
 | `hub_preview` | `mods/hub_preview/native/` | Hall portal preview draws OUR Hub (`hub_preview.*`) |
-| `chat_notice` | `mods/chat_notice/native/` | the error-arm marker dispatcher (`chat_notice.dispatch`, both builds: chat lines, killall, extension table, dealloc) |
+| `chat_notice` | `mods/chat_notice/native/` | the error-arm marker dispatcher (`chat_notice.dispatch`, every build: chat lines, killall, extension table, dealloc) |
+| `hub_speed` | `mods/hub_speed/native/` | `.speed 1-5` chat parser and the per-tick speed-stat multiplier (`hub_speed.chat`, `hub_speed.stat`, 2103) |
 
 Each has its own `README.md` next to the Rust module. The roots are discovered
 by both the Python-mod loader and the DLL build:
@@ -809,6 +853,57 @@ Verified on this machine (2026-12-21, mid-function entry):
   hooks; a mid-function hook is additive (omits nothing) and the launcher
   writes its thunk, continuation sled and both slots into the thunk page
   (`native: hook ... -> thunk ... -> trampoline ... -> sled ...` in the log).
+
+Verified on this machine (2026-12-21, build 2103 `native-slash-2103`):
+
+* `slash_prefix.router` and `slash_prefix.tick` have 2103 manifest entries
+  (`manifest/slash_prefix-2103.json`, `Entry::Jmp` at `0x14007898B` / original
+  `4889c64889d7`, resume `0x140078991`, skip `0x140078A46`; and at
+  `0x1403434EF` / original `498b8ff0d60000`, resume `0x1403434F6`).
+* `python -m _re.native_check` passes both 2103 hooks against the 2103 Python
+  stubs in unicorn at the preferred image base **and** relocated by
+  `0x40000000`: router 168 cases (84 x 2), tick 98 cases (49 x 2); the 1602
+  checks are unchanged (84 + 49).
+* **No caves for the snap on 2103**: the tick supersedes `tick-hook` plus the
+  helper pieces `spawn-helper-4..7` - exactly the pieces placed after the tick
+  entry (`.idata +0xC0` 0x23, `.pdata +0xC6` 0x26, `.rsrc +0x5F` 0x20,
+  `.text +0x00` 0x6B, the last shared with hub-online-list-style). The
+  instruction stream up to the tick entry (dispatch, `/hub`, `/hall`, `/fly`,
+  `/spawn`, the arm and the guard) still goes into `.reloc`, `.xdata`, `.data`
+  and `.rdata`, and every page-permission patch stays because other stubs need
+  those sections. The tick's arm counter and Hub flag byte still live in the
+  helper data block (`0x142EC541C`: spawn +0x00, pending +0x0C, flag +0x0E):
+  the `/hub` arm and the in-Hub guard are chat-path code, so moving that state
+  into the DLL needs the main-stub port, not this one.
+* `_re/test_slash_prefix_1207.py`: 59 tests pass, including a check that
+  zeroing the superseded pieces leaves every chat-chain path unchanged.
+* Launcher dry run on 2103: `Verified 102 patches from 12 mod(s)` without
+  native hooks, `95` with `--native-mods slash_prefix.router,slash_prefix.tick`
+  (`--native-mods all` selects exactly those two on 2103), back to `102` with
+  `--no-native`. 1602 unchanged (75 / 72).
+
+
+
+Verified on this machine (2026-12-21, `native-chain-2103`: `god_mode.damage`,
+`god_mode.chat`, `back_command.chat`, `tp_command.chat`,
+`styled_chat_format.format`):
+
+* `cargo test` with the znw roots: 169 tests pass (each 2103 variant adds its
+  constant, per-build layout and seam tests; the 1602 tests are unchanged).
+* `python -m _re.native_check --all` (pebble-re checks): PASS, every 2103
+  differential run at the preferred and a relocated image base:
+  `god_mode.damage@2103` 12, `god_mode.chat@2103` 58,
+  `back_command.chat@2103` 46, `tp_command.chat@2103` 48 and
+  `styled_chat_format.format@2103` 36 cases (the znw-owned checks are separate;
+  `hub_snowman.immune` failed in the concurrently edited sibling checkout, not
+  in this port).
+* Dry runs with `--no-extra-mods`: 2103 `Verified 102 patches from 12 mod(s)`
+  without native hooks; with
+  `--native-mods god_mode.damage,god_mode.chat,back_command.chat,tp_command.chat,styled_chat_format.format`
+  -> 92 patches and the five native hook lines (10 superseded patches);
+  `--no-native` -> 102. 1602 (75 patches / 13 mods) and 2001 (94 / 12) are
+  identical to origin/main.
+* The `default` flag is not set on any of them.
 
 Assumed / not verified:
 
