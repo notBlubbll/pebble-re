@@ -234,6 +234,21 @@ Rust handler still carries the constants of one build; `builds` is the safety
 net that keeps it away from the others. `build.rs` merges only the base
 manifests (override files are the launcher's business).
 
+A hook that must run on several builds with different game addresses keeps
+**one compiled handler** and gets the per-build numbers from `slots`:
+
+```json
+"slots": {"PEBBLE_HUB_SNOWMAN_GATE_REALM": "0x8570"}
+```
+
+Each key is an `AtomicU64` static the Rust module exports (`#[no_mangle]`); the
+launcher writes every value into the injected DLL before resuming the process
+(`native_mods.hook_slots`, `memory_patch.install_native`), exactly like the
+continuation-sled slot. `manifest-<build>.json` then supplies that build's
+values for the same exports, so the handler never hard-codes one build's
+addresses. The Rust side reads the slots at hook time and fails closed while
+any of them is still zero.
+
 ### 3.8 Hook shapes: `Entry::Call` and `Entry::Function`
 
 | entry | hook site | launcher writes | trampoline entry `rsp % 16` |
@@ -365,7 +380,7 @@ names and sizes are from the 1602 roster (`build_pbmod.default_mods`); a mod's
 | `hub-speed` (znw) | stub 417 B @ `.tls`; `chat-hook` 10 B @ `0x14003FB72`; `stat-hook` 8 B @ `0x1402D92A9` | `.speed`, Hall speed stat | logic | two mid-function hooks (blocked shape); handler writes the stat field | medium | 7 |
 | `back-command` (pebble-re) | stub 709 B @ `.rdata`; data 158 B; `chat-hook` 5 B @ `0x14003FB82` | `.back`/`.kill`, stores the previous pose, prints | logic | **`Entry::Call`** at the chat-hook (`e8 19 b6 6d 00` is a real call); handler keeps a pose ring buffer (data slot) | medium (big handler, printer) | 9 |
 | `tp-command` (pebble-re) | stub 252 B @ `.reloc`; player stub 763 B; player data 137 B; `hook` 13 B @ `0x14003FB60` | parses coordinates/names, calls the teleport routine | logic | mid-function hook (blocked shape); heavy float parsing, 2 game calls | high | 10 |
-| `hub-snowman` (znw) | marker 8 B; gate 64 B; handler 202 B; immune-stub 35 B; `snowman-immune` 5 B (native); rightclick 60 B; rightclick nop 5 B | spawns/guards the Hall snowman | logic + data | `hub_snowman.immune` is already native; the gate/handler/rightclick remain (mid-function hooks, blocked shape) | medium | 11 |
+| `hub-snowman` (znw) | marker 8 B; gate 64 B; handler 202 B; immune-stub 35 B; `snowman-immune` 5 B (native); rightclick 60 B; rightclick nop 5 B | spawns/guards the Hall snowman | logic + data | `hub_snowman.immune` and `hub_snowman.rightclick` (`Entry::Call` @ `0x14031C544`, 1602 only) are native; the gate/handler remain (reached only through chat_notice's mid-function marker dispatch) | medium | 11 |
 | `hub-potlings` (znw) | stub 922 B @ `.rdata`; 2 marker inits | Hub potling cycle + damage rule | logic | its entry hook is the cautionary tale (crashed); port last, in game only | high | 12 |
 | `styled-chat-format` (pebble-re) | stub 544 B; extra 258 B; `hook` 5 B @ `0x14031E4A6`; color-parse 6 B; gradient hooks 8/10 B; gradient code 697 B | rewrites chat entry `String`s, calls the allocator, gradient palettes | logic + data | the palette table stays data; handler calls alloc/dealloc and rewrites `String` fields; mid-function hooks (blocked shape) | very high (allocator + string ownership) | 13 |
 | `slash-prefix` (pebble-re) | 8 stubs (main 411 B, spawn 253, gold 100, clear 152, WorldEdit 127, router 143, trampoline 42, helper 928) + 3 section-header patches + 5 hooks | `/` prefix rewriting, `/hub` snap, `/spawn`, `/gold`, `/setspawn`, `/fly`, tick helper | logic + data | many interconnected mid-function hooks, a per-tick hook and a launch-mode-dependent stub; port last | very high | 14 |
@@ -497,7 +512,7 @@ in that repo:
 
 | mod | native source | documents |
 |---|---|---|
-| `hub_snowman` | `mods/hub_snowman/native/` | Hall snowman damage immunity (`hub_snowman.immune`) |
+| `hub_snowman` | `mods/hub_snowman/native/` | Hall snowman damage immunity (`hub_snowman.immune`) and right-click speech nop (`hub_snowman.rightclick`, 1602) |
 | `hub_potlings` | `mods/hub_potlings/native/` | RETIRED - `hub_potlings.immune` crashed the client (unaligned trampoline stack at a function-entry hook; a post-prologue site was also tried and faulted with a garbage saved rcx); not registered |
 | `hub_preview` | `mods/hub_preview/native/` | Hall portal preview draws OUR Hub (`hub_preview.*`) |
 

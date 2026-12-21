@@ -220,6 +220,24 @@ class ManifestTests(unittest.TestCase):
             if "builds" in hook:
                 self.assertIsInstance(hook["builds"], list)
                 self.assertTrue(hook["builds"])
+            # `slots` (per-build constants) must parse for every hook.
+            native_mods.hook_slots(hook)
+
+
+class SlotTests(unittest.TestCase):
+    def test_slots_parse_hex_strings_and_ints(self):
+        hook = {"id": "demo.hook", "slots": {"A": "0x8570", "B": 3}}
+        self.assertEqual(native_mods.hook_slots(hook), [("A", 0x8570), ("B", 3)])
+
+    def test_no_slots_is_empty(self):
+        self.assertEqual(native_mods.hook_slots({"id": "x"}), [])
+        self.assertEqual(native_mods.hook_slots({"id": "x", "slots": {}}), [])
+
+    def test_bad_slots_are_rejected(self):
+        for slots in ({"A": "nope"}, {"A": -1}, {"A": 1 << 64}, {"not an id": 1},
+                      {"A": 1.5}, []):
+            with self.assertRaises(native_mods.NativeModError, msg=repr(slots)):
+                native_mods.hook_slots({"id": "x", "slots": slots})
 
     def test_manifest_is_merged_from_per_mod_files(self):
         # One file per mod, no shared hand-edited manifest: every hook comes
