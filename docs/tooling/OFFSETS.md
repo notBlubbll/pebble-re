@@ -375,9 +375,14 @@ one uniform shift.
 | snowman right-click hook | 0x140385652 | 0x14038CB42 |
 | Hall sign-sync stores | 0x140926376 / 0x14092637E | 0x140E37686 / 0x140E3768E |
 
-The 0x2F0 NPC actor record and the 0x360 mob record keep their 2001 field
-offsets (actor kind +0x2E2, live +0x190, position +0x194; mob kind +0x356,
-y/z +0x1D4/+0x1D8, id +0x338).
+The 0x360 mob record keeps its 2001 field offsets (mob kind +0x356,
+y/z +0x1D4/+0x1D8, id +0x338). The 0x2F0 NPC actor record keeps its STRIDE
+and some tail bytes (kind +0x2E2, walk +0x2DC), but on 2103 its fields moved
+inside the record (`docs/builds/2103/mob-ai-snowfolk.md`): physics position
++0x1EC/+0x1F4, velocity +0x204/+0x20C, vertical +0x208, yaw +0x210/+0x214,
+home +0x218/+0x220, state +0x2EC. The 1602/2001 position +0x194 and yaw +0x1A0
+are the 2103 anchor / look fields instead, and +0x190 is a constructor-zeroed
+dword the 2103 AI does not read.
 
 ## Quick start after an update
 

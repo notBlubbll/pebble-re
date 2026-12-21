@@ -31,7 +31,7 @@ pristine 2103 image's bytes and disassembly.
 |---|---|
 | `README.md` | this index and the consolidated findings |
 | `drift.md` | generated 2001 -> 2103 drift report (moved/ambiguous/not-found/cave rows per mod pin) |
-| `analysis-pack.md` | summary of the shared analysis working set (Ghidra project, Binary Ninja database, Rust source map, key functions, name pools, PE layout, module plan) |
+| `analysis-pack.md` | summary of the shared analysis working set (Ghidra project, Rust source map, key functions, name pools, PE layout, module plan; no saved Binary Ninja database) |
 | `caves.md` | the runtime-audited cave map (see `mods/clientside/src/caves.py`) |
 | `protocol-formats-saves.md` | 2103 protocol, formats and save notes |
 | `items.md` | item record array, id space, creative catalogue, hard-denied ids, full 2103 table |
@@ -48,9 +48,10 @@ The analysis artifacts are too large to commit and live outside the repo:
 
 - Ghidra: `_re/ghidra_proj_2103` (gitignored), program `Pebble-2103.exe`,
   queried with `python _re\ghidra.py --build 2103 <subcommand>`.
-- Binary Ninja: `%TEMP%\opencode\bn-2103\` - `Pebble-2103.bndb` plus the
-  generated maps and notes. It is a temp directory: copy the `.bndb` before
-  modifying it, and expect it to disappear with a reboot or cleanup.
+- Binary Ninja: `%TEMP%\opencode\bn-2103\` - the generated maps and notes
+  (no saved `.bndb`: the full 2103 analysis was too heavy and was stopped; use
+  the Ghidra 2103 database or Tarnish for fast queries). It is a temp
+  directory and disappears with a reboot or cleanup.
 - Rust source and module maps are regenerated from the exe with
   `_re/rust_panic_map.py` and `_re/rust_module_map.py` (see the analysis pack).
 
@@ -68,6 +69,19 @@ Entity documentation for 2103:
 - [`mob-ai-potling.md`](mob-ai-potling.md) - the potling (kind 15) state machine
   in full, with constants; [`mob-ai-potling.json`](mob-ai-potling.json) is the
   machine-readable summary.
+- [`mob-ai-framework.md`](mob-ai-framework.md) - the shared mob/NPC AI
+  framework: update loop, dispatch tables, look-at, locomotion, the
+  `mob_frame` JSON fields and the 27 mob kinds.
+- [`mob-ai-snowfolk.md`](mob-ai-snowfolk.md) - the Hub snowman (snowfolk NPC
+  actor) AI in full: record layout, state machine, wander, constants;
+  [`mob-ai-snowfolk.json`](mob-ai-snowfolk.json) is the machine-readable
+  summary.
+- [`mob-frame-schemas.md`](mob-frame-schemas.md) - the `mob_frame` wire
+  schemas: the 12 frame fields, the base64 + LEB128 codec of `mobs`/`folk`,
+  `shops`/`noises`/`sent`/`folk_gone`, follower materialisation and
+  interpolation, and the server-as-sender constraints;
+  [`mob-frame-snowman-example.json`](mob-frame-snowman-example.json) is the
+  prototype frame set.
 
 ## Client field shifts (2001 -> 2103)
 
@@ -166,6 +180,32 @@ Hall factor, but the `Speed set.` branch was never reachable). Not available on
 2103: `hub_snowman.immune` (1602 only), `hub_potlings.*` / `hub_preview.*`
 (empty 2103 manifests), `summon_1602.dot_s` and `v_trigger.vanish` (no 2103
 table). Details in `docs/tooling/NATIVE_MODS.md`.
+
+## Hub as a dimension - client status
+
+The server's Hub is a normal DIMENSION (key `zhub`), so a Home portal can name it
+and the client peeks it instead of the built-in Hall. Client-side state:
+
+- `hub_portal.record_a` / `.record_b` (native, opt-in,
+  `manifest/hub_portal.json`): while the current realm is a Home world
+  (`[client+0x6D00] == 0`) a new portal's default Hall key is rewritten to
+  `zhub` in the 4-byte buffer the site allocated. `zhub` is exactly as long as
+  `hall`, so the resumed length store still writes 4 and only the displaced
+  store is skipped. Other realms replay the original instructions.
+  Differential checks: `_re/native_checks/hub_portal.py`.
+- The dimension key is `zhub`, not `hub`: the realm-key normaliser
+  `0x1402CF5F0` folds a key of exactly `hub` into `hall` (`0x1402CF70B`), and
+  the official client treats `hub` as a Hall alias in several places
+  (`0x1401F28D0`, `0x140307020`). No client patch is needed for the fold with
+  `zhub`.
+- `slash_prefix.tick` (native, default) sets the Hub flag in the Hub dimension
+  (realm kind 2 + key `zhub`) but performs no Hall-spawn snap there - the server
+  places the player. The `/hub` guard accepts realm 1 or 2 while that flag is 1,
+  so `/hub` in the Hub dimension answers `Already in the Hub.` and `/hall` +
+  `/hub` back keep working.
+- NOT yet exercised in game: the server Hub dimension was not deployed on the
+  dev server during this work (no `hub-dimension` commit on znw main), so the
+  portal preview / lead frames and the page-size probe still need a live run.
 
 ## In-game status
 

@@ -1,0 +1,32 @@
+[
+  {
+    "id": "hub_portal.record_a",
+    "mod": "hub_portal",
+    "hook_va": "0x1402FC922",
+    "original": "c70068616c6c",
+    "entry": "jmp",
+    "resume_va": "0x1402FC928",
+    "skip_va": "0x1402FC928",
+    "original_export": "PEBBLE_ORIGINAL_HUB_PORTAL_RECORD_A",
+    "skip_export": "PEBBLE_SKIP_HUB_PORTAL_RECORD_A",
+    "trampoline_export": "PEBBLE_TRAMP_HUB_PORTAL_RECORD_A",
+    "exclude_patches": [],
+    "builds": ["2103"],
+    "description": "2103 mid-function hook at 0x1402FC922 (mov dword [rax],'hall'; client at [rsp+0x40]). A new portal record's default destination: while the current realm is a Home world ([client+0x6D00]==0) the 4-byte key buffer is rewritten to 'zhub' and the displaced store is skipped (skip_va = resume_va), so the resumed length store still writes 4 - 'zhub' is exactly as long as 'hall'. Every other realm replays the original 'hall' store. The key is 'zhub', not 'hub': the realm-key normaliser 0x1402CF5F0 folds a key of exactly 'hub' into 'hall'."
+  },
+  {
+    "id": "hub_portal.record_b",
+    "mod": "hub_portal",
+    "hook_va": "0x1402FA102",
+    "original": "c70068616c6c",
+    "entry": "jmp",
+    "resume_va": "0x1402FA108",
+    "skip_va": "0x1402FA108",
+    "original_export": "PEBBLE_ORIGINAL_HUB_PORTAL_RECORD_B",
+    "skip_export": "PEBBLE_SKIP_HUB_PORTAL_RECORD_B",
+    "trampoline_export": "PEBBLE_TRAMP_HUB_PORTAL_RECORD_B",
+    "exclude_patches": [],
+    "builds": ["2103"],
+    "description": "2103 mid-function hook at 0x1402FA102 (the second new-record default in the portal-block resolution; client at [rsp+0x40], length word [rsp+0xf0]). Same rewrite as hub_portal.record_a: in a Home world the default Hall key becomes 'zhub' (4 bytes, so the resumed length store runs) and the displaced 'hall' store is skipped; otherwise it is replayed."
+  }
+]
