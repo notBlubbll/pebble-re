@@ -106,6 +106,11 @@ REGISTRY = {
     "2001": Build("2001", 2026122001,
                   "25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816",
                   1797801406, 54460928),
+    # 2103 is registered for tooling and ports; DEFAULT_ID stays 2001 until the
+    # whole roster is ported and verified in-game.
+    "2103": Build("2103", 2026122103,
+                  "3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada",
+                  1797845317, 54910976),
 }
 
 
@@ -229,7 +234,7 @@ def mod_table(module, build_id, mod=None):
 
 #: Entry-filename suffixes of extra mods, per build (``_1207`` is the legacy
 #: name of the 1602 mod family, kept in the filenames).
-ENTRY_SUFFIXES = {"1602": ("_1602", "_1207"), "2001": ("_2001",)}
+ENTRY_SUFFIXES = {"1602": ("_1602", "_1207"), "2001": ("_2001",), "2103": ("_2103",)}
 
 
 def entry_builds(module, path=None):

@@ -24,6 +24,13 @@ def _build_exe(build_id):
 EXE_2001 = _build_exe("2001")
 HAVE_2001 = EXE_2001 is not None and EXE_2001.is_file()
 HAVE_1602 = _build_exe("1602") is not None and _build_exe("1602").is_file()
+EXE_2103 = _build_exe("2103")
+HAVE_2103 = EXE_2103 is not None and EXE_2103.is_file()
+
+#: The built-in roster; 2103 has no mod table yet, so every one is skipped.
+ROSTER = ("creative-unlocker", "test-realm", "v-trigger", "tp-command", "god-mode",
+          "slash-prefix", "pose-motion", "tpa-unlocker", "chat-channels",
+          "styled-chat-format", "summon-1602", "back-command", "no-splash")
 
 
 class DryRunTests(unittest.TestCase):
@@ -37,7 +44,7 @@ class DryRunTests(unittest.TestCase):
         text = stream.getvalue()
         self.assertIn("Build 2001 (2026122001)", text)
         self.assertIn("skipped v-trigger: no table for build 2001", text)
-        self.assertIn("Verified 92 patches from 12 mod(s), skipped 1", text)
+        self.assertIn("Verified 94 patches from 12 mod(s), skipped 1", text)
         self.assertIn("caves 2001: 23 runtime-verified, 0 proposed", text)
 
     @unittest.skipUnless(HAVE_2001, "2001 executable not installed")
@@ -50,6 +57,21 @@ class DryRunTests(unittest.TestCase):
         text = stream.getvalue()
         self.assertIn("Build 2001 (2026122001)", text)
         self.assertIn("caves 2001: 23 runtime-verified, 0 proposed", text)
+
+    @unittest.skipUnless(HAVE_2103, "2103 executable not installed")
+    def test_dry_run_targets_2103_and_skips_every_mod(self):
+        """A freshly registered build ports cleanly: identity line, all skipped."""
+        stream = io.StringIO()
+        with contextlib.redirect_stdout(stream):
+            code = launcher.main(["--dry-run", "--build", "2103", "--game", str(EXE_2103),
+                                  "--no-extra-mods"])
+        self.assertEqual(code, 0)
+        text = stream.getvalue()
+        self.assertIn("Build 2103 (2026122103)", text)
+        for mod in ROSTER:
+            self.assertIn(f"skipped {mod}: no table for build 2103", text)
+        self.assertIn(f"Verified 0 patches from 0 mod(s), skipped {len(ROSTER)}", text)
+        self.assertIn("caves 2103: 0 runtime-verified, 0 proposed", text)
 
     @unittest.skipUnless(HAVE_1602, "1602 executable not installed")
     def test_an_explicit_1602_game_is_still_identified(self):

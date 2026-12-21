@@ -351,8 +351,14 @@ def audit_status(build_id):
 
 
 def for_build(build_id):
-    """The cave map of one build id."""
-    return CAVES[builds.by_id(build_id).id]
+    """The cave map of one build id.
+
+    A registered build whose port has not mapped its caves yet has no entry
+    here: it returns an empty map (and ``audit_status`` reports 0/0) instead of
+    failing, so the launcher's dry run still works for a freshly registered
+    build.
+    """
+    return CAVES.get(builds.by_id(build_id).id, {})
 
 
 def cave(build_id, name):

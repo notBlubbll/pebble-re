@@ -1,18 +1,28 @@
 #!/usr/bin/env python3
-"""Headless Ghidra queries against the build-2001 Pebble database.
+"""Headless Ghidra queries against a Pebble build's database.
 
-The database lives in ``_re/ghidra_proj`` (gitignored; one program,
-``Pebble-2001.exe``).  Every subcommand runs ONE ``analyzeHeadless`` invocation
-with ``-noanalysis`` against the existing project, so a query costs a JVM start
-(~15-25 s) plus the script itself and never re-analyzes the binary.
+One Ghidra project per build (gitignored, one program each):
 
-Project location defaults to ``<repo>/_re/ghidra_proj``; override with
-``--project-dir`` or the ``PEBBLE_GHIDRA_PROJECT`` environment variable.
+======================  ========================================  ==========================
+build                   project                                   default decompile output
+======================  ========================================  ==========================
+``2001`` (default)      ``_re/ghidra_proj`` / ``Pebble-2001.exe``  ``_re/decompiled/2001``
+``2103``                ``_re/ghidra_proj_2103`` / ``Pebble-2103.exe``  ``_re/decompiled/2103``
+======================  ========================================  ==========================
+
+Every subcommand runs ONE ``analyzeHeadless`` invocation with ``-noanalysis``
+against the existing project, so a query costs a JVM start (~15-25 s) plus the
+script itself and never re-analyzes the binary.
+
+Project location defaults to the build's project directory; override with
+``--project-dir`` or the ``PEBBLE_GHIDRA_PROJECT`` environment variable (the
+program name still comes from ``--build``).
 
 Examples::
 
     python _re/ghidra.py decompile 0x140462620
     python _re/ghidra.py decompile 0x1403F6350 --out _re/decompiled/2001/dispatcher.c
+    python _re/ghidra.py --build 2103 decompile 0x140079310
     python _re/ghidra.py xrefs 0x1400793BA
     python _re/ghidra.py xrefs-str "some string"
     python _re/ghidra.py funcs-like "command"
@@ -34,10 +44,13 @@ import time
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-PROJECT_NAME = "Pebble-2001"
-PROGRAM_NAME = "Pebble-2001.exe"
 SCRIPTS_DIR = REPO_ROOT / "_re" / "scripts"
-DEFAULT_PROJECT = REPO_ROOT / "_re" / "ghidra_proj"
+#: build id -> (Ghidra project name, program name, default project directory)
+PROJECTS = {
+    "2001": ("Pebble-2001", "Pebble-2001.exe", REPO_ROOT / "_re" / "ghidra_proj"),
+    "2103": ("Pebble-2103", "Pebble-2103.exe", REPO_ROOT / "_re" / "ghidra_proj_2103"),
+}
+DEFAULT_BUILD = "2001"
 HEADLESS_TIMEOUT = int(os.environ.get("PEBBLE_GHIDRA_TIMEOUT", "900"))
 LOCK_TIMEOUT = int(os.environ.get("PEBBLE_GHIDRA_LOCK_TIMEOUT", "1800"))
 
@@ -104,13 +117,14 @@ def acquire_lock(project_dir: Path):
             time.sleep(2)
 
 
-def run_headless(project_dir: Path, script: str, script_args: list[str]) -> tuple[int, str]:
+def run_headless(project_dir: Path, project_name: str, program_name: str,
+                 script: str, script_args: list[str]) -> tuple[int, str]:
     headless = find_headless()
     cmd = [
         str(headless),
         str(project_dir),
-        PROJECT_NAME,
-        "-process", PROGRAM_NAME,
+        project_name,
+        "-process", program_name,
         "-noanalysis",
         "-readOnly",
         "-scriptPath", str(SCRIPTS_DIR),
@@ -176,14 +190,17 @@ def fail(script: str, output: str, lines: list[str], rc: int) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Headless Ghidra queries against the build-2001 Pebble database "
+        description="Headless Ghidra queries against a Pebble build's database "
                     "(one analyzeHeadless run per query, -noanalysis).",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=__doc__.split("Examples::", 1)[1] if "Examples::" in __doc__ else None,
     )
+    parser.add_argument("--build", choices=tuple(PROJECTS), default=DEFAULT_BUILD,
+                        help="build whose Ghidra database to query (default: 2001)")
     parser.add_argument("--project-dir", type=Path,
-                        default=Path(os.environ.get("PEBBLE_GHIDRA_PROJECT", DEFAULT_PROJECT)),
-                        help=f"Ghidra project directory (default: {DEFAULT_PROJECT})")
+                        default=None,
+                        help="Ghidra project directory (default: the build's project, "
+                             "overridable with PEBBLE_GHIDRA_PROJECT)")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_dec = sub.add_parser("decompile", help="decompile the function containing an address")
@@ -202,7 +219,10 @@ def main(argv: list[str] | None = None) -> int:
     p_f.add_argument("regex", help="case-insensitive regex, e.g. 'command'")
 
     args = parser.parse_args(argv)
-    project_dir: Path = args.project_dir.resolve()
+    project_name, program_name, default_project = PROJECTS[args.build]
+    project_dir = Path(args.project_dir
+                       or os.environ.get("PEBBLE_GHIDRA_PROJECT")
+                       or default_project).resolve()
     if not project_dir.is_dir():
         sys.exit(f"ghidra.py: no Ghidra project at {project_dir} "
                  f"(build it first; see docs/tooling/RETOOLS.md)")
@@ -211,13 +231,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.cmd == "decompile":
             addr = parse_addr(args.addr)
-            out_dir = args.out_dir or (project_dir.parent / "decompiled" / "2001")
+            out_dir = args.out_dir or (project_dir.parent / "decompiled" / args.build)
             out_dir.mkdir(parents=True, exist_ok=True)
             out_file = str(args.out) if args.out else ""
             if args.out:
                 args.out.parent.mkdir(parents=True, exist_ok=True)
             rc, output = run_headless(
-                project_dir, "ExportDecomp.java",
+                project_dir, project_name, program_name, "ExportDecomp.java",
                 [f"0x{addr:x}", str(out_dir), out_file],
             )
             lines = script_lines(output, "ExportDecomp.java")
@@ -230,7 +250,8 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.cmd == "xrefs":
             addr = parse_addr(args.addr)
-            rc, output = run_headless(project_dir, "Xrefs.java", [f"0x{addr:x}"])
+            rc, output = run_headless(project_dir, project_name, program_name,
+                                      "Xrefs.java", [f"0x{addr:x}"])
             lines = script_lines(output, "Xrefs.java")
             if rc != 0 or not any(l.startswith("TOTAL ") for l in lines):
                 fail("Xrefs.java", output, lines, rc)
@@ -238,7 +259,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.cmd == "xrefs-str":
-            rc, output = run_headless(project_dir, "XrefsStr.java", [args.text])
+            rc, output = run_headless(project_dir, project_name, program_name,
+                                      "XrefsStr.java", [args.text])
             lines = script_lines(output, "XrefsStr.java")
             if rc != 0 or not lines:
                 fail("XrefsStr.java", output, lines, rc)
@@ -246,7 +268,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.cmd == "funcs-like":
-            rc, output = run_headless(project_dir, "FuncsLike.java", [args.regex])
+            rc, output = run_headless(project_dir, project_name, program_name,
+                                      "FuncsLike.java", [args.regex])
             lines = script_lines(output, "FuncsLike.java")
             if rc != 0 or not any(l.startswith("TOTAL ") for l in lines):
                 fail("FuncsLike.java", output, lines, rc)

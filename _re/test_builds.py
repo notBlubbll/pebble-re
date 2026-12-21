@@ -184,12 +184,22 @@ class PlanTests(unittest.TestCase):
 
 
 class CaveMapTests(unittest.TestCase):
-    def test_every_registered_build_has_a_map_and_vice_versa(self):
-        self.assertEqual(set(caves.CAVES), set(builds.ids()))
+    def test_every_map_belongs_to_a_registered_build(self):
+        # A registered build may still be waiting for its cave map (the port
+        # that maps it is a separate task); an orphan map is always a bug.
+        self.assertLessEqual(set(caves.CAVES), set(builds.ids()))
+        self.assertIn(builds.DEFAULT_ID, caves.CAVES)
         for build_id, entries in caves.CAVES.items():
             names = list(entries)
             self.assertEqual(names, list(dict.fromkeys(names)))
             self.assertTrue(entries, build_id)
+
+    def test_a_registered_build_without_a_map_audits_empty(self):
+        unmapped = [build_id for build_id in builds.ids() if build_id not in caves.CAVES]
+        for build_id in unmapped:
+            with self.subTest(build=build_id):
+                self.assertEqual(caves.for_build(build_id), {})
+                self.assertEqual(caves.audit_status(build_id), ([], []))
 
     def test_caves_do_not_overlap(self):
         for build_id, entries in caves.CAVES.items():
@@ -257,7 +267,7 @@ class CaveMapTests(unittest.TestCase):
     def test_caves_are_mapped_zero_space_in_the_exe(self):
         for build in builds.all():
             exe = build.find_exe()
-            if exe is None:
+            if exe is None or build.id not in caves.CAVES:
                 continue
             pe = _pe(exe)
             data = Path(exe).read_bytes()
