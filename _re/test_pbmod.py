@@ -14,7 +14,7 @@ from mods.clientside.src import (builds, build_pbmod, god_mode_1207,
 
 def _installed_1602():
     """The 1602 exe through the build registry (install dirs or TEMP copies)."""
-    return builds.by_id(builds.DEFAULT_ID).find_exe()
+    return builds.by_id("1602").find_exe()
 
 
 INSTALLED = _installed_1602()
@@ -101,6 +101,12 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.dir = Path(self.tmp.name)
+        # This class is pinned to the installed 1602 exe: its offsets, patch
+        # counts and expected PE sizes are 1602 constants.  Resolve builders to
+        # 1602 inside it even though 2001 is the default build.
+        patcher = mock.patch.object(builds, "DEFAULT_ID", "1602")
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_packaged_mod_reproduces_the_python_patcher_exactly(self):
         target = self.dir / "creative-unlocker.pbmod"

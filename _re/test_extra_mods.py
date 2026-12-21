@@ -60,6 +60,11 @@ def write_package(root, folder, stem, **kwargs):
 
 
 class DiscoveryTests(unittest.TestCase):
+    """Discovery order: env > sibling > submodule.
+
+    The fixture entries are named ``*_1602.py``, so the loads below pin build
+    1602: this class tests discovery, not the build switch.
+    """
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -84,14 +89,15 @@ class DiscoveryTests(unittest.TestCase):
     def test_loose_entry_file_is_loaded_and_labelled(self):
         write_mod(Path(self.tmp.name) / "env-mods", "env_demo")
         mods = build_pbmod.load_extra_mods(
-            b"source", {"PEBBLE_EXTRA_MODS": str(Path(self.tmp.name) / "env-mods")})
+            b"source", {"PEBBLE_EXTRA_MODS": str(Path(self.tmp.name) / "env-mods")},
+            build="1602")
         self.assertEqual([m["name"] for m in mods], ["env_demo"])
         self.assertEqual(mods[0]["origin"], "PEBBLE_EXTRA_MODS")
         self.assertEqual(mods[0]["module"], "env_demo_1602")
 
     def test_mod_folder_with_one_entry_is_one_mod(self):
         write_package(self.sibling_root(), "hub_demo", "hub_demo")
-        mods = build_pbmod.load_extra_mods(b"source", {})
+        mods = build_pbmod.load_extra_mods(b"source", {}, build="1602")
         self.assertEqual([m["name"] for m in mods], ["hub_demo"])
         self.assertEqual(mods[0]["module"], "hub_demo_1602")
         self.assertEqual(mods[0]["origin"], "znw_pb-server (sibling)")
@@ -118,7 +124,7 @@ class DiscoveryTests(unittest.TestCase):
         write_package(self.sibling_root(), "sibling_only", "sibling_only")
         write_package(self.submodule_root(), "shared", "shared")
         write_package(self.submodule_root(), "submodule_only", "submodule_only")
-        mods = build_pbmod.load_extra_mods(b"source", {})
+        mods = build_pbmod.load_extra_mods(b"source", {}, build="1602")
         self.assertEqual(sorted(m["name"] for m in mods),
                          ["shared", "sibling_only", "submodule_only"])
         shared = next(m for m in mods if m["name"] == "shared")
@@ -129,7 +135,8 @@ class DiscoveryTests(unittest.TestCase):
         write_package(env_dir, "shared", "shared")
         write_package(self.sibling_root(), "shared", "shared")
         write_package(self.submodule_root(), "shared", "shared")
-        mods = build_pbmod.load_extra_mods(b"source", {"PEBBLE_EXTRA_MODS": str(env_dir)})
+        mods = build_pbmod.load_extra_mods(b"source", {"PEBBLE_EXTRA_MODS": str(env_dir)},
+                                           build="1602")
         self.assertEqual(len(mods), 1)
         self.assertEqual(mods[0]["origin"], "PEBBLE_EXTRA_MODS")
 
@@ -148,13 +155,15 @@ class DiscoveryTests(unittest.TestCase):
         directory.mkdir()
         (directory / "broken_1602.py").write_text("VALUE = 1\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "must define mods"):
-            build_pbmod.load_extra_mods(b"source", {"PEBBLE_EXTRA_MODS": str(directory)})
+            build_pbmod.load_extra_mods(b"source", {"PEBBLE_EXTRA_MODS": str(directory)},
+                                        build="1602")
 
     def test_later_patch_supersedes_the_same_address(self):
         directory = Path(self.tmp.name) / "layer-mods"
         write_mod(directory, "a_first", mod_name="first", patch_offset=0x100)
         write_mod(directory, "b_second", mod_name="second", patch_offset=0x100)
-        mods = build_pbmod.load_extra_mods(b"source", {"PEBBLE_EXTRA_MODS": str(directory)})
+        mods = build_pbmod.load_extra_mods(b"source", {"PEBBLE_EXTRA_MODS": str(directory)},
+                                           build="1602")
         self.assertEqual([m["name"] for m in mods], ["second"])
         self.assertEqual(len(mods[0]["patches"]), 1)
 
