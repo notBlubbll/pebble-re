@@ -379,6 +379,10 @@ handler is `0x14019FFA0` and the gate is `0x14019FFB0` (owner byte
 - NOPs the branch at `0x140047CFD` so Global/World/Friends selections are sent
   as `channel_chat` with their `global`/`friends` flags instead of untagged
   `chat`. The per-process latch is `client+0xB982`.
+- Build 2001: branch `0x14004FBBC` (`je 0x140051DF1`), latch `client+0xC959`
+  (set by the `PBCHST` v4 handler at `0x1403E23C2`), channel flags
+  `client+0x18A93`/`0x18A94`; tag `0x4C` is the channel-aware frame and `0x49`
+  the untagged one.
 
 The server notice / marker handling (`0x01 0x02` chat lines, killall and the
 extension marker table) is the server-owned `chat_notice` mod in
@@ -393,6 +397,9 @@ see "Extra mods".
   `pose_motion` (variant `0x4D`) with the packed motion u64, including head
   pitch. The local server's +1 pong reply already enables this, so the mod is
   redundant but harmless.
+- Build 2001: branch `0x1403F6144` (`je 0x1403F6170`), latch `client+0xC68A`
+  (set by the `PBMOTN` v4 handler at `0x1403DF737`), motion variant `0x60`,
+  bare pose `0x5F`.
 
 **Mod:** `full-illumination` (0.1.0, 1 patch) - no user command.
 
