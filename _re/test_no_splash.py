@@ -12,7 +12,7 @@ import unittest
 
 import pefile
 
-from mods.clientside.src import build_pbmod, no_splash_1602, pbmod
+from mods.clientside.src import build_pbmod, builds, no_splash_1602, pbmod
 
 
 def _installed_1602():
@@ -110,6 +110,37 @@ class ImagePatchTests(unittest.TestCase):
         broken[offset + 2] ^= 0xFF
         with self.assertRaises(ValueError):
             build_pbmod.no_splash(bytes(broken))
+
+
+class Build2001Tests(unittest.TestCase):
+    """The 2001 overlay of the same patch (verified against the 2001 exe if present)."""
+
+    def test_2001_table_clears_ws_visible(self):
+        table = builds.mod_table(no_splash_1602, "2001")
+        self.assertIsNotNone(table)
+        self.assertEqual(table.SPLASH_STYLE_ORIGINAL, bytes.fromhex("41b900008090"))
+        self.assertEqual(table.SPLASH_STYLE_PATCH, bytes.fromhex("41b900008080"))
+        self.assertEqual(table.SPLASH_STYLE_VISIBLE & ~0x10000000,
+                         table.SPLASH_STYLE_HIDDEN)
+        self.assertEqual(table.make_patch(table), table.SPLASH_STYLE_PATCH)
+        # the 1602 table is untouched by the overlay
+        self.assertEqual(no_splash_1602.SPLASH_STYLE_VA, 0x140600D86)
+
+    def test_2001_exe_patch_verifies(self):
+        exe = builds.by_id("2001").find_exe()
+        if exe is None:
+            self.skipTest("2001 executable not available")
+        source = exe.read_bytes()
+        mod = build_pbmod.no_splash(source)
+        self.assertEqual(mod["target_build"], 2026122001)
+        self.assertEqual(mod["target_sha256"],
+                         no_splash_1602.BUILDS["2001"]["SOURCE_SHA256"])
+        patch = mod["patches"][0]
+        self.assertEqual(patch["va"], 0x14098F526)
+        self.assertEqual(patch["original"], bytes.fromhex("41b900008090"))
+        self.assertEqual(patch["patch"], bytes.fromhex("41b900008080"))
+        _patched, report = pbmod.apply_mods(source, [mod])
+        self.assertEqual(len(report), 1)
 
 
 if __name__ == "__main__":

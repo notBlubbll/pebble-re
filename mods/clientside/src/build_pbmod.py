@@ -377,7 +377,7 @@ def no_splash(source, build=None):
             "name": "hide-splash-window",
             "va": bridge.SPLASH_STYLE_VA,
             "original": bridge.SPLASH_STYLE_ORIGINAL,
-            "patch": bridge.make_patch(),
+            "patch": bridge.make_patch(bridge),
         }],
     }
 
