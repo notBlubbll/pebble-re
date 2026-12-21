@@ -8,21 +8,19 @@ Baseline: 2001 `C:\Users\User\AppData\Local\Temp\opencode\Pebble-2001\Pebble\Peb
 (SHA-256 `25bc18548ba0c130...`). The Linux 2103 binary (stripped, `.eh_frame`
 only) exists for cross-checks but was not needed here.
 
-The pack itself (Binary Ninja database, Rust source map, module plan, name
-pools, key functions) is a working set under `%TEMP%\opencode\bn-2103\` and is
-**not checked in**; this file is its summary. The Ghidra project lives in the
-repo root (`_re/ghidra_proj_2103`, gitignored).
+The pack itself (Rust source map, module plan, name pools, key functions) is a
+working set under `%TEMP%\opencode\bn-2103\` and is **not checked in**; this
+file is its summary. The Ghidra project lives in the repo root
+(`_re/ghidra_proj_2103`, gitignored).
 
 > **Volatile:** `%TEMP%\opencode\bn-2103\` is a temp directory. It survives
-> until a reboot or a cleanup deletes it; copy anything you need elsewhere. The
-> `.bndb` is warm - opening it needs no analysis - but copy it before you modify
-> it, because several agents share the working set.
+> until a reboot or a cleanup deletes it; copy anything you need elsewhere.
 
 ## Contents
 
 | file | contents |
 |---|---|
-| `Pebble-2103.bndb` | Binary Ninja database, full auto-analysis complete |
+| ~~`Pebble-2103.bndb`~~ | **not built** - the full Binary Ninja analysis was stopped after 2h45m (see below); use the Ghidra 2103 database or Tarnish for fast queries |
 | `rust_source_map_2103.json` / `.md` | Rust source map from panic `Location` statics, same schema as `_re/rust_source_map.json` |
 | `rust_module_map_2103.json` | panic-site module map extended to unlabelled functions by address runs |
 | `modules_plan_2103.txt` | `rust_decompile_modules.py plan --all` output for the 2103 module map |
@@ -45,13 +43,25 @@ repo root (`_re/ghidra_proj_2103`, gitignored).
   Analysis` 1,005 s, `x86 Constant Reference Analyzer` 507 s, `Disassemble Entry
   Points` 363 s, `Aggressive Instruction Finder` 182 s, `Scalar Operand
   References` 176 s, `Function ID` 149 s.
-- query (from any worktree; the project lives in the main checkout):
+- query from the main checkout (the project lives in its `_re/`):
 
   ```powershell
-  python _re\ghidra.py --build 2103 --project-dir C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\Pebble\_re\ghidra_proj_2103 decompile 0x1404000B0
+  python _re\ghidra.py --build 2103 decompile 0x1404000B0
+  python _re\ghidra.py --build 2103 xrefs 0x1404000B0
   ```
 
-  Output lands in `_re/decompiled/2103/` (gitignored).
+  Output lands in `_re/decompiled/2103/` (gitignored). From another worktree,
+  add `--project-dir C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\Pebble\_re\ghidra_proj_2103`.
+
+## Binary Ninja database: not built
+
+The full BN analysis of the 2103 exe (same settings as the 2001 run:
+`workerThreadCount=2`, `correlatedMemoryValuePropagation=false`,
+`maxFunctionSize=0x400000`) was stopped after **9,906 s (~2h45m)** and
+87,627 functions with no saved database. **BN pack for 2103: not built
+(analysis too heavy); use Ghidra 2103 or Tarnish.** A `.bndb` saved right after
+`create_view` would contain no analysis and would not be a usable pack.
+Everything else in this working set was produced without BN.
 
 ## Rust source map: 2001 vs 2103
 

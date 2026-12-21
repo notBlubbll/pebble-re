@@ -47,7 +47,7 @@ docs/
                              CHESTS.md, CREATIVE_HOME.md, DISCORD.md
   mods/                      MOD_COMMANDS.md, COMMANDS.md, CHAT_RESEARCH.md, MINECRAFT_LOOK.md
   tooling/                   OFFSETS.md, RETOOLS.md, RUST_SOURCE_MAP.md, RUST_MODULES.md,
-                             NATIVE_MODS.md
+                             NATIVE_MODS.md, CSHARP_LAUNCHER.md
   builds/                    per-build consolidated findings
     2103/                    README.md index; items, blocks, entities, dialogue,
                               world, protocol/formats/saves, render/engine,
