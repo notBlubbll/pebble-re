@@ -1,0 +1,22 @@
+[
+  {
+    "id": "tp_command.chat",
+    "mod": "tp-command",
+    "hook_va": "0x14003FB60",
+    "original": "83b828830000ff0f84291b0000",
+    "entry": "jmp",
+    "resume_va": "0x14003FB6D",
+    "skip_va": "0x14003FB6D",
+    "original_export": "PEBBLE_ORIGINAL_TP_COMMAND",
+    "skip_export": "PEBBLE_SKIP_TP_COMMAND",
+    "trampoline_export": "PEBBLE_TRAMP_TP_COMMAND",
+    "exclude_patches": [
+      ["tp-command", "hook"],
+      ["tp-command", "stub"],
+      ["tp-command", "player-stub"],
+      ["tp-command", "player-data"]
+    ],
+    "builds": ["1602"],
+    "description": "Mid-function hook at 0x14003FB60 (cmp [rax+0x8328],-1; je offline) replacing the whole tp chain. Offline goes to 0x140041696, non-commands continue at 0x14003FB6D with rax=client/r15=text/rdi=length untouched, .tp x y z calls the client teleport routine 0x14006F1C0 with three slices, .tp <name> resolves the roster and snaps to the remote player's pose. The displaced je is relative, so every path uses ACTION_SKIP with an explicit target."
+  }
+]

@@ -396,8 +396,8 @@ names and sizes are from the 1602 roster (`build_pbmod.default_mods`); a mod's
 | `v-trigger` (pebble-re, mitm) | stub 102 B @ PE header slack; `hook` 15 B @ `0x14006CF7C` | matches `/v`, sends the vanish ping nonce | logic | **native** (opt-in): `v_trigger.vanish` = `Entry::Jmp` @ `0x14006CF7C`, always `Action::Skip` (offline `0x14006E238`, connected `0x14006CF8B`, sent `0x14006ECD5`; the displaced `je` cannot be replayed by the sled); supersedes `hook` and `stub` | low logic | 5 |
 | `summon-1602` (pebble-re) | stub 461 B @ `.rdata` `0x14262E120`; name table 373 B; `hook` 6 B @ `0x14003FB7C` | parses `.s <mob>`, spawns mob/critter, sends the SYNC ping | logic + data | **native** (opt-in): `summon_1602.dot_s` = `Entry::Jmp` @ `0x14003FB7C`; non-matches use `Action::Continue` (sled replays `mov rcx,r15; mov rdx,rdi`), matches spawn + ping and skip to the epilogue. Name table embedded in Rust; supersedes `hook`, `stub` and `name-table` | medium | 6 |
 | `hub-speed` (znw) | stub 417 B @ `.tls`; `chat-hook` 10 B @ `0x14003FB72`; `stat-hook` 8 B @ `0x1402D92A9` | `.speed`, Hall speed stat | logic | two mid-function hooks (`Entry::Jmp`); handler writes the stat field | medium | 7 |
-| `back-command` (pebble-re) | stub 709 B @ `.rdata`; data 158 B; `chat-hook` 5 B @ `0x14003FB82` | `.back`/`.kill`, stores the previous pose, prints | logic | **`Entry::Call`** at the chat-hook (`e8 19 b6 6d 00` is a real call); handler keeps a pose ring buffer (data slot) | medium (big handler, printer) | 9 |
-| `tp-command` (pebble-re) | stub 252 B @ `.reloc`; player stub 763 B; player data 137 B; `hook` 13 B @ `0x14003FB60` | parses coordinates/names, calls the teleport routine | logic | mid-function hook (`Entry::Jmp`); heavy float parsing, 2 game calls | high | 10 |
+| `back-command` (pebble-re) | stub 709 B @ `.rdata`; data 158 B; `chat-hook` 5 B @ `0x14003FB82` | `.back`/`.kill`, stores the previous pose, prints | logic | **ported 1602, opt-in**: `back_command.chat` = `Entry::Call` at `0x14003FB82`; the handler does the whole stub (DeathOrigin/realm compare, position snap, replies, and the `.kill` damage entry at `0x1402A2BD6` past god-mode's guard, built on a 16-aligned frame) and tail-jumps to the formatter otherwise. Supersedes `stub`, `data`, `chat-hook` | medium (big handler, printer) | 9 |
+| `tp-command` (pebble-re) | stub 252 B @ `.reloc` tail `0x142B8E800`; player stub 763 B; player data 137 B; `hook` 13 B @ `0x14003FB60` | parses coordinates/names, calls the teleport routine | logic | **ported 1602, opt-in**: `tp_command.chat` = `Entry::Jmp` @ `0x14003FB60`; one handler for the whole chain (coordinate parse + `0x14006F1C0` call, roster/remote-entry player snap, replies) selecting its continuation per path (the displaced `je` cannot be replayed). Supersedes `hook`, `stub`, `player-stub`, `player-data` | high | 10 |
 | `hub-snowman` (znw) | marker 8 B; gate 64 B; handler 202 B; immune-stub 35 B; `snowman-immune` 5 B (native); rightclick 60 B; rightclick nop 5 B | spawns/guards the Hall snowman | logic + data | `hub_snowman.immune` and `hub_snowman.rightclick` (`Entry::Call` @ `0x14031C544`, 1602 only) are native; the gate/handler remain (reached only through chat_notice's mid-function marker dispatch, `Entry::Jmp`) | medium | 11 |
 | `hub-potlings` (znw) | stub 922 B @ `.rdata`; 2 marker inits | Hub potling cycle + damage rule | logic | its entry hook is the cautionary tale (crashed); port last, in game only | high | 12 |
 | `styled-chat-format` (pebble-re) | stub 544 B; extra 258 B; `hook` 5 B @ `0x14031E4A6`; color-parse 6 B; gradient hooks 8/10 B; gradient code 697 B | rewrites chat entry `String`s, calls the allocator, gradient palettes | logic + data | **formatter ported**: `styled_chat_format.format` = `Entry::Call` at the entry-copy call `0x14031E4A1` (the stub's site is the next instruction); handler copies the entry and rewrites the `String`s through the client allocator. The gradient style/colour hooks stay Python for now (`Entry::Jmp` sites; the style hook also needs the hook site's own `rsp`); the palette table stays data | very high (allocator + string ownership) | 13 |
@@ -729,6 +729,39 @@ Verified on this machine (2026-12-21, `rust-port-1`: `summon-1602`,
   `sub_140199f30` was never called and no Hall-sized world was read through
   `sub_1417009f0`; the surface reuses the Hall world meshed at startup. See
   `znw_pb-server/mods/hub_preview/native/README.md` ("Known limit").
+
+Verified on this machine (2026-12-21, `rust-port-5`: `tp-command`, `back-command`):
+
+* `cargo test`: 119 tests pass with the znw roots (the two ports add their
+  parsers, realm branches, snap writer, the real `.kill` entry frame against
+  its probe and their registry entries).
+* `python -m _re.native_check --all` passes: `tp_command.chat` 33 and
+  `back_command.chat` 27 differential cases against the assembly chain/stub in
+  unicorn (coordinate forms, `~`, garbage, token counts, player names exact /
+  prefix / ambiguous / not in world / several remotes, offline; `/back` same
+  realm / other realm / no death / over-long key, `/kill` args, `rsp % 16` and
+  fly restore, non-commands).
+* Dry runs: `Verified 75 patches from 13 mod(s)` unchanged without native
+  hooks (znw submodule present: 121 from 20 in the main checkout);
+  `--native-mods tp_command.chat,back_command.chat` -> 68 and the two native
+  hook lines; `--no-native` -> 75; build 2001 stays 62, and asking for a
+  1602-only hook on 2001 is an error naming the build.
+* In game (1602, throwaway client, Python parity server `_re/server.py` on an
+  isolated port with a temp STATE - the shared dev server could not log anyone
+  in that day - game launch lock held): `verify_ingame` PASS with both hooks
+  and `.tp 72 65 66`, `.tp ~5 ~ ~-3`, `.tp nobody`, `.back`; the pose series
+  jumped to `72.5,65,66.5` and then `77.5,65,63.5` and stayed, no crash dump,
+  no `crash.txt`. A second run typed `.tp 80 65 70` and `.kill`: the pose went
+  to `80.5,65,70.5` and the death screen plus the client's own `died` frame
+  appeared, again with no crash.
+* Not verified in game: the `.back` snap after a real death - the death
+  screen's Respawn button cannot be activated with background input (posted
+  keys and clicks are ignored), so the post-respawn `/back` was not driven.
+  Both hooks stay opt-in for that reason.
+* Two in-game crashes during the port were traced to the handler, not the
+  contracts: `rax` is not the client at this chain position (earlier stubs
+  clobber it) and a `call` entry has no launcher-written original slot. The
+  final handler reads `[ctx+0xC0+0x70]` and resolves the formatter itself.
 
 Verified on this machine (2026-12-21, mid-function entry):
 

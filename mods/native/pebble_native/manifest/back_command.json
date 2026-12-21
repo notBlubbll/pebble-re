@@ -1,0 +1,18 @@
+[
+  {
+    "id": "back_command.chat",
+    "mod": "back-command",
+    "hook_va": "0x14003FB82",
+    "original": "e819b66d00",
+    "entry": "call",
+    "resume_va": "0x14003FB87",
+    "trampoline_export": "PEBBLE_TRAMP_BACK_COMMAND",
+    "exclude_patches": [
+      ["back-command", "stub"],
+      ["back-command", "data"],
+      ["back-command", "chat-hook"]
+    ],
+    "builds": ["1602"],
+    "description": "Call-entry hook at 0x14003FB82 (call 0x14071B1A0, the chat formatter) replacing the whole .back/.kill chain. The handler reads the client from [rsp+0x70] (ctx+0xB8+0x70: the Context frame layout) and the line from rcx/rdx, snaps to the DeathOrigin point when the recorded realm matches, prints one of the three replies, and for .kill enters the damage function at 0x1402A2BD6 past god-mode's entry guard on a 16-aligned frame with lethal damage and the void cause, restoring the fly flags. Non-commands tail-jump to the formatter; handled lines return to 0x14003FB87 with rdx=0 so the resumed test takes the chat epilogue."
+  }
+]

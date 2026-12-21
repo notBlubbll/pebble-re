@@ -231,6 +231,15 @@ dispatcher for `/`), so invalid `.tp` forms still reach the proxy's usage reply.
 No server permission is granted; the client position is authoritative and is
 sent as pose data.
 
+Native: `tp_command.chat` (`Entry::Jmp` at `0x14003FB60`, opt-in with
+`--native-mods`, 1602 only) replaces the whole chain - `hook`, `stub`,
+`player-stub` and `player-data` - with one Rust handler
+(`src/mods/tp_command.rs`). The displaced `je` is a relative branch the
+continuation sled cannot replay, so every path returns `ACTION_SKIP` with its
+exact target: `0x140041696` offline, `0x14003FB6D` for non-commands (registers
+untouched: `rax = client`, `r15 = text`, `rdi = length`), and the chat epilogue
+`0x140046DB7` after a teleport or a reply. The 2001 tables stay Python.
+
 ## `god-mode` - `.godmode`/`.god` damage immunity and `.heal`
 
 Version 0.4.0, 3 patches sharing one 412-byte stub at `0x142B8E910` in the
@@ -294,6 +303,15 @@ the connected chat chain after `summon-1602`.
   the one call and restoring the fly flags afterwards. The normal death path
   then runs (death screen, `died` frame, grave), which also gives `/back` its
   death point.
+
+Native: `back_command.chat` (`Entry::Call` at `0x14003FB82`, opt-in with
+`--native-mods`, 1602 only) replaces `stub`, `data` and `chat-hook` with one
+Rust handler (`src/mods/back_command.rs`). Non-commands tail-jump to the
+formatter; a handled line returns to `0x14003FB87` with `rdx = 0`, so the
+resumed `test rdx,rdx; je` takes the chat epilogue the stub jumped to. The
+`.kill` call builds the stub's exact frame (three entry pushes, cleanup
+address at `[rsp+0x18]`, cause length/index at `[rsp+0x20]`/`[rsp+0x28]`) on a
+16-aligned stack, so the damage function's `movaps` spills stay aligned.
 
 ## `no-splash` - hide the native "Loading Pebble…" startup window
 

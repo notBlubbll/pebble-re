@@ -144,6 +144,10 @@ validation, world state, and damage it chooses to send.
 | `/kill` / `.kill` | none | Die through the client's normal damage/death path: death screen, `died` frame and grave, as if killed by the void. Works even with god mode on (the call enters the damage function past god mode's early-return hook). |
 
 - Both lines are consumed client-side and never reach the proxy or server.
+- **Native (1602):** `back_command.chat` (`Entry::Call` at the chat hook,
+  `--native-mods back_command.chat`) replaces the stub, its data and the hook
+  with compiled Rust (`src/mods/back_command.rs`); `--no-native` restores the
+  Python patches unchanged. The 2001 table stays Python.
 - The death point comes from the client's own DeathOrigin record
   (`client+0x13E40`: position, realm length `+0x10`, realm pointer `+0x18`),
   written by the normal death path, so god-mode-prevented damage never records
@@ -210,6 +214,11 @@ validation, world state, and damage it chooses to send.
 - Without `tp-command`, the proxy can parse `.tp` and reply, but the stock
   client ignores its own id in pose frames, so the proxy alone does not
   reliably move the player.
+- **Native (1602):** `tp_command.chat` (`Entry::Jmp` at the chat hook,
+  `--native-mods tp_command.chat`) replaces the whole 1602 chain (hook,
+  coordinate stub, player stub and data) with compiled Rust
+  (`src/mods/tp_command.rs`); `--no-native` restores the Python patches
+  unchanged. The 2001 tables stay Python.
 - **Build 2001:** `.tp x y z` is ported (hook `0x1400793A2`, teleport routine
   `0x14007C050`, stub in the `.reloc` mapped tail at `0x1433F6800`). The
   one-token `.tp <player>` form is **not ported**: the 2001 remote-player

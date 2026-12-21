@@ -10,17 +10,21 @@
 //! add one `pub mod` line below and one `manifest/<mod>.json`; nothing else is
 //! shared (`lib.rs` aggregates automatically).
 
+pub mod back_command;
 pub mod god_mode;
 pub mod god_mode_chat;
 pub mod styled_chat;
 pub mod summon;
+pub mod tp_command;
 pub mod v_trigger;
 
 /// Append every pebble-re-owned native mod's hooks to `hooks`.
 pub fn registry(hooks: &mut Vec<crate::Hook>) {
+    hooks.extend(back_command::registry());
     hooks.extend(god_mode::registry());
     hooks.extend(god_mode_chat::registry());
     hooks.extend(styled_chat::registry());
     hooks.extend(summon::registry());
+    hooks.extend(tp_command::registry());
     hooks.extend(v_trigger::registry());
 }
