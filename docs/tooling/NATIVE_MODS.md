@@ -326,11 +326,10 @@ two hooks as 2001 - `chat_notice.dispatch` and `hub_snowman.hall_gate` have
 2103 manifest on purpose, and `hub_night_vision.hall_effect` /
 `hub_online_list_style.self_name` stay 1602-only. `hub_snowman.immune` /
 `hub_snowman.rightclick` remain 1602-only (their assembly stubs cover 2103).
-The pebble-re native chain hooks (`god_mode.*`, `slash_prefix.*`,
-`styled_chat_format.*`, `summon_1602.*`, `tp_command.*`, `back_command.*`,
-`v_trigger.vanish`) get their 2103 slots from the concurrent native chain port;
-their build lists live in `mods/native/pebble_native/manifest*` - check there
-for the merged inventory.
+In pebble-re's `pebble_native`, the native chain port gives 2103 slots to
+`back_command`, `god_mode`, `god_mode_chat`, `slash_prefix`,
+`styled_chat_format` and `tp_command` (`manifest/*-2103.json`);
+`summon_1602` and `v_trigger` have no 2103 native manifest.
 
 ### 3.8 Hook shapes: `Entry::Call`, `Entry::Function` and `Entry::Jmp`
 
