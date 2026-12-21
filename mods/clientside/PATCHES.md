@@ -240,6 +240,14 @@ exact target: `0x140041696` offline, `0x14003FB6D` for non-commands (registers
 untouched: `rax = client`, `r15 = text`, `rdi = length`), and the chat epilogue
 `0x140046DB7` after a teleport or a reply. The 2001 tables stay Python.
 
+Build 2103 (`2026122103`) is supported through the per-build tables. The hook is
+`0x140078982` (`test rdx,rdx; je`, original `48 85 D2 0F 84 5D 04 00 00`) in
+chat-submit `0x1400788F0`; the coordinate stub is at `.reloc` tail
+`0x143463A00`, calls the teleport routine `0x14007B640` and falls back to
+`0x14007898B`. The player-name stub is `0x143021780` (data `0x1431A7890`) and
+still forwards the one-name form to the server; it falls back to the coordinate
+stub. Epilogue `0x140078DE8`, printer `0x14032BDB0`.
+
 ## `god-mode` - `.godmode`/`.god` damage immunity and `.heal`
 
 Version 0.4.0, 3 patches sharing one 412-byte stub at `0x142B8E910` in the
@@ -285,6 +293,15 @@ fields: health `0x19DF0`, realm discriminant `0x6DC0`; max-health getter
 the `.reloc` mapped tail at `0x1433F6910` (`+0x110`), flag at `+0x19B`, damage
 entry at `+0x13C`.
 
+Build 2103 (`2026122103`): the chat hook is `0x140078A46`
+(`lea rax,[rsp+0x190]`, continuation `0x140078A4E` - the declined-dot mark hook
+starts exactly there, so the 8 displaced bytes stay owned by this hook), the
+damage hook is `0x1403079B0` (prologue `41 57 41 56 41 55`, resume
+`0x1403079B6`). 2103 fields: health `0x19D90`, realm discriminant `0x6D00`;
+max-health getter `0x1400E94F0`, printer `0x14032BDB0`, epilogue
+`0x140078DE8`. The stub lives in the `.reloc` mapped tail at `0x143463B10`
+(`+0x110`), flag `+0x19B`, damage entry `+0x13C`.
+
 ## `back-command` - `.back` and `.kill`
 
 Version 0.1.0, 3 patches: a stub in the zero `.rdata` padding at
@@ -312,6 +329,17 @@ resumed `test rdx,rdx; je` takes the chat epilogue the stub jumped to. The
 `.kill` call builds the stub's exact frame (three entry pushes, cleanup
 address at `[rsp+0x18]`, cause length/index at `[rsp+0x20]`/`[rsp+0x28]`) on a
 16-aligned stack, so the damage function's `movaps` spills stay aligned.
+
+Build 2103 (`2026122103`): hook `0x14007899F`
+(`test al,al; jne`, original `84 C0 0F 85 41 04 00 00`, resume `0x1400789A7`)
+in chat-submit `0x1400788F0`; stub `0x14313FD33`, data `0x1430216C0`; damage
+resume `0x1403079B6`; printer `0x14032BDB0`; epilogue `0x140078DE8`; shared
+handler router `0x143463D98`. Client fields: DeathOrigin `0x195E8`
+(realm `0x195F8`/`0x19600`), current realm `0xE780`/`0xE7A0`/`0xE7A8`,
+position `0x19D3C`, previous `0x19D48`, velocity `0x19D54`, health `0x19D90`,
+hurt cooldown `0x19D98`, dead `0x19DF8`, fly `0x1A389`/`0x1A38A`. The `void`
+death cause is still index 31 (`&str` table `0x142786F28`, string
+`0x142786ED5`).
 
 ## `no-splash` - hide the native "Loading Pebble…" startup window
 

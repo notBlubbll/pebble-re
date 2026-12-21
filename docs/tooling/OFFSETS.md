@@ -158,6 +158,32 @@ The struct was reordered, so these are per-field moves, not one delta. The lower
 rows (position through the roster) come from the command port; see
 [`docs/builds/2001/commands-anchors.md`](../builds/2001/commands-anchors.md#client-fields-2001-used-by-the-family).
 
+### Client field shifts (2103)
+
+2103 keeps the 2001 struct shape with smaller per-group moves. Every row below
+was paired field-by-field between the 2001 and 2103 pseudocode of the same
+function (Tarnish decompiles of the player damage/death function and the
+chat-submit function), never by assuming one delta:
+
+| field | 2001 | 2103 | evidence |
+|---|---:|---:|---|
+| realm discriminant (god-mode / hub-speed) | 0x6DC0 | **0x6D00** | same `cmp dword [..],1` block in the damage function, `-0xC0` |
+| creative/operator mode (hub-speed) | 0xB354 | **0xB294** | `movzx eax, byte [rbx+..]` at 2001 `0x1403F6906` / 2103 `0x140400666`, same `cmp al,1; jne` block (`-0xC0`) |
+| position | 0x19D9C | **0x19D3C** | same expressions in the damage function (`-0x60`) |
+| previous position | 0x19DA8 | **0x19D48** | idem |
+| velocity | 0x19DB4 | **0x19D54** | idem |
+| health | 0x19DF0 | **0x19D90** | same damage subtraction and `< 1` test |
+| hurt cooldown | 0x19DF8 | **0x19D98** | same store of `0x3f000000` |
+| dead | 0x19E58 | **0x19DF8** | same early `!= 0` return and final `= 1` |
+| fly capability | 0x1A3E9 | **0x1A389** | same guard in the damage function (`-0x60`) |
+| fly toggle | 0x1A3EA | **0x1A38A** | idem |
+| speed stat (companion +4) | 0x19E38 (+0x19E3C) | **0x19DD8 (+0x19DDC)** | same `movss [r15+..],xmm0` / `xmm1` pair after the speed helper (`0x1403434DD`) |
+| DeathOrigin position | 0x19648 | **0x195E8** | same record write in the damage function (`-0x60`) |
+| DeathOrigin realm len/tag | 0x19658 | **0x195F8** | idem |
+| DeathOrigin realm ptr | 0x19660 | **0x19600** | idem |
+| current realm tag | 0xEB50 | **0xE780** | same `Option` test before the key conversion |
+| current realm key cap/ptr/len | 0xEB68/0xEB70/0xEB78 | **0xE798/0xE7A0/0xE7A8** | the header at 0xE798 is passed to the key conversion; the 2001 doc's cap/ptr/len layout gives the other two (`-0x3D0`) |
+
 ### Remote players and realms (2001)
 
 This build lays `Vec`-like fields out as **cap, ptr, len** (the destructor frees

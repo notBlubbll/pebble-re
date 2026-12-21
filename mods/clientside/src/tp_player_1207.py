@@ -306,16 +306,17 @@ _TPP2001 = {
 }
 
 
-def _make_player_stub_2001(address):
+def _make_player_stub(address, h):
     """Hand `.tp <one name token>` back to the dispatcher; keep coordinates local.
 
-    On 2001 there is no reliable client-side pose store for other players, so
-    the name form must reach the server like any unconsumed dot command.  The
-    stub only classifies the line: one non-coordinate token falls through to
-    ``FALL`` (rax/rdx restored), everything else goes to the coordinate stub.
+    Since 2001 there is no reliable client-side pose store for other players,
+    so the name form must reach the server like any unconsumed dot command.
+    The stub only classifies the line: one non-coordinate token falls through
+    to ``FALL`` (rax/rdx restored), everything else goes to the coordinate
+    stub.
     """
-    if address != _TPP2001["PLAYER_STUB_ADDRESS"]:
-        raise ValueError("tp player stub is assembled for the fixed 2001 .rdata address")
+    if address != h["PLAYER_STUB_ADDRESS"]:
+        raise ValueError("tp player stub is assembled for the fixed .rdata address")
     a = _Asm2001(address)
     a.emit("50")                       # push rax (text)
     a.emit("52")                       # push rdx (length)
@@ -371,14 +372,46 @@ def _make_player_stub_2001(address):
     a.emit("5a")                       # pop rdx
     a.emit("58")                       # pop rax
     a.jmp("coord_abs")
-    code = a.finish({"fall_abs": _TPP2001["FALL"],
-                     "coord_abs": _TPP2001["COORD_STUB"]})
-    return code, _TPP2001["MSG"]
+    code = a.finish({"fall_abs": h["FALL"],
+                     "coord_abs": h["COORD_STUB"]})
+    return code, h["MSG"]
+
+
+def _make_hook_jump(h):
+    return (b"\xe9" + struct.pack("<i", h["PLAYER_STUB_ADDRESS"] - (h["HOOK"] + 5))
+            + b"\x90" * 4)
+
+
+def _make_player_stub_2001(address):
+    return _make_player_stub(address, _TPP2001)
 
 
 def _make_hook_jump_2001():
-    return (b"\xe9" + struct.pack("<i", _TPP2001["PLAYER_STUB_ADDRESS"] - (_TPP2001["HOOK"] + 5))
-            + b"\x90" * 4)
+    return _make_hook_jump(_TPP2001)
+
+
+# 2103: same chat-submit hook as tp_bridge (0x140078982); the name form is
+# still forwarded to the server (the remote-pose entry has no 2103 evidence).
+_TPP2103 = {
+    "HOOK": 0x140078982,
+    "PLAYER_STUB_ADDRESS": 0x143021780,       # rdata_tp_player_stub (caves.py)
+    "PLAYER_STUB_LIMIT": 0x180,
+    "PLAYER_DATA_ADDRESS": 0x1431A7890,       # rdata_tp_player_data
+    "PLAYER_DATA_LIMIT": 0x130,
+    "COORD_STUB": 0x143463A00,
+    "EPILOGUE": 0x140078DE8,
+    "FALL": 0x14007898B,
+    "PRINTER": 0x14032BDB0,
+    "MSG": b"\xc2\xa7c.tp <player> is handled by the server.",
+}
+
+
+def _make_player_stub_2103(address):
+    return _make_player_stub(address, _TPP2103)
+
+
+def _make_hook_jump_2103():
+    return _make_hook_jump(_TPP2103)
 
 
 BUILDS = {
@@ -391,6 +424,16 @@ BUILDS = {
         "PLAYER_DATA_LIMIT": _TPP2001["PLAYER_DATA_LIMIT"],
         "make_player_stub": _make_player_stub_2001,
         "make_hook_jump": _make_hook_jump_2001,
+    },
+    "2103": {
+        "SOURCE_SHA256": "3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada",
+        "HOOK": _TPP2103["HOOK"],
+        "PLAYER_STUB_ADDRESS": _TPP2103["PLAYER_STUB_ADDRESS"],
+        "PLAYER_STUB_LIMIT": _TPP2103["PLAYER_STUB_LIMIT"],
+        "PLAYER_DATA_ADDRESS": _TPP2103["PLAYER_DATA_ADDRESS"],
+        "PLAYER_DATA_LIMIT": _TPP2103["PLAYER_DATA_LIMIT"],
+        "make_player_stub": _make_player_stub_2103,
+        "make_hook_jump": _make_hook_jump_2103,
     },
 }
 

@@ -38,12 +38,25 @@ def local_rows(bridge):
     from . import slash_prefix_1207 as slash
 
     patches = []
-    for index, prefix, handler in rows:
+    for row in rows:
+        index, prefix, handler = row[:3]
+        # A 4th element names the build's table address; without it the row
+        # goes to the base build's table (the 2001 layout).
+        table = row[3] if len(row) > 3 else slash.LOCAL_TABLE_ADDRESS
+        row_address = table + index * slash.LOCAL_ROW_SIZE
+        prefix = bytes(prefix).lower()
+        if not 1 <= len(prefix) <= 10:
+            raise ValueError("a local-command prefix must be 1..10 bytes")
+        delta = handler - row_address
+        if not -0x80000000 <= delta < 0x80000000:
+            raise ValueError("local-command handler is out of int32 range")
+        patch = (bytes([len(prefix), 0]) + prefix.ljust(10, b"\0")
+                 + struct.pack("<i", delta))
         patches.append({
-            "name": "local-row-" + bytes(prefix).decode("ascii", "replace"),
-            "va": slash.LOCAL_TABLE_ADDRESS + index * slash.LOCAL_ROW_SIZE,
+            "name": "local-row-" + prefix.decode("ascii", "replace"),
+            "va": row_address,
             "original": bytes(slash.LOCAL_ROW_SIZE),
-            "patch": slash.make_local_row(index, prefix, handler),
+            "patch": patch,
         })
     return patches
 
