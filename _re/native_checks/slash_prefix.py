@@ -302,7 +302,18 @@ def _router_native_2103(dll):
     return run
 
 
-def _seed_2103(client, helper, realm, position, pending, flag, spawn):
+#: Where the realm-key bytes live inside the test client buffer.
+KEY_AT = 0x1000
+
+
+def _seed_2103(client, helper, realm, position, pending, flag, spawn,
+               key=b"hall", key_ptr=None):
+    base = CLIENT if key_ptr is None else key_ptr
+    client[KEY_AT:KEY_AT + len(key)] = key
+    client[H["REALM_KEY_PTR"]:H["REALM_KEY_PTR"] + 8] = struct.pack(
+        "<Q", base + KEY_AT)
+    client[H["REALM_KEY_LEN"]:H["REALM_KEY_LEN"] + 8] = struct.pack(
+        "<Q", len(key))
     for index, value in enumerate(position):
         at = H["POSITION"] + index * 4
         client[at:at + 4] = struct.pack("<f", value)
@@ -335,7 +346,8 @@ def _read_2103(client, helper):
 
 
 def _tick_assembly_2103(realm, position, pending, flag, ticks=1,
-                        spawn=bridge.DEFAULT_HALL_SPAWN, relocated=False):
+                        spawn=bridge.DEFAULT_HALL_SPAWN, key=b"hall",
+                        relocated=False):
     from unicorn import Uc, UC_ARCH_X86, UC_MODE_64
     from unicorn.x86_const import UC_X86_REG_R15, UC_X86_REG_RSP
 
@@ -351,7 +363,8 @@ def _tick_assembly_2103(realm, position, pending, flag, ticks=1,
     data = H["HELPER_DATA_ADDRESS"] + delta
     client = bytearray(CLIENT_SIZE_2103)
     helper = bytearray(machine.mem_read(data, HELPER_SIZE_2103))
-    _seed_2103(client, helper, realm, position, pending, flag, spawn)
+    _seed_2103(client, helper, realm, position, pending, flag, spawn,
+               key=key, key_ptr=CLIENT)
     machine.mem_write(CLIENT, bytes(client))
     machine.mem_write(data, bytes(helper))
     machine.reg_write(UC_X86_REG_R15, CLIENT)
@@ -361,7 +374,36 @@ def _tick_assembly_2103(realm, position, pending, flag, ticks=1,
                           H["TICK_RESUME"] + delta, count=2000)
     client = bytearray(machine.mem_read(CLIENT, CLIENT_SIZE_2103))
     helper = bytearray(machine.mem_read(data, HELPER_SIZE_2103))
-    return _read_2103(client, helper)
+    return _zhub_contract(_read_2103(client, helper), realm, position, pending,
+                          spawn, key)
+
+
+def _zhub_contract(result, realm, position, pending, spawn, key):
+    """Model the documented zhub contract over the unpatched tick's result.
+
+    The assembly oracle is the unpatched helper tick, which knows only realm 1:
+    in the zhub dimension it must leave the pose and the arm untouched.  Assert
+    exactly that, then return what the native hook is documented to do (flag 1,
+    and one snap to the Hub spawn that drains an armed counter).
+    """
+    if realm != 2 or key != b"zhub":
+        return result
+
+    def f32(value):
+        return struct.unpack("<f", struct.pack("<f", value))[0]
+
+    spawn32 = tuple(f32(value) for value in spawn)
+    assert result["pos"] == tuple(f32(value) for value in position), result
+    assert result["prev"] == (4.0, 5.0, 6.0), result
+    assert result["vel"] == (7.0, 8.0, 9.0), result
+    assert result["yaw"] == 0.25 and result["pitch"] == 0.5, result
+    assert result["pending"] == pending, result
+    expected = dict(result)
+    expected["flag"] = 1
+    if pending:
+        expected.update(pos=spawn32, prev=spawn32, vel=(0.0, 0.0, 0.0),
+                        yaw=f32(bridge.HALL_SPAWN_YAW), pitch=0.0, pending=0)
+    return expected
 
 
 def _tick_native_2103(dll):
@@ -371,14 +413,15 @@ def _tick_native_2103(dll):
     entry.restype = ctypes.c_uint32
 
     def run(realm, position, pending, flag, ticks=1,
-            spawn=bridge.DEFAULT_HALL_SPAWN, relocated=False):
+            spawn=bridge.DEFAULT_HALL_SPAWN, key=b"hall", relocated=False):
         shift = 0x1000 if relocated else 0
         client_buf = ctypes.create_string_buffer(CLIENT_SIZE_2103 + shift)
         helper_buf = ctypes.create_string_buffer(HELPER_SIZE_2103 + shift)
         client = bytearray(CLIENT_SIZE_2103)
         helper = bytearray(HELPER_SIZE_2103)
-        _seed_2103(client, helper, realm, position, pending, flag, spawn)
         client_at = ctypes.addressof(client_buf) + shift
+        _seed_2103(client, helper, realm, position, pending, flag, spawn,
+                   key=key, key_ptr=client_at)
         helper_at = ctypes.addressof(helper_buf) + shift
         ctypes.memmove(client_at, bytes(client), len(client))
         ctypes.memmove(helper_at, bytes(helper), len(helper))
@@ -406,9 +449,24 @@ def _router_cases_2103():
 
 
 def _tick_cases_2103():
-    return _twice([(label, realm, position, pending, flag, ticks, spawn)
-                   for label, realm, position, pending, flag, ticks, spawn
-                   in _tick_cases()])
+    spawn = bridge.DEFAULT_HALL_SPAWN
+    # The Hall cases replay the 1602 list with a realm key the tick never
+    # reads (it only reads the key in a dimension).
+    cases = [(label, realm, position, pending, flag, ticks, chosen, b"hall")
+             for label, realm, position, pending, flag, ticks, chosen
+             in _tick_cases()]
+    cases += [
+        # zhub arrival: an armed /hub snaps once to the Hub spawn and drains.
+        ("zhub arrival snaps once", 2, (1.0, 2.0, 3.0), 5, 0, 1, spawn, b"zhub"),
+        ("zhub drains, no second snap", 2, (1.0, 2.0, 3.0), 1, 0, 2, spawn, b"zhub"),
+        ("zhub on spawn drains", 2, spawn, 3, 1, 1, spawn, b"zhub"),
+        # Inside the Hub the guard swallows /hub, so nothing is armed.
+        ("zhub unarmed no snap", 2, (1.0, 2.0, 3.0), 0, 1, 1, spawn, b"zhub"),
+        # The official "hub" key is folded into the Hall: not our dimension.
+        ("hub key is not zhub", 2, (1.0, 2.0, 3.0), 5, 0, 1, spawn, b"hub\0"),
+        ("other dimension", 2, (1.0, 2.0, 3.0), 5, 0, 1, spawn, b"abcd"),
+    ]
+    return _twice(cases)
 
 
 def _router_cases():

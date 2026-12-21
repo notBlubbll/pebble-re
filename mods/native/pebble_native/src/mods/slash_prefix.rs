@@ -323,8 +323,9 @@ unsafe fn in_hub_dimension(client: *mut u8, layout: &TickLayout) -> bool {
 /// `client` is the client struct; `helper` is the Python helper/data block
 /// base. The Python chat path owns the arm/guard state, so this reads and
 /// writes exactly the same words it does. In the Hub dimension (2103 layout)
-/// the flag is set to 1 and nothing else happens: the guard then answers
-/// `Already in the Hub.` and the server owns the landing pose.
+/// the flag is set to 1, and an armed pending counter (a `/hub` typed outside
+/// the Hub) snaps once to the Hub arrival point and is drained; the guard then
+/// answers `Already in the Hub.` for any later `/hub`.
 ///
 /// # Safety
 /// `client` and `helper` must point to the mapped client struct and helper
@@ -338,11 +339,16 @@ pub unsafe fn tick_with(client: *mut u8, helper: *mut u8, layout: &TickLayout) {
     let spawn = helper.add(layout.hall_spawn);
     let realm = core::ptr::read_unaligned(client.add(layout.realm).cast::<u32>());
     if realm == DIMENSION_REALM && in_hub_dimension(client, layout) {
-        // The Hub as a dimension: the guard and the flag treat it as OUR Hub,
-        // but the Hall-spawn snap stays off - the server places the player at
-        // the Hub arrival point, and a snap would rewrite the pose (yaw
-        // pi/2, pitch 0) on top of the server's placement.
+        // The Hub as a dimension: the guard and the flag treat it as OUR Hub.
+        // An armed /hub (the pending counter, set outside the Hub) snaps ONCE
+        // to the Hub arrival point - the same pose as the Hall snap - and is
+        // drained; inside the Hub the guard swallows /hub, so a second one
+        // never arms and never snaps.
         *flag = 1;
+        if *pending != 0 {
+            *pending = 0;
+            snap_to_spawn(client, spawn, layout);
+        }
         return;
     }
     if realm != HALL_REALM {
@@ -365,11 +371,21 @@ pub unsafe fn tick_with(client: *mut u8, helper: *mut u8, layout: &TickLayout) {
         return;
     }
     *pending = 0;
+    snap_to_spawn(client, spawn, layout);
+}
+
+/// Write the Hall-spawn pose: position and previous = spawn, velocity zero,
+/// yaw [`SNAP_YAW`], pitch [`SNAP_PITCH`].
+///
+/// # Safety
+/// `client` must point to the mapped client struct, `spawn` to three readable
+/// `f32`, and `layout` be this build's table.
+unsafe fn snap_to_spawn(client: *mut u8, spawn: *mut u8, layout: &TickLayout) {
     let mut values = [0.0f32; 3];
     for (index, value) in values.iter_mut().enumerate() {
         *value = core::ptr::read_unaligned(spawn.cast::<f32>().add(index));
     }
-    for base in [position, client.add(layout.previous)] {
+    for base in [client.add(layout.position), client.add(layout.previous)] {
         for (index, value) in values.iter().enumerate() {
             core::ptr::write_unaligned(base.cast::<f32>().add(index), *value);
         }
@@ -1051,40 +1067,100 @@ mod tests {
         assert_eq!(helper[HUB_FLAG_OFFSET_2103], 1);
     }
 
-    #[test]
-    fn tick_2103_recognises_the_hub_dimension_without_snapping() {
-        const KEY_AT: usize = 0x400;
-        let mut client = vec![0u8; REALM_KEY_LEN_2103 + 8];
-        let mut helper = vec![0u8; HUB_FLAG_OFFSET_2103 + 1];
-        client[REALM_OFFSET_2103..REALM_OFFSET_2103 + 4]
-            .copy_from_slice(&DIMENSION_REALM.to_le_bytes());
-        client[KEY_AT..KEY_AT + 4].copy_from_slice(b"zhub");
-        let key_ptr = client.as_ptr() as usize + KEY_AT;
-        client[REALM_KEY_PTR_2103..REALM_KEY_PTR_2103 + 8]
-            .copy_from_slice(&(key_ptr as u64).to_le_bytes());
-        client[REALM_KEY_LEN_2103..REALM_KEY_LEN_2103 + 8]
-            .copy_from_slice(&4u64.to_le_bytes());
-        helper[PENDING_OFFSET_2103..PENDING_OFFSET_2103 + 2]
-            .copy_from_slice(&5u16.to_le_bytes());
-        unsafe {
-            tick_with(client.as_mut_ptr(), helper.as_mut_ptr(),
-                      &TICK_LAYOUT_2103)
-        };
-        // In OUR Hub dimension: the flag marks it, the pending arm is untouched
-        // and nothing was snapped.
-        assert_eq!(helper[HUB_FLAG_OFFSET_2103], 1);
-        assert_eq!(u16::from_le_bytes(
-            [helper[PENDING_OFFSET_2103], helper[PENDING_OFFSET_2103 + 1]]), 5);
+    struct Zhub {
+        client: Vec<u8>,
+        helper: Vec<u8>,
+    }
 
+    impl Zhub {
+        fn new(key: &[u8; 4], pending: u16, position: [f32; 3]) -> Self {
+            const KEY_AT: usize = 0x400;
+            let size = REALM_KEY_LEN_2103.max(PITCH_OFFSET_2103) + 8;
+            let mut client = vec![0u8; size];
+            let mut helper = vec![0u8; HUB_FLAG_OFFSET_2103 + 1];
+            client[REALM_OFFSET_2103..REALM_OFFSET_2103 + 4]
+                .copy_from_slice(&DIMENSION_REALM.to_le_bytes());
+            client[KEY_AT..KEY_AT + 4].copy_from_slice(key);
+            let key_ptr = client.as_ptr() as usize + KEY_AT;
+            client[REALM_KEY_PTR_2103..REALM_KEY_PTR_2103 + 8]
+                .copy_from_slice(&(key_ptr as u64).to_le_bytes());
+            client[REALM_KEY_LEN_2103..REALM_KEY_LEN_2103 + 8]
+                .copy_from_slice(&4u64.to_le_bytes());
+            for (index, value) in position.iter().enumerate() {
+                let at = POSITION_OFFSET_2103 + index * 4;
+                client[at..at + 4].copy_from_slice(&value.to_le_bytes());
+            }
+            helper[PENDING_OFFSET_2103..PENDING_OFFSET_2103 + 2]
+                .copy_from_slice(&pending.to_le_bytes());
+            for (index, value) in [70.7053f32, 65.0, 64.4698].iter().enumerate() {
+                let at = HALL_SPAWN_OFFSET_2103 + index * 4;
+                helper[at..at + 4].copy_from_slice(&value.to_le_bytes());
+            }
+            Zhub { client, helper }
+        }
+
+        fn run(&mut self) {
+            unsafe {
+                tick_with(self.client.as_mut_ptr(), self.helper.as_mut_ptr(),
+                          &TICK_LAYOUT_2103)
+            };
+        }
+
+        fn position(&self) -> [f32; 3] {
+            let mut out = [0.0f32; 3];
+            for (index, value) in out.iter_mut().enumerate() {
+                let at = POSITION_OFFSET_2103 + index * 4;
+                *value = f32::from_le_bytes(
+                    self.client[at..at + 4].try_into().unwrap());
+            }
+            out
+        }
+
+        fn pending(&self) -> u16 {
+            u16::from_le_bytes([self.helper[PENDING_OFFSET_2103],
+                                self.helper[PENDING_OFFSET_2103 + 1]])
+        }
+    }
+
+    #[test]
+    fn tick_2103_zhub_arrival_snaps_once_and_drains() {
+        let mut hub = Zhub::new(b"zhub", 5, [1.0, 2.0, 3.0]);
+        hub.run();
+        for (got, want) in hub.position().iter().zip([70.7053, 65.0, 64.4698]) {
+            assert!((got - want).abs() < 1e-3);
+        }
+        assert_eq!(hub.helper[HUB_FLAG_OFFSET_2103], 1);
+        assert_eq!(hub.pending(), 0);
+        let yaw = f32::from_le_bytes(
+            hub.client[YAW_OFFSET_2103..YAW_OFFSET_2103 + 4].try_into().unwrap());
+        assert_eq!(yaw, SNAP_YAW);
+        // The next tick does not move the player again.
+        hub.client[POSITION_OFFSET_2103..POSITION_OFFSET_2103 + 4]
+            .copy_from_slice(&9.0f32.to_le_bytes());
+        hub.run();
+        assert_eq!(hub.position()[0], 9.0);
+    }
+
+    #[test]
+    fn tick_2103_zhub_does_not_snap_without_an_arm() {
+        let mut hub = Zhub::new(b"zhub", 0, [1.0, 2.0, 3.0]);
+        hub.run();
+        assert_eq!(hub.position(), [1.0, 2.0, 3.0]);
+        assert_eq!(hub.helper[HUB_FLAG_OFFSET_2103], 1);
+        assert_eq!(hub.pending(), 0);
+    }
+
+    #[test]
+    fn tick_2103_other_dimensions_are_not_the_hub() {
         // A different dimension is not our Hub - and neither is the official
         // "hub" key, which the client folds into the Hall.
         for key in [&b"abcd"[..], b"hub\0"] {
-            client[KEY_AT..KEY_AT + 4].copy_from_slice(key);
-            unsafe {
-                tick_with(client.as_mut_ptr(), helper.as_mut_ptr(),
-                          &TICK_LAYOUT_2103)
-            };
-            assert_eq!(helper[HUB_FLAG_OFFSET_2103], 0);
+            let key: &[u8; 4] = key.try_into().unwrap();
+            let mut dimension = Zhub::new(key, 5, [1.0, 2.0, 3.0]);
+            dimension.run();
+            assert_eq!(dimension.position(), [1.0, 2.0, 3.0]);
+            assert_eq!(dimension.helper[HUB_FLAG_OFFSET_2103], 0);
+            assert_eq!(dimension.pending(), 5);
         }
     }
 }

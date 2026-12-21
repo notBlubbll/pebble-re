@@ -1828,6 +1828,10 @@ _H2103 = {
     "RESPAWN": 0x19C4C,
     "RESPAWN_Z": 0x19C54,
     "REALM": 0x6D00,
+    # Current realm key String (Vec layout cap +0, ptr +8, len +0x10): the
+    # native tick recognises the Hub DIMENSION by key `zhub`.
+    "REALM_KEY_PTR": 0x6D10,
+    "REALM_KEY_LEN": 0x6D18,
     "COINS": 0xD6F8,
     "FLY_CAP": 0x1A389,
     "FLY_TOGGLE": 0x19DF7,
