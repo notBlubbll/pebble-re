@@ -274,6 +274,10 @@ proxy's item-entity mirror.
 
 **Mod:** `slash-prefix` (0.6.7, 17 patches)
 
+Two of its hooks have opt-in native ports: `slash_prefix.router` (the
+`//replace`/`//copy`/`//paste` router) and `slash_prefix.tick` (the `/hub` snap).
+They behave exactly like the Python stubs; the main `/` rewrite stays Python.
+
 | Command | Behavior |
 |---|---|
 | `/c` | Force local creative mode via the client mode-apply routine `0x14031E5D0` (clears the spectator byte `0xB551`). |

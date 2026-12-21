@@ -349,6 +349,15 @@ the WorldEdit router becomes an inert `mov rcx,[rsp+0x70]; jmp 0x1400416AE`
 (replay + resume). The `.rsrc` helper is therefore unreachable in server mode
 and `//pos1` reaches the server's own WorldEdit verbatim.
 
+Three of these patches are superseded when the corresponding native hook is
+selected (`--native-mods slash_prefix.router,slash_prefix.tick`):
+`slash-we-replace` and `slash-we-replace-hook` by `slash_prefix.router`, and
+`tick-hook` by `slash_prefix.tick`. The WorldEdit router native handler has no
+launch-mode variant, so it is only selected in local routing; in server mode
+the Python inert router must stay. `spawn-helper` is still written (the chat
+stub jumps into it), so the tick handler shares its data at fixed VAs and the
+section-padding patches are all still required.
+
 | patch | location | original | replacement |
 |---|---|---|---|
 | `map-xdata-padding` | file offset `0x230` | `40 B6 1B 00` (`0x1BB640`) | `00 B8 1B 00` (`0x1BB800`) |
