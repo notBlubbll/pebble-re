@@ -10,11 +10,14 @@
 //! falls back to `mov rcx,r15; mov rdx,rdi; jmp 0x14003FB82`.
 //!
 //! The hook site is **mid-function** (the next instruction is a `call`), so it
-//! needs a mid-function entry: the handler chooses its continuation (epilogue
-//! or resume) and it reads the client from `[rsp+0x70]` at the hook site.
-//! Until that entry kind exists in the shared trampoline, only the decision
-//! logic, the effect boundary and their differential seam are ported here (no
-//! `registry()` hook yet); the Python stub stays enabled.
+//! uses the mid-function entry ([`Entry::Jmp`]): the handler chooses its
+//! continuation (epilogue or resume) and it reads the client from
+//! `[rsp+0x70]` at the hook site, which [`JmpContext::rsp`] exposes.
+
+use core::sync::atomic::{AtomicU64, Ordering};
+
+use crate::game;
+use crate::{Entry, Hook, JmpContext, ACTION_CONTINUE, ACTION_SKIP};
 
 pub const MOD_NAME: &str = "summon-1602";
 pub const HOOK_ID: &str = "summon_1602.dot_s";
@@ -344,10 +347,101 @@ pub unsafe extern "C" fn pebble_test_summon_1602(
     out.path
 }
 
-/// Unused until the mid-function entry lands; keeps the module linked into
-/// the DLL (and its constants documented) without registering a hook.
-pub fn registry() -> Vec<crate::Hook> {
-    Vec::new()
+/// The real game calls behind [`Effects`].
+struct GameEffects;
+
+impl Effects for GameEffects {
+    unsafe fn spawn(&mut self, container: *mut u8, registry: *mut u8,
+                    kind: u32, pos: *const f32) {
+        let call: SpawnFn = core::mem::transmute(game::va(SPAWN_VA));
+        call(container, registry, kind, pos)
+    }
+
+    unsafe fn spawn_critter(&mut self, manager: *mut u8, kind: u32,
+                            pos: *const f32) {
+        let call: SpawnCritterFn = core::mem::transmute(game::va(SPAWN_CRITTER_VA));
+        call(manager, kind, pos)
+    }
+
+    unsafe fn send_ping(&mut self, connection: *mut u8, message: *const u64) {
+        let call: SendFn = core::mem::transmute(game::va(SEND_VA));
+        call(connection, message)
+    }
+}
+
+/// Mob spawner signature: `(container, registry, kind, &pos)`.
+pub type SpawnFn = unsafe extern "C" fn(*mut u8, *mut u8, u32, *const f32);
+/// Critter spawner signature: `(manager, kind, &pos)`.
+pub type SpawnCritterFn = unsafe extern "C" fn(*mut u8, u32, *const f32);
+/// Connection send signature: `(connection, &message)`.
+pub type SendFn = unsafe extern "C" fn(*mut u8, *const u64);
+
+/// Continuation sled slot (displaced instructions + `jmp resume`), written by
+/// the launcher (manifest `original_export`).
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_SUMMON_1602: AtomicU64 = AtomicU64::new(0);
+/// Skip target slot, written by the launcher (manifest `skip_export`) and by
+/// the handler when it leaves the function.
+#[no_mangle]
+pub static PEBBLE_SKIP_SUMMON_1602: AtomicU64 = AtomicU64::new(0);
+
+/// Mid-function handler at `0x14003FB7C`.
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_summon_1602(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    if ctx.is_null() {
+        return ACTION_CONTINUE;
+    }
+    let state = &*ctx;
+    let client = core::ptr::read_unaligned(
+        (state.rsp as usize + CLIENT_STACK_OFFSET) as *const usize) as *mut u8;
+    let line = match (client.is_null(), state.r15, state.rdi) {
+        (true, _, _) | (_, 0, _) | (_, _, 0) => return ACTION_CONTINUE,
+        (false, line, len) => core::slice::from_raw_parts(line as *const u8, len as usize),
+    };
+    match apply(client, line, &mut GameEffects) {
+        Action::Fallback => ACTION_CONTINUE,
+        Action::Consumed => {
+            let target = game::va(EPILOGUE_VA) as u64;
+            if target != 0 {
+                PEBBLE_SKIP_SUMMON_1602.store(target, Ordering::Relaxed);
+            }
+            ACTION_SKIP
+        }
+    }
+}
+
+extern "C" {
+    fn pebble_tramp_summon_1602();
+}
+
+/// Export read by the launcher: holds the trampoline address.
+#[no_mangle]
+pub static PEBBLE_TRAMP_SUMMON_1602: unsafe extern "C" fn() = pebble_tramp_summon_1602;
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_summon_1602,
+    pebble_handler_summon_1602,
+    PEBBLE_ORIGINAL_SUMMON_1602,
+    PEBBLE_SKIP_SUMMON_1602
+);
+
+pub fn registry() -> Vec<Hook> {
+    vec![Hook {
+        id: HOOK_ID,
+        mod_name: MOD_NAME,
+        hook_va: HOOK_VA,
+        original: ORIGINAL,
+        entry: Entry::Jmp { resume: RESUME_VA, skip: EPILOGUE_VA },
+        trampoline_export: "PEBBLE_TRAMP_SUMMON_1602",
+        exclude_patches: &[
+            ("summon-1602", "hook"),
+            ("summon-1602", "stub"),
+            ("summon-1602", "name-table"),
+        ],
+    }]
 }
 
 #[cfg(test)]
@@ -485,5 +579,19 @@ mod tests {
         assert_eq!(rva(SPAWN_CRITTER_VA), 0xC9DED0);
         assert_eq!(rva(SEND_VA), 0x6BF720);
         assert_eq!(IMAGE_BASE + 0x3FB7C, HOOK_VA);
+    }
+
+    #[test]
+    fn registry_describes_the_dot_s_hook() {
+        let hooks = registry();
+        assert_eq!(hooks.len(), 1);
+        assert_eq!(hooks[0].id, HOOK_ID);
+        assert_eq!(hooks[0].mod_name, MOD_NAME);
+        assert_eq!(hooks[0].hook_va, HOOK_VA);
+        assert_eq!(hooks[0].entry, Entry::Jmp { resume: RESUME_VA, skip: EPILOGUE_VA });
+        assert_eq!(hooks[0].trampoline_export, "PEBBLE_TRAMP_SUMMON_1602");
+        assert_eq!(hooks[0].exclude_patches,
+                   &[("summon-1602", "hook"), ("summon-1602", "stub"),
+                     ("summon-1602", "name-table")]);
     }
 }

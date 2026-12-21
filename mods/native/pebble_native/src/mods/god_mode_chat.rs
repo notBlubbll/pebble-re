@@ -22,9 +22,17 @@
 //!
 //! The hook site is **mid-function**: the handler selects its continuation
 //! (call site, next hook, or epilogue) instead of returning to one resume
-//! address, and it reads the client from `[rsp+0x70]` at the hook site.
-//! Only the decision logic and its differential seam are ported until the
-//! mid-function entry kind is available; the Python stub stays enabled.
+//! address, and it reads the client from `[rsp+0x70]` at the hook site, which
+//! [`JmpContext::rsp`] exposes ([`Entry::Jmp`]).
+//!
+//! The displaced `test rdi,rdi; je` contains a relative branch, so the
+//! continuation sled must never run: every path returns `ACTION_SKIP` with the
+//! exact target written into the skip slot.
+
+use core::sync::atomic::{AtomicU64, Ordering};
+
+use crate::game;
+use crate::{Entry, Hook, JmpContext, ACTION_SKIP};
 
 pub const MOD_NAME: &str = "god-mode";
 pub const HOOK_ID: &str = "god_mode.chat";
@@ -267,10 +275,118 @@ impl Effects for Recorder<'_> {
     }
 }
 
-/// Unused until the mid-function entry lands; keeps the module linked into
-/// the DLL (and its constants documented) without registering a hook.
-pub fn registry() -> Vec<crate::Hook> {
-    Vec::new()
+/// The real game calls behind [`Effects`].
+struct GameEffects;
+
+impl Effects for GameEffects {
+    unsafe fn max_health(&mut self, client: *mut u8) -> i32 {
+        let call: MaxHealthFn = core::mem::transmute(game::va(MAX_HEALTH_VA));
+        call(client)
+    }
+
+    unsafe fn print(&mut self, client: *mut u8, text: &[u8]) {
+        let call: PrintFn = core::mem::transmute(game::va(PRINTER_VA));
+        call(client, text.as_ptr(), text.len())
+    }
+}
+
+/// Max-health routine signature: `(client) -> health`.
+pub type MaxHealthFn = unsafe extern "C" fn(*mut u8) -> i32;
+/// Chat printer signature: `(client, text, len)`.
+pub type PrintFn = unsafe extern "C" fn(*mut u8, *const u8, usize);
+
+/// Continuation sled slot (launcher-written, manifest `original_export`).
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_GOD_MODE_CHAT: AtomicU64 = AtomicU64::new(0);
+/// Skip target slot (launcher-written default, handler-selected per path).
+#[no_mangle]
+pub static PEBBLE_SKIP_GOD_MODE_CHAT: AtomicU64 = AtomicU64::new(0);
+
+/// Reads the client pointer at `[hook_rsp + 0x70]`.
+///
+/// # Safety
+/// `hook_rsp` is the hook site's stack pointer.
+unsafe fn client_at(hook_rsp: u64) -> *mut u8 {
+    core::ptr::read_unaligned((hook_rsp as usize + CLIENT_STACK_OFFSET) as *const usize)
+        as *mut u8
+}
+
+/// Store a live target in the skip slot when the module is mapped.
+fn select(target_va: usize) {
+    let target = game::va(target_va) as u64;
+    if target != 0 {
+        PEBBLE_SKIP_GOD_MODE_CHAT.store(target, Ordering::Relaxed);
+    }
+}
+
+/// Mid-function handler at `0x14003FB6D`.
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_god_mode_chat(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    if ctx.is_null() {
+        return ACTION_SKIP;
+    }
+    let state = &*ctx;
+    let line: &[u8] = if state.rdi == 0 {
+        &[]
+    } else if state.r15 == 0 {
+        // Fail closed: an unreadable line continues like ordinary chat.
+        select(RESUME_VA);
+        return ACTION_SKIP;
+    } else {
+        core::slice::from_raw_parts(state.r15 as *const u8, state.rdi as usize)
+    };
+    let target = match decide(line) {
+        Decision::Empty => EMPTY_TARGET_VA,
+        Decision::Pass => RESUME_VA,
+        _ => {
+            let client = client_at(state.rsp);
+            let flag = game::va(FLAG_VA);
+            if client.is_null() || flag.is_null() {
+                RESUME_VA
+            } else {
+                match apply(client, line, flag, &mut GameEffects) {
+                    Action::Consumed => EPILOGUE_VA,
+                    _ => RESUME_VA,
+                }
+            }
+        }
+    };
+    select(target);
+    ACTION_SKIP
+}
+
+extern "C" {
+    fn pebble_tramp_god_mode_chat();
+}
+
+/// Export read by the launcher: holds the trampoline address.
+#[no_mangle]
+pub static PEBBLE_TRAMP_GOD_MODE_CHAT: unsafe extern "C" fn() = pebble_tramp_god_mode_chat;
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_god_mode_chat,
+    pebble_handler_god_mode_chat,
+    PEBBLE_ORIGINAL_GOD_MODE_CHAT,
+    PEBBLE_SKIP_GOD_MODE_CHAT
+);
+
+/// Registry entry: only `chat-hook` is superseded.  The `stub` patch must stay
+/// applied - it writes the flag byte `0x142B8EAAB` both this handler and
+/// `god_mode.damage` read, and the launcher only makes that page writable
+/// because of it.
+pub fn registry() -> Vec<Hook> {
+    vec![Hook {
+        id: HOOK_ID,
+        mod_name: MOD_NAME,
+        hook_va: HOOK_VA,
+        original: ORIGINAL,
+        entry: Entry::Jmp { resume: RESUME_VA, skip: RESUME_VA },
+        trampoline_export: "PEBBLE_TRAMP_GOD_MODE_CHAT",
+        exclude_patches: &[("god-mode", "chat-hook")],
+    }]
 }
 
 #[cfg(test)]
@@ -413,5 +529,17 @@ mod tests {
         assert_eq!(rva(PRINTER_VA), 0x2C37B0);
         // The flag is the Python stub's tail byte and the pilot's FLAG_VA.
         assert_eq!(FLAG_VA, crate::mods::god_mode::FLAG_VA);
+    }
+
+    #[test]
+    fn registry_describes_the_chat_hook() {
+        let hooks = registry();
+        assert_eq!(hooks.len(), 1);
+        assert_eq!(hooks[0].id, HOOK_ID);
+        assert_eq!(hooks[0].mod_name, MOD_NAME);
+        assert_eq!(hooks[0].hook_va, HOOK_VA);
+        assert_eq!(hooks[0].entry, Entry::Jmp { resume: RESUME_VA, skip: RESUME_VA });
+        assert_eq!(hooks[0].trampoline_export, "PEBBLE_TRAMP_GOD_MODE_CHAT");
+        assert_eq!(hooks[0].exclude_patches, &[("god-mode", "chat-hook")]);
     }
 }

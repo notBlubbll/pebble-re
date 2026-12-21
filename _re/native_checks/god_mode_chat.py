@@ -13,14 +13,15 @@ The hook itself is not registered yet (the hook site is mid-function, see
 in the meantime.
 """
 import ctypes
+import gc
 import struct
 
 from mods.clientside.src import god_mode_1207 as bridge
 from _re.native_checks.common import map_memory
 
-CLIENT = 0x30000000
-INPUT = 0x50000000
-STACK = 0x40001000
+CLIENT = 0x11000000
+INPUT = 0x11100000
+STACK = 0x11200000
 MAX_HEALTH_RESULT = 28
 
 MESSAGES = (b"\xc2\xa7aGod mode enabled.", b"\xc2\xa7cGod mode disabled.",
@@ -105,14 +106,17 @@ def _assembly(text, flag=0, health=5):
     observed.flag = bytes(machine.mem_read(bridge.STUB_ADDRESS + bridge.FLAG_OFFSET, 1))[0]
     observed.health = struct.unpack(
         "<i", bytes(machine.mem_read(CLIENT + bridge.HEALTH_OFFSET, 4)))[0]
-    return {"path": observed.path, "flag": observed.flag,
-            "health": observed.health,
-            "max_health_client": (observed.max_health_client - CLIENT
-                                  if observed.max_health_client else 0),
-            "print": observed.print,
-            "print_client": (observed.print_client - CLIENT
-                             if observed.print_client else 0),
-            "print_len": observed.print_len}
+    result = {"path": observed.path, "flag": observed.flag,
+              "health": observed.health,
+              "max_health_client": (observed.max_health_client - CLIENT
+                                    if observed.max_health_client else 0),
+              "print": observed.print,
+              "print_client": (observed.print_client - CLIENT
+                               if observed.print_client else 0),
+              "print_len": observed.print_len}
+    del machine
+    gc.collect()  # unicorn engines are only released by the collector
+    return result
 
 
 def _native(dll):

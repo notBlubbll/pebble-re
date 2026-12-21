@@ -16,9 +16,9 @@ import struct
 from mods.clientside.src import summon_1602 as bridge
 from _re.native_checks.common import map_memory
 
-CLIENT = 0x20000000
-TEXT = 0x21000000
-STACK = 0x30008000
+CLIENT = 0x10000000
+TEXT = 0x10100000
+STACK = 0x10200000
 POSITION = (10.0, 64.0, 20.0)
 
 
@@ -46,7 +46,14 @@ def _assembly(text):
                                    UC_X86_REG_R15)
 
     machine = Uc(UC_ARCH_X86, UC_MODE_64)
-    for address, size in ((0x140000000, 0x3000000), (CLIENT, 0x20000),
+    for address, size in ((bridge.STUB_ADDRESS & ~0xFFF, 0x1000),
+                          (bridge.TABLE_ADDRESS & ~0xFFF, 0x1000),
+                          (bridge.SPAWN & ~0xFFF, 0x2000),
+                          (bridge.SPAWN_CRITTER & ~0xFFF, 0x2000),
+                          (bridge.SEND & ~0xFFF, 0x2000),
+                          (bridge.EPILOGUE & ~0xFFF, 0x2000),
+                          (bridge.RESUME & ~0xFFF, 0x2000),
+                          (CLIENT, 0x20000),
                           (TEXT, 0x1000), (STACK - 0x8000, 0x10000)):
         map_memory(machine, address, size)
     machine.mem_write(bridge.STUB_ADDRESS, bridge.STUB)

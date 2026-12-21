@@ -17,9 +17,9 @@ import struct
 from mods.mitm.commands import v_bridge_1207 as bridge
 from _re.native_checks.common import map_memory
 
-CLIENT = 0x30000000
-INPUT = 0x50000000
-STACK = 0x40001000
+CLIENT = 0x12000000
+INPUT = 0x12100000
+STACK = 0x12200000
 
 
 class Outcome(ctypes.Structure):

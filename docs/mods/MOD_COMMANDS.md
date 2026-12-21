@@ -115,6 +115,11 @@ validation, world state, and damage it chooses to send.
   suppresses the client's local damage path.
 - `god-mode` combines with all other shipped mods (it uses the mapped zero
   tail of `.reloc`).
+- **Native (opt-in):** `god_mode.chat` (`Entry::Jmp` at `0x14003FB6D`) replaces
+  the chat hook when requested - it supersedes only the `chat-hook` patch, the
+  stub that owns the flag byte stays - and `god_mode.damage` replaces the damage
+  hook. Enable them with `--native-mods god_mode.chat,god_mode.damage`;
+  `--no-native` restores the assembly stubs.
 - **1602 anchors:** chat hook `0x14003FB6D`; damage hook `0x1402A2BD0`
   (resume `0x1402A2BD6`); health field `0x145A4`; max-health routine
   `0x1400CF400`; realm discriminant `0x8570`. The damage hook also returns
@@ -238,6 +243,10 @@ proxy's item-entity mirror.
   [`docs/src/entities/ENTITIES.md`](../src/entities/ENTITIES.md)). It sends the `SUMMON_SYNC` ping so
   the server promotes this client to mob authority. The 1207
   `summon-unlocker` is obsolete and not loaded.
+- **Native (opt-in):** `summon_1602.dot_s` (`Entry::Jmp` at `0x14003FB7C`)
+  replaces the stub, the name table and the hook patch; enable it with
+  `--native-mods summon_1602.dot_s` (the Python stub is the oracle and comes
+  back with `--no-native`).
 - `.s item <item> [count] [x y z]` (also `/s item ...`, `.summon item ...`,
   `/summon item ...` after rewriting) is the proxy's item-entity mirror. It
   sends a server-visible `throw_ground_item`; coordinates are block-centered
@@ -371,6 +380,9 @@ handler is `0x14019FFA0` and the gate is `0x14019FFB0` (owner byte
   `0x14006CF8B`, offline `0x14006E238`, send `0x1406BF720`, done
   `0x14006ECD5`; the stub lives in PE header slack at `0x318`. In 1207 the
   hook was `0x14006880A` and send `0x1411A1A70`.
+- **Native (opt-in):** `v_trigger.vanish` (`Entry::Jmp` at `0x14006CF7C`)
+  replaces the stub and hook patches; enable it with
+  `--native-mods v_trigger.vanish`.
 
 ### Chat channels
 

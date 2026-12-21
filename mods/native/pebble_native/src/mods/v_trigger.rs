@@ -12,11 +12,19 @@
 //! * and otherwise writes the reserved ping nonce message at `[rsp+0x80]`,
 //!   sends it through `client+0x41F0` and jumps to `0x14006ECD5` (done).
 //!
-//! The hook site is **mid-function** and the stub has three exits, so it needs
-//! the mid-function entry kind (handler-selected continuation) and the
-//! hook-site `rsp` (the message buffer lives on the caller's stack).  Only the
-//! decision logic and its differential seam are ported until that entry kind
-//! is available; the Python stub stays enabled.
+//! The hook site is **mid-function** and the stub has three exits, so it uses
+//! the mid-function entry ([`Entry::Jmp`]): the handler selects the
+//! continuation, and `[rsp+0x80]` (the message buffer) is reachable through
+//! [`JmpContext::rsp`].
+//!
+//! The displaced `cmp ...; je` contains a relative branch, so the continuation
+//! sled must never run: every path returns `ACTION_SKIP` with the exact target
+//! written into the skip slot.
+
+use core::sync::atomic::{AtomicU64, Ordering};
+
+use crate::game;
+use crate::{Entry, Hook, JmpContext, ACTION_SKIP};
 
 pub const MOD_NAME: &str = "v-trigger";
 pub const HOOK_ID: &str = "v_trigger.vanish";
@@ -185,10 +193,90 @@ impl Effects for Recorder<'_> {
     }
 }
 
-/// Unused until the mid-function entry lands; keeps the module linked into
-/// the DLL (and its constants documented) without registering a hook.
-pub fn registry() -> Vec<crate::Hook> {
-    Vec::new()
+/// Connection send signature: `(connection, &message)`.
+pub type SendFn = unsafe extern "C" fn(*mut u8, *const u64);
+
+/// The real game call behind [`Effects`].
+struct GameEffects;
+
+impl Effects for GameEffects {
+    unsafe fn send(&mut self, connection: *mut u8, message: *const u64) {
+        let call: SendFn = core::mem::transmute(game::va(SEND_VA));
+        call(connection, message)
+    }
+}
+
+/// Continuation sled slot (launcher-written, manifest `original_export`).
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_V_TRIGGER: AtomicU64 = AtomicU64::new(0);
+/// Skip target slot (launcher-written default, handler-selected per path).
+#[no_mangle]
+pub static PEBBLE_SKIP_V_TRIGGER: AtomicU64 = AtomicU64::new(0);
+
+/// Store a live target in the skip slot when the module is mapped.
+fn select(target_va: usize) {
+    let target = game::va(target_va) as u64;
+    if target != 0 {
+        PEBBLE_SKIP_V_TRIGGER.store(target, Ordering::Relaxed);
+    }
+}
+
+/// Mid-function handler at `0x14006CF7C`.
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_v_trigger(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    if ctx.is_null() {
+        return ACTION_SKIP;
+    }
+    let state = &*ctx;
+    let client = state.r12 as *mut u8;
+    if client.is_null() {
+        select(RESUME_VA);
+        return ACTION_SKIP;
+    }
+    // A null text pointer with a nonzero length would fault in the stub; treat
+    // it as an empty line (the decision never reads it unless len == 2).
+    let line: &[u8] = if state.rdx == 0 || state.rax == 0 {
+        &[]
+    } else {
+        core::slice::from_raw_parts(state.rax as *const u8, state.rdx as usize)
+    };
+    let target = match apply(client, line, &mut GameEffects) {
+        Action::Offline => OFFLINE_VA,
+        Action::Connected => RESUME_VA,
+        Action::Done => DONE_VA,
+    };
+    select(target);
+    ACTION_SKIP
+}
+
+extern "C" {
+    fn pebble_tramp_v_trigger();
+}
+
+/// Export read by the launcher: holds the trampoline address.
+#[no_mangle]
+pub static PEBBLE_TRAMP_V_TRIGGER: unsafe extern "C" fn() = pebble_tramp_v_trigger;
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_v_trigger,
+    pebble_handler_v_trigger,
+    PEBBLE_ORIGINAL_V_TRIGGER,
+    PEBBLE_SKIP_V_TRIGGER
+);
+
+pub fn registry() -> Vec<Hook> {
+    vec![Hook {
+        id: HOOK_ID,
+        mod_name: MOD_NAME,
+        hook_va: HOOK_VA,
+        original: ORIGINAL,
+        entry: Entry::Jmp { resume: RESUME_VA, skip: RESUME_VA },
+        trampoline_export: "PEBBLE_TRAMP_V_TRIGGER",
+        exclude_patches: &[("v-trigger", "hook"), ("v-trigger", "stub")],
+    }]
 }
 
 #[cfg(test)]
@@ -283,5 +371,18 @@ mod tests {
         // The je displacement: HOOK_VA + 9 + 6 + rel32 == OFFLINE_VA.
         let rel = i32::from_le_bytes(ORIGINAL[11..15].try_into().unwrap());
         assert_eq!((HOOK_VA + 15) as i64 + i64::from(rel), OFFLINE_VA as i64);
+    }
+
+    #[test]
+    fn registry_describes_the_vanish_hook() {
+        let hooks = registry();
+        assert_eq!(hooks.len(), 1);
+        assert_eq!(hooks[0].id, HOOK_ID);
+        assert_eq!(hooks[0].mod_name, MOD_NAME);
+        assert_eq!(hooks[0].hook_va, HOOK_VA);
+        assert_eq!(hooks[0].entry, Entry::Jmp { resume: RESUME_VA, skip: RESUME_VA });
+        assert_eq!(hooks[0].trampoline_export, "PEBBLE_TRAMP_V_TRIGGER");
+        assert_eq!(hooks[0].exclude_patches,
+                   &[("v-trigger", "hook"), ("v-trigger", "stub")]);
     }
 }
