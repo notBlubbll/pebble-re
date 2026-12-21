@@ -1,0 +1,47 @@
+{
+  "_comment": "Prototype mob_frame examples for a server-driven Hall snowman (docs/builds/2103/mob-frame-schemas.md). The folk blobs are real captured NPC records re-encoded at Hall positions with the reference codec; the kind/appearance bytes (b0,b1,b2) are unverified.",
+  "standing": {
+    "type": "mob_frame",
+    "frame": {
+      "t": 123450,
+      "full": true,
+      "town": true,
+      "folk": "58vO/B0BAAjARoBBwEAAANGMAgAAAAjARoBBwEAAwEaAQcBAAA"
+    },
+    "_decoded_folk": [
+      {"id": 8045962727, "b0": 1, "b1": 0, "b2": 8, "x": 4512, "y": 4160, "z": 4128,
+       "w16": 0, "f": 34385, "g": 0, "h": 0, "i": 0,
+       "vec": [4512, 4160, 4128, 0, 4512, 4160, 4128, 0]}
+    ],
+    "_world": "Hall cell (70,64) centre, feet y=65, yaw 0"
+  },
+  "walking": {
+    "type": "mob_frame",
+    "frame": {
+      "t": 123550,
+      "town": true,
+      "folk": "58vO/B0BAAjAR4BBwEAAQNGMAgAAAAjAR4BBwEAAwEeAQcBAAA"
+    },
+    "_decoded_folk": [
+      {"id": 8045962727, "b0": 1, "b1": 0, "b2": 8, "x": 4576, "y": 4160, "z": 4128,
+       "w16": 16384, "f": 34385, "g": 0, "h": 0, "i": 0,
+       "vec": [4576, 4160, 4128, 0, 4576, 4160, 4128, 0]}
+    ],
+    "_world": "Hall cell (71,64) centre, yaw +pi/2 (w16 = 16384 = 0.25 turn)"
+  },
+  "remove": {
+    "type": "mob_frame",
+    "frame": {"t": 124000, "town": true, "folk_gone": [8045962727]}
+  },
+  "real_captured_mobs": {
+    "_source": "_re/captures/server-20261217-011157-444481.log line 4055 (official server, home realm)",
+    "type": "mob_frame",
+    "frame": {
+      "t": 42483,
+      "full": true,
+      "mobs": "nP+d7AgDAP/AngGAQsCRAqItgIAQAAAAEMgByAEAAADHAQAAAAAAyAEAAADIAQ",
+      "town": true,
+      "folk": "lMu9szwDAADAMIBCwN4BD4IAAAAABMAwgELA3gEA"
+    }
+  }
+}

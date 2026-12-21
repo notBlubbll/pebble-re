@@ -76,6 +76,16 @@ Entity documentation for 2103:
   actor) AI in full: record layout, state machine, wander, constants;
   [`mob-ai-snowfolk.json`](mob-ai-snowfolk.json) is the machine-readable
   summary.
+- [`mob-frame-schemas.md`](mob-frame-schemas.md) - the `mob_frame` wire
+  schemas: the 12 frame fields, the base64 + LEB128 codec of `mobs`/`folk`,
+  `shops`/`noises`/`sent`/`folk_gone`, follower materialisation and
+  interpolation, and the server-as-sender constraints;
+  [`mob-frame-snowman-example.json`](mob-frame-snowman-example.json) is the
+  prototype frame set.
+- [`folk-track-to-actor.md`](folk-track-to-actor.md) - whether `folk` records
+  can drive NPC actors (they cannot: the folk map has no actor reader), the
+  record field semantics that are proven, actor ids vs folk ids, and the
+  marker-based spec for a server-steered Hub snowman.
 
 ## Client field shifts (2001 -> 2103)
 

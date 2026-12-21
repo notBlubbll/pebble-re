@@ -19,6 +19,7 @@ import unittest
 ROOT = Path(__file__).resolve().parent
 PLAYER = "00000000000000000000000000000002"
 HALL = {"kind": "hall"}
+HUB_DIM = {"kind": "dimension", "key": "zhub"}
 
 
 def cell(x, y, z, state):
@@ -178,18 +179,18 @@ class HallCommand(unittest.TestCase):
         self.assertEqual(msg["message"][:2], "\x01\x02", msg)
         return msg["message"][3:]
 
-    def join(self, command):
+    def join(self, command, realm=HALL):
         self.wire.send({"type": "chat", "text": command})
         joined = self.wire.until("joined")
-        self.assertEqual(joined["realm"], HALL)
+        self.assertEqual(joined["realm"], realm)
         return joined
 
-    def snapshot(self):
-        self.wire.send({"type": "get_block_snapshot", "realm": HALL})
+    def snapshot(self, realm=HALL):
+        self.wire.send({"type": "get_block_snapshot", "realm": realm})
         data = b""
         while True:
             msg = self.wire.until("block_snapshot_cells")
-            self.assertEqual(msg["realm"], HALL)
+            self.assertEqual(msg["realm"], realm)
             data += base64.b64decode(msg["cells"])
             if msg["complete"]:
                 return data
@@ -210,9 +211,9 @@ class HallCommand(unittest.TestCase):
         self.assertNotIn("teleported", [m["type"] for m in self.wire.pending])
         self.wire.pending.clear()
 
-        self.join(".hub")
-        self.assertEqual(self.notice(), "Joining Hall")
-        self.assertEqual(self.snapshot(), HUB_RAW)
+        self.join(".hub", HUB_DIM)
+        self.assertEqual(self.notice(), "Joining the Hub")
+        self.assertEqual(self.snapshot(HUB_DIM), HUB_RAW)
 
         # Slash form without the slash-prefix mod reaches the same command.
         self.join("/hall")
@@ -248,9 +249,9 @@ class HallCommand(unittest.TestCase):
         self.assertEqual(fix["edits"], [{"position": [5, 64, 5], "state": 192}])
         self.assertEqual(self.notice(), "The real Hall is read-only.")
 
-        self.join(".hub")
+        self.join(".hub", HUB_DIM)
         self.notice()
-        hub_raw = self.snapshot()
+        hub_raw = self.snapshot(HUB_DIM)
         self.assertNotIn((5, 64, 5), decode_cells(hub_raw))
         self.assertFalse((Path(self.tmp.name) / "s0" / "realm_hall_real-hall" / "edits.json").exists())
 

@@ -88,6 +88,25 @@ portal previews OUR Hub (one bounded `realm_peek` page around the arrival
 point) from any session and entering it joins OUR Hall exactly like `.hub`;
 `/hub`, `.home` and `.go hall` keep their normal meaning.
 
+The Hub is also served as a hidden dimension `{"kind":"dimension","key":"zhub"}`
+(title `Hub`) sharing the SAME world record and storage key (`hall`) as the Hall
+alias. The key is not `hub`: the 2103 client normalises a realm key of exactly
+`hub` to `hall`. It is omitted from the realm directory and the
+`.realm`/`.go`/`.random` resolvers but is joinable by name.
+`/hub` (`.hub`) joins it read-only (`editable:false`) and the server then sends
+`teleported` with the arrival point (`PEBBLE_HALL_CELLS`' spawn file, default
+`[70.7053, 65.0, 64.4698]`); the frame has no yaw field. `/edit` (`.edit`) is
+admin-only (`Hub editing is admin-only.` otherwise) and joins it with
+`editable:true`; block and sign edits there are stored once and broadcast to
+every client in BOTH refs, while `/hub` acknowledges and reverts them with
+`The Hub is read-only here; use /edit.`. `/hubportal [x y z]` (`.hubportal`,
+admin debug) opens a stand portal in the current realm whose destination is
+`zhub` (default cell: 4 blocks ahead of the pose along its yaw, snapped to the
+floor) and replies `Hub portal opened at x, y, z.`.
+A `peek_realm` for `zhub` pages OUR merged map nearest-first with an opaque
+`next` cursor; the page size is `PEBBLE_HUB_PEEK_PAGE` (default 64) and can be
+changed at runtime through `GET`/`POST /v1/hub/peek_page` on the admin API.
+
 The client's Hall world is 128x128x127: Hall snapshot cells must stay within
 x/z `0..127` and y `1..127`, sorted by x/y/z, and avoid block id 9 (bedrock)
 and block ids >= 304, which reset the client connection. The server decodes
@@ -252,7 +271,7 @@ following server-side mechanisms:
   (senderless `styled_chat`) or `error` (plain error line);
   `PEBBLE_COMMAND_NOTICE_COLOR` sets the local color code (default `7`). The
   C# server mirrors this with the profile keys `commandNotice` /
-  `commandNoticeColor`. `.hub` replies `Joining Hall`. The `CHEATS` line
+  `commandNoticeColor`. `.hub` replies `Joining the Hub`. The `CHEATS` line
   remains only on the official-server proxy. Without the clientside mod the
   marker line shows as a red error line (same fallback as the join notices).
 
@@ -271,10 +290,11 @@ following server-side mechanisms:
 - `PEBBLE_SYNC_SIM`: **keep**. The 2026121602 client still speaks
   `mob_frame`, `mob_roles`, `living_mobs`, `clock` and `shots`; this is a
   multi-client emulation feature, not a client workaround. In the Hub the
-  relayed `mob_frame` drops `folk`/`folk_gone`/`shops`/`mobs`/`full` (noises
-  and events still relay): Hub creatures are client-owned, so a joining
-  client's frame or an authority handoff can never remove or replace another
-  client's creatures, and the fixed shopkeepers keep their points.
+  relayed `mob_frame` drops `folk`/`folk_gone`/`shops` (noises and events still
+  relay, and `mobs`/`full` are now relayed): the fixed shopkeepers keep their
+  points, while the single Hub mob authority's creature state is shared. The
+  `0x11` potling cycle goes only to that authority and is resent after a
+  handover.
 - `SUMMON_SYNC_NONCE`: **keep the server-side nonce**. The 1602
   `summon-1602` clientside mod handles `/summon <mob>` / `.s <mob>` for the
   27 known 1602 mob kinds `0..26`, spawns locally through `0x140CD6670` and
@@ -282,8 +302,10 @@ following server-side mechanisms:
    (OUR Hub keeps its current authority: Hub mobs are client-owned).
    `.s item ...` still reaches the proxy's summon-item mirror.
 - **Hall snowman and other Hub markers:** server-owned clientside mods in
-  `znw_pb-server/mods` (marker bytes `0x01 0x10..0x1F`); this emulator no
-  longer sends them. See `znw_pb-server/mods/README.md`.
+  `znw_pb-server/mods` (marker bytes `0x01 0x10..0x1F`). The snowman marker is
+  the C# server's; the Python parity server sends the `0x11` potling cycle to
+  the Hub authority when `PEBBLE_HUB_POTLINGS=1` (default off). See
+  `znw_pb-server/mods/README.md`.
 - Pose/`poses_moving` relay: **keep**. Both `pose` and `pose_motion` still
   exist in 1602 and head pitch travels in `motion`. With the server's +1
   `PBMOTN` reply the clientside `pose-motion` NOP mod is **redundant**.

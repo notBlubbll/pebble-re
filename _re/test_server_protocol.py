@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parent
 PLAYER = "00000000000000000000000000000002"
 HOME = {"kind": "home", "owner": PLAYER}
 HALL = {"kind": "hall"}
+HUB_DIM = {"kind": "dimension", "key": "zhub"}
 DIM = {"kind": "dimension", "key": "book-0123456789abcdef"}
 FLAT = "flat-" + PLAYER
 
@@ -1922,7 +1923,7 @@ class ServerProtocol(unittest.TestCase):
             self.wire.send({"type": "mob_frame", "frame": frame})
             msg = other.until("mob_frame")
             self.assertEqual((msg["realm"], msg["frame"], msg["notes"]),
-                             (HALL, {"t": 1, "town": True}, []))
+                             (HALL, {"t": 1, "town": True, "mobs": "synthetic"}, []))
             hit = {"i": 1, "damage": 2, "from": [1.0, 2.0, 3.0]}
             other.send({"type": "mob_hit", "hit": hit})
             hit_msg = self.wire.until("mob_hit")
@@ -1984,7 +1985,7 @@ class ServerProtocol(unittest.TestCase):
                      "notes": [["peer-id", [note]]]}
             self.wire.send({"type": "mob_frame", "frame": frame})
             relayed = other.until("mob_frame")
-            self.assertEqual(relayed["frame"], {"t": 5, "town": True})
+            self.assertEqual(relayed["frame"], {"t": 5, "town": True, "mobs": "abc"})
             self.assertEqual(relayed["notes"], [note])
             shots = [{"kind": "arrow", "position": [1.0, 2.0, 3.0],
                       "velocity": [0.0, 1.0, 0.0]}]
@@ -2074,15 +2075,16 @@ class ServerProtocol(unittest.TestCase):
                 self.assertNotEqual(msg.get("type"), "mob_roles")
                 if msg.get("type") == "pong" and msg.get("nonce") == 88:
                     break
-            # Hub frames never replace a peer's creatures: mobs, full, folk,
-            # folk_gone and shops stay local; noises still relay.
+            # Hub frames keep the authority's mob list and full flag; only the
+            # shopkeeper folk/shops state stays local. Noises still relay.
             frame = {"t": 7, "full": True, "town": True, "mobs": "pig",
                      "folk": "Rk9MSw==", "folk_gone": ["x"], "shops": [],
                      "noises": [{"n": "slime_squish"}]}
             self.wire.send({"type": "mob_frame", "frame": frame})
             relayed = other.until("mob_frame")
             self.assertEqual(relayed["frame"],
-                             {"t": 7, "town": True, "noises": [{"n": "slime_squish"}]})
+                             {"t": 7, "town": True, "full": True, "mobs": "pig",
+                              "noises": [{"n": "slime_squish"}]})
             # Outside the Hub the authority handoff still happens.
             self.join(HOME)
             other.send({"type": "join", "realm": HOME})
@@ -3443,13 +3445,13 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(self.wire.until("error"),
                          {"type": "error", "message": "\x01\x027Joining Home"})
         self.wire.send({"type": "channel_chat", "text": ".hub", "global": True})
-        self.assertEqual(self.wire.until("joined")["realm"], HALL)
+        self.assertEqual(self.wire.until("joined")["realm"], HUB_DIM)
         self.assertEqual(self.wire.until("error"),
-                         {"type": "error", "message": "\x01\x027Joining Hall"})
+                         {"type": "error", "message": "\x01\x027Joining the Hub"})
         self.wire.send({"type": "channel_chat", "text": ".seed", "global": True})
         self.assertEqual(self.wire.until("error"),
                          {"type": "error",
-                          "message": "\x01\x027Seed: none (the Hall has no seed)."})
+                          "message": "\x01\x027Seed: none (the Hub has no terrain seed)."})
         # Command replies never carry the legacy CHEATS sender name.
         self.wire.send({"type": "ping", "nonce": 0x48454144})
         self.wire.wait_pong(0x48454144)
@@ -3487,18 +3489,19 @@ class ServerProtocol(unittest.TestCase):
                 self.wire.send({"type": "channel_chat", "text": ".seed", "global": True})
                 self.assertEqual(self.wire.until(frame_type), frame)
                 if env.get("PEBBLE_COMMAND_NOTICE") == "cheats":
-                    # Already in the Hall: the join is a no-op, so only the
-                    # notice goes out - no second joined frame.
+                    # /hub switches from the Hall alias to the hidden Hub
+                    # dimension: one join is replayed, then the notice.
                     mark = len(self.wire.pending)
                     self.wire.send({"type": "channel_chat", "text": ".hub", "global": True})
                     self.wire.send({"type": "ping", "nonce": 0x48554200})
                     self.wire.wait_pong(0x48554200)
                     frames = self.wire.pending[mark:]
                     self.assertIn({"type": "styled_chat",
-                                   "from": {"id": "f" * 32, "name": "CHEATS", "realm": HALL},
-                                   "text": "Joining Hall", "global": False,
+                                   "from": {"id": "f" * 32, "name": "CHEATS", "realm": HUB_DIM},
+                                   "text": "Joining the Hub", "global": False,
                                    "style": "pebble"}, frames)
-                    self.assertEqual([m for m in frames if m["type"] == "joined"], [])
+                    joined = [m for m in frames if m["type"] == "joined"]
+                    self.assertEqual([m["realm"] for m in joined], [HUB_DIM])
 
     def test_reference_worlds_shop_and_leaderboard(self):
         self.wire.send({"type": "list_realms"})

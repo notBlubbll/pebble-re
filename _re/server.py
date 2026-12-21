@@ -2572,12 +2572,21 @@ def broadcast_blocks_changed(r, revision, by, edits, chest_cells, ack_edits=None
 def broadcast_realm(realm, packet, exclude=None):
     with lock:
         for ident, peer in list(SESSIONS.items()):
-            if not peer.get("joined") or peer.get("realm") != realm:
+            if not peer.get("joined") or realm_key(peer.get("realm")) != realm_key(realm):
                 continue
             if ident == exclude:
                 continue
+            out = packet
+            peer_realm = peer.get("realm")
+            # The 1602 client matches realm fields against its joined realm:
+            # a Hub client in the Hall alias must see {"kind":"hall"} even for
+            # an edit made through the hidden dimension.
+            if (peer_realm != realm and isinstance(packet, dict)
+                    and "realm" in packet):
+                out = dict(packet)
+                out["realm"] = peer_realm
             try:
-                send(CLIENTS[ident], packet)
+                send(CLIENTS[ident], out)
             except (OSError, KeyError):
                 pass
 
@@ -2869,6 +2878,85 @@ def send_portal_snapshot(c, r, viewer_id):
         if lead is not None:
             send(c, {"type": "portal_lead", "player": owner,
                      "id": pid, "lead": lead})
+
+
+def hubportal_front_cell(state, realm):
+    """Floor-snapped cell 4 blocks ahead of the pose along its yaw."""
+    pos = state.get("pos")
+    yaw = state.get("yaw", 0.0)
+    if (not (isinstance(pos, list) and len(pos) == 3)
+            or not all(finite_number(v) for v in pos) or not finite_number(yaw)):
+        return None
+    x = math.floor(pos[0] - math.sin(yaw) * 4.0)
+    z = math.floor(pos[2] - math.cos(yaw) * 4.0)
+    feet = math.floor(pos[1])
+    top = min(127 if is_hub(realm) else 255, feet + 3)
+    for probe in range(top, max(-1, feet - 9), -1):
+        if current_block_state(realm, (x, probe, z)):
+            return [x, probe + 1, z]
+    return [x, max(0, min(255, feet)), z]
+
+
+def hubportal_command(c, state, arg_text):
+    """`.hubportal [x y z]` (admin debug): open a portal to the Hub dimension.
+
+    Creates the portal server-side (a background client cannot place a block
+    by hand), echoes portal_opened/portal_lead to the caller and relays the
+    lead to the other players exactly like a player-created portal.
+    """
+    if not is_admin(state):
+        command_notice(c, state, "That command is admin-only.")
+        return
+    realm = state.get("realm")
+    if not state.get("id") or not isinstance(realm, dict):
+        command_notice(c, state, "Join a world first.")
+        return
+    parts = (arg_text or "").split()
+    if len(parts) == 3:
+        try:
+            pos = [int(p) for p in parts]
+        except ValueError:
+            command_notice(c, state, "Use /hubportal [x y z].")
+            return
+    elif not parts:
+        pos = hubportal_front_cell(state, realm)
+        if pos is None:
+            command_notice(c, state, "Position is not available yet.")
+            return
+    else:
+        command_notice(c, state, "Use /hubportal [x y z].")
+        return
+    if not (0 <= pos[0] <= 65535 and 0 <= pos[2] <= 65535 and 0 <= pos[1] <= 255):
+        command_notice(c, state, "Position is out of range.")
+        return
+    key = realm_key(realm)
+    with lock:
+        entries = portal_state(key)
+        pid = (1 << 63) + sum(1 for e in entries if e.get("owner") == state["id"])
+        while find_portal(entries, state["id"], pid) is not None:
+            pid += 1
+        portal = {"id": pid, "tint": [150, 150, 162],
+                  "shape": {"kind": "stand", "stands": [list(pos)], "axis": 0}}
+        lead = {"realm": {"kind": "dimension", "key": HUB_KEY},
+                "open_both": True, "exit_open_both": False}
+        entry = find_portal(entries, state["id"], pid)
+        if entry is None:
+            entry = {"owner": state["id"], "id": pid, "portal": portal, "lead": lead}
+            if len(entries) >= PORTALS_MAX_ENTRIES:
+                entries.pop(0)
+            entries.append(entry)
+        else:
+            entry["portal"] = portal
+            entry["lead"] = lead
+        save_portals(key)
+        claim_portal(state, pid)
+    send(c, {"type": "portal_opened", "player": state["id"],
+             "portal": portal, "fresh": True})
+    send(c, {"type": "portal_lead", "player": state["id"],
+             "id": pid, "lead": lead})
+    broadcast_realm(realm, {"type": "portal_lead", "player": state["id"],
+                            "id": pid, "lead": lead}, exclude=state["id"])
+    command_notice(c, state, f"Hub portal opened at {pos[0]}, {pos[1]}, {pos[2]}.")
 
 
 def handle_portal_opened(c, state, msg):
@@ -3357,6 +3445,8 @@ def send_realm_list(c, state=None):
 def realm_info_text(state):
     realm = state.get("realm") or {"kind": "hall"}
     kind = realm.get("kind")
+    if is_hub_dimension(realm):
+        return "Realm: Hub (hidden dimension)"
     if is_real_hall(realm):
         return "Realm: the real Hall (official snapshot, read-only)"
     if kind == "hall":
@@ -3393,6 +3483,8 @@ def realm_info_text(state):
 def current_seed_text(state):
     """Human-readable current realm seed for `.seed` / `/seed`."""
     realm = state.get("realm") or {"kind": "hall"}
+    if is_hub_dimension(realm):
+        return "Seed: none (the Hub has no terrain seed)."
     if realm.get("kind") == "hall":
         return "Seed: none (the Hall has no seed)."
     with lock:
@@ -4724,8 +4816,16 @@ def dot_command(c, state, text):
                                     "friends": head == ".friends"},
                          discord_explicit=head == ".global")
     elif head == ".hub" and len(parts) == 1:
-        join_realm(c, state, {"kind": "hall"})
-        command_notice(c, state, "Joining Hall")
+        join_realm(c, state, {"kind": "dimension", "key": HUB_KEY}, hub_editable=False)
+        command_notice(c, state, "Joining the Hub")
+    elif head == ".hubportal":
+        hubportal_command(c, state, arg_text)
+    elif head == ".edit" and len(parts) == 1:
+        if not is_admin(state):
+            command_notice(c, state, "Hub editing is admin-only.")
+        else:
+            join_realm(c, state, {"kind": "dimension", "key": HUB_KEY}, hub_editable=True)
+            command_notice(c, state, "Joining the Hub in edit mode")
     elif head == ".hall" and len(parts) == 1:
         join_realm(c, state, REAL_HALL)
         command_notice(c, state, "Joining the real Hall")
@@ -4888,7 +4988,7 @@ def refresh_sim(realm, prefer=None):
         key = realm_key(realm)
         sim = SIM_REALMS.setdefault(key, {"leader": None, "clock": None})
         peers = [ident for ident, peer in SESSIONS.items()
-                 if peer.get("joined") and peer.get("realm") == realm and ident in CLIENTS]
+                 if peer.get("joined") and realm_key(peer.get("realm")) == key and ident in CLIENTS]
         previous = sim["leader"]
         # Spectator clients do not simulate mobs; prefer a non-spectator peer
         # as authority (earliest-connected wins among equals). `prefer` lets a
@@ -4897,8 +4997,9 @@ def refresh_sim(realm, prefer=None):
         pool = active or peers
         # A Hub join never demotes the parked clients: Hub creatures are owned
         # locally, so an authority change (even to/from a spectator) must not
-        # drop them. Keep the previous leader while it is here.
-        if is_hub(realm) and previous in peers:
+        # drop them. Keep the previous leader while it is an active peer; a
+        # spectator authority is replaced (it runs no potlings).
+        if is_hub(realm) and previous in active:
             sim["leader"] = previous
         elif prefer and prefer in pool:
             sim["leader"] = prefer
@@ -4922,6 +5023,10 @@ def refresh_sim(realm, prefer=None):
                                          "lead": ident == leader, "clock": sim["clock"], "snap": True})
             except (OSError, KeyError):
                 pass
+        # The potling cycle follows the authority: resend the current cycle
+        # right after the lead clock so ids stay matchable across a handover.
+        if changed and is_hub(realm):
+            hub_potling_join(key)
 
 def promote_sim_authority(state):
     """Make a follower that spawned a mob locally the realm's authority."""
@@ -5003,13 +5108,11 @@ def relay_sim(state, msg):
             # client-placed NPCs. Relaying another client's folk/shops state
             # lets its simulation re-home them: on an authority handoff the
             # survivor applies the departed client's last frame and the
-            # shopkeepers walk off their shop positions. The Hub's creatures
-            # are client-owned (potlings are shared only through their
-            # deterministic ids), so the mob list and the full-frame replace
-            # flag stay local too: an authority change must never remove or
-            # replace another client's Hub creatures. Noises/events still sync.
+            # shopkeepers walk off their shop positions. The mob list and the
+            # full-frame replace flag ARE relayed now: the Hub has one mob
+            # authority and its frame is the shared creature state.
             if is_hub(realm):
-                for key in ("folk", "folk_gone", "shops", "mobs", "full"):
+                for key in ("folk", "folk_gone", "shops"):
                     frame.pop(key, None)
             if len(json.dumps(frame, separators=(",", ":"))) > 262144:
                 return
@@ -5018,11 +5121,18 @@ def relay_sim(state, msg):
             packet = {"type": "mob_frame", "realm": realm,
                       "frame": frame, "notes": notes}
         for ident, peer in list(SESSIONS.items()):
-            if ident != state["id"] and peer.get("joined") and peer.get("realm") == realm:
-                try:
-                    send(CLIENTS[ident], packet)
-                except (OSError, KeyError):
-                    pass
+            if ident == state["id"] or not peer.get("joined"):
+                continue
+            if realm_key(peer.get("realm")) != realm_key(realm):
+                continue
+            out = packet
+            if peer.get("realm") != realm:
+                out = dict(packet)
+                out["realm"] = peer.get("realm")
+            try:
+                send(CLIENTS[ident], out)
+            except (OSError, KeyError):
+                pass
 
 
 def relay_shots(state, shots):
@@ -5089,6 +5199,78 @@ def relay_mob_hit(state, hit):
                 send(CLIENTS[leader], packet)
             except (OSError, KeyError):
                 pass
+
+HUB_POTLING = {"cycle": 0, "realms": {}, "immediate": set()}
+
+
+def hub_potling_cycle_message(cycle):
+    """0x01 0x11 C<letter>#<cycle>: the Hub cycle marker (chat_notice slot)."""
+    return ("\u0001\u0011C" + chr(ord("A") + abs(cycle) % 26)
+            + "#" + format(abs(cycle) & 0x7FFFF, "08x"))
+
+
+def hub_potling_join(key):
+    HUB_POTLING["immediate"].add(key)
+
+
+def hub_potling_tick(now=None):
+    """Send the current cycle to the Hub's mob authority only.
+
+    The authority is the realm's SIM_REALMS leader (shared by the Hall alias
+    and the hidden dimension). No authority -> no potlings. A handover or a
+    join resends the current cycle so every client's deterministic potling ids
+    stay matchable.
+    """
+    if not HUB_POTLINGS_ENABLED:
+        return
+    now = time.monotonic() if now is None else now
+    with lock:
+        groups = {}
+        for ident, peer in SESSIONS.items():
+            if not (peer.get("joined") and is_hub(peer.get("realm")) and ident in CLIENTS):
+                continue
+            groups.setdefault(realm_key(peer.get("realm")), []).append(ident)
+        realms = HUB_POTLING["realms"]
+        for key in list(realms):
+            if key not in groups:
+                realms.pop(key, None)
+        HUB_POTLING["immediate"] &= set(groups)
+        for key, idents in groups.items():
+            leader = SIM_REALMS.get(key, {}).get("leader")
+            authority = [i for i in idents
+                         if i == leader and SESSIONS[i].get("pos") is not None]
+            if not authority:
+                continue
+            spawner = authority[0]
+            entry = realms.get(key)
+            immediate = key in HUB_POTLING["immediate"]
+            if entry is None:
+                realms[key] = [now + 60.0, spawner]
+            elif now >= entry[0]:
+                HUB_POTLING["cycle"] += 1
+                realms[key] = [now + 60.0, spawner]
+            elif immediate or entry[1] != spawner:
+                realms[key] = [entry[0], spawner]
+            else:
+                continue
+            HUB_POTLING["immediate"].discard(key)
+            cycle = HUB_POTLING["cycle"]
+            try:
+                send(CLIENTS[spawner], {"type": "error",
+                                        "message": hub_potling_cycle_message(cycle)})
+            except (OSError, KeyError):
+                pass
+            log(f"hub potling cycle {cycle} sent to authority {spawner} in {key}")
+
+
+def hub_potling_loop():
+    while True:
+        try:
+            hub_potling_tick()
+        except Exception as exc:  # the loop must survive a bad frame
+            log(f"hub potling loop error: {exc!r}")
+        time.sleep(1.0)
+
 
 def relay_player_hit(state, target_id, hit):
     """Same-realm PvP hit relay; client remains the damage authority."""
@@ -5258,7 +5440,17 @@ def admin_status():
     with lock:
         players = sorted((s["name"] for s in SESSIONS.values() if s.get("joined")),
                          key=str.casefold)
-        return {"players": players, "online": len(players)}
+        return {"players": players, "online": len(players),
+                "peek_page_size": HUB_PEEK_PAGE_CONFIG["size"]}
+
+
+def admin_hub_peek(size=None):
+    """Read or set the Hub peek page size at runtime (admin API)."""
+    if size is not None:
+        if (type(size) is not int or not 1 <= size <= 4096):
+            return None
+        HUB_PEEK_PAGE_CONFIG["size"] = size
+    return {"peek_page_size": HUB_PEEK_PAGE_CONFIG["size"]}
 
 
 def admin_online():
@@ -5497,6 +5689,9 @@ def handle(c, addr):
                     join_realm(c, state, target)
             elif t == "peek_realm":
                 r = msg.get("realm") or realm
+                if isinstance(r, dict) and is_hub_dimension(r):
+                    send_hub_dimension_peek(c, state, msg)
+                    continue
                 if isinstance(r, dict) and r.get("kind") == "hall":
                     send_hub_peek(c, state, msg)
                     continue
@@ -5597,6 +5792,8 @@ def handle(c, addr):
                 if isinstance(pos, list) and len(pos) == 3:
                     state["pos"] = pos
                     state["yaw"] = msg.get("yaw", 0.0)
+                    if is_hub(state.get("realm")):
+                        hub_potling_join(realm_key(state.get("realm")))
                     if state.get("awaiting_pose"):
                         arm_notice_window(state)
                     broadcast_pose(state, motion)
@@ -5664,8 +5861,10 @@ def handle(c, addr):
                 r = msg.get("realm") if isinstance(msg.get("realm"), dict) else realm
                 if r != state.get("realm"):
                     r = realm
-                if is_real_hall(r):
-                    command_notice(c, state, "The real Hall is read-only.")
+                if is_real_hall(r) or (is_hub_dimension(r) and not state.get("hub_editable")):
+                    command_notice(c, state, "The real Hall is read-only."
+                                   if is_real_hall(r)
+                                   else "The Hub is read-only here; use /edit.")
                     pos = msg.get("position")
                     send(c, {"type": "sign_rejected", "realm": r,
                              "entry": {"position": pos if isinstance(pos, list) else [0, 0, 0],
@@ -5703,7 +5902,8 @@ def handle(c, addr):
                         # is only the lost-update guard). A non-zero expected is still
                         # checked, and the real Hall never reaches this point.
                         untracked = (expected == 0 and isinstance(cur, dict)
-                                     and r.get("kind") == "hall" and not is_real_hall(r))
+                                     and (r.get("kind") == "hall" or is_hub_dimension(r))
+                                     and not is_real_hall(r))
                         if expected != cur_rev and not untracked:
                             entry = cur if isinstance(cur, dict) else {
                                 "position": list(pos), "revision": 0,
@@ -6654,7 +6854,9 @@ def handle(c, addr):
                 r = msg.get("realm") or state.get("realm") or realm
                 key = realm_key(r)
                 edits = msg.get("edits")
-                if is_real_hall(state.get("realm")) and isinstance(edits, list) and edits:
+                read_only = is_real_hall(state.get("realm")) or (
+                    is_hub_dimension(state.get("realm")) and not state.get("hub_editable"))
+                if read_only and isinstance(edits, list) and edits:
                     try:
                         for edit in edits:
                             encode_cell(edit)
@@ -6674,7 +6876,9 @@ def handle(c, addr):
                         broadcast_blocks_changed(state["realm"], ent["revision"],
                                                  state["id"], corrected, {},
                                                  ack_edits=edits)
-                    command_notice(c, state, "The real Hall is read-only.")
+                    command_notice(c, state, "The real Hall is read-only."
+                                   if is_real_hall(state.get("realm"))
+                                   else "The Hub is read-only here; use /edit.")
                     continue
                 try:
                     if r != state.get("realm") or not isinstance(edits, list) or not edits:
@@ -6938,6 +7142,27 @@ EMPTY_CELLS = base64.b64encode(gzip.compress(b"")).decode()
 REALMS = {}
 DEFAULT_HALL_SPAWN = [70.7053, 65.0, 64.4698]
 REAL_HALL_KEY = "real-hall"
+# The Hub's hidden dimension key. It shares the Hub's world record (the
+# "hall" storage key) so /hub, /edit and old Hall portals see one map.
+HUB_KEY = "zhub"
+HUB_SEED = 0
+
+
+def _hub_peek_page_size():
+    try:
+        value = int(os.environ.get("PEBBLE_HUB_PEEK_PAGE", "64"))
+    except ValueError:
+        return 64
+    return value if 1 <= value <= 4096 else 64
+
+
+HUB_PEEK_PAGE = _hub_peek_page_size()
+# Runtime override for the peek page size, set through the admin API
+# (GET/POST /v1/hub/peek_page) so it can be probed without a restart.
+HUB_PEEK_PAGE_CONFIG = {"size": HUB_PEEK_PAGE}
+# Server side of the hub_potlings clientside mod (matches the znw profile
+# switch). Off by default; the parity tests enable it explicitly.
+HUB_POTLINGS_ENABLED = os.environ.get("PEBBLE_HUB_POTLINGS", "0") != "0"
 
 
 class HallRealm(dict):
@@ -7012,14 +7237,83 @@ def send_hub_peek(c, state, msg):
              "realm": {"kind": "hall"}, "page": page})
 
 
+HUB_PEEK_ORDER = {}
+
+
+def _hub_peek_order(revision):
+    """Nearest-first merged Hub cells around the arrival point, per revision."""
+    cached = HUB_PEEK_ORDER.get("entry")
+    if cached is not None and cached[0] == revision:
+        return cached[1]
+    spawn = tuple(load_realm_spawn("hall") or DEFAULT_HALL_SPAWN)
+    edits = snapshot_edits({"kind": "dimension", "key": HUB_KEY})
+
+    def sort_key(edit):
+        x, y, z = edit["position"]
+        return ((x - spawn[0]) ** 2 + (y - spawn[1]) ** 2 + (z - spawn[2]) ** 2,
+                x, y, z)
+
+    order = sorted(edits, key=sort_key)
+    HUB_PEEK_ORDER["entry"] = (revision, order)
+    return order
+
+
+def send_hub_dimension_peek(c, state, msg):
+    """Paged peek of the Hub dimension: our merged map, nearest-first.
+
+    ``next`` is an opaque cursor ``[offset, -1, -1]``; a real position from an
+    older cursor is still honoured as "resume after this cell". The page size
+    is PEBBLE_HUB_PEEK_PAGE (default 64, the official page size).
+    """
+    with lock:
+        r = {"kind": "dimension", "key": HUB_KEY}
+        ent = realm_entry(r)
+        revision = ent["revision"]
+        after = msg.get("after")
+        cached = msg.get("cached")
+        unchanged = (not (isinstance(after, list) and after)
+                     and isinstance(cached, list) and len(cached) == 2
+                     and type(cached[0]) is int and type(cached[1]) is int
+                     and cached[0] == HUB_SEED and cached[1] == revision)
+        edits = []
+        next_pos = None
+        if not unchanged:
+            order = _hub_peek_order(revision)
+            offset = 0
+            if (isinstance(after, list) and len(after) == 3
+                    and all(type(v) is int for v in after)):
+                if after[1] == -1 and after[2] == -1:
+                    offset = max(0, after[0])
+                else:
+                    for i, edit in enumerate(order):
+                        if edit["position"] == after:
+                            offset = i + 1
+                            break
+            batch = order[offset:offset + HUB_PEEK_PAGE_CONFIG["size"]]
+            edits = [dict(edit) for edit in batch]
+            if batch and offset + len(batch) < len(order):
+                next_pos = [offset + len(batch), -1, -1]
+        terrain = ent["terrain"] if ent["terrain"] is not None else DEFAULT_TERRAIN
+        page = {"seed": HUB_SEED, "terrain": wire_terrain(terrain, state),
+                "revision": revision, "unchanged": unchanged,
+                "edits": edits, "next": next_pos}
+    send(c, {"type": "realm_peek", "request": msg.get("request"),
+             "realm": {"kind": "dimension", "key": HUB_KEY}, "page": page})
+
+
 def realm_key(r):
-    k = r.get("kind") or "home"
+    k = (r or {}).get("kind") or "home"
     if k == "hall":
         return "hall" if getattr(r, "key", None) is None else f"hall:{r.key}"
+    # The Hub dimension is the same world record as the Hub Hall alias.
+    if k == "dimension" and r.get("key") == HUB_KEY:
+        return "hall"
     return f"{k}:{r.get('owner') or r.get('key')}"
 
 def new_realm(r):
-    hall = r.get("kind") == "hall"
+    # The hidden Hub dimension shares the Hall entry (realm_key maps it to
+    # "hall"): it must be built from the Hub cells, never as an empty world.
+    hall = r.get("kind") == "hall" or is_hub_dimension(r)
     seed = LEGACY_HOME_SEED if LEGACY_HOME_SEED is not None else 0
     if r.get("kind") == "home":
         seed = home_seed(r.get("owner"))
@@ -7143,7 +7437,7 @@ def current_block_cell(r, pos):
     if k in ed:
         value = ed[k]
         return edit_state(value), edit_material(value)
-    if (r or {}).get("kind") == "hall":
+    if (r or {}).get("kind") == "hall" or is_hub_dimension(r):
         _raw, decodable, ordered, _raw_mod = _hall_base(hall_base_cells(r))
         if decodable:
             i = bisect.bisect_left(ordered, tuple(pos), key=lambda item: item[0])
@@ -7162,7 +7456,7 @@ def current_block_state(r, pos):
 def base_block_cell(r, pos):
     """Return (state, material) of the pre-edit base cell, or (0, None)."""
     key = realm_key(r)
-    if (r or {}).get("kind") == "hall":
+    if (r or {}).get("kind") == "hall" or is_hub_dimension(r):
         _raw, decodable, ordered, _raw_mod = _hall_base(hall_base_cells(r))
         if decodable:
             i = bisect.bisect_left(ordered, tuple(pos), key=lambda item: item[0])
@@ -7215,7 +7509,7 @@ def snapshot_edits(r, viewer_id=None):
         if key in hidden and (state >> 6) == GRAVESTONE_BLOCK_ID:
             continue
         pos = tuple(int(v) for v in key.split(","))
-        if pos[1] == 0 and (r or {}).get("kind") != "hall":
+        if pos[1] == 0 and not ((r or {}).get("kind") == "hall" or is_hub_dimension(r)):
             # Old stored y=0 rows are never served outside the Hall; the
             # client resets its connection on a y=0 overlay cell.
             continue
@@ -7226,7 +7520,7 @@ def snapshot_edits(r, viewer_id=None):
         cells[pos] = (state, material)
     out = []
     for pos, (state, extra) in sorted(cells.items()):
-        if pos[1] == 0 and (r or {}).get("kind") != "hall":
+        if pos[1] == 0 and not ((r or {}).get("kind") == "hall" or is_hub_dimension(r)):
             continue
         edit = {"position": list(pos), "state": state}
         if extra is not None:
@@ -7353,7 +7647,7 @@ def _build_hall_fast_chunks(raw, edit_map):
 def _build_snapshot_chunks(r, revision, viewer_id=None):
     key = realm_key(r)
     hidden = hidden_grave_positions(r, viewer_id) if viewer_id else set()
-    if r.get("kind") == "hall":
+    if r.get("kind") == "hall" or is_hub_dimension(r):
         base_cells = hall_base_cells(r)
         edit_map = {}
         has_material = False
@@ -7434,8 +7728,35 @@ def send_snapshot(c, r, viewer_id=None):
             pass
 
 def is_hub(r):
-    """Our Hub: the Hall we own (the real Hall is read-only and separate)."""
-    return isinstance(r, dict) and r.get("kind") == "hall" and not is_real_hall(r)
+    """Our Hub: the Hall we own, or its hidden joinable dimension."""
+    if not isinstance(r, dict):
+        return False
+    if r.get("kind") == "hall":
+        return not is_real_hall(r)
+    return is_hub_dimension(r)
+
+
+def is_hub_dimension(r):
+    return (isinstance(r, dict) and r.get("kind") == "dimension"
+            and r.get("key") == HUB_KEY)
+
+
+def hub_spawn():
+    """The Hub arrival point (the same spawn the Hall alias uses)."""
+    spawn = load_realm_spawn("hall")
+    return list(spawn) if isinstance(spawn, list) and len(spawn) == 3 else list(DEFAULT_HALL_SPAWN)
+
+
+def send_hub_teleport(c, state):
+    """Place the player after a Hub dimension join, like the official server.
+
+    The `teleported` frame carries only `target` (a three-number array); it has
+    no yaw field, so no facing is sent.
+    """
+    pos = hub_spawn()
+    state["pos"] = pos
+    send(c, {"type": "teleported", "target": pos})
+    broadcast_pose(state)
 
 
 def open_hall_home_portal(c, state, home=None):
@@ -7471,9 +7792,14 @@ def maybe_enter_hall_home_portal(c, state, pos):
     open_hall_home_portal(c, state)
 
 
-def join_realm(c, state, r):
+def join_realm(c, state, r, hub_editable=None):
     with lock:
         previous = state.get("realm") if state.get("joined") else None
+        previous_hub_editable = state.get("hub_editable", False)
+        if is_hub_dimension(r):
+            state["hub_editable"] = bool(hub_editable)
+        elif not is_hub(r):
+            state["hub_editable"] = False
         was_creative = (isinstance(previous, dict)
                         and is_creative_home_key(previous.get("key")))
         now_creative = is_creative_home_key((r or {}).get("key"))
@@ -7498,10 +7824,15 @@ def join_realm(c, state, r):
             request_slot_swap(c, state, "normal", r,
                               "Leaving your Creative Home - reconnecting to restore inventory.")
             return
-        if state.get("joined") and previous is not None and previous == r:
+        if (state.get("joined") and previous is not None and previous == r
+                and not (is_hub_dimension(r)
+                         and previous_hub_editable != state.get("hub_editable"))):
             # The 1602 client repeats its join right after a realm transition.
             # The official server answers the duplicate with nothing, so do
             # not replay the join payload (roster, joined, portals, clock).
+            # A /hub or /edit repeat only needs the arrival teleport.
+            if is_hub_dimension(r):
+                send_hub_teleport(c, state)
             log(f"duplicate join ignored: {state.get('name')} already in {realm_key(r)}")
             return
         started = time.perf_counter()
@@ -7525,10 +7856,25 @@ def join_realm(c, state, r):
             for packet in greeting_packets(state):
                 deliver_notice(state, packet)
         home_size = {"home_size": HOME_SIZE} if HOME_SIZE else {}
-        if r.get("kind") == "hall":
+        if is_hub_dimension(r):
+            # The hidden Hub dimension: same world record as the Hall alias,
+            # but the dimension wire shape. /hub is read-only, /edit is the
+            # admin-editable view.
+            terrain = ent["terrain"] if ent["terrain"] is not None else DEFAULT_TERRAIN
+            send(c, {"type": "joined", "realm": r, "seed": HUB_SEED,
+                     "terrain": wire_terrain(terrain, state),
+                     "revision": ent["revision"],
+                     "editable": bool(state.get("hub_editable")), **home_size})
+            send_hub_teleport(c, state)
+        elif r.get("kind") == "hall":
             real = is_real_hall(r)
             send(c, {"type": "joined", "realm": r, "seed": None,
                      "revision": ent["revision"], "editable": not real, **home_size})
+        else:
+            send(c, {"type": "joined", "realm": r, "seed": ent["seed"],
+                     "terrain": wire_terrain(ent["terrain"], state), "revision": ent["revision"],
+                     "editable": True, **home_size})
+        if r.get("kind") == "hall" or is_hub_dimension(r):
             # The 1602 client does not send get_signs in the Hall, so push the
             # current sign snapshot proactively (Home/Dimension still request it).
             key = realm_key(r)
@@ -7538,10 +7884,6 @@ def join_realm(c, state, r):
             send(c, {"type": "signs", "realm": r,
                      "revision": data["revision"],
                      "entries": entries, "next": None})
-        else:
-            send(c, {"type": "joined", "realm": r, "seed": ent["seed"],
-                     "terrain": wire_terrain(ent["terrain"], state), "revision": ent["revision"],
-                     "editable": True, **home_size})
         # Placed portals are restored right after the join, like the official
         # server does, so a portal outlives the client save that placed it.
         # Only on an actual realm entry: the client sends a redundant `join`
@@ -7580,6 +7922,8 @@ open(LOG, "w").close()
 init_hub_portals()
 if HUB_PORTALS_ENABLED:
     threading.Thread(target=hub_portal_loop, daemon=True).start()
+if HUB_POTLINGS_ENABLED:
+    threading.Thread(target=hub_potling_loop, daemon=True).start()
 DISCORD_WEBHOOK = discord_webhook.load(os.path.join(STATE, "discord-webhook.json"), log)
 srv = socket.socket()
 srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -7588,7 +7932,7 @@ if os.environ.get("PEBBLE_ADMIN_API_PORT"):
     with open(os.environ["PEBBLE_ADMIN_API_TOKEN_FILE"], encoding="utf-8") as f:
         token = f.read().strip()
     admin_api.start(int(os.environ["PEBBLE_ADMIN_API_PORT"]), token,
-                    admin_status, admin_message, admin_online)
+                    admin_status, admin_message, admin_online, admin_hub_peek)
 log("listening")
 while True:
     try:

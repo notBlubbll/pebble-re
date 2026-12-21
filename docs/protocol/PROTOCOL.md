@@ -510,19 +510,20 @@ Extension markers `0x01 0x10..0x1F` are server-owned and dispatched by the
 `znw_pb-server/mods` (`0x10` Hub snowman, `0x11`/`0x12` Hub potlings).
 pebble-re documents only `0x01 0x02` and `0x01 0x04` (`/killall`).
 
-Hub creatures are server-owned, not authority-owned: the `0x11` potling cycle
-is sent to every ready client in OUR Hub (the message carries the full cycle
-number after `C<letter>#`, e.g. `0x01 0x11 CB#00000001`), each client spawns its
-own copy with the deterministic record id
-`0x70000000 | (cycle & 0x7ffff) << 9 | site << 8 | ring`, and a `mob_hit` on
-those ids from any client is relayed by the server to every other client in
-the Hub. The cycle number advances only on the 60 s boundary: joins, handovers
-and spawner changes resend the current cycle so every client derives the same
-ids. Shopkeeper folk state and the mob list stay client-local: the Hub relay
-drops `folk`, `folk_gone`, `shops`, `mobs` and `full` from `mob_frame`s so a
-joining client's empty frame (or an authority handoff) can never remove or
-replace another client's creatures; noises and events still sync. A join ping
-never changes the Hub's simulation authority.
+Hub creatures follow the mob authority: the `0x11` potling cycle is sent ONLY
+to OUR Hub's current mob authority (the client that just received the `clock`
+`lead:true` flag); if there is no authority there are no potlings. The message
+carries the full cycle number after `C<letter>#`, e.g. `0x01 0x11 CB#00000001`,
+and that client spawns potlings with the deterministic record id
+`0x70000000 | (cycle & 0x7ffff) << 9 | site << 8 | ring`. On an authority
+change the new authority gets the current cycle again, and the cycle number
+advances only on the 60 s boundary. A `mob_hit` on those ids from any client is
+relayed by the server to every other client in the Hub. Shopkeeper folk state
+stays client-local: the Hub relay drops `folk`, `folk_gone` and `shops` from
+`mob_frame`s. `mobs` and `full` ARE relayed: the Hub has one authority and its
+frame is the shared creature state. Noises and events still sync. A join ping
+never changes the Hub's simulation authority. The `0x12` kill marker goes to
+every Hub client.
 
 The Hub server drops `mob_hit` frames whose id is a Hub potling id instead of
 relaying them (`0x70000000` tag, ring 0..9), so a potling cannot be hurt
@@ -584,14 +585,16 @@ lists are sorted like the official server. Every authority change sends a
 receive one as well, so clients switch simulation and frame ingestion cleanly.
 In OUR Hub a join never changes the authority: the joining client's
 summon-sync ping is ignored there and the previous leader is kept while it is
-present, because Hub creatures are owned by each client and a demotion drops
-them.
+present. The Hub's Hall alias and its hidden `zhub` dimension share ONE
+authority (the realm key is the same).
 The server relays captured clock and mob-frame shapes to peers and sends peer
-mob hits to the authority. In the Hub (`{"kind":"hall"}`, our editable Hall)
-the relayed `mob_frame` keeps `mobs`, `noises` and events but drops `folk`,
-`folk_gone` and `shops`: Hub shopkeepers are fixed, client-placed NPCs, so
-another client's NPC simulation must not re-home them when authority changes
-hands. Other realms relay the frame unchanged (notes are still omitted). A client that runs a local `/summon`/`.s` handler
+mob hits to the authority. In the Hub (the Hall alias or the `zhub` dimension)
+the relayed `mob_frame` keeps `mobs`, `full`, `noises` and events but drops
+`folk`, `folk_gone` and `shops`: Hub shopkeepers are fixed, client-placed NPCs,
+so another client's NPC simulation must not re-home them when authority changes
+hands, while the mob list is the authority's shared creature state. The `0x11`
+potling cycle is sent only to the authority (see the marker section). Other
+realms relay the frame unchanged (notes are still omitted). A client that runs a local `/summon`/`.s` handler
 sends a `ping` with nonce `0x53594e43`; the server treats it as a request to
 make that sender the realm's mob authority so its newly spawned mob is included
 in the next `mob_frame`.
@@ -809,6 +812,59 @@ C>S {"type":"peek_realm","request":9,"realm":{"kind":"home","owner":"..."},"afte
 - Page key order in captures is `seed`, `terrain`, `revision`, `unchanged`,
   `edits`, `next`; JSON object order carries no meaning for the client.
 
+### Hub dimension peek (`zhub`)
+
+`peek_realm` for `{"kind":"dimension","key":"zhub"}` pages OUR merged Hub map
+(base cells + stored edits) instead of a generated world:
+
+- The order is nearest-first around the arrival point (`STATE/hall/spawn.json`,
+  default the Hub spawn `(70.7053, 65.0, 64.4698)`), ties by x/y/z.
+- `page.seed` is `0` (the Hub has no terrain seed) and `page.terrain` is the
+  configured terrain; `page.revision` is the shared Hub edit revision.
+- `edits` is a page of the ordered cells; `next` is an OPAQUE cursor
+  `[offset, -1, -1]` (a real position from an older cursor is still accepted as
+  "resume after this cell"). The client only echoes it.
+- `cached:[0, revision]` short-circuits to one terminal `unchanged:true` page,
+  exactly like a dimension.
+- The page size is `hub.peekPageSize` (profile) / `PEBBLE_HUB_PEEK_PAGE`
+  (environment, Python parity), default 64 - the official page size. It can be
+  changed at runtime through the admin API (`GET`/`POST /v1/hub/peek_page`).
+- A `peek_realm` for the Hall alias (`{"kind":"hall"}`) keeps the older bounded
+  single-page preview around the arrival point.
+
+### Hub dimension, `/edit` and `/hubportal`
+
+The Hub map is one world record addressed by two realm references: the Hall
+alias `{"kind":"hall"}` and the hidden dimension
+`{"kind":"dimension","key":"zhub"}` (title `Hub`). The dimension key is NOT
+`hub`: the 2103 client's realm-key normaliser folds a key of exactly `hub`
+into `hall`. Both refs share the `hall` storage key (edits, signs, chests,
+props, portals, ground, vehicles), one simulation authority and one revision.
+The dimension is omitted from `realms` / `dimension_directory` and from the
+`.realm` / `.go` / `.random` resolvers, but is joinable by name.
+
+- `/hub` (`.hub`) joins the dimension with `editable:false`, then the server
+  sends `teleported` with `target` = the arrival point (a three-number array;
+  the frame has no yaw field).
+- `/edit` (`.edit`) is admin-only (`Hub editing is admin-only.` otherwise) and
+  joins the same record with `editable:true`. A block or sign edit made there
+  is stored once and broadcast to every client in BOTH refs, with each packet's
+  `realm` field rewritten to the receiver's own joined shape. In `/hub` edits
+  are acknowledged and reverted with `by:""` plus `The Hub is read-only here;
+  use /edit.` (the real Hall answers `The real Hall is read-only.`).
+- `join {"kind":"hall"}` is an alias: the same record with the old Hall
+  `joined` shape (`seed:null`, `editable:true`), so existing portals keep
+  working and show `/edit` changes.
+- `/hubportal [x y z]` (`.hubportal`, admin debug) opens a stand portal in the
+  current realm whose `lead.realm` is the Hub dimension. Without coordinates it
+  uses the cell 4 blocks ahead of the pose along its yaw, snapped to the floor
+  (`forward = (-sin yaw, -cos yaw)`). The caller receives its own
+  `portal_opened` + `portal_lead` and the lead is relayed to the other clients
+  in the realm; the reply is `Hub portal opened at x, y, z.` (non-admins:
+  `That command is admin-only.`).
+
+
+
 ### Real Hall peek (`/hall`)
 
 `/hall` (server dot command `.hall`) visits the real official Hall read-only.
@@ -836,7 +892,10 @@ including one inside the real Hall, and the following `join` enters OUR Hub
 (the normal Hall join with our `hall` storage key, signs
 included). The real Hall itself is only reachable through the explicit `.hall`
 command; explicit commands (`/hub`, `.home`, `.go ...`) are not redirected, and
-every peek/join still gets a terminating reply.
+every peek/join still gets a terminating reply. New portals created after the
+client patch name the hidden Hub dimension `zhub` instead, whose peek is the
+paged nearest-first sequence described above; `/hub` also joins that dimension
+(read-only, with a post-join `teleported`).
 
 ### Hall portal rotation
 
