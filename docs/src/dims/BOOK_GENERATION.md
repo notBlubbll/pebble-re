@@ -1,5 +1,17 @@
 # Book and dimension naming
 
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+Build `2026122001` keeps the title vocabulary identical: the 16 adjectives and
+12 nouns (same words, same order at `0x1426CF020` / `0x1426CF168`) and the 16
+built-in world names (`Golden Meadow` ... `Pale Harbour`). `BOOK_TITLES.json`
+**cannot be regenerated from a binary**; since no build-2001 captures exist,
+its 3712-title inventory is unchanged. The 2001 binary's Book record has 21
+elements (20 in 1602). Full evidence:
+[`docs/builds/2001/world-dimensions.md`](../../builds/2001/world-dimensions.md).
+
 ## Book titles are free text
 
 The user-provided example `gjkljlvndfbjklbnsfs` occurs in captured

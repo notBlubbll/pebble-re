@@ -1,4 +1,16 @@
-# Wizard / wizard-cat dialogue — build 2026121602
+# Wizard / wizard-cat dialogue - build 2026121602
+
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+Wizard idle A/B and the wizard's-tower (Pencil quest) table are **unchanged**
+(12/12/3 lines). 2001 adds five 7,406-key language packs, so every quoted
+English line is now also a localization key. The wizard-cat guide line was
+**reworded** (`\xC0` substitution bytes became `{direction}`/`{follow}`,
+"something" -> "a Magical Pencil") and **one new cat line** was added.
+Full table addresses and the per-line diff:
+[`docs/builds/2001/dialogue-character.md`](../../builds/2001/dialogue-character.md).
 
 Exact dialogue strings recovered from the `(ptr, len)` `&'static str` tables in
 `Pebble.exe` (SHA-256 `ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`).

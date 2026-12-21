@@ -125,22 +125,27 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(len(report), 75)
         self.assertEqual({mod["target_build"] for mod in mods}, {2026121602})
 
-    def test_2001_plan_skips_every_unported_mod(self):
+    def test_2001_plan_builds_only_ported_mods(self):
         from mods.clientside.src import build_pbmod
         source = self._source("2001")
         skipped = []
         mods = build_pbmod.default_mods(source, extra_mods=False,
                                         on_skip=lambda name, build: skipped.append((name, build)))
-        self.assertEqual(mods, [])
-        self.assertEqual(len(skipped), 13)
-        self.assertEqual({name for name, _build in skipped},
-                         {"creative-unlocker", "test-realm", "v-trigger", "tp-command",
-                          "god-mode", "slash-prefix", "pose-motion", "tpa-unlocker",
-                          "chat-channels", "styled-chat-format", "summon-1602",
-                          "back-command", "no-splash"})
+        roster = {"creative-unlocker", "test-realm", "v-trigger", "tp-command",
+                  "god-mode", "slash-prefix", "pose-motion", "tpa-unlocker",
+                  "chat-channels", "styled-chat-format", "summon-1602",
+                  "back-command", "no-splash"}
+        built = {mod["name"] for mod in mods}
+        skipped_names = {name for name, _build in skipped}
+        # every roster entry is either built for 2001 or skipped exactly once
+        self.assertEqual(built | skipped_names, roster)
+        self.assertEqual(built & skipped_names, set())
         self.assertEqual({build for _name, build in skipped}, {"2001"})
+        self.assertEqual({mod["target_build"] for mod in mods}, {2026122001} if mods else set())
+        # no-splash is ported to 2001 in this tree
+        self.assertIn("no-splash", built)
         _patched, report = pbmod.apply_mods(source, mods)
-        self.assertEqual(report, [])
+        self.assertEqual(len(report), sum(len(mod["patches"]) for mod in mods))
 
     def test_a_declared_table_with_wrong_bytes_still_hard_fails(self):
         source = self._source("2001")

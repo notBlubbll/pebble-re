@@ -8,6 +8,21 @@ Current target: build **2026121602** (`Pebble.exe` SHA-256
 image base `0x140000000`). Findings below are labelled with the build they came
 from; addresses and tags were re-derived for 1602 where noted.
 
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+Build `2026122001` (`Pebble.exe`, 54,460,928 bytes) grows both message enums by
+pure insertions: **ServerMessage 158 -> 190 tags** and **ClientMessage
+139 -> 179 arms**. `get_signs` moved from discriminant **28 to 30** and
+`edit_sign` from **29 to 31** (both +2). `hello` sends `build:2026122001`; the
+`hello`/`welcome`/`joined` field shapes are unchanged. 40 new client variants
+include `operator`, `get_market`, `pantry_stock`, the work/traveler set,
+`get_homes`/`switch_home`/`make_home`, `mailbox`, the `op_*` set, `fish_cast`
+and `dungeon_floor`. The `request` field is an **open question** (no 2001 arm
+references it; do not assume it was removed). Full tag/arm tables:
+[`docs/builds/2001/protocol-formats-saves.md`](../builds/2001/protocol-formats-saves.md).
+
 ## Transport
 
 - TCP. TLS is used when the server address carries a `tls://` scheme; TLS stack is

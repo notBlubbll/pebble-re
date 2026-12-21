@@ -14,6 +14,23 @@ The tables below are different namespaces: table order alone does not establish
 a mob type ID, and a similar name in another list is not proof of an alias or
 relationship.
 
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+Build `2026122001` (54,460,928 bytes) keeps every entity table's content, with
+one rename: the **27 mob kinds** (`0..26`), the **43 death causes** and the
+**9 mob rules** are unchanged; **model keys stay 159** but index 89 changed
+`golem_boss_awake` -> `stone_knight` (the old string is gone from the image).
+The multiplayer command table dropped `/realm` (**13 -> 12** entries). New
+name override: `cloud_jelly` when `byte [record+0x34D] != 0` (not a new mob
+kind). The mob record grew **`0x320` -> `0x360`** and its fields were
+**reordered, not uniformly shifted** (kind `+0x318` -> `+0x356`, position
+`+0x198` -> `+0x1D0`, ...); do not apply one delta. `client+0x400` container
+base, the realm discriminant (`+0x8570` has no literal reference in 2001) and
+the mob destructor/NPC constructor remain **unverified**. Full tables and
+offsets: [`docs/builds/2001/entities.md`](../../builds/2001/entities.md).
+
 ## Summon names
 
 **1602 status: the 1207 36-entry summon completion table and `/summon` command

@@ -15,6 +15,19 @@ from the older 2026121203 build. The current target is build `2026121602`
 shader offset and line reference below is a 1203 value and must not be assumed
 to hold in the installed build.
 
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+Build `2026122001` (54,460,928 bytes) names **11 shader modules** (1602: 9):
+the new ones are **`tile_pages.wgsl`** and **`room_globals.wgsl`**; `common`,
+`post`, `sky`, `terrain`, `ui`, `void_skin`, `waterfx` are unchanged. Block
+texturing now goes through a tile-page layer (`src/render/tile_pages.rs`,
+`0x142E62A00`): a 16px tile grid inside a texture array with two layouts chosen
+at texture creation. New module `src/render/mist.rs`. Shader text windows were
+**not** re-extracted for 2001 (gap). Details:
+[`docs/builds/2001/render-engine-distribution.md`](../../builds/2001/render-engine-distribution.md).
+
 ## Recovered text windows (1203 build)
 
 | file | offset | anchors | observed content |
