@@ -314,7 +314,7 @@ skipped slash-prefix: no table for build 2001
 ```
 
 so a partially ported roster still runs and every port is verified
-incrementally (against 2001 today: `Verified 132 patches from 19 mod(s), skipped
+incrementally (against 2001 today: `Verified 138 patches from 19 mod(s), skipped
 1` - v-trigger has no 2001 table yet). A table that exists but whose
 `original` bytes do not match still hard-fails in `pbmod.apply_mods`: never edit
 `original` to make it apply.

@@ -368,6 +368,15 @@ def main(argv=None):
                 time.sleep(0.5)
             return False
 
+        def wait_relay_any(needles, timeout):
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                text = relay_text()
+                if any(needle in text for needle in needles):
+                    return True
+                time.sleep(0.5)
+            return False
+
         # enter_world() presses into a realm; a loading overlay can still be up,
         # and chat typed into it is lost.  Command-level waits below handle the
         # realm transitions; here only a short settle is needed.
@@ -403,8 +412,12 @@ def main(argv=None):
                 bglogin.run_command(session.hwnd, command_text, build=args.build)
                 if relay_log:
                     # The relay sees our client's own frames, so it can tell
-                    # whether the command was actually sent.
-                    if not wait_relay(f"chat: {command_text}", 6):
+                    # whether the command was actually sent.  The client
+                    # normalises a slash command to its dot form on the wire.
+                    forms = [f"chat: {command_text}"]
+                    if command_text.startswith("/"):
+                        forms.append(f"chat: .{command_text[1:]}")
+                    if not wait_relay_any(forms, 6):
                         continue
                     if wanted and wait_relay(f"joined {wanted}", 35):
                         if wanted == "hall":

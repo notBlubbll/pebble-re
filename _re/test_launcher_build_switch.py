@@ -37,7 +37,7 @@ class DryRunTests(unittest.TestCase):
         text = stream.getvalue()
         self.assertIn("Build 2001 (2026122001)", text)
         self.assertIn("skipped v-trigger: no table for build 2001", text)
-        self.assertIn("Verified 86 patches from 12 mod(s), skipped 1", text)
+        self.assertIn("Verified 92 patches from 12 mod(s), skipped 1", text)
         self.assertIn("caves 2001: 23 runtime-verified, 0 proposed", text)
 
     @unittest.skipUnless(HAVE_2001, "2001 executable not installed")
