@@ -58,6 +58,64 @@ call and the `/` test). Any stub that resumes there must leave
 (`mov rax, rsi; mov rdx, rdi`), and the trampoline and the clear-stub
 fall-through reuse that exit.
 
+## Local-command table (the pre-dispatch choke point)
+
+The dispatcher treats dot commands as commands of its own: it forwards
+`.godmode`, `.heal`, `.back`, `.kill`, `.speed`, ... to the server as
+`channel_chat` and returns `true` ("handled").  A local handler placed after
+the call (back-command at `0x1400793BF`) or on the plain-chat path
+(god-mode at `0x140079466`) therefore never sees them.  Every locally handled
+command must be claimed **before** `0x1400793BA`.
+
+`slash-prefix` owns one shared choke point in its first hook
+(`0x14007938D`): after the trim it scans a fixed 5-row table and jumps to the
+row's handler on a match.  The scan is at `0x1431DD710` (`.pdata` padding,
+marked executable) and the table at `0x1431DD780` (20-byte rows):
+
+```
++0   u8   prefix length (0 = unused row)
++1   u8   reserved
++2   ..   prefix, case-insensitive, WITHOUT the leading '.'/'/'
++12  u64  absolute handler address
+```
+
+The scan compares `text+1`, so `.god` and `/god` are the same command, and
+requires the next byte to be end-of-text, a space or a tab.  Rows are claimed
+by the mod that owns the handler through its own `BUILDS["2001"]` table
+(`LOCAL_ROWS`); slash-prefix never patches the table itself, so row claims are
+independent of mod order:
+
+| row | prefix | owner | handler |
+|---:|---|---|---|
+| 0 | `godmode` | god-mode | its chat stub |
+| 1 | `god` | god-mode | its chat stub |
+| 2 | `heal` | god-mode | its chat stub |
+| 3 | `back` | back-command | its stub after the dispatcher-result replay |
+| 4 | `kill` | back-command | same |
+
+After a miss the scan falls through to the rest of the main stub unchanged:
+`/`-commands still reach the helper, `//` still reaches the WorldEdit router,
+`.hub` still reaches the trampoline and everything else still reaches the
+dispatcher exactly once.
+
+### T-chat bypasses this chain (2026-12-21, live)
+
+The chain above is not on the plain T-chat send path of the 2001 client.  A
+throwaway 2001 client against the local server was driven with
+`verify_ingame`; `.godmode`, `.heal`, `.back`, `.kill` and `.speed 3` all
+arrived at the server as `channel_chat` frames, while a diagnostic marker
+placed in the chain's main stub right after the trim call stayed zero - the
+stub never ran.  The dispatcher's only static caller is `0x1400793BA`, so dot
+commands typed as plain chat do not pass through the dispatcher either.
+
+A hook on the plain send function around `0x14004FBB5`/`0x14004FBBC` (text
+`[rbx+0x38]`/`[rbx+0x40]`, client `rdi`) was built and unit-tested against
+that ABI: it consumed the commands before the frame was built, but the live
+client crashed right after the command sequence (crash dump, faulting thread
+in ntdll/the DX12 driver), so the send-site hook was REVERTED.  T-chat dot
+commands are therefore still NOT consumed in-game; the chain choke point
+below only covers lines that enter `0x140079310`.
+
 ## Client fields (2001) used by the family
 
 | field | 1602 | 2001 | evidence |

@@ -980,8 +980,120 @@ def _h2001_at(name):
     return _H2001["HELPER_ADDRESS"] + _HELPER_2001_OFFSETS[name]
 
 
+#: The shared local-command table (the pre-dispatch choke point).
+#:
+#: Every hook in the 2001 chain sits before the dispatcher call except
+#: back-command (after it) and god-mode (on the plain-chat path the dispatcher
+#: only reaches when it did NOT handle the line), so a locally handled dot
+#: command must be claimed here, in the FIRST hook of the chain, before
+#: anything is dispatched to the server.  The same scan also runs at the plain
+#: chat send site (SEND_HOOK), where T-chat dot commands are actually sent.
+#: The table lives in the file-backed zero .pdata padding right after the
+#: scan: one 20-byte row per command:
+#:
+#:     +0  u8  prefix length (0 = unused row)
+#:     +1  u8  reserved
+#:     +2  10-byte prefix, case-insensitive, WITHOUT the leading '.'/'/'
+#:     +12 u64 absolute handler address
+#:
+#: The scan compares text+1 (so `.god` and `/god` are the same command) and
+#: requires the next byte to be end-of-text, a space or a tab.  A row is
+#: claimed by the mod that owns the handler through its own BUILDS["2001"]
+#: table (LOCAL_ROWS), never by slash-prefix itself: slash-prefix only patches
+#: the scan code, so row claims can be applied in any mod order.
+LOCAL_SCAN_ADDRESS = 0x1431DD710            # file-backed zero .pdata padding
+LOCAL_TABLE_ADDRESS = LOCAL_SCAN_ADDRESS + 0x70
+LOCAL_ROW_SIZE = 20
+LOCAL_TABLE_ROWS = 5
+LOCAL_ROWS = {"godmode": 0, "god": 1, "heal": 2, "back": 3, "kill": 4}
+#: Miss router (jmp [cont]) and the send-site replay, in the .pdata tail.
+MISS_ROUTER_ADDRESS = 0x1431DD7E4
+SEND_REPLAY_ADDRESS = 0x1431DD7EA
+#: The plain chat send site and its stub: T-chat dot commands go through
+#: here (the chain above is not on that path).  Text is [rbx+0x38]/[rbx+0x40],
+#: the client is rdi.  The stub lives in the .tls padding after hub-speed's
+#: stub (hub-speed marks .tls executable; that mod is in the 2001 roster).
+SEND_HOOK = 0x14004FBB5
+SEND_ORIGINAL = bytes.fromhex("80bf59c9000000")     # cmp byte [rdi+0xc959],0
+SEND_RESUME = 0x14004FBBC
+SEND_CLEANUP = 0x14004FF78
+SLOT_CLIENT = 0x1433CD1AA
+SLOT_SITE = 0x1433CD1B2
+SLOT_CONT = 0x1433CD1B8
+SEND_STUB_ADDRESS = 0x1433CD1C0
+#: Shared handler return router: site 0 returns to the chat epilogue, site 1
+#: (plain-chat send) returns to the send function's cleanup without sending.
+SHARED_ROUTER_ADDRESS = 0x1433C5BD4
+
+
+def make_local_row(prefix, handler):
+    """One 20-byte local-command table row (see the table layout above)."""
+    prefix = bytes(prefix).lower()
+    if not 1 <= len(prefix) <= 10:
+        raise ValueError("a local-command prefix must be 1..10 bytes")
+    return (bytes([len(prefix), 0]) + prefix.ljust(10, b"\0")
+            + struct.pack("<Q", handler))
+
+
+def _make_local_scan(cont_address):
+    """Scan the local-command table; a hit jumps to the row's handler.
+
+    Entry contract is the 2001 chain's (rsi = text, rdi = len, rbx = client).
+    A miss jumps to `cont_address`, the rest of the main stub, with rsi/rdi/rbx
+    untouched.  rax/rcx/rdx/r8-r11 are scratch.
+    """
+    a = _Asm(LOCAL_SCAN_ADDRESS)
+    a.emit("803e2e")                   # cmp byte [rsi], '.'
+    a.jcc8("74", "first")              # je first
+    a.emit("803e2f")                   # cmp byte [rsi], '/'
+    a.jcc8("75", "nomatch")            # jne nomatch
+    a.label("first")
+    a.lea("r10", "table")              # lea r10, [rip+table]
+    a.emit("41bb" + struct.pack("<I", LOCAL_TABLE_ROWS).hex())  # mov r11d, rows
+    a.label("row")
+    a.emit("410fb60a")                 # movzx ecx, byte [r10]  prefix length
+    a.emit("85c9")                     # test ecx, ecx
+    a.jcc8("74", "nomatch")            # jz nomatch (unused row)
+    a.emit("4839cf")                   # cmp rdi, rcx
+    a.jcc8("76", "next")               # jbe next (text too short)
+    a.emit("4531c0")                   # xor r8d, r8d
+    a.label("cmp")
+    a.emit("468a4c0601")               # mov r9b, [rsi+r8+1]   skip '.'/'/'
+    a.emit("4180c920")                 # or r9b, 0x20
+    a.emit("473a4c0202")               # cmp r9b, [r10+r8+2]
+    a.jcc8("75", "next")               # jne next
+    a.emit("41ffc0")                   # inc r8d
+    a.emit("4139c8")                   # cmp r8d, ecx
+    a.jcc8("72", "cmp")                # jb cmp
+    a.emit("4c8d4101")                 # lea r8, [rcx+1]
+    a.emit("4c39c7")                   # cmp rdi, r8
+    a.jcc8("74", "hit")                # je hit (exact command)
+    a.emit("468a0c06")                 # mov r9b, [rsi+r8]
+    a.emit("4180f920")                 # cmp r9b, ' '
+    a.jcc8("76", "hit")                # jbe hit (space, tab, control)
+    a.label("next")
+    a.emit("4983c214")                 # add r10, LOCAL_ROW_SIZE
+    a.emit("41ffcb")                   # dec r11d
+    a.jcc8("75", "row")                # jnz row
+    a.label("nomatch")
+    a.jmp("miss")
+    a.label("hit")
+    a.emit("4d8b420c")                 # mov r8, [r10+0xc]  handler
+    a.emit("488b1d")
+    a.fixups.append((len(a.code), 4, "client_slot"))
+    a.code.extend(b"\x00" * 4)          # mov rbx, [rip+client_slot]
+    a.emit("41ffe0")                   # jmp r8
+    return a.finish({"miss": MISS_ROUTER_ADDRESS, "table": LOCAL_TABLE_ADDRESS,
+                     "client_slot": SLOT_CLIENT})
+
+
+_MAIN_STUB_2001 = {}
+
+
 def _make_main_stub_2001(routing=ROUTING_LOCAL):
-    """Thin chat-submit stub: trim, then route to the helper or the trampoline."""
+    """Thin chat-submit stub: trim, local table, then the helper/trampoline."""
+    if routing in _MAIN_STUB_2001:
+        return _MAIN_STUB_2001[routing][0]
     h = _H2001
     a = _Asm(h["STUB_ADDRESS"])
     a.call(h["TRIM"])                  # the displaced call
@@ -989,6 +1101,21 @@ def _make_main_stub_2001(routing=ROUTING_LOCAL):
     a.jcc8("74", "resume")             # je resume
     a.emit("4889c6")                   # mov rsi, rax
     a.emit("4889d7")                   # mov rdi, rdx
+    a.emit("48891d")
+    a.fixups.append((len(a.code), 4, "client_slot"))
+    a.code.extend(b"\x00" * 4)          # mov [rip+client_slot], rbx
+    a.emit("c605")
+    a.fixups.append((len(a.code), 4, "site_slot"))
+    a.code.extend(b"\x00" * 4 + b"\x00")  # mov byte [rip+site_slot], 0
+    a.lea("rax", "chain_miss")        # lea rax, [rip+chain_miss]
+    a.emit("488905")
+    a.fixups.append((len(a.code), 4, "cont_slot"))
+    a.code.extend(b"\x00" * 4)          # mov [rip+cont_slot], rax
+    a.jmp("scan")                      # scan the local-command table first
+    a.label("chain_miss")
+    a.emit("4889f0")                   # mov rax, rsi  (resume contract)
+    a.emit("4889fa")                   # mov rdx, rdi
+    a.label("cont")
     a.emit("803e2f")                   # cmp byte [rsi], '/'
     a.jcc8("75", "trampoline")         # jne trampoline
     a.emit("4883ff02")                 # cmp rdi, 2
@@ -1022,10 +1149,90 @@ def _make_main_stub_2001(routing=ROUTING_LOCAL):
     a.jmp("we_stub_abs")
     stub = a.finish({"resume_abs": h["RESUME"], "helper_abs": h["HELPER_ADDRESS"] + _H2001_CODE,
                      "trampoline_abs": h["TRAMPOLINE_ADDRESS"],
-                     "we_stub_abs": h["WE_STUB_ADDRESS"]})
+                     "we_stub_abs": h["WE_STUB_ADDRESS"],
+                     "scan": LOCAL_SCAN_ADDRESS,
+                     "client_slot": SLOT_CLIENT,
+                     "site_slot": SLOT_SITE,
+                     "cont_slot": SLOT_CONT})
     if len(stub) > 0xAC:
         raise ValueError("2001 slash stub does not fit the .xdata spare")
+    _MAIN_STUB_2001[routing] = (stub, h["STUB_ADDRESS"] + a.labels["cont"])
     return stub
+
+
+_make_main_stub_2001(ROUTING_LOCAL)
+_LOCAL_SCAN_2001 = _make_local_scan(_MAIN_STUB_2001[ROUTING_LOCAL][1])
+
+
+def _make_miss_router_2001():
+    """Continue a scan miss at the continuation stored by the entry stub."""
+    a = _Asm(MISS_ROUTER_ADDRESS)
+    a.emit("ff25")
+    a.fixups.append((len(a.code), 4, "cont_slot"))
+    a.code.extend(b"\x00" * 4)          # jmp qword [rip+cont_slot]
+    return a.finish({"cont_slot": SLOT_CONT})
+
+
+def _make_send_replay_2001():
+    """Replay the plain-chat send instruction the send hook displaced."""
+    a = _Asm(SEND_REPLAY_ADDRESS)
+    a.emit("488b3d")
+    a.fixups.append((len(a.code), 4, "client_slot"))
+    a.code.extend(b"\x00" * 4)          # mov rdi, [rip+client_slot]
+    a.emit("80bf59c9000000")           # cmp byte [rdi+0xc959], 0
+    a.jmp("resume")
+    return a.finish({"client_slot": SLOT_CLIENT, "resume": SEND_RESUME})
+
+
+def _make_send_stub_2001():
+    """Claim local commands at the plain chat send site (T-chat path)."""
+    a = _Asm(SEND_STUB_ADDRESS)
+    a.emit("48893d")
+    a.fixups.append((len(a.code), 4, "client_slot"))
+    a.code.extend(b"\x00" * 4)          # mov [rip+client_slot], rdi
+    a.emit("c605")
+    a.fixups.append((len(a.code), 4, "site_slot"))
+    a.code.extend(b"\x00" * 4 + b"\x01")  # mov byte [rip+site_slot], 1
+    a.lea("rax", "replay")
+    a.emit("488905")
+    a.fixups.append((len(a.code), 4, "cont_slot"))
+    a.code.extend(b"\x00" * 4)          # mov [rip+cont_slot], rax
+    a.emit("488b7338")                 # mov rsi, [rbx+0x38]  text
+    a.emit("488b7b40")                 # mov rdi, [rbx+0x40]  length
+    a.jmp("scan")
+    return a.finish({"client_slot": SLOT_CLIENT, "site_slot": SLOT_SITE,
+                     "cont_slot": SLOT_CONT, "scan": LOCAL_SCAN_ADDRESS,
+                     "replay": SEND_REPLAY_ADDRESS})
+
+
+def _make_send_hook_2001():
+    return (b"\xe9" + struct.pack("<i", SEND_STUB_ADDRESS - (SEND_HOOK + 5))
+            + b"\x90" * (len(SEND_ORIGINAL) - 5))
+
+
+_MISS_ROUTER_2001 = _make_miss_router_2001()
+_SEND_REPLAY_2001 = _make_send_replay_2001()
+_SEND_STUB_2001 = _make_send_stub_2001()
+
+
+def _make_shared_router_2001():
+    """Handler return: chain -> chat epilogue, send site -> send cleanup."""
+    a = _Asm(SHARED_ROUTER_ADDRESS)
+    a.emit("803d")
+    a.fixups.append((len(a.code), 4, "site_slot"))
+    a.code.extend(b"\x00" * 4 + b"\x00")  # cmp byte [rip+site_slot], 0
+    a.jcc8("75", "send")               # jne send
+    a.jmp("chat_epilogue")
+    a.label("send")
+    a.emit("c605")
+    a.fixups.append((len(a.code), 4, "site_slot"))
+    a.code.extend(b"\x00" * 4 + b"\x00")  # mov byte [rip+site_slot], 0
+    a.jmp("send_cleanup")
+    return a.finish({"site_slot": SLOT_SITE, "chat_epilogue": _H2001["EPILOGUE"],
+                     "send_cleanup": SEND_CLEANUP})
+
+
+_SHARED_ROUTER_2001 = _make_shared_router_2001()
 
 
 def _make_trampoline_2001():
@@ -1268,6 +1475,26 @@ BUILDS = {
         "REPLACE_STUB_ADDRESS": _H2001["REPLACE_STUB_ADDRESS"],
         "TRAMPOLINE_ADDRESS": _H2001["TRAMPOLINE_ADDRESS"],
         "TRAMPOLINE": _make_trampoline_2001(),
+        "LOCAL_SCAN_ADDRESS": LOCAL_SCAN_ADDRESS,
+        "LOCAL_SCAN": _LOCAL_SCAN_2001,
+        "LOCAL_TABLE_ADDRESS": LOCAL_TABLE_ADDRESS,
+        "LOCAL_ROW_SIZE": LOCAL_ROW_SIZE,
+        "LOCAL_TABLE_ROWS": LOCAL_TABLE_ROWS,
+        "MISS_ROUTER_ADDRESS": MISS_ROUTER_ADDRESS,
+        "MISS_ROUTER": _MISS_ROUTER_2001,
+        "SEND_REPLAY_ADDRESS": SEND_REPLAY_ADDRESS,
+        "SEND_REPLAY": _SEND_REPLAY_2001,
+        "SEND_HOOK": SEND_HOOK,
+        "SEND_ORIGINAL": SEND_ORIGINAL,
+        "SEND_STUB_ADDRESS": SEND_STUB_ADDRESS,
+        "SEND_STUB": _SEND_STUB_2001,
+        "SEND_HOOK_JUMP": _make_send_hook_2001(),
+        "SLOT_CLIENT": SLOT_CLIENT,
+        "SLOT_SITE": SLOT_SITE,
+        "SLOT_CONT": SLOT_CONT,
+        "SEND_CLEANUP": SEND_CLEANUP,
+        "SHARED_ROUTER_ADDRESS": SHARED_ROUTER_ADDRESS,
+        "SHARED_ROUTER": _SHARED_ROUTER_2001,
         "TICK_HOOK": _H2001["TICK_HOOK"],
         "TICK_ORIGINAL": _H2001["TICK_ORIGINAL"],
         "CLEARCHAT_STR": _H2001["CLEARCHAT_STR"],

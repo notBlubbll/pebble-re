@@ -622,6 +622,7 @@ class SlashPrefix2001Tests(unittest.TestCase):
         machine = Uc(UC_ARCH_X86, UC_MODE_64)
         for address, size in (
                 (0x1433C0000, 0x40000),
+                (0x1431DC000, 0x2000),
                 (0x140079000, 0x2000), (0x140324000, 0x2000),
                 (0x140387000, 0x2000), (0x1403F6000, 0x4000),
                 (0x1417E3000, 0x2000), (0x14033B000, 0x2000),
@@ -629,6 +630,10 @@ class SlashPrefix2001Tests(unittest.TestCase):
                 (self.CLIENT, 0x20000), (self.TEXT, 0x4000), (0x40000000, 0x4000)):
             machine.mem_map(address, size)
         machine.mem_write(self.H["STUB_ADDRESS"], bridge._make_main_stub_2001(routing))
+        machine.mem_write(bridge.LOCAL_SCAN_ADDRESS, bridge._LOCAL_SCAN_2001)
+        machine.mem_write(bridge.MISS_ROUTER_ADDRESS, bridge._MISS_ROUTER_2001)
+        machine.mem_write(bridge.SEND_REPLAY_ADDRESS, bridge._SEND_REPLAY_2001)
+        machine.mem_write(bridge.SHARED_ROUTER_ADDRESS, bridge._SHARED_ROUTER_2001)
         machine.mem_write(self.H["SPAWN_STUB_ADDRESS"], bridge._make_spawn_stub_2001())
         machine.mem_write(self.H["SPAWN_STUB_ADDRESS"] + len(bridge._make_spawn_stub_2001()),
                           bridge._make_gold_jump_2001())

@@ -93,20 +93,25 @@ class ChatChain2001Tests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from mods.clientside.src import slash_prefix_1207 as slash
+        from mods.clientside.src import (back_command_1207, god_mode_1207,
+                                        slash_prefix_1207 as slash)
         _Chain.plan("server")          # loads the extra mods into sys.modules
         hub_speed_1602 = sys.modules["hub_speed_1602"]
         cls.slash = slash
         cls.H = slash._H2001
         cls.DATA = slash._H2001_DATA
+        cls.GOD = builds.mod_table(god_mode_1207, "2001")
+        cls.BACK = builds.mod_table(back_command_1207, "2001")
         cls.HS = hub_speed_1602._table(_Chain.source or Path(EXE).read_bytes())[1]
 
     def run_chat(self, text, routing="server", dispatcher_handles=False,
-                 realm=0, flag=0):
+                 realm=0, flag=0, fields=None):
         chain = _Chain(routing)
         uc, H, DATA = chain.uc, self.H, self.DATA
-        events, dispatches, prints, teleports = [], [], [], []
+        events, dispatches, prints, teleports, damages = [], [], [], [], []
         uc.mem_write(TEXT, text + b"\0" * 4)
+        for offset, payload in (fields or {}).items():
+            uc.mem_write(CLIENT + offset, payload)
         uc.mem_write(CLIENT + H["REALM"], struct.pack("<i", realm))
         uc.mem_write(CLIENT + H["POSITION"], struct.pack("<fff", 1.0, 2.0, 3.0))
         uc.mem_write(CLIENT + H["PREVIOUS"], struct.pack("<fff", 4.0, 5.0, 6.0))
@@ -139,6 +144,10 @@ class ChatChain2001Tests(unittest.TestCase):
             elif address == H["MODE_APPLY"]:
                 events.append("mode_apply")
                 chain.fake_ret()
+            elif self.GOD is not None and address == self.GOD.MAX_HEALTH:
+                events.append("max_health")
+                uc.reg_write(UC_X86_REG_RAX, 20)
+                chain.fake_ret()
             elif address == H["DISPATCHER"]:
                 rdx, r8 = uc.reg_read(UC_X86_REG_RDX), uc.reg_read(UC_X86_REG_R8)
                 dispatches.append(dict(rcx=uc.reg_read(UC_X86_REG_RCX),
@@ -154,6 +163,16 @@ class ChatChain2001Tests(unittest.TestCase):
                 teleports.append(address)
                 events.append("teleport")
                 chain.fake_ret()
+            elif self.BACK is not None and address == self.BACK.DAMAGE_RESUME:
+                # The kill stub enters the death function past its prologue
+                # with the three entry pushes on the stack: emulate its
+                # epilogue (pop r15/r14/r13, then ret to kill_return).
+                rsp = uc.reg_read(UC_X86_REG_RSP)
+                target = struct.unpack("<Q", bytes(uc.mem_read(rsp + 0x18, 8)))[0]
+                damages.append(target)
+                events.append("damage")
+                uc.reg_write(UC_X86_REG_RSP, rsp + 0x20)
+                uc.reg_write(UC_X86_REG_RIP, target)
             elif address == 0x1400357A0:
                 events.append("slash_parser")
                 uc.reg_write(UC_X86_REG_RAX, 0)
@@ -183,8 +202,13 @@ class ChatChain2001Tests(unittest.TestCase):
         uc.reg_write(UC_X86_REG_RSP, STACK)
         uc.emu_start(0x140079310, 0, count=60000)
         return dict(events=events, dispatches=dispatches, prints=prints,
-                    teleports=teleports,
+                    teleports=teleports, damages=damages,
                     text=bytes(uc.mem_read(TEXT, len(text) + 4)),
+                    god_flag=(bytes(uc.mem_read(
+                        self.GOD.STUB_ADDRESS + self.GOD.FLAG_OFFSET, 1))[0]
+                        if self.GOD is not None else None),
+                    position=struct.unpack("<fff", bytes(uc.mem_read(
+                        CLIENT + H["POSITION"], 12))),
                     pending=struct.unpack("<H", bytes(uc.mem_read(
                         H["HELPER_ADDRESS"] + DATA["pending"], 2)))[0],
                     hub_flag=bytes(uc.mem_read(
@@ -201,6 +225,7 @@ class ChatChain2001Tests(unittest.TestCase):
         self.assertEqual(call["rdx"], call["rsi"], "rdx is not the text pointer")
         self.assertEqual(call["r8"], call["rdi"], "r8 is not the text length")
         self.assertEqual(call["text"], expected_text[:len(call["text"])])
+
 
     def test_hub_and_hall_arm_the_snap_and_still_dispatch(self):
         for text, expected, flag in ((b"/hub", b".hub", 0), (b".hub", b".hub", 0),
@@ -281,6 +306,69 @@ class ChatChain2001Tests(unittest.TestCase):
         self.assertEqual(got["coins"], 5)
         got = self.run_chat(b"/summon pig")
         self.assertEqual([d["text"] for d in got["dispatches"]], [b".s pig"])
+
+    def test_local_table_consumes_godmode_and_god(self):
+        # The dispatcher treats dot commands as server commands and reports
+        # "handled" (al != 0); with dispatcher_handles=True the old chain let
+        # it swallow .godmode before the plain-chat god hook could run.
+        for text in (b".godmode", b".god", b"/godmode", b"/god"):
+            with self.subTest(text=text):
+                got = self.run_chat(text, dispatcher_handles=True)
+                self.assertEqual(got["dispatches"], [])
+                self.assertEqual(got["prints"], [b"\xc2\xa7aGod mode enabled."])
+                self.assertEqual(got["god_flag"], 1)
+                self.assertIn("epilogue", got["events"])
+
+    def test_local_table_consumes_heal(self):
+        for text in (b".heal", b"/heal"):
+            with self.subTest(text=text):
+                got = self.run_chat(text, dispatcher_handles=True)
+                self.assertEqual(got["dispatches"], [])
+                self.assertEqual(got["prints"], [b"\xc2\xa7aHealed."])
+                self.assertIn("max_health", got["events"])
+                self.assertIn("epilogue", got["events"])
+
+    def test_local_table_consumes_back(self):
+        fields = {self.BACK.DEATH_REALM_LEN: struct.pack("<Q", 0),
+                  self.BACK.REALM_TAG: struct.pack("<Q", 0xFFFFFFFFFFFFFFFF),
+                  self.BACK.DEATH_POS: struct.pack("<fff", 10.0, 20.0, 30.0)}
+        for text in (b".back", b"/back"):
+            with self.subTest(text=text):
+                got = self.run_chat(text, dispatcher_handles=True, fields=fields)
+                self.assertEqual(got["dispatches"], [])
+                self.assertEqual(got["prints"], [b"\xc2\xa7aBack to where you died."])
+                self.assertAlmostEqual(got["position"][0], 10.0, places=4)
+                self.assertAlmostEqual(got["position"][1], 20.5, places=4)
+                self.assertAlmostEqual(got["position"][2], 30.0, places=4)
+
+    def test_local_table_consumes_kill(self):
+        fields = {self.BACK.DEAD: b"\x00",
+                  self.BACK.FLY_CAPABILITY: b"\x01",
+                  self.BACK.FLY_TOGGLE: b"\x01",
+                  self.BACK.HURT_COOLDOWN: struct.pack("<i", 5),
+                  self.BACK.HEALTH: struct.pack("<i", 10)}
+        for text in (b".kill", b"/kill"):
+            with self.subTest(text=text):
+                got = self.run_chat(text, dispatcher_handles=True, fields=fields)
+                self.assertEqual(got["dispatches"], [])
+                self.assertEqual(len(got["damages"]), 1)
+                self.assertIn("damage", got["events"])
+                self.assertIn("epilogue", got["events"])
+
+    def test_tp_player_is_consumed_before_the_dispatcher(self):
+        # .tp <player> is handled at 0x1400793A2, before the dispatcher call.
+        got = self.run_chat(b".tp Notch", dispatcher_handles=True)
+        self.assertEqual(got["dispatches"], [])
+        self.assertEqual(len(got["prints"]), 1)
+
+    def test_local_table_respects_the_command_boundary(self):
+        # A prefix only claims a whole command word: these are server
+        # commands (or plain text) and must still reach the dispatcher once.
+        for text in (b".godx", b".godmodes", b".healx", b".backup", b".killer",
+                     b"hello"):
+            with self.subTest(text=text):
+                got = self.run_chat(text, dispatcher_handles=True)
+                self.assert_chain_dispatch(got, text)
 
 
 @unittest.skipUnless(HAVE, "2001 executable or znw_pb-server mods not available")
