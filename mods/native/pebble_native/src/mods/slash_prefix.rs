@@ -89,9 +89,10 @@ pub fn route(line: &[u8]) -> Route {
 /// The canonical 1602 stub checks that the token is followed by NUL, space or
 /// tab. The per-build chain variants (`_make_router_2001` /
 /// `_make_router_2103`) dropped that check to fit their cave - on 2103 the
-/// router stub slot is exactly full (0x8F) - so a 1:1 port of the installed
-/// 2103 stub passes `require_boundary = false`. With the boundary it would
-/// route `/copyx` to the chat path where the installed 2103 stub does not.
+/// router stub slot is exactly full (0x8F) - so the installed 2103 stub would
+/// route `/copyx` to the chat path. The native 2103 handler restores the
+/// canonical check ([`route`], `require_boundary = true`); the parameter stays
+/// so the differential check can still model the installed stub.
 pub fn route_with(line: &[u8], require_boundary: bool) -> Route {
     if line.len() < 5 {
         return Route::Resume;
@@ -484,7 +485,7 @@ pub unsafe extern "C" fn pebble_handler_slash_prefix_router_2103(
     }
     let len = (state.rdx as usize).min(MAX_LINE);
     let line = core::slice::from_raw_parts(text, len);
-    match route_with(line, false) {
+    match route(line) {
         Route::Resume => {
             // The stub's trailing `mov rax, rsi` (rsi was just replayed from
             // rax, so rax is the text pointer at the resume).
@@ -911,10 +912,24 @@ mod tests {
     #[test]
     fn router_2103_seam_skips_or_replays() {
         // The installed 2103 stub has no token boundary check (its cave is
-        // exactly full), so `/copyx` hits there while the canonical 1602 stub
-        // resumes.
+        // exactly full); the handler restores the canonical 1602 behaviour, so
+        // `/copyx` resumes through the seam while the raw stub-level rule with
+        // require_boundary = false still hits.
         assert_eq!(route(b"/copyx"), Route::Resume);
         assert_eq!(route_with(b"/copyx", false), chat(b'x'));
+
+        let mut boundary = *b"/copyx";
+        let text = boundary.as_mut_ptr() as u64;
+        let mut out = RouterOutcome2103::default();
+        let path = unsafe {
+            pebble_test_slash_prefix_router_2103(boundary.as_mut_ptr(), boundary.len(),
+                                                 0x1111, 0x2222, &mut out)
+        };
+        assert_eq!(path, 0);
+        assert_eq!(boundary, *b"/copyx");
+        assert_eq!(out.rax, text);
+        assert_eq!(out.rsi, text);
+        assert_eq!(out.rdi, boundary.len() as u64);
 
         let mut hit = *b"/copy 1";
         let text = hit.as_mut_ptr() as u64;

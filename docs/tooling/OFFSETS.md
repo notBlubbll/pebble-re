@@ -185,6 +185,13 @@ chat-submit function), never by assuming one delta:
 | current realm tag | 0xEB50 | **0xE780** | same `Option` test before the key conversion |
 | current realm key cap/ptr/len | 0xEB68/0xEB70/0xEB78 | **0xE798/0xE7A0/0xE7A8** | the header at 0xE798 is passed to the key conversion; the 2001 doc's cap/ptr/len layout gives the other two (`-0x3D0`) |
 
+The realm discriminant is `0x6D00` on 2103. An earlier entities pass proposed
+`0x84B0` as an "unverified candidate" by applying the 1602 value's (`0x8570`)
+region shift; that is rejected: the 2001 value was `0x6DC0`, and `0x6D00`
+appears in the realm instruction itself (`cmp dword [rbx+0x6D00],1` at
+`0x140401D44`, `cmp dword [r15+0x6D00],1` in the chat chain, and the damage
+function), matching `0x6DC0` in the 2001 twins.
+
 Chat-family fields (this port; full evidence in
 `.opencode-findings/2103/port-chat.md`):
 

@@ -1,6 +1,7 @@
 [
   {
     "id": "slash_prefix.router",
+    "default": true,
     "mod": "slash-prefix",
     "hook_va": "0x14007898B",
     "original": "4889c64889d7",
@@ -19,6 +20,7 @@
   },
   {
     "id": "slash_prefix.tick",
+    "default": true,
     "mod": "slash-prefix",
     "hook_va": "0x1403434EF",
     "original": "498b8ff0d60000",

@@ -170,7 +170,7 @@ class ChatChain2103Tests(unittest.TestCase):
             elif address == A(H["LOCAL_SCAN_ADDRESS"]):
                 events.append("local_scan")
             elif address == A(H["REPLACE_STUB_ADDRESS"]):
-                events.append("router_stub")
+                events.append("we_replace_router")
             elif address == A(H["WE_STUB_ADDRESS"]):
                 events.append("we_stub")
             elif address == A(H["TRAMPOLINE_ADDRESS"]):
@@ -179,6 +179,8 @@ class ChatChain2103Tests(unittest.TestCase):
                 events.append("decline_mark")
             elif address == A(H["DECLINE_CALL_STUB_ADDRESS"]):
                 events.append("decline_call")
+            elif address == A(H["SHARED_ROUTER_ADDRESS"]):
+                events.append("shared_router")
 
         uc.hook_add(UC_HOOK_CODE, on_code)
         uc.reg_write(UC_X86_REG_RDI, CLIENT)
@@ -225,6 +227,19 @@ class ChatChain2103Tests(unittest.TestCase):
         got = self.run_chat(b"/hub", route=True, forward=True)
         self.assertEqual(got["send_texts"], [b".hub"])
         self.assertEqual(got["pending"], self.slash._ARM_TICKS)
+
+    def test_local_row_exits_to_the_shared_router_not_the_we_router(self):
+        # 0x143463D98 is slash-prefix's WE/T-chat replace stub on 2103, not the
+        # handler return router.  A god-mode row consumed by the local scan must
+        # print and then leave through the shared router (.xdata + 0x80) to the
+        # chat epilogue; exiting at the replace stub re-enters the dispatcher
+        # with the handler's register state and crashed the live client.
+        got = self.run_chat(b".godmode", route=True)
+        self.assertEqual(got["prints"], [b"\xc2\xa7aGod mode enabled."])
+        after = got["events"][got["events"].index("printer") + 1:]
+        self.assertIn("shared_router", after)
+        self.assertNotIn("we_replace_router", after)
+        self.assertIn("epilogue", got["events"])
 
     def test_relocated_image_base_keeps_the_chain(self):
         got = self.run_chat(b".where", route=True, forward=True,

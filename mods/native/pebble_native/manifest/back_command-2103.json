@@ -1,6 +1,7 @@
 [
   {
     "id": "back_command.chat",
+    "default": true,
     "mod": "back-command",
     "hook_va": "0x14007899F",
     "original": "84c00f8541040000",

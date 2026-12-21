@@ -1,6 +1,7 @@
 [
   {
     "id": "styled_chat_format.format",
+    "default": true,
     "mod": "styled-chat-format",
     "hook_va": "0x14038EB06",
     "original": "e8c5582b02",

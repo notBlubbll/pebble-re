@@ -155,6 +155,9 @@ class _Emit:
 
 from .slash_prefix_1207 import LOCAL_ROWS as _SLASH_LOCAL_ROWS  # noqa: E402
 from .slash_prefix_1207 import SHARED_ROUTER_ADDRESS as _SHARED_ROUTER  # noqa: E402
+from .slash_prefix_1207 import _H2103 as _SLASH_H2103  # noqa: E402
+
+_SLASH_2103_ROUTER = _SLASH_H2103["SHARED_ROUTER_ADDRESS"]
 
 _2103_SHA256 = "3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada"
 
@@ -185,8 +188,11 @@ _H2103 = {
     "MAX_HEALTH": 0x1400E94F0,
     "PRINTER": 0x14032BDB0,                  # 2001 0x1403243D0, same display call
     "EPILOGUE": 0x140078DE8,                 # `je/jne` target of both chat hooks
-    # shared handler return router: reloc_tail + 0x398 (slash-prefix layout).
-    "SHARED_ROUTER": 0x143463D98,
+    # shared handler return router: .xdata + 0x80 (slash-prefix 2103 layout).
+    # 0x143463D98 is NOT the router on 2103: that is slash-prefix's T-chat
+    # routing stub (mov rsi,rax ; mov rdi,rdx ; jmp 0x140078991), so jumping
+    # there re-enters the dispatcher call with the handler's registers.
+    "SHARED_ROUTER": _SLASH_2103_ROUTER,
     "LOCAL_ROWS": (
         (_SLASH_LOCAL_ROWS["godmode"], b"godmode", 0x143463B10, 0x142EC53AC),
         (_SLASH_LOCAL_ROWS["god"], b"god", 0x143463B10, 0x142EC53AC),

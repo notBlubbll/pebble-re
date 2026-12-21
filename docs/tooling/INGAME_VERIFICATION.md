@@ -57,12 +57,12 @@ python -m mods.clientside.src.verify_ingame --user znwtest1 --duration 90
 
 It launches the modded client through the launcher with a throwaway saves root,
 signs in (guest mode accepts `[A-Za-z0-9_]{3,24}`), joins Home and sends `.hub`,
-then watches for `--duration` seconds. The target build defaults to 2001.
+then watches for `--duration` seconds. The target build defaults to 2103.
 Useful flags:
 
 | flag | effect |
 |---|---|
-| `--build ID` | target a registered build (`2001` default, `1602`); it selects the client install, turns on the 2001 sign-in flow and chat key |
+| `--build ID` | target a registered build (`2103` default, `2001`, `1602`); it selects the client install, turns on the 2001-generation sign-in flow and chat key |
 | `--native-mods IDS` | pass a hook list (or `all`) to the launcher |
 | `--no-extra-mods` | built-in roster only |
 | `--mods-dir DIR` | explicit `.pbmod` packages |
@@ -83,11 +83,12 @@ Useful flags:
 
 Exit code 0 is PASS, 1 is FAIL; `--json` prints a machine-readable summary.
 
-## Build 2001 (the default)
+## Build 2103 (the default) and 2001
 
-Build `2026122001` is THE build: `verify_ingame` and the launcher default to it,
-so `--build 2001` is normally unnecessary. It is driven the same way (posted
-messages only), but its start-up and menu flow differ:
+Build `2026122103` is THE build: `verify_ingame` and the launcher default to it,
+so `--build 2103` is normally unnecessary; pass `--build 2001` for the previous
+build. Both are driven the same way (posted messages only), and 2103 keeps
+2001's start-up and menu flow:
 
 - **No title-menu sign-in.** Play goes to the server list; selecting the server
   opens a winit-drawn sign-in form (no child controls). The form's text fields
@@ -120,7 +121,8 @@ messages only), but its start-up and menu flow differ:
   visible: pass `--visible` to `verify_ingame` (or `--no-park` to
   `bglogin join`, `park=False` from Python). The sign-in clicks are fractions of
   the client area aimed at the middle of each field row (username, password,
-  Sign in); that placement is the fixed one in znw main (cf215f9).
+  Sign in); that placement is the fixed one in znw main (cf215f9). This applies
+  to 2103 as well - a 2103 run verified on 2026-12-21 used `--visible`.
 
 ```powershell
 python -m mods.clientside.src.verify_ingame --user znwtest2001x `

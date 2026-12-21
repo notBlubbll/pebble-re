@@ -268,8 +268,12 @@ context); connection handle `+0x6A48` (24-vs-24 `lea` count, no call-site quote)
 the `-0x3D0` snowfolk cap `+0x16460` (cap read is not in the decompiled text; the
 ptr/len are direct).
 
-**Unknown / not relocated**: the realm discriminant (2001 `+0x8570` had no
-literal reference; `+0x84B0` exists 9 times in 2103 by the region shift but is
-unverified), the mob record destructor, and the NPC actor constructor. The 2103
+**Unknown / not relocated**: the mob record destructor and the NPC actor
+constructor. The realm discriminant is NOT unknown: it is `client+0x6D00`
+(2001 `+0x6DC0`, `-0xC0`), settled from the same instruction blocks that carry
+it - `cmp dword [rbx+0x6d00],1` in the `/home` mirror gate `0x140401D44`, the
+damage function, and `cmp dword [r15+0x6D00],1` in the chat chain; the `+0x84B0`
+candidate was only a region-shift guess from the 1602 value (`0x8570`) and is
+not the realm field (see `docs/tooling/OFFSETS.md`). The 2103
 Binary Ninja database was not available during this pass; every claim above is
 from PE tables, exact table decoding and capstone disassembly.

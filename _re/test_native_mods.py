@@ -158,6 +158,53 @@ class ThunkTests(unittest.TestCase):
         with self.assertRaises(native_mods.NativeModError):
             native_mods.make_continuation(b"\x90\x90", 0x140000000, 0x142B00000)
 
+    def test_continuation_relocates_a_leading_call(self):
+        # `call 0x1404000B0` displaced from 0x14007899A (hub_speed.chat): the
+        # sled must still reach the dispatcher.  Copied verbatim it would jump
+        # to 0x1404000B0 + (sled - hook) - free address space in the client.
+        hook, target, resume, sled = (0x14007899A, 0x1404000B0, 0x14007899F,
+                                      0x142B00000)
+        original = b"\xE8" + struct.pack("<i", target - (hook + 5))
+        continuation = native_mods.make_continuation(original, resume, sled,
+                                                     source_va=hook)
+        self.assertEqual(continuation[0], 0xE8)
+        delta = struct.unpack_from("<i", continuation, 1)[0]
+        self.assertEqual(sled + 5 + delta, target)
+        # The trailing jump resumes at the hook's resume address.
+        at = sled + len(original)
+        self.assertEqual(continuation[len(original)], 0xE9)
+        delta = struct.unpack_from("<i", continuation, len(original) + 1)[0]
+        self.assertEqual(at + 5 + delta, resume)
+
+    def test_continuation_relocates_a_leading_jump(self):
+        hook, target, sled = 0x14007898B, 0x140078A46, 0x142B00000
+        original = b"\xE9" + struct.pack("<i", target - (hook + 5))
+        continuation = native_mods.make_continuation(original, hook + 5, sled,
+                                                     source_va=hook)
+        delta = struct.unpack_from("<i", continuation, 1)[0]
+        self.assertEqual(sled + 5 + delta, target)
+
+    def test_continuation_refuses_a_relative_branch_without_source(self):
+        original = b"\xE8" + struct.pack("<i", 0x10)
+        with self.assertRaisesRegex(native_mods.NativeModError, "rel32"):
+            native_mods.make_continuation(original, 0x140000000, 0x142B00000)
+
+    def test_continuation_relocation_out_of_range_is_rejected(self):
+        hook = 0x14007899A
+        original = b"\xE8" + struct.pack("<i", 0x1000)
+        with self.assertRaisesRegex(native_mods.NativeModError, "rel32"):
+            native_mods.make_continuation(original, hook + 5,
+                                          hook + 2**31, source_va=hook)
+
+    def test_continuation_keeps_the_instructions_after_a_relocated_call(self):
+        hook, target, sled = 0x14007899A, 0x1404000B0, 0x142B00000
+        original = b"\xE8" + struct.pack("<i", target - (hook + 5)) + b"\x90"
+        continuation = native_mods.make_continuation(original, hook + 6, sled,
+                                                     source_va=hook)
+        self.assertEqual(continuation[5:6], b"\x90")
+        delta = struct.unpack_from("<i", continuation, 1)[0]
+        self.assertEqual(sled + 5 + delta, target)
+
 
 class DefaultAndBuildTests(unittest.TestCase):
     def fixture(self):

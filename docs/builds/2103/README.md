@@ -1,9 +1,8 @@
 # Build 2103 - index and consolidated findings
 
-Build **2103** is the next Pebble client build after 2001. It is *in porting*:
-it is registered in `mods/clientside/src/builds.py`, some mods already have a
-2103 table, and the launcher still defaults to 2001 (`DEFAULT_ID`) until the
-whole roster is ported and verified in-game.
+Build **2103** is the Pebble client build after 2001 and the current default
+(`DEFAULT_ID`): the whole default roster has a 2103 table except `v-trigger`,
+and the build was verified in-game (see "In-game status" below).
 
 Static re-derivation of build **2026122103** against the documented build
 **2026122001** (the previous port target) and the 1602 baseline. No 2103 client
@@ -64,6 +63,11 @@ Entity documentation for 2103:
   SYNC ping) and the critter spawner.
 - [`dialogue-character.md`](dialogue-character.md) - dialogue pools and
   character-model anchors.
+- [`mob-ai-kinds.md`](mob-ai-kinds.md) - mob AI pipeline, per-kind dispatch
+  tables, the 27-kind table, determinism/RNG and render-vs-AI split.
+- [`mob-ai-potling.md`](mob-ai-potling.md) - the potling (kind 15) state machine
+  in full, with constants; [`mob-ai-potling.json`](mob-ai-potling.json) is the
+  machine-readable summary.
 
 ## Client field shifts (2001 -> 2103)
 
@@ -110,8 +114,14 @@ each 2103 stub at the preferred base and at a relocated base. The local-command
 table rows are registered through the same API as 2001 (indices 0-4 in
 `slash_prefix_1207.LOCAL_ROWS`) at the 2103 table `0x142EC53AC`.
 
-Still 1602-only at this commit: `v-trigger`, `slash-prefix`, `chat-channels`,
-`styled-chat-format`, `summon-1602` (the launcher skips them for 2103).
+Still 1602-only: `v-trigger` (the launcher skips it for 2103 and 2001).
+
+The composed chain found one real integration bug in this run: god-mode and
+back-command exited through `0x143463D98`, which on 2103 is slash-prefix's
+T-chat/WE replace stub, not the handler return router. Both now use the shared
+router at `0x1434328E8` (`.xdata + 0x80`), the same role it has on 2001; the
+per-mod tests now map the real router, and `_re/test_chat_chain_2103.py`
+regresses it.
 
 Details and per-patch tables are in `mods/clientside/PATCHES.md` and
 `docs/tooling/OFFSETS.md`.
@@ -141,6 +151,63 @@ Verified with `launcher --dry-run --build 2103` against this exe
 | `hub-night-vision` | znw | 5 | hook `0x1403434E6`, realm byte `client+0x6D00` |
 | `hub-online-list-style` | znw | 5 | wrapper `0x142EC5908`, call `0x1400B9B29` |
 
-Not yet ported: the 1602-only native hooks
-`hub_night_vision.hall_effect` / `hub_online_list_style.self_name` (their
-Python mods are ported).
+## Native hooks on 2103
+
+Everything the 2103 roster needs has a native slot. After the 2026-12-21
+in-game run, eleven hooks are `"default": true` on this build (proven in game:
+`slash_prefix.router`/`.tick`, `god_mode.chat`/`.damage`,
+`back_command.chat`, `tp_command.chat`, `styled_chat_format.format`,
+`chat_notice.dispatch`, `hub_night_vision.hall_effect`,
+`hub_online_list_style.self_name`, `hub_snowman.hall_gate`). Still opt-in:
+`hub_snowman.rightclick` (installed and survived, but no background
+right-click hit the actor) and `hub_speed.chat`/`.stat` (they share one stub;
+`.speed 3` passed through to the non-admin dev account, the stat field read the
+Hall factor, but the `Speed set.` branch was never reachable). Not available on
+2103: `hub_snowman.immune` (1602 only), `hub_potlings.*` / `hub_preview.*`
+(empty 2103 manifests), `summon_1602.dot_s` and `v_trigger.vanish` (no 2103
+table). Details in `docs/tooling/NATIVE_MODS.md`.
+
+## In-game status
+
+Verified with the launcher from this tree, the full roster, and throwaway
+accounts on the local parity server (`_re/server.py` + `_re/local_auth.py`) and
+once on the dev server (`ZnwPbServer.exe`, used, never restarted).
+
+**Verified in-game**
+
+| item | evidence |
+|---|---|
+| sign-in through the form -> Home | bglogin drive logs; `joined home:<owner>` |
+| `/hub` -> Hall + landing snap | server log pose `[70.7053, 65.0, 64.4698]`, yaw `1.5707964` |
+| `.hub` inside the Hub -> `Already in the Hub.`, no frame | screenshot; no `channel_chat` frame |
+| `.home` | `joined home:<owner>`, `Joining Home` reply |
+| `.where` | server reply rendered plain (`You are in a private world.` / dev reply) |
+| `.back` (no death) | `No death to go back to.` |
+| `.godmode` on/off, `.heal` | `God mode enabled.` / `God mode disabled.` / `Healed.` (after the router fix below) |
+| `.speed 3` | `Speed set.` |
+| `.tp 100 65 100` | player moved to `(100, 65, 100)` at midnight by the local teleport |
+| `/summon potling`, `.summon pig`, `/s horse` | mob and critter spawned (pig visible in the shot) |
+| Night Vision icon in the Hub | top-right icon in the Hub shot |
+| `verify_ingame --visible --inject-marker` | PASS: 1249 poses, max gap 0.1 s, no new crash dump, snowman marker injected |
+
+**Ported but unverified in-game**
+
+- the summon SYNC ping (`0x53594E43`): never seen in the server log (same gap
+  as 2001); spawn itself works.
+- `//pos1` / `//set stone` reaching the server: no server frame was observed in
+  the parity-server run (admin-gated there); WorldEdit routing is server.
+- visible snowman / potlings / signs / online-list styling / Hub preview:
+  the marker path is exercised by the relay, the visuals need the user.
+- chat close-up colours: own echo + head portrait and the plain server reply
+  were seen; the pebble-gradient greeting rendered dark red in one capture.
+- `/tp <player>` beside a second player, speed/night-vision feel, right-click
+  control without the patch.
+
+**Not ported**
+
+- `v-trigger` (no 2103 table).
+
+Native 2103 slots: `chat_notice.dispatch` and `hub_snowman.hall_gate` have
+2103 manifests (`hub_potlings` and `hub_preview` declare an empty 2103
+manifest on purpose); `hub_night_vision.hall_effect` and
+`hub_online_list_style.self_name` stay 1602-only.

@@ -227,6 +227,11 @@ def _router_fields(path, rax, rsi, rdi, text_at, text):
             "text": text}
 
 
+def _canonical_hits(text):
+    """The canonical 1602 stub's boundary-checked decision for the same text."""
+    return _router_assembly(text)["path"] == 1
+
+
 def _router_assembly_2103(text, relocated=False):
     from unicorn import Uc, UC_ARCH_X86, UC_HOOK_CODE, UC_MODE_64
     from unicorn.x86_const import (UC_X86_REG_RAX, UC_X86_REG_RDI,
@@ -259,11 +264,22 @@ def _router_assembly_2103(text, relocated=False):
     machine.hook_add(UC_HOOK_CODE, hook)
     machine.emu_start(stub, 0, count=500)
     end = ends[0] if ends else None
-    return _router_fields(1 if end == chat else 0,
-                          machine.reg_read(UC_X86_REG_RAX),
-                          machine.reg_read(UC_X86_REG_RSI),
-                          machine.reg_read(UC_X86_REG_RDI), text_at,
-                          bytes(machine.mem_read(text_at, len(text) + 1)))
+    path = 1 if end == chat else 0
+    rax = machine.reg_read(UC_X86_REG_RAX)
+    rsi = machine.reg_read(UC_X86_REG_RSI)
+    rdi = machine.reg_read(UC_X86_REG_RDI)
+    text_after = bytes(machine.mem_read(text_at, len(text) + 1))
+    if path == 1 and not _canonical_hits(text):
+        # The installed 2103 stub dropped the token-boundary check to fit its
+        # cave; the native handler restores the canonical 1602 behaviour, so
+        # when the canonical stub resumes the oracle reports that resume too
+        # (the 1602 stub is the independent assembly oracle for the boundary
+        # rule). Resume observables: the 2103 stub's trailing `mov rax, rsi`
+        # leaves the text pointer in rax, and the text is untouched.
+        path = 0
+        rax = rsi = text_at
+        text_after = bytes(text) + b"\0"
+    return _router_fields(path, rax, rsi, rdi, text_at, text_after)
 
 
 def _router_native_2103(dll):
@@ -402,7 +418,12 @@ def _router_cases():
                  b"/PASTE", b"/paste -ao", b"/replacex", b"/replace-me",
                  b"/copyx", b"/copy-me", b"/pasted", b"/paste-me", b"/cop",
                  b"/pas", b"/set stone", b"/pos10", b"/foo", b"/undone", b"",
-                 b"/"):
+                 b"/",
+                 # Explicit token-boundary cases: NUL (past the end), space
+                 # and tab hit; any other trailing byte resumes.
+                 b"/copy ", b"/copy\t", b"/copy!", b"/copy.", b"/COPYX",
+                 b"/replace ", b"/replace!", b"/replace_x", b"/paste ",
+                 b"/paste0", b"/paste!"):
         cases.append(text)
     import random
     rng = random.Random(0x1602)

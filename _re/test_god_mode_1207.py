@@ -370,9 +370,14 @@ class GodMode2103CodeTests(GodMode2001CodeTests):
     """The 2103 table: chat hook 0x140078A46, damage hook 0x1403079B0."""
 
     BUILD = "2103"
-    ROUTER_ADDRESS = 0x143463D98
-    ROUTER_BYTES = b"\xe9" + struct.pack("<i", 0x140078DE8 - (0x143463D98 + 5))
-    SLOT_ADDRESS = None                  # the test router is a plain rel32 jump
+    # The real 2103 handler return router (.xdata + 0x80) and its site slot.
+    # 0x143463D98 is slash-prefix's T-chat routing stub on 2103, not the router.
+    ROUTER_ADDRESS = 0x1434328E8
+    SLOT_ADDRESS = 0x14343A1B2
+
+    def _router_bytes(self):
+        from mods.clientside.src import slash_prefix_1207 as slash
+        return slash._SHARED_ROUTER_2103
 
     def test_2103_layout(self):
         t = self.t

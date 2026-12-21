@@ -236,6 +236,10 @@ class BackCommand2001Tests(unittest.TestCase):
     STACK = 0x40001000
     TEXT = 0x50000000
 
+    def _router_bytes(self):
+        from mods.clientside.src import slash_prefix_1207 as slash
+        return self.ROUTER_BYTES or slash._SHARED_ROUTER_2001
+
     def run_stub(self, text, al=0, death_tag=0xFFFFFFFFFFFFFFFE, death_len=0,
                  death_ptr=0, current_tag=0xFFFFFFFFFFFFFFFF, current_len=0,
                  current_ptr=0, health=20, dead=0, fly=(0, 0)):
@@ -263,9 +267,7 @@ class BackCommand2001Tests(unittest.TestCase):
             machine.mem_map(page, size)
         code, data = self.MAKE_STUB(h["STUB_ADDRESS"])
         machine.mem_write(stub, code)
-        from mods.clientside.src import slash_prefix_1207 as slash
-        router = self.ROUTER_BYTES or slash._SHARED_ROUTER_2001
-        machine.mem_write(self.ROUTER_ADDRESS + shift, router)
+        machine.mem_write(self.ROUTER_ADDRESS + shift, self._router_bytes())
         machine.mem_write(h["DATA_ADDRESS"] + shift, data)
         machine.mem_write(self.CAUSE + shift + self.CAUSE_OFFSET, b"void")
         machine.mem_write(self.TEXT, text)
@@ -446,9 +448,14 @@ class BackCommand2103Tests(BackCommand2001Tests):
     T = bridge._B2103
     MAKE_STUB = staticmethod(bridge._make_stub_2103)
     MAKE_HOOK = staticmethod(bridge._make_hook_jump_2103)
-    ROUTER_ADDRESS = 0x143463D98
-    ROUTER_BYTES = b"\xe9" + struct.pack("<i", bridge._B2103["EPILOGUE"] - (0x143463D98 + 5))
-    SLOT_ADDRESS = None                   # the test router is a plain rel32 jump
+    # The real 2103 handler return router (.xdata + 0x80) and its site slot;
+    # 0x143463D98 is slash-prefix's T-chat routing stub on 2103.
+    ROUTER_ADDRESS = bridge._SHARED_ROUTER_2103
+    SLOT_ADDRESS = 0x14343A1B2
+
+    def _router_bytes(self):
+        from mods.clientside.src import slash_prefix_1207 as slash
+        return slash._SHARED_ROUTER_2103
     CAUSE = 0x142786000
     CAUSE_OFFSET = 0xED5
     SHIFT = 0

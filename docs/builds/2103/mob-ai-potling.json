@@ -1,0 +1,137 @@
+{
+  "build": "2103",
+  "exe_sha256": "3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada",
+  "image_base": "0x140000000",
+  "mob": {
+    "kind": 15,
+    "kind_hex": "0x0F",
+    "name": "potling",
+    "record_size": "0x360",
+    "record_kind_offset": "0x356",
+    "shared_pose_with": [
+      { "kind": 26, "name": "paintling" }
+    ]
+  },
+  "functions": {
+    "name_getter": "0x140B2F3F0",
+    "name_jump_table": "0x142761E2C",
+    "mob_update_driver": { "va": "0x140B732D0", "size": "0x8B0", "source": "src/dimmobs/traits.rs:65" },
+    "per_mob_update": { "va": "0x140B91810", "size": "0xA460", "source": "src/mawkin.rs, src/monsters.rs, src/world.rs" },
+    "shared_dimmob_ai": { "va": "0x140AD1C10", "entry": "0x140AD4CB0", "size": "0xB940", "source": "src/dimmobs/crawl.rs, src/dimmobs/lurker.rs" },
+    "pose_dispatcher": { "va": "0x140B615F0", "size": "0xCD40" },
+    "potling_pose": { "va": "0x141603DD0", "source": "src/dimmobs/potling.rs:38,360-410" },
+    "kin_skeleton_helper": "0x1415FD870",
+    "animation_helper": "0x141605530",
+    "pose_submit": "0x140AC9AC0",
+    "damage_core": "0x140B99C50",
+    "mob_spawner": "0x140B8D950"
+  },
+  "dispatch": {
+    "ai_arm_table": { "va": "0x142767BAC", "index": "kind", "potling_target": "0x140B9818B" },
+    "ai_dimmob_subarm_table": { "va": "0x142767B7C", "index": "kind-15", "potling_target": "0x140B95308" },
+    "ai_event_arm_table": { "va": "0x142767E5C", "index": "kind", "potling_target": "0x140B9A8EF" },
+    "state_arm_table": { "va": "0x142767C18", "index": "mob+0x355", "entries": 19 },
+    "pose_group_table": { "va": "0x142764EF8", "index": "kind", "potling_target": "0x140B61986" },
+    "pose_arm_table": { "va": "0x142764F64", "index": "kind", "potling_target": "0x140B61E43" },
+    "dimmob_pose_table": { "va": "0x142764FD0", "index": "kind-15", "potling_target": "0x140B63252" }
+  },
+  "record_fields": {
+    "0x1C4": "target entity id (inferred)",
+    "0x1D0": "position x",
+    "0x1D4": "position y",
+    "0x1D8": "position z",
+    "0x200": "pose-flag timer (feeds bVar9)",
+    "0x204": "stun/lock timer",
+    "0x208": "state timer",
+    "0x20C": "action timer",
+    "0x210": "age seconds",
+    "0x214": "yaw",
+    "0x218": "scale/squash input",
+    "0x220": "squash amount",
+    "0x224": "pitch radians",
+    "0x30C": "unfold/charge amount 0..1",
+    "0x334": "random phase",
+    "0x338": "id",
+    "0x340": "audio gain",
+    "0x351": "one-shot latch",
+    "0x353": "dead flag",
+    "0x355": "dimmob state 0..18",
+    "0x356": "kind",
+    "0x359": "effect byte"
+  },
+  "animations": {
+    "potling_idle": "0x142773F8C",
+    "potling_fold": "0x142773F98",
+    "potling_yelp": "0x142773FA4",
+    "potling_step": "0x142773FB0",
+    "potling_unfold": "0x142773FBC",
+    "yelp_descriptor": "0x142EDC168"
+  },
+  "model_parts": ["leg_l", "leg_r", "arm_l", "arm_r", "body", "head"],
+  "state_machine": {
+    "inputs": {
+      "state": "mob+0x355",
+      "unfold": "max(mob+0x30C, 0)",
+      "time": "mob+0x210 + dt/60",
+      "yaw": "mob+0x214",
+      "pitch": "mob+0x224",
+      "hurt": "mob+0x200 > 0",
+      "stun": "mob+0x204 > 0"
+    },
+    "states": {
+      "stunned": { "condition": "mob+0x204 > 0", "action": "return, no pose" },
+      "yelp": { "condition": "unfold >= 1.0", "action": "play potling_yelp via 0x141605530" },
+      "fold_walk": { "condition": "unfold < 1.0", "action": "procedural leg/arm/body/head pose" },
+      "paintling_size": { "condition": "kind == 26", "action": "scale = {0.62,0.8,1.05}[(id>>3)&3]" }
+    },
+    "pose_states_checked": [1, 5, 14, 15, 17]
+  },
+  "constants": {
+    "arm_swing_rad": 1.9634955,
+    "rad_to_deg": 57.29578,
+    "head_pitch_clamp_deg": 65.0,
+    "walk_freq": 31.0,
+    "idle_freq": 2.3,
+    "hurt_squash_div": 3.0,
+    "hurt_squash_mul": 14.0,
+    "hurt_squash_add": 2.0,
+    "hurt_step_threshold": 0.45,
+    "blend_weight": 0.05,
+    "pose_scale": 0.0625,
+    "paintling_size": [0.62, 0.8, 1.05],
+    "yelp_blend_start": 0.3,
+    "yelp_blend_span": 0.7,
+    "yelp_wave": 0.22
+  },
+  "spawn": {
+    "function": "0x140B8D950",
+    "initial_state": "0x0E (inferred)",
+    "position": "random [0,1)^3 -> block lookup -> snapped to block centre + 0.5",
+    "rng": {
+      "where": "container+0x2C0",
+      "formula": "s = (s * 0x9E3779B1) ^ 0x965A172B; s = ((s>>15)^s) * 0x2C1B3C6D; s = s ^ (s>>12)"
+    }
+  },
+  "portal_banks": {
+    "owner": "server (hub_potlings mod, znw)",
+    "rule": "10 per portal bank on the y=65 floor, Hub capped at 20, deterministic ids",
+    "source": "mods/znw/mods/hub_potlings/README.md",
+    "pins_2103": { "container": "0x4C0", "vec_ptr": "0x4D8", "vec_len": "0x4E0", "marker_table": "0x142E3C5D8", "handler_stub": "0x143140038" }
+  },
+  "determinism": {
+    "tick_hz": 60,
+    "dt": "ticks / 60 seconds",
+    "ai_rng": "wyhash-style 64-bit mix, mu = seed ^ 0x8bb84b93962eacc9, inc = 0xD2CA72335593875B, seed from container state",
+    "spawn_rng": "32-bit PCG/xorshift-multiply at container+0x2C0",
+    "entropy_source": "none observed"
+  },
+  "render_vs_ai": {
+    "ai_owned": ["position", "yaw", "pitch", "state", "target", "timers", "unfold", "squash", "scale", "random_phase", "dead"],
+    "render_only": ["model part transforms", "animation selection", "effect descriptors", "audio gain"]
+  },
+  "confidence": {
+    "high": ["dispatch chain", "record field offsets", "pose constants", "animation names", "spawn RNG", "portal policy"],
+    "inferred": ["field meanings", "descriptor layout", "state names", "initial state 14"],
+    "not_extracted": ["full shared dimmob AI body", "per-kind parameters of other kinds"]
+  }
+}
