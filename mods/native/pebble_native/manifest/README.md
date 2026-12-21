@@ -25,5 +25,18 @@ of every extra native mod discovered in the extra-mod roots into the generated
 parallel port agents never edit a shared file: add `manifest/<mod>.json` and
 your `src/mods/<mod>.rs` only.
 
+Optional fields (see `docs/tooling/NATIVE_MODS.md`):
+
+| field | meaning |
+|---|---|
+| `builds` | `["1602", ...]`: the hook exists only for those builds (its Rust constants are per build) |
+| `default` | `true`: enabled without `--native-mods`; `--no-native` turns it off |
+| `entry` | `"call"` (default) or `"function"` (a function entry hooked with a `jmp`) |
+| `resume_va` | required for `function` (and legacy `jmp`): where the displaced code continues |
+| `original_export` | required for `function`: the exported `AtomicU64` slot that receives the continuation sled address |
+
+Per-build override: `manifest/<mod>-<build>.json` fully replaces
+`manifest/<mod>.json` for that build (keep every hook id the build needs).
+
 Server-owned native mods keep their manifest next to their Rust module instead:
 `<znw_pb-server>/mods/<name>/native/manifest.json`.

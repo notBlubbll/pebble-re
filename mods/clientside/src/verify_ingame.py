@@ -31,7 +31,7 @@ import sys
 import tempfile
 import time
 
-from . import bglogin
+from . import bglogin, builds
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SIBLING_SERVER = REPO_ROOT.parent / "znw_pb-server"
@@ -167,9 +167,12 @@ def free_port():
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--game", type=Path,
-                        default=TEMP_INSTALL / "Pebble.exe" if (TEMP_INSTALL / "Pebble.exe").is_file() else None,
-                        help="Pebble.exe to launch (default: the 1602 temp install when present)")
+    parser.add_argument("--game", type=Path, default=None,
+                        help="Pebble.exe to launch (default: the temp install of --build, "
+                             "1602 when --build is omitted)")
+    parser.add_argument("--build", default=None, choices=builds.ids(),
+                        help="client build to verify (default: identified from --game, "
+                             "else 1602); 2001 uses T to open chat")
     parser.add_argument("--assets", type=Path, default=None,
                         help="assets directory (default: next to --game)")
     parser.add_argument("--server", default=DEFAULT_SERVER, help=f"PEBBLE_SERVER (default {DEFAULT_SERVER})")
@@ -232,6 +235,17 @@ def main(argv=None):
     parser.add_argument("--json", action="store_true", help="print a JSON summary")
     args = parser.parse_args(argv)
 
+    if args.game is None:
+        wanted = builds.by_id(args.build) if args.build else builds.by_id(builds.DEFAULT_ID)
+        args.game = wanted.find_exe() or (TEMP_INSTALL / "Pebble.exe")
+        if not args.game.is_file():
+            args.game = None
+    if args.build is None and args.game is not None:
+        try:
+            args.build = builds.identify(args.game.read_bytes()).id
+        except builds.UnknownBuild:
+            args.build = None
+
     if args.game and not args.assets:
         args.assets = args.game.parent / "assets"
     saves = (args.saves or Path(tempfile.mkdtemp(prefix="pebble-verify-",
@@ -263,6 +277,8 @@ def main(argv=None):
         print(f"verify: marker relay 127.0.0.1:{port} -> {args.server}")
 
     launcher_args = ["--local", "--server", server, "--web-url", args.web_url]
+    if args.build:
+        launcher_args += ["--build", args.build]
     if args.game:
         launcher_args += ["--game", str(args.game)]
     if args.assets:
@@ -306,11 +322,25 @@ def main(argv=None):
         session = bglogin.join_world(launcher_args, saves, username, args.password,
                                      commands=(), cwd=args.launcher_cwd, park=args.park,
                                      visible=args.visible, visible_wait=args.visible_wait,
-                                     resume=args.resume, shots=args.screenshots)
+                                     resume=args.resume, shots=args.screenshots,
+                                     build=args.build)
         drive_started = _dt.datetime.now()
         actual_user = bglogin.account_name(bglogin.account_file(saves)) or username
         if actual_user != username:
             print(f"verify: sign-in form produced account {actual_user!r} (requested {username!r})")
+        # 2001 signs in through the form before joining: the hello must carry
+        # the throwaway name, never the client's built-in default account.
+        if args.build == "2001":
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline:
+                names = [payload.get("name") for payload in (line.json() for line in logs())
+                         if payload.get("type") == "hello"]
+                if username in names:
+                    break
+                time.sleep(1.0)
+            else:
+                raise RuntimeError(f"no hello for {username!r} after sign-in "
+                                   f"(hello names: {names or 'none'})")
         player_id, hello, welcome = account_player(logs(), actual_user)
         # The server's log writer may flush a moment after the welcome; retry.
         deadline = time.monotonic() + 20
@@ -347,7 +377,10 @@ def main(argv=None):
                 break
             if not session.alive():
                 break
-            bglogin.press_enter(session.hwnd)
+            if args.build != "2001":
+                # Enter dismisses transitional screens on 1602; on 2001 it
+                # opens the Game Menu, so only wait there.
+                bglogin.press_enter(session.hwnd)
             time.sleep(1.0)
             in_world = wait_for_poses(player_id, drive_started, 20)
         if not in_world:
@@ -361,7 +394,7 @@ def main(argv=None):
             wanted = "hall" if is_join else ("home" if is_home else None)
             for attempt in range(1, 5):
                 print(f"verify: command {command_text!r} (attempt {attempt})")
-                bglogin.run_command(session.hwnd, command_text)
+                bglogin.run_command(session.hwnd, command_text, build=args.build)
                 if relay_log:
                     # The relay sees our client's own frames, so it can tell
                     # whether the command was actually sent.
@@ -383,7 +416,8 @@ def main(argv=None):
                         time.sleep(1.0)
                     if joined:
                         break
-                    bglogin.press_enter(session.hwnd)
+                    if args.build != "2001":
+                        bglogin.press_enter(session.hwnd)
                 else:
                     break
             if is_join and not joined:

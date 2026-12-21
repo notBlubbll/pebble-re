@@ -30,6 +30,11 @@ through the dot-command hooks and the proxy (`.tp`, `.godmode`/`.god`,
 `.heal`, `.speed`, `.s`, proxy commands), while `//<command>` goes to the stock
 vanilla dispatcher (local routing strips one leading slash first; server
 routing leaves it exactly as typed).
+On build 2001 the same rules apply with the 2001 pins: chat-submit
+`0x140079310`, main hook `0x14007938D`, WorldEdit router `0x1400793AB`, fly
+capability `client+0x1A3E9`, fly toggle `client+0x19E57`, coins
+`client+0xD6E8`, spawn `client+0x19EA4`, Hall discriminant `client+0x6DC0`
+(see `mods/clientside/PATCHES.md`).
 `//pos1`, `//pos2`, `//set <block>`, `//replace <from> <to>`, `//copy`,
 `//paste [flags]` and `//undo [count]`
 are the exceptions **in local routing** (the launcher's `--local` preset):
