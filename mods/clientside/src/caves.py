@@ -237,8 +237,7 @@ CAVES = {
             "pdata_padding", 0x1431DD710, 0xF0, ".pdata", status="proposed",
             slots=_slots(("slash-prefix", "local-command-scan", 0x0, 0x6E),
                          ("slash-prefix", "local-command-table", 0x70, 0x64),
-                         ("slash-prefix", "local-command-miss", 0xD4, 0x6),
-                         ("slash-prefix", "local-send-replay", 0xDA, 0x13)),
+                         ("slash-prefix", "local-command-miss", 0xD4, 0x6)),
             note="2001 pre-dispatch local-command choke point: the scan runs "
                  "from the first chat hook (slash-prefix main stub) AND from the "
                  "plain T-chat send site; table rows are claimed by god-mode "
@@ -271,8 +270,7 @@ CAVES = {
         "tls_padding": Cave(
             "tls_padding", 0x1433CD010, 0x1F0, ".tls",             status="proposed",
             slots=_slots(("hub-speed", "stub", 0, 0x199),
-                         ("slash-prefix", "local-slots", 0x1AA, 0x11),
-                         ("slash-prefix", "local-send-stub", 0x1C0, 0x29))),
+                         ("slash-prefix", "local-slots", 0x1AA, 0x11))),
         "rsrc_padding": Cave(
             "rsrc_padding", 0x1433DC580, 0x80, ".rsrc",             status="proposed",
             slots=_slots(("slash-prefix", "worldedit-stub", 0, 0x7F)),

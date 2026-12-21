@@ -98,7 +98,7 @@ After a miss the scan falls through to the rest of the main stub unchanged:
 `.hub` still reaches the trampoline and everything else still reaches the
 dispatcher exactly once.
 
-### T-chat: the chain is bypassed, the send site is hooked (2026-12-21, live)
+### T-chat bypasses this chain (2026-12-21, live)
 
 The chain above is not on the plain T-chat send path of the 2001 client.  A
 throwaway 2001 client against the local server was driven with
@@ -108,22 +108,13 @@ placed in the chain's main stub right after the trim call stayed zero - the
 stub never ran.  The dispatcher's only static caller is `0x1400793BA`, so dot
 commands typed as plain chat do not pass through the dispatcher either.
 
-The actual plain-chat send function is the one containing
-`0x14004FBB5`/`0x14004FBBC` (the branch `chat-channels` patches): the message
-text is `[rbx+0x38]`/`[rbx+0x40]` and the client is `rdi`.  The same local
-table scan is therefore also entered from a hook on `0x14004FBB5`:
-
-```
-0x14004FBB5  cmp byte [rdi+0xc959],0   <-- local send hook (7 bytes)
-0x14004FBBC  je 0x140051DF1                 (chat-channels patches this)
-```
-
-The send stub stores the client, sets the site flag, points the miss router
-at a replay of the displaced instruction and runs the scan with
-`rsi = [rbx+0x38]`, `rdi = [rbx+0x40]`.  On a hit the handler runs and the
-shared router at `0x1433C5BD4` sends it to the send function's cleanup
-(`0x14004FF78`) instead of the chat epilogue; on a miss the displaced compare
-is replayed and the stock send continues at `0x14004FBBC` exactly once.
+A hook on the plain send function around `0x14004FBB5`/`0x14004FBBC` (text
+`[rbx+0x38]`/`[rbx+0x40]`, client `rdi`) was built and unit-tested against
+that ABI: it consumed the commands before the frame was built, but the live
+client crashed right after the command sequence (crash dump, faulting thread
+in ntdll/the DX12 driver), so the send-site hook was REVERTED.  T-chat dot
+commands are therefore still NOT consumed in-game; the chain choke point
+below only covers lines that enter `0x140079310`.
 
 ## Client fields (2001) used by the family
 

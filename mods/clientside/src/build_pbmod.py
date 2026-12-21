@@ -263,16 +263,10 @@ def slash_prefix(source, worldedit_routing="local", build=None):
              "patch": struct.pack("<I", pdata.Characteristics | 0x20000000)},
             {"name": "local-command-scan", "va": bridge.LOCAL_SCAN_ADDRESS,
              "original": bytes(len(scan)), "patch": scan},
-            {"name": "local-command-router", "va": bridge.SHARED_ROUTER_ADDRESS,
-             "original": bytes(len(bridge.SHARED_ROUTER)), "patch": bridge.SHARED_ROUTER},
             {"name": "local-miss-router", "va": bridge.MISS_ROUTER_ADDRESS,
              "original": bytes(len(bridge.MISS_ROUTER)), "patch": bridge.MISS_ROUTER},
-            {"name": "local-send-replay", "va": bridge.SEND_REPLAY_ADDRESS,
-             "original": bytes(len(bridge.SEND_REPLAY)), "patch": bridge.SEND_REPLAY},
-            {"name": "local-send-stub", "va": bridge.SEND_STUB_ADDRESS,
-             "original": bytes(len(bridge.SEND_STUB)), "patch": bridge.SEND_STUB},
-            {"name": "local-send-hook", "va": bridge.SEND_HOOK,
-             "original": bridge.SEND_ORIGINAL, "patch": bridge.SEND_HOOK_JUMP},
+            {"name": "local-command-router", "va": bridge.SHARED_ROUTER_ADDRESS,
+             "original": bytes(len(bridge.SHARED_ROUTER)), "patch": bridge.SHARED_ROUTER},
         ]
     return {
         "name": "slash-prefix",

@@ -226,63 +226,6 @@ class ChatChain2001Tests(unittest.TestCase):
         self.assertEqual(call["r8"], call["rdi"], "r8 is not the text length")
         self.assertEqual(call["text"], expected_text[:len(call["text"])])
 
-    def run_send(self, text, fields=None):
-        """One T-chat line through the plain send site 0x14004FBB5.
-
-        rbx is the chat message struct (text [rbx+0x38], length [rbx+0x40])
-        and rdi the client, exactly as the send function has them.  A local
-        command must end at the send cleanup 0x14004FF78; anything else must
-        reach the stock send continuation 0x14004FBBC exactly once.
-        """
-        chain = _Chain("server")
-        uc, H, DATA = chain.uc, self.H, self.DATA
-        events, prints, damages = [], [], []
-        msg = CLIENT + 0x10000
-        uc.mem_write(TEXT, text + b"\0" * 4)
-        uc.mem_write(msg + 0x38, struct.pack("<Q", TEXT))
-        uc.mem_write(msg + 0x40, struct.pack("<Q", len(text)))
-        for offset, payload in (fields or {}).items():
-            uc.mem_write(CLIENT + offset, payload)
-        uc.mem_write(CLIENT + H["REALM"], struct.pack("<i", 0))
-        uc.mem_write(CLIENT + H["POSITION"], struct.pack("<fff", 1.0, 2.0, 3.0))
-        uc.mem_write(CLIENT + H["PREVIOUS"], struct.pack("<fff", 4.0, 5.0, 6.0))
-        uc.mem_write(CLIENT + H["VELOCITY"], struct.pack("<fff", 7.0, 8.0, 9.0))
-        terminals = {self.slash.SEND_CLEANUP: "send_cleanup",
-                     self.slash.SEND_RESUME: "send"}
-
-        def on_code(uc, address, size, userdata):
-            if address in terminals:
-                events.append(terminals[address])
-                uc.emu_stop()
-            elif address == H["PRINTER"]:
-                prints.append(bytes(uc.mem_read(uc.reg_read(UC_X86_REG_RDX),
-                                                uc.reg_read(UC_X86_REG_R8))))
-                events.append("printer")
-                chain.fake_ret()
-            elif self.GOD is not None and address == self.GOD.MAX_HEALTH:
-                events.append("max_health")
-                uc.reg_write(UC_X86_REG_RAX, 20)
-                chain.fake_ret()
-            elif self.BACK is not None and address == self.BACK.DAMAGE_RESUME:
-                rsp = uc.reg_read(UC_X86_REG_RSP)
-                target = struct.unpack("<Q", bytes(uc.mem_read(rsp + 0x18, 8)))[0]
-                damages.append(target)
-                events.append("damage")
-                uc.reg_write(UC_X86_REG_RSP, rsp + 0x20)
-                uc.reg_write(UC_X86_REG_RIP, target)
-
-        uc.hook_add(UC_HOOK_CODE, on_code)
-        uc.reg_write(UC_X86_REG_RBX, msg)
-        uc.reg_write(UC_X86_REG_RDI, CLIENT)
-        uc.reg_write(UC_X86_REG_RSP, STACK)
-        uc.emu_start(0x14004FBB5, 0, count=60000)
-        return dict(events=events, prints=prints, damages=damages,
-                    end=events[-1] if events else None,
-                    god_flag=(bytes(uc.mem_read(
-                        self.GOD.STUB_ADDRESS + self.GOD.FLAG_OFFSET, 1))[0]
-                        if self.GOD is not None else None),
-                    position=struct.unpack("<fff", bytes(uc.mem_read(
-                        CLIENT + H["POSITION"], 12))))
 
     def test_hub_and_hall_arm_the_snap_and_still_dispatch(self):
         for text, expected, flag in ((b"/hub", b".hub", 0), (b".hub", b".hub", 0),
@@ -426,44 +369,6 @@ class ChatChain2001Tests(unittest.TestCase):
             with self.subTest(text=text):
                 got = self.run_chat(text, dispatcher_handles=True)
                 self.assert_chain_dispatch(got, text)
-
-    def test_send_site_consumes_godmode_and_heal(self):
-        # The plain T-chat send path: a local command ends at the send
-        # cleanup, never at the stock send continuation.
-        for text in (b".godmode", b".god", b"/godmode"):
-            with self.subTest(text=text):
-                got = self.run_send(text)
-                self.assertEqual(got["end"], "send_cleanup", got["events"])
-                self.assertEqual(got["god_flag"], 1)
-                self.assertEqual(got["prints"], [b"\xc2\xa7aGod mode enabled."])
-        got = self.run_send(b".heal")
-        self.assertEqual(got["end"], "send_cleanup", got["events"])
-        self.assertEqual(got["prints"], [b"\xc2\xa7aHealed."])
-        self.assertIn("max_health", got["events"])
-
-    def test_send_site_consumes_back_and_kill(self):
-        back_fields = {self.BACK.DEATH_REALM_LEN: struct.pack("<Q", 0),
-                       self.BACK.REALM_TAG: struct.pack("<Q", 0xFFFFFFFFFFFFFFFF),
-                       self.BACK.DEATH_POS: struct.pack("<fff", 10.0, 20.0, 30.0)}
-        got = self.run_send(b".back", fields=back_fields)
-        self.assertEqual(got["end"], "send_cleanup", got["events"])
-        self.assertEqual(got["prints"], [b"\xc2\xa7aBack to where you died."])
-        self.assertAlmostEqual(got["position"][1], 20.5, places=4)
-        kill_fields = {self.BACK.DEAD: b"\x00",
-                       self.BACK.FLY_CAPABILITY: b"\x01",
-                       self.BACK.FLY_TOGGLE: b"\x01",
-                       self.BACK.HURT_COOLDOWN: struct.pack("<i", 5),
-                       self.BACK.HEALTH: struct.pack("<i", 10)}
-        got = self.run_send(b".kill", fields=kill_fields)
-        self.assertEqual(got["end"], "send_cleanup", got["events"])
-        self.assertEqual(len(got["damages"]), 1)
-
-    def test_send_site_leaves_other_lines_alone(self):
-        for text in (b"hello", b".home", b".hub", b"/hub", b".godx", b".backup",
-                     b".tp 100 65 100"):
-            with self.subTest(text=text):
-                got = self.run_send(text)
-                self.assertEqual(got["end"], "send", got["events"])
 
 
 @unittest.skipUnless(HAVE, "2001 executable or znw_pb-server mods not available")
