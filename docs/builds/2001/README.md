@@ -109,6 +109,7 @@ clearly labelled build section, not as a replacement.
 | [`analysis-pack.md`](analysis-pack.md) | the shared Binary Ninja analysis pack: source map, module plan, PE layout, name pools, key functions, open address disagreements | - |
 | [`vanilla-vs-server.md`](vanilla-vs-server.md) | live 2001 client against the 1602-era dev server | `docs/server/LOCAL_SERVER.md` |
 | [`drift.md`](drift.md) | mod-port drift report (per-patch status) + no-splash addendum | `docs/tooling/UPDATING.md` |
+| [`portal-preview-research.md`](portal-preview-research.md) | portal-preview / aperture address map and blocker (Hub preview) | `docs/src/world/WORLD.md` |
 
 ## Confidence
 
