@@ -34,6 +34,7 @@ Optional fields (see `docs/tooling/NATIVE_MODS.md`):
 | `entry` | `"call"` (default) or `"function"` (a function entry hooked with a `jmp`) |
 | `resume_va` | required for `function` (and legacy `jmp`): where the displaced code continues |
 | `original_export` | required for `function`: the exported `AtomicU64` slot that receives the continuation sled address |
+| `slots` | `{"EXPORT": "0x..."}`: per-build constants the launcher writes into the DLL's exported `AtomicU64` statics (see `docs/tooling/NATIVE_MODS.md` 3.7); `manifest-<mod>-<build>.json` supplies another build's values |
 
 Per-build override: `manifest/<mod>-<build>.json` fully replaces
 `manifest/<mod>.json` for that build (keep every hook id the build needs).
