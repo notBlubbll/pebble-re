@@ -210,9 +210,20 @@ and the client peeks it instead of the built-in Hall. Client-side state:
   realm 1 or 2 while that flag is 1, so `/hub` inside the Hub dimension answers
   `Already in the Hub.` with no snap, and `/hall` + `/hub` back still snaps
   once.
-- NOT yet exercised in game: the server Hub dimension was not deployed on the
-  dev server during this work (no `hub-dimension` commit on znw main), so the
-  portal preview / lead frames and the page-size probe still need a live run.
+- `.edit` and `/edit` arm the same arrival snap (the 2103 helper and the bare-dot
+  trampoline treat `edit` like `hub`; the line itself is still sent to the
+  server and handled there). Without it an edit join kept the previous world's
+  coordinates (the Hub map is 0..127) and the player stood in the void.
+- `look.command` (native, opt-in, `manifest/look.json`): `.look <yaw> [pitch]` /
+  `.look at <x> <y> <z>` aims the local camera; proven in game (see
+  `docs/mods/MOD_COMMANDS.md`).
+- Exercised in game on 2026-12-22: `.edit` joined
+  `{"kind":"dimension","key":"zhub"}` (`editable:true`) and `.hub` inside it
+  answered `Already in the Hub.`. After a `.hubportal` stand portal 4 blocks
+  ahead, the client still peeked its own Home
+  (`peek_realm {"kind":"home","owner":...}`), never `zhub`, so the page-size
+  probe stays unproven (the preview appears to peek the exit side, which a
+  `.hubportal` stand does not open: `exit_open_both:false`).
 
 ## In-game status
 

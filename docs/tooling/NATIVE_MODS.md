@@ -301,7 +301,8 @@ incomplete:
 | `back_command.chat` | **default** (proven: `No death to go back to.`), `jmp` @ `0x14007899F`, resume `0x1400789A7`; supersedes `back-command/chat-hook` | `manifest/back_command-2103.json` |
 | `tp_command.chat` | **default** (proven: `Teleported to 100 65 100.` and the client at x=z=100), `jmp` @ `0x140078982`, resume `0x14007898B`; supersedes `tp-command/hook`, `stub`, `player-stub`, `player-data` | `manifest/tp_command-2103.json` |
 | `styled_chat_format.format` | **default** (proven: the own-echo yellow name, `>>` and head portrait, plain server reply), `call` @ `0x14038EB06` (the Python hook is at `0x14038EB0B`); supersedes `styled-chat-format/stub`, `stub-extra`, `hook` | `manifest/styled_chat_format-2103.json` |
-| `slash_prefix.router` / `.tick` | **default** (router proven: `//copy` delivered as `.copy`; tick proven: the exact Hall spawn pose/yaw and the drained helper counter), `jmp` @ `0x14007898B` / `0x1403434EF`; router supersedes `slash-we-replace`, `slash-we-replace-hook`, tick `tick-hook` + `spawn-helper-4..7` | `manifest/slash_prefix-2103.json` |
+| `slash_prefix.router` / `.tick` | **default** (router proven: `//copy` delivered as `.copy`; tick proven: the exact Hall spawn pose/yaw and the drained helper counter), `jmp` @ `0x14007898B` / `0x1403434EF`; router supersedes `slash-we-replace`, `slash-we-replace-hook`, tick `tick-hook` + `spawn-helper-5..7` | `manifest/slash_prefix-2103.json` |
+| `look.command` | available, opt-in - `.look <yaw> [pitch]` / `.look at <x> <y> <z>`, proven in game (view turned; pitch sign) | `manifest/look.json` |
 | `summon_1602.dot_s`, `v_trigger.vanish` | 1602 only (`"builds": ["1602"]`) | pebble-re `mods/native/pebble_native` |
 | `hub_portal.record_a`, `hub_portal.record_b` | available, opt-in - the Home portal default-destination rewrite (Hall -> `zhub`); in-game proof pending | `manifest/hub_portal.json` | pebble-re `mods/native/pebble_native` |
 
@@ -885,10 +886,11 @@ Verified on this machine (2026-12-21, build 2103 `native-slash-2103`):
   `0x40000000`: router 168 cases (84 x 2), tick 98 cases (49 x 2); the 1602
   checks are unchanged (84 + 49).
 * **No caves for the snap on 2103**: the tick supersedes `tick-hook` plus the
-  helper pieces `spawn-helper-4..7` - exactly the pieces placed after the tick
-  entry (`.idata +0xC0` 0x23, `.pdata +0xC6` 0x26, `.rsrc +0x5F` 0x20,
-  `.text +0x00` 0x6B, the last shared with hub-online-list-style). The
-  instruction stream up to the tick entry (dispatch, `/hub`, `/hall`, `/fly`,
+  helper pieces `spawn-helper-5..7` - exactly the pieces placed after the tick
+  entry (`.pdata +0xC6` 0x26, `.rsrc +0x5F` 0x20, `.text +0x00` 0x6B, the last shared
+  with hub-online-list-style). `spawn-helper-4` stays: the `/edit` arrival arm shares
+  that `.idata` piece with the tick entry (the arm code sits before the entry, so the
+  piece is no longer tick-only). The instruction stream up to the tick entry (dispatch, `/hub`, `/hall`, `/fly`,
   `/spawn`, the arm and the guard) still goes into `.reloc`, `.xdata`, `.data`
   and `.rdata`, and every page-permission patch stays because other stubs need
   those sections. The tick's arm counter and Hub flag byte still live in the

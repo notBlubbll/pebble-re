@@ -156,6 +156,23 @@ relay log is evidence: `snowman marker injected by relay: True`. The relay also
 records which realms the client joined and which chat lines it sent, which
 attributes frames the server log cannot.
 
+## Aiming and clicking (`look`, `bglogin click`)
+
+A background client cannot turn the camera with the mouse, and world clicks were
+not possible at all. Two additions close that gap on 2103:
+
+- `look.command` (native, opt-in with `--native-mods look.command`):
+  `.look <yaw> [pitch]` / `.look at <x> <y> <z>` writes the camera angles
+  directly (see `MOD_COMMANDS.md`). Proven in game: `.look 90` turned the view,
+  `.look 0 -90` looked down and `.look 0 90` up.
+- `bglogin click --hwnd N [--x N --y N]` (Python `bglogin.click(hwnd)`): posts
+  `WM_MOUSEMOVE` + `WM_LBUTTONDOWN`/`WM_LBUTTONUP` at the window centre (or at
+  client coordinates). Verified in game on 2103: a left click broke the block
+  under the crosshair in the editable Hub (`/edit`), so posted clicks do drive
+  world interaction. `bglogin type` and `key --tab/--enter` also work while the
+  window is parked: on 2103 the username field has focus when the sign-in form
+  appears, so type, Tab, type, Enter signs in without any click.
+
 ## Known limits
 
 - Portal previews only draw when a portal is in the client's view. Background
