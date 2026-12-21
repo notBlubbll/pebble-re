@@ -144,6 +144,39 @@ block are NOPed (the 1602 nine in the same order, then `0x14046271C`,
 (`48 BA 01 00 58 01 82 00 00 00` -> `48 BA 00 00 58 01 82 00 00 00`,
 637 `WIZARD_HAT`).
 
+### Build 2103 (`2026122103`)
+
+Same key set as the 2001 table. The struct moved again:
+creative `0xB294`, operator `0xB297`, creative latch `0xB295`, time permission
+`0x6852`, mirror capability `0x6CF8`, home discriminant `0x6D00`, test owner
+`0x6730`, fly capability `0x1A389`.
+
+| patch | VA | original | replacement |
+|---|---|---|---|
+| `operator-block-creative` | `0x14040066F` | `75 48` | `90 90` |
+| `operator-block-flag` | `0x140400678` | `74 3F` | `90 90` |
+| `day-night-creative` | `0x140400C2B` | `74 2E` | `EB 2E` |
+| `time-weather-mode` | `0x140400C59` | `74 2D` | `90 90` |
+| `time-weather-permission` | `0x140400C62` | `75 24` | `90 90` |
+| `visit-mirror` | `0x140400E6D` | `0F 84 2C 1F 00 00` | 6 x `90` |
+| `local-dispatch-in-test-realm` | `0x140400C82` | `0F 84 D8 00 00 00` | `E9 D9 00 00 00 90` |
+
+`time-set-permission` again has no row: the 2103 `/time` path keeps the 2001
+shape (no `test dil, dil` gate).
+
+The creative inventory is `0x14046D8C0` (deny block `0x14046DA15`, catalogue
+`0x142EB1E90`, 755 entries, bound `0x2F4`). Its 16 gate branches to the deny
+block are NOPed: `0x14046D93E`, `0x14046D94B`, `0x14046D958`, `0x14046D965`,
+`0x14046D975`, `0x14046D985`, `0x14046D995`, `0x14046D99E`, `0x14046D9A7`,
+`0x14046D9BC`, `0x14046D9CB`, `0x14046D9DA` -> `EB 0B`, `0x14046D9E5`,
+`0x14046D9EE`, `0x14046D9F7`, `0x14046DA00`; the hard denies are `0x14046DA6C`
+(`74 A7`, 314 `MINECART`) and the bitmap `0x8201580001` at `0x14046DA55`
+(`48 BA 01 00 58 01 82 00 00 00` -> `48 BA 00 00 58 01 82 00 00 00`,
+637 `WIZARD_HAT`). Gates 14/15 were `ambiguous` in the drift report; they are the
+two consecutive branches between gate-13 and gate-16 in the same deny chain
+(`[0x6EE0]!=1`, `[0x4AF8]==0`), with the same 9/9/9-byte spacing as the 2001
+cluster - not a guess.
+
 ## `test-realm` - `/test` owner gate (unverified)
 
 Version 0.1.0, 1 patch:
@@ -161,6 +194,10 @@ Build 2001: handler `0x14019FFA0`, gate `0x14019FFB0` (`75 14` -> `90 90`),
 owner byte `client+0x67F0`; the following instructions
 (`cmp qword [rcx+0x67E8],0` / `mov byte [rsi+0x67F5],1`) are the 1602 pair with
 the same field shifts.
+
+Build 2103: handler `0x1401A3420`, gate `0x1401A3430` (`75 14` -> `90 90`),
+owner byte `client+0x6730` (the following `cmp qword [rcx+0x6728],0` /
+`mov byte [rsi+0x6735],1` pair matches the 2001 shape at the new offsets).
 
 This mod is kept separate because the switch saves, swaps and restores realm
 state locally and its return path has never been exercised in a real client.
@@ -346,6 +383,12 @@ that function targets the "Keep waiting" child, so clearing `WS_VISIBLE` at
 creation still hides the splash. The original instruction is unique in the
 2001 image.
 
+Build 2103 (`2026122103`): the 2001-style startup dialog again, `mov r9d,
+0x90800000` at `0x140D84B06`, patched to `0x80800000` (`41 B9 00 00 80 90` ->
+`41 B9 00 00 80 80`). The 0x60 bytes around the instruction are byte-identical
+to the 2001 site (only the call targets differ), and the original is unique in
+the 2103 image. The patch is exactly 6 bytes over a 6-byte original.
+
 ## `slash-prefix` - `/` as the custom-command prefix
 
 Version 0.6.7, 17 patches. The main 411-byte stub is in `.xdata` padding at
@@ -530,6 +573,24 @@ are the only `[reg+0x6DB8]` byte compares in the image, in the same order and
 function shape as the 1602 trio; the friends-panel pair are the only
 `movzx`/`cmp` readers left. The `/visit` dispatcher gate is `0x1403F710D`.
 
+Build 2103 (`2026122103`): mirror capability `client+0x6CF8`, home mirror
+state `client+0x6D00`.
+
+| patch | VA | original | replacement |
+|---|---|---|---|
+| `tpa-mirror-gate` | `0x140104F3E` | `74 0A` | `90 90` |
+| `tpa-send-helper-mirror-gate` | `0x140105452` | `75 18` | `EB 18` |
+| `visit-helper-mirror-gate` | `0x1401055FD` | `80 B9 F8 6C 00 00 01 75 22` | 9 x `90` |
+| `home-mirror-gate` | `0x140401D4B` | `74 18` | `EB 18` |
+| `friends-panel-mirror-flag` | `0x14040F92C` | `44 0F B6 B8 F8 6C 00 00` | `41 BF 01 00 00 00 90 90` |
+| `friends-panel-mirror-gate` | `0x140412ECB` | `80 B8 F8 6C 00 00 00` | `80 B8 F8 6C 00 00 FF` |
+
+The `/visit` helper gate at `0x1401055FD`, the friends-panel `movzx` at
+`0x14040F92C` and the friends-panel `cmp` at `0x140412ECB` are each the unique
+`[reg+0x6CF8]` reader of their shape in the 2103 image, in the same function
+shape as the 2001 trio. The `/visit` dispatcher gate is `0x140400E6D` in the
+creative-unlocker table.
+
 ## `pose-motion` - always emit `pose_motion`
 
 Version 0.1.0, 1 patch:
@@ -549,6 +610,12 @@ Build 2001: the pose/motion branch is `0x1403F6144` (`74 2A`, `je
 0x1403F6170`). The latch is `client+0xC68A` (written by the `PBMOTN` v4 handler
 at `0x1403DF737`); the motion path calls the packer `0x140226340` and uses
 variant `0x60`, the bare path uses `0x5F`.
+
+Build 2103 (`2026122103`): the branch is `0x1403FFEA4` (`74 2A`, `je
+0x1403FFED0`) in the pose builder `0x1403FFC50`. The latch is `client+0xC69A`;
+the motion path calls the packer `0x14022C260` and uses variant `0x60`, the
+bare path uses `0x5F`. Still redundant with a server that answers the `PBMOTN`
+record, so the mod keeps the same status.
 
 ## `chat-channels` - channel-aware chat send
 

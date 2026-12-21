@@ -171,6 +171,23 @@ class PlanTests(unittest.TestCase):
         _patched, report = pbmod.apply_mods(source, mods)
         self.assertEqual(len(report), sum(len(mod["patches"]) for mod in mods))
 
+    def test_2103_plan_builds_the_ported_mods(self):
+        from mods.clientside.src import build_pbmod
+        source = self._source("2103")
+        skipped = []
+        mods = build_pbmod.default_mods(source, extra_mods=False,
+                                        on_skip=lambda name, build: skipped.append((name, build)))
+        built = {mod["name"] for mod in mods}
+        # The unlock family, pose-motion and no-splash are ported to 2103.
+        self.assertTrue({"creative-unlocker", "test-realm", "tpa-unlocker",
+                         "pose-motion", "no-splash"} <= built)
+        # Every other roster mod is skipped for 2103, never built from 2001.
+        self.assertEqual({build for _name, build in skipped},
+                         {"2103"} if skipped else set())
+        self.assertEqual({mod["target_build"] for mod in mods}, {2026122103})
+        _patched, report = pbmod.apply_mods(source, mods)
+        self.assertEqual(len(report), sum(len(mod["patches"]) for mod in mods))
+
     def test_a_declared_table_with_wrong_bytes_still_hard_fails(self):
         source = self._source("2001")
         build = builds.by_id("2001")

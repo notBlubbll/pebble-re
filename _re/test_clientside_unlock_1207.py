@@ -26,18 +26,29 @@ INSTALLED_1602 = _installed_1602()
 HAVE_SOURCE = (INSTALLED_1602.is_file()
                and hashlib.sha256(INSTALLED_1602.read_bytes()).hexdigest() == unlock.SOURCE_SHA256)
 
-# The 2001 build is a working copy under TEMP (update the registry's find_exe
-# if it moves); the table is checked byte by byte only when it is present.
-INSTALLED_2001 = builds.by_id("2001").find_exe()
-HAVE_SOURCE_2001 = (INSTALLED_2001 is not None and INSTALLED_2001.is_file()
-                    and hashlib.sha256(INSTALLED_2001.read_bytes()).hexdigest()
-                    == builds.by_id("2001").sha256)
-
-UNLOCK_2001_MODS = {
+# The overlay builds are working copies under TEMP (update the registry's
+# find_exe if they move); each table is checked byte by byte only when its exe
+# is present and hash-pinned.
+UNLOCK_OVERLAY_MODS = {
     "creative-unlocker": "SCALAR_PATCHES",
     "test-realm": "TEST_REALM_PATCHES",
     "tpa-unlocker": "TPA_PATCHES",
 }
+
+OVERLAY_EXES = {}
+for _build_id in ("2001", "2103"):
+    _exe = builds.by_id(_build_id).find_exe()
+    if _exe is not None and _exe.is_file() and hashlib.sha256(
+            _exe.read_bytes()).hexdigest() == builds.by_id(_build_id).sha256:
+        OVERLAY_EXES[_build_id] = _exe
+
+INSTALLED_2001 = OVERLAY_EXES.get("2001")
+HAVE_SOURCE_2001 = INSTALLED_2001 is not None
+INSTALLED_2103 = OVERLAY_EXES.get("2103")
+HAVE_SOURCE_2103 = INSTALLED_2103 is not None
+
+# Kept for the older 2001-only test names.
+UNLOCK_2001_MODS = UNLOCK_OVERLAY_MODS
 
 
 class PatcherMetadata(unittest.TestCase):
@@ -129,14 +140,16 @@ class PatcherAgainstInstalledBuild(unittest.TestCase):
             self.assertEqual(out.read_bytes(), written)
 
 
-class Build2001Tables(unittest.TestCase):
-    """The 2001 overlay tables resolve through builds.mod_table."""
+class _OverlayTables:
+    """The overlay tables of one build resolve through builds.mod_table."""
 
-    def test_every_mod_has_a_2001_table(self):
-        for mod, attr in UNLOCK_2001_MODS.items():
-            table = builds.mod_table(unlock, "2001", mod)
+    BUILD_ID = None
+
+    def test_every_mod_has_a_table(self):
+        for mod, attr in UNLOCK_OVERLAY_MODS.items():
+            table = builds.mod_table(unlock, self.BUILD_ID, mod)
             self.assertIsNotNone(table, mod)
-            self.assertEqual(table.SOURCE_SHA256, builds.by_id("2001").sha256)
+            self.assertEqual(table.SOURCE_SHA256, builds.by_id(self.BUILD_ID).sha256)
             patches = getattr(table, attr)
             names = [name for name, *_ in patches]
             self.assertEqual(len(names), len(set(names)), mod)
@@ -147,16 +160,34 @@ class Build2001Tables(unittest.TestCase):
                     self.assertGreaterEqual(va, unlock.IMAGE_BASE)
                     self.assertIsInstance(replacement, bytes)
 
-    @unittest.skipUnless(HAVE_SOURCE_2001, "2001 build not available")
-    def test_each_2001_patch_matches_the_pristine_build(self):
-        source = INSTALLED_2001.read_bytes()
+    def test_each_patch_matches_the_pristine_build(self):
+        exe = OVERLAY_EXES.get(self.BUILD_ID)
+        if exe is None:
+            self.skipTest(f"{self.BUILD_ID} build not available")
+        source = exe.read_bytes()
         pe = unlock.pefile.PE(data=source, fast_load=True)
-        for mod, attr in UNLOCK_2001_MODS.items():
-            table = builds.mod_table(unlock, "2001", mod)
+        for mod, attr in UNLOCK_OVERLAY_MODS.items():
+            table = builds.mod_table(unlock, self.BUILD_ID, mod)
             for name, va, original, _ in getattr(table, attr):
                 offset = pe.get_offset_from_rva(va - unlock.IMAGE_BASE)
                 with self.subTest(mod=mod, name=name):
                     self.assertEqual(source[offset:offset + len(original)], original)
+
+    def test_2103_table_copies_the_2001_key_set(self):
+        if self.BUILD_ID != "2103":
+            self.skipTest("only the 2103 table is asserted here")
+        for mod, attr in UNLOCK_OVERLAY_MODS.items():
+            old = [name for name, *_ in getattr(builds.mod_table(unlock, "2001", mod), attr)]
+            new = [name for name, *_ in getattr(builds.mod_table(unlock, "2103", mod), attr)]
+            self.assertEqual(new, old, mod)
+
+
+class Build2001Tables(_OverlayTables, unittest.TestCase):
+    BUILD_ID = "2001"
+
+
+class Build2103Tables(_OverlayTables, unittest.TestCase):
+    BUILD_ID = "2103"
 
 
 if __name__ == "__main__":

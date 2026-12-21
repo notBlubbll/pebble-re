@@ -7,6 +7,7 @@ with a fake so only the environment the launcher would pass is inspected.
 import contextlib
 import io
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest import mock
@@ -27,7 +28,7 @@ HAVE_1602 = _build_exe("1602") is not None and _build_exe("1602").is_file()
 EXE_2103 = _build_exe("2103")
 HAVE_2103 = EXE_2103 is not None and EXE_2103.is_file()
 
-#: The built-in roster; 2103 has no mod table yet, so every one is skipped.
+#: The built-in roster.
 ROSTER = ("creative-unlocker", "test-realm", "v-trigger", "tp-command", "god-mode",
           "slash-prefix", "pose-motion", "tpa-unlocker", "chat-channels",
           "styled-chat-format", "summon-1602", "back-command", "no-splash")
@@ -59,8 +60,13 @@ class DryRunTests(unittest.TestCase):
         self.assertIn("caves 2001: 23 runtime-verified, 0 proposed", text)
 
     @unittest.skipUnless(HAVE_2103, "2103 executable not installed")
-    def test_dry_run_targets_2103_and_skips_every_mod(self):
-        """A freshly registered build ports cleanly: identity line, all skipped."""
+    def test_dry_run_targets_2103_and_skips_mods_without_a_table(self):
+        """2103 is in porting: the dry run reports the identity and never aborts.
+
+        Mods gain 2103 tables over time, so the exact split is not pinned: every
+        roster mod is either built or skipped once, and a mod with no table is
+        skipped with its name - never built from another build's constants.
+        """
         stream = io.StringIO()
         with contextlib.redirect_stdout(stream):
             code = launcher.main(["--dry-run", "--build", "2103", "--game", str(EXE_2103),
@@ -68,10 +74,19 @@ class DryRunTests(unittest.TestCase):
         self.assertEqual(code, 0)
         text = stream.getvalue()
         self.assertIn("Build 2103 (2026122103)", text)
-        for mod in ROSTER:
-            self.assertIn(f"skipped {mod}: no table for build 2103", text)
-        self.assertIn(f"Verified 0 patches from 0 mod(s), skipped {len(ROSTER)}", text)
-        self.assertIn("caves 2103: 0 runtime-verified, 0 proposed", text)
+        self.assertNotIn("Traceback", text)
+        skipped = set(re.findall(r"skipped (\S+): no table for build 2103", text))
+        self.assertLessEqual(skipped, set(ROSTER))
+        summary = re.search(r"Verified (\d+) patches from (\d+) mod\(s\)"
+                            r"(?:, skipped (\d+))?", text)
+        self.assertIsNotNone(summary, text)
+        built, n_skipped = int(summary.group(2)), int(summary.group(3) or 0)
+        self.assertEqual(built + n_skipped, len(ROSTER))
+        self.assertEqual(n_skipped, len(skipped))
+        if built == 0:
+            self.assertIn(f"Verified 0 patches from 0 mod(s), skipped {len(ROSTER)}",
+                          text)
+        self.assertIn("caves 2103:", text)
 
     @unittest.skipUnless(HAVE_1602, "1602 executable not installed")
     def test_an_explicit_1602_game_is_still_identified(self):

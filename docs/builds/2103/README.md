@@ -1,29 +1,40 @@
-# Build 2103 - index
+# Build 2103 - index and consolidated findings
 
 Build **2103** is the next Pebble client build after 2001. It is *in porting*:
-it is registered in `mods/clientside/src/builds.py` and the tooling can target
-it, but no mod has a 2103 table yet, so the launcher still defaults to 2001 and
-`--build 2103` builds an empty plan (every mod is skipped).
+it is registered in `mods/clientside/src/builds.py`, some mods already have a
+2103 table, and the launcher still defaults to 2001 (`DEFAULT_ID`) until the
+whole roster is ported and verified in-game.
+
+Static re-derivation of build **2026122103** against the documented build
+**2026122001** (the previous port target) and the 1602 baseline. No 2103 client
+was launched for this note; every address below was confirmed against the
+pristine 2103 image's bytes and disassembly.
+
+## Build identity
 
 | | value |
 |---|---|
 | build id | `2103` |
-| build number | `2026122103` |
+| build number | `2026122103` (docs call it "2103") |
 | `Pebble.exe` | `C:\Users\User\AppData\Local\Temp\opencode\Pebble-2103\Pebble\Pebble.exe` |
+| `Pebble.exe` size | 54,910,976 bytes (`0x345E000`) |
 | SHA-256 | `3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada` |
-| size | 54,910,976 bytes |
-| PE timestamp | 1797845317 (2026-12-21 09:28:37 UTC) |
+| PE timestamp | 2026-12-21 09:28:37 UTC (`0x6B28F145`) |
 | image base | `0x140000000` |
+| `SizeOfImage` | `0x3464000` |
 | rustc | 1.100.1 |
 | archive | `Pebble-Windows-x64_2026122103.zip` (kept untouched) |
-| baseline | 2001 (`25bc18548ba0c130...`, 54,460,928 bytes) |
+| baseline | build `2026122001`, 54,460,928 bytes, SHA-256 `25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816` |
 
 ## Contents of this folder
 
 | file | contents |
 |---|---|
+| `README.md` | this index and the consolidated findings |
 | `drift.md` | generated 2001 -> 2103 drift report (moved/ambiguous/not-found/cave rows per mod pin) |
 | `analysis-pack.md` | summary of the shared analysis working set (Ghidra project, Binary Ninja database, Rust source map, key functions, name pools, PE layout, module plan) |
+| `caves.md` | the runtime-audited cave map (see `mods/clientside/src/caves.py`) |
+| `protocol-formats-saves.md` | 2103 protocol, formats and save notes |
 
 Cross-check notes live in `docs/tooling/UPDATING.md` (the "2103 in porting"
 paragraph) and `docs/tooling/RETOOLS.md` (Ghidra/Binary Ninja setup).
@@ -37,8 +48,41 @@ The analysis artifacts are too large to commit and live outside the repo:
 - Binary Ninja: `%TEMP%\opencode\bn-2103\` - `Pebble-2103.bndb` plus the
   generated maps and notes. It is a temp directory: copy the `.bndb` before
   modifying it, and expect it to disappear with a reboot or cleanup.
-- Rust source map and module map are regenerated from the exe with
+- Rust source and module maps are regenerated from the exe with
   `_re/rust_panic_map.py` and `_re/rust_module_map.py` (see the analysis pack).
+
+## Client field shifts (2001 -> 2103)
+
+| field | 2001 | 2103 |
+|---|---:|---:|
+| creative mode | `0xB354` | `0xB294` |
+| operator flag | `0xB357` | `0xB297` |
+| creative latch | `0xB358` | `0xB295` |
+| time permission | `0x6912` | `0x6852` |
+| test owner | `0x67F0` | `0x6730` |
+| mirror capability | `0x6DB8` | `0x6CF8` |
+| home mirror state | `0x6DC0` | `0x6D00` |
+| fly capability | `0x1A3E9` | `0x1A389` |
+| pose latch | `0xC68A` | `0xC69A` |
+
+## Ported mods
+
+Ported and verified against the 2103 image in this tree:
+
+| mod | patches | key 2103 sites |
+|---|---:|---|
+| `creative-unlocker` | 25 | dispatcher `0x14040066F`, `0x140400678`, `0x140400C2B`, `0x140400C59`, `0x140400C62`, `0x140400E6D`, `0x140400C82`; creative inventory `0x14046D8C0` (16 gates `0x14046D93E`..`0x14046DA00`, hard denies `0x14046DA55` / `0x14046DA6C`, catalogue `0x142EB1E90`, 755 entries) |
+| `test-realm` | 1 | `0x1401A3430` (`/test` handler `0x1401A3420`, owner byte `0x6730`) |
+| `tpa-unlocker` | 6 | `0x140104F3E`, `0x140105452`, `0x1401055FD`, `0x140401D4B`, `0x14040F92C`, `0x140412ECB` |
+| `pose-motion` | 1 | `0x1403FFEA4` (pose builder `0x1403FFC50`) |
+| `no-splash` | 1 | `0x140D84B06` (`mov r9d, 0x90800000` -> `0x80800000`) |
+
+Still 1602-only at this commit: `v-trigger`, `tp-command`, `god-mode`,
+`slash-prefix`, `chat-channels`, `styled-chat-format`, `summon-1602`,
+`back-command` (the launcher skips them for 2103).
+
+Details and per-patch tables are in `mods/clientside/PATCHES.md` and
+`docs/tooling/OFFSETS.md`.
 
 Nothing in this folder launches the game; the verification ladder in
 `docs/tooling/UPDATING.md` is what gates the switch.

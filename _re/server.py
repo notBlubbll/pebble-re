@@ -519,6 +519,12 @@ if not 1 <= DEFAULT_TERRAIN <= 255:
 LEGACY_TERRAIN = 8
 # First client build that generates terrain version 39.
 BUILD_2001 = 2026122001
+# Build 2026122103. Its wire vocabulary is byte-for-byte the 2001 vocabulary
+# (same 190 ServerMessage tags in the same order, same ClientMessage tags,
+# same field tables, same save struct counts; see
+# docs/builds/2103/protocol-formats-saves.md), so it needs no new frame
+# shapes. This constant only selects the per-build logging/decision path.
+BUILD_2103 = 2026122103
 
 
 def wire_terrain(terrain, state):
@@ -6877,7 +6883,13 @@ def handle(c, addr):
                 # server reply of these names and they carry no request id.
                 log(f"ignored {t} from {state['id']}: notification, no reply expected")
             else:
-                log(f"  (unhandled {t})")
+                if (state.get("build") or 0) >= BUILD_2103:
+                    # No 2103 type is known beyond the 2001 vocabulary; log the
+                    # type instead of ever answering an unknown frame with a
+                    # guessed shape (a malformed reply can drop the client).
+                    log(f"  2103 {t} {json.dumps(msg, separators=(',', ':'))[:200]}")
+                else:
+                    log(f"  (unhandled {t})")
     except Exception as e:
         if not state.get("hub_refresh"):
             log(f"err {e!r}")

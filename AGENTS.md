@@ -130,6 +130,15 @@ Concurrent calls serialise on a lock file inside the project; never run two Ghid
 analyses at once. Details, rebuild command and the helper scripts
 (`_re/scripts/*.java`) are in `docs/tooling/RETOOLS.md`.
 
+### Tarnish (third decompiler, Rust-aware)
+
+Installed outside the repo under `tools\tarnish\`; `python _re\tarnish.py
+info|funcs|decompile|traits --build 2103|2001` wraps it (`PEBBLE_TARNISH` overrides the
+path, decompiles land in `_re/decompiled/<build>/tarnish/`). Every call reloads the
+whole exe (~4-14 s), so batch with `funcs -f`. It has no library signatures for our
+rustc commit and `traits` needs PDB type info, so use it for a third decompilation of
+one function, not for sweeps. Details: `docs/tooling/RETOOLS.md` section 13.
+
 ### Native Rust mods (compiled stubs)
 
 New stub logic is written in Rust, not hand-assembled, once a mod's port lands:
