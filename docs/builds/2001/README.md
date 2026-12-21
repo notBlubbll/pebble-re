@@ -110,6 +110,7 @@ clearly labelled build section, not as a replacement.
 | [`vanilla-vs-server.md`](vanilla-vs-server.md) | live 2001 client against the 1602-era dev server | `docs/server/LOCAL_SERVER.md` |
 | [`drift.md`](drift.md) | mod-port drift report (per-patch status) + no-splash addendum | `docs/tooling/UPDATING.md` |
 | [`portal-preview-research.md`](portal-preview-research.md) | portal-preview / aperture address map and blocker (Hub preview) | `docs/src/world/WORLD.md` |
+| [`remote-players.md`](remote-players.md) | online roster and dimension-directory records, Vec layout, missing remote-player pose list | `docs/tooling/OFFSETS.md`, `docs/mods/MOD_COMMANDS.md` |
 
 ## Confidence
 

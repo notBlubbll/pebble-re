@@ -148,14 +148,38 @@ the shared Binary Ninja pack (source map, name pools, key functions) is summaris
 | velocity | 0x14568 | 0x19DB4 |
 | yaw | 0x14574 | 0x19DC0 |
 | pitch | 0x14578 | 0x19DC4 |
-| online roster ptr / count | 0xAC00 / 0xAC08 | 0xB730 / 0xB738 |
+| online roster ptr / count | 0xAC00 / 0xAC08 | 0xB730 / 0xB738 (cap 0xB728) |
 | roster record stride | 0x50 | 0x50 |
-| roster name ptr / len (record-relative) | +0x40 / +0x48 | +0x40 / +0x48 |
-| roster id (record-relative) | +0x20 / +0x28 | +0x20 / +0x28 |
+| roster name ptr / len (record-relative) | +0x40 / +0x48 | +0x40 / +0x48 (cap +0x38) |
+| roster id ptr / len (record-relative) | +0x28 / +0x30 | +0x28 / +0x30 (cap +0x20) |
+| dimension directory ptr / count | - | 0xD9B8 / 0xD9C0 (cap 0xD9B0), 0x180-byte records |
 
 The struct was reordered, so these are per-field moves, not one delta. The lower
 rows (position through the roster) come from the command port; see
 [`docs/builds/2001/commands-anchors.md`](../builds/2001/commands-anchors.md#client-fields-2001-used-by-the-family).
+
+### Remote players and realms (2001)
+
+This build lays `Vec`-like fields out as **cap, ptr, len** (the destructor frees
+`free(ptr, capacity, align)`), so a header at `X` has its pointer at `X+8` and
+its length at `X+0x10`. Full evidence:
+[`docs/builds/2001/remote-players.md`](../builds/2001/remote-players.md).
+
+| structure | field | offset |
+|---|---|---|
+| online player roster (`client+0xB728`) | record stride | 0x50 |
+| | id header (cap / ptr / len) | +0x20 / +0x28 / +0x30 |
+| | name header (cap / ptr / len) | +0x38 / +0x40 / +0x48 |
+| dimension directory (`client+0xD9B0`) | record stride | 0x180 |
+| | watched-pose Vec (cap / ptr / len) | +0x00 / +0x08 / +0x10 |
+| | key header (cap / ptr / len) | +0x18 / +0x20 / +0x28 |
+| | name header (cap / ptr / len) | +0x30 / +0x38 / +0x40 |
+| | `Vec<u64>` header (cap / ptr / len) | +0x60 / +0x68 / +0x70 |
+| | option tag byte | +0x120 |
+
+The remote-player pose entry list (the 1602 `client+0x1180` analogue) is **not
+established** for 2001 yet; `.tp <player>` reports it as unavailable on this
+build.
 
 ### Command-family fields (2001 decompilation)
 

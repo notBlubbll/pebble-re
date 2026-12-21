@@ -225,7 +225,11 @@ validation, world state, and damage it chooses to send.
   render entry has no evidenced location, so the 2001 player stub only prints
   `.tp <player> is not available on this build.` and the name form is left
   alone. Its 2001 stub/data are at `0x142FBC800` / `0x14313F8D0` (the earlier
-  `.data`/`.rdata` proposals were not free at runtime).
+  `.data`/`.rdata` proposals were not free at runtime). The 2001 online roster
+  is `client+0xB728` (0x50-byte records: id `+0x28`/`+0x30`, name
+  `+0x40`/`+0x48`), and `client+0xD9B0` is the dimension directory (0x180-byte
+  records), not a player list - see
+  [`docs/builds/2001/remote-players.md`](../builds/2001/remote-players.md).
 - **1602 anchors:** hook `0x14003FB60` (offline arm `0x140041696`);
   `tp.teleport_routine = 0x14006F1C0` (was `0x140077E20`). Position /
   previous / velocity are `0x14550` / `0x1455C` / `0x14568` (was
