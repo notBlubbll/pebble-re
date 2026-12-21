@@ -116,12 +116,11 @@ Verified with `launcher --dry-run --build 2103` against this exe
 |---|---|---:|---|
 | `chat-channels` | pebble-re | 1 | branch `0x14004F08A`, latch `client+0xC969` |
 | `styled-chat-format` | pebble-re | 11 | full re-link incl. the 2103 palette stub |
+| `summon-1602` | pebble-re | 4 | stub `0x142EC3C68`, table `0x142EC5793`, rows 5/6; mobs + critters |
 | `chat-notice` | znw | 20 | Python stub/helper/hook + native `manifest-2103.json` |
 | `hub-night-vision` | znw | 5 | hook `0x1403434E6`, realm byte `client+0x6D00` |
-| `hub-online-list-style` | znw | 5 | wrapper `0x142645970`, call `0x1400B9B29` |
+| `hub-online-list-style` | znw | 5 | wrapper `0x142EC5908`, call `0x1400B9B29` |
 
-Not yet ported: `summon-1602` (its 2103 handler rows/routers belong to
-`slash-prefix`'s 2103 port; the constants are derived in
-`.opencode-findings/2103/port-chat.md`), and the 1602-only native hooks
+Not yet ported: the 1602-only native hooks
 `hub_night_vision.hall_effect` / `hub_online_list_style.self_name` (their
 Python mods are ported).
