@@ -332,3 +332,24 @@ python _re\ghidra.py funcs-like "FUN_1403F"
   stays primary for 1602 (and for interactive navigation generally). Rust
   functions have no symbols, so they are `FUN_<addr>` in Ghidra - identify them by
   callers (`xrefs`) or by cross-checking a BN/module-map dump.
+
+## 12. Bounded cross references: `_re/xrefs_rip.py`
+
+```powershell
+python -m _re.xrefs_rip C:\Users\User\AppData\Local\Temp\opencode\Pebble-2001\Pebble\Pebble.exe 0x140079310 0x142E56623
+python -m _re.xrefs_rip <exe> 0x1403F6350 --json
+```
+
+Per target it prints `call`/`jmp` (direct branches to it, each with the `.pdata`
+function containing the site), `rip` (RIP-relative operands resolving to it) and
+`ptr64`/`rva32` (pointers to it in data sections). Only the 4-byte displacement fields
+are scanned and every candidate is decoded from its function start and kept only when
+the instruction really refers to the target, so a run takes about 3 s and 600 MB of
+peak commit for the 52 MB client.
+
+Use it instead of hand-written capstone sweeps. `Cs.disasm` with `detail = True` over a
+whole `.text` in one generator keeps every instruction object alive: two such scans
+reached 18.9 GB private on 2026-12-21 and nearly exhausted the pagefile under the other
+agents and the running game clients. Indirect calls (vtables, runtime function pointers)
+are not visible to it - Binary Ninja or Ghidra `xrefs` remain the richer source.
+Tests: `python -m _re.test_xrefs_rip`.
