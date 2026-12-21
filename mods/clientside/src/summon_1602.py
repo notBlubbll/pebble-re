@@ -36,8 +36,12 @@ dedicated chat hook: slash-prefix's pre-dispatch local-command table owns the
 entry and this mod claims rows 5 (``summon``) and 6 (``s``).  The 2001
 handler spawns through 0x140abbf00 (client+0x4c0 container, client+0xfbf0
 registry, position client+0x19d9c), sends the Ping discriminant 0x69 with the
-same SYNC nonce through 0x140fc7220 (client+0x6b08) and has no critter
-spawner yet.  See docs/builds/2001/mob-spawn.md.
+same SYNC nonce through 0x140fc7220 (client+0x6b08); critter names spawn
+through 0x140a889a0 (manager client+0x18ab8, kinds 3..8).  Build 2103
+(``BUILDS["2103"]``) re-links the same handler: 0x140b8d950
+(client+0x4c0 / client+0xf820 / client+0x19d3c), 0x1407a1af0
+(client+0x6a48), and the critter spawner 0x140b57440 (client+0x186e8).
+See docs/builds/2001/mob-spawn.md and docs/builds/2103/mob-spawn.md.
 """
 import hashlib
 import struct
@@ -259,17 +263,18 @@ from .slash_prefix_1207 import (  # noqa: E402
 )
 
 
-def _build_stub_2001(address):
-    """The 2001 handler: parse `.s`/`.summon`, spawn one mob, send SYNC ping.
+def _build_handler(address, v):
+    """One local-command handler: parse `.s`/`.summon`, spawn one mob, send SYNC ping.
 
     Entry contract (slash-prefix local-command scan): rsi = text pointer,
     rdi = text length, rbx = client.  rax/rcx/rdx/r8-r11 are scratch; the scan
     guarantees the command prefix matched and is followed by end/space/tab.
     A non-match restores rsi/rdi and jumps to the miss router (the stored
     continuation), a match spawns, pings and jumps to the shared router.
+    `v` is the build's constant map (see `_values_2001` / `_values_2103`).
     """
-    if address != _2001_STUB:
-        raise ValueError("2001 summon stub is assembled for its .rdata cave")
+    if address != v["STUB"]:
+        raise ValueError("summon stub is assembled for its build's .rdata cave")
     from .slash_prefix_1207 import _Asm
 
     a = _Asm(address)
@@ -363,31 +368,39 @@ def _build_stub_2001(address):
     a.jcc8("eb", "cmp")                   # jmp cmp (short back)
     a.label("match")
     a.emit("450fb65801")                  # movzx r11d, byte [r8+1]
-    a.emit("41f6c380")                    # test r11b, 0x80
-    a.jcc("85", "miss")                   # jnz miss (critter: no 2001 spawner)
     a.label("spawn")
     a.emit("4883ec20")                    # sub rsp, 0x20 (pos + ping buffer)
-    a.emit("f30f1083" + struct.pack("<I", _2001_POSITION).hex())      # movss xmm0,[rbx+pos.x]
+    a.emit("f30f1083" + struct.pack("<I", v["POSITION"]).hex())      # movss xmm0,[rbx+pos.x]
     a.emit("b80000c03f")                  # mov eax, 0x3fc00000 (1.5f)
     a.emit("660f6ec8")                    # movd xmm1, eax
     a.emit("f30f58c1")                    # addss xmm0, xmm1
     a.emit("f30f110424")                  # movss [rsp], xmm0
-    a.emit("f30f1083" + struct.pack("<I", _2001_POSITION + 4).hex())  # movss xmm0,[rbx+pos.y]
+    a.emit("f30f1083" + struct.pack("<I", v["POSITION"] + 4).hex())  # movss xmm0,[rbx+pos.y]
     a.emit("f30f11442404")                # movss [rsp+4], xmm0
-    a.emit("f30f1083" + struct.pack("<I", _2001_POSITION + 8).hex())  # movss xmm0,[rbx+pos.z]
+    a.emit("f30f1083" + struct.pack("<I", v["POSITION"] + 8).hex())  # movss xmm0,[rbx+pos.z]
     a.emit("f30f58c1")                    # addss xmm0, xmm1
     a.emit("f30f11442408")                # movss [rsp+8], xmm0
-    a.emit("488d8b" + struct.pack("<I", _2001_CONTAINER).hex())       # lea rcx,[rbx+0x4c0]
-    a.emit("488d93" + struct.pack("<I", _2001_REGISTRY).hex())        # lea rdx,[rbx+0xfbf0]
+    a.emit("41f6c380")                    # test r11b, 0x80 (critter table entry)
+    a.jcc("84", "mob")                    # jz mob
+    a.emit("4183e37f")                    # and r11d, 0x7f
+    a.emit("488d8b" + struct.pack("<I", v["CRITTER_MANAGER"]).hex())  # lea rcx,[rbx+manager]
+    a.emit("4489da")                      # mov edx, r11d
+    a.emit("4989e0")                      # mov r8, rsp
+    a.call(v["CRITTER_SPAWN"])
+    a.jmp("ping")
+    a.label("mob")
+    a.emit("488d8b" + struct.pack("<I", v["CONTAINER"]).hex())       # lea rcx,[rbx+0x4c0]
+    a.emit("488d93" + struct.pack("<I", v["REGISTRY"]).hex())        # lea rdx,[rbx+0xfbf0]
     a.emit("4589d8")                     # mov r8d, r11d
     a.emit("4989e1")                     # mov r9, rsp
-    a.call(_2001_SPAWN)
-    a.emit("48c7042469000000")            # mov qword [rsp], 0x69 (Ping)
+    a.call(v["SPAWN"])
+    a.label("ping")
+    a.emit("48c70424" + struct.pack("<I", v["PING"]).hex())  # mov qword [rsp], Ping
     a.emit("48b8434e595300000000")        # movabs rax, 0x53594e43 (SYNC)
     a.emit("4889442408")                  # mov [rsp+8], rax
-    a.emit("488d8b" + struct.pack("<I", _2001_CONNECTION).hex())     # lea rcx,[rbx+0x6b08]
+    a.emit("488d8b" + struct.pack("<I", v["CONNECTION"]).hex())     # lea rcx,[rbx+0x6b08]
     a.emit("488d1424")                    # lea rdx, [rsp]
-    a.call(_2001_SEND)
+    a.call(v["SEND"])
     a.emit("4883c420")                    # add rsp, 0x20
     a.emit("5f")                          # pop rdi
     a.emit("5e")                          # pop rsi
@@ -400,14 +413,74 @@ def _build_stub_2001(address):
     a.emit("5f")                          # pop rdi
     a.emit("5e")                          # pop rsi
     a.jmp("miss_router")
-    return a.finish({"table": _2001_TABLE,
-                     "shared": _2001_SHARED_ROUTER,
-                     "miss_router": _2001_MISS_ROUTER})
+    return a.finish({"table": v["TABLE"],
+                     "shared": v["SHARED_ROUTER"],
+                     "miss_router": v["MISS_ROUTER"]})
 
 
-_STUB_2001 = _build_stub_2001(_2001_STUB)
+def _values_2001():
+    return {"STUB": _2001_STUB, "TABLE": _2001_TABLE, "SPAWN": _2001_SPAWN,
+            "SEND": _2001_SEND, "CONTAINER": _2001_CONTAINER,
+            "REGISTRY": _2001_REGISTRY, "POSITION": _2001_POSITION,
+            "CONNECTION": _2001_CONNECTION, "PING": _2001_PING,
+            "CRITTER_SPAWN": 0x140A889A0, "CRITTER_MANAGER": 0x18AB8,
+            "SHARED_ROUTER": _2001_SHARED_ROUTER,
+            "MISS_ROUTER": _2001_MISS_ROUTER}
+
+
+# --------------------------------------------------------------------------- #
+# Build 2103 - the same local-command handler, re-linked.  Rows and routers come
+# from slash-prefix's 2103 table (the chain port owns them).
+# --------------------------------------------------------------------------- #
+_2103_SHA256 = "3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada"
+_2103_STUB = 0x142EC3C68          # rdata_block + 0x257
+_2103_TABLE = 0x142EC5793         # rdata_summon_table + 0xB
+_2103_SPAWN = 0x140B8D950         # src/world.rs:366
+_2103_SEND = 0x1407A1AF0
+_2103_CONTAINER = 0x4C0
+_2103_REGISTRY = 0xF820
+_2103_POSITION = 0x19D3C
+_2103_CONNECTION = 0x6A48
+_2103_PING = 0x69
+
+
+def _values_2103():
+    from . import builds
+    from . import slash_prefix_1207 as slash
+
+    table = builds.mod_table(slash, "2103", "slash-prefix")
+    if table is None:
+        raise ValueError("slash-prefix has no 2103 table")
+    return {"STUB": _2103_STUB, "TABLE": _2103_TABLE, "SPAWN": _2103_SPAWN,
+            "SEND": _2103_SEND, "CONTAINER": _2103_CONTAINER,
+            "REGISTRY": _2103_REGISTRY, "POSITION": _2103_POSITION,
+            "CONNECTION": _2103_CONNECTION, "PING": _2103_PING,
+            "CRITTER_SPAWN": 0x140B57440, "CRITTER_MANAGER": 0x186E8,
+            "SHARED_ROUTER": table.SHARED_ROUTER_ADDRESS,
+            "MISS_ROUTER": table.MISS_ROUTER_ADDRESS}
+
+
+_STUB_2001 = _build_handler(_2001_STUB, _values_2001())
+_STUB_2103 = _build_handler(_2103_STUB, _values_2103())
 
 BUILDS = {
+    "2103": {
+        "SOURCE_SHA256": _2103_SHA256,
+        "STUB_ADDRESS": _2103_STUB,
+        "STUB": _STUB_2103,
+        "TABLE_ADDRESS": _2103_TABLE,
+        "SPAWN": _2103_SPAWN,
+        "SEND": _2103_SEND,
+        "CONTAINER_OFFSET": _2103_CONTAINER,
+        "REGISTRY_OFFSET": _2103_REGISTRY,
+        "POSITION_OFFSET": _2103_POSITION,
+        "CONNECTION_OFFSET": _2103_CONNECTION,
+        "PING_VARIANT": _2103_PING,
+        "LOCAL_ROWS": (
+            (_SLASH_LOCAL_ROWS["summon"], b"summon", _2103_STUB),
+            (_SLASH_LOCAL_ROWS["s"], b"s", _2103_STUB),
+        ),
+    },
     "2001": {
         "SOURCE_SHA256": _2001_SHA256,
         "STUB_ADDRESS": _2001_STUB,

@@ -783,14 +783,15 @@ The handler is assembled for the slash-prefix choke point
 `Ping` discriminant `0x69` with the same `SUMMON_SYNC` nonce through
 `0x140FC7220` (`client+0x6B08`). Critter names fall through on 2001.
 
-**Build 2103**: not ported. The 2103 spawner/sender and client offsets are
-derived (`0x140B8D950` `src/world.rs:366`, sender `0x1407A1AF0`, container
-`client+0x4C0`, registry `client+0xF820`, position `client+0x19D3C`,
-connection `client+0x6A48`, Ping `0x69`, table `0x142EC5793`, stub
-`0x142EC3C68`), but the handler's shared/miss routers and its rows 5/6 belong
-to `slash-prefix`'s 2103 port, which owns `LOCAL_TABLE_ADDRESS`,
-`LOCAL_SCAN_ADDRESS` and the router slots. The evidence is recorded in
-`.opencode-findings/2103/port-chat.md` for the chain port.
+**Build 2103**: 4 patches - `stub` at `0x142EC3C68`, `name-table` at
+`0x142EC5793` and the rows `local-row-summon` / `local-row-s` (slash-prefix's
+2103 table). The handler is the same local-command stub re-linked: spawner
+`0x140B8D950` (`src/world.rs:366`, container `client+0x4C0`, registry
+`client+0xF820`, position `client+0x19D3C`), sender `0x1407A1AF0`
+(connection `client+0x6A48`), `Ping` `0x69` with the same `SUMMON_SYNC` nonce.
+Critter names now spawn through `0x140B57440` (manager `client+0x186E8`,
+`spawn(manager, kind, pos)`, kinds 3..8) on both 2001 (`0x140A889A0`,
+manager `client+0x18AB8`) and 2103.
 
 ## `summon-unlocker` - obsolete 1207 mod
 
