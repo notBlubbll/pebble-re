@@ -447,6 +447,20 @@ the Python inert router must stay. `spawn-helper` is still written (the chat
 stub jumps into it), so the tick handler shares its data at fixed VAs and the
 section-padding patches are all still required.
 
+Build 2103 has its own entries (`manifest/slash_prefix-2103.json` in the native
+mod): `slash_prefix.router` at `0x14007898B` (`48 89 C6 48 89 D7`, resume
+`0x140078991`, chat path `0x140078A46`) and `slash_prefix.tick` at
+`0x1403434EF` (`49 8B 8F F0 D6 00 00`, resume `0x1403434F6`). The 2103 helper is
+one instruction stream split over eight caves, and the tick is its tail:
+selecting the tick hook supersedes `tick-hook` plus `spawn-helper-4` through
+`spawn-helper-7`, the pieces placed after the tick entry, so those cave slots
+(`.idata +0xC0`, `.pdata +0xC6`, `.rsrc +0x5F`, `.text +0x00`) stay free. The
+rest of the helper (dispatch, `/hub`, `/hall`, `/fly`, `/spawn`, the arm and the
+in-Hub guard) is still needed by the chat stub, so `spawn-helper-0..3`, the data
+block (`spawn-helper-8`) and every page-permission patch stay. The snap's arm
+counter and Hub flag still live in the helper data block because the arm and
+the guard are chat-path code.
+
 | patch | location | original | replacement |
 |---|---|---|---|
 | `map-xdata-padding` | file offset `0x230` | `40 B6 1B 00` (`0x1BB640`) | `00 B8 1B 00` (`0x1BB800`) |

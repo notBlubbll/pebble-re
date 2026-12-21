@@ -183,6 +183,218 @@ def _tick_native(dll):
     return run
 
 
+# --------------------------------------------------------------------------- #
+# Build 2103 - the same two hooks at the 2103 addresses and offsets
+# --------------------------------------------------------------------------- #
+#
+# Every case runs twice: at the preferred image base and with the stub, the
+# helper and its data block relocated by RELOC_DELTA (the stub's internal
+# references are rel32, so a correct oracle and a correct handler must not care;
+# the native seam receives the relocated helper/chat addresses as plain
+# pointers, which is exactly what an ASLR-relocated client hands it).
+
+RELOC_DELTA = 0x40000000
+H = bridge._H2103
+DATA_2103 = bridge._H2103_DATA
+CLIENT_SIZE_2103 = H["PITCH"] + 4
+HELPER_SIZE_2103 = bridge._H2103_DATA["hub_flag"] + 1
+
+
+class RouterOutcome2103(ctypes.Structure):
+    """Mirror of `slash_prefix::RouterOutcome2103`."""
+    _fields_ = [
+        ("path", ctypes.c_uint32),
+        ("rax", ctypes.c_uint64),
+        ("rsi", ctypes.c_uint64),
+        ("rdi", ctypes.c_uint64),
+        ("slot", ctypes.c_uint64),
+    ]
+
+
+def _router_fields(path, rax, rsi, rdi, text_at, text):
+    """Address-independent observables: pointers are reported relative to the
+    text buffer (0 = the text pointer), so the preferred and the relocated run
+    compare equal and the assembly (fixed mapping) can be compared with the
+    native buffer (a host allocation).
+
+    On the hit path ``rax`` is not a contract: the chat target's first
+    instruction reloads it, so only the resume value (the text pointer) is
+    reported."""
+    return {"path": path,
+            "rax": rax - text_at if path == 0 else None,
+            "rsi": rsi - text_at,
+            "rdi": rdi,
+            "text": text}
+
+
+def _router_assembly_2103(text, relocated=False):
+    from unicorn import Uc, UC_ARCH_X86, UC_HOOK_CODE, UC_MODE_64
+    from unicorn.x86_const import (UC_X86_REG_RAX, UC_X86_REG_RDI,
+                                  UC_X86_REG_RDX, UC_X86_REG_RSI,
+                                  UC_X86_REG_RSP)
+
+    delta = RELOC_DELTA if relocated else 0
+    stub = H["REPLACE_STUB_ADDRESS"] + delta
+    chat = H["CHAT_PATH"] + delta
+    resume = H["REPLACE_RESUME"] + delta
+    text_at = INPUT
+    machine = Uc(UC_ARCH_X86, UC_MODE_64)
+    for address, size in ((stub & ~0xFFF, 0x2000), (chat & ~0xFFF, 0x2000),
+                          (0x40000000, 0x4000), (INPUT, 0x1000)):
+        map_memory(machine, address, size)
+    machine.mem_write(stub, bridge._make_router_2103())
+    machine.mem_write(text_at, bytes(text) + b"\0")
+    machine.reg_write(UC_X86_REG_RSP, STACK)
+    machine.reg_write(UC_X86_REG_RAX, text_at)
+    machine.reg_write(UC_X86_REG_RDX, len(text))
+    machine.reg_write(UC_X86_REG_RSI, 0x1111)
+
+    ends = []
+
+    def hook(uc, address, _size, _user):
+        if address in (chat, resume):
+            ends.append(address)
+            uc.emu_stop()
+
+    machine.hook_add(UC_HOOK_CODE, hook)
+    machine.emu_start(stub, 0, count=500)
+    end = ends[0] if ends else None
+    return _router_fields(1 if end == chat else 0,
+                          machine.reg_read(UC_X86_REG_RAX),
+                          machine.reg_read(UC_X86_REG_RSI),
+                          machine.reg_read(UC_X86_REG_RDI), text_at,
+                          bytes(machine.mem_read(text_at, len(text) + 1)))
+
+
+def _router_native_2103(dll):
+    lib = ctypes.WinDLL(str(dll))
+    entry = lib.pebble_test_slash_prefix_router_2103
+    entry.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint64,
+                      ctypes.c_uint64, ctypes.POINTER(RouterOutcome2103)]
+    entry.restype = ctypes.c_uint32
+
+    def run(text, relocated=False):
+        delta = RELOC_DELTA if relocated else 0
+        buffer = ctypes.create_string_buffer(bytes(text) + b"\0", len(text) + 1)
+        text_at = ctypes.cast(buffer, ctypes.c_void_p).value
+        out = RouterOutcome2103()
+        entry(ctypes.cast(buffer, ctypes.c_void_p), len(text), 0x1111,
+              H["CHAT_PATH"] + delta, ctypes.byref(out))
+        return _router_fields(out.path, out.rax, out.rsi, out.rdi, text_at,
+                              bytes(buffer.raw[:len(text) + 1]))
+
+    return run
+
+
+def _seed_2103(client, helper, realm, position, pending, flag, spawn):
+    for index, value in enumerate(position):
+        at = H["POSITION"] + index * 4
+        client[at:at + 4] = struct.pack("<f", value)
+    for index, value in enumerate((4.0, 5.0, 6.0)):
+        at = H["PREVIOUS"] + index * 4
+        client[at:at + 4] = struct.pack("<f", value)
+    for index, value in enumerate((7.0, 8.0, 9.0)):
+        at = H["VELOCITY"] + index * 4
+        client[at:at + 4] = struct.pack("<f", value)
+    client[H["REALM"]:H["REALM"] + 4] = struct.pack("<i", realm)
+    client[H["YAW"]:H["YAW"] + 4] = struct.pack("<f", 0.25)
+    client[H["PITCH"]:H["PITCH"] + 4] = struct.pack("<f", 0.5)
+    helper[DATA_2103["hall_spawn"]:DATA_2103["hall_spawn"] + 12] = struct.pack(
+        "<3f", *spawn)
+    helper[DATA_2103["pending"]:DATA_2103["pending"] + 2] = struct.pack("<H", pending)
+    helper[DATA_2103["hub_flag"]] = flag
+
+
+def _read_2103(client, helper):
+    def triple(offset):
+        return struct.unpack("<3f", bytes(client[offset:offset + 12]))
+    return {"pos": triple(H["POSITION"]),
+            "prev": triple(H["PREVIOUS"]),
+            "vel": triple(H["VELOCITY"]),
+            "yaw": struct.unpack("<f", bytes(client[H["YAW"]:H["YAW"] + 4]))[0],
+            "pitch": struct.unpack("<f", bytes(client[H["PITCH"]:H["PITCH"] + 4]))[0],
+            "pending": struct.unpack("<H", bytes(helper[DATA_2103["pending"]:
+                                                      DATA_2103["pending"] + 2]))[0],
+            "flag": helper[DATA_2103["hub_flag"]]}
+
+
+def _tick_assembly_2103(realm, position, pending, flag, ticks=1,
+                        spawn=bridge.DEFAULT_HALL_SPAWN, relocated=False):
+    from unicorn import Uc, UC_ARCH_X86, UC_MODE_64
+    from unicorn.x86_const import UC_X86_REG_R15, UC_X86_REG_RSP
+
+    delta = RELOC_DELTA if relocated else 0
+    machine = Uc(UC_ARCH_X86, UC_MODE_64)
+    for address, _blob in bridge._HELPER_2103_PIECES:
+        map_memory(machine, (address + delta) & ~0xFFF, 0x2000)
+    map_memory(machine, (H["HELPER_DATA_ADDRESS"] + delta) & ~0xFFF, 0x1000)
+    map_memory(machine, CLIENT, 0x20000)
+    map_memory(machine, STACK - 0x1000, 0x4000)
+    for address, blob in bridge._HELPER_2103_PIECES:
+        machine.mem_write(address + delta, blob)
+    data = H["HELPER_DATA_ADDRESS"] + delta
+    client = bytearray(CLIENT_SIZE_2103)
+    helper = bytearray(machine.mem_read(data, HELPER_SIZE_2103))
+    _seed_2103(client, helper, realm, position, pending, flag, spawn)
+    machine.mem_write(CLIENT, bytes(client))
+    machine.mem_write(data, bytes(helper))
+    machine.reg_write(UC_X86_REG_R15, CLIENT)
+    machine.reg_write(UC_X86_REG_RSP, STACK)
+    for _ in range(ticks):
+        machine.emu_start(bridge._h2103_at("tick") + delta,
+                          H["TICK_RESUME"] + delta, count=2000)
+    client = bytearray(machine.mem_read(CLIENT, CLIENT_SIZE_2103))
+    helper = bytearray(machine.mem_read(data, HELPER_SIZE_2103))
+    return _read_2103(client, helper)
+
+
+def _tick_native_2103(dll):
+    lib = ctypes.WinDLL(str(dll))
+    entry = lib.pebble_test_slash_prefix_tick_2103
+    entry.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    entry.restype = ctypes.c_uint32
+
+    def run(realm, position, pending, flag, ticks=1,
+            spawn=bridge.DEFAULT_HALL_SPAWN, relocated=False):
+        shift = 0x1000 if relocated else 0
+        client_buf = ctypes.create_string_buffer(CLIENT_SIZE_2103 + shift)
+        helper_buf = ctypes.create_string_buffer(HELPER_SIZE_2103 + shift)
+        client = bytearray(CLIENT_SIZE_2103)
+        helper = bytearray(HELPER_SIZE_2103)
+        _seed_2103(client, helper, realm, position, pending, flag, spawn)
+        client_at = ctypes.addressof(client_buf) + shift
+        helper_at = ctypes.addressof(helper_buf) + shift
+        ctypes.memmove(client_at, bytes(client), len(client))
+        ctypes.memmove(helper_at, bytes(helper), len(helper))
+        for _ in range(ticks):
+            entry(client_at, helper_at)
+        return _read_2103(bytearray(ctypes.string_at(client_at, len(client))),
+                          bytearray(ctypes.string_at(helper_at, len(helper))))
+
+    return run
+
+
+def _twice(cases):
+    """Every case at the preferred and at the relocated image base."""
+    prepared = []
+    for case in cases:
+        label, *inputs = case
+        prepared.append((f"{label} @base", *inputs, False))
+        prepared.append((f"{label} @reloc", *inputs, True))
+    return prepared
+
+
+def _router_cases_2103():
+    return _twice([(f"router {index}", text)
+                   for index, text in enumerate(_router_cases())])
+
+
+def _tick_cases_2103():
+    return _twice([(label, realm, position, pending, flag, ticks, spawn)
+                   for label, realm, position, pending, flag, ticks, spawn
+                   in _tick_cases()])
+
+
 def _router_cases():
     cases = []
     for text in (b"/replace stone oak", b"/replace 1:0 45:22", b"/REPLACE",
@@ -241,6 +453,20 @@ HOOKS = {
         "cases": _tick_cases(),
         "assembly": _tick_assembly,
         "native": _tick_native,
+        "compare": FIELDS,
+    },
+    # Build 2103: the same ids, the 2103 handler variants. The check keys are
+    # suffixed with the build so both builds run in one `--all`.
+    "slash_prefix.router@2103": {
+        "cases": _router_cases_2103(),
+        "assembly": _router_assembly_2103,
+        "native": _router_native_2103,
+        "compare": ("path", "rax", "rsi", "rdi", "text"),
+    },
+    "slash_prefix.tick@2103": {
+        "cases": _tick_cases_2103(),
+        "assembly": _tick_assembly_2103,
+        "native": _tick_native_2103,
         "compare": FIELDS,
     },
 }
