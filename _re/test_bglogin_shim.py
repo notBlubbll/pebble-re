@@ -156,6 +156,27 @@ class JoinArgvTests(unittest.TestCase):
         self.assertEqual(events[1], {"event": "text", "text": "not json"})
         self.assertEqual(events[2]["launcher_pid"], 3)
 
+    def test_build_is_passed_only_when_asked(self):
+        argv = bglogin.join_argv([], "C:/saves", "znwtest1")
+        self.assertNotIn("--build", argv)
+        argv = bglogin.join_argv([], "C:/saves", "znwtest1", build="2001")
+        pairs = list(zip(argv, argv[1:]))
+        self.assertIn(("--build", "2001"), pairs)
+
+    def test_run_command_passes_the_build_to_the_chat_key(self):
+        calls = []
+
+        def fake_events(argv, environ=None):
+            calls.append(argv)
+            return [{"event": "command"}]
+
+        with mock.patch.object(bglogin, "_events", side_effect=fake_events):
+            bglogin.run_command(0x10, ".hub", build="2001")
+            bglogin.run_command(0x10, ".hub")
+        self.assertIn("--build", calls[0])
+        self.assertEqual(calls[0][calls[0].index("--build") + 1], "2001")
+        self.assertNotIn("--build", calls[1])
+
 
 class ApiTests(unittest.TestCase):
     def test_account_file_without_an_account(self):

@@ -211,9 +211,16 @@ Only after the drift report is clean enough to port:
 
 1. `python -m mods.clientside.src.launcher --dry-run --game <new exe>` ->
    `Verified N patches from M mod(s)`. Every patch must verify; the drift tool
-   should show no `not_found` for that mod family.
+   should show no `not_found` for that mod family. With `--build <id>` the
+   unported mods are listed as `skipped <mod>: no table for build <id>` instead
+   of failing, so a partially ported build still gets a clean dry run.
 2. Three launches to the main menu (patched, no gameplay).
-3. `verify_ingame` runs (see `docs/tooling/INGAME_VERIFICATION.md`).
+3. `verify_ingame` runs (see `docs/tooling/INGAME_VERIFICATION.md`), always
+   with a throwaway account and saves root:
+   `python -m mods.clientside.src.verify_ingame --build <id> --user <throwaway>`.
+   On 2001 the driver signs in through the form (the account latch forces it)
+   and the run only continues after the server log shows `hello` for that
+   throwaway name; a `hello` for any other name is a failure.
 4. The user in game - the final gate for anything the scripts cannot see.
 
 Do not skip 1; a bad `original` byte is caught there, not in game.

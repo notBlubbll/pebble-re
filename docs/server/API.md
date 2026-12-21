@@ -92,7 +92,13 @@ try to update.
 
 `PEBBLE_NO_BROWSER` suppresses the browser launch. The exact request and
 response field names for `device/start` and `device/poll` are not present as
-literals in the binary, so those schemas remain unverified. Failure strings
+literals in the 1602 binary, so those schemas remain unverified there. Build
+2001 does carry `struct DeviceStart with 4 elements` with the fields
+`deviceCode`, `userCode`, `expiresIn`, `interval` (metadata pool around file
+offset `0x2E53E60`), which is the `device/start` response shape; the
+`device/poll` response shape is still unverified. `_re/local_auth.py` absorbs
+`device/start`, `device/poll`, `device/download` and the telemetry endpoints
+locally (it never forwards to the official website). Failure strings
 include:
 
 - `That code ran out before it was approved. Start the browser sign-in again.`

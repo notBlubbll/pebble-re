@@ -19,9 +19,11 @@ pure insertions: **ServerMessage 158 -> 190 tags** and **ClientMessage
 `hello`/`welcome`/`joined` field shapes are unchanged. 40 new client variants
 include `operator`, `get_market`, `pantry_stock`, the work/traveler set,
 `get_homes`/`switch_home`/`make_home`, `mailbox`, the `op_*` set, `fish_cast`
-and `dungeon_floor`. The `request` field is an **open question** (no 2001 arm
-references it; do not assume it was removed). Full tag/arm tables:
+and `dungeon_floor`. The `request` field is still serialized (arms 20, 22, 30,
+34, 109 and 139 emit it; the pool scan missed it because the literal is
+merged). Full tag/arm tables:
 [`docs/builds/2001/protocol-formats-saves.md`](../builds/2001/protocol-formats-saves.md).
+The server-side handling of this build is in "Build 2001 (2026122001)" below.
 
 ## Transport
 
@@ -1269,6 +1271,181 @@ captured examples are C>S only (`{"type":"milestone","stage":"got_control"}`,
 `{"type":"vitals","dead":false,"night":false,"placed":0}`,
 `{"type":"milestone_detail","stage":"first_death","detail":"void"}`) with no
 server reply of those names anywhere in the 105 official session captures.
+
+## Build 2001 (2026122001)
+
+Re-derived against `Pebble.exe` build 2026122001 (54,460,928 bytes, SHA-256
+`25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`). 1602 keeps
+working exactly as before; the differences are additive.
+
+### Build number
+
+`hello` is unchanged: `{"type":"hello","version":4,"name":...,"invite":...,
+"reconnect":...,"build":2026122001}`. Both servers accept it like any other
+build (there is no build gate: neither server sends `update_required`), record
+the build per session, and never echo it back - `welcome` carries no build
+field. A server may use the recorded build to decide what a client can
+generate (see "World version").
+
+### Pre-login `ping`
+
+2001 opens the connection and sends `ping` **before** `hello` (live-observed
+against the dev server). A server that answers `{"type":"error","message":
+"Log in first."}` and closes makes the client retry every ~5 s for minutes
+before it finally signs in. Both servers now answer any pre-login `ping` with
+the normal `pong` (`nonce + 1` only for odd `PB`-prefixed record nonces, else
+the nonce echoed) and keep the connection open. Any other frame before `hello`
+still gets "Log in first.".
+
+### New client tags
+
+179 serialized `ClientMessage` arms in 2001 (1602: 139); 40 are new. The full
+arm list and discriminants are in the build-2001 analysis pack
+(`.opencode-findings/2001/protocol-formats-saves.md`). Exact serialized field
+lists (re-derived from each arm's serializer calls: field literal + length):
+
+| tag | fields |
+|---|---|
+| `operator` | `key` |
+| `get_market` | `gallery` |
+| `pantry_stock` | `realm, request, cells` |
+| `fair_clay` | `realm, at, item, revision` |
+| `put_work` | `local, index, total, data` |
+| `fetch_work`, `open_work`, `send_work`, `publish_work`, `fetch_painting`, `fetch_book`, `fetch_letter` | `work` |
+| `create_traveler`, `get_homes`, `make_home` | (none) |
+| `tower_book` | `seed` |
+| `reset_profile_scoped` | `confirmation, checkpoint` |
+| `switch_home` | `world` |
+| `mailbox` | `view` |
+| `op_teleport_player` | `player, to` |
+| `op_give` | `player, item, count` |
+| `op_new_dimension` | `set` |
+| `op_samples` | `request, stacks` |
+| `op_heal`, `op_clear`, `op_where`, `op_inv` | `player` |
+| `op_summon` | `kind, count, at` |
+| `op_inv_set` | `player, slot, before, after` |
+| `op_inv_show` | `operator, slots` |
+| `player_lead` | `target, following` |
+| `portal_shot` | `realm, maker, portal, reverse, entity, hostile, shot` |
+| `fish_cast` | `realm, at, habitat, bait, request` |
+| `fish_hook` | `ticket` |
+| `fish_reel` | `ticket, trace` |
+| `take_built_picture` | `realm, position, item, projectile` |
+| `edit_built_prop` | `realm, position, built, prop` |
+| `break_realm_prop` | `realm, broken` |
+| `hitch_creature` | `realm, id, post` |
+| `dungeon_floor` | `realm, id, token, fan` |
+
+Our handling:
+
+| tag | decision | reply |
+|---|---|---|
+| `get_homes` | implemented | `homes` `{list: []}` |
+| every other new tag | logged, no reply yet | none |
+
+`block_motion` and `leaving` are also sent by the live 2001 client although
+they are not in the 40-type static list; they are logged the same way. The
+server log now prints `2001 <decision>: <tag> <json>` for each of these frames
+(`notify` = pure notification, `request` = a request whose exact 2001 reply
+shape is not established yet, `persisted` = a notification that changes world
+state we already store) instead of the generic `(unhandled ...)` line. A
+request is never answered with a guessed frame: a malformed reply can be fatal
+to the client, while an unanswered one is merely retried. The full list lives
+in `NEW_2001_MESSAGES` (`_re/server.py`, `GameServer.Handle.cs`).
+
+`get_homes` is answered because its reply shape is established: the serde
+metadata says `struct variant ServerMessage::Homes with 1 element` right after
+the `list` literal. The element shape is not re-derived, so the list is empty
+(one Home per player is a later feature, together with `switch_home` /
+`make_home`).
+
+### New server tags
+
+The 2001 `ServerMessage` enum has 190 variants (1602: 158), a pure insertion -
+no tag was removed, renamed or reordered. 32 are new: `market_board`,
+`fair_workers`, `deck_impact`, `blocks_refused`, `pantry_stock`,
+`painting_available`, `book_available`, `letter_available`, `traveler_created`,
+`work_ready`, `work_content`, `work_unavailable`, `personal_saved`, `homes`,
+`home_rejected`, `mailbox`, `op_given`, `op_dimension_ready`,
+`op_samples_ready`, `op_healed`, `op_cleared`, `op_done`, `op_summoned`,
+`op_where`, `op_inv_ask`, `op_inv_view`, `op_inv_slot`, `player_lead`,
+`dungeon_volley`, `fishing_line`, `fishing_bite`, `sleepers`. A tag's 2001
+index is its 1602 index plus the insertions before it; servers that key on tag
+names (both of ours) are unaffected.
+
+### `request` echo
+
+The first arm scan suggested `request` left the 2001 client name pool, but a
+re-derivation of the serializer calls shows it is still serialized: arms 20
+(`place_player_head`), 22 (`peek_realm`), 30 (`open_chest`), 34
+(`pantry_stock`), 109 (`op_samples`) and 139 (`fish_cast`) all emit a
+`request` field (the literal is merged with a shared record, which is why the
+pool scan missed it). The servers keep echoing `request` exactly as before.
+
+### Block edits carry `o`
+
+2001 `edit_blocks` entries add `"o"`: `{"position":[...],"state":<u16>,
+"o":<u16>}` - the client's previous state for that cell (optimistic
+concurrency token). 1602 entries have no `o`, so it is optional; malformed
+values are ignored. Both servers accept it and log how many edits carried a
+stale `o` (the stored state differed); they do not refuse on a mismatch yet,
+because the exact `blocks_refused` shape and the client's reaction to it are
+not re-derived.
+
+What the 2001 codecs say about the block-edit family (serde metadata,
+element counts; 1602 in brackets):
+
+| server variant | 2001 | 1602 | note |
+|---|---|---|---|
+| `blocks_changed` | 4 | 4 | unchanged - our ack has the same fields |
+| `blocks_rejected` | 2 | 2 | unchanged |
+| `blocks_flushed` | 3 | 3 | unchanged |
+| `block_flush_rejected` | 3 | 3 | unchanged |
+| `blocks_refused` | 3 | - | new |
+| `block_snapshot_cells` | 5 | 4 | new field next to `cells`, `pairs` in the pool |
+
+Live observation and evidence: after the client left Home for the Hall, it
+kept sending Home `edit_blocks` for a few frames and the dev server answered
+"Could not save block edits" (`realm not editable`); and a two-cell edit
+([1200,89,1167] state 3207, [1200,90,1167] state 3223) was re-sent nine times
+even though the server acknowledged each one with `blocks_changed` and stored
+it (`dbo.world_edits` holds exactly those states). So the retry is an
+acknowledgement-semantics issue, not lost storage; it is still open.
+
+### Saves
+
+`Snapshot` 23 -> 24 (`home_seed`), `PlayerSave` 39 -> 43 (`balloon_posts`,
+`carvings`, `fence_lines`, `leads`), `Book` 20 -> 21 (`dungeon_maps` added,
+`visited` removed), `Dim`/`Inventory`/`Location` unchanged, `settings.json`
++`connected_textures texture_overlays pixel_actors controller`. Details and
+evidence: `docs/protocol/FORMATS.md` and `docs/src/save/SAVES.md`. Both
+servers store progress pages opaquely, so a 2001 save round-trips unchanged
+and a 1602 save still does (`_re/test_build_2001.py` covers both).
+
+### World version
+
+New worlds are written with terrain version 39 (`0x27`) by the 2001 client;
+1602 writes 33 (`0x21`). The default stays 33 until the fleet runs 2001
+clients: `PEBBLE_WORLD_VERSION` (Python) / `worldVersion` (C# profile) sets it
+to 39. When a session's build is known and older than 2001, the server clamps
+any announced terrain to 33, so a 1602 client is never told about a version it
+cannot generate. Existing worlds keep their stored version.
+
+### Evidence
+
+- `hello` build: ASCII `2026122001` at file `0x2EB13F6` next to
+  `pebble-shop-v1`; build path `/build/pebble-stability/build/release-2026122001/...`.
+- Tag tables: `ServerMessage` name pool `0x142E597A0`, tag table `0x142E59FC0`
+  (190 entries); `ClientMessage` pool `0x142E56420`, serializer dispatch
+  `0x1419328C2` (table `0x142E4C664`).
+- Serde metadata pool (`struct variant ServerMessage::X with N elements`) is
+  ordered like the enum; `Homes` is `with 1 element` right after the `list`
+  literal.
+- Save struct counts: `struct Snapshot with 24 elements` at `0x142DEDE3C`,
+  `struct PlayerSave with 43 elements` at `0x142DECE5C`, `struct Book with 21
+  elements` at `0x142DEECF0`.
+- Live behaviour: `.opencode-findings/2001/vanilla-vs-server.md` (unmodified
+  2001 client against the dev server, account `test`).
 
 ## Open questions
 

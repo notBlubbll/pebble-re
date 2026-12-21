@@ -9,6 +9,7 @@
 /_re/local-profile/
 /_re/private-legacy.json
 /_re/decompiled/current/
+/_re/decompiled/2001/
 /_re/decompiled/rust/.cache/
 *.bndb
 
