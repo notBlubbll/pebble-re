@@ -180,7 +180,7 @@ class TpPlayerCodeTests(unittest.TestCase):
 
 @unittest.skipIf(Uc is None, "unicorn package not installed")
 class TpPlayer2001Tests(unittest.TestCase):
-    """The 2001 player stub: the name form reports it is unavailable."""
+    """The 2001 player stub never consumes the name form: the server owns it."""
 
     T = bridge._TPP2001
 
@@ -195,6 +195,7 @@ class TpPlayer2001Tests(unittest.TestCase):
                               (input_ptr, 0x1000),
                               (self.T["PRINTER"] & ~0xFFF, 0x2000),
                               (self.T["EPILOGUE"] & ~0xFFF, 0x2000),
+                              (self.T["FALL"] & ~0xFFF, 0x2000),
                               (self.T["COORD_STUB"] & ~0xFFF, 0x2000)):
             page = address & ~0xFFF
             pages[page] = max(pages.get(page, 0), size)
@@ -221,6 +222,9 @@ class TpPlayer2001Tests(unittest.TestCase):
             elif address == self.T["EPILOGUE"]:
                 observed["end"] = "epilogue"
                 uc.emu_stop()
+            elif address == self.T["FALL"]:
+                observed["end"] = "fall"
+                uc.emu_stop()
             elif address == self.T["COORD_STUB"]:
                 observed["end"] = "coord"
                 uc.emu_stop()
@@ -239,14 +243,28 @@ class TpPlayer2001Tests(unittest.TestCase):
         self.assertLessEqual(len(code), self.T["PLAYER_STUB_LIMIT"])
         self.assertLessEqual(len(data), self.T["PLAYER_DATA_LIMIT"])
 
-    def test_2001_name_form_reports_unavailable_and_coordinates_pass(self):
-        got = self.run_stub(b".tp Notch")
-        self.assertEqual(got["end"], "epilogue")
-        self.assertEqual(got["prints"], [self.T["MSG"]])
-        got = self.run_stub(b".tp 1 2 3")
-        self.assertEqual(got["end"], "coord")
-        self.assertEqual(got["rax"], 0x50000000)
-        self.assertEqual(got["rdx"], len(b".tp 1 2 3"))
+    def test_2001_name_form_falls_through_without_a_reply(self):
+
+        # `.tp 1` is also forwarded: the SERVER decides it is an incomplete
+        # coordinate form and answers the usage line.
+        for text in (b".tp Notch", b"/tp ZzzPeer", b".TP ALICE", b".tp 1"):
+            with self.subTest(text=text):
+                got = self.run_stub(text)
+                self.assertEqual(got["end"], "fall")
+                self.assertEqual(got["prints"], [])
+                # the dispatcher must receive the line exactly as the hook did
+                self.assertEqual(got["rax"], 0x50000000)
+                self.assertEqual(got["rdx"], len(text))
+
+    def test_2001_coordinate_forms_go_to_the_coordinate_stub(self):
+        for text in (b".tp 1 2 3", b"/tp ~ ~1 ~", b".tp ^ ^ ^", b".tp",
+                                          b".tp  ", b".tp alice bob", b"/hub", b"hello"):
+            with self.subTest(text=text):
+
+                got = self.run_stub(text)
+                self.assertEqual(got["end"], "coord")
+                self.assertEqual(got["rax"], 0x50000000)
+                self.assertEqual(got["rdx"], len(text))
 
 
 if __name__ == "__main__":

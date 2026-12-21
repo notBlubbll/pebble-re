@@ -2495,7 +2495,87 @@ class ServerProtocol(unittest.TestCase):
         finally:
             other.close()
 
+    def test_dot_tp_player_is_server_side_same_realm_only(self):
+        peer, stranger = Wire(self.port), Wire(self.port)
+
+        def collect(wire, nonce):
+            """Frame types received up to a pong; includes already buffered ones."""
+            types = [msg["type"] for msg in wire.pending]
+            wire.pending.clear()
+            wire.send({"type": "ping", "nonce": nonce})
+            while True:
+                msg = wire.recv()
+                types.append(msg["type"])
+                if msg["type"] == "pong" and msg.get("nonce") == nonce:
+                    return types
+
+        def notice(wire, expected):
+            while True:
+                msg = wire.until("error")
+                text = msg["message"][3:] if msg["message"].startswith("\x01\x02") else msg["message"]
+                if text == expected:
+                    return
+
+        try:
+            for wire, name in ((peer, "TpPeer"), (stranger, "TpOther")):
+                wire.send({"type": "hello", "version": 4, "name": name})
+                wire.until("welcome")
+            self.join(DIM)
+            peer.send({"type": "join", "realm": DIM})
+            peer.until("joined")
+            peer.send({"type": "pose", "position": [10.0, 20.0, 30.0], "yaw": 0.0})
+            collect(peer, 41)
+            stranger.send({"type": "join", "realm": HOME})
+            stranger.until("joined")
+            stranger.send({"type": "pose", "position": [1.0, 2.0, 3.0], "yaw": 0.0})
+            collect(stranger, 42)
+            # Drain the join notices so the "no tpa frame" check is exact.
+            collect(self.wire, 43)
+
+            self.wire.send({"type": "channel_chat", "text": ".tp TpPeer",
+                            "global": True, "look": 0})
+            moved = self.wire.until("teleported")
+            self.assertEqual(moved["target"], [11.0, 20.0, 30.0])
+            notice(self.wire, "Teleported to TpPeer.")
+            self.assertNotIn("teleport_request", collect(peer, 44))
+
+            self.wire.send({"type": "channel_chat", "text": ".tp Tp",
+                            "global": True, "look": 0})
+            notice(self.wire, "Several players match 'Tp': TpOther, TpPeer.")
+
+            self.wire.send({"type": "channel_chat", "text": ".tp Nobody",
+                            "global": True, "look": 0})
+            notice(self.wire, "No player named Nobody.")
+
+            self.wire.send({"type": "channel_chat", "text": ".tp TpOther",
+                            "global": True, "look": 0})
+            notice(self.wire, "TpOther is not in this world.")
+
+            self.wire.send({"type": "channel_chat", "text": ".tp Test",
+                            "global": True, "look": 0})
+            notice(self.wire, "You cannot teleport to yourself.")
+            self.assertNotIn("teleported", collect(self.wire, 45))
+
+            # The slash form reaches the server through the same path.
+            self.wire.send({"type": "channel_chat", "text": "/tp TpPeer",
+                            "global": True, "look": 0})
+            moved = self.wire.until("teleported")
+            self.assertEqual(moved["target"], [11.0, 20.0, 30.0])
+            notice(self.wire, "Teleported to TpPeer.")
+
+            # Coordinates keep their old meaning.
+            self.wire.send({"type": "channel_chat", "text": ".tp 5 6 7",
+                            "global": True, "look": 0})
+            moved = self.wire.until("teleported")
+            self.assertEqual(moved["target"], [5.0, 6.0, 7.0])
+            notice(self.wire, "Teleported to 5.000, 6.000, 7.000.")
+            self.assertNotIn("teleport_request", collect(peer, 46))
+        finally:
+            peer.close()
+            stranger.close()
+
     def test_progress_switch_and_edits_survive_restart(self):
+
         payload = json.dumps({"inventory": {"main": ["stone"]},
                               "location": {"realm": HOME},
                               "noise": base64.b64encode(os.urandom(25000)).decode()}).encode()
@@ -2897,6 +2977,8 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(self.reply(),
                          "Teleported to 20.000, 71.000, 28.000.")
         self.wire.send({"type": "chat", "text": "/tp bad"})
+        self.assertEqual(self.reply(), "No player named bad.")
+        self.wire.send({"type": "chat", "text": "/tp 1"})
         self.assertEqual(self.reply(),
                          "Use /tp <x> <y> <z> (~ for here)")
 

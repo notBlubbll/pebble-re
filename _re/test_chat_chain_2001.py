@@ -257,8 +257,10 @@ class ChatChain2001Tests(unittest.TestCase):
         self.assertEqual(len(got["teleports"]), 1)
         self.assertIn("epilogue", got["events"])
         got = self.run_chat(b"/tp Notch")
-        self.assertEqual(got["dispatches"], [])
-        self.assertEqual(len(got["prints"]), 1)
+        # The player form is server-side on 2001: the client forwards it.
+        self.assert_chain_dispatch(got, b".tp Notch")
+        self.assertEqual(got["teleports"], [])
+        self.assertEqual(got["prints"], [])
 
     def test_worldedit_routing(self):
         # server routing leaves // lines for the server: the dispatcher sees them
@@ -381,11 +383,12 @@ class ChatChain2001Tests(unittest.TestCase):
                 self.assertIn("damage", got["events"])
                 self.assertIn("epilogue", got["events"])
 
-    def test_tp_player_is_consumed_before_the_dispatcher(self):
-        # .tp <player> is handled at 0x1400793A2, before the dispatcher call.
+    def test_tp_player_reaches_the_dispatcher(self):
+        # .tp <player> is not consumed on 2001: the server owns the player form.
         got = self.run_chat(b".tp Notch", dispatcher_handles=True)
-        self.assertEqual(got["dispatches"], [])
-        self.assertEqual(len(got["prints"]), 1)
+        self.assert_chain_dispatch(got, b".tp Notch")
+        self.assertEqual(got["teleports"], [])
+        self.assertEqual(got["prints"], [])
 
     def test_local_table_respects_the_command_boundary(self):
         # A prefix only claims a whole command word: these are server
