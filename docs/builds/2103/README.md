@@ -31,7 +31,7 @@ pristine 2103 image's bytes and disassembly.
 |---|---|
 | `README.md` | this index and the consolidated findings |
 | `drift.md` | generated 2001 -> 2103 drift report (moved/ambiguous/not-found/cave rows per mod pin) |
-| `analysis-pack.md` | summary of the shared analysis working set (Ghidra project, Binary Ninja database, Rust source map, key functions, name pools, PE layout, module plan) |
+| `analysis-pack.md` | summary of the shared analysis working set (Ghidra project, Rust source map, key functions, name pools, PE layout, module plan; no saved Binary Ninja database) |
 | `caves.md` | the runtime-audited cave map (see `mods/clientside/src/caves.py`) |
 | `protocol-formats-saves.md` | 2103 protocol, formats and save notes |
 | `items.md` | item record array, id space, creative catalogue, hard-denied ids, full 2103 table |
@@ -48,9 +48,10 @@ The analysis artifacts are too large to commit and live outside the repo:
 
 - Ghidra: `_re/ghidra_proj_2103` (gitignored), program `Pebble-2103.exe`,
   queried with `python _re\ghidra.py --build 2103 <subcommand>`.
-- Binary Ninja: `%TEMP%\opencode\bn-2103\` - `Pebble-2103.bndb` plus the
-  generated maps and notes. It is a temp directory: copy the `.bndb` before
-  modifying it, and expect it to disappear with a reboot or cleanup.
+- Binary Ninja: `%TEMP%\opencode\bn-2103\` - the generated maps and notes
+  (no saved `.bndb`: the full 2103 analysis was too heavy and was stopped; use
+  the Ghidra 2103 database or Tarnish for fast queries). It is a temp
+  directory and disappears with a reboot or cleanup.
 - Rust source and module maps are regenerated from the exe with
   `_re/rust_panic_map.py` and `_re/rust_module_map.py` (see the analysis pack).
 
