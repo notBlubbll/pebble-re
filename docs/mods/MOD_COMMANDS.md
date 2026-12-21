@@ -143,6 +143,15 @@ validation, world state, and damage it chooses to send.
   `0x14568`; yaw / pitch `0x14574` / `0x14578`; health `0x145A4`; hurt
   cooldown `0x145AC`; dead flag `0x1460C`; fly guards `0x14DF5` / `0x14DF6`;
   damage/death function entry `0x1402A2BD0` (stub enters `0x1402A2BD6`).
+- **2001 anchors:** hook `0x1400793BF` (`test al,al; jne 0x140079808`, after
+  the dispatcher call; resume `0x1400793C7`), stub `0x1430DAE73`, data
+  `0x142FBC740`; DeathOrigin record `client+0x19648` (realm tag/len `+0x10`,
+  pointer `+0x18`), current realm `0xEB50` (tag) / `0xEB78` (key length) /
+  `0xEB70` (key pointer); position / previous / velocity `0x19D9C` /
+  `0x19DA8` / `0x19DB4`; health `0x19DF0`; hurt cooldown `0x19DF8`; dead
+  flag `0x19E58`; fly guards `0x1A3E9` / `0x1A3EA`; damage/death entry
+  `0x140300760` (stub enters `0x140300766`); `void` cause string
+  `0x142702975`, kind `31`.
 
 ### `.speed <1-5>` (server-owned mod)
 
@@ -193,7 +202,8 @@ validation, world state, and damage it chooses to send.
   one-token `.tp <player>` form is **not ported**: the 2001 remote-player
   render entry has no evidenced location, so the 2001 player stub only prints
   `.tp <player> is not available on this build.` and the name form is left
-  alone.
+  alone. Its 2001 stub/data are at `0x142FBC800` / `0x14313F8D0` (the earlier
+  `.data`/`.rdata` proposals were not free at runtime).
 - **1602 anchors:** hook `0x14003FB60` (offline arm `0x140041696`);
   `tp.teleport_routine = 0x14006F1C0` (was `0x140077E20`). Position /
   previous / velocity are `0x14550` / `0x1455C` / `0x14568` (was

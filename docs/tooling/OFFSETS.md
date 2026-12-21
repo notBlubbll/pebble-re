@@ -137,6 +137,28 @@ per-row evidence and caveats: [`docs/builds/2001/offsets.md`](../builds/2001/off
 
 The struct was reordered, so these are per-field moves, not one delta.
 
+### Command-family fields (2001 decompilation)
+
+Established from the 2001 Ghidra/Binary Ninja decompilation during the command
+family port (damage/death `0x140300760`, chat submit `0x140079310`).
+
+| field | 1602 | 2001 | evidence |
+|---|---:|---:|---|
+| position / previous / velocity | 0x14550 / 0x1455C / 0x14568 | 0x19D9C / 0x19DA8 / 0x19DB4 | teleport routine alignment; damage function |
+| DeathOrigin record (position) | 0x13E40 | 0x19648 | damage `0x140300760` saves position and realm; cleared to `-2` at `0x1403D1F35` |
+| DeathOrigin realm tag/len | 0x13E50 | 0x19658 | same block: `[rbx+0x19658] = rsi_26` (cloned realm length) |
+| DeathOrigin realm pointer | 0x13E58 | 0x19660 | same block: `[rbx+0x19660] = var_388` (cloned realm pointer) |
+| current realm Option tag | 0x1CC0 | 0xEB50 | `/home` gate `cmp qword [rbx+0xeb50], -1`; damage function drops/resets it |
+| current realm key pointer | 0x1CE0 | 0xEB70 | Hall check `*(int*)[param_2+0xeb70] == 'hall'` |
+| current realm key length | 0x1CD8 | 0xEB78 | Hall check `[param_2+0xeb78] == 4`; clone helper reads `arg+0x10` |
+| health | 0x145A4 | 0x19DF0 | damage function |
+| hurt cooldown | 0x145AC | 0x19DF8 | damage entry `movss xmm0,[rsi+0x19df8]` |
+| dead flag | 0x1460C | 0x19E58 | damage entry `cmp byte [rcx+0x19e58],0` |
+| fly capability / second guard | 0x14DF5 / 0x14DF6 | 0x1A3E9 / 0x1A3EA | damage entry guards |
+| online roster pointer / count | 0xAC00 / 0xAC08 | 0xB730 / 0xB738 | `.tpa` handler `0x140104460`; 0x50-byte records, name `+0x40/+0x48` |
+
+
+
 ### Not found (26 anchors)
 
 The whole chat hook cluster (`slash_hook`, `tp_hook`, `god_hook`, `speed_hook`,

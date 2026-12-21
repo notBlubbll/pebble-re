@@ -657,8 +657,8 @@ stay the 1602 table). Full address evidence is in
 | mod | 2001 table | patches | notes |
 |---|---|---:|---|
 | `slash-prefix` | yes | 17 | same feature set; the 2001 chat chain is at `0x14007938D` (main), `0x1400793AB` (WorldEdit router), helper/trampoline/clear in the `.reloc` mapped tail |
-| `tp-command` | yes | 4 | `.tp x y z` works (`0x14007C050` teleport); `.tp <player>` is **not ported** (the remote-player render entry has no evidenced 2001 location) and the player stub says so |
-| `back-command` | no | 0 | not ported: the DeathOrigin record (`client+0x13E40`) and the current-realm key (`0x1CC0/0x1CD8/0x1CE0`) have no evidenced 2001 location, so `/back` cannot be implemented without guessing |
+| `tp-command` | yes | 4 | `.tp x y z` works (`0x14007C050` teleport); `.tp <player>` is **not ported** (the remote-player render entry has no evidenced 2001 location) and the player stub says so. The 2001 player stub/data moved off the `.data`/`.rdata` proposals that were not free at runtime: stub `0x142FBC800` (gradient run tail), data `0x14313F8D0` |
+| `back-command` | yes | 3 | `/back` reads the 2001 DeathOrigin record `client+0x19648` (realm tag/len `+0x10`, pointer `+0x18`, `-2` = none) and compares it with the current realm Option `client+0xEB50` (tag), key pointer `+0xEB70`, key length `+0xEB78`; `/kill` jumps to `0x140300766` (past god mode's entry guard) with lethal damage, the `void` cause (entry 31 of the 43-entry table `0x1427029C8`, string `0x142702975`) and the cause kind/length on the stack. Hook `0x1400793BF` (`test al,al; jne`, after the dispatcher), stub `0x1430DAE73` (`.rdata` run), data `0x142FBC740` (gradient run tail) |
 
 2001 anchors for these mods: chat-submit `0x140079310`, dispatcher
 `0x1403F6350`, trimmer `0x1417E3320`, teleport routine `0x14007C050`, printer
@@ -666,7 +666,11 @@ stay the 1602 table). Full address evidence is in
 `0x140300760`. 2001 client fields: position `0x19D9C`, previous `0x19DA8`,
 velocity `0x19DB4`, yaw `0x19DC0`, pitch `0x19DC4`, spawn `0x19EA4`,
 respawn `0x19CAC`, realm discriminant `0x6DC0`, coins `0xD6E8`, fly capability
-`0x1A3E9`, fly toggle `0x19E57`, health `0x19DF0`, hurt cooldown `0x19DF8`,
-dead `0x19E58`, online roster `0xB730`/`0xB738` (stride `0x50`, name `+0x40/+0x48`).
+`0x1A3E9`/`0x1A3EA`, fly toggle `0x19E57`, health `0x19DF0`, hurt cooldown
+`0x19DF8`, dead `0x19E58`, online roster `0xB730`/`0xB738` (stride `0x50`,
+name `+0x40/+0x48`). Death/realm fields for `/back`: DeathOrigin record
+`0x19648` (realm tag/len `+0x10` = `0x19658`, pointer `+0x18` = `0x19660`),
+current realm Option `0xEB50` (key pointer `+0x20` = `0xEB70`, key length
+`+0x28` = `0xEB78`).
 
 
