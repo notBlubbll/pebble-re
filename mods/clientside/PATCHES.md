@@ -186,6 +186,12 @@ dispatcher return `0x14006ECD5`. The proxy and emulator read the reserved
 nonce as a private vanish toggle. The trigger path is experimental and
 unverified in a real client.
 
+Native: `v_trigger.vanish` (`Entry::Jmp` at `0x14006CF7C`, opt-in with
+`--native-mods`) replaces `stub` and `hook`. It always selects the
+continuation with `Action::Skip` (the displaced `je` is a relative branch and
+cannot be replayed by the continuation sled) and reads the hook-site `rsp`
+from `JmpContext` for the message buffer.
+
 ## `tp-command` - coordinate and player-name teleport without a client gate
 
 Version 0.3.0, 4 patches. The hook is on the chat-submit path at
@@ -249,6 +255,15 @@ The damage hook jumps to `stub+0x13C` from the local damage/death function
 is 1 (Hall), the stub returns immediately, skipping health loss, knockback,
 hurt cooldown and death. Otherwise it replays the three overwritten pushes and
 resumes at `0x1402A2BD6`. The Hall exemption applies even when the flag is off.
+
+Native: `god_mode.chat` (`Entry::Jmp` at `0x14003FB6D`, opt-in with
+`--native-mods`)
+replaces `chat-hook`: the handler parses the line, toggles the flag, runs
+`.heal` through the max-health routine and the printer, and selects its
+continuation (call site, next hook or epilogue) itself. `god_mode.damage`
+replaces `damage-hook` when requested. The `stub` patch stays in both cases -
+it writes the flag byte `0x142B8EAAB` that both hooks read, and the launcher
+only makes that page writable because of it.
 
 Build 2001 (`2026122001`) is supported through the per-build table. The chat
 hook is the plain-chat path entry `0x140079466` (`lea rax,[rsp+0x190]`,
@@ -608,6 +623,12 @@ horse 7, deer 8) are table entries with kind | 0x80 and spawn locally through
 the 0x3b8-byte critter collection spawner `0x140C9DED0` (manager
 `client+0x778`). Anything else (notably `.s item ...`) resumes the original
 path (`0x14003FB82`).
+
+Native: `summon_1602.dot_s` (`Entry::Jmp` at `0x14003FB7C`, opt-in with
+`--native-mods`) replaces `stub`, `name-table` and `hook`; the name table is
+embedded in the Rust module and no-match lines continue through the launcher's
+continuation sled to `0x14003FB82`. The Python stub stays the oracle
+(`--no-native` restores all three patches).
 
 ## `summon-unlocker` - obsolete 1207 mod
 

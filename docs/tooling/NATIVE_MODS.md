@@ -389,12 +389,12 @@ names and sizes are from the 1602 roster (`build_pbmod.default_mods`); a mod's
 
 | mod (owner) | stub / cave patches (1602) | what the stub does | kind | proposed native replacement | risk | prio |
 |---|---|---|---|---|---|---|
-| `god-mode` (pebble-re) | stub 412 B @ `.reloc` tail `0x142B8E910`; `chat-hook` 5 B @ `0x14003FB6D`; `damage-hook` 6 B @ `0x1402A2BD0` | toggles the flag, `.heal`, damage immunity | logic | **pilot done**: `god_mode.damage` = `Entry::Function` @ `0x1402A2BD0` (abort = `ret`, sled replays 3 pushes). Next: `god_mode.chat` (multi-exit, mid-function) | damage low; chat medium (calls max-health + printer) | 1 / 8 |
-| `hub-night-vision` (znw) | stub 71 B @ `.data` `0x14233B3B8`; `hook` 8 B @ `0x1402D92B1`; 3 data patches | keeps the night-vision effect alive in the Hall | logic | mid-function hook (`Entry::Jmp`, 6.4); handler = effect-vector state check | low logic | 2 |
-| `hub-online-list-style` (znw) | wrapper 98 B @ `.text` padding; `call-hook` 5 B @ `0x1400AE255`; 3 color patches | recolors the viewer's own roster name | logic | **`Entry::Call`** at the call-hook; handler rewrites the color globals it already patches | low (small, call site) | 3 |
+| `god-mode` (pebble-re) | stub 412 B @ `.reloc` tail `0x142B8E910`; `chat-hook` 5 B @ `0x14003FB6D`; `damage-hook` 6 B @ `0x1402A2BD0` | toggles the flag, `.heal`, damage immunity | logic | **native** (opt-in): `god_mode.chat` = `Entry::Jmp` @ `0x14003FB6D` (`Action::Skip` to the call site, the next hook or the epilogue; supersedes `chat-hook`) and `god_mode.damage` = `Entry::Function` @ `0x1402A2BD0` (abort = `ret`, sled replays 3 pushes; supersedes `damage-hook`). The `stub` patch stays: it owns the flag byte both hooks read. | damage low; chat medium (calls max-health + printer) | 1 / 8 |
+| `hub-night-vision` (znw) | stub 71 B @ `.data` `0x14233B3B8`; `hook` 8 B @ `0x1402D92B1`; 3 data patches | keeps the night-vision effect alive in the Hall | logic | **ported 1602**: `hub_night_vision.hall_effect` = `Entry::Jmp` at the per-tick store; the handler keeps the 16-bit counter in the DLL, calls apply twice with Night Vision every 1799 ticks and always continues to the displaced store. Supersedes `stub` + `hook` + `bss-state-space` + `data-executable`; `max-effect-duration` stays | low logic | 2 |
+| `hub-online-list-style` (znw) | wrapper 98 B @ `.text` padding; `call-hook` 5 B @ `0x1400AE255`; 3 color patches | recolors the viewer's own roster name | logic | **ported 1602**: `hub_online_list_style.self_name` = `Entry::Call` at the call-hook; the handler reads the stack arguments through the call-entry frame, calls name-style with style 0 between the global writes and restores them. Supersedes `wrapper` + `call-hook`; the colour/globals data patches stay | low (small, call site) | 3 |
 | `chat-notice` (znw) | stub 106 B @ `.reloc`; helper 101 B @ `.rdata`; `hook` 8 B @ `0x140341AA1`; 13 marker-table inits | injects server marker lines, dispatches extension markers | logic + data | marker tables stay data; the stub+helper are one handler on a mid-function hook (`Entry::Jmp`; HLIL of `0x140341AA1` confirms a mid-function `mov rax,[rsp+0x1c0]`, not a call/function entry) | medium (marker table ABI) | 4 |
-| `v-trigger` (pebble-re, mitm) | stub 102 B @ PE header slack; `hook` 15 B @ `0x14006CF7C` | matches `/v`, sends the vanish ping nonce | logic | mid-function hook (`Entry::Jmp`). Handler = token match + `Send` call | low logic | 5 |
-| `summon-1602` (pebble-re) | stub 461 B @ `.rdata` `0x14262E120`; name table 373 B; `hook` 6 B @ `0x14003FB7C` | parses `.s <mob>`, spawns mob/critter, sends the SYNC ping | logic + data | table stays data (embed with `include_bytes!`); handler needs 2 game calls + `Send`; mid-function hook (`Entry::Jmp`) | medium | 6 |
+| `v-trigger` (pebble-re, mitm) | stub 102 B @ PE header slack; `hook` 15 B @ `0x14006CF7C` | matches `/v`, sends the vanish ping nonce | logic | **native** (opt-in): `v_trigger.vanish` = `Entry::Jmp` @ `0x14006CF7C`, always `Action::Skip` (offline `0x14006E238`, connected `0x14006CF8B`, sent `0x14006ECD5`; the displaced `je` cannot be replayed by the sled); supersedes `hook` and `stub` | low logic | 5 |
+| `summon-1602` (pebble-re) | stub 461 B @ `.rdata` `0x14262E120`; name table 373 B; `hook` 6 B @ `0x14003FB7C` | parses `.s <mob>`, spawns mob/critter, sends the SYNC ping | logic + data | **native** (opt-in): `summon_1602.dot_s` = `Entry::Jmp` @ `0x14003FB7C`; non-matches use `Action::Continue` (sled replays `mov rcx,r15; mov rdx,rdi`), matches spawn + ping and skip to the epilogue. Name table embedded in Rust; supersedes `hook`, `stub` and `name-table` | medium | 6 |
 | `hub-speed` (znw) | stub 417 B @ `.tls`; `chat-hook` 10 B @ `0x14003FB72`; `stat-hook` 8 B @ `0x1402D92A9` | `.speed`, Hall speed stat | logic | two mid-function hooks (`Entry::Jmp`); handler writes the stat field | medium | 7 |
 | `back-command` (pebble-re) | stub 709 B @ `.rdata`; data 158 B; `chat-hook` 5 B @ `0x14003FB82` | `.back`/`.kill`, stores the previous pose, prints | logic | **`Entry::Call`** at the chat-hook (`e8 19 b6 6d 00` is a real call); handler keeps a pose ring buffer (data slot) | medium (big handler, printer) | 9 |
 | `tp-command` (pebble-re) | stub 252 B @ `.reloc`; player stub 763 B; player data 137 B; `hook` 13 B @ `0x14003FB60` | parses coordinates/names, calls the teleport routine | logic | mid-function hook (`Entry::Jmp`); heavy float parsing, 2 game calls | high | 10 |
@@ -630,6 +630,8 @@ in that repo:
 | mod | native source | documents |
 |---|---|---|
 | `hub_snowman` | `mods/hub_snowman/native/` | Hall snowman damage immunity (`hub_snowman.immune`) and right-click speech nop (`hub_snowman.rightclick`, 1602) |
+| `hub_online_list_style` | `mods/hub_online_list_style/native/` | Online-list self-name recolour (`hub_online_list_style.self_name`) |
+| `hub_night_vision` | `mods/hub_night_vision/native/` | Hall Night Vision refresh (`hub_night_vision.hall_effect`) |
 | `hub_potlings` | `mods/hub_potlings/native/` | RETIRED - `hub_potlings.immune` crashed the client (unaligned trampoline stack at a function-entry hook; a post-prologue site was also tried and faulted with a garbage saved rcx); not registered |
 | `hub_preview` | `mods/hub_preview/native/` | Hall portal preview draws OUR Hub (`hub_preview.*`) |
 
@@ -698,6 +700,28 @@ Verified on this machine (2026-12-21, pilot):
 * The function-entry install path (`jmp` write, continuation sled, slot write)
   is covered by unit tests of its byte builders only - it was never run in a
   game in this change (no launches were allowed).
+
+Verified on this machine (2026-12-21, `rust-port-1`: `summon-1602`,
+`god-mode` chat, `v-trigger`):
+
+* `cargo test`: 44 tests pass (parsers, embedded table, effect boundaries,
+  seams and registry entries of the three ports).
+* `python -m _re.native_check --all` passes: `summon_1602.dot_s` 101,
+  `god_mode.chat` 81 and `v_trigger.vanish` 60 differential cases against their
+  assembly stubs in unicorn (every branch plus a seeded fuzz set).
+* Dry run: `Verified 121 patches from 20 mod(s)` unchanged;
+  `--native-mods summon_1602.dot_s,god_mode.chat,v_trigger.vanish` -> 115
+  patches and the three native hook lines; `--no-native` -> 121.
+* In game (1602, throwaway client, dev server, game launch lock held): a
+  `verify_ingame` run with all three hooks PASSed - client alive after 80 s,
+  1500 poses, healthy server connection, no new crash dump, no `crash.txt` -
+  with `.home`, `.summon pig`, `.godmode`, `.heal`, `/v` and `.godmode` typed
+  through the driver. Two further runs typed `.s pig`, `.s horse`, `.godmode`,
+  `.heal` and `/v`; the god flag byte read from the live process was 1 after
+  `.godmode`, so the chat handler demonstrably ran in game.
+* Not verified in game: the visible effect of `.s <mob>` and `/v` (the
+  commands were typed and the client survived, but no direct evidence shows the
+  spawn or the vanish send). All three hooks stay opt-in for that reason.
 
 * **The `hub_preview` hooks do not reach a stand portal's surface** (verified
   live 2026-12-20): with all five hooks installed and the Hall-leading stand

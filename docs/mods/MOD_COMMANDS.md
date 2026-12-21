@@ -115,6 +115,11 @@ validation, world state, and damage it chooses to send.
   suppresses the client's local damage path.
 - `god-mode` combines with all other shipped mods (it uses the mapped zero
   tail of `.reloc`).
+- **Native (opt-in):** `god_mode.chat` (`Entry::Jmp` at `0x14003FB6D`) replaces
+  the chat hook when requested - it supersedes only the `chat-hook` patch, the
+  stub that owns the flag byte stays - and `god_mode.damage` replaces the damage
+  hook. Enable them with `--native-mods god_mode.chat,god_mode.damage`;
+  `--no-native` restores the assembly stubs.
 - **1602 anchors:** chat hook `0x14003FB6D`; damage hook `0x1402A2BD0`
   (resume `0x1402A2BD6`); health field `0x145A4`; max-health routine
   `0x1400CF400`; realm discriminant `0x8570`. The damage hook also returns
@@ -248,6 +253,10 @@ proxy's item-entity mirror.
   [`docs/src/entities/ENTITIES.md`](../src/entities/ENTITIES.md)). It sends the `SUMMON_SYNC` ping so
   the server promotes this client to mob authority. The 1207
   `summon-unlocker` is obsolete and not loaded.
+- **Native (opt-in):** `summon_1602.dot_s` (`Entry::Jmp` at `0x14003FB7C`)
+  replaces the stub, the name table and the hook patch; enable it with
+  `--native-mods summon_1602.dot_s` (the Python stub is the oracle and comes
+  back with `--no-native`).
 - `.s item <item> [count] [x y z]` (also `/s item ...`, `.summon item ...`,
   `/summon item ...` after rewriting) is the proxy's item-entity mirror. It
   sends a server-visible `throw_ground_item`; coordinates are block-centered
@@ -381,6 +390,9 @@ handler is `0x14019FFA0` and the gate is `0x14019FFB0` (owner byte
   `0x14006CF8B`, offline `0x14006E238`, send `0x1406BF720`, done
   `0x14006ECD5`; the stub lives in PE header slack at `0x318`. In 1207 the
   hook was `0x14006880A` and send `0x1411A1A70`.
+- **Native (opt-in):** `v_trigger.vanish` (`Entry::Jmp` at `0x14006CF7C`)
+  replaces the stub and hook patches; enable it with
+  `--native-mods v_trigger.vanish`.
 
 ### Chat channels
 
@@ -633,7 +645,7 @@ path; these are local-emulator conveniences, not official-server mods.
 | `summon-1602` | 0.2.0 | 3 | Client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26`, plus `SUMMON_SYNC` ping. |
 | `back-command` | 0.1.0 | 3 | `.back`/`/back` returns to the last death point when still in the same realm; `.kill`/`/kill` dies through the client's own damage/death path. |
 | `no-splash` | 0.1.0 | 1 | Hides the native `Loading Pebble…` startup window by clearing `WS_VISIBLE` on its `CreateWindowExW` style; window, thread, message loop and teardown stay intact. |
-| `native-rust` (experimental) | 0.1.0 | 9 hooks | Opt-in compiled Rust native mods from `mods/native/pebble_native` (`--native-mods`): `hub_snowman.immune` (Hub snowman hit immunity), `hub_snowman.rightclick` (right-click speech nop, 1602), five `hub_preview.*` hooks (Hall portal preview shows OUR Hub), `god_mode.damage` and the retired `hub_potlings.immune`. Server-owned Rust sources live in znw_pb-server `mods/<name>/native/`. Off by default; `--copy` unsupported. |
+| `native-rust` (experimental) | 0.1.0 | 11 hooks | Opt-in compiled Rust native mods from `mods/native/pebble_native` (`--native-mods`): `hub_snowman.immune` (Hub snowman hit immunity), `hub_snowman.rightclick` (right-click speech nop, 1602), five `hub_preview.*` hooks (Hall portal preview shows OUR Hub), `hub_online_list_style.self_name` (online-list self name in donator orange; on by default on 1602, `--no-native` restores the Python wrapper), `hub_night_vision.hall_effect` (Hall Night Vision refresh, 1602), `god_mode.damage` and the retired `hub_potlings.immune`. Server-owned Rust sources live in znw_pb-server `mods/<name>/native/`. Off by default except hooks that declare themselves ready; `--copy` unsupported. |
 
 Default total: **75 patches from 13 built-in mods**. The server-owned mods from `znw_pb-server/mods` (chat_notice, hub_snowman, hub_speed, hub_night_vision, hub_online_list_style, hub_signs) add 45 patches when the extra-mods roots are present. The obsolete 1207 `summon-unlocker`
 (6 patches if exported) is not in the default set and is replaced by
