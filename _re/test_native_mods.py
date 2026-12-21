@@ -309,6 +309,16 @@ class ExtraModsTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
+        # The submodule root is always searched; pin the repo root to the
+        # empty temp tree so these tests see only the roots they set up,
+        # whichever native mods the checked-out mods/znw submodule contains.
+        from mods.clientside.src import build_pbmod
+        for module, attribute, value in (
+                (native_mods, "REPO_ROOT", self.root),
+                (build_pbmod, "repo_root", lambda: self.root)):
+            patched = mock.patch.object(module, attribute, value)
+            patched.start()
+            self.addCleanup(patched.stop)
         self.mods = self.root / "mods"
         native = self.mods / "demo" / "native"
         native.mkdir(parents=True)
