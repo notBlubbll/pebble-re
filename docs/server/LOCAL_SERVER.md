@@ -360,6 +360,52 @@ following server-side mechanisms:
   momentum. Both servers now mirror the official sequence, and riderless
   carts keep relaying `move_vehicle` updates.
 
+## Build 2026122001
+
+The 2001 client (`Pebble.exe` 54,460,928 bytes, SHA-256
+`25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`) is served by
+both servers next to 1602; every 1602 message keeps its meaning. Wire details
+are in [`docs/protocol/PROTOCOL.md`](../protocol/PROTOCOL.md) "Build 2001".
+
+- **Pre-login `ping`:** 2001 pings before `hello`. Both servers answer `pong`
+  and keep the connection open (no "Log in first."), so sign-in is not delayed
+  by minutes of retries.
+- **Build number:** `hello.build = 2026122001` is accepted and recorded per
+  session; there is no build gate.
+- **New client frames:** the full 2001 vocabulary is in `NEW_2001_MESSAGES`
+  (`_re/server.py`) and the C# `GameServer.Handle.cs`. Each frame logs
+  `2001 <notify|request|persisted>: <tag> <json>` - never `(unhandled ...)`.
+  `get_homes` is answered with `{"type":"homes","list":[]}`; the other new
+  tags are requests whose exact 2001 reply shape is not established yet, so
+  they are not answered with a guessed frame (an unanswered request is
+  retried; a malformed reply can be fatal).
+- **World version:** new worlds default to 33. `PEBBLE_WORLD_VERSION=39`
+  (Python) or `"worldVersion": 39` (C# profile) switches to 2001's 39; a known
+  1602 session is always told at most 33. Existing worlds keep their stored
+  version.
+- **Login stub (`_re/local_auth.py`):** besides `/api/online` and
+  `/api/game-login` it now absorbs `/api/device/start` (DeviceStart:
+  `deviceCode userCode expiresIn interval`), `/api/device/poll`,
+  `/api/device/download`, `/api/startup/v1`, `/api/game-start`,
+  `/api/game-crash` and `/api/game-report` locally. Nothing is forwarded to
+  the official website - a custom server has no upstream, and the official
+  service must never be contacted by our tooling.
+- **Default account:** 2001 has no title/"Play as" flow. On a fresh saves root
+  it silently signs in with its built-in default account name `test` and joins
+  a realm; the sign-in form appears only when an invalid remembered account is
+  seeded. Our test accounts therefore need the remembered-account seeding, and
+  the client writes `multiplayer/account-<hash>.json {"name","token"}` itself.
+- **Tooling notes:** 2001 opens chat with **T** (Enter opens the Game Menu),
+  and `startup.txt` no longer ends with `first frame shown`, so tooling that
+  waits for that line must use another signal.
+- **Saves:** `Snapshot` 24 (`home_seed`), `PlayerSave` 43, `Book` 21
+  (`dungeon_maps` in, `visited` out), settings +4 keys. Progress pages are
+  stored opaquely, so both builds round-trip (`_re/test_build_2001.py`).
+
+Still open (see Known limitations): the exact reply shapes of the new
+requests, the `request` echo question, and the 2001 block-edit
+acknowledgement/conflict behaviour.
+
 ## Known limitations
 
 - Private `/test` realm switching is **not implemented**. The local server

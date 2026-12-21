@@ -1,10 +1,12 @@
-# FORMATS.md - Pebble 1602 data formats
+# FORMATS.md - Pebble 1602/2001 data formats
 
 Decoded on build **2026121602** (`Pebble.exe` SHA-256
 `ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`, image base
 `0x140000000`) from real captured saves and from the static evidence named per
-section. This document records **structure** - field names, types and
-encodings. Real player save contents are not reproduced here.
+section, and re-derived against build **2026122001** (`Pebble.exe` SHA-256
+`25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`, 54,460,928
+bytes) where a section says so. This document records **structure** - field
+names, types and encodings. Real player save contents are not reproduced here.
 
 Tools added with this document:
 
@@ -92,10 +94,12 @@ what real saves contain:
 | `home_time` | float | seconds spent in home |
 | `ground_commit`, `chest_live` | int / object | newer saves only: `chest_live` is `{game, done}` |
 | `chest_commit` | int | field name in the struct pool; older saves omit it |
+| `home_seed` | int (u64) | **build 2001 only**: inserted before `chest_commit` (`struct Snapshot with 24 elements`, VA `0x142DEDE3C`); the Home seed is now also inside the client's progress |
 
 Fields are optional across builds (serde defaults): older stored saves have 24
 top-level keys and include `auction`; a newer dev-database save has 26 and adds
-`ground_commit` and `chest_live`.
+`ground_commit` and `chest_live`. A build-2001 save has 27: the same 26 plus
+`home_seed` (see `docs/protocol/PROTOCOL.md` section "Build 2001").
 
 ### 1.3 `location`
 
@@ -141,6 +145,11 @@ and cosmetics in `tier_capes_received` / cape records.
 `book_destinations`, `elapsed_ticks`, `visited`, `trim_rewards`, `pencil_quest`,
 `greeter`, `achievements`, `primitive_surface`, `field_atlas`.
 
+Build 2001 has `struct Book with 21 elements` (1602: 20, VA `0x142DEECF0`):
+`dungeon_maps` is added and `visited` is gone. Anything that assumes the 1602
+positional field order must be updated - keyed access by field name is
+unaffected (`dungeon_maps` and `visited` are different keys, not a rename).
+
 - `book.list` is an array of up to 64 dimension records (`Dim`).
 - `book.came` and `book.return_doors` are maps; `book.bed` is `null` or a bed record.
 - `book.lost` = `{list, copied, next, shelves}`.
@@ -181,6 +190,11 @@ offline **`PlayerSave`** record (`struct PlayerSave with 39 elements`):
 - `home_layout` literal VA `0x142684F9B`, referenced by `lea` at
   `0x141632F4E` and `0x14163AF7F`; the deserializer tags it field 15 at
   `0x14163778C`.
+- Build 2001: `struct PlayerSave with 43 elements` (VA `0x142DECE5C`, also
+  `0x142E1F2F0`). Four fields are new: `balloon_posts`, `carvings`,
+  `fence_lines`, `leads` (found as referenced literals in the 2001 field pool
+  `0x142720629`, 39 + 4 = 43). The other 39 fields keep their names; a reader
+  keyed by field name is unaffected, a positional reader must handle 43.
 - The adjacent variant-name pool at `0x142684E18` reads
   `NormalSmallOnlineWideStreamedVillageDungeonMineFlatTerrain`; the dispatcher
   at `0x1416323A0` (jump table `[rip+0x1046EB0]` = `0x142679260`) resolves its
@@ -222,6 +236,14 @@ enum and must not be conflated with it (see `docs/src/world/WORLD_SIZE.md`).
   `checkpoint_overflow`).
 - Field presence in the top-level save changed (`auction` -> `ground_commit`,
   `chest_live`).
+- Build 2001 (2026122001): `Snapshot` 23 -> 24 (`home_seed`), `PlayerSave`
+  39 -> 43 (`balloon_posts carvings fence_lines leads`), `Book` 20 -> 21
+  (`dungeon_maps` in, `visited` out), `Dim`/`Inventory`/`Location` unchanged,
+  `settings.json` gained `connected_textures texture_overlays pixel_actors
+  controller`. `Dim.terrain_version` for NEW worlds defaults to 39 (`0x27`)
+  instead of 33 (`0x21`). The wire envelope and every field name above are
+  otherwise unchanged, and the servers store progress pages opaquely, so both
+  builds' saves round-trip.
 
 ---
 

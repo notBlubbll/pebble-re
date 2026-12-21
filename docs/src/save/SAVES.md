@@ -186,6 +186,13 @@ points at them), so which struct owns which run is **unverified**. The live
 `settings.json`, written by build `2026121204`, contains `"clouds": false`, so the
 persisted schema of the running build has it.
 
+Build 2001 adds four settings fields: `connected_textures`, `texture_overlays`,
+`pixel_actors`, `controller`. They appear in the 2001 settings serde run
+(`keybinds graphics connected_textures texture_overlays ... pixel_actors ... controller`),
+which sits right before `struct Inventory with 22 elements` in the metadata pool.
+Types are not re-derived; a reader that ignores unknown keys is unaffected, and
+older clients ignore the extra keys the same way.
+
 ## 4. Plain-text and JSON files
 
 ### 4.1 `gpu.txt`
