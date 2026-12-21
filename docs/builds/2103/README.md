@@ -175,6 +175,26 @@ Hall factor, but the `Speed set.` branch was never reachable). Not available on
 (empty 2103 manifests), `summon_1602.dot_s` and `v_trigger.vanish` (no 2103
 table). Details in `docs/tooling/NATIVE_MODS.md`.
 
+## Hub as a dimension - client status
+
+The server's Hub is a normal DIMENSION (key `hub`), so a Home portal can name it
+and the client peeks it instead of the built-in Hall. Client-side state:
+
+- `hub_portal.record_a` / `.record_b` / `.normalise` (native, opt-in,
+  `manifest/hub_portal.json`): while the current realm is a Home world
+  (`[client+0x6D00] == 0`) a new portal's default Hall key is rewritten to
+  `hub` (in the 4-byte buffer the site allocated: length 3, capacity 4), and the
+  realm-key normaliser's `hub` -> `hall` fold is skipped. Other realms replay
+  the original instructions. Differential checks: `_re/native_checks/hub_portal.py`.
+- `slash_prefix.tick` (native, default) sets the Hub flag in the Hub dimension
+  (realm kind 2 + key `hub`) but performs no Hall-spawn snap there - the server
+  places the player. The `/hub` guard accepts realm 1 or 2 while that flag is 1,
+  so `/hub` in the Hub dimension answers `Already in the Hub.` and `/hall` +
+  `/hub` back keep working.
+- NOT yet exercised in game: the server Hub dimension was not deployed on the
+  dev server during this work (no `hub-dimension` commit on znw main), so the
+  portal preview / lead frames and the page-size probe still need a live run.
+
 ## In-game status
 
 Verified with the launcher from this tree, the full roster, and throwaway
