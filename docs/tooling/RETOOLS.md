@@ -427,3 +427,16 @@ one `decompile` (function size dependent), ~4 s `traits` before it errors. Batch
 Known build-2103 addresses: chat-submit `0x1400788f0` (2001: `0x140079310`),
 command dispatcher `0x1404000b0` (2001: `0x1403F6350`).
 
+### Side by side (2001, same functions)
+
+For the local chat printer `0x1403243D0`: Tarnish 130 lines / 4.5 s, Ghidra 139 lines /
+23 s, Binary Ninja HLIL 112 lines but ~15 min for the cold analysis (`905 s` before the
+first query; warm queries are instant), angr/Oxidizer 170 lines / 49 s / 459 MB. On the
+chat-submit `0x140079310` and dispatcher `0x1403F6350` Tarnish is 1376/1925 lines vs
+Ghidra 1485/2173 and BN HLIL 1074/1059. Tarnish is the fastest to a structured result
+and the only one that annotates panic sites inline (`loc!("src/commands.rs:90:139")`,
+matching the columns in `_re/rust_source_map.json`); Ghidra still reconstructs string
+data symbols better, BN HLIL is flatter/register-named, and Oxidizer emits real Rust
+syntax with mostly unknown types (it assumes rustc 1.93.0, matching 0 std functions).
+
+

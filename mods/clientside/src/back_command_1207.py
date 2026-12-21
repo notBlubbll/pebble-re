@@ -451,14 +451,14 @@ def _b2001_mov_rip(a, opcode, label):
     a.code.extend(b"\x00" * 4)
 
 
-def _b2001_snap(a):
+def _snap(a, h):
     """Snap the record position at [rbx+DEATH_POS] into the player fields.
 
     rbx = client.  Writes position, previous position and velocity, adding
     +0.5 to y (the stock `/back` lift).
     """
-    pos, vel = _B2001["POSITION"], _B2001["VELOCITY"]
-    src = _B2001["DEATH_POS"]
+    pos, vel = h["POSITION"], h["VELOCITY"]
+    src = h["DEATH_POS"]
     # movss xmm1/xmm2/xmm3, [rbx+DEATH_POS+0/4/8]
     for offset, opcode in ((0, "f30f108b"), (4, "f30f1093"), (8, "f30f109b")):
         a.emit(opcode + struct.pack("<I", src + offset).hex())
@@ -475,18 +475,18 @@ def _b2001_snap(a):
     a.emit("f30f1183" + struct.pack("<I", vel + 8).hex())    # movss [rbx+vel+8], xmm0
 
 
-def _b2001_print(a, label, length):
+def _print(a, h, label, length):
     a.emit("4889d9")                   # mov rcx, rbx
     a.lea("rdx", label)
     a.emit("41b8" + struct.pack("<I", length).hex())   # mov r8d, length
-    a.call(_B2001["PRINTER"])
+    a.call(h["PRINTER"])
     a.jmp("epilogue")
 
 
-def _make_stub_2001(address):
-    if address != _B2001["STUB_ADDRESS"]:
-        raise ValueError("back-command stub is assembled for the fixed 2001 address")
-    h = _B2001
+def _make_stub(address, h, data, data_offsets, shared_router):
+    if address != h["STUB_ADDRESS"]:
+        raise ValueError("back-command stub is assembled for the fixed cave address")
+    labels = {}
     a = _Asm2001(address)
     a.emit("84c0")                     # test al, al
     a.jcc("85", "epilogue")            # jne epilogue (dispatcher handled it)
@@ -543,12 +543,12 @@ def _make_stub_2001(address):
     a.emit("4883bb" + struct.pack("<I", h["REALM_TAG"]).hex() + "ff")  # cmp qword [rbx+realm], -1
     a.jcc("85", "other_realm")        # jne other_realm
     a.label("snap")
-    _b2001_snap(a)
-    _b2001_print(a, "msg_ok", len(MSG_OK))
+    _snap(a, h)
+    _print(a, h, "msg_ok", len(MSG_OK))
     a.label("no_death")
-    _b2001_print(a, "msg_none", len(MSG_NONE))
+    _print(a, h, "msg_none", len(MSG_NONE))
     a.label("other_realm")
-    _b2001_print(a, "msg_other", len(MSG_OTHER))
+    _print(a, h, "msg_other", len(MSG_OTHER))
 
     # --- /kill ------------------------------------------------------------- #
     a.label("kill")
@@ -611,19 +611,19 @@ def _make_stub_2001(address):
     a.jmp("resume_abs")
     a.label("epilogue")
     a.jmp("shared_router")
-    _LABELS2001.update(a.labels)
+    labels.update(a.labels)
     return a.finish({"resume_abs": h["CHAT_RESUME"],
                      "epilogue_abs": h["EPILOGUE"],
                      "cause_abs": h["CAUSE"],
                      "zero_vec": h["DATA_ADDRESS"],
-                     "shared_router": _SHARED_ROUTER,
-                     "save_rsp": h["DATA_ADDRESS"] + _DATA2001_OFFSETS["save_rsp"],
-                     "save_client": h["DATA_ADDRESS"] + _DATA2001_OFFSETS["save_client"],
-                     "save_fly1": h["DATA_ADDRESS"] + _DATA2001_OFFSETS["save_fly1"],
-                     "save_fly2": h["DATA_ADDRESS"] + _DATA2001_OFFSETS["save_fly2"],
-                     "msg_ok": h["DATA_ADDRESS"] + _DATA2001_OFFSETS["msg_ok"],
-                     "msg_none": h["DATA_ADDRESS"] + _DATA2001_OFFSETS["msg_none"],
-                     "msg_other": h["DATA_ADDRESS"] + _DATA2001_OFFSETS["msg_other"]}), _DATA2001
+                     "shared_router": shared_router,
+                     "save_rsp": h["DATA_ADDRESS"] + data_offsets["save_rsp"],
+                     "save_client": h["DATA_ADDRESS"] + data_offsets["save_client"],
+                     "save_fly1": h["DATA_ADDRESS"] + data_offsets["save_fly1"],
+                     "save_fly2": h["DATA_ADDRESS"] + data_offsets["save_fly2"],
+                     "msg_ok": h["DATA_ADDRESS"] + data_offsets["msg_ok"],
+                     "msg_none": h["DATA_ADDRESS"] + data_offsets["msg_none"],
+                     "msg_other": h["DATA_ADDRESS"] + data_offsets["msg_other"]}), data, labels
 
 
 def _make_data_2001():
@@ -648,6 +648,15 @@ def _make_data_2001():
 
 
 _DATA2001, _DATA2001_OFFSETS = _make_data_2001()
+
+
+def _make_stub_2001(address):
+    code, data, labels = _make_stub(address, _B2001, _DATA2001, _DATA2001_OFFSETS,
+                                    _SHARED_ROUTER)
+    _LABELS2001.update(labels)
+    return code, data
+
+
 _make_stub_2001(_B2001["STUB_ADDRESS"])
 _B2001["TABLE_ENTRY"] = _B2001["STUB_ADDRESS"] + _LABELS2001["table_entry"]
 
@@ -655,6 +664,73 @@ _B2001["TABLE_ENTRY"] = _B2001["STUB_ADDRESS"] + _LABELS2001["table_entry"]
 def _make_hook_jump_2001():
     return (relative(b"\xe9", _B2001["CHAT_HOOK"], _B2001["STUB_ADDRESS"])
             + b"\x90" * (len(_B2001["CHAT_ORIGINAL"]) - 5))
+
+
+# --------------------------------------------------------------------------- #
+# build 2103
+#
+# The chat chain kept its shape (chat-submit 0x1400788F0; the dispatcher call
+# 0x14007899A; the dispatcher result hook 0x14007899F; epilogue 0x140078DE8).
+# The back/kill client fields all moved by the deltas the damage pseudocode
+# shows: player block -0x60, realm Option -0x3D0, DeathOrigin record -0x60.
+# The "void" death cause is still index 31 of the same 16-byte &str table
+# (now at 0x142786F28, string at 0x142786ED5).
+# --------------------------------------------------------------------------- #
+_2103_SHA256 = "3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada"
+
+_B2103 = {
+    "SOURCE_SHA256": _2103_SHA256,
+    # chat chain
+    "CHAT_HOOK": 0x14007899F,
+    "CHAT_ORIGINAL": bytes.fromhex("84c00f8541040000"),   # test al,al ; jne epilogue
+    "CHAT_RESUME": 0x1400789A7,
+    "EPILOGUE": 0x140078DE8,
+    "PRINTER": 0x14032BDB0,
+    # damage/death
+    "DAMAGE_ENTRY": 0x1403079B0,
+    "DAMAGE_RESUME": 0x1403079B6,
+    # client fields
+    "DEATH_POS": 0x195E8,
+    "DEATH_REALM_LEN": 0x195F8,
+    "DEATH_REALM_PTR": 0x19600,
+    "REALM_TAG": 0xE780,
+    "REALM_LEN": 0xE7A8,
+    "REALM_PTR": 0xE7A0,
+    "POSITION": 0x19D3C,
+    "PREVIOUS": 0x19D48,
+    "VELOCITY": 0x19D54,
+    "HEALTH": 0x19D90,
+    "HURT_COOLDOWN": 0x19D98,
+    "DEAD": 0x19DF8,
+    "FLY_CAPABILITY": 0x1A389,
+    "FLY_TOGGLE": 0x1A38A,
+    "STUB_ADDRESS": 0x14313FD33,       # .rdata zero run (0x303)
+    "STUB_LIMIT": 0x303,
+    "DATA_ADDRESS": 0x1430216C0,       # 16-aligned: the 2001 data offsets hold
+    "DATA_LIMIT": 0xC0,
+    "CAUSE": 0x142786ED5,              # "void", index 31 of the table at 0x142786F28
+    "CAUSE_INDEX": 31,
+}
+_LABELS2103 = {}
+#: The data block is address-independent and its base is 16-aligned on 2103,
+#: so the 2001 offsets (and bytes) are reused verbatim.
+_DATA2103, _DATA2103_OFFSETS = _DATA2001, _DATA2001_OFFSETS
+
+
+def _make_stub_2103(address):
+    code, data, labels = _make_stub(address, _B2103, _DATA2103, _DATA2103_OFFSETS,
+                                    0x143463D98)   # shared handler router
+    _LABELS2103.update(labels)
+    return code, data
+
+
+_make_stub_2103(_B2103["STUB_ADDRESS"])
+_B2103["TABLE_ENTRY"] = _B2103["STUB_ADDRESS"] + _LABELS2103["table_entry"]
+
+
+def _make_hook_jump_2103():
+    return (relative(b"\xe9", _B2103["CHAT_HOOK"], _B2103["STUB_ADDRESS"])
+            + b"\x90" * (len(_B2103["CHAT_ORIGINAL"]) - 5))
 
 
 BUILDS = {
@@ -695,5 +771,40 @@ BUILDS = {
         "make_stub": _make_stub_2001,
         "make_data": _make_data_2001,
         "make_hook_jump": _make_hook_jump_2001,
+    },
+    "2103": {
+        "SOURCE_SHA256": _B2103["SOURCE_SHA256"],
+        "CHAT_HOOK": _B2103["CHAT_HOOK"],
+        "CHAT_ORIGINAL": _B2103["CHAT_ORIGINAL"],
+        "CHAT_RESUME": _B2103["CHAT_RESUME"],
+        "EPILOGUE": _B2103["EPILOGUE"],
+        "PRINTER": _B2103["PRINTER"],
+        "DAMAGE_RESUME": _B2103["DAMAGE_RESUME"],
+        "DEATH_POS": _B2103["DEATH_POS"],
+        "DEATH_REALM_LEN": _B2103["DEATH_REALM_LEN"],
+        "DEATH_REALM_PTR": _B2103["DEATH_REALM_PTR"],
+        "REALM_TAG": _B2103["REALM_TAG"],
+        "REALM_LEN": _B2103["REALM_LEN"],
+        "REALM_PTR": _B2103["REALM_PTR"],
+        "POSITION": _B2103["POSITION"],
+        "PREVIOUS": _B2103["PREVIOUS"],
+        "VELOCITY": _B2103["VELOCITY"],
+        "HEALTH": _B2103["HEALTH"],
+        "HURT_COOLDOWN": _B2103["HURT_COOLDOWN"],
+        "DEAD": _B2103["DEAD"],
+        "FLY_CAPABILITY": _B2103["FLY_CAPABILITY"],
+        "FLY_TOGGLE": _B2103["FLY_TOGGLE"],
+        "STUB_ADDRESS": _B2103["STUB_ADDRESS"],
+        "STUB_LIMIT": _B2103["STUB_LIMIT"],
+        "DATA_ADDRESS": _B2103["DATA_ADDRESS"],
+        "DATA_LIMIT": _B2103["DATA_LIMIT"],
+        "TABLE_ENTRY": _B2103["TABLE_ENTRY"],
+        "LOCAL_ROWS": (
+            (_SLASH_LOCAL_ROWS["back"], b"back", _B2103["TABLE_ENTRY"], 0x142EC53AC),
+            (_SLASH_LOCAL_ROWS["kill"], b"kill", _B2103["TABLE_ENTRY"], 0x142EC53AC),
+        ),
+        "make_stub": _make_stub_2103,
+        "make_data": _make_data_2001,
+        "make_hook_jump": _make_hook_jump_2103,
     },
 }

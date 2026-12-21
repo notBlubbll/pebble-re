@@ -1,19 +1,115 @@
-# Build 2103 (`2026122103`)
+# Build 2103 - index and consolidated findings
 
-Target executable: `Pebble.exe`, 54,910,976 bytes, SHA-256
-`3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada`,
-image base `0x140000000`, `SizeOfImage` `0x3464000`. The build id is `2103`
-in the registry (`mods/clientside/src/builds.py`); the launcher still defaults
-to 2001.
+Build **2103** is the next Pebble client build after 2001. It is *in porting*:
+it is registered in `mods/clientside/src/builds.py`, some mods already have a
+2103 table, and the launcher still defaults to 2001 (`DEFAULT_ID`) until the
+whole roster is ported and verified in-game.
 
-- Cave map: [`caves.md`](caves.md) (`CAVES["2103"]`, every family
-  runtime-verified).
-- Drift report from 2001:
-  `.opencode-findings/2103/drift.md` (working tree, not checked in).
+Static re-derivation of build **2026122103** against the documented build
+**2026122001** (the previous port target) and the 1602 baseline. No 2103 client
+was launched for this note; every address below was confirmed against the
+pristine 2103 image's bytes and disassembly.
+
+## Build identity
+
+| | value |
+|---|---|
+| build id | `2103` |
+| build number | `2026122103` (docs call it "2103") |
+| `Pebble.exe` | `C:\Users\User\AppData\Local\Temp\opencode\Pebble-2103\Pebble\Pebble.exe` |
+| `Pebble.exe` size | 54,910,976 bytes (`0x345E000`) |
+| SHA-256 | `3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada` |
+| PE timestamp | 2026-12-21 09:28:37 UTC (`0x6B28F145`) |
+| image base | `0x140000000` |
+| `SizeOfImage` | `0x3464000` |
+| rustc | 1.100.1 |
+| archive | `Pebble-Windows-x64_2026122103.zip` (kept untouched) |
+| baseline | build `2026122001`, 54,460,928 bytes, SHA-256 `25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816` |
+
+## Contents of this folder
+
+| file | contents |
+|---|---|
+| `README.md` | this index and the consolidated findings |
+| `drift.md` | generated 2001 -> 2103 drift report (moved/ambiguous/not-found/cave rows per mod pin) |
+| `analysis-pack.md` | summary of the shared analysis working set (Ghidra project, Binary Ninja database, Rust source map, key functions, name pools, PE layout, module plan) |
+| `caves.md` | the runtime-audited cave map (see `mods/clientside/src/caves.py`) |
+| `protocol-formats-saves.md` | 2103 protocol, formats and save notes |
+| `items.md` | item record array, id space, creative catalogue, hard-denied ids, full 2103 table |
+| `blocks.md` | block registry/lookup/constructor, state decode, copy list |
+| `loot-tables.md` | loot roller and tables, chest filter, server impact |
+
+Cross-check notes live in `docs/tooling/UPDATING.md` (the "2103 in porting"
+paragraph) and `docs/tooling/RETOOLS.md` (Ghidra/Binary Ninja setup).
+
+## Working set (volatile, not checked in)
+
+The analysis artifacts are too large to commit and live outside the repo:
+
+- Ghidra: `_re/ghidra_proj_2103` (gitignored), program `Pebble-2103.exe`,
+  queried with `python _re\ghidra.py --build 2103 <subcommand>`.
+- Binary Ninja: `%TEMP%\opencode\bn-2103\` - `Pebble-2103.bndb` plus the
+  generated maps and notes. It is a temp directory: copy the `.bndb` before
+  modifying it, and expect it to disappear with a reboot or cleanup.
+- Rust source and module maps are regenerated from the exe with
+  `_re/rust_panic_map.py` and `_re/rust_module_map.py` (see the analysis pack).
+
+## Client field shifts (2001 -> 2103)
+
+| field | 2001 | 2103 |
+|---|---:|---:|
+| creative mode | `0xB354` | `0xB294` |
+| operator flag | `0xB357` | `0xB297` |
+| creative latch | `0xB358` | `0xB295` |
+| time permission | `0x6912` | `0x6852` |
+| test owner | `0x67F0` | `0x6730` |
+| mirror capability | `0x6DB8` | `0x6CF8` |
+| home mirror state | `0x6DC0` | `0x6D00` |
+| fly capability | `0x1A3E9` | `0x1A389` |
+| pose latch | `0xC68A` | `0xC69A` |
 
 ## Ported mods
 
-Ported and verified with `launcher --dry-run --build 2103` against this exe
+Ported and verified against the 2103 image in this tree:
+
+| mod | patches | key 2103 sites |
+|---|---:|---|
+| `creative-unlocker` | 25 | dispatcher `0x14040066F`, `0x140400678`, `0x140400C2B`, `0x140400C59`, `0x140400C62`, `0x140400E6D`, `0x140400C82`; creative inventory `0x14046D8C0` (16 gates `0x14046D93E`..`0x14046DA00`, hard denies `0x14046DA55` / `0x14046DA6C`, catalogue `0x142EB1E90`, 755 entries) |
+| `test-realm` | 1 | `0x1401A3430` (`/test` handler `0x1401A3420`, owner byte `0x6730`) |
+| `tpa-unlocker` | 6 | `0x140104F3E`, `0x140105452`, `0x1401055FD`, `0x140401D4B`, `0x14040F92C`, `0x140412ECB` |
+| `pose-motion` | 1 | `0x1403FFEA4` (pose builder `0x1403FFC50`) |
+| `no-splash` | 1 | `0x140D84B06` (`mov r9d, 0x90800000` -> `0x80800000`) |
+| `tp-command` | 4 | hook `0x140078982` (`test rdx,rdx; je`); coordinate stub `.reloc` tail `0x143463A00` -> teleport `0x14007B640`; player stub `0x143021780`, data `0x1431A7890`; fall `0x14007898B`; epilogue `0x140078DE8` |
+| `god-mode` | 3 | chat `0x140078A46` (`lea rax,[rsp+0x190]`, continuation `0x140078A4E`); damage `0x1403079B0` (resume `0x1403079B6`); stub `.reloc` tail `0x143463B10` (`+0x110`, flag `+0x19B`, damage entry `+0x13C`); max-health `0x1400E94F0`; printer `0x14032BDB0` |
+| `back-command` | 3 | hook `0x14007899F` (`test al,al; jne`, resume `0x1400789A7`); stub `0x14313FD33`, data `0x1430216C0`; damage resume `0x1403079B6`; `void` cause index 31 (`&str` table `0x142786F28`, string `0x142786ED5`) |
+| `hub-speed` (znw extra mod) | 4 | chat hook `0x14007899A` (dispatcher call, resume `0x14007899F`); stat hook `0x1403434DD` (`movss [r15+0x19DD8],xmm0`); stub `.tls` `0x14343A010`; creative byte `0xB294`, realm `0x6D00` |
+
+The command-family stubs are all rel32/rip-relative (the local-command row
+handlers are row-relative), so they work under ASLR; the emulation tests run
+each 2103 stub at the preferred base and at a relocated base. The local-command
+table rows are registered through the same API as 2001 (indices 0-4 in
+`slash_prefix_1207.LOCAL_ROWS`) at the 2103 table `0x142EC53AC`.
+
+Still 1602-only at this commit: `v-trigger`, `slash-prefix`, `chat-channels`,
+`styled-chat-format`, `summon-1602` (the launcher skips them for 2103).
+
+Details and per-patch tables are in `mods/clientside/PATCHES.md` and
+`docs/tooling/OFFSETS.md`.
+
+Nothing in this folder launches the game; the verification ladder in
+`docs/tooling/UPDATING.md` is what gates the switch.
+
+## Files
+
+| File | Scope | Baseline doc it extends |
+|---|---|---|
+| [`items.md`](items.md) | item record array, id space, creative catalogue, hard-denied ids, full 2103 table | `docs/builds/2001/items.md`, `docs/src/items/ITEMS.md` |
+| [`blocks.md`](blocks.md) | block registry/lookup/constructor, state decode, copy list | `docs/builds/2001/blocks.md`, `docs/src/blocks/BLOCKS.md` |
+| [`loot-tables.md`](loot-tables.md) | loot roller and tables, chest filter, server impact | `docs/builds/2001/loot-tables.md`, `docs/server/CHESTS.md` |
+
+## Chat-family port status (2001 -> 2103)
+
+Verified with `launcher --dry-run --build 2103` against this exe
 (`PEBBLE_EXTRA_MODS` = the znw worktree mods):
 
 | mod | owner | patches | notes |
@@ -24,14 +120,8 @@ Ported and verified with `launcher --dry-run --build 2103` against this exe
 | `hub-night-vision` | znw | 5 | hook `0x1403434E6`, realm byte `client+0x6D00` |
 | `hub-online-list-style` | znw | 5 | wrapper `0x142645970`, call `0x1400B9B29` |
 
-Not yet ported:
-
-| mod | why |
-|---|---|
-| `summon-1602` | its 2103 handler rows/routers belong to `slash-prefix`'s 2103 port (chain agent); all constants are derived in `.opencode-findings/2103/port-chat.md` |
-| `hub_night_vision.hall_effect` (native) | the native hook is registered for 1602 only; the Python mod is ported |
-| `hub_online_list_style.self_name` (native) | same - native hook is 1602 only |
-
-Keep `docs/builds/2001/` as the baseline for the field-shift method; the
-2001 -> 2103 chat-family shifts are in
-[`docs/tooling/OFFSETS.md`](../../tooling/OFFSETS.md).
+Not yet ported: `summon-1602` (its 2103 handler rows/routers belong to
+`slash-prefix`'s 2103 port; the constants are derived in
+`.opencode-findings/2103/port-chat.md`), and the 1602-only native hooks
+`hub_night_vision.hall_effect` / `hub_online_list_style.self_name` (their
+Python mods are ported).

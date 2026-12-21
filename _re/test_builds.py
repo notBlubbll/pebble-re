@@ -171,6 +171,23 @@ class PlanTests(unittest.TestCase):
         _patched, report = pbmod.apply_mods(source, mods)
         self.assertEqual(len(report), sum(len(mod["patches"]) for mod in mods))
 
+    def test_2103_plan_builds_the_ported_mods(self):
+        from mods.clientside.src import build_pbmod
+        source = self._source("2103")
+        skipped = []
+        mods = build_pbmod.default_mods(source, extra_mods=False,
+                                        on_skip=lambda name, build: skipped.append((name, build)))
+        built = {mod["name"] for mod in mods}
+        # The unlock family, pose-motion and no-splash are ported to 2103.
+        self.assertTrue({"creative-unlocker", "test-realm", "tpa-unlocker",
+                         "pose-motion", "no-splash"} <= built)
+        # Every other roster mod is skipped for 2103, never built from 2001.
+        self.assertEqual({build for _name, build in skipped},
+                         {"2103"} if skipped else set())
+        self.assertEqual({mod["target_build"] for mod in mods}, {2026122103})
+        _patched, report = pbmod.apply_mods(source, mods)
+        self.assertEqual(len(report), sum(len(mod["patches"]) for mod in mods))
+
     def test_a_declared_table_with_wrong_bytes_still_hard_fails(self):
         source = self._source("2001")
         build = builds.by_id("2001")
@@ -184,12 +201,22 @@ class PlanTests(unittest.TestCase):
 
 
 class CaveMapTests(unittest.TestCase):
-    def test_every_registered_build_has_a_map_and_vice_versa(self):
-        self.assertEqual(set(caves.CAVES), set(builds.ids()))
+    def test_every_map_belongs_to_a_registered_build(self):
+        # A registered build may still be waiting for its cave map (the port
+        # that maps it is a separate task); an orphan map is always a bug.
+        self.assertLessEqual(set(caves.CAVES), set(builds.ids()))
+        self.assertIn(builds.DEFAULT_ID, caves.CAVES)
         for build_id, entries in caves.CAVES.items():
             names = list(entries)
             self.assertEqual(names, list(dict.fromkeys(names)))
             self.assertTrue(entries, build_id)
+
+    def test_a_registered_build_without_a_map_audits_empty(self):
+        unmapped = [build_id for build_id in builds.ids() if build_id not in caves.CAVES]
+        for build_id in unmapped:
+            with self.subTest(build=build_id):
+                self.assertEqual(caves.for_build(build_id), {})
+                self.assertEqual(caves.audit_status(build_id), ([], []))
 
     def test_caves_do_not_overlap(self):
         for build_id, entries in caves.CAVES.items():
@@ -257,7 +284,7 @@ class CaveMapTests(unittest.TestCase):
     def test_caves_are_mapped_zero_space_in_the_exe(self):
         for build in builds.all():
             exe = build.find_exe()
-            if exe is None:
+            if exe is None or build.id not in caves.CAVES:
                 continue
             pe = _pe(exe)
             data = Path(exe).read_bytes()

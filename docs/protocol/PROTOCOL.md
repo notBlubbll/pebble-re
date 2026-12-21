@@ -25,6 +25,21 @@ merged). Full tag/arm tables:
 [`docs/builds/2001/protocol-formats-saves.md`](../builds/2001/protocol-formats-saves.md).
 The server-side handling of this build is in "Build 2001 (2026122001)" below.
 
+## Build 2103
+
+> Derived from the 2103 exe SHA-256 `3781888a...`, 2026-12-21.
+
+Build `2026122103` (`Pebble.exe`, 54,910,976 bytes) has the **same wire
+vocabulary as 2001**: the ServerMessage name pool is byte-identical, the
+190-entry tag table has the same names in the same order, every
+`ServerMessage::X with N elements` serde metadata string is unchanged (184 of
+them), and the ClientMessage pool differs only in dedup layout (3069 -> 3065
+bytes: `seal`, `cell` and `world` moved out of the pool; `site` and `seen`
+moved in). No message type was added or removed, and the save struct counts are
+unchanged (`Snapshot` 24, `PlayerSave` 43, `Inventory` 22, `Dim` 27,
+`Location` 4, `Book` 21). A 2103 client is therefore served exactly like a 2001
+client. Full evidence: [`docs/builds/2103/protocol-formats-saves.md`](../builds/2103/protocol-formats-saves.md).
+
 ## Transport
 
 - TCP. TLS is used when the server address carries a `tls://` scheme; TLS stack is
