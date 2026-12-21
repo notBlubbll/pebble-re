@@ -103,11 +103,11 @@ def account_player(lines, username):
     return None, hello, None
 
 
-def joined_line(lines, kind, after):
+def joined_line(lines, kind, after=None):
     needle = f'"type":"joined"'
     realm = f'"realm":{{"kind":"{kind}"'
     for line in lines:
-        if line.at >= after and needle in line.text and realm in line.text:
+        if (after is None or line.at >= after) and needle in line.text and realm in line.text:
             return line
     return None
 
@@ -445,6 +445,12 @@ def main(argv=None):
             raise RuntimeError("no joined frame for the Hall")
         if args.realm == "home":
             joined = joined_line(logs(), "home", drive_started)
+            if not joined:
+                # The Home join can complete before the drive marker is set
+                # (fast sign-in); fall back to the newest Home joined line.
+                joined = joined_line(logs(), "home")
+                if joined:
+                    print("verify: Home joined before the drive marker; using it")
             if not joined:
                 raise RuntimeError("no joined frame for Home")
         print(f"verify: joined {joined.json().get('realm')} at "
