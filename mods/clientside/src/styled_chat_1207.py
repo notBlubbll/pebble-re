@@ -323,6 +323,125 @@ def _make_printer_trampoline_2001():
     return bytes(code)
 
 
+# --------------------------------------------------------------------------- #
+# build 2103 (2026122103, SHA-256 3781...dada) - see the BUILDS entry comment
+# for the evidence of every value.
+# --------------------------------------------------------------------------- #
+_2103 = {
+    "SOURCE_SHA256": "3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada",
+    "HOOK": 0x14038EB0B,
+    "RESUME": 0x14038EB10,
+    "STUB_ADDRESS": 0x142EC3A48,          # rdata_block + 0x37
+    "STUB_EXTRA_ADDRESS": 0x142EC3E38,    # rdata_block + 0x427
+    "ALLOC": 0x141AE7E30,
+    "DEALLOC": 0x141AE7E40,
+    "CHAT_VEC_PTR": 0x19110,
+    "COLOR_PARSE_VA": 0x140EE1618,
+    "COLOR_PARSE_ORIGINAL": bytes.fromhex("7416"),
+    "COLOR_PARSE_PATCH": b"\x90\x90",
+    "GRADIENT_SELECTOR_ADDRESS": 0x14343A1FF,   # last byte of tls_padding
+    "GRADIENT_STYLE_HOOK_VA": 0x140D504AE,
+    "GRADIENT_STYLE_HOOK_ORIGINAL": bytes.fromhex("c744246800000000"),
+    "GRADIENT_COLOR_HOOK_VA": 0x1406B2276,
+    "GRADIENT_COLOR_HOOK_ORIGINAL": bytes.fromhex("c644242eff"),
+    "GRADIENT_CAVE_ADDRESS": 0x1430213FF,
+    "PRINTER_COPY_HOOK": 0x14032BFBF,
+    "PRINTER_COPY_ORIGINAL": bytes.fromhex("e80c843102"),
+    "PRINTER_TRAMPOLINE_ADDRESS": 0x142E5F07A,  # rdata_chat_notice + 0x6A
+    "MEMCPY": 0x1426443D0,
+    "ROUNDF": 0x142644528,
+    "STYLE_RESUME": 0x140D504B6,
+    "PALETTE_RESUME": 0x1406B22F4,
+    "STYLE_SLOT": 0x1F0,
+    "STYLE_WRITE_SLOT": 0x68,
+}
+
+# The 2103 palette stub, assembled for GRADIENT_CAVE_ADDRESS + 0x41.  Same
+# logic as the 2001 one, but it returns the renderer's packed colour itself:
+# 2103 0x1406B2276 is followed by a colour-stop struct + call 0x140E95C90, and
+# the function tail at 0x1406B22F4 is the epilogue, so the stub packs
+# b<<24|g<<16|r<<8|1 and jumps to it.  r8 is the table cursor and the scratch
+# dwords live at [rsp+8..0x10]: rsi/rbx/... are callee-saved and the 2103
+# resume returns from the function.  1.0f/255.0f are stored in the style hook
+# padding at +0x1F/+0x23, the palette table at +0x241.
+_PALETTE_STUB_2103 = bytes.fromhex(
+    "0f57c9f30f5fc8f30f1015cffffffff30f5dd10fb605a58d410083e80283f804760231c06bc018"
+    "4c8d05d20100004901c0f3410f1000f3410f10580cf30f5cd8f30f59daf30f58c3e89b3062ff"
+    "0f57c9f30f5fc8f30f102586ffffff0f28c4f30f5dc1f30f2cc089442408f3410f104004f3410f"
+    "105810f30f5cd8f30f59daf30f58c3e8603062ff0f57c9f30f5fc8f30f10254bffffff0f28c4f3"
+    "0f5dc1f30f2cc08944240cf3410f104008f3410f105814f30f5cd8f30f59daf30f58c3e8253062"
+    "ff0f57c9f30f5fc8f30f102510ffffff0f28c4f30f5dc1f30f2cc0894424108b442410c1e0188b"
+    "4c240cc1e11009c88b4c2408c1e10809c883c801e9b20d69fd"
+)
+
+
+def _make_stub_2103(address=_2103["STUB_ADDRESS"]):
+    if address != _2103["STUB_ADDRESS"]:
+        raise ValueError("styled-chat 2103 stub is assembled for the fixed .rdata cave")
+    stub = bytearray(STUB)
+    if struct.unpack_from("<I", stub, 3)[0] != 0x13850:
+        raise ValueError("unexpected 1602 chat Vec displacement")
+    struct.pack_into("<I", stub, 3, _2103["CHAT_VEC_PTR"])
+    return _relink(stub, STUB_ADDRESS, address, (
+        (0xAE, ALLOC, _2103["ALLOC"]),
+        (0x119, ALLOC, _2103["ALLOC"]),
+        (0x1B7, DEALLOC, _2103["DEALLOC"]),
+        (0x1D3, DEALLOC, _2103["DEALLOC"]),
+        (0x219, RESUME, _2103["RESUME"]),
+    ))
+
+
+def _make_stub_extra_2103(address=_2103["STUB_EXTRA_ADDRESS"]):
+    if address != _2103["STUB_EXTRA_ADDRESS"]:
+        raise ValueError("styled-chat 2103 extra stub is assembled for the fixed .rdata cave")
+    return _relink(_STUB_EXTRA, STUB_EXTRA_ADDRESS, address, (
+        (0x7E, ALLOC, _2103["ALLOC"]),
+        (0xBE, ALLOC, _2103["ALLOC"]),
+    ))
+
+
+def _make_gradient_code_2103():
+    """Re-link the style hook and append the 2103 palette stub and table."""
+    base = _2103["GRADIENT_CAVE_ADDRESS"]
+    style = bytearray(_relink(_STYLE_HOOK, GRADIENT_CAVE_ADDRESS, base, (
+        (0x12, GRADIENT_SELECTOR_ADDRESS, _2103["GRADIENT_SELECTOR_ADDRESS"]),
+        (0x1B, 0x1407F28F3, _2103["STYLE_RESUME"]),
+    )))
+    if style[0:3] != bytes.fromhex("c74424"):
+        raise ValueError("unexpected style hook original")
+    style[3] = _2103["STYLE_WRITE_SLOT"] & 0xFF
+    if style[8:12] != bytes.fromhex("0fb68424"):
+        raise ValueError("unexpected style-byte read in the style hook")
+    struct.pack_into("<I", style, 12, _2103["STYLE_SLOT"])
+    head = bytes(style).ljust(0x41, b"\0")
+    head = head[:0x1F] + struct.pack("<ff", 1.0, 255.0) + head[0x27:]
+    return head + _PALETTE_STUB_2103.ljust(0x200, b"\0") + _GRADIENT_TABLE
+
+
+def _make_gradient_style_patch_2103():
+    return relative(b"\xe9", _2103["GRADIENT_STYLE_HOOK_VA"],
+                    _2103["GRADIENT_CAVE_ADDRESS"]) + b"\x90" * 3
+
+
+def _make_gradient_color_patch_2103():
+    return relative(b"\xe9", _2103["GRADIENT_COLOR_HOOK_VA"],
+                    _2103["GRADIENT_CAVE_ADDRESS"] + 0x41)
+
+
+def _make_hook_jump_2103():
+    return relative(b"\xe9", _2103["HOOK"], _2103["STUB_ADDRESS"])
+
+
+def _make_printer_trampoline_2103():
+    base = _2103["PRINTER_TRAMPOLINE_ADDRESS"]
+    code = bytearray(bytes.fromhex("c74424780000ff00"))   # [rsp+0x78] = 0x00ff0000
+    code += bytes.fromhex("41b8b8000000")                 # mov r8d, 0xb8
+    code += bytes.fromhex("488d542440")                   # lea rdx, [rsp+0x40]
+    code += relative(b"\xe8", base + len(code), _2103["MEMCPY"])
+    code += relative(b"\xe9", base + len(code), _2103["PRINTER_COPY_HOOK"] + 5)
+    return bytes(code)
+
+
 BUILDS = {
     "2001": {
         "SOURCE_SHA256": _2001["SOURCE_SHA256"],
@@ -353,5 +472,67 @@ BUILDS = {
         "MEMCPY": _2001["MEMCPY"],
         "make_stub": _make_stub_2001,
         "make_hook_jump": _make_hook_jump_2001,
+    },
+    # --------------------------------------------------------------------- #
+    # 2103 (2026122103, SHA-256 3781888a...dada)
+    #
+    # Evidence (pristine 2103 exe):
+    #   * the entry append function 0x14038E8C0 is the 2001 0x1403873D0
+    #     re-linked: `imul rcx,r12,0xb8; add rcx,[r14+0x19110]; lea
+    #     rdx,[rsp+0x40]; mov r8d,0xb8; call 0x1426443D0; lea rdx,[r12+1];
+    #     mov [r14+0x19118],rdx`, so HOOK=0x14038EB0B, RESUME=0x14038EB10 and
+    #     the chat Vec is client+0x19108/0x19110/0x19118 (entry still 0xB8).
+    #   * ALLOC/DEALLOC: 0x141AE7E30 `jmp 0x1425BC2C0` / 0x141AE7E40
+    #     `jmp 0x1425BC330` is the same adjacent thunk pair (the function
+    #     calls the deallocator after the hook with rcx=ptr, rdx=len, r8d=1);
+    #     10115 direct call xrefs to the allocator.
+    #   * color-parse gate: 0x140EE1618 `74 16 je` after `cmp byte
+    #     [rsp+0x210],0`, then `cmp r9d,0xa7 / jne` - the same two-test gate.
+    #   * gradient style hook: 0x140D504AE `c7 44 24 68 00..` followed by the
+    #     unique `lea r15,[rdi+r14]; xor eax,eax; test r14,r14` of the 2103
+    #     name-style function 0x140D4FF50 (2001 0x140AE5350).
+    #   * gradient color hook: 0x1406B2276, the 2103 gradient interpolator
+    #     0x1406B21A0 (the 2001 0x1406A9630 function: same decompiled
+    #     structure).  The 2103 renderer replaced the inlined per-channel
+    #     roundf interpolation with a colour-stop struct + call
+    #     0x140E95C90, so a 2103 palette stub is assembled separately (below).
+    #   * roundf thunk 0x142644528: `jmp [rip+..]` to the roundf IAT slot
+    #     0x143435A28 (import api-ms-win-crt-math).
+    #   * printer copy: 0x14032BFBF `call 0x1426443D0` after `lea
+    #     rdx,[rsp+0x40]; mov r8d,0xb8` (the printer is 0x14032BDB0, 2001
+    #     0x1403243D0); the trampoline's original memcpy target is the same
+    #     0x1426443D0.
+    # --------------------------------------------------------------------- #
+    "2103": {
+        "SOURCE_SHA256": _2103["SOURCE_SHA256"],
+        "HOOK": _2103["HOOK"],
+        "RESUME": _2103["RESUME"],
+        "STUB_ADDRESS": _2103["STUB_ADDRESS"],
+        "STUB_EXTRA_ADDRESS": _2103["STUB_EXTRA_ADDRESS"],
+        "ALLOC": _2103["ALLOC"],
+        "DEALLOC": _2103["DEALLOC"],
+        "COLOR_PARSE_VA": _2103["COLOR_PARSE_VA"],
+        "COLOR_PARSE_ORIGINAL": _2103["COLOR_PARSE_ORIGINAL"],
+        "COLOR_PARSE_PATCH": _2103["COLOR_PARSE_PATCH"],
+        "GRADIENT_SELECTOR_ADDRESS": _2103["GRADIENT_SELECTOR_ADDRESS"],
+        "GRADIENT_STYLE_HOOK_VA": _2103["GRADIENT_STYLE_HOOK_VA"],
+        "GRADIENT_STYLE_HOOK_ORIGINAL": _2103["GRADIENT_STYLE_HOOK_ORIGINAL"],
+        "GRADIENT_STYLE_HOOK_PATCH": _make_gradient_style_patch_2103(),
+        "GRADIENT_COLOR_HOOK_VA": _2103["GRADIENT_COLOR_HOOK_VA"],
+        "GRADIENT_COLOR_HOOK_ORIGINAL": _2103["GRADIENT_COLOR_HOOK_ORIGINAL"],
+        "GRADIENT_COLOR_HOOK_PATCH": _make_gradient_color_patch_2103(),
+        "GRADIENT_CAVE_ADDRESS": _2103["GRADIENT_CAVE_ADDRESS"],
+        "STUB": _make_stub_2103(),
+        "_STUB_EXTRA": _make_stub_extra_2103(),
+        "GRADIENT_CODE": _make_gradient_code_2103(),
+        "PRINTER_COPY_HOOK": _2103["PRINTER_COPY_HOOK"],
+        "PRINTER_COPY_ORIGINAL": _2103["PRINTER_COPY_ORIGINAL"],
+        "PRINTER_TRAMPOLINE_ADDRESS": _2103["PRINTER_TRAMPOLINE_ADDRESS"],
+        "PRINTER_COPY_PATCH": relative(b"\xe9", _2103["PRINTER_COPY_HOOK"],
+                                       _2103["PRINTER_TRAMPOLINE_ADDRESS"]),
+        "PRINTER_TRAMPOLINE": _make_printer_trampoline_2103(),
+        "MEMCPY": _2103["MEMCPY"],
+        "make_stub": _make_stub_2103,
+        "make_hook_jump": _make_hook_jump_2103,
     },
 }

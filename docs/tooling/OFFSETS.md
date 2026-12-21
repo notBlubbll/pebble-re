@@ -158,6 +158,24 @@ The struct was reordered, so these are per-field moves, not one delta. The lower
 rows (position through the roster) come from the command port; see
 [`docs/builds/2001/commands-anchors.md`](../builds/2001/commands-anchors.md#client-fields-2001-used-by-the-family).
 
+### Client field shifts, 2001 -> 2103 (chat family)
+
+Re-derived from 2103 callers/decompilation while porting the chat mods (full
+evidence in `.opencode-findings/2103/port-chat.md`):
+
+| field | 2001 | 2103 | evidence |
+|---|---:|---:|---|
+| chat Vec (cap/ptr/len) | 0x19200/08/10 | **0x19108/10/18** | styled-chat append `0x14038E8C0` |
+| chat-channel latch | 0xC959 | **0xC969** | `cmp byte [rdi+0xC969],0` at `0x14004F083` |
+| connection | 0x6B08 | **0x6A48** | dispatcher `0x140400C64` (same `cmp dword [rax],-1` block) |
+| mob container | 0x4C0 | 0x4C0 | spawner caller `0x14013D3DE` |
+| mob registry | 0xFBF0 | **0xF820** | same caller |
+| position / previous / velocity | 0x19D9C/DA8/DB4 | **0x19D3C/D48/D54** | damage function `0x1403079B0` |
+| speed stat (companion +4) | 0x19E38/19E3C | **0x19DD8/19DDC** | tick `0x1403434DD` |
+| realm discriminant | 0x6DC0 | **0x6D00** | `cmp dword [r9+...],-1` 10/10 k-mer match |
+
+
+
 ### Remote players and realms (2001)
 
 This build lays `Vec`-like fields out as **cap, ptr, len** (the destructor frees
