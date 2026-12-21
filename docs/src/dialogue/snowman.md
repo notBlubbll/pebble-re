@@ -1,4 +1,14 @@
-# Snowman / snowfolk dialogue — build 2026121602
+# Snowman / snowfolk dialogue - build 2026121602
+
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+All four pools are **unchanged** in content: idle/flirt (16), conversation
+exchange (16), shopkeeper greetings (3), shopkeeper farewells (2); only the
+table addresses moved. The greeting variant strings are unchanged, but the
+variant tables were **not re-located (unverified)**. 2001 adds five 7,406-key
+language packs. Tables: [`docs/builds/2001/dialogue-character.md`](../../builds/2001/dialogue-character.md).
 
 Exact dialogue strings recovered from the `(ptr, len)` `&'static str` tables in
 `Pebble.exe` (SHA-256 `ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`).

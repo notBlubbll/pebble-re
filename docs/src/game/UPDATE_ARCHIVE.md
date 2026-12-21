@@ -5,6 +5,21 @@ This file records the pre-update snapshot of the local stack for client build
 and lists the local sync fixes that may become obsolete when the next Pebble
 client update is installed.
 
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+For build `2026122001` set `TARGET_BUILD = 2026122001` and
+`SOURCE_SHA256 = 25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`,
+re-run `_re/harvest_offsets.py`, then dry-run the launcher against the 2001 exe
+and rebuild every patcher whose byte anchors moved - starting with `no_splash`
+(new patch site `0x14098F528`, original `00 00 80 90` -> `00 00 80 80`). Keep
+`portable.txt` (content `zip`) next to the exe when running from an extracted
+zip, and write `build 2026122001` in `gpu.txt`. The drift report numbers are in
+[`docs/builds/2001/drift.md`](../../builds/2001/drift.md) and the update runbook
+[`UPDATING.md`](../../tooling/UPDATING.md). Full distribution diff:
+[`docs/builds/2001/render-engine-distribution.md`](../../builds/2001/render-engine-distribution.md).
+
 ## 2026121602 sync-fix status (researched)
 
 The installed 2026121602 client now sends the v3 `PB...` record pings itself

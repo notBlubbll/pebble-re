@@ -4,6 +4,19 @@ The startup loading bar is a small module (10 labelled functions, 5 panic
 sites in the 1602 map) but it is the source of a startup crash that matters
 when testing clientside mods.
 
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+In build `2026122001` the native startup window is no longer a bare splash: it
+is a **480x150** `STATIC` popup (`0x14098F450`) with a `Loading Pebble...`
+label, a progress line driven by 12 step labels and `Keep waiting` / `Cancel`
+buttons, and start-up can be cancelled (`Cancelling when the current step
+returns...`). `src/loadbar.rs` still exists. The 1602 `src/loadbar.rs:246:33`
+`RefCell already mutably borrowed` panic was **not re-verified** on 2001 (needs
+the 2001 source map). Details:
+[`docs/builds/2001/render-engine-distribution.md`](../builds/2001/render-engine-distribution.md).
+
 ## Known panic
 
 - `src/loadbar.rs:246:33` - `RefCell already mutably borrowed`. The location is

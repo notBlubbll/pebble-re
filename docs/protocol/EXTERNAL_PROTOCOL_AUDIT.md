@@ -15,6 +15,17 @@ universal rule. **Partial** means some parts have evidence but others do not.
 **Unverified** means not independently confirmed here. We did not connect to
 the official server to reproduce the external live tests.
 
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+The external comparison above is written against the 1602 baseline. For build
+`2026122001` the local protocol evidence is: ServerMessage 158 -> 190 tags,
+ClientMessage 139 -> 179 arms, the same `hello`/`welcome`/`joined` shapes and
+40 new client variants (see [`PROTOCOL.md`](PROTOCOL.md) and
+[`docs/builds/2001/protocol-formats-saves.md`](../builds/2001/protocol-formats-saves.md)).
+External live-test claims were still not reproduced here.
+
 ## Section-by-section
 
 | External section | Comparison |

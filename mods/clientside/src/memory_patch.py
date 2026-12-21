@@ -318,17 +318,59 @@ def install_native(pid: int, plan: dict, image_base: int) -> dict:
         hook_vas = [image_base + (int(hook["hook_va"], 16) - 0x140000000)
                     for hook in hooks]
         thunk_base = _allocate_thunks(handle, hook_vas, image_base, len(hooks))
+        page_end = thunk_base + 0x1000
+        # Continuation sleds for function-entry hooks share the RWX thunk page,
+        # after the 16-byte-strided thunks.
+        sled_cursor = thunk_base + ((len(hooks) * 16 + 15) & ~15)
         writes = []
+        installed = []
         for index, (hook, trampoline) in enumerate(zip(hooks, trampolines)):
             hook_va = hook_vas[index]
             thunk_va = thunk_base + index * 16
             _write_memory(handle, thunk_va, native_mods.make_thunk(trampoline))
-            current = _read_memory(handle, hook_va, len(bytes.fromhex(hook["original"])))
-            if current != bytes.fromhex(hook["original"]):
+            original = bytes.fromhex(hook["original"])
+            current = _read_memory(handle, hook_va, len(original))
+            if current != original:
                 raise MemoryPatchError(
                     f"{hook['id']}: bytes at {hook_va:#x} are {current.hex()}, "
                     f"expected {hook['original']}")
-            writes.append((hook_va, native_mods.make_call(hook_va, thunk_va)))
+            kind = hook.get("entry", "call")
+            sled_va = None
+            if kind == "call":
+                patch = native_mods.make_call(hook_va, thunk_va)
+            elif kind == "function":
+                # jmp entry at a function entry: the game's return address is
+                # already on the stack (rsp % 16 == 8), so the trampoline frame
+                # is aligned and ACTION_RETURN rets to the real caller.  The
+                # continue path jumps to a sled that replays the displaced
+                # prologue and resumes.
+                resume_va = image_base + (int(hook["resume_va"], 16) - 0x140000000)
+                sled = native_mods.make_continuation(original, resume_va, sled_cursor)
+                if sled_cursor + len(sled) > page_end:
+                    raise MemoryPatchError(
+                        f"{hook['id']}: continuation sled does not fit the thunk page")
+                _write_memory(handle, sled_cursor, sled)
+                export = hook.get("original_export")
+                if not export or export not in exports:
+                    raise MemoryPatchError(
+                        f"{hook['id']}: native DLL has no original_export {export!r}")
+                _write_memory(handle, dll_base + exports[export],
+                              struct.pack("<Q", sled_cursor))
+                sled_va = sled_cursor
+                sled_cursor += (len(sled) + 15) & ~15
+                patch = native_mods.make_jump(hook_va, thunk_va)
+            elif kind == "jmp":
+                raise MemoryPatchError(
+                    f"{hook['id']}: entry 'jmp' is unsafe (unknown stack "
+                    f"alignment; see docs/tooling/NATIVE_MODS.md) - use a "
+                    f"function-entry hook")
+            else:
+                raise MemoryPatchError(f"{hook['id']}: unknown entry {kind!r}")
+            writes.append((hook_va, patch + b"\x90" * (len(original) - len(patch))))
+            installed.append({"id": hook["id"], "hook_va": hook_va,
+                              "thunk_va": thunk_va,
+                              "trampoline_va": trampolines[index],
+                              "sled_va": sled_va})
         old_protect = wintypes.DWORD(0)
         for hook_va, _patch in writes:
             page = hook_va & ~0xFFF
@@ -343,10 +385,7 @@ def install_native(pid: int, plan: dict, image_base: int) -> dict:
         return {
             "dll_base": dll_base,
             "thunk_base": thunk_base,
-            "hooks": [{"id": hook["id"], "hook_va": hook_va,
-                       "thunk_va": thunk_base + index * 16,
-                       "trampoline_va": trampolines[index]}
-                      for index, (hook, hook_va) in enumerate(zip(hooks, hook_vas))],
+            "hooks": installed,
         }
     finally:
         kernel32.CloseHandle(handle)
