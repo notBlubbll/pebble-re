@@ -240,6 +240,72 @@ vote; OFFSETS.md's values come from masked exact patterns or aligned instruction
 blocks. Neither is upgraded here: confirm in the 2001 disassembly before
 patching.
 
+## Build 2103 offsets
+
+> Derived from the 2103 exe SHA-256 `3781888a...`, 2026-12-21.
+
+Build `2026122103`: `Pebble.exe` 54,910,976 bytes, image base `0x140000000`,
+`SizeOfImage = 0x3464000`. The command-chain port re-derived every anchor it
+uses; the full sheet is
+[`docs/builds/2103/commands-anchors.md`](../builds/2103/commands-anchors.md) and
+the cave map is [`docs/builds/2103/caves.md`](../builds/2103/caves.md).
+
+### PE layout (2103)
+
+| Section | VA | VirtualSize | RawSize | RawPtr |
+|---|---|---:|---:|---:|
+| .text | 0x140001000 | 0x2644970 | 0x2644A00 | 0x400 |
+| .data | 0x142646000 | 0x98940 | 0x98A00 | 0x2644E00 |
+| .rdata | 0x1426DF000 | 0xAC8890 | 0xAC8A00 | 0x26DD800 |
+| .pdata | 0x1431A8000 | 0x9EC40 | 0x9EE00 | 0x31A6200 |
+| .xdata | 0x143247000 | 0x1EB868 | 0x1EBA00 | 0x3245000 |
+| .bss | 0x143433000 | 0x5E0 | 0 | 0 |
+| .idata | 0x143434000 | 0x5318 | 0x5400 | 0x3430A00 |
+| .tls | 0x14343A000 | 0x10 | 0x200 | 0x3435E00 |
+| .rsrc | 0x14343B000 | 0xE580 | 0xE600 | 0x3436000 |
+| .reloc | 0x14344A000 | 0x19990 | 0x19A00 | 0x3444600 |
+
+### Relocated anchors (2103)
+
+| name | 2001 | 2103 |
+|---|---:|---:|
+| `chat.submit` | 0x140079310 | **0x1400788F0** |
+| `chat.main_hook` / resume | 0x14007938D / 0x140079392 | **0x14007896D / 0x140078972** |
+| `chat.epilogue` | 0x140079808 | **0x140078DE8** |
+| `chat.display` | 0x140079466 | **0x140078A46** |
+| `chat.trimmer` | 0x1417E3320 | **0x1414DC850** |
+| `chat.printer` | 0x1403243D0 | **0x14032BDB0** |
+| `chat.formatter` | 0x1425BF3F0 | **0x142622C60** |
+| `dispatcher.entry` | 0x1403F6350 | **0x1404000B0** |
+| `slash.mode_apply` | 0x140387750 | **0x14038EC40** |
+| `tchat.slash_test` | 0x14004D9AC | **0x14004CE90** |
+| `tchat.chain_call` | 0x14004D9BF | **0x14004CEA3** |
+| `tchat.plain_chat` | 0x14004DE90 | **0x14004D371** |
+| `tchat.cleanup` | 0x14004FF78 | **0x14004F45F** |
+| `chat.send_site` | 0x14004FBB5 | **0x14004F083** |
+| `speed.stat_hook` / tick | 0x14033B86D / 0x14033B87F | **0x1403434DD / 0x1403434EF** |
+| `slash.clearchat_string` | 0x1426ADE31 | **0x142710E39** |
+
+### Command-family client fields (2001 -> 2103)
+
+| field | 2001 | 2103 |
+|---|---:|---:|
+| position | 0x19D9C | 0x19D3C |
+| previous position | 0x19DA8 | 0x19D48 |
+| velocity | 0x19DB4 | 0x19D54 |
+| yaw | 0x19DC0 | 0x19D60 |
+| pitch | 0x19DC4 | 0x19D64 |
+| spawn point / z | 0x19EA4 / 0x19EAC | 0x19E44 / 0x19E4C |
+| respawn point / z | 0x19CAC / 0x19CB4 | 0x19C4C / 0x19C54 |
+| realm discriminant | 0x6DC0 | 0x6D00 |
+| coins | 0xD6E8 | 0xD6F8 |
+| fly capability (1/2) | 0x1A3E9 / 0x1A3EA | 0x1A389 / 0x1A38A |
+| fly toggle | 0x19E57 | 0x19DF7 |
+
+Each field is evidence-backed individually (instruction alignment on `mode_apply`
+and the chat-submit chain, or an exact wildcard byte pattern); the struct is not
+one uniform shift.
+
 ## Quick start after an update
 
 ```powershell
