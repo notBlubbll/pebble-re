@@ -22,7 +22,19 @@ detail on the updater is in `docs/src/game/DISTRIBUTION.md`, on the account file
   snapshot (historical). Binary literals are cited as file offsets, with the 1602 VA
   added where it was re-verified in the 1602 image; function evidence is cited as
   Ghidra entry points (`FUN_@0x…`, VA with image base `0x140000000`) and is 1207-era
-  unless stated otherwise.
+unless stated otherwise.
+
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+Local save layout is **unchanged** in build `2026122001` (`PEBBLE_SAVES`,
+`settings.json`, `player.json`, `world.bin.gz`, `dims.json` all still
+literals). `settings.json` gains four keys: `connected_textures`,
+`texture_overlays`, `pixel_actors`, `controller`. The offline `PlayerSave`
+record grew 39 -> 43 elements (`balloon_posts`, `carvings`, `fence_lines`,
+`leads`). A 2001 save was not available, so this is static evidence only.
+Details: [`docs/builds/2001/protocol-formats-saves.md`](../../builds/2001/protocol-formats-saves.md).
 
 ## 1. `%APPDATA%\Pebble` layout
 

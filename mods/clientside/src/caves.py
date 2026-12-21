@@ -1,0 +1,278 @@
+"""The per-build cave map: where the mod plan may place code and data.
+
+A cave is free space the patches overwrite.  This module is the one place that
+records, per build, every cave family the plan allocates from, its VA, its
+usable size, the section it lives in and the mod slots it hosts (offset and
+size relative to the cave VA).  Port agents keep the same relative order and
+adjacency between slots, so a stub's internal ``rel32`` fields stay meaningful.
+
+Rules a cave must satisfy (checked by ``_re/test_builds.py`` when the build's
+exe is available):
+
+* the whole range is mapped by the exe (file-backed bytes, a mapped zero tail,
+  or a mapped zero section such as ``.bss``) and reads as zero in the pristine
+  image;
+* no base relocation targets it and no pointer-sized value in the image points
+  into it (``_re/build_drift.py`` and the drift report carry the evidence);
+* it is not covered by ``.pdata``;
+* two caves of one build never overlap.
+
+A ``status`` of ``proposed`` means a 1602 family was mapped to a 2001 candidate
+by size/position/zero-run evidence only: a port agent must confirm it at
+runtime before relying on it.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from . import builds
+
+
+@dataclass(frozen=True)
+class Slot:
+    """One mod patch placed at ``cave.va + offset``."""
+
+    mod: str
+    patch: str
+    offset: int
+    size: int
+
+
+@dataclass(frozen=True)
+class Cave:
+    """One cave family of one build."""
+
+    name: str
+    va: int
+    size: int
+    section: str
+    slots: tuple = field(default=())
+    status: str = "confirmed"          # confirmed | proposed
+    note: str = ""
+
+
+def _slots(*entries):
+    return tuple(Slot(*entry) for entry in entries)
+
+
+CAVES = {
+    # ------------------------------------------------------------------ #
+    # 1602 - the pinned build the roster ships against today.
+    # ------------------------------------------------------------------ #
+    "1602": {
+        "header_slack": Cave(
+            "header_slack", 0x140000318, 0xE8, ".headers",
+            _slots(("v-trigger", "stub", 0, 0x66)),
+            note="zero PE header slack before SizeOfHeaders 0x400"),
+        "text_padding": Cave(
+            "text_padding", 0x1422A3F70, 0x90, ".text",
+            _slots(("hub-online-list-style", "wrapper", 0, 0x62)),
+            note=".text VA + VirtualSize, raw size 0x22A3000"),
+        "data_padding": Cave(
+            "data_padding", 0x14233B3B0, 0x50, ".data",
+            _slots(("hub-online-list-style", "color-globals", 0, 0x8),
+                   ("hub-night-vision", "stub", 0x8, 0x47),
+                   ("styled-chat-format", "gradient-selector", 0x4F, 0x1)),
+            note=".data VA + VirtualSize"),
+        "rdata_block": Cave(
+            "rdata_block", 0x14262DEC9, 0x757, ".rdata",
+            _slots(("styled-chat-format", "stub", 0x37, 0x220),
+                   ("summon-1602", "stub", 0x257, 0x1CD),
+                   ("styled-chat-format", "stub-extra", 0x427, 0x102),
+                   ("chat-notice", "helper", 0x577, 0x65),
+                   ("hub-snowman", "rightclick-stub", 0x5DD, 0x3C),
+                   ("hub-snowman", "snowman-handler", 0x637, 0xCA),
+                   ("hub-snowman", "immune-stub", 0x707, 0x23)),
+            note="largest .rdata zero run; the 1602 slots are packed in roster order"),
+        "rdata_markers": Cave(
+            "rdata_markers", 0x14262E818, 0x120, ".rdata",
+            _slots(("hub-snowman", "marker-10", 0x0, 0x8),
+                   ("hub-potlings", "marker-11", 0x8, 0x8),
+                   ("hub-potlings", "marker-12", 0x10, 0x8),
+                   ("chat-notice", "marker-ret-stub", 0x80, 0x1),
+                   ("hub-snowman", "snowman-gate", 0x88, 0x40)),
+            note="128-byte marker table at +0, shared ret at +0x80, Hall gate at +0x88"),
+        "rdata_gradient": Cave(
+            "rdata_gradient", 0x14278ED7F, 0x501, ".rdata",
+            _slots(("styled-chat-format", "gradient-code", 0, 0x2B9))),
+        "rdata_tp_player_stub": Cave(
+            "rdata_tp_player_stub", 0x1428ACB33, 0x303, ".rdata",
+            _slots(("tp-command", "player-stub", 0, 0x2FB))),
+        "rdata_potlings": Cave(
+            "rdata_potlings", 0x1428ACE38, 0x3CC, ".rdata",
+            _slots(("hub-potlings", "stub", 0, 0x39A)),
+            note="starts 2 bytes after rdata_tp_player_stub ends"),
+        "rdata_back_stub": Cave(
+            "rdata_back_stub", 0x1427B5275, 0x303, ".rdata",
+            _slots(("back-command", "stub", 0x3, 0x2C5))),
+        "rdata_back_data": Cave(
+            "rdata_back_data", 0x1427B58DD, 0x2DB, ".rdata",
+            _slots(("back-command", "data", 0x3, 0x9E))),
+        "rdata_tp_player_data": Cave(
+            "rdata_tp_player_data", 0x1427B564D, 0x24B, ".rdata",
+            _slots(("tp-command", "player-data", 0x3, 0x89))),
+        "rdata_summon_table": Cave(
+            "rdata_summon_table", 0x14266A3B5, 0x1F3, ".rdata",
+            _slots(("summon-1602", "name-table", 0xB, 0x175))),
+        "pdata_padding": Cave(
+            "pdata_padding", 0x1429A25CC, 0x34, ".pdata"),
+        "rdata_padding": Cave(
+            "rdata_padding", 0x1429105B0, 0x50, ".rdata"),
+        "xdata_padding": Cave(
+            "xdata_padding", 0x142B5E640, 0x1C0, ".xdata",
+            _slots(("slash-prefix", "stub", 0, 0x19B)),
+            note=".xdata VA + VirtualSize; the section header is raised to RawSize"),
+        "bss_head": Cave(
+            "bss_head", 0x142B5F000, 0x560, ".bss",
+            note="mapped zero, no raw data"),
+        "idata_padding": Cave(
+            "idata_padding", 0x142B6525C, 0x1A4, ".idata",
+            _slots(("slash-prefix", "spawn-stub", 0, 0xFD),
+                   ("slash-prefix", "gold-stub", 0xFD, 0x64)),
+            note="gold stub is placed right after the spawn stub"),
+        "tls_padding": Cave(
+            "tls_padding", 0x142B66010, 0x1F0, ".tls",
+            _slots(("hub-speed", "stub", 0, 0x1A1)),
+            note="after the 0x10-byte TLS directory"),
+        "rsrc_padding": Cave(
+            "rsrc_padding", 0x142B75580, 0x80, ".rsrc",
+            _slots(("slash-prefix", "worldedit-stub", 0, 0x7F))),
+        "reloc_padding": Cave(
+            "reloc_padding", 0x142B8E794, 0x6C, ".reloc",
+            _slots(("chat-notice", "stub", 0, 0x6A))),
+        "reloc_tail": Cave(
+            "reloc_tail", 0x142B8E800, 0x800, ".reloc",
+            _slots(("tp-command", "stub", 0x0, 0xFC),
+                   ("god-mode", "stub", 0x110, 0x19C),
+                   ("slash-prefix", "clear-stub", 0x300, 0x98),
+                   ("slash-prefix", "slash-we-replace", 0x398, 0x8F),
+                   ("slash-prefix", "hub-trampoline", 0x427, 0x2A),
+                   ("slash-prefix", "spawn-helper", 0x460, 0x3A0)),
+            note="mapped zero tail after .reloc raw data; the helper ends exactly at +0x800"),
+    },
+    # ------------------------------------------------------------------ #
+    # 2001 - mapped from 1602 by zero-run size, relative position and
+    # adjacency.  Every entry is `proposed` until a port agent confirms it.
+    # ------------------------------------------------------------------ #
+    "2001": {
+        "header_slack": Cave(
+            "header_slack", 0x140000318, 0xE8, ".headers", status="proposed",
+            note="SizeOfHeaders is still 0x400 and 0x318..0x400 is zero"),
+        "text_padding": Cave(
+            "text_padding", 0x1425E2110, 0xF0, ".text", status="proposed",
+            note=".text VA + VirtualSize; zero run, 0 relocs, 0 qword refs"),
+        "data_padding": Cave(
+            "data_padding", 0x14267B940, 0xC0, ".data",             status="proposed",
+            slots=_slots(("hub-online-list-style", "color-globals", 0, 0x8),
+                   ("hub-night-vision", "stub", 0x8, 0x47),
+                   ("styled-chat-format", "gradient-selector", 0x4F, 0x1)),
+            note=".data VA + VirtualSize; same relative slots as 1602 "
+                 "(+0 color globals, +8 night-vision stub, +0x4F selector)"),
+        "rdata_block": Cave(
+            "rdata_block", 0x14270FD29, 0x787, ".rdata",             status="proposed",
+            slots=_slots(("styled-chat-format", "stub", 0x37, 0x220),
+                   ("summon-1602", "stub", 0x257, 0x1CD),
+                   ("styled-chat-format", "stub-extra", 0x427, 0x102),
+                   ("chat-notice", "helper", 0x577, 0x65),
+                   ("hub-snowman", "rightclick-stub", 0x5DD, 0x3C),
+                   ("hub-snowman", "snowman-handler", 0x637, 0xCA),
+                   ("hub-snowman", "immune-stub", 0x707, 0x23)),
+            note="largest .rdata zero run (1602: 0x757); keep the 1602 relative "
+                 "slot offsets so every stub keeps its neighbours"),
+        "rdata_markers": Cave(
+            "rdata_markers", 0x1426CF2A8, 0x140, ".rdata",             status="proposed",
+            slots=_slots(("hub-snowman", "marker-10", 0x0, 0x8),
+                   ("hub-potlings", "marker-11", 0x8, 0x8),
+                   ("hub-potlings", "marker-12", 0x10, 0x8),
+                   ("chat-notice", "marker-ret-stub", 0x80, 0x1),
+                   ("hub-snowman", "snowman-gate", 0x88, 0x40)),
+            note="0x140 zero run, 0 relocs, 0 qword refs; table +0, ret +0x80, gate +0x88"),
+        "rdata_gradient": Cave(
+            "rdata_gradient", 0x142FBC47F, 0x501, ".rdata",             status="proposed",
+            slots=_slots(("styled-chat-format", "gradient-code", 0, 0x2B9)),
+            note="same 0x501 size as the 1602 gradient run"),
+        "rdata_tp_player_stub": Cave(
+            "rdata_tp_player_stub", 0x1430DAE73, 0x303, ".rdata",             status="proposed",
+            slots=_slots(("tp-command", "player-stub", 0, 0x2FB)),
+            note="0x303 zero run, 0 relocs, 0 qword refs"),
+        "rdata_potlings": Cave(
+            "rdata_potlings", 0x1430DB178, 0x3CC, ".rdata",             status="proposed",
+            slots=_slots(("hub-potlings", "stub", 0, 0x39A)),
+            note="0x3CC run starting 2 bytes after the tp-player run ends, exactly "
+                 "the 1602 adjacency"),
+        "rdata_back_stub": Cave(
+            "rdata_back_stub", 0x142FE2975, 0x303, ".rdata",             status="proposed",
+            slots=_slots(("back-command", "stub", 0x3, 0x2C5))),
+        "rdata_back_data": Cave(
+            "rdata_back_data", 0x142FE2FDD, 0x2DB, ".rdata",             status="proposed",
+            slots=_slots(("back-command", "data", 0x3, 0x9E))),
+        "rdata_tp_player_data": Cave(
+            "rdata_tp_player_data", 0x142FE2D4D, 0x24B, ".rdata",             status="proposed",
+            slots=_slots(("tp-command", "player-data", 0x3, 0x89))),
+        "rdata_summon_table": Cave(
+            "rdata_summon_table", 0x1426D059D, 0x1F4, ".rdata",             status="proposed",
+            slots=_slots(("summon-1602", "name-table", 0xB, 0x175)),
+            note="0x1F4 zero run; table at +0xB still fits the 0x175 table"),
+        "pdata_padding": Cave(
+            "pdata_padding", 0x1431DD710, 0xF0, ".pdata", status="proposed"),
+        "rdata_padding": Cave(
+            "rdata_padding", 0x14313F8D0, 0x130, ".rdata", status="proposed"),
+        "xdata_padding": Cave(
+            "xdata_padding", 0x1433C5B54, 0x4AC, ".xdata", status="proposed",
+            slots=_slots(("slash-prefix", "stub", 0, 0x19B)),
+            note="0xAC file-backed spare + 0x400 mapped page tail up to "
+                 "0x1433C6000; 1602 had 0x1C0 in one piece, so the slash stub "
+                 "0x19B starts at the spare and runs into the mapped tail"),
+        "bss_head": Cave(
+            "bss_head", 0x1433C6000, 0x5C0, ".bss", status="proposed",
+            note="mapped zero, no raw data"),
+        "idata_padding": Cave(
+            "idata_padding", 0x1433CC2FC, 0xD04, ".idata", status="proposed",
+            slots=_slots(("slash-prefix", "spawn-stub", 0, 0xFD),
+                         ("slash-prefix", "gold-stub", 0x104, 0x64)),
+            note="0x104 file-backed spare + 0xC00 mapped page tail up to "
+                 "0x1433CD000; spawn stub at the spare, gold stub at the raw end "
+                 "(the 1602 gold-after-spawn adjacency no longer fits)"),
+        "tls_padding": Cave(
+            "tls_padding", 0x1433CD010, 0x1F0, ".tls",             status="proposed",
+            slots=_slots(("hub-speed", "stub", 0, 0x1A1))),
+        "rsrc_padding": Cave(
+            "rsrc_padding", 0x1433DC580, 0x80, ".rsrc",             status="proposed",
+            slots=_slots(("slash-prefix", "worldedit-stub", 0, 0x7F)),
+            note="same 0x80 spare as 1602; the 0x7F WorldEdit stub still fits"),
+        "reloc_padding": Cave(
+            "reloc_padding", 0x1433F67E0, 0x20, ".reloc", status="proposed",
+            note="only 0x20 - the 1602 chat-notice stub 0x6A no longer fits; "
+                 "allocate it in a .rdata run (e.g. 0x14276C7F8, 0x140)"),
+        "reloc_tail": Cave(
+            "reloc_tail", 0x1433F6800, 0x800, ".reloc",             status="proposed",
+            slots=_slots(("tp-command", "stub", 0x0, 0xFC),
+                   ("god-mode", "stub", 0x110, 0x19C),
+                   ("slash-prefix", "clear-stub", 0x300, 0x98),
+                   ("slash-prefix", "slash-we-replace", 0x398, 0x8F),
+                   ("slash-prefix", "hub-trampoline", 0x427, 0x2A),
+                   ("slash-prefix", "spawn-helper", 0x460, 0x3A0)),
+            note="mapped zero tail .reloc raw end .. page end; keep the 1602 "
+                 "internal offsets so the helper still ends exactly at +0x800"),
+    },
+}
+
+
+def for_build(build_id):
+    """The cave map of one build id."""
+    return CAVES[builds.by_id(build_id).id]
+
+
+def cave(build_id, name):
+    """One named cave of one build."""
+    return for_build(build_id)[name]
+
+
+def hosts(build_id, mod):
+    """``[(cave, slot)]`` for every slot of ``mod`` in this build's map."""
+    found = []
+    for entry in for_build(build_id).values():
+        for slot in entry.slots:
+            if slot.mod == mod:
+                found.append((entry, slot))
+    return found

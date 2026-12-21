@@ -1,5 +1,15 @@
 # Other mobs and creatures: spoken/written dialogue
 
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+The verdict is **unchanged: no dialogue found** for the 27 dimension mobs or
+the other creatures. No new `(ptr, len)` table attributes speech to any dim mob
+in 2001; new creature strings are item/terrain names, not dialogue. Frog haiku
+pools are unchanged. Details:
+[`docs/builds/2001/dialogue-character.md`](../../builds/2001/dialogue-character.md).
+
 Build `2026121602`, `Pebble.exe`, SHA-256
 `ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`
 (45,645,824 bytes, image base `0x140000000`). Target:

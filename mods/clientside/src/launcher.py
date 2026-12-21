@@ -23,19 +23,13 @@ from pathlib import Path
 import subprocess
 import sys
 
-from . import memory_patch, native_mods, pbmod, world_size_1602
+from . import builds, memory_patch, native_mods, pbmod, world_size_1602
 
-BUILD = "2026121602"
+BUILD = str(builds.by_id(builds.DEFAULT_ID).number)
+
 
 def _installed_root():
-    candidates = [
-        Path(os.environ.get("APPDATA", "")) / "Pebble" / "updates" / BUILD / "Pebble",
-        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Pebble",
-    ]
-    for root in candidates:
-        if (root / "Pebble.exe").is_file() and (root / "assets").is_dir():
-            return root
-    return candidates[-1]
+    return builds.by_id(builds.DEFAULT_ID).installed_root()
 
 _INSTALLED = _installed_root()
 DEFAULT_ASSETS = _INSTALLED / "assets"
@@ -72,7 +66,7 @@ def discover(explicit, directory):
     return paths
 
 
-def load_mods(args, source):
+def load_mods(args, source, on_skip=None):
     from . import build_pbmod
     if args.mod or args.mods_dir:
         mods = [pbmod.load(p) for p in discover(args.mod, args.mods_dir)]
@@ -81,11 +75,12 @@ def load_mods(args, source):
             raise SystemExit(f"Game executable not found: {args.game}")
         mods = build_pbmod.default_mods(
             source, getattr(args, "worldedit_routing", "local"),
-            extra_mods=not getattr(args, "no_extra_mods", False))
+            extra_mods=not getattr(args, "no_extra_mods", False),
+            build=getattr(args, "build", None), on_skip=on_skip)
     if getattr(args, "archived", False):
         if source is None:
             raise SystemExit(f"Game executable not found: {args.game}")
-        mods = mods + build_pbmod.archived_mods(source)
+        mods = mods + build_pbmod.archived_mods(source, build=getattr(args, "build", None))
     return mods
 
 
@@ -130,15 +125,21 @@ def build(game, mods, cache):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--game", type=Path, default=DEFAULT_GAME,
-                        help=f"unmodified {BUILD} Pebble.exe (default: {DEFAULT_GAME})")
+    parser.add_argument("--game", type=Path, default=None,
+                        help=f"unmodified Pebble.exe (default: the {BUILD} install at {DEFAULT_GAME}, "
+                             "or the temp install of --build); its build is identified by SHA-256")
+    parser.add_argument("--build", default=None, choices=builds.ids(),
+                        help="target build id (default: identify --game by its SHA-256, "
+                             "else 1602); 2001 enables its settings schema, turns off "
+                             "the vendor startup diagnostics and opens chat with T")
     parser.add_argument("--mod", action="append", default=[], metavar="FILE.pbmod",
                         help="optional .pbmod package (repeatable); default: built-in Python mods")
     parser.add_argument("--mods-dir", type=Path, default=None,
                         help="optional directory of *.pbmod packages instead of built-in mods")
     parser.add_argument("--cache", type=Path, default=DEFAULT_CACHE)
     parser.add_argument("--saves", type=Path, default=None, help="PEBBLE_SAVES for the launched copy")
-    parser.add_argument("--assets", type=Path, default=DEFAULT_ASSETS)
+    parser.add_argument("--assets", type=Path, default=None,
+                        help="assets directory (default: next to --game)")
     parser.add_argument("--server", default=None, help="PEBBLE_SERVER, e.g. 127.0.0.1:28444")
     parser.add_argument("--server-name", default=None, help="PEBBLE_SERVER_NAME shown on the title screen")
     parser.add_argument("--web-url", default=None, help="PEBBLE_WEB_URL for the login endpoint")
@@ -180,19 +181,42 @@ def main(argv=None):
                         help="experimental opt-in: compiled Rust native mods "
                              "(comma list of hook ids, or 'all'; env "
                              f"{native_mods.ENV}). Default off: the historical "
-                             "byte-patch roster is used unchanged.")
+                             "byte-patch roster is used unchanged, except for "
+                             "hooks a mod declares native-by-default.")
+    parser.add_argument("--no-native", action="store_true",
+                        help="disable every native hook, including the ones "
+                             "enabled by default for a mod; the Python stubs "
+                             "are used (ignores --native-mods and "
+                             f"{native_mods.ENV})")
     parser.add_argument("--layout", choices=("streamed", "normal", "none"), default="streamed",
                         help="PEBBLE_LAYOUT for the launched client: streamed (default, "
                              "2496-block wrap), normal (1248-block wrap) or none (leave it "
                              "unset)")
+    parser.add_argument("--reset-gpu", action="store_true",
+                        help="2001 only: set PEBBLE_RESET_GPU=1 so a stuck gpu.lock / "
+                             "gpu-attempts.txt retry state is cleared on this launch")
     args = parser.parse_args(argv)
+    if args.game is None or args.assets is None:
+        target = builds.by_id(args.build) if args.build else builds.by_id(builds.DEFAULT_ID)
+        if args.game is None:
+            args.game = target.find_exe() or DEFAULT_GAME
+        if args.assets is None:
+            args.assets = (args.game.parent / "assets" if args.game.is_file()
+                           else DEFAULT_ASSETS)
     if args.local and args.proxy:
         parser.error("choose either --local or --proxy")
+    if args.no_native and args.native_mods is not None:
+        parser.error("--no-native and --native-mods are mutually exclusive")
     if args.local:
         args.server = args.server or "127.0.0.1:28444"
         args.server_name = args.server_name or "Pebble custom"
         args.web_url = args.web_url or "http://127.0.0.1:28081"
-        args.saves = args.saves or (REPO_ROOT / "_re" / "local-profile")
+        if args.saves is None:
+            if args.build and args.build != builds.DEFAULT_ID:
+                parser.error(f"--local with build {args.build} needs an explicit --saves: "
+                             "the client can sign in with its built-in default account, "
+                             "so only a throwaway saves root is safe")
+            args.saves = REPO_ROOT / "_re" / "local-profile"
     if args.proxy:
         args.server = args.server or "127.0.0.1:28443"
         args.server_name = args.server_name or "Pebble proxy"
@@ -201,12 +225,24 @@ def main(argv=None):
     if not (args.launch or args.copy or args.list or args.dry_run):
         args.list = True
     source = args.game.read_bytes() if args.game.is_file() else None
-    mods = load_mods(args, source)
+    target_build = builds.resolve(args.build, source)
+    skipped = []
+
+    def report_skip(name, build_id):
+        skipped.append(name)
+        print(f"skipped {name}: no table for build {build_id}")
+
+    if args.dry_run:
+        print(f"Build {target_build.id} ({target_build.number}) from {args.game}")
+    mods = load_mods(args, source, on_skip=report_skip)
     if args.world_size is not None:
         if source is None:
             raise SystemExit(f"Game executable not found: {args.game}")
         mods = mods + [world_size_1602.make_mod(source, args.world_size)]
-    native_hooks = native_mods.select(native_mods.requested(args.native_mods))
+    native_hooks = native_mods.select(
+        native_mods.resolve_requested(args.native_mods, no_native=args.no_native,
+                                      build=target_build, mods=mods),
+        build=target_build)
     if native_hooks:
         mods = native_mods.filter_mods(mods, native_mods.excluded_patches(native_hooks))
     if native_hooks and args.copy:
@@ -231,7 +267,10 @@ def main(argv=None):
         if source is None:
             raise SystemExit(f"Game executable not found: {args.game}")
         _patched, report = pbmod.apply_mods(source, mods)
-        print(f"Verified {len(report)} patches from {len(mods)} mod(s) against {args.game}")
+        line = f"Verified {len(report)} patches from {len(mods)} mod(s)"
+        if skipped:
+            line += f", skipped {len(skipped)}"
+        print(line)
         if not args.no_extra_mods:
             print_extra_sources(mods)
         print(f"WorldEdit routing: {args.worldedit_routing}")
@@ -267,6 +306,13 @@ def main(argv=None):
     env["PEBBLE_ASSETS"] = str(args.assets)
     env["PEBBLE_HANDED_OFF"] = "1"  # keep the updater from handing off to the installed build
     env["PEBBLE_BROWSER_LOGIN"] = "0"
+    if target_build.id == "2001":
+        # Never report a private-server launch to the vendor's diagnostics
+        # endpoint (/api/startup/v1); the 2001 client also writes gpu.lock and
+        # gpu-attempts.txt into the saves root.
+        env["PEBBLE_NO_DIAGNOSTICS"] = "1"
+        if args.reset_gpu:
+            env["PEBBLE_RESET_GPU"] = "1"
     for key, value in (("PEBBLE_SERVER", args.server), ("PEBBLE_SERVER_NAME", args.server_name),
                        ("PEBBLE_WEB_URL", args.web_url),
                        ("PEBBLE_SAVES", str(args.saves) if args.saves else None)):
@@ -305,8 +351,10 @@ def main(argv=None):
                   f"({len(native_report['hooks'])} hook(s), "
                   f"thunk page {native_report['thunk_base']:#x})")
             for hook in native_report["hooks"]:
+                sled = (f" -> sled {hook['sled_va']:#x}"
+                        if hook.get("sled_va") else "")
                 print(f"native: hook {hook['id']} at {hook['hook_va']:#x} -> thunk "
-                      f"{hook['thunk_va']:#x} -> trampoline {hook['trampoline_va']:#x}")
+                      f"{hook['thunk_va']:#x} -> trampoline {hook['trampoline_va']:#x}{sled}")
     elif args.launch:
         game = subprocess.Popen([str(target)], cwd=str(target.parent), env=env,
                                 startupinfo=startup)
@@ -314,16 +362,20 @@ def main(argv=None):
     else:
         return 0
     if args.autologin:
-        # The menu has no skip flag, so drive the window we just started. Targeting
-        # the pid matters: several clients can run and all are titled "Pebble".
-        import threading
-        from . import autologin
-        threading.Thread(target=autologin.main, daemon=True, kwargs={"argv": [
-            "--title", args.autologin_title,
-            "--pid", str(game.pid),
-            "--presses", str(args.autologin_presses),
-            "--until-join", env.get("PEBBLE_SERVER", "").rsplit(":", 1)[-1] or "28443",
-        ]}).start()
+        if target_build.id == "2001":
+            print("autologin: build 2001 has no title-menu sign-in to press; use "
+                  "`bglogin join --build 2001` (the form is driven there)", file=sys.stderr)
+        else:
+            # The menu has no skip flag, so drive the window we just started. Targeting
+            # the pid matters: several clients can run and all are titled "Pebble".
+            import threading
+            from . import autologin
+            threading.Thread(target=autologin.main, daemon=True, kwargs={"argv": [
+                "--title", args.autologin_title,
+                "--pid", str(game.pid),
+                "--presses", str(args.autologin_presses),
+                "--until-join", env.get("PEBBLE_SERVER", "").rsplit(":", 1)[-1] or "28443",
+            ]}).start()
     return game.wait()
 
 

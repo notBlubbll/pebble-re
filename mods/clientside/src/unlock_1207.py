@@ -100,6 +100,151 @@ TEST_REALM_PATCHES = [
 ]
 
 
+# Magic Mirror capability gates used by /tpa, /visit, /home and the friends
+# panel (field.mirror_capability = client+0x8568, field.home_mirror_state =
+# client+0x8570).  The /visit dispatcher gate is in SCALAR_PATCHES already.
+TPA_PATCHES = [
+    ("tpa-mirror-gate", 0x1400E655E, b"\x74\x0a", NOP2),
+    ("tpa-send-helper-mirror-gate", 0x1400E6A72, b"\x75\x18", b"\xeb\x18"),
+    ("visit-helper-mirror-gate", 0x1400E6C1D,
+     b"\x80\xb9\x68\x85\x00\x00\x01\x75\x22", b"\x90" * 9),
+    ("home-mirror-gate", 0x14006E1F7, b"\x74\x19", b"\xeb\x19"),
+    ("friends-panel-mirror-flag", 0x14036DDAE,
+     b"\x0f\xb6\xae\x68\x85\x00\x00", b"\xbd\x01\x00\x00\x00\x90\x90"),
+    ("friends-panel-mirror-gate", 0x1403717CB,
+     b"\x80\xb9\x68\x85\x00\x00\x00", b"\x80\xb9\x68\x85\x00\x00\xff"),
+]
+
+
+# --------------------------------------------------------------------------- #
+# build 2001 (2026122001) - overlay tables, resolved by builds.mod_table
+# --------------------------------------------------------------------------- #
+# The client struct was relaid out between builds and not uniformly, so every
+# gate below was re-identified by its role in the 2001 code and its tested
+# field re-derived from the instructions around it:
+#
+#   creative_mode      0xB550 -> 0xB354   operator_flag      0xB552 -> 0xB357
+#   creative latch     0xB553 -> 0xB358   time_permission    0x8130 -> 0x6912
+#   test_owner         0x8030 -> 0x67F0   mirror_capability  0x8568 -> 0x6DB8
+#   home mirror state  0x8570 -> 0x6DC0   fly_capability     0x14DF5 -> 0x1A3E9
+#
+# Roles: the dispatcher gates live in the command dispatcher around
+# 0x1403F69xx-0x1403F71xx, the /tpa and /visit helper mirror gates in
+# 0x1401044xx-0x140104Bxx, the friends panel in 0x140405C9A/0x1404090EB and the
+# creative inventory at 0x140462620 (deny block 0x140462775, catalogue
+# 0x142DF8B58, 755 items).
+_2001_SHA256 = "25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816"
+
+BUILDS = {
+    "2001": {
+        "creative-unlocker": {
+            "SOURCE_SHA256": _2001_SHA256,
+            # Same 24 documented gates as 1602 minus time-set-permission: the
+            # 2001 time handler (0x140102B30) has no `test dil,dil` gate any
+            # more - the 1602 branch was a constant-taken dead branch and the
+            # 2001 code runs the block unconditionally (0x140102DD5).
+            "SCALAR_PATCHES": [
+                # --- 2001 command dispatcher --------------------------------
+                # operator block: movzx eax,[rbx+0xB354]; cmp al,1; jne
+                ("operator-block-creative", 0x1403F690F, b"\x75\x48", NOP2),
+                # cmp byte [rbx+0xB357],0; je
+                ("operator-block-flag", 0x1403F6918, b"\x74\x3F", NOP2),
+                # /day /night: cmp [rbx+0xB354],1; je time-permission check
+                ("day-night-creative", 0x1403F6ECB, b"\x74\x2E", b"\xeb\x2E"),
+                # /time /weather: cmp [rbx+0xB354],0; je skip
+                ("time-weather-mode", 0x1403F6EF9, b"\x74\x2D", NOP2),
+                # /time /weather: cmp [rbx+0x6912],1; jne skip
+                ("time-weather-permission", 0x1403F6F02, b"\x75\x24", NOP2),
+                # /visit: cmp [rbx+0x6DB8],0; je dispatcher done
+                ("visit-mirror", 0x1403F710D, b"\x0f\x84\x2c\x1f\x00\x00", NOP6),
+                # connected test realm: je 0x1403F7000 -> jmp 0x1403F7000
+                ("local-dispatch-in-test-realm", 0x1403F6F22,
+                 b"\x0f\x84\xd8\x00\x00\x00", b"\xe9\xd9\x00\x00\x00\x90"),
+                # --- 2001 creative inventory 0x140462620 --------------------
+                # Gate branches to the silent deny block 0x140462775, in
+                # order: [0xB354]!=1, [0x1A3E9]==0, [0x1A3EA]!=0, [0xC068]!=0,
+                # [0x6FE8]!=-1, [0x6FA8]!=-1, [0x6FC8]!=-1, [0x67F1]!=0,
+                # [0x67F3]!=0, [0x6B08]==-1, test-realm helper false,
+                # [0x6DC0]==-1 (x2 paths), [0x6FA0]!=1, [0x4BB8]==0,
+                # [0xB358]==0.
+                ("creative-inventory-gate-1", 0x14046269E,
+                 b"\x0f\x85\xd1\x00\x00\x00", NOP6),
+                ("creative-inventory-gate-2", 0x1404626AB,
+                 b"\x0f\x84\xc4\x00\x00\x00", NOP6),
+                ("creative-inventory-gate-3", 0x1404626B8,
+                 b"\x0f\x85\xb7\x00\x00\x00", NOP6),
+                ("creative-inventory-gate-4", 0x1404626C5,
+                 b"\x0f\x85\xaa\x00\x00\x00", NOP6),
+                ("creative-inventory-gate-5", 0x1404626D5,
+                 b"\x0f\x85\x9a\x00\x00\x00", NOP6),
+                ("creative-inventory-gate-6", 0x1404626E5,
+                 b"\x0f\x85\x8a\x00\x00\x00", NOP6),
+                ("creative-inventory-gate-7", 0x1404626F5, b"\x75\x7e", NOP2),
+                ("creative-inventory-gate-8", 0x1404626FE, b"\x75\x75", NOP2),
+                ("creative-inventory-gate-9", 0x140462707, b"\x75\x6c", NOP2),
+                ("creative-inventory-gate-10", 0x14046271C, b"\x74\x57", NOP2),
+                ("creative-inventory-gate-11", 0x14046272B, b"\x74\x48", NOP2),
+                # path A of the home/realm discriminant: jne continue -> jmp
+                ("creative-inventory-gate-12", 0x14046273A,
+                 b"\x75\x0b", b"\xeb\x0b"),
+                # path B of the same discriminant
+                ("creative-inventory-gate-13", 0x140462745, b"\x74\x2e", NOP2),
+                ("creative-inventory-gate-14", 0x14046274E, b"\x75\x25", NOP2),
+                ("creative-inventory-gate-15", 0x140462757, b"\x74\x1c", NOP2),
+                ("creative-inventory-gate-16", 0x140462760, b"\x74\x13", NOP2),
+                # MINECART 0x13A
+                ("creative-inventory-hard-deny-1", 0x1404627CC,
+                 b"\x74\xa7", NOP2),
+                # WIZARD_HAT 0x27D: clear bit 0 of the hard-deny bitmap
+                # movabs rdx,0x8201580001 -> 0x8201580000
+                ("creative-inventory-hard-deny-2", 0x1404627B5,
+                 b"\x48\xba\x01\x00\x58\x01\x82\x00\x00\x00",
+                 b"\x48\xba\x00\x00\x58\x01\x82\x00\x00\x00"),
+            ],
+            "CREATIVE_INVENTORY_FUNCTION": 0x140462620,
+            "CREATIVE_INVENTORY_CATALOGUE": 0x142DF8B58,
+            "CREATIVE_INVENTORY_ITEM_COUNT": 755,
+            "CREATIVE_INVENTORY_GATES": [
+                0x14046269E, 0x1404626AB, 0x1404626B8, 0x1404626C5,
+                0x1404626D5, 0x1404626E5, 0x1404626F5, 0x1404626FE,
+                0x140462707, 0x14046271C, 0x14046272B, 0x14046273A,
+                0x140462745, 0x14046274E, 0x140462757, 0x140462760,
+            ],
+        },
+        "test-realm": {
+            "SOURCE_SHA256": _2001_SHA256,
+            # /test handler 0x14019FFA0: cmp byte [rcx+0x67F0],1; jne
+            # (same function shape as 1602 0x14016B780 / [rcx+0x8030])
+            "TEST_REALM_PATCHES": [
+                ("test-realm-owner-gate", 0x14019FFB0, b"\x75\x14", NOP2),
+            ],
+        },
+        "tpa-unlocker": {
+            "SOURCE_SHA256": _2001_SHA256,
+            "TPA_PATCHES": [
+                # /tpa handler 0x140104460: cmp [rcx+0x6DB8],0; je
+                ("tpa-mirror-gate", 0x14010447E, b"\x74\x0a", NOP2),
+                # /tpa send helper: cmp [rcx+0x6DB8],0; jne item check
+                ("tpa-send-helper-mirror-gate", 0x140104992,
+                 b"\x75\x18", b"\xeb\x18"),
+                # /visit helper 0x140104B30: cmp [rcx+0x6DB8],1; jne
+                ("visit-helper-mirror-gate", 0x140104B3D,
+                 b"\x80\xb9\xb8\x6d\x00\x00\x01\x75\x22", b"\x90" * 9),
+                # /home: cmp dword [rbx+0x6DC0],1; je
+                ("home-mirror-gate", 0x1403F7FEB, b"\x74\x18", b"\xeb\x18"),
+                # friends panel: movzx r15d,byte [rax+0x6DB8] -> mov r15d,1
+                ("friends-panel-mirror-flag", 0x140405C9A,
+                 b"\x44\x0f\xb6\xb8\xb8\x6d\x00\x00",
+                 b"\x41\xbf\x01\x00\x00\x00\x90\x90"),
+                # friends panel: cmp byte [rax+0x6DB8],0 -> compare 0xFF
+                ("friends-panel-mirror-gate", 0x1404090EB,
+                 b"\x80\xb8\xb8\x6d\x00\x00\x00", b"\x80\xb8\xb8\x6d\x00\x00\xff"),
+            ],
+        },
+    },
+}
+
+
 def patch_image(source, expect_sha256=SOURCE_SHA256, with_test_realm=False):
     """Return (patched_bytes, [applied patch names]).
 

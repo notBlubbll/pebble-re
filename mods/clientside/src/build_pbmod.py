@@ -12,43 +12,64 @@ import os
 import struct
 import sys
 
-from . import pbmod, unlock_1207
+from . import builds, pbmod, unlock_1207
 
 
-def creative_unlocker():
+def mod_table(module, build=None, source=None, mod=None):
+    """The constant table a mod module declares for the target build.
+
+    Returns ``None`` when the module has no table for that build: the loader
+    then skips the mod instead of building it from another build's constants.
+    """
+    return builds.mod_table(module, builds.resolve(build, source, strict=False).id, mod)
+
+
+def creative_unlocker(source=None, build=None):
+    target = builds.resolve(build, source, strict=False)
+    table = builds.mod_table(unlock_1207, target.id, "creative-unlocker")
+    if table is None:
+        return None
     return {
         "name": "creative-unlocker",
         "version": "1.3.0",
-        "target_build": 2026121602,
-        "target_sha256": unlock_1207.SOURCE_SHA256,
+        "target_build": target.number,
+        "target_sha256": table.SOURCE_SHA256,
         "description": ("Removes local command gates: operator block, /day /night /time "
                         "/weather, /visit mirror, and the rewritten creative-inventory "
                         "14-gate cluster plus its two hard-denied ids. Local effects only; "
                         "server permissions are unchanged."),
         "patches": [{"name": name, "va": va, "original": original, "patch": replacement}
-                    for name, va, original, replacement in unlock_1207.SCALAR_PATCHES],
+                    for name, va, original, replacement in table.SCALAR_PATCHES],
     }
 
 
-def test_realm():
+def test_realm(source=None, build=None):
+    target = builds.resolve(build, source, strict=False)
+    table = builds.mod_table(unlock_1207, target.id, "test-realm")
+    if table is None:
+        return None
     return {
         "name": "test-realm",
         "version": "0.1.0",
-        "target_build": 2026121602,
-        "target_sha256": unlock_1207.SOURCE_SHA256,
+        "target_build": target.number,
+        "target_sha256": table.SOURCE_SHA256,
         "description": ("Skips the /test owner gate so the client runs its local test "
                         "scenario. Unverified: the realm switch and its return path have "
                         "not been exercised in a real client."),
         "patches": [{"name": name, "va": va, "original": original, "patch": replacement}
-                    for name, va, original, replacement in unlock_1207.TEST_REALM_PATCHES],
+                    for name, va, original, replacement in table.TEST_REALM_PATCHES],
     }
 
 
-def v_trigger(source):
+def v_trigger(source, build=None):
     """Package the /v trigger bridge in PE header slack."""
     import pefile
-    from ...mitm.commands import v_bridge_1207 as bridge
+    from ...mitm.commands import v_bridge_1207 as module
 
+    target = builds.resolve(build, source, strict=False)
+    bridge = builds.mod_table(module, target.id)
+    if bridge is None:
+        return None
     pe = pefile.PE(data=bytes(source), fast_load=True)
     cave = bridge.STUB_OFFSET
     spare = pe.OPTIONAL_HEADER.SizeOfHeaders - cave
@@ -62,7 +83,7 @@ def v_trigger(source):
     return {
         "name": "v-trigger",
         "version": "0.3.0",
-        "target_build": 2026121602,
+        "target_build": target.number,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Turns the literal /v token into the reserved ping nonce that the "
                         "proxy and the emulator read as a vanish toggle. The client "
@@ -79,11 +100,16 @@ def v_trigger(source):
     }
 
 
-def tp_command(source):
+def tp_command(source, build=None):
     """Package the .tp / /tp coordinate bridge plus the player-name form."""
-    from . import tp_bridge_1207 as bridge
-    from . import tp_player_1207 as player
+    from . import tp_bridge_1207 as bridge_module
+    from . import tp_player_1207 as player_module
 
+    target = builds.resolve(build, source, strict=False)
+    bridge = builds.mod_table(bridge_module, target.id)
+    player = builds.mod_table(player_module, target.id)
+    if bridge is None or player is None:
+        return None
     code, data = player.make_player_stub(player.PLAYER_STUB_ADDRESS)
     if len(code) > player.PLAYER_STUB_LIMIT or len(data) > player.PLAYER_DATA_LIMIT:
         raise ValueError("tp player stub does not fit its reserved caves")
@@ -91,7 +117,7 @@ def tp_command(source):
     return {
         "name": "tp-command",
         "version": "0.3.0",
-        "target_build": 2026121602,
+        "target_build": target.number,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Intercepts .tp <x> <y> <z> and /tp <x> <y> <z> (and ~ "
                         "relative coordinates) on the chat submit path and calls the "
@@ -114,15 +140,19 @@ def tp_command(source):
     }
 
 
-def god_mode(source):
+def god_mode(source, build=None):
     """Package the `.godmode` (alias `.god`) damage-immunity toggle, `.heal`, and damage hook."""
-    from . import god_mode_1207 as bridge
+    from . import god_mode_1207 as module
 
+    target = builds.resolve(build, source, strict=False)
+    bridge = builds.mod_table(module, target.id)
+    if bridge is None:
+        return None
     stub = bridge.make_stub(bridge.STUB_ADDRESS)
     return {
         "name": "god-mode",
         "version": "0.4.0",
-        "target_build": 2026121602,
+        "target_build": target.number,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Adds `.godmode` (and `/godmode`, with `.god`/`/god` as aliases) "
                         "as a local toggle that makes the client's damage function return "
@@ -145,11 +175,15 @@ def god_mode(source):
 
 
 
-def slash_prefix(source, worldedit_routing="local"):
+def slash_prefix(source, worldedit_routing="local", build=None):
     """Package the `/` custom-command prefix hook, `/spawn` and Hall spawn helper."""
     import pefile
-    from . import slash_prefix_1207 as bridge
+    from . import slash_prefix_1207 as module
 
+    target = builds.resolve(build, source, strict=False)
+    bridge = builds.mod_table(module, target.id, "slash-prefix")
+    if bridge is None:
+        return None
     if worldedit_routing not in bridge.ROUTINGS:
         raise ValueError(f"unknown WorldEdit routing: {worldedit_routing!r}")
     pe = pefile.PE(data=bytes(source), fast_load=True)
@@ -192,7 +226,7 @@ def slash_prefix(source, worldedit_routing="local"):
     return {
         "name": "slash-prefix",
         "version": "0.6.7",
-        "target_build": 2026121602,
+        "target_build": target.number,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Makes single `/` a custom-command prefix: `/foo` becomes "
                         "`.foo`, `//foo` stays a vanilla slash command. `/c` and "
@@ -261,10 +295,14 @@ def slash_prefix(source, worldedit_routing="local"):
     }
 
 
-def back_command(source):
+def back_command(source, build=None):
     """Package the `.back` / `.kill` death-command stub."""
-    from . import back_command_1207 as bridge
+    from . import back_command_1207 as module
 
+    target = builds.resolve(build, source, strict=False)
+    bridge = builds.mod_table(module, target.id)
+    if bridge is None:
+        return None
     code, data = bridge.make_stub(bridge.STUB_ADDRESS)
     if len(code) > bridge.STUB_LIMIT:
         raise ValueError("back-command code does not fit its reserved cave")
@@ -273,7 +311,7 @@ def back_command(source):
     return {
         "name": "back-command",
         "version": "0.1.0",
-        "target_build": 2026121602,
+        "target_build": target.number,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Adds `.back`/`/back` (return to the last death point when "
                         "still in the same realm) and `.kill`/`/kill` (die through "
@@ -290,16 +328,20 @@ def back_command(source):
     }
 
 
-def chat_channels(source):
+def chat_channels(source, build=None):
     """Package the channel-aware chat send branch patch."""
-    from . import chat_channels_1207 as bridge
+    from . import chat_channels_1207 as module
 
+    target = builds.resolve(build, source, strict=False)
+    bridge = builds.mod_table(module, target.id)
+    if bridge is None:
+        return None
     if source.count(bridge.CHAT_BRANCH_ORIGINAL) < 1:
         raise ValueError("unexpected chat send branch bytes")
     return {
         "name": "chat-channels",
         "version": "0.1.0",
-        "target_build": 2026121602,
+        "target_build": target.number,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Forces the client's channel-aware chat send branch so "
                         "Global/World/Friends selections are sent as channel_chat "
@@ -313,16 +355,20 @@ def chat_channels(source):
     }
 
 
-def no_splash(source):
+def no_splash(source, build=None):
     """Package the startup splash-window hide patch."""
-    from . import no_splash_1602 as bridge
+    from . import no_splash_1602 as module
 
+    target = builds.resolve(build, source, strict=False)
+    bridge = builds.mod_table(module, target.id)
+    if bridge is None:
+        return None
     if source.count(bridge.SPLASH_STYLE_ORIGINAL) != 1:
         raise ValueError("unexpected splash window style bytes")
     return {
         "name": "no-splash",
         "version": "0.1.0",
-        "target_build": 2026121602,
+        "target_build": target.number,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Hides the native 'Loading Pebble…' splash window by clearing "
                         "WS_VISIBLE on its CreateWindowExW style; the window, its thread, "
@@ -331,21 +377,25 @@ def no_splash(source):
             "name": "hide-splash-window",
             "va": bridge.SPLASH_STYLE_VA,
             "original": bridge.SPLASH_STYLE_ORIGINAL,
-            "patch": bridge.make_patch(),
+            "patch": bridge.make_patch(bridge),
         }],
     }
 
 
-def full_illumination(source):
+def full_illumination(source, build=None):
     """Package the archived embedded terrain shader full-illumination patch."""
-    from ..archive import full_illumination_1207 as bridge
+    from ..archive import full_illumination_1207 as module
 
+    target = builds.resolve(build, source, strict=False)
+    bridge = builds.mod_table(module, target.id)
+    if bridge is None:
+        return None
     if source.count(bridge.CURVE_ORIGINAL) != 1:
         raise ValueError("expected exactly one embedded shader curve function")
     return {
         "name": "full-illumination",
         "version": "0.1.0",
-        "target_build": 2026121602,
+        "target_build": target.number,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Patches the embedded terrain WGSL light curve so blocks in the "
                         "Hall (void sky + sky-light-taken-away) receive full illumination; "
@@ -360,10 +410,15 @@ def full_illumination(source):
     }
 
 
-def styled_chat_format(source):
+def styled_chat_format(source, build=None):
     """Package the native styled_chat custom-format hook."""
     import pefile
-    from . import styled_chat_1207 as bridge
+    from . import styled_chat_1207 as module
+
+    target = builds.resolve(build, source, strict=False)
+    bridge = builds.mod_table(module, target.id)
+    if bridge is None:
+        return None
     pe = pefile.PE(data=bytes(source), fast_load=True)
     rdata = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".rdata")
     cave = pe.get_offset_from_rva(bridge.STUB_ADDRESS - bridge.IMAGE_BASE)
@@ -393,7 +448,7 @@ def styled_chat_format(source):
     return {
         "name": "styled-chat-format",
         "version": "0.3.0",
-        "target_build": 2026121602,
+        "target_build": target.number,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Rewrites native styled_chat entries to the custom colored "
                         "Name >> Text format while preserving the real look portrait; "
@@ -437,16 +492,20 @@ def styled_chat_format(source):
 
 
 
-def pose_motion(source):
+def pose_motion(source, build=None):
     """Package the always-send-pose_motion branch patch."""
-    from . import pose_motion_1207 as bridge
+    from . import pose_motion_1207 as module
 
+    target = builds.resolve(build, source, strict=False)
+    bridge = builds.mod_table(module, target.id)
+    if bridge is None:
+        return None
     if source.count(bridge.POSE_MOTION_BRANCH_ORIGINAL) < 1:
         raise ValueError("unexpected pose-motion branch bytes")
     return {
         "name": "pose-motion",
         "version": "0.1.0",
-        "target_build": 2026121602,
+        "target_build": target.number,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Always emits pose_motion with the packed motion u64 "
                         "(including head pitch) instead of bare pose packets."),
@@ -459,7 +518,7 @@ def pose_motion(source):
     }
 
 
-def tpa_unlocker():
+def tpa_unlocker(source=None, build=None):
     """Package the Magic Mirror capability gates used by /tpa, /visit and /home.
 
     The 2026121602 client tracks the mirror capability at client+0x8568; /home
@@ -468,40 +527,36 @@ def tpa_unlocker():
     is deliberately not repeated here.  The 1207 offline-branch repeat check was
     merged into the single /tpa handler gate in 1602.
     """
+    target = builds.resolve(build, source, strict=False)
+    table = builds.mod_table(unlock_1207, target.id, "tpa-unlocker")
+    if table is None:
+        return None
     return {
         "name": "tpa-unlocker",
         "version": "1.2.0",
-        "target_build": 2026121602,
-        "target_sha256": unlock_1207.SOURCE_SHA256,
+        "target_build": target.number,
+        "target_sha256": table.SOURCE_SHA256,
         "description": ("Bypasses the Magic Mirror capability gates for /tpa, the /tpa "
                         "send helper, the /visit helper, /home, and the friends-panel "
                         "mirror checks. Local effects only; the server still validates "
                         "teleports and joins."),
         "patches": [
-            {"name": "tpa-mirror-gate", "va": 0x1400E655E,
-             "original": bytes.fromhex("740a"), "patch": bytes.fromhex("9090")},
-            {"name": "tpa-send-helper-mirror-gate", "va": 0x1400E6A72,
-             "original": bytes.fromhex("7518"), "patch": bytes.fromhex("eb18")},
-            {"name": "visit-helper-mirror-gate", "va": 0x1400E6C1D,
-             "original": bytes.fromhex("80b968850000017522"),
-             "patch": bytes.fromhex("909090909090909090")},
-            {"name": "home-mirror-gate", "va": 0x14006E1F7,
-             "original": bytes.fromhex("7419"), "patch": bytes.fromhex("eb19")},
-            {"name": "friends-panel-mirror-flag", "va": 0x14036DDAE,
-             "original": bytes.fromhex("0fb6ae68850000"),
-             "patch": bytes.fromhex("bd010000009090")},
-            {"name": "friends-panel-mirror-gate", "va": 0x1403717CB,
-             "original": bytes.fromhex("80b96885000000"),
-             "patch": bytes.fromhex("80b968850000ff")},
+            {"name": name, "va": va, "original": original, "patch": replacement}
+            for name, va, original, replacement in table.TPA_PATCHES
         ],
     }
 
 
 
-def summon_1602(source):
+def summon_1602(source, build=None):
     """Package the 1602 /summon (mob spawn + sim sync) hook."""
     import pefile
-    from . import summon_1602 as bridge
+    from . import summon_1602 as module
+
+    target = builds.resolve(build, source, strict=False)
+    bridge = builds.mod_table(module, target.id)
+    if bridge is None:
+        return None
     pe = pefile.PE(data=bytes(source), fast_load=True)
     table = bridge.make_table()
     cave = pe.get_offset_from_rva(bridge.STUB_ADDRESS - bridge.IMAGE_BASE)
@@ -516,7 +571,7 @@ def summon_1602(source):
     return {
         "name": "summon-1602",
         "version": "0.2.0",
-        "target_build": 2026121602,
+        "target_build": target.number,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Implements /summon <mob> (via the .s prefix rewritten by "
                         "slash-prefix) and .s <mob> by spawning a mob into the 1602 "
@@ -538,7 +593,7 @@ def summon_1602(source):
 
 
 EXTRA_ENV = "PEBBLE_EXTRA_MODS"
-EXTRA_SUFFIXES = ("_1602.py", "_1207.py")
+EXTRA_SUFFIXES = ("_1602.py", "_1207.py", "_2001.py")
 ZNW_DIR = "znw_pb-server"
 
 
@@ -647,6 +702,10 @@ def merge_superseded_patches(mods):
     unmarked patches (or between claims of different owners) the later-loaded
     patch wins.  Two claims for one address are an error: a slot has exactly
     one owner.
+
+    Build filtering happens first (``default_mods`` / ``load_extra_mods`` drop
+    mods that declare no table for the target build), so a claim never
+    competes with another build's patch for the same address.
     """
     groups = {}
     for index, mod in enumerate(mods):
@@ -673,15 +732,28 @@ def merge_superseded_patches(mods):
     return merged
 
 
-def load_extra_mods(source, environ=None):
+def load_extra_mods(source, environ=None, build=None, on_skip=None):
     """Load every extra mod for `source`; returns mod dicts with origin labels.
 
     Contract: each mod is one directory under an extra-mods root with exactly
-    one ``*_1602.py`` / ``*_1207.py`` entry module defining
+    one ``*_1602.py`` / ``*_1207.py`` / ``*_2001.py`` entry module defining
     ``mods(source) -> list[mod dict]`` (the same shape as the built-in roster
     entries).  Every mod directory of a root is on ``sys.path`` while that
     root loads, so an entry module can import sibling mods by stem.
+
+    An entry module declares the builds it serves with ``BUILD`` (one id) or
+    ``BUILD_IDS``; without a declaration the filename suffix decides
+    (``builds.ENTRY_SUFFIXES``).  A mod with no table for the target build is
+    skipped with one line, never built from another build's constants.
     """
+    target = builds.resolve(build, source, environ, strict=False)
+
+    def skip(name):
+        if on_skip is not None:
+            on_skip(name, target.id)
+        else:
+            print(f"skipped {name}: no table for build {target.id}")
+
     loaded, seen = [], set()
     for root, origin, entries in extra_mod_sources(environ):
         directories = sorted({str(entry.parent.resolve()) for entry, _name in entries})
@@ -694,11 +766,14 @@ def load_extra_mods(source, environ=None):
                     continue
                 seen.add(path.stem)
                 module = load_extra_module(path)
-                build = getattr(module, "mods", None) or getattr(module, "extra_mod", None)
-                if not callable(build):
+                if target.id not in builds.entry_builds(module, path):
+                    skip(mod_name)
+                    continue
+                build_mod = getattr(module, "mods", None) or getattr(module, "extra_mod", None)
+                if not callable(build_mod):
                     raise ValueError(f"{path}: an extra mod must define mods(source) "
                                      f"(or extra_mod(source))")
-                built = build(source)
+                built = build_mod(source)
                 if isinstance(built, dict):
                     built = [built]
                 for mod in built:
@@ -712,8 +787,15 @@ def load_extra_mods(source, environ=None):
     return merge_superseded_patches(loaded)
 
 
-def default_mods(source, worldedit_routing="local", extra_mods=True, environ=None):
-    """Return the default clientside mod roster for 2026121602.
+def default_mods(source, worldedit_routing="local", extra_mods=True, environ=None,
+                 build=None, on_skip=None):
+    """Return the default clientside mod roster for the target build.
+
+    The target build is ``build`` (an id, a build number or a `builds.Build`),
+    else the ``PEBBLE_BUILD`` environment override, else identified from
+    `source` by its SHA-256.  Each roster entry declares its own per-build
+    table; a mod with no table for this build is skipped (``on_skip(name,
+    build_id)``, printed by default) so a partially ported roster still builds.
 
     `worldedit_routing` is "local" for our emulator (// WorldEdit is routed to
     dot commands) or "server" when playing through the proxy/official server
@@ -727,29 +809,45 @@ def default_mods(source, worldedit_routing="local", extra_mods=True, environ=Non
     Extra mods (see `load_extra_mods`) are appended after the built-in roster
     unless `extra_mods` is False or `PEBBLE_EXTRA_MODS` is explicitly empty.
     """
-    mods = [
-        creative_unlocker(),
-        test_realm(),
-        v_trigger(source),
-        tp_command(source),
-        god_mode(source),
-        slash_prefix(source, worldedit_routing),
-        pose_motion(source),
-        tpa_unlocker(),
-        chat_channels(source),
-        styled_chat_format(source),
-        summon_1602(source),
-        back_command(source),
-        no_splash(source),
+    target = builds.resolve(build, source, environ, strict=False)
+
+    def skip(name):
+        if on_skip is not None:
+            on_skip(name, target.id)
+        else:
+            print(f"skipped {name}: no table for build {target.id}")
+
+    roster = [
+        ("creative-unlocker", creative_unlocker, {}),
+        ("test-realm", test_realm, {}),
+        ("v-trigger", v_trigger, {}),
+        ("tp-command", tp_command, {}),
+        ("god-mode", god_mode, {}),
+        ("slash-prefix", slash_prefix, {"worldedit_routing": worldedit_routing}),
+        ("pose-motion", pose_motion, {}),
+        ("tpa-unlocker", tpa_unlocker, {}),
+        ("chat-channels", chat_channels, {}),
+        ("styled-chat-format", styled_chat_format, {}),
+        ("summon-1602", summon_1602, {}),
+        ("back-command", back_command, {}),
+        ("no-splash", no_splash, {}),
     ]
+    mods = []
+    for name, builder, options in roster:
+        mod = builder(source, build=target, **options)
+        if mod is None:
+            skip(name)
+            continue
+        mod["target_build"] = target.number
+        mods.append(mod)
     if extra_mods:
-        mods += load_extra_mods(source, environ)
+        mods += load_extra_mods(source, environ, build=target, on_skip=on_skip)
     return mods
 
 
-def archived_mods(source):
+def archived_mods(source, build=None):
     """Return archived mods kept available but excluded from the default roster."""
-    return [full_illumination(source)]
+    return [mod for mod in [full_illumination(source, build=build)] if mod]
 
 
 def main(argv=None):
@@ -761,6 +859,9 @@ def main(argv=None):
                         help="also export archived mods (not in the default roster)")
     parser.add_argument("--no-extra-mods", action="store_true",
                         help="skip extra mods (znw_pb-server mods/ (mods/znw submodule) and PEBBLE_EXTRA_MODS)")
+    parser.add_argument("--build", default=None, choices=builds.ids(),
+                        help="testing only: force the target build id instead of "
+                             "identifying --game by its SHA-256")
     args = parser.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
     game = args.game
@@ -770,9 +871,10 @@ def main(argv=None):
     if not game.is_file():
         raise SystemExit(f"Game executable not found: {game}")
     source = game.read_bytes()
-    mods = default_mods(source, extra_mods=not args.no_extra_mods)
+    builds.resolve(args.build, source)   # a clear error for an unrecognized exe
+    mods = default_mods(source, extra_mods=not args.no_extra_mods, build=args.build)
     if args.archived:
-        mods += archived_mods(source)
+        mods += archived_mods(source, build=args.build)
     for mod in mods:
         target = args.out / f"{mod['name']}.pbmod"
         if target.exists():

@@ -1,4 +1,17 @@
-# Goblin Trader / Frog Shopkeeper / Generic Shopkeeper dialogue — build 2026121602
+# Goblin Trader / Frog Shopkeeper / Generic Shopkeeper dialogue - build 2026121602
+
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+Every documented table and pool is **unchanged** in content (goblin greetings,
+farewells, chat; frog and generic shopkeeper greetings/farewells); only the
+addresses moved. The 2001 goblin chat table is exactly 14 records (the 1602
+15th record was a `src/villages.rs` `Location` reference, not dialogue). The
+`{arg1}` rewrites exist **only inside the language packs**, not in the live
+pool. Frog greeting variants and several shop tables are **unverified** for
+exact 2001 addresses. Full table list:
+[`docs/builds/2001/dialogue-character.md`](../../builds/2001/dialogue-character.md).
 
 Exact dialogue strings recovered from the `(ptr, len)` `&'static str` tables and packed
 string pools in `Pebble.exe` (SHA-256

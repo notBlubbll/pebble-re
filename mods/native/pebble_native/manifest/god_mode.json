@@ -1,0 +1,17 @@
+[
+  {
+    "id": "god_mode.damage",
+    "mod": "god-mode",
+    "hook_va": "0x1402A2BD0",
+    "original": "415741564155",
+    "entry": "function",
+    "resume_va": "0x1402A2BD6",
+    "original_export": "PEBBLE_ORIGINAL_GOD_MODE_DAMAGE",
+    "trampoline_export": "PEBBLE_TRAMP_GOD_MODE_DAMAGE",
+    "exclude_patches": [
+      ["god-mode", "damage-hook"]
+    ],
+    "builds": ["1602"],
+    "description": "Local damage/death immunity: at the entry of 0x1402A2BD0, return to the caller while the god flag is set or the realm (client+0x8570) is the Hall; otherwise replay the displaced prologue and continue at 0x1402A2BD6. Supersedes only god-mode/damage-hook; the chat stub that owns the flag stays."
+  }
+]

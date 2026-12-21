@@ -1,5 +1,10 @@
 # Pebble.exe — decompilation assessment
 
+> The Ghidra project that backed this assessment (`_re/ghidra_proj`, build
+> 2026121206) was deleted on 2026-12-21 because Binary Ninja is now the primary
+> RE tool. The findings and addresses below stand on their own as notes; no
+> database is needed to read them.
+
 The findings and addresses below refer to the **previous** executable, SHA256
 `5FAEE8DB2F796EFD1D1ECC3B363C9B47F87EB5B04D5AAF6512C6C076558270F3`.
 The previous binary is preserved locally under `_re/binaries/` by hash. The

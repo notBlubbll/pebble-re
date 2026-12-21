@@ -16,6 +16,21 @@
 //! Frame layout and alignment: entry `rsp % 16 == 8`, `sub rsp, 0xD8` makes it
 //! 16-aligned for the `movaps` spills and leaves `rsp % 16 == 0` before the
 //! handler `call` (correct Win64 call alignment).
+//!
+//! The same glue is correct for both supported entry shapes, because both are
+//! entered with `rsp % 16 == 8`:
+//!
+//! * [`Entry::Call`](crate::Entry) - the hook site is a `call`; the caller's
+//!   return address is on the stack.
+//! * [`Entry::Function`](crate::Entry) - the hook site is a function entry,
+//!   reached by the game's `call`; the launcher writes a `jmp` and does NOT
+//!   push a fake return address, so `ACTION_RETURN` `ret`s to the real caller
+//!   and `ACTION_CALL_ORIGINAL` jumps to a launcher-built continuation sled.
+//!
+//! Never push a fake return address before this glue: that turns the entry
+//! alignment into `rsp % 16 == 0`, the `movaps` spills fault, and the abort
+//! path would return to the fake address (the retired `hub_potlings.immune`
+//! design).  [`Entry::Jmp`](crate::Entry) is that unsafe legacy shape.
 
 /// Emit one trampoline.
 ///

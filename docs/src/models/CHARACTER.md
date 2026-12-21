@@ -16,6 +16,20 @@ image base `0x140000000`, SHA256
 > they are kept as historical notes and are **UNKNOWN** for 1602 unless stated.
 > The packed `look` masks (§2.1) are the same in both builds.
 
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+In build `2026122001` (54,460,928 bytes) the documented anchor strings moved
+(e.g. `settings.json` `0x142511d28` -> `0x1426e00f3`, `src/character.rs`
+`0x1425601c2` -> `0x142705626`; all in the build file). The model-key table is
+still **159 entries** at `0x14273AD60`, with **`stone_knight` added** and
+**`golem_boss_awake` removed**; `player` is still entry 0. The character-creator
+option-label pool moved and the packed runs suggest trimmed lists, but those
+list changes are **unverified**. The look decoder/encoder, head-mesh builder
+and settings loader were **not re-located** (assumed unchanged, unverified).
+Full table: [`docs/builds/2001/dialogue-character.md`](../../builds/2001/dialogue-character.md).
+
 **Headline:** appearance persists in exactly one place, the `character` object
 in `%APPDATA%\Pebble\settings.json`. On the wire it travels as one packed `u32`
 named `look` (12 fields, 2/3 bits each, LSB-first, exactly 32 bits).

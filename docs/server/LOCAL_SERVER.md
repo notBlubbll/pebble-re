@@ -11,6 +11,28 @@ Client and server state, captured packets, login tokens, webhook configuration,
 and real player appearances must remain private. The client can make writes
 outside its configured save root; complete isolation is not established.
 
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+A 2001 client (`2026122001`) was tested live against this 1602-era dev server:
+it starts, signs in, joins Home and the Hall and stays connected. What both
+servers must change to serve it:
+
+1. accept build `2026122001` in any build/version gate;
+2. handle (or explicitly log and ignore) 40 new client messages - `get_homes`,
+   `get_market`, `mailbox`, `put_work` and the rest of the work/traveler,
+   `op_*`, fishing and dungeon set;
+3. answer pre-login `ping` probes instead of `Log in first.` + close;
+4. confirm the `request` echo shape with one live client;
+5. keep the generic PB nonce+1 pong and add the new `PB*` record tags;
+6. tolerate `Snapshot.home_seed` (24 fields) if parsing progress JSON.
+
+Two of these are observed live (`get_homes`, `get_market`, `mailbox`,
+`put_work` were `(unhandled ...)`; the pre-login ping got `Log in first.`).
+Full list with evidence: [`docs/builds/2001/protocol-formats-saves.md`](../builds/2001/protocol-formats-saves.md)
+§8 and [`docs/builds/2001/vanilla-vs-server.md`](../builds/2001/vanilla-vs-server.md).
+
 Realm saves live in one folder per realm under `STATE`: `STATE/hall/edits.json`,
 `STATE/home_<owner>/edits.json`, and `STATE/realm_<dimension-key>/edits.json`
 (legacy flat `STATE/edits-*.json` files are migrated automatically on startup).

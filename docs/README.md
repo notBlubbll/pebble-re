@@ -17,6 +17,7 @@ not the order in which the notes happened to be written.
 | [`server/`](server/) | private/local servers, proxy, admin and website APIs | `_re/server.py`, `_re/proxy.py`, `_re/local_auth.py` |
 | [`mods/`](mods/) | clientside/proxy/private-server mods and commands | `mods/`, `MOD_COMMANDS.md` |
 | [`tooling/`](tooling/) | reverse-engineering method and address maps | `_re/*.py`, `Pebble.exe` |
+| [`builds/`](builds/2001/README.md) | per-build consolidated findings; currently build 2001 | the same client modules, for one release |
 
 ```
 docs/
@@ -41,6 +42,10 @@ docs/
   mods/                      MOD_COMMANDS.md, COMMANDS.md, CHAT_RESEARCH.md, MINECRAFT_LOOK.md
   tooling/                   OFFSETS.md, RETOOLS.md, RUST_SOURCE_MAP.md, RUST_MODULES.md,
                              NATIVE_MODS.md
+  builds/                    per-build consolidated findings
+    2001/                    README.md index; items, blocks, entities, dialogue,
+                             world, protocol/formats/saves, render/engine,
+                             loot, offsets, drift, vanilla-vs-server
 ```
 
 `mods/clientside/*.md` stays under `mods/`: those files document the patch
@@ -57,6 +62,9 @@ Classify by what the note is about, not by where it used to sit:
 3. **A private/local server, proxy or control API** -> `docs/server/`.
 4. **A clientside/proxy/server mod or command** -> `docs/mods/`.
 5. **RE method, offsets or tooling** -> `docs/tooling/`.
+6. **Findings about one specific build** -> `docs/builds/<build>/`, with an
+   index entry in that folder's `README.md`, and a short "Build 2001" section
+   in each affected module doc linking to it.
 
 Keep the historical uppercase file names (`WORLD.md`, `PROTOCOL.md`, ...);
 subfolders are lowercase module paths, matching Rust.

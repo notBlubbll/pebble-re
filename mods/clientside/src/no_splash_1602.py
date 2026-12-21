@@ -30,7 +30,8 @@ The startup marker ``startup.txt`` ("first frame shown") is written by the
 game's own startup path, not by this window, so startup timing is unchanged.
 This is also why the window-finding automation filters on
 ``IsWindowVisible``: a hidden splash no longer competes with the real
-"Pebble" title.  Exact 2026121602 build only (SHA-256 ddda...23bd).
+"Pebble" title. Builds 2026121602 and 2026122001 are supported (the 2001
+site and style are the per-build table below).
 """
 import hashlib
 
@@ -46,10 +47,34 @@ SPLASH_STYLE_VISIBLE = 0x90800201
 SPLASH_STYLE_HIDDEN = 0x80800201  # WS_VISIBLE (0x10000000) cleared
 SPLASH_STYLE_PATCH = bytes.fromhex("41b901028080")
 
+# Build 2001: the splash is a 480x150 cancellable startup dialog created by
+# 0x14098F450 with `mov r9d, 0x90800000` (WS_POPUP|WS_VISIBLE|WS_BORDER) at
+# 0x14098F526; the window is still the top-level STATIC window
+# (CreateWindowExW(0x88, "STATIC", NULL, ...)) and the only ShowWindow in the
+# function targets the "Keep waiting" child, so clearing WS_VISIBLE at creation
+# still hides the splash.  The original instruction occurs exactly once.
+BUILDS = {
+    "2001": {
+        "SOURCE_SHA256": "25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816",
+        "TARGET_BUILD": 2026122001,
+        "SPLASH_STYLE_VA": 0x14098F526,
+        "SPLASH_STYLE_ORIGINAL": bytes.fromhex("41b900008090"),
+        "SPLASH_STYLE_VISIBLE": 0x90800000,
+        "SPLASH_STYLE_HIDDEN": 0x80800000,
+        "SPLASH_STYLE_PATCH": bytes.fromhex("41b900008080"),
+    },
+}
 
-def make_patch():
-    """The style immediate with WS_VISIBLE cleared."""
-    return SPLASH_STYLE_PATCH
+
+def make_patch(table=None):
+    """The style immediate with WS_VISIBLE cleared.
+
+    ``table`` is a build overlay (``builds.ModTable``); without one the
+    module's own 1602 constants are used.
+    """
+    if table is None:
+        return SPLASH_STYLE_PATCH
+    return table.SPLASH_STYLE_PATCH
 
 
 def patch_image(source):

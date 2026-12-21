@@ -1,0 +1,100 @@
+"""Offline tests for the launcher's build switch (--build 2001); no game starts.
+
+The 2001 executable is only read (never launched): the dry run verifies the
+per-build mod tables, and the launch test replaces `memory_patch.launch_patched`
+with a fake so only the environment the launcher would pass is inspected.
+"""
+import contextlib
+import io
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+from mods.clientside.src import builds, launcher
+
+
+def _build_exe(build_id):
+    try:
+        return builds.by_id(build_id).find_exe()
+    except builds.UnknownBuild:
+        return None
+
+
+EXE_2001 = _build_exe("2001")
+HAVE_2001 = EXE_2001 is not None and EXE_2001.is_file()
+HAVE_1602 = _build_exe("1602") is not None and _build_exe("1602").is_file()
+
+
+class DryRunTests(unittest.TestCase):
+    @unittest.skipUnless(HAVE_2001, "2001 executable not installed")
+    def test_dry_run_targets_2001_and_skips_mods_without_a_table(self):
+        stream = io.StringIO()
+        with contextlib.redirect_stdout(stream):
+            code = launcher.main(["--dry-run", "--build", "2001", "--game", str(EXE_2001),
+                                  "--no-extra-mods"])
+        self.assertEqual(code, 0)
+        text = stream.getvalue()
+        self.assertIn("Build 2001 (2026122001)", text)
+        self.assertIn("no table for build 2001", text)
+        self.assertIn("Verified 0 patches from 0 mod(s)", text)
+
+    @unittest.skipUnless(HAVE_1602, "1602 executable not installed")
+    def test_dry_run_without_a_build_stays_on_1602(self):
+        stream = io.StringIO()
+        with contextlib.redirect_stdout(stream):
+            code = launcher.main(["--dry-run", "--game", str(_build_exe("1602")),
+                                  "--no-extra-mods"])
+        self.assertEqual(code, 0)
+        self.assertIn("Build 1602 (2026121602)", stream.getvalue())
+
+
+class PresetSafetyTests(unittest.TestCase):
+    def test_local_preset_refuses_a_non_default_build_without_saves(self):
+        for build in builds.ids():
+            if build == builds.DEFAULT_ID:
+                continue
+            with self.subTest(build=build), self.assertRaises(SystemExit):
+                launcher.main(["--dry-run", "--local", "--build", build, "--no-extra-mods"])
+
+
+class LaunchEnvironmentTests(unittest.TestCase):
+    class FakeGame:
+        pid = 4242
+
+        def wait(self):
+            return 0
+
+    def launch_env(self, extra):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(launcher.pbmod, "apply_mods",
+                                  side_effect=lambda source, mods: (source, [])), \
+                mock.patch.object(launcher.memory_patch, "launch_patched",
+                                  return_value=self.FakeGame()) as launch:
+            code = launcher.main(
+                ["--launch", "--game", str(EXE_2001), "--assets",
+                 str(EXE_2001.parent / "assets"), "--saves", tmp,
+                 "--no-extra-mods", *extra])
+            self.assertEqual(code, 0)
+        return launch.call_args.args[2]
+
+    @unittest.skipUnless(HAVE_2001, "2001 executable not installed")
+    def test_2001_launch_turns_off_vendor_diagnostics(self):
+        env = self.launch_env(["--build", "2001"])
+        self.assertEqual(env["PEBBLE_NO_DIAGNOSTICS"], "1")
+        self.assertNotIn("PEBBLE_RESET_GPU", env)
+
+    @unittest.skipUnless(HAVE_2001, "2001 executable not installed")
+    def test_reset_gpu_is_opt_in(self):
+        env = self.launch_env(["--build", "2001", "--reset-gpu"])
+        self.assertEqual(env["PEBBLE_RESET_GPU"], "1")
+
+    @unittest.skipUnless(HAVE_2001, "2001 executable not installed")
+    def test_the_build_is_identified_from_the_exe_hash(self):
+        env = self.launch_env(["--reset-gpu"])  # no --build: identify by SHA-256
+        self.assertEqual(env["PEBBLE_NO_DIAGNOSTICS"], "1")
+        self.assertEqual(env["PEBBLE_RESET_GPU"], "1")
+
+
+if __name__ == "__main__":
+    unittest.main()
