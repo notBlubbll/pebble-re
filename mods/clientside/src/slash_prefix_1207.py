@@ -1005,10 +1005,15 @@ def _h2001_at(name):
 #: table (LOCAL_ROWS), never by slash-prefix itself: slash-prefix only patches
 #: the scan code, so row claims can be applied in any mod order.
 LOCAL_SCAN_ADDRESS = 0x1431DD710            # file-backed zero .pdata padding
-LOCAL_TABLE_ADDRESS = LOCAL_SCAN_ADDRESS + 0x80
+LOCAL_SCAN_ADDRESS = 0x1431DD710            # file-backed zero .pdata padding
+#: The row table lives in the .rdata padding cave (0x130 zero bytes): the
+#: .pdata cave has no room for more rows next to the miss router, and seven
+#: 16-byte rows are 0x70 bytes.
+LOCAL_TABLE_ADDRESS = 0x142E0AAB0
 LOCAL_ROW_SIZE = 16
-LOCAL_TABLE_ROWS = 5
-LOCAL_ROWS = {"godmode": 0, "god": 1, "heal": 2, "back": 3, "kill": 4}
+LOCAL_TABLE_ROWS = 7
+LOCAL_ROWS = {"godmode": 0, "god": 1, "heal": 2, "back": 3, "kill": 4,
+              "summon": 5, "s": 6}
 #: Miss router (jmp [cont]) and the send-site replay, in the .pdata tail.
 MISS_ROUTER_ADDRESS = 0x1431DD7E4
 SEND_REPLAY_ADDRESS = 0x1431DD7EA

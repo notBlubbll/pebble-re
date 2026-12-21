@@ -143,13 +143,16 @@ def tp_command(source, build=None):
         "version": "0.3.0",
         "target_build": target.number,
         "target_sha256": bridge.SOURCE_SHA256,
-        "description": ("Intercepts .tp <x> <y> <z> and /tp <x> <y> <z> (and ~ "
+                "description": ("Intercepts .tp <x> <y> <z> and /tp <x> <y> <z> (and ~ "
                         "relative coordinates) on the chat submit path and calls the "
                         "client's local coordinate-teleport routine directly, with no "
-                        "operator/state gate. The player-name form .tp <name> / /tp "
-                        "<name> snaps to an online player's pose in the same realm "
-                        "without a teleport request. The client then streams its new "
-                        "pose upstream like normal movement."),
+                        "operator/state gate. On 1602 the player-name form .tp <name> / "
+                        "/tp <name> snaps to an online player's pose in the same realm "
+                        "without a teleport request; on 2001 the client has no stable "
+                        "remote pose store, so that form is forwarded to the server, "
+                        "which owns every pose and resolves it same-realm only. The "
+                        "client then streams its new pose upstream like normal movement."),
+
         "patches": [
             {"name": "stub", "va": bridge.STUB_ADDRESS,
              "original": bytes(len(bridge.STUB)), "patch": bridge.STUB},
@@ -253,10 +256,14 @@ def slash_prefix(source, worldedit_routing="local", build=None):
     if target.id == "2001":
         scan = bridge.LOCAL_SCAN
         scan_offset = pe.get_offset_from_rva(bridge.LOCAL_SCAN_ADDRESS - bridge.IMAGE_BASE)
+        table_offset = pe.get_offset_from_rva(bridge.LOCAL_TABLE_ADDRESS - bridge.IMAGE_BASE)
         table_size = bridge.LOCAL_ROW_SIZE * bridge.LOCAL_TABLE_ROWS
-        if source[scan_offset:scan_offset + len(scan) + table_size] != bytes(len(scan) + table_size):
+        if source[scan_offset:scan_offset + len(scan)] != bytes(len(scan)):
             raise ValueError("expected empty .pdata padding is unavailable "
-                             "for the local-command scan/table")
+                             "for the local-command scan")
+        if source[table_offset:table_offset + table_size] != bytes(table_size):
+            raise ValueError("expected empty .rdata padding is unavailable "
+                             "for the local-command table")
         extra_patches = [
             {"name": "pdata-executable", "offset": pdata.get_file_offset() + 0x24,
              "original": struct.pack("<I", pdata.Characteristics),
@@ -620,7 +627,7 @@ def tpa_unlocker(source=None, build=None):
 
 
 def summon_1602(source, build=None):
-    """Package the 1602 /summon (mob spawn + sim sync) hook."""
+    """Package the /summon (mob spawn + sim sync) hook for 1602 and 2001."""
     import pefile
     from . import summon_1602 as module
 
@@ -636,30 +643,47 @@ def summon_1602(source, build=None):
         raise ValueError("expected empty .rdata padding is unavailable")
     if source[table_off:table_off + len(table)] != bytes(len(table)):
         raise ValueError("expected empty .rdata table space is unavailable")
-    hook = pe.get_offset_from_rva(bridge.HOOK - bridge.IMAGE_BASE)
-    if source[hook:hook + len(bridge.ORIGINAL)] != bridge.ORIGINAL:
-        raise ValueError("unexpected original chat hook instructions")
+    patches = [
+        {"name": "stub", "va": bridge.STUB_ADDRESS,
+         "original": bytes(len(bridge.STUB)), "patch": bridge.STUB},
+        {"name": "name-table", "va": bridge.TABLE_ADDRESS,
+         "original": bytes(len(table)), "patch": table},
+    ]
+    if target.id == "2001":
+        # No hook patch: slash-prefix's local-command table owns the entry and
+        # this mod claims its rows (see local_rows).
+        patches += local_rows(bridge)
+        description = (
+            "Implements /summon <mob> and /s <mob> (and .summon/.s once dot "
+            "lines reach the local command chain) by spawning a mob into the "
+            "2001 local simulation (0x140abbf00, container client+0x4c0, "
+            "registry client+0xfbf0) and sending the SUMMON_SYNC ping "
+            "(discriminant 0x69) so the server promotes this client to mob "
+            "authority. Command rows are claimed in slash-prefix's 2001 "
+            "local-command table. The critter collection has no located 2001 "
+            "spawner yet, so critter names fall through.")
+    else:
+        hook = pe.get_offset_from_rva(bridge.HOOK - bridge.IMAGE_BASE)
+        if source[hook:hook + len(bridge.ORIGINAL)] != bridge.ORIGINAL:
+            raise ValueError("unexpected original chat hook instructions")
+        patches.append({"name": "hook", "va": bridge.HOOK,
+                        "original": bridge.ORIGINAL,
+                        "patch": bridge.make_hook_jump()})
+        description = (
+            "Implements /summon <mob> (via the .s prefix rewritten by "
+            "slash-prefix) and .s <mob> by spawning a mob into the 1602 "
+            "local simulation (0x140cd6670), or a critter/pig through "
+            "the 0x3b8 collection spawner (0x140c9ded0), and sending the "
+            "SUMMON_SYNC ping so the server promotes this client to mob "
+            "authority. Critter names: pig, skeleton, red_skeleton, "
+            "goblin, mage, goblin_mage, horse, deer.")
     return {
         "name": "summon-1602",
-        "version": "0.2.0",
+        "version": "0.3.0",
         "target_build": target.number,
         "target_sha256": bridge.SOURCE_SHA256,
-        "description": ("Implements /summon <mob> (via the .s prefix rewritten by "
-                        "slash-prefix) and .s <mob> by spawning a mob into the 1602 "
-                        "local simulation (0x140cd6670), or a critter/pig through "
-                        "the 0x3b8 collection spawner (0x140c9ded0), and sending the "
-                        "SUMMON_SYNC ping so the server promotes this client to mob "
-                        "authority. Critter names: pig, skeleton, red_skeleton, "
-                        "goblin, mage, goblin_mage, horse, deer."),
-        "patches": [
-            {"name": "stub", "va": bridge.STUB_ADDRESS,
-             "original": bytes(len(bridge.STUB)), "patch": bridge.STUB},
-            {"name": "name-table", "va": bridge.TABLE_ADDRESS,
-             "original": bytes(len(table)), "patch": table},
-            {"name": "hook", "va": bridge.HOOK,
-             "original": bridge.ORIGINAL,
-             "patch": bridge.make_hook_jump()},
-        ],
+        "description": description,
+        "patches": patches,
     }
 
 

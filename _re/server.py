@@ -4242,6 +4242,69 @@ def teleport_player(c, state, pos):
     return True
 
 
+def coordinate_token(token):
+    """True when a `/tp` argument is meant as a coordinate, not a player name."""
+    token = (token or "").strip()
+    if not token:
+        return False
+    if token[0] in "~^":
+        return True
+    try:
+        float(token)
+    except ValueError:
+        return False
+    return True
+
+
+def teleport_to_player(c, state, arg_text):
+    """`.tp <player>`: move next to an online player in the SAME realm.
+
+    The server owns every player's pose and realm, so the player form works on
+    every client build (on 2001 the client has no stable remote-pose store).
+    This never joins another realm and never moves the target.
+    """
+    name = (arg_text or "").strip()
+    if len(name) >= 2 and name[0] in ("'", '"') and name[-1] == name[0]:
+        name = name[1:-1].strip()
+    target, matches = resolve_online_player(name)
+    if target is None:
+        if matches:
+            names = ", ".join(sorted(peer["name"] for peer in matches))
+            command_notice(c, state, f"Several players match '{name}': {names}.")
+        else:
+            command_notice(c, state, f"No player named {name}.")
+        return
+    if target["id"] == state["id"]:
+        command_notice(c, state, "You cannot teleport to yourself.")
+        return
+    here = state.get("realm") or {"kind": "hall"}
+    there = target.get("realm") or {"kind": "hall"}
+    if realm_key(here) != realm_key(there):
+        command_notice(c, state, f"{target['name']} is not in this world.")
+        return
+    pos = target.get("pos")
+    if not (isinstance(pos, list) and len(pos) == 3
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                    and math.isfinite(v) for v in pos)):
+        command_notice(c, state, "Their position is not available yet.")
+        return
+    # One block to the side: outside the target's collision box, never inside.
+    dest = [float(pos[0]) + 1.0, float(pos[1]), float(pos[2])]
+    state["pos"] = dest
+    send(c, {"type": "teleported", "target": dest})
+    broadcast_pose(state)
+    command_notice(c, state, f"Teleported to {target['name']}.")
+
+
+def tp_command(c, state, parts, arg_text=""):
+    """Route `.tp`/`/tp`: coordinates when the first argument is one, else a player."""
+    first = parts[1] if len(parts) > 1 else ""
+    if first and not coordinate_token(first):
+        teleport_to_player(c, state, arg_text or " ".join(parts[1:]).strip())
+    else:
+        teleport_player(c, state, parse_tp_position(parts, state))
+
+
 def teleport_vertical(c, state, parts, direction):
     """`/up <n>` / `/down <n>`: vertical `/tp ~ ~±n ~` from the latest pose."""
     name = "/up" if direction > 0 else "/down"
@@ -4459,7 +4522,7 @@ def dot_command(c, state, text):
     elif head in (".setspawn", ".spawnpoint") and len(parts) == 1:
         set_spawn_here(c, state)
     elif head == ".tp":
-        teleport_player(c, state, parse_tp_position(parts, state))
+        tp_command(c, state, parts, arg_text)
     elif head in (".up", ".down"):
         teleport_vertical(c, state, parts, 1 if head == ".up" else -1)
     elif head in (".tpa", ".tpahere"):
@@ -6399,7 +6462,7 @@ def handle(c, addr):
                     elif slash_cmd in ("setspawn", "spawnpoint") and len(slash_parts) == 1:
                         set_spawn_here(c, state)
                     elif slash_cmd == "tp":
-                        teleport_player(c, state, parse_tp_position(slash_parts, state))
+                        tp_command(c, state, slash_parts)
                     elif slash_cmd in ("up", "down"):
                         teleport_vertical(c, state, slash_parts, 1 if slash_cmd == "up" else -1)
                     elif slash_cmd in ("tpa", "tpahere", "tpaccept", "tpdeny"):
@@ -6445,7 +6508,7 @@ def handle(c, addr):
                     elif cmd in ("setspawn", "spawnpoint") and len(parts) == 1:
                         set_spawn_here(c, state)
                     elif cmd == "tp":
-                        teleport_player(c, state, parse_tp_position(parts, state))
+                        tp_command(c, state, parts)
                     elif cmd in ("up", "down"):
                         teleport_vertical(c, state, parts, 1 if cmd == "up" else -1)
                     elif cmd in ("tpa", "tpahere", "tpaccept", "tpdeny"):

@@ -241,14 +241,17 @@ CAVES = {
         "pdata_padding": Cave(
             "pdata_padding", 0x1431DD710, 0xF0, ".pdata", status="proposed",
             slots=_slots(("slash-prefix", "local-command-scan", 0x0, 0x74),
-                         ("slash-prefix", "local-command-table", 0x80, 0x50),
                          ("slash-prefix", "local-command-miss", 0xD4, 0x6)),
             note="2001 pre-dispatch local-command choke point: the scan runs "
                  "from the first chat hook (slash-prefix main stub) AND from the "
-                 "plain T-chat send site; table rows are claimed by god-mode "
-                 "and back-command; .pdata is marked executable by the plan"),
+                 "plain T-chat send site; the row table lives in rdata_padding "
+                 "so more commands (summon/s) fit; .pdata is marked executable "
+                 "by the plan"),
         "rdata_padding": Cave(
-            "rdata_padding", 0x142E0AAB0, 0x130, ".rdata", status="proposed"),
+            "rdata_padding", 0x142E0AAB0, 0x130, ".rdata", status="proposed",
+            slots=_slots(("slash-prefix", "local-command-table", 0, 0x70)),
+            note="2001 local-command rows (7 * 16 bytes), claimed by god-mode, "
+                 "back-command and summon-1602 through their BUILDS tables"),
         "xdata_padding": Cave(
             "xdata_padding", 0x1433C5B54, 0x4AC, ".xdata", status="proposed",
             slots=_slots(("slash-prefix", "stub", 0, 0x7E),

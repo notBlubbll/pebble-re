@@ -217,14 +217,18 @@ validation, world state, and damage it chooses to send.
   movement.
 - Requires exactly three coordinate tokens. Malformed forms are left to the
   normal chat path; the proxy replies `Use .tp <x> <y> <z> (~ for here)`.
-- The one-token form `.tp <player>` / `/tp <player>` teleports instantly to
-  that player's pose with no `teleport_request` / `teleport_accept`: the name
-  is resolved in the client's online roster (exact name or unique prefix,
-  case-insensitive, the same rule `.tpa` uses) and the pose is taken from the
-  client's remote-player entry. Replies: `Teleported to <name>.`,
-  `<name> is not in this world.` (target not among the remote players), or
-  `No player named <name>.` (no unique roster match). It is handled locally
-  and never reaches the emulator as a dot command.
+- The one-token form `.tp <player>` / `/tp <player>`: on **1602** the client
+  mod teleports instantly to that player's pose with no `teleport_request` /
+  `teleport_accept`: the name is resolved in the client's online roster (exact
+  name or unique prefix, case-insensitive, the same rule `.tpa` uses) and the
+  pose is taken from the client's remote-player entry. Replies on 1602:
+  `Teleported to <name>.`, `<name> is not in this world.` (target not among the
+  remote players), or `No player named <name>.` (no unique roster match). On
+  **2001** the client does not consume the name form: the server owns it (see
+  the 2001 bullet below), so the line reaches the emulator as a dot command
+  and is answered there. There is no permission gate: this is a private-server
+  cheat command.
+
 - Without `tp-command`, the proxy can parse `.tp` and reply, but the stock
   client ignores its own id in pose frames, so the proxy alone does not
   reliably move the player.
@@ -235,15 +239,25 @@ validation, world state, and damage it chooses to send.
   unchanged. The 2001 tables stay Python.
 - **Build 2001:** `.tp x y z` is ported (hook `0x1400793A2`, teleport routine
   `0x14007C050`, stub in the `.reloc` mapped tail at `0x1433F6800`). The
-  one-token `.tp <player>` form is **not ported**: the 2001 remote-player
-  render entry has no evidenced location, so the 2001 player stub only prints
-  `.tp <player> is not available on this build.` and the name form is left
-  alone. Its 2001 stub/data are at `0x142FBC800` / `0x14313F8D0` (the earlier
-  `.data`/`.rdata` proposals were not free at runtime). The 2001 online roster
-  is `client+0xB728` (0x50-byte records: id `+0x28`/`+0x30`, name
-  `+0x40`/`+0x48`), and `client+0xD9B0` is the dimension directory (0x180-byte
-  records), not a player list - see
-  [`docs/builds/2001/remote-players.md`](../builds/2001/remote-players.md).
+  one-token `.tp <player>` form is **server-side**: the 2001 client has no
+  evidenced remote-player pose store (the roster is `client+0xB728`, but no
+  stable pose container is reachable from it - see
+  [`docs/builds/2001/remote-players.md`](../builds/2001/remote-players.md)),
+  so the 2001 player stub only classifies the line: one non-coordinate token
+  is handed back to the dispatcher (no local reply, no local snap) and the
+  server resolves it. The server keeps every player's pose and realm, so it
+  answers same-realm only: `Teleported to <name>.` after a `teleported` frame
+  to the target's pose plus one block to the side, `No player named <name>.`,
+    `Several players match '<name>': <matches>.`, `<name> is not in this world.`,
+  `You cannot teleport to yourself.`, or
+  `Their position is not available yet.`. It never sends a `teleport_request`,
+
+  never moves the target and never joins another realm. Its 2001 stub/data are
+  at `0x142FBC800` / `0x14313F8D0` (the earlier `.data`/`.rdata` proposals were
+  not free at runtime). The 2001 online roster is `client+0xB728` (0x50-byte
+  records: id `+0x28`/`+0x30`, name `+0x40`/`+0x48`), and `client+0xD9B0` is the
+  dimension directory (0x180-byte records), not a player list.
+
 - **1602 anchors:** hook `0x14003FB60` (offline arm `0x140041696`);
   `tp.teleport_routine = 0x14006F1C0` (was `0x140077E20`). Position /
   previous / velocity are `0x14550` / `0x1455C` / `0x14568` (was
@@ -296,6 +310,15 @@ proxy's item-entity mirror.
   36-entry table at `0x141F366B0` and could spawn mobs client-side. That
   implementation is 1207-pinned and not part of the 1602 default set; the
   1207 mob name/id lists do not apply to 1602.
+- **Build 2001:** `summon-1602` 0.3.0 ports the mob path: the spawner is
+  `0x140ABBF00` (`client+0x4C0` container, `client+0xFBF0` registry,
+  `client+0x19D9C` position) and the `SUMMON_SYNC` ping uses discriminant
+  `0x69` through `0x140FC7220` (`client+0x6B08`). There is no dedicated chat
+  hook: the command claims rows 5 (`summon`) and 6 (`s`) in slash-prefix's
+  2001 local-command table, so `.s`, `.summon`, `/s` and `/summon` all reach
+  the same handler. The critter collection has no located 2001 spawner yet,
+  so critter names fall through. Recipe:
+  [`docs/builds/2001/mob-spawn.md`](../builds/2001/mob-spawn.md).
 
 ### Slash-prefix direct commands
 
@@ -627,7 +650,7 @@ select the shape; see [`docs/server/LOCAL_SERVER.md`](../server/LOCAL_SERVER.md)
 | `.hall`, `/hall` | emulator dot command | Join the real (official) Hall read-only, replying `Joining the real Hall`. Same Hall wire shape as `.hub` (the client renders its built-in Hall base) but a separate `hall:real-hall` storage key, so it shows only the official overlay (`PEBBLE_REAL_HALL_CELLS`; default `_re/hall_cells.txt` when captured, otherwise empty = the client's baked-in Hall) and none of our edits, signs, chests or portals. `joined` mirrors the official Hall (`editable:false`) and the server sends NO `teleported` (any teleport into the real Hall makes the client drop the connection); with `slash-prefix`, `/hall` arms the same client-side Hall-spawn snap as `/hub` before becoming `.hall`. Block and sign edits are rejected with `The real Hall is read-only.` and the client's change is reverted. The Hub portal inside the real Hall previews OUR Hub (one bounded `realm_peek` page) and entering it joins OUR Hall like `.hub`; `/hub`, `.home` and `.go` keep their normal meaning. |
 | `.killall`, `/killall` | emulator dot command | Kill all mobs in the current world: broadcasts the `\x01\x04killall` marker to every joined client in the realm; `chat_notice` (znw extra mod) clears the local mob Vec length (`client+0x420` on 1602, `client+0x4E0` on 2001 - the mob container moved to `client+0x4C0`), the authority's next `mob_frame` syncs followers, and the command prints `Killed all mobs.`. |
 | `.pos`, `.coords` | emulator dot command | Report the player's current coordinates (`Position: x, y, z`) in chat; `/pos` and `/coords` reach it after slash-prefix rewriting. |
-| `.tp <x> <y> <z>` | emulator dot command | Teleport with absolute or `~` relative coordinates and print `Teleported to x, y, z.`; `/tp` reaches it after slash-prefix rewriting (the `tp-command` client mod also teleports locally). |
+| `.tp <x> <y> <z>`, `.tp <player>` | emulator dot command | Coordinates: teleport with absolute or `~` relative coordinates and print `Teleported to x, y, z.`; `/tp` reaches it after slash-prefix rewriting (the `tp-command` client mod also teleports coordinates locally). Player: resolve an online player (exact id, exact name, unique prefix; ambiguous prefixes list every match) and, only in the same realm, send `teleported` to their pose plus one block to the side and print `Teleported to <name>.`. Other replies: `No player named <name>.`, `Several players match '<name>': ...`, `<name> is not in this world.`, `You cannot teleport to yourself.`, `Their position is not available yet.`. Never sends `teleport_request` and never moves the target. No permission gate (private-server cheat command). On 2001 this is the only player form: the client forwards it. |
 | `.up <n>`, `.down <n>` | emulator dot command | Move `n` blocks straight up/down (1-1024) from the latest position through the `.tp` path: same `teleported` frame and `Teleported to x, y, z.` reply. `/up <n>` and `/down <n>` reach it after slash-prefix rewriting. |
 | `.setspawn`, `.spawnpoint` | emulator dot command | Save the current position as the current realm's spawn (`STATE/<realm>/spawn.json`, e.g. `STATE/hall/spawn.json`) and print `Hall spawn set to x, y, z.` (or `Spawn point set to ...`). With `slash-prefix`, the client first updates its canonical spawn `0x1474C`/`0x14754`, respawn copy `0x14404`/`0x1440C` and Hall spawn data, then forwards the dot command. |
 | `//pos1`, `//pos2` | emulator dot command (admin-only) | Set WorldEdit corner 1/2 to the block under your current pose (`floor(x/y/z)`). In local routing the client slash-prefix mod rewrites these to `.pos1`/`.pos2`; the server also accepts raw `//` chat. In server routing the raw `//` line is left to the server's WorldEdit. Both corners must be set in the current realm. |
@@ -681,7 +704,7 @@ path; these are local-emulator conveniences, not official-server mods.
 | `tpa-unlocker` | 1.2.0 | 6 | Bypasses Magic Mirror gates for `/tpa`, `/visit`, `/home` and the friends panel. |
 | `chat-channels` | 0.1.0 | 1 | Forces channel-aware chat sending (`channel_chat` with Global/World/Friends flags) instead of untagged `chat`. |
 | `styled-chat-format` | 0.3.0 | 9 | Rewrites native `styled_chat` entries to colored `Name >> Text` with portraits; adds four native gradient palettes; marks `.rdata` executable and enables section-sign colors. The entry formatter is ported to Rust (`styled_chat_format.format`, opt-in via `--native-mods`); the gradient hooks stay Python. |
-| `summon-1602` | 0.2.0 | 3 | Client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26`, plus `SUMMON_SYNC` ping. |
+| `summon-1602` | 0.3.0 | 3 (1602) / 4 (2001) | Client-side `/summon <mob>` / `.s <mob>` for the 27 known mob kinds `0..26`, plus `SUMMON_SYNC` ping; 2001 mob path through slash-prefix's local-command rows. |
 | `back-command` | 0.1.0 | 3 | `.back`/`/back` returns to the last death point when still in the same realm; `.kill`/`/kill` dies through the client's own damage/death path. |
 | `no-splash` | 0.1.0 | 1 | Hides the native `Loading Pebble…` startup window by clearing `WS_VISIBLE` on its `CreateWindowExW` style; window, thread, message loop and teardown stay intact. |
 | `native-rust` (experimental) | 0.1.0 | 11 hooks | Opt-in compiled Rust native mods from `mods/native/pebble_native` (`--native-mods`): `hub_snowman.immune` (Hub snowman hit immunity), `hub_snowman.rightclick` (right-click speech nop, native hook on 1602), five `hub_preview.*` hooks (Hall portal preview shows OUR Hub), `hub_online_list_style.self_name` (online-list self name in donator orange; on by default on 1602, `--no-native` restores the Python wrapper), `hub_night_vision.hall_effect` (Hall Night Vision refresh, 1602), `god_mode.damage` and the retired `hub_potlings.immune`. Server-owned Rust sources live in znw_pb-server `mods/<name>/native/`. Off by default except hooks that declare themselves ready; `--copy` unsupported. |

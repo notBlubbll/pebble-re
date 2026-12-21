@@ -88,14 +88,14 @@ default roster (opt in with `--archived`):
 | `creative-unlocker` | 24 | local command gates (`/day`, `/night`, `/time`, `/weather`, `/visit`, operator block) + creative-inventory unlock |
 | `test-realm` | 1 | optional `/test` owner-gate bypass (unverified) |
 | `v-trigger` | 2 | experimental `/v` trigger (reserved ping nonce read by the proxy/emulator as a vanish toggle) |
-| `tp-command` | 2 | `.tp` / `/tp` coordinate teleport (including `~` relative coordinates) |
+| `tp-command` | 4 | `.tp` / `/tp` coordinate teleport (including `~` relative coordinates) and the 1602 player-name form (2001 forwards `.tp <player>` to the server) |
 | `god-mode` | 3 | `.godmode` / `.god` damage immunity + `.heal` |
 | `slash-prefix` | 16 | single `/` custom-command prefix, `/c`, `/s`, `/fly`, `/gold`, `/spawn`, `/setspawn`/`/spawnpoint`, `/clearchat`/`/cc`/`/cls`, `/summon` -> `.s`, `/hub` routing; `//` WorldEdit routing (incl. `//replace`) only in local routing - server routing leaves `//` untouched |
 | `pose-motion` | 1 | always sends `pose_motion` with the packed motion u64 (including head pitch) |
 | `tpa-unlocker` | 6 | Magic Mirror gates for `/tpa`, the `/visit` helper, `/home` and the friends panel |
 | `chat-channels` | 1 | forces the channel-aware send branch so Global/World/Friends selections send `channel_chat` with flags |
 | `styled-chat-format` | 9 | rewrites native `styled_chat` entries to colored `Name >> Text` with portraits, adds four native gradient palettes; marks `.rdata` executable |
-| `summon-1602` | 3 | client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26` plus `SUMMON_SYNC` ping |
+| `summon-1602` | 3 (1602) / 4 (2001) | client-side `/summon <mob>` / `.s <mob>` for the 27 known mob kinds `0..26` plus `SUMMON_SYNC` ping; the 2001 port claims slash-prefix's local-command rows |
 | `no-splash` | 1 | hides the native `Loading Pebble…` startup window by clearing `WS_VISIBLE`; its thread, message loop and teardown stay intact |
 
 ### Archived mods
