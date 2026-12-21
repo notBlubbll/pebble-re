@@ -3,6 +3,11 @@
 Per-source-file HLIL for the first-party Rust modules of the 1602 client, built
 from the panic-site source map.
 
+> The output tree is regenerated for each client build and is **not checked
+> in** (the 1602 generation was removed when build 2001 landed). The counts
+> below describe the 1602 generation; see
+> [`UPDATING.md`](UPDATING.md) for the regeneration steps.
+
 ## What was produced
 
 | artifact | contents |

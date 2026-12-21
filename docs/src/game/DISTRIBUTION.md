@@ -114,7 +114,7 @@ the updater block.) The server can also push `update_required`
 
 `gpu.txt` is built from the config dir and read back by `gpu_txt_read`
 (`0x140bf3280` in 2026121602; `0x140b0ea10` in 2026121203,
-`_re/decompiled/gpu_txt_read__140b0ea10.c:43`) and parsed by
+`_re/decompiled/gpu_txt_read__140b0ea10.c:43` - 1602 dump, removed; regenerate) and parsed by
 `gpu_txt_parse_directives` (`0x140bf2ae0` in 2026121602; `0x140b0e270` in
 2026121203; see `docs/src/render/BACKENDS.md`). On the no-GPU Windows VM, 1602 `use dx12`
 selects WARP and can hang ~250 s before crashing; `use vulkan` with Mesa

@@ -13,6 +13,10 @@ mirroring the real source tree (`_re/decompiled/rust/` is the root):
 `INDEX.md` stays at `_re/decompiled/rust/INDEX.md` and links each module with a
 path relative to that root (e.g. `src/dims/cache.rs.c`).
 
+The output tree is derived data and is not checked in: it is regenerated for
+each client build (see `docs/tooling/UPDATING.md`).  `check` reports "not
+generated for this build" instead of failing when the tree is absent.
+
 Each file starts with a module header (counts, address range, panic lines) and
 then every function in address order, preceded by a banner with its address,
 size, panic lines, attribution basis and call-graph degree.
@@ -42,7 +46,9 @@ OUT_DIR = os.path.join("_re", "decompiled", "rust")
 CACHE_DIR = os.path.join(OUT_DIR, ".cache")
 SUMMARY_JSON = os.path.join(CACHE_DIR, "summary.json")
 ANGR_PY = r"C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\tools\angr-venv\Scripts\python.exe"
-PINNED_EXE = r"C:\Users\User\AppData\Local\Temp\opencode\Pebble-2026121602\Pebble\Pebble.exe"
+PINNED_EXE = os.environ.get(
+    "PEBBLE_EXE",
+    r"C:\Users\User\AppData\Local\Temp\opencode\Pebble-2026121602\Pebble\Pebble.exe")
 CALL_RE = re.compile(r"\bsub_([0-9a-fA-F]+)\b")
 
 
@@ -249,6 +255,7 @@ def save_summary(summary: dict) -> None:
 
 
 def write_index(summary: dict) -> None:
+    os.makedirs(OUT_DIR, exist_ok=True)
     mods = summary["modules"]
     rows = sorted(mods.values(), key=lambda m: -m["functions"])
     total_funcs = sum(m["functions"] for m in rows)
@@ -304,12 +311,19 @@ def cmd_plan(args) -> int:
         shown += 1
         print(f"{old} -> {new}  ({len(mods.get(file, []))} funcs)")
     print(f"{shown} module(s)")
+    if shown == 0 and not args.all:
+        print("no pseudocode generated for this build; "
+              "`plan --all` lists the full module mapping")
     return 0
 
 
 def cmd_check(args) -> int:
     """Verify the output tree against the module map (no Binary Ninja needed)."""
     mods = load_modules()
+    if not os.path.isdir(OUT_DIR):
+        print("check: not generated for this build "
+              f"({OUT_DIR} is absent); run `dump` after opening the new exe")
+        return 0
     problems: list[str] = []
     expected: dict[str, str] = {}
     for file in mods:
@@ -334,6 +348,9 @@ def cmd_check(args) -> int:
         if os.path.isfile(os.path.join(OUT_DIR, old)):
             problems.append(f"flat file still present: {old} (should be {module_filename(file)})")
     print(f"check: {len(existing)} output files, {len(expected)} source paths in the map")
+    if not existing:
+        print("check: not generated for this build (no pseudocode files); run `dump`")
+        return 0
     for problem in problems:
         print("  " + problem)
     return 1 if problems else 0

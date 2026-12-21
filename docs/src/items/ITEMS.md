@@ -1414,7 +1414,8 @@ Trims are applied to gear and stored in the stack's `trim` field.
   `Gold Mending`. `%TEMP%\pebble_strings.txt:77431` has `fBound Trim`.
 - Keybind actions `Remove Trim` / `Apply Trim` (`%TEMP%\pebble_strings.txt:87469`).
 - The exact `Trim` enum (all ids and their numeric values) is **unverified** - it
-  would need the decompiled `src/trims.rs` counterpart.
+  would need the `src/trims.rs` pseudocode counterpart (regenerate per
+  `docs/tooling/UPDATING.md`).
 
 ---
 

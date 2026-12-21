@@ -249,7 +249,9 @@ tool). For Binary Ninja, `_re/bn_name_from_map.py` applies the JSON names and
 per-function comments to an open database (see `AGENTS.md`).
 
 The map is extended to unlabelled functions by address runs and dumped to
-per-module HLIL under `_re/decompiled/rust/` (mirroring the source tree) - see
+per-module HLIL under `_re/decompiled/rust/` (mirroring the source tree;
+regenerated per build, not checked in - see
+[`UPDATING.md`](UPDATING.md)) - see
 [`RUST_MODULES.md`](RUST_MODULES.md) for the tooling and output index.
 
 ## 10. Native Rust mods (compiled stubs)

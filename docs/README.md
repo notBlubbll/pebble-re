@@ -22,7 +22,7 @@ not the order in which the notes happened to be written.
 docs/
   README.md                  this index
   src/                       client internals, by Rust module path
-    README.md                Rust source file -> docs -> decompiled output (mirrored tree) -> panic sites
+    README.md                Rust source file -> docs -> regenerated pseudocode (mirrored tree) -> panic sites
     ENGINE.md                engine stack, crate and module map
     loadbar.md               src/loadbar.rs startup panic notes
     world/                   src/world.rs, src/world/streamed.rs, src/dims*, src/terrain/streaming.rs

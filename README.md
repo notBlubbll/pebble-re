@@ -23,7 +23,7 @@ structural decompile of the parts that matter, plus the game's embedded content,
 which is plain text. The emulator is incomplete and not production-ready.
 
 - `_re/FINDINGS.md` — main report: engine, build, what is recoverable, method
-- `_re/decompiled/` — Ghidra C for backend selection (env override, gpu.txt reader,
+- `_re/decompiled/` (regenerated per build; not checked in) - Ghidra C for backend selection (env override, gpu.txt reader,
   directive parser, word→enum matcher, adapter init)
 - `_re/extracted/` — 6 heuristic WGSL text windows, 4,500 JSON gameplay rows,
   source-module map, panic anchors

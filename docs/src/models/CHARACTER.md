@@ -126,7 +126,7 @@ root.
 ### 2.1 Bit layout
 
 Masks below are verbatim from the 1207 look decoder's HLIL (BN HLIL of
-`0x140d6f260`; same body in `_re/decompiled/look_decode__140d6f260.c:35-50`).
+`0x140d6f260`; same body in `_re/decompiled/look_decode__140d6f260.c:35-50` - 1602 dump, removed; regenerate).
 The 1602 decoder at `0x14170e933`-`0x14170e9ef` uses exactly the same masks
 *(1602)*:
 
@@ -181,10 +181,10 @@ uint8_t var_69_1 = (rax u>> 0x1d).b
   At `0x14170ea26` it calls `0x140d5fc20` with `r9 = &[rsp+0x43]`, i.e. the
   12 bytes plus the left-handed byte.
 - *(1207, historical)* `FUN_140d6f260` at `0x140d6f260`
-  (`_re/decompiled/look_decode__140d6f260.c`) read the `u32` from `param_4 + 0x10`
+  (`_re/decompiled/look_decode__140d6f260.c`; 1602 dump, removed) read the `u32` from `param_4 + 0x10`
   and called the head-mesh builder `FUN_140d58430` (`0x140d58430`). The 1207 mesh
   builder clamped out-of-range fields before indexing its tables
-  (`_re/decompiled/head_mesh_clamp__140d58430.c:152-188`): `> 7 -> row 0` for
+  (`_re/decompiled/head_mesh_clamp__140d58430.c:152-188`; 1602 dump, removed): `> 7 -> row 0` for
   hair/skin/shirt, `> 6 -> row 0` for boot, `hair_type >= 7 -> row 7`. The clamp
   tables were **not** re-derived for 1602 (UNKNOWN); only the decoder masks and
   the call target `0x140d5fc20` were verified.
@@ -421,7 +421,7 @@ send(c, {"type": "outfits", "players": []})
 
 - Values above the option count render as row 0 for most fields
   *(1207; the 1602 clamp behaviour is UNKNOWN)*
-  (`_re/decompiled/head_mesh_clamp__140d58430.c:152-188`):
+  (`_re/decompiled/head_mesh_clamp__140d58430.c:152-188`; 1602 dump, removed):
   `if (7 < *(byte *)(lStack_140 + 6)) { uVar30 = 0; }`, `if (6 < bStack_191) { bVar21 = 0; }`.
   `hair_type` clamps to row 7 instead (`uStack_164 = 7; if (bVar21 < 7) …`).
 - The 1207 local-settings loader only repairs `eye_shape > 2` and `beard > 6`

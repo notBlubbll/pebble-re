@@ -28,7 +28,7 @@ Engine: custom Rust engine on wgpu 30.0.2 / winit 0.30.13 (see previous analysis
 | gameplay data: 2 500 ore rows, 1 000 gear effects, 700 world rules, 300 terrain presets (all rows re-parsed as valid JSON) | `_re/extracted/embedded_tables.jsonl` | 698 KB |
 | 790 source module names with panic-message context | `_re/extracted/source_modules.txt`, `_re/extracted/panic_anchors.txt` | 22 KB |
 | shader file names referenced by the renderer (`common`, `post`, `sky`, `terrain`, `ui`, `void_skin`, `waterfx`) | `_re/extracted/shader_names.txt` | — |
-| decompiled backend selection: env override, gpu.txt reader, directive parser, word→enum matcher, adapter init | `_re/decompiled/*.c` | 60 KB |
+| decompiled backend selection: env override, gpu.txt reader, directive parser, word→enum matcher, adapter init | `_re/decompiled/*.c` (1602 dump removed; regenerate) | 60 KB |
 
 Shaders carry their own comments naming the source modules, e.g.
 `// The Pebble Cape's wearer (tier_capes.rs mark_void): drawn all over as the
@@ -55,7 +55,7 @@ $env:JAVA_HOME="$env:USERPROFILE\scoop\apps\temurin21-jdk\current"; $env:MAXMEM=
 ## Ghidra result
 
 Run: Ghidra 12.2 headless, full analysis, `.pdata` gave real function bounds.
-Script output: `_re/ghidra_out.txt`; extracted bodies: `_re/decompiled/*.c`.
+Script output: `_re/ghidra_out.txt`; extracted bodies (1602 dump removed; regenerate): `_re/decompiled/*.c`.
 Ghidra itself confirmed no DWARF and no PDB.
 
 Note: the literal `use vulkan` never appears in the binary — the parser matches the

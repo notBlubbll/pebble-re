@@ -61,7 +61,9 @@ One-shot CLI for a single query (pays full analysis each run):
 Rules:
 
 - Decompiled output goes to `_re/decompiled/<name>__<addr>.c` (same naming as the
-  existing Ghidra dumps), one function per file.
+  existing Ghidra dumps), one function per file. The tree is derived data and is
+  not checked in: it is regenerated for each client build (see
+  `docs/tooling/UPDATING.md`).
 - Per-module Rust pseudocode under `_re/decompiled/rust/` mirrors the real
   source tree (`src/dims/cache.rs.c`, third-party under `vendor/`);
   `module_filename` in `_re/rust_decompile_modules.py` owns the mapping and its
@@ -69,6 +71,9 @@ Rules:
 - Addresses in notes/findings use `module!RVA` or the image-base VA already used by
   `_re/FINDINGS.md` — keep that convention.
 - Never commit `Pebble.exe`, `.bndb` files, or anything under `BinaryNinjaCrack/`.
+- A new client build invalidates every clientside pin. Follow
+  `docs/tooling/UPDATING.md` (drift tool, cave rules, source map, protocol diff,
+  verification ladder) instead of editing addresses ad hoc.
 - If the server reports `License is not valid`, run `_re\bn.py status`; a `BNInitUI -> 0`
   means the DLL was replaced by an update - re-apply the crack (see above).
 

@@ -169,8 +169,9 @@ TLS when the address carries `tls://`.
 - **Shader-to-draw mapping** — which pipeline state (blend, depth, culling) pairs
   with each `fs_*` entrypoint is not recoverable from the shader text; the
   pipelines are built in code and were not decompiled.
-- **Decompiled bodies** — only backend selection (`_re/decompiled/*.c`) has been
-  lifted; the renderer bring-up is readable, the game logic is not
+- **Decompiled bodies** — only backend selection has been lifted
+  (`_re/decompiled/*.c`; the 1602 dump is removed, regenerate per
+  `docs/tooling/UPDATING.md`); the renderer bring-up is readable, the game logic is not
   (`_re/FINDINGS.md:7-17`).
 - **1602 spawn names** — the 1207 36-entry summon table is gone, but the 27
   monster mob kinds `0..26` are known from the kind-name getter
