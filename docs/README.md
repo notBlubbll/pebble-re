@@ -8,11 +8,11 @@ The layout follows the game's real Rust module paths (recovered from the
 binary's panic `Location` statics, see [`tooling/RUST_SOURCE_MAP.md`](tooling/RUST_SOURCE_MAP.md)),
 not the order in which the notes happened to be written.
 
-The **current client build is 2001** (`2026122001`; exe
-`C:\Users\User\AppData\Local\Temp\opencode\Pebble-2001\Pebble\Pebble.exe`, SHA-256
-`25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`). 1602
-(`2026121602`) is the previous build and is kept as the base of the per-build
-tables.
+The **current client build is 2103** (`2026122103`; exe
+`C:\Users\User\AppData\Local\Temp\opencode\Pebble-2103\Pebble\Pebble.exe`, SHA-256
+`3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada`). 2001
+(`2026122001`) is the previous build, and 1602 (`2026121602`) the one before it,
+kept as the base of the per-build tables.
 
 ## Layout
 
@@ -23,7 +23,7 @@ tables.
 | [`server/`](server/) | private/local servers, proxy, admin and website APIs | `_re/server.py`, `_re/proxy.py`, `_re/local_auth.py` |
 | [`mods/`](mods/) | clientside/proxy/private-server mods and commands | `mods/`, `MOD_COMMANDS.md` |
 | [`tooling/`](tooling/) | reverse-engineering method and address maps | `_re/*.py`, `Pebble.exe` |
-| [`builds/`](builds/2001/README.md) | per-build consolidated findings; currently build 2001 | the same client modules, for one release |
+| [`builds/`](builds/2103/README.md) | per-build consolidated findings; currently build 2103 | the same client modules, for one release |
 
 ```
 docs/
@@ -49,9 +49,10 @@ docs/
   tooling/                   OFFSETS.md, RETOOLS.md, RUST_SOURCE_MAP.md, RUST_MODULES.md,
                              NATIVE_MODS.md
   builds/                    per-build consolidated findings
-    2001/                    README.md index; items, blocks, entities, dialogue,
-                             world, protocol/formats/saves, render/engine,
-                             loot, offsets, drift, vanilla-vs-server
+    2103/                    README.md index; items, blocks, entities, dialogue,
+                              world, protocol/formats/saves, render/engine,
+                              loot, offsets, drift, vanilla-vs-server
+    2001/                     the previous build's consolidated findings
 ```
 
 `mods/clientside/*.md` stays under `mods/`: those files document the patch

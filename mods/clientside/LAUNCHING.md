@@ -1,28 +1,31 @@
 # Launching Pebble with mods
 
 All commands below run from the **repository root** on Windows, with Python 3
-and `pefile` installed. The current target is **build 2026122001** (2001 is THE
+and `pefile` installed. The current target is **build 2026122103** (2103 is THE
 build), normally the extracted copy at
-`%TEMP%\opencode\Pebble-2001\Pebble\Pebble.exe`, SHA-256
-`25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`.
-The previous build, 2026121602 (`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`,
+`%TEMP%\opencode\Pebble-2103\Pebble\Pebble.exe`, SHA-256
+`3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada`.
+The previous builds, 2026122001
+(`25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`) and
+2026121602 (`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`,
 installed at `%LOCALAPPDATA%\Programs\Pebble\Pebble.exe` on the target machine),
-is still supported with `--build 1602` for tests.
+are still supported with `--build 2001` / `--build 1602` for tests.
 
 The per-mod sources are still named `*_1207.py`, and their own constants are the
-**1602** table: a mod declares its 2001 constants in a `BUILDS["2001"]` overlay.
-2026121207 is only the historical baseline the first offsets were derived from.
+**1602** table: a mod declares its 2103 (and 2001) constants in a `BUILDS`
+overlay. 2026121207 is only the historical baseline the first offsets were
+derived from.
 
 ## Launcher defaults
 
 Without overrides, `python -m mods.clientside.src.launcher` (or
 `mods\launch.cmd`) resolves:
 
-- **game** (`--game`): the first `Pebble.exe` of build 2001 found in
-  `%APPDATA%\Pebble\updates\2026122001\Pebble`,
-  `%LOCALAPPDATA%\Programs\Pebble`, then `%TEMP%\opencode\Pebble-2001\Pebble`
-  (the extracted working copy used here). `--build 1602` resolves the same
-  candidates for 2026121602 instead.
+- **game** (`--game`): the first `Pebble.exe` of build 2103 found in
+  `%APPDATA%\Pebble\updates\2026122103\Pebble`,
+  `%LOCALAPPDATA%\Programs\Pebble`, then `%TEMP%\opencode\Pebble-2103\Pebble`
+  (the extracted working copy used here). `--build 2001` / `--build 1602`
+  resolve the same candidates for their build instead.
 - **assets** (`--assets`): `<game folder>\assets`, exported to the game as
   `PEBBLE_ASSETS`.
 - **cache** (`--cache`): `%TEMP%\opencode\pbmod-cache`, used only by `--copy`.
@@ -36,26 +39,30 @@ Without overrides, `python -m mods.clientside.src.launcher` (or
 ## Build switch (`--build`)
 
 `--build ID` targets a registered build (`mods/clientside/src/builds.py`:
-`2001`, `1602`); without it the build is identified from `--game`'s SHA-256,
-and 2001 is the fallback default. **2001 is the build we ship against**; 1602 is
-the previous build and stays only because the per-build tables use its constants
-as their base (tests still exercise it with `--build 1602`).
-For `2001` the launcher
+`2103`, `2001`, `1602`); without it the build is identified from `--game`'s
+SHA-256, and 2103 is the fallback default. **2103 is the build we ship
+against**; 2001 is the previous build and 1602 the one before it - they stay
+because the per-build tables use 1602's constants as their base (tests still
+exercise them with `--build 2001` / `--build 1602`).
+For `2103` (and `2001`) the launcher
 
-- resolves `--game`/`--assets` from the 2001 build when they are not given
-  (`%TEMP%\opencode\Pebble-2001\Pebble` here),
+- resolves `--game`/`--assets` from the default build when they are not given
+  (`%TEMP%\opencode\Pebble-2103\Pebble` here),
 - exports `PEBBLE_NO_DIAGNOSTICS=1` so the client's startup diagnostics
   (`/api/startup/v1`) never report a private-server launch to the vendor,
 - passes `--reset-gpu` (`PEBBLE_RESET_GPU=1`) only when asked, to clear a stuck
   `gpu.lock` / `gpu-attempts.txt` retry state,
-- skips the 1602 autologin (`--autologin`): 2001's sign-in form is driven by
-  `bglogin join --build 2001` instead,
-- loads only the mods that declare a 2001 table (`skipped <mod>: no table for
-  build 2001` otherwise): today `v-trigger` is still 1602-only.
+- on `2001` skips the 1602 autologin (`--autologin`): its sign-in form is driven
+  by `bglogin join --build 2001` instead (2103 shares that form; use
+  `bglogin join --build 2103` too),
+- loads only the mods that declare a table for the target build (`skipped
+  <mod>: no table for build 2103` otherwise): today `v-trigger` is the only
+  skipped mod on 2103 and 2001.
 
 ```powershell
-python -m mods.clientside.src.launcher --dry-run          # 2001, the default
+python -m mods.clientside.src.launcher --dry-run          # 2103, the default
 python -m mods.clientside.src.launcher --launch --local   # the user's game
+python -m mods.clientside.src.launcher --dry-run --build 2001 --game "$env:TEMP\opencode\Pebble-2001\Pebble\Pebble.exe"
 python -m mods.clientside.src.launcher --dry-run --build 1602 --game "$env:LOCALAPPDATA\Programs\Pebble\Pebble.exe"
 python -m mods.clientside.src.launcher --launch --local --build 1602 --saves "$env:TEMP\throwaway-1602"
 ```
@@ -71,15 +78,18 @@ mods\launch.cmd --dry-run
 Expected (the counts move as mods are ported; these are current):
 
 ```text
-Build 2001 (2026122001) from C:\Users\<you>\AppData\Local\Temp\opencode\Pebble-2001\Pebble\Pebble.exe
-skipped v-trigger: no table for build 2001
-Verified 138 patches from 19 mod(s), skipped 1
+Build 2103 (2026122103) from C:\Users\<you>\AppData\Local\Temp\opencode\Pebble-2103\Pebble\Pebble.exe
+skipped v-trigger: no table for build 2103
+Verified 148 patches from 19 mod(s), skipped 1
 extra mod chat_notice_1602 0.3.0 from znw_pb-server (submodule)
 ...                                (one line per extra mod)
 WorldEdit routing: server
-caves 2001: 23 runtime-verified, 0 proposed
+caves 2103: 23 runtime-verified, 0 proposed
 Nothing written; no game process started.
 ```
+
+With `--no-extra-mods` the built-in roster alone gives `Verified 102 patches
+from 12 mod(s), skipped 1` on 2103 (`94` on 2001).
 
 The first line names the resolved build and the `--game` path. `--dry-run` reads
 that exe, checks each mod's target SHA-256 and every original byte, and writes
@@ -104,9 +114,10 @@ pose-motion 0.1.0  target build 2026122001
   pose-motion-branch               0x1403f6144       742a -> 9090
 ```
 
-For 2001 the built-in set is 12 mods with 92 patches (v-trigger has no 2001
-table yet and is skipped); for the previous build,
-`--build 1602`, it is still 13 mods with 75 patches. `--list` writes nothing.
+For 2103 the built-in set is 12 mods with 102 patches (v-trigger has no 2103
+table and is skipped); on 2001 it is 12 mods with 94 patches, and for the
+oldest build, `--build 1602`, it is still 13 mods with 75 patches. `--list`
+writes nothing.
 `--archived` appends the archived `full-illumination` mod (1602 only).
 
 ### Extra mods (server-owned mods from znw_pb-server)

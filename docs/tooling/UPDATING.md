@@ -6,29 +6,22 @@ bytes, native hook manifests (`hook_va` / `original` / `resume_va`), cave and
 data addresses, the Rust source map and the per-module pseudocode. A new build
 invalidates all of it. This runbook is the order to re-derive it in.
 
-The **current build is 2001** - `C:\Users\User\AppData\Local\Temp\opencode\Pebble-2001\Pebble\Pebble.exe`,
-SHA-256 `25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816` -
-and every port targets it. 1602 is the **previous** build: its tables stay in
-the code because each mod's own constants are the 1602 base table, and
-`--build 1602` still runs the old set for tests. The 2001 port is the worked
-example at the end. Nothing here launches the game until the verification
-ladder says so.
+The **current build is 2103** - `C:\Users\User\AppData\Local\Temp\opencode\Pebble-2103\Pebble\Pebble.exe`,
+SHA-256 `3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada` -
+and every port targets it. **2001** (`2026122001`, SHA-256
+`25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`) is the
+**previous** build and 1602 is the one before it: their tables stay in the code
+because each mod's own constants are the 1602 base table, and `--build 2001` /
+`--build 1602` still run the old sets for tests. The 2001 port remains the
+worked example at the end; the 2103 port followed it and its per-mod evidence
+lives in `docs/builds/2103/` and `.opencode-findings/2103/`. Nothing here
+launches the game until the verification ladder says so.
 
-### 2103 in porting
-
-The next build, **2103** (`2026122103`, SHA-256
-`3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada`), is
-registered in `mods/clientside/src/builds.py` and is being ported: some mods
-already have 2103 tables, the rest are skipped. `--build 2103` is accepted by
-the launcher, `verify_ingame` and `build_pbmod`, and `_re/build_drift.py` now
-identifies the 2103 exe from its SHA-256. A mod with no 2103 table is skipped
-with `skipped <mod>: no table for build 2103` - never built from another
-build's constants - and nothing aborts. 2001 stays `DEFAULT_ID`; the switch
-happens only after the whole roster is ported and the verification ladder
-passes on 2103. Tooling: `docs/builds/2103/` (drift report, analysis pack, cave
-map), Ghidra `_re/ghidra_proj_2103` (`python _re\ghidra.py --build 2103 ...`),
-the Binary Ninja working set under `%TEMP%\opencode\bn-2103\` and the Rust
-source map.
+The 2103 roster is complete: every default mod has a 2103 table except
+`v-trigger` (`skipped v-trigger: no table for build 2103`). Tooling:
+`docs/builds/2103/` (drift report, analysis pack, cave map), Ghidra
+`_re/ghidra_proj_2103` (`python _re\ghidra.py --build 2103 ...`), the Binary
+Ninja working set under `%TEMP%\opencode\bn-2103\` and the Rust source map.
 
 ## 0. Pins you will be touching
 
@@ -340,8 +333,9 @@ skipped slash-prefix: no table for build 2001
 ```
 
 so a partially ported roster still runs and every port is verified
-incrementally (against 2001 today: `Verified 138 patches from 19 mod(s), skipped
-1` - v-trigger has no 2001 table yet). A table that exists but whose
+incrementally (against 2103 today with the full roster: `Verified 148 patches
+from 19 mod(s), skipped 1` - v-trigger has no 2103 table; 2001 gives `140` from
+19). A table that exists but whose
 `original` bytes do not match still hard-fails in `pbmod.apply_mods`: never edit
 `original` to make it apply.
 
@@ -350,8 +344,8 @@ Rules:
 - `target_build` is set by the loader from the resolved build - do not hardcode it.
 - `target_sha256` must come from the table's `SOURCE_SHA256`, never from another build.
 - Extra mods (znw_pb-server): the entry module declares `BUILD = "2001"` or
-  `BUILD_IDS = ("1602", "2001")`; without a declaration the filename suffix
-  decides (`_1602` / `_1207` -> 1602, `_2001` -> 2001). Same skip line.
+  `BUILD_IDS = ("1602", "2001", "2103")`; without a declaration the filename
+  suffix decides (`_1602` / `_1207` -> 1602, `_2001` -> 2001). Same skip line.
 - Native manifests: `manifest-<build>.json` next to `manifest.json` (or
   `manifest/<mod>-<build>.json` next to `manifest/<mod>.json`) replaces it for
   that build - keep every hook id the new build still needs.

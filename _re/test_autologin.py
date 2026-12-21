@@ -88,7 +88,8 @@ class LauncherWiring(unittest.TestCase):
                                                                 "target_sha256": "0" * 64,
                                                                 "patches": []}), \
              patch("mods.clientside.src.autologin.main") as auto:
-            launcher.main(["--mod", "m.pbmod", "--launch", "--copy", "--autologin"])
+            launcher.main(["--mod", "m.pbmod", "--launch", "--copy", "--autologin",
+                           "--build", "2103"])
             for _ in range(100):
                 if auto.called:
                     break

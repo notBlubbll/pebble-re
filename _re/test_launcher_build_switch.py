@@ -1,4 +1,4 @@
-"""Offline tests for the launcher's build switch (2001 is the default); no game starts.
+"""Offline tests for the launcher's build switch (2103 is the default); no game starts.
 
 The executables are only read (never launched): the dry run verifies the
 per-build mod tables, and the launch test replaces `memory_patch.launch_patched`
@@ -48,16 +48,16 @@ class DryRunTests(unittest.TestCase):
         self.assertIn("Verified 94 patches from 12 mod(s), skipped 1", text)
         self.assertIn("caves 2001: 23 runtime-verified, 0 proposed", text)
 
-    @unittest.skipUnless(HAVE_2001, "2001 executable not installed")
-    def test_dry_run_without_a_build_targets_2001(self):
-        """2001 is THE build: the default is its temp install, not 1602."""
+    @unittest.skipUnless(HAVE_2103, "2103 executable not installed")
+    def test_dry_run_without_a_build_targets_2103(self):
+        """2103 is THE build: the default is its temp install, not 2001."""
         stream = io.StringIO()
         with contextlib.redirect_stdout(stream):
             code = launcher.main(["--dry-run", "--no-extra-mods"])
         self.assertEqual(code, 0)
         text = stream.getvalue()
-        self.assertIn("Build 2001 (2026122001)", text)
-        self.assertIn("caves 2001: 23 runtime-verified, 0 proposed", text)
+        self.assertIn("Build 2103 (2026122103)", text)
+        self.assertIn("caves 2103: 23 runtime-verified, 0 proposed", text)
 
     @unittest.skipUnless(HAVE_2103, "2103 executable not installed")
     def test_dry_run_targets_2103_and_skips_mods_without_a_table(self):
@@ -106,14 +106,14 @@ class PresetSafetyTests(unittest.TestCase):
             with self.subTest(build=build), self.assertRaises(SystemExit):
                 launcher.main(["--dry-run", "--local", "--build", build, "--no-extra-mods"])
 
-    @unittest.skipUnless(HAVE_2001, "2001 executable not installed")
+    @unittest.skipUnless(HAVE_2103, "2103 executable not installed")
     def test_local_preset_allows_the_default_build_and_its_saves_root(self):
         # The user's own game: --local with no --saves is the normal launch.
         stream = io.StringIO()
         with contextlib.redirect_stdout(stream):
             code = launcher.main(["--dry-run", "--local", "--no-extra-mods"])
         self.assertEqual(code, 0)
-        self.assertIn("Build 2001 (2026122001)", stream.getvalue())
+        self.assertIn("Build 2103 (2026122103)", stream.getvalue())
 
 
 class LaunchEnvironmentTests(unittest.TestCase):

@@ -404,8 +404,13 @@ if __name__ == "__main__":
 # Damage/death entry 0x140300760, three entry pushes end at 0x140300766.
 # --------------------------------------------------------------------------- #
 from .slash_prefix_1207 import _Asm as _Asm2001  # noqa: E402
+from .slash_prefix_1207 import _H2103 as _SLASH_H2103  # noqa: E402
 from .slash_prefix_1207 import LOCAL_ROWS as _SLASH_LOCAL_ROWS  # noqa: E402
 from .slash_prefix_1207 import SHARED_ROUTER_ADDRESS as _SHARED_ROUTER  # noqa: E402
+
+#: 2103's handler return router (.xdata + 0x80). 0x143463D98 is slash-prefix's
+#: T-chat routing stub on 2103, not the router.
+_SHARED_ROUTER_2103 = _SLASH_H2103["SHARED_ROUTER_ADDRESS"]
 
 _B2001 = {
     "SOURCE_SHA256": "25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816",
@@ -719,7 +724,7 @@ _DATA2103, _DATA2103_OFFSETS = _DATA2001, _DATA2001_OFFSETS
 
 def _make_stub_2103(address):
     code, data, labels = _make_stub(address, _B2103, _DATA2103, _DATA2103_OFFSETS,
-                                    0x143463D98)   # shared handler router
+                                    _SHARED_ROUTER_2103)   # shared handler router
     _LABELS2103.update(labels)
     return code, data
 

@@ -148,9 +148,17 @@ class ChatChain2001Tests(unittest.TestCase):
             terminals = {A(0x14004DE90): "send", A(0x14004FF78): "cleanup"}
         forward_calls = ({A(0x1425BF3F0), A(0x1403243D0), A(0x141AA4430)}
                          if forward else set())
+        # summon-1602 spawns through the client's own collections and sends
+        # its SYNC ping; stub those calls like the other client functions.
+        summon_calls = {A(0x140ABBF00): "mob_spawn",
+                        A(0x140A889A0): "critter_spawn",
+                        A(0x140FC7220): "summon_send"}
 
         def on_code(uc, address, size, userdata):
-            if address in forward_calls:
+            if address in summon_calls:
+                events.append(summon_calls[address])
+                chain.fake_ret()
+            elif address in forward_calls:
                 events.append("forward_call")
                 chain.fake_ret()
             elif address in terminals:
@@ -373,8 +381,13 @@ class ChatChain2001Tests(unittest.TestCase):
         self.assertEqual(len(got["prints"]), 1)
         got = self.run_chat(b"/gold 5")
         self.assertEqual(got["coins"], 5)
+        # summon-1602 owns the row and spawns critters on 2001 now: the line is
+        # consumed locally (critter spawn + SYNC ping), never dispatched.
         got = self.run_chat(b"/summon pig")
-        self.assertEqual([d["text"] for d in got["dispatches"]], [b".s pig"])
+        self.assertEqual(got["dispatches"], [])
+        self.assertIn("critter_spawn", got["events"])
+        self.assertIn("summon_send", got["events"])
+        self.assertIn("epilogue", got["events"])
 
     def test_local_table_consumes_godmode_and_god(self):
         # The dispatcher treats dot commands as server commands and reports
