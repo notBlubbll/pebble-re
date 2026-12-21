@@ -38,6 +38,7 @@ pristine 2103 image's bytes and disassembly.
 | `items.md` | item record array, id space, creative catalogue, hard-denied ids, full 2103 table |
 | `blocks.md` | block registry/lookup/constructor, state decode, copy list |
 | `loot-tables.md` | loot roller and tables, chest filter, server impact |
+| `hub-as-dimension-research.md` | making the Hub a dimension so Home portals preview OUR map: realm/portal model, peek paging, join, directory visibility, doors, plan and risks |
 
 Cross-check notes live in `docs/tooling/UPDATING.md` (the "2103 in porting"
 paragraph) and `docs/tooling/RETOOLS.md` (Ghidra/Binary Ninja setup).
