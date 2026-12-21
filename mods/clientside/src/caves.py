@@ -247,10 +247,12 @@ CAVES = {
         "xdata_padding": Cave(
             "xdata_padding", 0x1433C5B54, 0x4AC, ".xdata", status="proposed",
             slots=_slots(("slash-prefix", "stub", 0, 0x7E),
-                         ("slash-prefix", "local-command-router", 0x80, 0x1A)),
+                         ("slash-prefix", "local-command-router", 0x80, 0x1A),
+                         ("slash-prefix", "chat-route", 0x9A, 0x12)),
             note="0xAC file-backed spare + 0x400 mapped page tail up to "
-                 "0x1433C6000; the 2001 main stub is 0x7E and the shared "
-                 "handler router sits at +0x80"),
+                 "0x1433C6000; the 2001 main stub is 0x7E, the shared "
+                 "handler router sits at +0x80 and the T-chat dot routing "
+                 "stub at +0x9A (file-backed spare ends at +0xAC)"),
         "bss_head": Cave(
             "bss_head", 0x1433C6A40, 0x5C0, ".bss", status="proposed",
             note="mapped zero tail of the .bss page; the head of .bss is used "
