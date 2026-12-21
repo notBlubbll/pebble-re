@@ -250,6 +250,17 @@ is 1 (Hall), the stub returns immediately, skipping health loss, knockback,
 hurt cooldown and death. Otherwise it replays the three overwritten pushes and
 resumes at `0x1402A2BD6`. The Hall exemption applies even when the flag is off.
 
+Build 2001 (`2026122001`) is supported through the per-build table. The chat
+hook is the plain-chat path entry `0x140079466` (`lea rax,[rsp+0x190]`,
+continuation `0x14007946E`) in the chat-submit function `0x140079310`; there
+`rsi`/`rdi` hold the trimmed text/length and `rbx` the client. The damage hook
+is `0x140300760` (prologue `41 57 41 56 41 55`, resume `0x140300766`) in the
+player damage/death function (the mob damage core is `0x140AC82F0`). 2001
+fields: health `0x19DF0`, realm discriminant `0x6DC0`; max-health getter
+`0x1400E96C0`, printer `0x1403243D0`, epilogue `0x140079808`. The stub lives in
+the `.reloc` mapped tail at `0x1433F6910` (`+0x110`), flag at `+0x19B`, damage
+entry at `+0x13C`.
+
 ## `back-command` - `.back` and `.kill`
 
 Version 0.1.0, 3 patches: a stub in the zero `.rdata` padding at
@@ -658,6 +669,7 @@ stay the 1602 table). Full address evidence is in
 |---|---|---:|---|
 | `slash-prefix` | yes | 17 | same feature set; the 2001 chat chain is at `0x14007938D` (main), `0x1400793AB` (WorldEdit router), helper/trampoline/clear in the `.reloc` mapped tail |
 | `tp-command` | yes | 4 | `.tp x y z` works (`0x14007C050` teleport); `.tp <player>` is **not ported** (the remote-player render entry has no evidenced 2001 location) and the player stub says so |
+| `god-mode` | yes | 3 | chat hook `0x140079466` (continuation `0x14007946E`), damage hook `0x140300760` (resume `0x140300766`), max-health `0x1400E96C0`, health `0x19DF0`, realm `0x6DC0`, stub `0x1433F6910` |
 | `back-command` | no | 0 | not ported: the DeathOrigin record (`client+0x13E40`) and the current-realm key (`0x1CC0/0x1CD8/0x1CE0`) have no evidenced 2001 location, so `/back` cannot be implemented without guessing |
 
 2001 anchors for these mods: chat-submit `0x140079310`, dispatcher
