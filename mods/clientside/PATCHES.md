@@ -250,6 +250,17 @@ is 1 (Hall), the stub returns immediately, skipping health loss, knockback,
 hurt cooldown and death. Otherwise it replays the three overwritten pushes and
 resumes at `0x1402A2BD6`. The Hall exemption applies even when the flag is off.
 
+Build 2001 (`2026122001`) is supported through the per-build table. The chat
+hook is the plain-chat path entry `0x140079466` (`lea rax,[rsp+0x190]`,
+continuation `0x14007946E`) in the chat-submit function `0x140079310`; there
+`rsi`/`rdi` hold the trimmed text/length and `rbx` the client. The damage hook
+is `0x140300760` (prologue `41 57 41 56 41 55`, resume `0x140300766`) in the
+player damage/death function (the mob damage core is `0x140AC82F0`). 2001
+fields: health `0x19DF0`, realm discriminant `0x6DC0`; max-health getter
+`0x1400E96C0`, printer `0x1403243D0`, epilogue `0x140079808`. The stub lives in
+the `.reloc` mapped tail at `0x1433F6910` (`+0x110`), flag at `+0x19B`, damage
+entry at `+0x13C`.
+
 ## `back-command` - `.back` and `.kill`
 
 Version 0.1.0, 3 patches: a stub in the zero `.rdata` padding at
@@ -492,6 +503,11 @@ motion u64, whose bits 16..23 carry the signed head pitch, and emits
 `pose_motion` (variant `0x4D`). It uses no cave bytes and is harmless when the
 latch is already set.
 
+Build 2001: the pose/motion branch is `0x1403F6144` (`74 2A`, `je
+0x1403F6170`). The latch is `client+0xC68A` (written by the `PBMOTN` v4 handler
+at `0x1403DF737`); the motion path calls the packer `0x140226340` and uses
+variant `0x60`, the bare path uses `0x5F`.
+
 ## `chat-channels` - channel-aware chat send
 
 Version 0.1.0, 1 patch:
@@ -508,6 +524,11 @@ client itself sends `PBCHST\0\x03`; a server replying `nonce + 1` sets the
 latch, so this patch is redundant with the local server (kept as a fallback).
 The local server routes global to everyone, world to the same realm and
 friends-only to accepted friends. No cave bytes.
+
+Build 2001: the latch is `client+0xC959` (written by the `PBCHST` v4 handler at
+`0x1403E23C2`) and the branch is `0x14004FBBC` (`0F 84 2F 22 00 00`, `je
+0x140051DF1`). When clear the client sends chat tag `0x49`; the fall-through
+builds tag `0x4C` with the channel flags from `client+0x18A93`/`0x18A94`.
 
 ## `styled-chat-format` - colored `Name >> Text` styled chat
 
@@ -653,4 +674,30 @@ Section headers extended by the patchers themselves:
 so they patch no section header. `pbmod.apply_mods` rejects overlapping
 patches, so no two mods patch the same header field; in the `--copy` path
 `make_copy_loadable` runs after `apply_mods`.
+
+## Build 2001 (port status of the command family)
+
+The 2001 client is registered in `mods/clientside/src/builds.py`; each mod
+declares its 2001 pins in a module-level `BUILDS` table (the module constants
+stay the 1602 table). Full address evidence is in
+`.opencode-findings/2001-commands-anchors.md` and `.opencode-findings/2001/offsets.md`.
+
+| mod | 2001 table | patches | notes |
+|---|---|---:|---|
+| `slash-prefix` | yes | 17 | same feature set; the 2001 chat chain is at `0x14007938D` (main), `0x1400793AB` (WorldEdit router), helper/trampoline/clear in the `.reloc` mapped tail |
+| `tp-command` | yes | 4 | `.tp x y z` works (`0x14007C050` teleport); `.tp <player>` is **not ported** (the remote-player render entry has no evidenced 2001 location) and the player stub says so |
+| `god-mode` | yes | 3 | chat hook `0x140079466` (continuation `0x14007946E`), damage hook `0x140300760` (resume `0x140300766`), max-health `0x1400E96C0`, health `0x19DF0`, realm `0x6DC0`, stub `0x1433F6910` |
+| `pose-motion` | yes | 1 | branch `0x1403F6144`; pose latch `0xC68A`, motion variant `0x60` vs pose `0x5F` |
+| `chat-channels` | yes | 1 | branch `0x14004FBBC`; channel latch `0xC959`, channel flags `0x18A93`/`0x18A94` |
+| `back-command` | no | 0 | not ported: the DeathOrigin record (`client+0x13E40`) and the current-realm key (`0x1CC0/0x1CD8/0x1CE0`) have no evidenced 2001 location, so `/back` cannot be implemented without guessing |
+
+2001 anchors for these mods: chat-submit `0x140079310`, dispatcher
+`0x1403F6350`, trimmer `0x1417E3320`, teleport routine `0x14007C050`, printer
+`0x1403243D0`, mode apply `0x140387750`, epilogue `0x140079808`, damage/death
+`0x140300760`. 2001 client fields: position `0x19D9C`, previous `0x19DA8`,
+velocity `0x19DB4`, yaw `0x19DC0`, pitch `0x19DC4`, spawn `0x19EA4`,
+respawn `0x19CAC`, realm discriminant `0x6DC0`, coins `0xD6E8`, fly capability
+`0x1A3E9`, fly toggle `0x19E57`, health `0x19DF0`, hurt cooldown `0x19DF8`,
+dead `0x19E58`, online roster `0xB730`/`0xB738` (stride `0x50`, name `+0x40/+0x48`).
+
 

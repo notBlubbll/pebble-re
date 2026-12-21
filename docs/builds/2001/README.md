@@ -58,8 +58,11 @@ clearly labelled build section, not as a replacement.
   the same bytes, 36 moved with changed bytes and 26 were not found. Client field
   shifts include `0xB553 -> 0xB358`, `0x8568 -> 0x6DB8`, `0x8570 -> 0x6DC0`.
 - **Mod drift**: `unchanged=39 moved=26 ambiguous=33 not_found=11 cave=21` over 130
-  rows (120 patches + 7 native hooks + 3 data pins); the launcher dry-run against 2001
-  fails (`slash-prefix stub does not fit .xdata padding`), so 0 patches verify as-is.
+  rows (120 patches + 7 native hooks + 3 data pins) in the original drift pass. The
+  wave-1 ports have since landed: the launcher dry-run against 2001 now verifies
+  `98 patches from 13 mod(s), skipped 7` (v-trigger, god-mode, pose-motion,
+  chat-channels, styled-chat-format, summon-1602 and back-command are still
+  1602-only by design). Against 1602 it still verifies `121 patches from 20 mod(s)`.
 - **Live vanilla-vs-server test**: the 2001 client starts, signs in, joins Home and the
   Hall and stays connected against the 1602-era dev server. The protocol delta is four
   new client frame types (`get_homes`, `get_market`, `mailbox`, `put_work`) plus
@@ -78,6 +81,8 @@ clearly labelled build section, not as a replacement.
 | [`render-engine-distribution.md`](render-engine-distribution.md) | PE shape, env vars, backends, renderer, startup, update/distribution | `docs/src/render/*.md`, `docs/src/ENGINE.md`, `docs/src/game/DISTRIBUTION.md`, `UPDATE_ARCHIVE.md`, `docs/src/loadbar.md` |
 | [`loot-tables.md`](loot-tables.md) | loot roller and tables, pantry message, server impact | `docs/server/CHESTS.md` |
 | [`offsets.md`](offsets.md) | 66 patch/hook/function anchors, client fields, PE layout | `docs/tooling/OFFSETS.md` |
+| [`commands-anchors.md`](commands-anchors.md) | chat-submit chain layout, command-family anchors, 2001 client fields, cave-map corrections | `docs/tooling/OFFSETS.md` |
+| [`analysis-pack.md`](analysis-pack.md) | the shared Binary Ninja analysis pack: source map, module plan, PE layout, name pools, key functions, open address disagreements | - |
 | [`vanilla-vs-server.md`](vanilla-vs-server.md) | live 2001 client against the 1602-era dev server | `docs/server/LOCAL_SERVER.md` |
 | [`drift.md`](drift.md) | mod-port drift report (per-patch status) + no-splash addendum | `docs/tooling/UPDATING.md` |
 

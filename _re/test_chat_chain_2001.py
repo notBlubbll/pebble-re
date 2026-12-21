@@ -1,0 +1,372 @@
+"""Composed 2001 chat-submit and stat chains: every hook together on build 2001.
+
+Each port test checks one mod's stub in isolation.  These tests instead run the
+*composed* plan: the pristine 2001 exe with every 2001 byte patch of the default
+roster applied, executed from the real chat-submit entry (``0x140079310``) or at
+the per-tick stat block (``0x14033B86D``), with the client's own calls stubbed
+out.  They catch the integration bugs a per-mod test cannot: a hook that
+clobbers a register a later hook in the same chain depends on, or a stub that
+resumes at an address whose ABI contract it does not satisfy.
+
+The 2001 chain (``.opencode-findings/2001/commands-anchors.md``)::
+
+    trim -> slash main -> tp -> WorldEdit router -> hub-speed -> dispatcher
+
+Requires the 2001 executable and the znw_pb-server mods (submodule or
+``PEBBLE_EXTRA_MODS``); skipped otherwise.  Nothing launches the game.
+"""
+import os
+import struct
+from pathlib import Path
+import sys
+import unittest
+
+try:
+    import pefile
+    from unicorn import Uc, UC_ARCH_X86, UC_MODE_64, UC_HOOK_CODE
+    from unicorn.x86_const import (UC_X86_REG_RBX, UC_X86_REG_RCX, UC_X86_REG_RDX,
+                                   UC_X86_REG_RDI, UC_X86_REG_RIP, UC_X86_REG_R8,
+                                   UC_X86_REG_RSI, UC_X86_REG_RSP, UC_X86_REG_R15,
+                                   UC_X86_REG_RAX, UC_X86_REG_XMM0, UC_X86_REG_XMM1)
+except ImportError:                                        # pragma: no cover
+    Uc = None
+
+from mods.clientside.src import builds, pbmod
+
+CLIENT, TEXT, STACK = 0x30000000, 0x50000000, 0x40001000
+
+SUBMODULE_MODS = Path(__file__).resolve().parents[1] / "mods" / "znw" / "mods"
+EXTRA_MODS = Path(os.environ["PEBBLE_EXTRA_MODS"]) if os.environ.get("PEBBLE_EXTRA_MODS") else SUBMODULE_MODS
+EXE = builds.by_id("2001").find_exe()
+HAVE = (Uc is not None and EXE is not None and EXTRA_MODS.is_dir()
+        and any(EXTRA_MODS.glob("*/*_1602.py")))
+
+
+class _Chain:
+    """The composed 2001 plan in unicorn, with the client's calls stubbed."""
+
+    source = None
+    plans = {}
+
+    @classmethod
+    def plan(cls, routing):
+        if routing not in cls.plans:
+            from mods.clientside.src import build_pbmod
+            if cls.source is None:
+                cls.source = Path(EXE).read_bytes()
+            mods = build_pbmod.default_mods(
+                cls.source, worldedit_routing=routing, build=None,
+                environ={"PEBBLE_EXTRA_MODS": str(EXTRA_MODS)})
+            patched, _ = pbmod.apply_mods(cls.source, mods)
+            cls.plans[routing] = (mods, patched)
+        return cls.plans[routing]
+
+    def __init__(self, routing="server"):
+        mods, patched = self.plan(routing)
+        pe = pefile.PE(data=self.source, fast_load=True)
+        self.uc = Uc(UC_ARCH_X86, UC_MODE_64)
+        size = (pe.OPTIONAL_HEADER.SizeOfImage + 0xFFF) & ~0xFFF
+        self.uc.mem_map(pe.OPTIONAL_HEADER.ImageBase, size)
+        for section in pe.sections:
+            raw = patched[section.PointerToRawData:section.PointerToRawData
+                          + section.SizeOfRawData]
+            self.uc.mem_write(pe.OPTIONAL_HEADER.ImageBase + section.VirtualAddress,
+                              raw + bytes(section.SizeOfRawData - len(raw)))
+        for mod in mods:
+            for patch in mod["patches"]:
+                if "va" in patch:
+                    self.uc.mem_write(patch["va"], patch["patch"])
+        self.uc.mem_map(CLIENT, 0x20000)
+        self.uc.mem_map(TEXT, 0x4000)
+        self.uc.mem_map(STACK - 0x4000, 0x8000)
+
+    def fake_ret(self):
+        rsp = self.uc.reg_read(UC_X86_REG_RSP)
+        target = struct.unpack("<Q", bytes(self.uc.mem_read(rsp, 8)))[0]
+        self.uc.reg_write(UC_X86_REG_RSP, rsp + 8)
+        self.uc.reg_write(UC_X86_REG_RIP, target)
+
+
+@unittest.skipUnless(HAVE, "2001 executable or znw_pb-server mods not available")
+class ChatChain2001Tests(unittest.TestCase):
+    """One chat line through every 2001 hook of the plan, together."""
+
+    @classmethod
+    def setUpClass(cls):
+        from mods.clientside.src import slash_prefix_1207 as slash
+        _Chain.plan("server")          # loads the extra mods into sys.modules
+        hub_speed_1602 = sys.modules["hub_speed_1602"]
+        cls.slash = slash
+        cls.H = slash._H2001
+        cls.DATA = slash._H2001_DATA
+        cls.HS = hub_speed_1602._table(_Chain.source or Path(EXE).read_bytes())[1]
+
+    def run_chat(self, text, routing="server", dispatcher_handles=False,
+                 realm=0, flag=0):
+        chain = _Chain(routing)
+        uc, H, DATA = chain.uc, self.H, self.DATA
+        events, dispatches, prints, teleports = [], [], [], []
+        uc.mem_write(TEXT, text + b"\0" * 4)
+        uc.mem_write(CLIENT + H["REALM"], struct.pack("<i", realm))
+        uc.mem_write(CLIENT + H["POSITION"], struct.pack("<fff", 1.0, 2.0, 3.0))
+        uc.mem_write(CLIENT + H["PREVIOUS"], struct.pack("<fff", 4.0, 5.0, 6.0))
+        uc.mem_write(CLIENT + H["VELOCITY"], struct.pack("<fff", 7.0, 8.0, 9.0))
+        uc.mem_write(CLIENT + H["YAW"], struct.pack("<f", 0.25))
+        uc.mem_write(CLIENT + H["PITCH"], struct.pack("<f", 0.5))
+        uc.mem_write(CLIENT + H["COINS"], struct.pack("<I", 7))
+        uc.mem_write(CLIENT + H["FLY_CAP"], b"\x01")
+        uc.mem_write(CLIENT + H["FLY_TOGGLE"], b"\x00")
+        uc.mem_write(CLIENT + 0xB354, b"\x01")
+        uc.mem_write(CLIENT + H["SPAWN"], struct.pack("<fff", 12.5, 65.0, 34.5))
+        uc.mem_write(CLIENT + H["RESPAWN"], struct.pack("<fff", 12.5, 65.0, 34.5))
+        uc.mem_write(H["HELPER_ADDRESS"] + DATA["hub_flag"], bytes([flag]))
+        uc.mem_write(STACK + 0x70, struct.pack("<Q", CLIENT))
+        terminals = {H["EPILOGUE"]: "epilogue", H["CHAT_PATH"]: "chat"}
+
+        def on_code(uc, address, size, userdata):
+            if address in terminals:
+                events.append(terminals[address])
+                uc.emu_stop()
+            elif address == H["TRIM"]:
+                events.append("trim")
+                uc.reg_write(UC_X86_REG_RAX, uc.reg_read(UC_X86_REG_RCX))
+                chain.fake_ret()
+            elif address == H["PRINTER"]:
+                prints.append(bytes(uc.mem_read(uc.reg_read(UC_X86_REG_RDX),
+                                                uc.reg_read(UC_X86_REG_R8))))
+                events.append("printer")
+                chain.fake_ret()
+            elif address == H["MODE_APPLY"]:
+                events.append("mode_apply")
+                chain.fake_ret()
+            elif address == H["DISPATCHER"]:
+                rdx, r8 = uc.reg_read(UC_X86_REG_RDX), uc.reg_read(UC_X86_REG_R8)
+                dispatches.append(dict(rcx=uc.reg_read(UC_X86_REG_RCX),
+                                       rbx=uc.reg_read(UC_X86_REG_RBX),
+                                       rsi=uc.reg_read(UC_X86_REG_RSI),
+                                       rdi=uc.reg_read(UC_X86_REG_RDI),
+                                       rdx=rdx, r8=r8,
+                                       text=bytes(uc.mem_read(rdx, r8))))
+                events.append("dispatcher")
+                uc.reg_write(UC_X86_REG_RAX, 1 if dispatcher_handles else 0)
+                chain.fake_ret()
+            elif address == H["TELEPORT"]:
+                teleports.append(address)
+                events.append("teleport")
+                chain.fake_ret()
+            elif address == 0x1400357A0:
+                events.append("slash_parser")
+                uc.reg_write(UC_X86_REG_RAX, 0)
+                chain.fake_ret()
+            elif address == H["STUB_ADDRESS"]:
+                events.append("slash_main_stub")
+            elif address == H["REPLACE_STUB_ADDRESS"]:
+                events.append("router_stub")
+            elif address == self.HS.STUB_ADDRESS:
+                events.append("hub_speed_stub")
+            elif address == 0x1430DAE73:
+                events.append("tp_player_stub")
+            elif address == 0x1433F6800:
+                events.append("tp_coord_stub")
+            elif address == H["WE_STUB_ADDRESS"]:
+                events.append("we_stub")
+            elif address == H["TRAMPOLINE_ADDRESS"]:
+                events.append("trampoline")
+            elif address == H["HELPER_ADDRESS"] + self.slash._H2001_CODE:
+                events.append("helper")
+
+        uc.hook_add(UC_HOOK_CODE, on_code)
+        uc.reg_write(UC_X86_REG_RBX, CLIENT)
+        uc.reg_write(UC_X86_REG_RCX, CLIENT)
+        uc.reg_write(UC_X86_REG_RDX, TEXT)
+        uc.reg_write(UC_X86_REG_R8, len(text))
+        uc.reg_write(UC_X86_REG_RSP, STACK)
+        uc.emu_start(0x140079310, 0, count=60000)
+        return dict(events=events, dispatches=dispatches, prints=prints,
+                    teleports=teleports,
+                    text=bytes(uc.mem_read(TEXT, len(text) + 4)),
+                    pending=struct.unpack("<H", bytes(uc.mem_read(
+                        H["HELPER_ADDRESS"] + DATA["pending"], 2)))[0],
+                    hub_flag=bytes(uc.mem_read(
+                        H["HELPER_ADDRESS"] + DATA["hub_flag"], 1))[0],
+                    coins=struct.unpack("<I", bytes(uc.mem_read(
+                        CLIENT + H["COINS"], 4)))[0])
+
+    def assert_chain_dispatch(self, got, expected_text):
+        """Exactly one dispatcher call, with the 2001 chain ABI intact."""
+        self.assertEqual(len(got["dispatches"]), 1, got["dispatches"])
+        call = got["dispatches"][0]
+        self.assertEqual(call["rcx"], CLIENT)
+        self.assertEqual(call["rbx"], CLIENT)
+        self.assertEqual(call["rdx"], call["rsi"], "rdx is not the text pointer")
+        self.assertEqual(call["r8"], call["rdi"], "r8 is not the text length")
+        self.assertEqual(call["text"], expected_text[:len(call["text"])])
+
+    def test_hub_and_hall_arm_the_snap_and_still_dispatch(self):
+        for text, expected, flag in ((b"/hub", b".hub", 0), (b".hub", b".hub", 0),
+                                     (b"/hall", b".hall", 2)):
+            with self.subTest(text=text):
+                got = self.run_chat(text)
+                self.assert_chain_dispatch(got, expected)
+                self.assertEqual(got["pending"], self.slash._ARM_TICKS)
+                self.assertEqual(got["hub_flag"], flag)
+
+    def test_hub_inside_our_hub_is_swallowed(self):
+        for text in (b"/hub", b".hub"):
+            with self.subTest(text=text):
+                got = self.run_chat(text, realm=1, flag=1)
+                self.assertEqual(got["dispatches"], [])
+                self.assertEqual(len(got["prints"]), 1)
+                self.assertEqual(got["pending"], 0)
+
+    def test_tp_is_handled_before_the_dispatcher(self):
+        got = self.run_chat(b"/tp 1 2 3")
+        self.assertEqual(got["dispatches"], [])
+        self.assertEqual(len(got["teleports"]), 1)
+        self.assertIn("epilogue", got["events"])
+        got = self.run_chat(b"/tp Notch")
+        self.assertEqual(got["dispatches"], [])
+        self.assertEqual(len(got["prints"]), 1)
+
+    def test_worldedit_routing(self):
+        # server routing leaves // lines for the server: the dispatcher sees them
+        for text in (b"//set", b"//pos1"):
+            with self.subTest(text=text, routing="server"):
+                got = self.run_chat(text, routing="server")
+                self.assert_chain_dispatch(got, text)
+        # local routing shifts //x to /x and reads it in the WE stub first
+        for text, expected in ((b"//set", b".set"), (b"//pos1", b".pos1")):
+            with self.subTest(text=text, routing="local"):
+                got = self.run_chat(text, routing="local")
+                self.assertIn("we_stub", got["events"])
+                self.assert_chain_dispatch(got, expected)
+
+    def test_speed_is_consumed_by_its_hook(self):
+        got = self.run_chat(b".speed 3")
+        self.assertEqual(got["dispatches"], [])
+        self.assertEqual(got["prints"], [b"\xc2\xa7aSpeed set."])
+
+    def test_dot_commands_and_plain_chat_reach_the_dispatcher(self):
+        for text in (b".home", b"hello", b".zzz"):
+            with self.subTest(text=text):
+                got = self.run_chat(text, dispatcher_handles=text != b"hello")
+                self.assert_chain_dispatch(got, text)
+
+    def test_four_byte_dot_command_keeps_the_text_abi(self):
+        # The trampoline compares ``.hub`` by loading eax; before the fix its
+        # resume path left rax = the compared dword, so the tp hook read from
+        # 0x7a7a7a2e.  ``.zzz`` is the shortest dot command that is not .hub.
+        got = self.run_chat(b".zzz")
+        self.assert_chain_dispatch(got, b".zzz")
+
+    def test_helper_fall_through_keeps_the_text_abi(self):
+        # The clear-stub fall-through rewrites the leading '/' to '.' after
+        # loading eax for its comparisons; it must restore rax/rdx before
+        # resuming at 0x140079392.
+        got = self.run_chat(b"/where")
+        self.assert_chain_dispatch(got, b".where")
+
+    def test_clearchat_and_aliases(self):
+        got = self.run_chat(b"/clearchat")
+        self.assertIn("slash_parser", got["events"])
+        got = self.run_chat(b"/cc")
+        self.assertEqual([d["text"] for d in got["dispatches"]], [b"/clearchat"])
+
+    def test_local_helper_commands(self):
+        got = self.run_chat(b"/spawn")
+        self.assertIn("epilogue", got["events"])
+        got = self.run_chat(b"/fly")
+        self.assertEqual(len(got["prints"]), 1)
+        got = self.run_chat(b"/gold 5")
+        self.assertEqual(got["coins"], 5)
+        got = self.run_chat(b"/summon pig")
+        self.assertEqual([d["text"] for d in got["dispatches"]], [b".s pig"])
+
+
+@unittest.skipUnless(HAVE, "2001 executable or znw_pb-server mods not available")
+class StatChain2001Tests(unittest.TestCase):
+    """hub-speed stat + night vision + the /hub tick snap, one tick together."""
+
+    SPEED, NV, TICK, RESUME = 0x14033B86D, 0x14033B876, 0x14033B87F, 0x14033B886
+    APPLY_EFFECT = 0x1401FD5C0
+
+    @classmethod
+    def setUpClass(cls):
+        from mods.clientside.src import slash_prefix_1207 as slash
+        _Chain.plan("server")          # loads the extra mods into sys.modules
+        hub_speed_1602 = sys.modules["hub_speed_1602"]
+        hub_night_vision_1602 = sys.modules["hub_night_vision_1602"]
+        cls.slash = slash
+        cls.H = slash._H2001
+        cls.DATA = slash._H2001_DATA
+        if _Chain.source is None:
+            _Chain.source = Path(EXE).read_bytes()
+        cls.HS = hub_speed_1602._table(_Chain.source)[1]
+        cls.NV = hub_night_vision_1602._table(_Chain.source)[1]
+
+    def run_tick(self, factor=None, realm=1, pending=5):
+        chain = _Chain("server")
+        uc, H, DATA = chain.uc, self.H, self.DATA
+        helper = H["HELPER_ADDRESS"]
+        if factor is not None:
+            uc.mem_write(self.HS.STUB_ADDRESS + 0xF0, struct.pack("<f", factor))
+            uc.mem_write(self.HS.STUB_ADDRESS + 0xF4, struct.pack("<i", realm))
+        uc.mem_write(CLIENT + H["REALM"], struct.pack("<i", realm))
+        uc.mem_write(CLIENT + H["POSITION"], struct.pack("<fff", 1.0, 2.0, 3.0))
+        uc.mem_write(CLIENT + H["PREVIOUS"], struct.pack("<fff", 4.0, 5.0, 6.0))
+        uc.mem_write(CLIENT + H["VELOCITY"], struct.pack("<fff", 7.0, 8.0, 9.0))
+        uc.mem_write(CLIENT + H["YAW"], struct.pack("<f", 0.25))
+        uc.mem_write(CLIENT + H["PITCH"], struct.pack("<f", 0.5))
+        uc.mem_write(CLIENT + 0xD6E0, struct.pack("<Q", 0x1234))
+        uc.mem_write(helper + DATA["pending"], struct.pack("<H", pending))
+        uc.mem_write(helper + DATA["hub_flag"], b"\0")
+        uc.mem_write(self.NV.STATE_ADDRESS, struct.pack("<H", 400))
+        ends, effects = [], []
+
+        def on_code(uc, address, size, userdata):
+            if address == self.APPLY_EFFECT:
+                effects.append(address)
+                chain.fake_ret()
+            elif address == self.RESUME:
+                ends.append(address)
+                uc.emu_stop()
+
+        uc.hook_add(UC_HOOK_CODE, on_code)
+        uc.reg_write(UC_X86_REG_R15, CLIENT)
+        uc.reg_write(UC_X86_REG_RSP, STACK)
+        uc.reg_write(UC_X86_REG_XMM0,
+                     struct.unpack("<Q", struct.pack("<f", 10.0) + bytes(4))[0])
+        uc.reg_write(UC_X86_REG_XMM1,
+                     struct.unpack("<Q", struct.pack("<f", 5.0) + bytes(4))[0])
+        uc.emu_start(self.SPEED, 0, count=3000)
+        return dict(ends=ends, effects=effects,
+                    speed=struct.unpack("<f", bytes(uc.mem_read(CLIENT + 0x19E38, 4)))[0],
+                    companion=struct.unpack("<f", bytes(uc.mem_read(CLIENT + 0x19E3C, 4)))[0],
+                    position=struct.unpack("<fff", bytes(uc.mem_read(
+                        CLIENT + H["POSITION"], 12))),
+                    yaw=struct.unpack("<f", bytes(uc.mem_read(CLIENT + H["YAW"], 4)))[0],
+                    pending=struct.unpack("<H", bytes(uc.mem_read(
+                        helper + DATA["pending"], 2)))[0])
+
+    def test_one_hall_tick_halves_speed_and_snaps_once(self):
+        got = self.run_tick()
+        self.assertEqual(got["ends"], [self.RESUME])
+        self.assertAlmostEqual(got["speed"], 20.0, places=4)   # 10 * 2 in the Hall
+        self.assertAlmostEqual(got["companion"], 5.0, places=4)  # untouched by NV
+        for a, b in zip(got["position"], self.slash.DEFAULT_HALL_SPAWN):
+            self.assertAlmostEqual(a, b, places=3)
+        self.assertAlmostEqual(got["yaw"], self.slash.HALL_SPAWN_YAW, places=6)
+        self.assertEqual(got["pending"], 0)
+
+    def test_manual_factor_wins(self):
+        got = self.run_tick(factor=3.0)
+        self.assertAlmostEqual(got["speed"], 30.0, places=4)
+
+    def test_leaving_the_hall_restores_1x(self):
+        got = self.run_tick(realm=0, pending=0)
+        self.assertAlmostEqual(got["speed"], 10.0, places=4)
+        self.assertEqual(got["position"], (1.0, 2.0, 3.0))
+
+
+if __name__ == "__main__":
+    unittest.main()
