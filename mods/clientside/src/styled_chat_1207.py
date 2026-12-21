@@ -222,6 +222,16 @@ _2001 = {
     "ROUNDF": 0x1425E0CB0,
     "STYLE_RESUME": 0x140AE5903,
     "PALETTE_RESUME": 0x1406A97C5,
+    # The local chat printer 0x1403243D0 copies its 0xb8-byte entry from
+    # rsp+0x40 but never initialises the style block at entry+0x38..0x3f.  The
+    # 1602 renderer ignores it; the 2001 renderer reads entry+0x39 as a style
+    # and draws an uninitialised (often green) gradient for local notices.
+    # The trampoline fills the block (prefix 0, plain style 0, no icon 0xff)
+    # before the copy, then performs the original memcpy.
+    "PRINTER_COPY_HOOK": 0x1403245DF,       # call memcpy for the chat entry
+    "PRINTER_COPY_ORIGINAL": bytes.fromhex("e87cc52b02"),
+    "PRINTER_TRAMPOLINE_ADDRESS": 0x14276C862,  # rdata_chat_notice + 0x6A, after chat-notice stub
+    "MEMCPY": 0x1425E0B60,                  # the call's original target
 }
 
 
@@ -302,6 +312,17 @@ def _make_hook_jump_2001():
     return relative(b"\xe9", _2001["HOOK"], _2001["STUB_ADDRESS"])
 
 
+def _make_printer_trampoline_2001():
+    """Zero the printer entry's style block, then run the original memcpy."""
+    base = _2001["PRINTER_TRAMPOLINE_ADDRESS"]
+    code = bytearray(bytes.fromhex("c74424780000ff00"))   # [rsp+0x78] = 0x00ff0000
+    code += bytes.fromhex("41b8b8000000")                 # mov r8d, 0xb8
+    code += bytes.fromhex("488d542440")                   # lea rdx, [rsp+0x40]
+    code += relative(b"\xe8", base + len(code), _2001["MEMCPY"])
+    code += relative(b"\xe9", base + len(code), _2001["PRINTER_COPY_HOOK"] + 5)
+    return bytes(code)
+
+
 BUILDS = {
     "2001": {
         "SOURCE_SHA256": _2001["SOURCE_SHA256"],
@@ -323,6 +344,13 @@ BUILDS = {
         "STUB": _make_stub_2001(),
         "_STUB_EXTRA": _make_stub_extra_2001(),
         "GRADIENT_CODE": _make_gradient_code_2001(),
+        "PRINTER_COPY_HOOK": _2001["PRINTER_COPY_HOOK"],
+        "PRINTER_COPY_ORIGINAL": _2001["PRINTER_COPY_ORIGINAL"],
+        "PRINTER_TRAMPOLINE_ADDRESS": _2001["PRINTER_TRAMPOLINE_ADDRESS"],
+        "PRINTER_COPY_PATCH": relative(b"\xe9", _2001["PRINTER_COPY_HOOK"],
+                                       _2001["PRINTER_TRAMPOLINE_ADDRESS"]),
+        "PRINTER_TRAMPOLINE": _make_printer_trampoline_2001(),
+        "MEMCPY": _2001["MEMCPY"],
         "make_stub": _make_stub_2001,
         "make_hook_jump": _make_hook_jump_2001,
     },

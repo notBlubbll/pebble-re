@@ -523,6 +523,22 @@ def styled_chat_format(source, build=None):
     selector = pe.get_offset_from_rva(bridge.GRADIENT_SELECTOR_ADDRESS - bridge.IMAGE_BASE)
     if source[selector:selector + 1] != b"\x00":
         raise ValueError("expected empty gradient selector byte is unavailable")
+    printer_patches = []
+    printer = getattr(bridge, "PRINTER_COPY_HOOK", None)
+    if printer is not None:
+        copy = pe.get_offset_from_rva(printer - bridge.IMAGE_BASE)
+        if source[copy:copy + len(bridge.PRINTER_COPY_ORIGINAL)] != bridge.PRINTER_COPY_ORIGINAL:
+            raise ValueError("unexpected original printer entry copy")
+        tramp = pe.get_offset_from_rva(bridge.PRINTER_TRAMPOLINE_ADDRESS - bridge.IMAGE_BASE)
+        if source[tramp:tramp + len(bridge.PRINTER_TRAMPOLINE)] != bytes(len(bridge.PRINTER_TRAMPOLINE)):
+            raise ValueError("expected empty printer trampoline space is unavailable")
+        printer_patches = [
+            {"name": "printer-plain-style", "va": printer,
+             "original": bridge.PRINTER_COPY_ORIGINAL, "patch": bridge.PRINTER_COPY_PATCH},
+            {"name": "printer-trampoline", "va": bridge.PRINTER_TRAMPOLINE_ADDRESS,
+             "original": bytes(len(bridge.PRINTER_TRAMPOLINE)),
+             "patch": bridge.PRINTER_TRAMPOLINE},
+        ]
     return {
         "name": "styled-chat-format",
         "version": "0.3.0",
@@ -562,6 +578,7 @@ def styled_chat_format(source, build=None):
             {"name": "gradient-code", "va": bridge.GRADIENT_CAVE_ADDRESS,
              "original": bytes(len(bridge.GRADIENT_CODE)),
              "patch": bridge.GRADIENT_CODE},
+            *printer_patches,
         ],
     }
 

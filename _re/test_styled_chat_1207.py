@@ -243,6 +243,51 @@ class StyledChatStubTests(unittest.TestCase):
                 self.assertEqual(machine.reg_read(UC_X86_REG_EAX) & 0xffffffff, 0xFFAC1801)
                 self.assertEqual(calls, [24.0, 172.0, 255.0])
 
+    def test_printer_trampoline_fills_plain_style_and_copies(self):
+        """The printer trampoline zeroes entry+0x38..0x3b, then runs the original copy.
+
+        Emulated at the preferred base and shifted by a whole-image delta: the
+        trampoline only uses rel32, so ASLR relocation must not change it.
+        """
+        from unicorn.x86_const import (
+            UC_X86_REG_R8, UC_X86_REG_RCX, UC_X86_REG_RDX, UC_X86_REG_RIP,
+        )
+        for shift in (0, 0x10000000):
+            with self.subTest(shift=hex(shift)):
+                table = self.table("2001")
+                tramp = table.PRINTER_TRAMPOLINE_ADDRESS + shift
+                memcpy = table.MEMCPY + shift
+                back = table.PRINTER_COPY_HOOK + 5 + shift
+                machine = Uc(UC_ARCH_X86, UC_MODE_64)
+                for address in (tramp, memcpy, back):
+                    machine.mem_map(address & ~0xfff, 0x1000)
+                machine.mem_map(0x50017000, 0x2000)
+                machine.mem_write(tramp, table.PRINTER_TRAMPOLINE)
+                machine.mem_write(memcpy, b"\xc3")
+                machine.mem_write(back, b"\xc3")
+                stack = 0x50018000
+                machine.mem_write(stack + 0x78, b"\xde" * 8)
+                machine.reg_write(UC_X86_REG_RSP, stack)
+                machine.reg_write(UC_X86_REG_RCX, 0x30001000)
+                machine.reg_write(UC_X86_REG_RDX, 0xDEAD)
+                machine.reg_write(UC_X86_REG_R8, 0xBEEF)
+                reached = []
+
+                def on_code(uc, address, _size, _user):
+                    if address == back:
+                        reached.append(address)
+                        uc.emu_stop()
+
+                machine.hook_add(UC_HOOK_CODE, on_code)
+                machine.emu_start(tramp, 0, count=100)
+                self.assertEqual(reached, [back])
+                self.assertEqual(struct.unpack("<I", machine.mem_read(stack + 0x78, 4))[0],
+                                 0x00FF0000)
+                self.assertEqual(bytes(machine.mem_read(stack + 0x7C, 4)), b"\xde" * 4)
+                self.assertEqual(machine.reg_read(UC_X86_REG_RDX), stack + 0x40)
+                self.assertEqual(machine.reg_read(UC_X86_REG_R8) & 0xFFFFFFFF, 0xB8)
+                self.assertEqual(machine.reg_read(UC_X86_REG_RCX), 0x30001000)
+
 
 if __name__ == "__main__":
     unittest.main()

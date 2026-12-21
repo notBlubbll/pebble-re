@@ -302,7 +302,8 @@ CAVES = {
                  "+0x7F0"),
         "rdata_chat_notice": Cave(
             "rdata_chat_notice", 0x14276C7F8, 0x140, ".rdata", status="proposed",
-            slots=_slots(("chat-notice", "stub", 0, 0x6A)),
+            slots=_slots(("chat-notice", "stub", 0, 0x6A),
+                         ("styled-chat-format", "printer-trampoline", 0x6A, 0x1D)),
             note="the .reloc padding is too small for the chat-notice stub"),
     },
 }
