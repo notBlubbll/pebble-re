@@ -35,6 +35,9 @@ pristine 2103 image's bytes and disassembly.
 | `analysis-pack.md` | summary of the shared analysis working set (Ghidra project, Binary Ninja database, Rust source map, key functions, name pools, PE layout, module plan) |
 | `caves.md` | the runtime-audited cave map (see `mods/clientside/src/caves.py`) |
 | `protocol-formats-saves.md` | 2103 protocol, formats and save notes |
+| `items.md` | item record array, id space, creative catalogue, hard-denied ids, full 2103 table |
+| `blocks.md` | block registry/lookup/constructor, state decode, copy list |
+| `loot-tables.md` | loot roller and tables, chest filter, server impact |
 
 Cross-check notes live in `docs/tooling/UPDATING.md` (the "2103 in porting"
 paragraph) and `docs/tooling/RETOOLS.md` (Ghidra/Binary Ninja setup).
@@ -64,6 +67,9 @@ The analysis artifacts are too large to commit and live outside the repo:
 | home mirror state | `0x6DC0` | `0x6D00` |
 | fly capability | `0x1A3E9` | `0x1A389` |
 | pose latch | `0xC68A` | `0xC69A` |
+| NPC actor vector | `0x18C38` | `0x18868` |
+| player position | `0x19D9C` | `0x19D3C` |
+| mob registry | `0xFBF0` | `0xF820` |
 
 ## Ported mods
 
@@ -76,13 +82,36 @@ Ported and verified against the 2103 image in this tree:
 | `tpa-unlocker` | 6 | `0x140104F3E`, `0x140105452`, `0x1401055FD`, `0x140401D4B`, `0x14040F92C`, `0x140412ECB` |
 | `pose-motion` | 1 | `0x1403FFEA4` (pose builder `0x1403FFC50`) |
 | `no-splash` | 1 | `0x140D84B06` (`mov r9d, 0x90800000` -> `0x80800000`) |
+| `tp-command` | 4 | hook `0x140078982` (`test rdx,rdx; je`); coordinate stub `.reloc` tail `0x143463A00` -> teleport `0x14007B640`; player stub `0x143021780`, data `0x1431A7890`; fall `0x14007898B`; epilogue `0x140078DE8` |
+| `god-mode` | 3 | chat `0x140078A46` (`lea rax,[rsp+0x190]`, continuation `0x140078A4E`); damage `0x1403079B0` (resume `0x1403079B6`); stub `.reloc` tail `0x143463B10` (`+0x110`, flag `+0x19B`, damage entry `+0x13C`); max-health `0x1400E94F0`; printer `0x14032BDB0` |
+| `back-command` | 3 | hook `0x14007899F` (`test al,al; jne`, resume `0x1400789A7`); stub `0x14313FD33`, data `0x1430216C0`; damage resume `0x1403079B6`; `void` cause index 31 (`&str` table `0x142786F28`, string `0x142786ED5`) |
+| `hub-speed` (znw extra mod) | 4 | chat hook `0x14007899A` (dispatcher call, resume `0x14007899F`); stat hook `0x1403434DD` (`movss [r15+0x19DD8],xmm0`); stub `.tls` `0x14343A010`; creative byte `0xB294`, realm `0x6D00` |
+| `hub-snowman` (znw extra mod) | 7 + native `hub_snowman.hall_gate` | marker `0x10` slot `0x142E3C5D8`, Hall gate `0x142E3C660`, spawn handler `0x142EC4048`, right-click stub `0x142EC3FEE` (hook `0x14038CB42`, `call 0x140797430`), immunity stub `0x142EC4118` (hook `0x14038C352`, `call 0x14077D030`); native gate resume `0x142E3C6A0`, slots realm `0x6D00`, actor vector `0x18868`, player `0x19D3C`, constructor `0x140798900` |
+| `hub-potlings` (znw extra mod) | 3 | stub `0x143140038`; marker claims `0x142E3C5E0` / `0x142E3C5E8`; mob record `0x360` (kind `0x356`, id `0x338`, y/z `0x1D4`/`0x1D8`), registry `0xF820`, spawner `0x140B8D950`, record destructor `0x140618CA0` |
+| `hub-signs` (znw extra mod) | 2 | `0x140E37686`, `0x140E3768E` (realm/session-state stores of the signs initializer) |
 
-Still 1602-only at this commit: `v-trigger`, `tp-command`, `god-mode`,
-`slash-prefix`, `chat-channels`, `styled-chat-format`, `summon-1602`,
-`back-command` (the launcher skips them for 2103).
+The `bglogin` driver treats 2103 like 2001 (the sign-in form, `T` opens chat in
+the world); its `--build` value only selects those UI steps.
+
+The command-family stubs are all rel32/rip-relative (the local-command row
+handlers are row-relative), so they work under ASLR; the emulation tests run
+each 2103 stub at the preferred base and at a relocated base. The local-command
+table rows are registered through the same API as 2001 (indices 0-4 in
+`slash_prefix_1207.LOCAL_ROWS`) at the 2103 table `0x142EC53AC`.
+
+Still 1602-only at this commit: `v-trigger`, `slash-prefix`, `chat-channels`,
+`styled-chat-format`, `summon-1602` (the launcher skips them for 2103).
 
 Details and per-patch tables are in `mods/clientside/PATCHES.md` and
 `docs/tooling/OFFSETS.md`.
 
 Nothing in this folder launches the game; the verification ladder in
 `docs/tooling/UPDATING.md` is what gates the switch.
+
+## Files
+
+| File | Scope | Baseline doc it extends |
+|---|---|---|
+| [`items.md`](items.md) | item record array, id space, creative catalogue, hard-denied ids, full 2103 table | `docs/builds/2001/items.md`, `docs/src/items/ITEMS.md` |
+| [`blocks.md`](blocks.md) | block registry/lookup/constructor, state decode, copy list | `docs/builds/2001/blocks.md`, `docs/src/blocks/BLOCKS.md` |
+| [`loot-tables.md`](loot-tables.md) | loot roller and tables, chest filter, server impact | `docs/builds/2001/loot-tables.md`, `docs/server/CHESTS.md` |

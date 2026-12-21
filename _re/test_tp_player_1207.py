@@ -183,26 +183,29 @@ class TpPlayer2001Tests(unittest.TestCase):
     """The 2001 player stub never consumes the name form: the server owns it."""
 
     T = bridge._TPP2001
+    MAKE_STUB = staticmethod(bridge._make_player_stub_2001)
+    SHIFT = 0
 
     def run_stub(self, text):
+        shift = self.SHIFT
         client, stack, input_ptr = 0x30000000, 0x40001000, 0x50000000
-        code, data = bridge._make_player_stub_2001(self.T["PLAYER_STUB_ADDRESS"])
+        code, data = self.MAKE_STUB(self.T["PLAYER_STUB_ADDRESS"])
         machine = Uc(UC_ARCH_X86, UC_MODE_64)
         pages = {}
-        for address, size in ((self.T["PLAYER_STUB_ADDRESS"] & ~0xFFF, 0x2000),
-                              (self.T["PLAYER_DATA_ADDRESS"] & ~0xFFF, 0x2000),
+        for address, size in ((self.T["PLAYER_STUB_ADDRESS"] + shift & ~0xFFF, 0x2000),
+                              (self.T["PLAYER_DATA_ADDRESS"] + shift & ~0xFFF, 0x2000),
                               (client, 0x1000), (stack - 0x1000, 0x4000),
                               (input_ptr, 0x1000),
-                              (self.T["PRINTER"] & ~0xFFF, 0x2000),
-                              (self.T["EPILOGUE"] & ~0xFFF, 0x2000),
-                              (self.T["FALL"] & ~0xFFF, 0x2000),
-                              (self.T["COORD_STUB"] & ~0xFFF, 0x2000)):
+                              (self.T["PRINTER"] + shift & ~0xFFF, 0x2000),
+                              (self.T["EPILOGUE"] + shift & ~0xFFF, 0x2000),
+                              (self.T["FALL"] + shift & ~0xFFF, 0x2000),
+                              (self.T["COORD_STUB"] + shift & ~0xFFF, 0x2000)):
             page = address & ~0xFFF
             pages[page] = max(pages.get(page, 0), size)
         for page, size in pages.items():
             machine.mem_map(page, size)
-        machine.mem_write(self.T["PLAYER_STUB_ADDRESS"], code)
-        machine.mem_write(self.T["PLAYER_DATA_ADDRESS"], data)
+        machine.mem_write(self.T["PLAYER_STUB_ADDRESS"] + shift, code)
+        machine.mem_write(self.T["PLAYER_DATA_ADDRESS"] + shift, data)
         machine.mem_write(input_ptr, text)
         machine.reg_write(UC_X86_REG_RAX, input_ptr)
         machine.reg_write(UC_X86_REG_RDX, len(text))
@@ -211,7 +214,7 @@ class TpPlayer2001Tests(unittest.TestCase):
         observed = {"prints": []}
 
         def on_instruction(uc, address, size, userdata):
-            if address == self.T["PRINTER"]:
+            if address == self.T["PRINTER"] + shift:
                 rdx = uc.reg_read(UC_X86_REG_RDX)
                 length = uc.reg_read(UC_X86_REG_R8)
                 observed["prints"].append(bytes(uc.mem_read(rdx, length)))
@@ -219,18 +222,18 @@ class TpPlayer2001Tests(unittest.TestCase):
                 ret = struct.unpack("<Q", uc.mem_read(rsp, 8))[0]
                 uc.reg_write(UC_X86_REG_RSP, rsp + 8)
                 uc.reg_write(UC_X86_REG_RIP, ret)
-            elif address == self.T["EPILOGUE"]:
+            elif address == self.T["EPILOGUE"] + shift:
                 observed["end"] = "epilogue"
                 uc.emu_stop()
-            elif address == self.T["FALL"]:
+            elif address == self.T["FALL"] + shift:
                 observed["end"] = "fall"
                 uc.emu_stop()
-            elif address == self.T["COORD_STUB"]:
+            elif address == self.T["COORD_STUB"] + shift:
                 observed["end"] = "coord"
                 uc.emu_stop()
 
         machine.hook_add(UC_HOOK_CODE, on_instruction)
-        machine.emu_start(self.T["PLAYER_STUB_ADDRESS"], 0, count=1000)
+        machine.emu_start(self.T["PLAYER_STUB_ADDRESS"] + shift, 0, count=1000)
         observed["rax"] = machine.reg_read(UC_X86_REG_RAX)
         observed["rdx"] = machine.reg_read(UC_X86_REG_RDX)
         return observed
@@ -269,3 +272,28 @@ class TpPlayer2001Tests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+@unittest.skipIf(Uc is None, "unicorn package not installed")
+class TpPlayer2103Tests(TpPlayer2001Tests):
+    """The 2103 table: same classifier, hook 0x140078982, cave 0x143021780."""
+
+    T = bridge._TPP2103
+    MAKE_STUB = staticmethod(bridge._make_player_stub_2103)
+
+    def test_2001_table_and_budgets(self):      # overrides the 2001 asserts
+        t = bridge.BUILDS["2103"]
+        self.assertEqual(t["PLAYER_STUB_ADDRESS"], 0x143021780)
+        self.assertEqual(t["PLAYER_DATA_ADDRESS"], 0x1431A7890)
+        self.assertEqual(t["HOOK"], 0x140078982)
+        code, data = self.MAKE_STUB(self.T["PLAYER_STUB_ADDRESS"])
+        self.assertLessEqual(len(code), self.T["PLAYER_STUB_LIMIT"])
+        self.assertLessEqual(len(data), self.T["PLAYER_DATA_LIMIT"])
+
+    def test_2103_relocated_base(self):
+        self.SHIFT = 0x7FF700000000 - 0x140000000
+        fall = self.run_stub(b".tp Notch")
+        self.assertEqual(fall["end"], "fall")
+        self.assertEqual(fall["rax"], 0x50000000)
+        coord = self.run_stub(b".tp 1 2 3")
+        self.assertEqual(coord["end"], "coord")
+        self.assertEqual(coord["rdx"], len(b".tp 1 2 3"))

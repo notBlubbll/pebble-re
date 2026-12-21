@@ -158,6 +158,32 @@ The struct was reordered, so these are per-field moves, not one delta. The lower
 rows (position through the roster) come from the command port; see
 [`docs/builds/2001/commands-anchors.md`](../builds/2001/commands-anchors.md#client-fields-2001-used-by-the-family).
 
+### Client field shifts (2103)
+
+2103 keeps the 2001 struct shape with smaller per-group moves. Every row below
+was paired field-by-field between the 2001 and 2103 pseudocode of the same
+function (Tarnish decompiles of the player damage/death function and the
+chat-submit function), never by assuming one delta:
+
+| field | 2001 | 2103 | evidence |
+|---|---:|---:|---|
+| realm discriminant (god-mode / hub-speed) | 0x6DC0 | **0x6D00** | same `cmp dword [..],1` block in the damage function, `-0xC0` |
+| creative/operator mode (hub-speed) | 0xB354 | **0xB294** | `movzx eax, byte [rbx+..]` at 2001 `0x1403F6906` / 2103 `0x140400666`, same `cmp al,1; jne` block (`-0xC0`) |
+| position | 0x19D9C | **0x19D3C** | same expressions in the damage function (`-0x60`) |
+| previous position | 0x19DA8 | **0x19D48** | idem |
+| velocity | 0x19DB4 | **0x19D54** | idem |
+| health | 0x19DF0 | **0x19D90** | same damage subtraction and `< 1` test |
+| hurt cooldown | 0x19DF8 | **0x19D98** | same store of `0x3f000000` |
+| dead | 0x19E58 | **0x19DF8** | same early `!= 0` return and final `= 1` |
+| fly capability | 0x1A3E9 | **0x1A389** | same guard in the damage function (`-0x60`) |
+| fly toggle | 0x1A3EA | **0x1A38A** | idem |
+| speed stat (companion +4) | 0x19E38 (+0x19E3C) | **0x19DD8 (+0x19DDC)** | same `movss [r15+..],xmm0` / `xmm1` pair after the speed helper (`0x1403434DD`) |
+| DeathOrigin position | 0x19648 | **0x195E8** | same record write in the damage function (`-0x60`) |
+| DeathOrigin realm len/tag | 0x19658 | **0x195F8** | idem |
+| DeathOrigin realm ptr | 0x19660 | **0x19600** | idem |
+| current realm tag | 0xEB50 | **0xE780** | same `Option` test before the key conversion |
+| current realm key cap/ptr/len | 0xEB68/0xEB70/0xEB78 | **0xE798/0xE7A0/0xE7A8** | the header at 0xE798 is passed to the key conversion; the 2001 doc's cap/ptr/len layout gives the other two (`-0x3D0`) |
+
 ### Remote players and realms (2001)
 
 This build lays `Vec`-like fields out as **cap, ptr, len** (the destructor frees
@@ -239,6 +265,98 @@ The drift report's candidates come from normalized byte matching with a k-mer
 vote; OFFSETS.md's values come from masked exact patterns or aligned instruction
 blocks. Neither is upgraded here: confirm in the 2001 disassembly before
 patching.
+
+## Build 2103 offsets
+
+> Derived from the 2103 exe SHA-256 `3781888a...`, 2026-12-21.
+
+Build `2026122103`: `Pebble.exe` 54,910,976 bytes, image base `0x140000000`,
+`SizeOfImage = 0x3464000`. The command-chain port re-derived every anchor it
+uses; the full sheet is
+[`docs/builds/2103/commands-anchors.md`](../builds/2103/commands-anchors.md) and
+the cave map is [`docs/builds/2103/caves.md`](../builds/2103/caves.md).
+
+### PE layout (2103)
+
+| Section | VA | VirtualSize | RawSize | RawPtr |
+|---|---|---:|---:|---:|
+| .text | 0x140001000 | 0x2644970 | 0x2644A00 | 0x400 |
+| .data | 0x142646000 | 0x98940 | 0x98A00 | 0x2644E00 |
+| .rdata | 0x1426DF000 | 0xAC8890 | 0xAC8A00 | 0x26DD800 |
+| .pdata | 0x1431A8000 | 0x9EC40 | 0x9EE00 | 0x31A6200 |
+| .xdata | 0x143247000 | 0x1EB868 | 0x1EBA00 | 0x3245000 |
+| .bss | 0x143433000 | 0x5E0 | 0 | 0 |
+| .idata | 0x143434000 | 0x5318 | 0x5400 | 0x3430A00 |
+| .tls | 0x14343A000 | 0x10 | 0x200 | 0x3435E00 |
+| .rsrc | 0x14343B000 | 0xE580 | 0xE600 | 0x3436000 |
+| .reloc | 0x14344A000 | 0x19990 | 0x19A00 | 0x3444600 |
+
+### Relocated anchors (2103)
+
+| name | 2001 | 2103 |
+|---|---:|---:|
+| `chat.submit` | 0x140079310 | **0x1400788F0** |
+| `chat.main_hook` / resume | 0x14007938D / 0x140079392 | **0x14007896D / 0x140078972** |
+| `chat.epilogue` | 0x140079808 | **0x140078DE8** |
+| `chat.display` | 0x140079466 | **0x140078A46** |
+| `chat.trimmer` | 0x1417E3320 | **0x1414DC850** |
+| `chat.printer` | 0x1403243D0 | **0x14032BDB0** |
+| `chat.formatter` | 0x1425BF3F0 | **0x142622C60** |
+| `dispatcher.entry` | 0x1403F6350 | **0x1404000B0** |
+| `slash.mode_apply` | 0x140387750 | **0x14038EC40** |
+| `tchat.slash_test` | 0x14004D9AC | **0x14004CE90** |
+| `tchat.chain_call` | 0x14004D9BF | **0x14004CEA3** |
+| `tchat.plain_chat` | 0x14004DE90 | **0x14004D371** |
+| `tchat.cleanup` | 0x14004FF78 | **0x14004F45F** |
+| `chat.send_site` | 0x14004FBB5 | **0x14004F083** |
+| `speed.stat_hook` / tick | 0x14033B86D / 0x14033B87F | **0x1403434DD / 0x1403434EF** |
+| `slash.clearchat_string` | 0x1426ADE31 | **0x142710E39** |
+
+### Command-family client fields (2001 -> 2103)
+
+| field | 2001 | 2103 |
+|---|---:|---:|
+| position | 0x19D9C | 0x19D3C |
+| previous position | 0x19DA8 | 0x19D48 |
+| velocity | 0x19DB4 | 0x19D54 |
+| yaw | 0x19DC0 | 0x19D60 |
+| pitch | 0x19DC4 | 0x19D64 |
+| spawn point / z | 0x19EA4 / 0x19EAC | 0x19E44 / 0x19E4C |
+| respawn point / z | 0x19CAC / 0x19CB4 | 0x19C4C / 0x19C54 |
+| realm discriminant | 0x6DC0 | 0x6D00 |
+| coins | 0xD6E8 | 0xD6F8 |
+| fly capability (1/2) | 0x1A3E9 / 0x1A3EA | 0x1A389 / 0x1A38A |
+| fly toggle | 0x19E57 | 0x19DF7 |
+
+Each field is evidence-backed individually (instruction alignment on `mode_apply`
+and the chat-submit chain, or an exact wildcard byte pattern); the struct is not
+one uniform shift.
+
+### Hub-mod fields (2001 -> 2103)
+
+| field | 2001 | 2103 | evidence |
+|---|---:|---:|---|
+| NPC actor vector cap / ptr / len | 0x18C38 / 0x18C40 / 0x18C48 | 0x18868 / 0x18870 / 0x18878 | proximity scan `0x1400F7A24` reads `[rcx+0x18878]` len and `[rcx+0x18870]` ptr, stride 0x2F0 |
+| mob container / ptr / len | 0x4C0 / 0x4D8 / 0x4E0 | 0x4C0 / 0x4D8 / 0x4E0 | the client's own drop `0x1405AB841` reads `[client+0x420]` (2001 `0x1405A1F71`) |
+| mob registry | 0xFBF0 | 0xF820 | `add rdx,0xf820` in `0x1400E6640` (2001 `0x1400E67F0`: `add rdx,0xfbf0`) |
+
+### Hub-mod anchors (2103)
+
+| anchor | 2001 | 2103 |
+|---|---:|---:|
+| NPC actor constructor | 0x140A52350 | 0x140798900 |
+| actor-hit (damage) | 0x140A48730 | 0x14077D030 |
+| actor speech (right-click) | 0x140A51E50 | 0x140797430 |
+| mob spawner | 0x140ABBF00 | 0x140B8D950 |
+| mob record destructor | 0x14060F7F0 | 0x140618CA0 |
+| damage function | 0x140300760 | 0x1403079B0 |
+| snowman immune hook | 0x140384E62 | 0x14038C352 |
+| snowman right-click hook | 0x140385652 | 0x14038CB42 |
+| Hall sign-sync stores | 0x140926376 / 0x14092637E | 0x140E37686 / 0x140E3768E |
+
+The 0x2F0 NPC actor record and the 0x360 mob record keep their 2001 field
+offsets (actor kind +0x2E2, live +0x190, position +0x194; mob kind +0x356,
+y/z +0x1D4/+0x1D8, id +0x338).
 
 ## Quick start after an update
 
@@ -984,6 +1102,37 @@ Creative-inventory anchors: function `0x14046D8C0`, deny block `0x14046DA15`,
 catalogue `0x142EB1E90` (755 entries, bound `0x2F4`). Test-realm handler
 `0x1401A3420`. Pose builder `0x1403FFC50`. Splash dialog function
 `0x140D84A30` (the 2001 `0x14098F450` equivalent).
+
+### Items / blocks / loot anchors (2103)
+
+Full derivation and 2001 -> 2103 diffs: [`docs/builds/2103/items.md`](../builds/2103/items.md),
+[`blocks.md`](../builds/2103/blocks.md), [`loot-tables.md`](../builds/2103/loot-tables.md).
+`.rdata` in 2103 is RVA `0x26DF000` / raw `0x26DD800`.
+
+| anchor | 2103 VA | note |
+|---|---:|---|
+| `item.name_table` | `0x142732150` | `stickStickcoalCoal` marker, file `0x2730950` |
+| `item.record_table` | `0x142EB7E38` | 500 records, ids 256-755, stride `0x60`, 8-mod-16 aligned |
+| `item.registry_init_start` | `0x1407D9BA0` | .pdata function containing the `item ids out of order` xref |
+| `item.registry_init_end` | `0x1407E8434` | size `0xE894` |
+| `item.ids_out_of_order` | `0x142734459` | xref `0x1407E7E46` |
+| `item.creative_catalogue` | `0x142EB1E80` | 755 entries, stride `0x60`, id word at `+0x50` |
+| `creative_inventory.function` | `0x14046D8C0` | end `0x14046DD15` |
+| `creative_inventory.hard_deny_mask` | `0x14046DA55` | `movabs rdx,0x8201580001`, ids `0x27D..0x2A4` |
+| `creative_inventory.hard_deny_id` | `0x14046DA6C` | `cmp r15d,0x13A` |
+| `block.string_pool` | `0x142F178D0` | `airAir`, file `0x2F160D0` |
+| `block.constructor_start` | `0x141A90AA0` | .pdata, end `0x141AA6FE8` |
+| `block.registry_ptr` / `len` | `0x142649548` / `0x142649550` | lookup `0x140935F2F` / `0x140935F36` |
+| `block.lookup` | `0x140935E70` | 9 decode copies |
+| `block.copy_list` | `0x142732A72` | 38 u16, duplicate `0x142F19058` |
+| `loot.roller` | `0x1403AA3A0` | `src_loot_rs_596`, end `0x1403AD7B7` |
+| `loot.chest_state_cmp` | `0x1403AA707`, `0x1403AB5F4`, `0x1403AB7BC` | `cmp eax,0x1b80` |
+| `loot.main_item_table` | `0x142731028` | 56 u16 |
+| `loot.second_item_table` | `0x1427310E0` | 12 u16 |
+| `loot.weighted_table` | `0x142E01CC0` | ids `500 800 950 995` |
+| `loot.weight_block` | `0x142727DB0` | rows 0-14 identical to 2001 |
+| `loot.chest_filter` | `0x142703E68`, `0x14272DF48`, `0x142E1DEB0`, `0x142EDA880` | `339 340 341 342 344 343 615 616` |
+| `loot.tier_array` | `0x142DE0730` | 18-byte tier array |
 
 ## Historical 1207 baseline
 
