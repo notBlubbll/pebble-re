@@ -14,6 +14,22 @@ the code because each mod's own constants are the 1602 base table, and
 example at the end. Nothing here launches the game until the verification
 ladder says so.
 
+### 2103 in porting
+
+The next build, **2103** (`2026122103`, SHA-256
+`3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada`), is
+registered in `mods/clientside/src/builds.py` and is being ported: some mods
+already have 2103 tables, the rest are skipped. `--build 2103` is accepted by
+the launcher, `verify_ingame` and `build_pbmod`, and `_re/build_drift.py` now
+identifies the 2103 exe from its SHA-256. A mod with no 2103 table is skipped
+with `skipped <mod>: no table for build 2103` - never built from another
+build's constants - and nothing aborts. 2001 stays `DEFAULT_ID`; the switch
+happens only after the whole roster is ported and the verification ladder
+passes on 2103. Tooling: `docs/builds/2103/` (drift report, analysis pack, cave
+map), Ghidra `_re/ghidra_proj_2103` (`python _re\ghidra.py --build 2103 ...`),
+the Binary Ninja working set under `%TEMP%\opencode\bn-2103\` and the Rust
+source map.
+
 ## 0. Pins you will be touching
 
 | pin | where |

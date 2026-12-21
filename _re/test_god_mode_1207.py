@@ -201,39 +201,54 @@ class GodMode2001CodeTests(unittest.TestCase):
     Damage entry (0x140300760): rcx = client.
     """
 
+    BUILD = "2001"
+    ROUTER_ADDRESS = 0x1433C5BD4
+    ROUTER_BYTES = None                   # from slash's 2001 table
+    SLOT_ADDRESS = 0x1433CD1B2
+    SHIFT = 0
+
     def setUp(self):
-        self.t = builds.mod_table(bridge, "2001")
+        self.t = builds.mod_table(bridge, self.BUILD)
         if self.t is None:
-            self.skipTest("no 2001 table")
+            self.skipTest(f"no {self.BUILD} table")
         self.stub_address = self.t.STUB_ADDRESS
 
+    def _router_bytes(self):
+        if self.ROUTER_BYTES is not None:
+            return self.ROUTER_BYTES
+        from mods.clientside.src import slash_prefix_1207 as slash
+        return slash._SHARED_ROUTER_2001
+
     def _machine(self):
+        shift = self.SHIFT
         machine = Uc(UC_ARCH_X86, UC_MODE_64)
         pages = {}
-        for address, size in ((self.stub_address, 0x2000),
-                              (0x1433C5000, 0x2000),
-                              (0x1433CD000, 0x1000),
+        slot = () if self.SLOT_ADDRESS is None else ((self.SLOT_ADDRESS + shift, 0x1000),)
+        for address, size in ((self.stub_address + shift, 0x2000),
+                              (self.ROUTER_ADDRESS + shift, 0x2000),
+                              *slot,
                               (0x30000000, 0x20000),
                               (0x40000000, 0x4000),
                               (0x50000000, 0x1000),
-                              (self.t.PRINTER, 0x2000),
-                              (self.t.MAX_HEALTH, 0x2000),
-                              (self.t.EPILOGUE, 0x2000),
-                              (self.t.CHAT_NEXT, 0x2000),
-                              (self.t.DAMAGE_RESUME, 0x2000),
+                              (self.t.PRINTER + shift, 0x2000),
+                              (self.t.MAX_HEALTH + shift, 0x2000),
+                              (self.t.EPILOGUE + shift, 0x2000),
+                              (self.t.CHAT_NEXT + shift, 0x2000),
+                              (self.t.DAMAGE_RESUME + shift, 0x2000),
                               (0x60000000, 0x1000)):
             page = address & ~0xfff
             pages[page] = max(pages.get(page, 0), size)
         for address, size in pages.items():
             machine.mem_map(address, size)
-        machine.mem_write(self.stub_address, self.t.make_stub(self.stub_address))
-        from mods.clientside.src import slash_prefix_1207 as slash
-        machine.mem_write(slash.SHARED_ROUTER_ADDRESS, slash._SHARED_ROUTER_2001)
+        machine.mem_write(self.stub_address + shift,
+                          self.t.make_stub(self.stub_address))
+        machine.mem_write(self.ROUTER_ADDRESS + shift, self._router_bytes())
         return machine
 
     def _run_chat(self, text, flag=0, health=5, max_health=28):
+        shift = self.SHIFT
         machine = self._machine()
-        stub = self.stub_address
+        stub = self.stub_address + shift
         client = 0x30000000
         input_ptr, stack = 0x50000000, 0x40001000
         machine.mem_write(input_ptr, text)
@@ -246,7 +261,7 @@ class GodMode2001CodeTests(unittest.TestCase):
         observed = {"prints": [], "end": None, "max_health_calls": []}
 
         def on_instruction(uc, address, size, userdata):
-            if address == self.t.PRINTER:
+            if address == self.t.PRINTER + shift:
                 rdx = uc.reg_read(UC_X86_REG_RDX)
                 length = uc.reg_read(UC_X86_REG_R8)
                 observed["prints"].append(bytes(uc.mem_read(rdx, length)))
@@ -254,15 +269,15 @@ class GodMode2001CodeTests(unittest.TestCase):
                 ret = struct.unpack("<Q", bytes(uc.mem_read(rsp, 8)))[0]
                 uc.reg_write(UC_X86_REG_RSP, rsp + 8)
                 uc.reg_write(UC_X86_REG_RIP, ret)
-            elif address == self.t.MAX_HEALTH:
+            elif address == self.t.MAX_HEALTH + shift:
                 observed["max_health_calls"].append(uc.reg_read(UC_X86_REG_RCX))
                 uc.reg_write(UC_X86_REG_RAX, max_health)
                 rsp = uc.reg_read(UC_X86_REG_RSP)
                 ret = struct.unpack("<Q", bytes(uc.mem_read(rsp, 8)))[0]
                 uc.reg_write(UC_X86_REG_RSP, rsp + 8)
                 uc.reg_write(UC_X86_REG_RIP, ret)
-            elif address in (self.t.EPILOGUE, self.t.CHAT_NEXT):
-                observed["end"] = address
+            elif address in (self.t.EPILOGUE + shift, self.t.CHAT_NEXT + shift):
+                observed["end"] = address - shift
                 uc.emu_stop()
 
         machine.hook_add(UC_HOOK_CODE, on_instruction)
@@ -302,11 +317,12 @@ class GodMode2001CodeTests(unittest.TestCase):
                                  dict(base, end=self.t.CHAT_NEXT))
 
     def _run_damage(self, flag, realm=0):
+        shift = self.SHIFT
         machine = self._machine()
-        entry = self.stub_address + self.t.DAMAGE_OFFSET
+        entry = self.stub_address + self.t.DAMAGE_OFFSET + shift
         stack, ret_target = 0x40001000, 0x60000000
         client = 0x30000000
-        machine.mem_write(self.stub_address + self.t.FLAG_OFFSET, bytes([flag]))
+        machine.mem_write(self.stub_address + shift + self.t.FLAG_OFFSET, bytes([flag]))
         machine.mem_write(client + self.t.REALM_OFFSET, struct.pack("<i", realm))
         machine.mem_write(stack, struct.pack("<Q", ret_target))
         machine.reg_write(UC_X86_REG_RSP, stack)
@@ -317,8 +333,8 @@ class GodMode2001CodeTests(unittest.TestCase):
         observed = {"end": None}
 
         def on_instruction(uc, address, size, userdata):
-            if address in (self.t.DAMAGE_RESUME, ret_target):
-                observed["end"] = address
+            if address in (self.t.DAMAGE_RESUME + shift, ret_target):
+                observed["end"] = ret_target if address == ret_target else address - shift
                 uc.emu_stop()
 
         machine.hook_add(UC_HOOK_CODE, on_instruction)
@@ -347,3 +363,38 @@ class GodMode2001CodeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipIf(Uc is None, "unicorn package not installed")
+class GodMode2103CodeTests(GodMode2001CodeTests):
+    """The 2103 table: chat hook 0x140078A46, damage hook 0x1403079B0."""
+
+    BUILD = "2103"
+    ROUTER_ADDRESS = 0x143463D98
+    ROUTER_BYTES = b"\xe9" + struct.pack("<i", 0x140078DE8 - (0x143463D98 + 5))
+    SLOT_ADDRESS = None                  # the test router is a plain rel32 jump
+
+    def test_2103_layout(self):
+        t = self.t
+        self.assertEqual(t.CHAT_HOOK, 0x140078A46)
+        self.assertEqual(t.CHAT_NEXT, 0x140078A4E)
+        self.assertEqual(t.DAMAGE_HOOK, 0x1403079B0)
+        self.assertEqual(t.DAMAGE_RESUME, 0x1403079B6)
+        self.assertEqual(t.REALM_OFFSET, 0x6D00)
+        self.assertEqual(t.HEALTH_OFFSET, 0x19D90)
+        self.assertEqual(t.MAX_HEALTH, 0x1400E94F0)
+        self.assertLessEqual(len(t.make_stub(t.STUB_ADDRESS)), 0x1F0)
+
+    def test_2103_relocated_base(self):
+        # Every reference in the stub is rel32 or inside the stub: the same
+        # bytes must work when the whole image is mapped elsewhere.
+        self.SHIFT = 0x7FF700000000 - 0x140000000
+        on = self._run_chat(b".godmode")
+        self.assertEqual(on["end"], self.t.EPILOGUE)
+        self.assertEqual(on["flag"], 1)
+        heal = self._run_chat(b".heal", health=5)
+        self.assertEqual(heal["health"], 28)
+        self.assertEqual(heal["max_health_calls"], [0x30000000])
+        damage = self._run_damage(0, realm=0)
+        self.assertEqual(damage["end"], self.t.DAMAGE_RESUME)
+        self.assertEqual(damage["rsp"], 0x40001000 - 24)
