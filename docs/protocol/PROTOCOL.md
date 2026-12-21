@@ -843,9 +843,12 @@ props, portals, ground, vehicles), one simulation authority and one revision.
 The dimension is omitted from `realms` / `dimension_directory` and from the
 `.realm` / `.go` / `.random` resolvers, but is joinable by name.
 
-- `/hub` (`.hub`) joins the dimension with `editable:false`, then the server
-  sends `teleported` with `target` = the arrival point (a three-number array;
-  the frame has no yaw field).
+- `/hub` (`.hub`) joins the dimension with `editable:false` and sends NO
+  `teleported`: an unsolicited bare-target teleport makes the 2103 client close
+  the connection (the real Hall documented the same). Landing is client-side
+  (the native `/hub` snap). The official handshake
+  (`prepare_teleport`/`teleport_request`/`teleport_landing`) is not proven from
+  the captures, so it is not implemented.
 - `/edit` (`.edit`) is admin-only (`Hub editing is admin-only.` otherwise) and
   joins the same record with `editable:true`. A block or sign edit made there
   is stored once and broadcast to every client in BOTH refs, with each packet's
@@ -895,7 +898,7 @@ command; explicit commands (`/hub`, `.home`, `.go ...`) are not redirected, and
 every peek/join still gets a terminating reply. New portals created after the
 client patch name the hidden Hub dimension `zhub` instead, whose peek is the
 paged nearest-first sequence described above; `/hub` also joins that dimension
-(read-only, with a post-join `teleported`).
+(read-only, without a teleport).
 
 ### Hall portal rotation
 

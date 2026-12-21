@@ -44,11 +44,34 @@ class AdminHandler(BaseHTTPRequestHandler):
             if getattr(self.server, "game_hub_peek", None) is None:
                 return self.reply(404, {"error": "not found"})
             return self.reply(200, self.server.game_hub_peek())
+        if self.path == "/v1/admin/list":
+            if getattr(self.server, "game_admin", None) is None:
+                return self.reply(404, {"error": "not found"})
+            return self.reply(200, self.server.game_admin("list"))
         self.reply(404, {"error": "not found"})
 
     def do_POST(self):
         if not self.authorized():
             return
+        if self.path in ("/v1/admin/grant", "/v1/admin/revoke"):
+            if getattr(self.server, "game_admin", None) is None:
+                return self.reply(404, {"error": "not found"})
+            try:
+                if self.headers.get("Transfer-Encoding"):
+                    raise ValueError("unsupported encoding")
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= 4096:
+                    raise ValueError("invalid size")
+                request = json.loads(self.rfile.read(size))
+                if not isinstance(request, dict) or not isinstance(request.get("name"), str):
+                    raise ValueError("invalid request")
+            except (ValueError, TypeError):
+                return self.reply(400, {"error": "invalid request"})
+            action = "grant" if self.path.endswith("grant") else "revoke"
+            answer = self.server.game_admin(action, request["name"])
+            if answer is None:
+                return self.reply(400, {"error": "invalid request"})
+            return self.reply(200, answer)
         if self.path == "/v1/hub/peek_page":
             if getattr(self.server, "game_hub_peek", None) is None:
                 return self.reply(404, {"error": "not found"})
@@ -104,7 +127,8 @@ class AdminHandler(BaseHTTPRequestHandler):
                          "rendering_verified": False})
 
 
-def start(port, token, game_status, game_message, game_online=None, game_hub_peek=None):
+def start(port, token, game_status, game_message, game_online=None, game_hub_peek=None,
+          game_admin=None):
     """Start the authenticated API; binding failures are fatal to startup."""
     if (not 1 <= port <= 65535 or not isinstance(token, str) or len(token) < 32
             or not token.isascii() or not all(33 <= ord(c) <= 126 for c in token)):
@@ -116,5 +140,6 @@ def start(port, token, game_status, game_message, game_online=None, game_hub_pee
     server.game_message = game_message
     server.game_online = game_online
     server.game_hub_peek = game_hub_peek
+    server.game_admin = game_admin
     threading.Thread(target=server.serve_forever, name="pebble-admin-api", daemon=True).start()
     return server

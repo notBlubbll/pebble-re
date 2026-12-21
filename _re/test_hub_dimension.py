@@ -192,10 +192,16 @@ class HubDimension(unittest.TestCase):
         self.assertFalse([m for m in other.pending if m["type"] == "joined"])
 
     def test_hub_and_edit_share_one_record(self):
+        def no_teleport(wire):
+            wire.send({"type": "ping", "nonce": 5})
+            wire.wait_pong(5)
+            return not [m for m in wire.pending if m["type"] == "teleported"]
+
         self.wire.send({"type": "chat", "text": ".edit"})
         joined = self.wire.until("joined")
         self.assertEqual((joined["realm"], joined["editable"]), (HUB_DIM, True))
-        self.assertEqual(self.wire.until("teleported")["target"], SPAWN)
+        self.assertTrue(no_teleport(self.wire),
+                        "no teleported after the zhub join (the 2103 client closes on it)")
 
         pos = [40, 70, 40]
         self.wire.send({"type": "edit_blocks", "realm": HUB_DIM,
@@ -206,7 +212,7 @@ class HubDimension(unittest.TestCase):
         other.send({"type": "chat", "text": ".hub"})
         hub_joined = other.until("joined")
         self.assertEqual((hub_joined["realm"], hub_joined["editable"]), (HUB_DIM, False))
-        self.assertEqual(other.until("teleported")["target"], SPAWN)
+        self.assertTrue(no_teleport(other))
         self.assertIn(tuple(pos), self.snapshot(other, HUB_DIM))
 
         # /hub is read-only: the server acks the batch and corrects it.
@@ -280,8 +286,8 @@ class HubDimension(unittest.TestCase):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             api_port = sock.getsockname()[1]
-        self.server("api", {"PEBBLE_ADMIN_API_PORT": str(api_port),
-                            "PEBBLE_ADMIN_API_TOKEN_FILE": str(token_file)})
+        game_port, _proc = self.server("api", {"PEBBLE_ADMIN_API_PORT": str(api_port),
+                                               "PEBBLE_ADMIN_API_TOKEN_FILE": str(token_file)})
 
         def request(method, path, body=None):
             conn = http.client.HTTPConnection("127.0.0.1", api_port, timeout=3)
@@ -301,6 +307,17 @@ class HubDimension(unittest.TestCase):
                          {"peek_page_size": 1024})
         self.assertEqual(request("POST", "/v1/hub/peek_page",
                                  json.dumps({"size": 0}))[0], 400)
+        self.assertEqual(request("POST", "/v1/admin/grant",
+                                 json.dumps({"name": "Other"}))[0], 200)
+        self.assertIn("other", request("GET", "/v1/admin/list")[1]["admins"])
+        other = self.client("Other", game_port)
+        other.send({"type": "chat", "text": ".edit"})
+        joined = other.until("joined")
+        self.assertEqual((joined["realm"], joined["editable"]), (HUB_DIM, True))
+        # Grants are in-memory: revoke takes effect immediately.
+        self.assertEqual(request("POST", "/v1/admin/revoke",
+                                 json.dumps({"name": "Other"}))[0], 200)
+        self.assertNotIn("other", request("GET", "/v1/admin/list")[1]["admins"])
 
     def test_authority_potling_markers_and_handover(self):
         other = self.client("Other")
