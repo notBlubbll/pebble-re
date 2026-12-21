@@ -106,12 +106,31 @@ entry has `hook_va`, `original`, `resume_va` (normally `hook_va + 5`) and a
 `trampoline_export` name that must exist in the Rust DLL.
 
 - Update hook site and original bytes from the new exe; keep the entry's `id`.
-- `resume_va` must point right after the overwritten call.
+- `resume_va` must point right after the overwritten instruction(s).
 - The Rust handler may read hardcoded offsets from the client struct; those are
   *not* in the manifest. Check the mod's `src/mods/<mod>.rs` for pinned offsets
   and re-derive them from the new struct layout.
 - The trampoline contract (5-byte call -> thunk -> trampoline, stack alignment)
   does not depend on the build; see `docs/tooling/NATIVE_MODS.md`.
+
+Hook metadata that selects behaviour (all optional, all backward compatible):
+
+- `"builds": ["1602"]` - the hook's Rust constants only exist for those
+  builds; the launcher hides it elsewhere and errors if asked explicitly.
+- `"default": true` - the hook is enabled without `--native-mods`;
+  `--no-native` restores the Python stubs. Set it only after the port is
+  verified in game.
+- `"entry": "function"` - a function-entry hook: `original` is the displaced
+  prologue prefix (5+ bytes), the launcher writes a `jmp` and a continuation
+  sled, and `original_export` names the `AtomicU64` slot that receives the sled
+  address. `"entry": "call"` is unchanged. `"entry": "jmp"` is refused (unsafe
+  alignment; see `NATIVE_MODS.md` section 3.8).
+
+Per-build overrides: `manifest-<build>.json` next to `manifest.json` (or
+`manifest/<mod>-<build>.json` next to `manifest/<mod>.json`) REPLACES the base
+file for that build - keep every hook id the build still needs. `build.rs`
+merges only the base manifests, so override files must never be treated as
+separate mod manifests (it skips build-suffixed names).
 
 ## 5. Re-find caves
 
@@ -328,8 +347,10 @@ identical, so only the `map-*-padding` originals need re-deriving.
   PE timestamp 2026-12-20 21:16:46 UTC, image base `0x140000000` (51.9 MiB,
   +8.4 MB over 1602).
 - 2001 assets: 3261 files under the same `Pebble\assets\` layout.
-- drift over the merged plan (20 mods, 121 byte patches, 7 native hooks,
-  3 data pins): `unchanged=39 moved=26 ambiguous=33 not_found=12 cave=21`.
+- drift over the merged plan (20 mods, 121 byte patches, 8 native hooks,
+  3 data pins): `unchanged=39 moved=26 ambiguous=33 not_found=12 cave=21`
+  (recorded before `god_mode.damage` was added; its row is not in those
+  classification counts).
   `no-splash/hide-splash-window` (`0x140600d86`) is the one new `not_found`
   after the no-splash mod landed on main.
 - native hooks: `hub_preview` 5 moved, `hub_snowman` 1 moved, `hub_potlings`

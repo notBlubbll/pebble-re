@@ -209,6 +209,18 @@ fn write_manifest(mods: &[NativeMod]) {
             .filter_map(Result::ok)
             .map(|entry| entry.path())
             .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+            // Per-build overrides (`<mod>-2001.json`) are selected by the
+            // launcher for the target build; merging them here would duplicate
+            // hook ids.  Same rule as `native_mods.manifest_sources`.
+            .filter(|path| {
+                !path.file_stem().is_some_and(|stem| {
+                    stem.to_string_lossy()
+                        .rsplit('-')
+                        .next()
+                        .is_some_and(|tail| !tail.is_empty()
+                            && tail.chars().all(|ch| ch.is_ascii_digit()))
+                })
+            })
             .collect();
         files.sort();
         for file in files {
