@@ -306,6 +306,90 @@ CAVES = {
                          ("styled-chat-format", "printer-trampoline", 0x6A, 0x1D)),
             note="the .reloc padding is too small for the chat-notice stub"),
     },
+    # ------------------------------------------------------------------ #
+    # 2103 - derived from the 2001 map: every family keeps its section,
+    # its size (or the whole zero run when that shrank) and its position
+    # inside the run.  Slots are intentionally empty: each mod's stub sizes
+    # are build-specific and a port agent adds them with its BUILDS table.
+    # Every entry is `proposed` until the runtime audit (RUNTIME_VERIFIED).
+    # ------------------------------------------------------------------ #
+    "2103": {
+        "header_slack": Cave(
+            "header_slack", 0x140000318, 0xE8, ".headers", status="proposed",
+            note="SizeOfHeaders is still 0x400 and 0x318..0x400 is zero"),
+        "text_padding": Cave(
+            "text_padding", 0x142645970, 0xF0, ".text", status="proposed",
+            note=".text VA + VirtualSize; 0x90 file-backed (to raw end) plus "
+                 "0x60 of the mapped page tail"),
+        "data_padding": Cave(
+            "data_padding", 0x1426DE940, 0xC0, ".data", status="proposed",
+            note=".data VA + VirtualSize, exactly to raw end (raw - vsize = 0xC0)"),
+        "rdata_block": Cave(
+            "rdata_block", 0x142EC3A11, 0x787, ".rdata", status="proposed",
+            note="largest .rdata zero run (same 0x787 as 2001); keep the 2001 "
+                 "relative slot offsets"),
+        "rdata_markers": Cave(
+            "rdata_markers", 0x142E3C5D8, 0x140, ".rdata", status="proposed",
+            note="0x140 zero run; table +0, shared ret +0x80, Hall gate +0x88"),
+        "rdata_gradient": Cave(
+            "rdata_gradient", 0x1430213FF, 0x2B9, ".rdata", status="proposed",
+            note="head of the 0x501 run shared with tp-player-stub and back-data"),
+        "rdata_tp_player_stub": Cave(
+            "rdata_tp_player_stub", 0x143021780, 0x180, ".rdata", status="proposed",
+            note="0x501 run +0x381; ends where rdata_back_data starts"),
+        "rdata_potlings": Cave(
+            "rdata_potlings", 0x143140038, 0x3CC, ".rdata", status="proposed",
+            note="0x3CC run starting 2 bytes after the back-stub run ends"),
+        "rdata_back_stub": Cave(
+            "rdata_back_stub", 0x14313FD33, 0x303, ".rdata", status="proposed",
+            note="0x303 run ending 2 bytes before the potlings run"),
+        "rdata_back_data": Cave(
+            "rdata_back_data", 0x1430216C0, 0xC0, ".rdata", status="proposed",
+            note="0x501 run +0x2C1, right before the tp-player stub"),
+        "rdata_tp_player_data": Cave(
+            "rdata_tp_player_data", 0x1431A7890, 0x130, ".rdata", status="proposed",
+            note="0x18B run +0x1B (2001 run was 0x14B)"),
+        "rdata_summon_table": Cave(
+            "rdata_summon_table", 0x142EC5788, 0x1F4, ".rdata", status="proposed",
+            note="0x212 zero run; the name table starts at +0xB"),
+        "pdata_padding": Cave(
+            "pdata_padding", 0x143246C40, 0xF0, ".pdata", status="proposed",
+            note=".pdata VA + VirtualSize; 0x1C0 file-backed to raw end"),
+        "rdata_padding": Cave(
+            "rdata_padding", 0x142EC53AC, 0x130, ".rdata", status="proposed",
+            note="0x187 zero run (2001 run is 0x187 too)"),
+        "xdata_padding": Cave(
+            "xdata_padding", 0x143432868, 0x4AC, ".xdata", status="proposed",
+            note=".xdata VA + VirtualSize; 0x198 file-backed + mapped tail"),
+        "bss_head": Cave(
+            "bss_head", 0x143433A40, 0x5C0, ".bss", status="proposed",
+            note="mapped zero tail of the .bss page (last 0x5C0 before page end)"),
+        "bss_nv_state": Cave(
+            "bss_nv_state", 0x143433A00, 0x40, ".bss", status="proposed",
+            note="relocated from .bss+0x5C0: the 2103 client uses the first 4 "
+                 "bytes there (d0 07 00 02) at every sampled moment; .bss+0xA00 "
+                 "read zero throughout.  The state word keeps the 2001 +0x20 slot"),
+        "idata_padding": Cave(
+            "idata_padding", 0x143439318, 0xCE8, ".idata", status="proposed",
+            note=".idata VA + VirtualSize; 0xE8 file-backed + tail to page end "
+                 "(2001 had 0xD04)"),
+        "tls_padding": Cave(
+            "tls_padding", 0x14343A010, 0x1F0, ".tls", status="proposed",
+            note="after the 0x10-byte TLS directory, to raw end"),
+        "rsrc_padding": Cave(
+            "rsrc_padding", 0x143449580, 0x80, ".rsrc", status="proposed",
+            note=".rsrc VA + VirtualSize, exactly to raw end"),
+        "reloc_padding": Cave(
+            "reloc_padding", 0x143463990, 0x20, ".reloc", status="proposed",
+            note=".reloc VA + VirtualSize; 0x70 file-backed"),
+        "reloc_tail": Cave(
+            "reloc_tail", 0x143463A00, 0x600, ".reloc", status="proposed",
+            note="mapped zero tail .reloc raw end .. page end; 0x200 smaller "
+                 "than 2001, so the helper slot must shrink"),
+        "rdata_chat_notice": Cave(
+            "rdata_chat_notice", 0x142E5F010, 0x140, ".rdata", status="proposed",
+            note="0x140 zero run (the .reloc padding stays too small)"),
+    },
 }
 
 
@@ -323,9 +407,24 @@ CAVES = {
 # (see docs/tooling/UPDATING.md).  The audit found four families that were NOT
 # free (their runs start inside relocated pointers) and one .bss family the
 # client uses; they were relocated to the VAs in CAVES above.
+#
+# 2026-12-21, build 2103, one vanilla client (0 patches), ASLR-relocated image
+# (base 0x7ff6a9270000, caves read as base + RVA): sampled every ~0.7 s from
+# process creation through sign-in, the first realm, .hub and .home.  Every
+# family read zero at every sample; bss_nv_state was used by the client at
+# .bss+0x5C0 (d0 07 00 02) and was relocated to .bss+0xA00 (re-audited free).
 # --------------------------------------------------------------------------- #
 RUNTIME_VERIFIED = {
     "2001": frozenset({
+        "header_slack", "text_padding", "data_padding", "rdata_block",
+        "rdata_markers", "rdata_gradient",
+        "rdata_tp_player_stub", "rdata_potlings", "rdata_back_stub",
+        "rdata_back_data", "rdata_tp_player_data", "rdata_summon_table",
+        "pdata_padding", "rdata_padding", "xdata_padding", "bss_head",
+        "bss_nv_state", "idata_padding", "tls_padding", "rsrc_padding",
+        "reloc_padding", "reloc_tail", "rdata_chat_notice",
+    }),
+    "2103": frozenset({
         "header_slack", "text_padding", "data_padding", "rdata_block",
         "rdata_markers", "rdata_gradient",
         "rdata_tp_player_stub", "rdata_potlings", "rdata_back_stub",

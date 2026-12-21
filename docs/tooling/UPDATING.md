@@ -190,6 +190,16 @@ On 2001 this found four "proposed" families sitting on relocated pointers
 (`rdata_back_stub`, `rdata_back_data`, `rdata_tp_player_data`,
 `rdata_summon_table`) and a `.bss` head the client uses; all were moved.
 
+On 2103 (2026-12-21) the same audit ran one vanilla client with **0 patches**
+(no mod has a 2103 table yet), throwaway saves and account, on the dev server,
+with the launch lock held. The image was ASLR-relocated (`DYNAMICBASE`, base
+`0x7ff6a9270000` from the PEB), so every range was read as `base + RVA`, and it
+was sampled every ~0.7 s from process creation through sign-in, the first
+realm, `.hub` and `.home`. 22 families read zero at every sample;
+`bss_nv_state` did not - the client stores `d0 07 00 02` at `.bss + 0x5C0` (the
+2103 `.bss` VirtualSize grew to `0x5E0`) - so it moved to `.bss + 0xA00` and
+was re-audited free. Full table: [`docs/builds/2103/caves.md`](../builds/2103/caves.md).
+
 ## 6. Regenerate the Rust source map and pseudocode
 
 ```powershell
@@ -339,35 +349,39 @@ with the same rules the 1602 regions satisfy: a zero run in the pristine exe
 (file-backed padding, a mapped page tail, or `.bss`), no base relocation
 targeting it, no pointer-sized value in the image pointing into it, no
 `.pdata` coverage, and the same relative slot order as 1602. Every 2001 entry is
-now `runtime-verified` (`RUNTIME_VERIFIED` lists the families that were read
-zero from a live client at several moments, see the runtime audit above), and the
+`runtime-verified` (`RUNTIME_VERIFIED` lists the families that were read zero
+from a live client at several moments, see the runtime audit above), and the
 launcher `--dry-run` reports both counts: `caves 2001: 23 runtime-verified, 0
 proposed`.
 
-| family | 1602 VA (size) | 2001 VA (size) | 2001 hosts |
-|---|---|---|---|
-| `header_slack` | `0x140000318` (0xE8) | `0x140000318` (0xE8) | v-trigger |
-| `text_padding` | `0x1422A3F70` (0x90) | `0x1425E2110` (0xF0) | hub-online-list-style |
-| `data_padding` | `0x14233B3B0` (0x50) | `0x14267B940` (0xC0) | hub-online-list-style, hub-night-vision, styled-chat-format |
-| `rdata_block` | `0x14262DEC9` (0x757) | `0x14270FD29` (0x787) | styled-chat-format, summon-1602, chat-notice, hub-snowman |
-| `rdata_markers` | `0x14262E818` (0x120) | `0x1426CF2A8` (0x140) | hub-snowman, hub-potlings, chat-notice |
-| `rdata_gradient` | `0x14278ED7F` (0x501) | `0x142FBC47F` (0x2B9) | styled-chat-format |
-| `rdata_tp_player_stub` | `0x1428ACB33` (0x303) | `0x142FBC800` (0x180) | tp-command |
-| `rdata_potlings` | `0x1428ACE38` (0x3CC) | `0x1430DB178` (0x3CC) | hub-potlings |
-| `rdata_back_stub` | `0x1427B5275` (0x303) | `0x1430DAE73` (0x303) | back-command |
-| `rdata_back_data` | `0x1427B58DD` (0x2DB) | `0x142FBC740` (0xC0) | back-command |
-| `rdata_tp_player_data` | `0x1427B564D` (0x24B) | `0x14313F8D0` (0x130) | tp-command |
-| `rdata_summon_table` | `0x14266A3B5` (0x1F3) | `0x142E0AE8C` (0x1F4) | summon-1602 |
-| `pdata_padding` | `0x1429A25CC` (0x34) | `0x1431DD710` (0xF0) | - |
-| `rdata_padding` | `0x1429105B0` (0x50) | `0x142E0AAB0` (0x130) | - |
-| `xdata_padding` | `0x142B5E640` (0x1C0) | `0x1433C5B54` (0x4AC) | slash-prefix |
-| `bss_head` | `0x142B5F000` (0x560) | `0x1433C6A40` (0x5C0) | - |
-| `bss_nv_state` | - | `0x1433C65C0` (0x40) | hub-night-vision |
-| `idata_padding` | `0x142B6525C` (0x1A4) | `0x1433CC2FC` (0xD04) | slash-prefix |
-| `tls_padding` | `0x142B66010` (0x1F0) | `0x1433CD010` (0x1F0) | hub-speed |
-| `rsrc_padding` | `0x142B75580` (0x80) | `0x1433DC580` (0x80) | slash-prefix |
-| `reloc_padding` | `0x142B8E794` (0x6C) | `0x1433F67E0` (0x20) | - |
-| `reloc_tail` | `0x142B8E800` (0x800) | `0x1433F6800` (0x800) | tp-command, god-mode, slash-prefix |
+The 2103 column is the same map re-derived for build 2103 and audited at
+runtime the same way (`caves 2103: 23 runtime-verified, 0 proposed`); its own
+report is [`docs/builds/2103/caves.md`](../builds/2103/caves.md).
+
+| family | 1602 VA (size) | 2001 VA (size) | 2103 VA (size) | 2001 hosts |
+|---|---|---|---|---|
+| `header_slack` | `0x140000318` (0xE8) | `0x140000318` (0xE8) | `0x140000318` (0xE8) | v-trigger |
+| `text_padding` | `0x1422A3F70` (0x90) | `0x1425E2110` (0xF0) | `0x142645970` (0xF0) | hub-online-list-style |
+| `data_padding` | `0x14233B3B0` (0x50) | `0x14267B940` (0xC0) | `0x1426DE940` (0xC0) | hub-online-list-style, hub-night-vision, styled-chat-format |
+| `rdata_block` | `0x14262DEC9` (0x757) | `0x14270FD29` (0x787) | `0x142EC3A11` (0x787) | styled-chat-format, summon-1602, chat-notice, hub-snowman |
+| `rdata_markers` | `0x14262E818` (0x120) | `0x1426CF2A8` (0x140) | `0x142E3C5D8` (0x140) | hub-snowman, hub-potlings, chat-notice |
+| `rdata_gradient` | `0x14278ED7F` (0x501) | `0x142FBC47F` (0x2B9) | `0x1430213FF` (0x2B9) | styled-chat-format |
+| `rdata_tp_player_stub` | `0x1428ACB33` (0x303) | `0x142FBC800` (0x180) | `0x143021780` (0x180) | tp-command |
+| `rdata_potlings` | `0x1428ACE38` (0x3CC) | `0x1430DB178` (0x3CC) | `0x143140038` (0x3CC) | hub-potlings |
+| `rdata_back_stub` | `0x1427B5275` (0x303) | `0x1430DAE73` (0x303) | `0x14313FD33` (0x303) | back-command |
+| `rdata_back_data` | `0x1427B58DD` (0x2DB) | `0x142FBC740` (0xC0) | `0x1430216C0` (0xC0) | back-command |
+| `rdata_tp_player_data` | `0x1427B564D` (0x24B) | `0x14313F8D0` (0x130) | `0x1431A7890` (0x130) | tp-command |
+| `rdata_summon_table` | `0x14266A3B5` (0x1F3) | `0x142E0AE8C` (0x1F4) | `0x142EC5788` (0x1F4) | summon-1602 |
+| `pdata_padding` | `0x1429A25CC` (0x34) | `0x1431DD710` (0xF0) | `0x143246C40` (0xF0) | - |
+| `rdata_padding` | `0x1429105B0` (0x50) | `0x142E0AAB0` (0x130) | `0x142EC53AC` (0x130) | - |
+| `xdata_padding` | `0x142B5E640` (0x1C0) | `0x1433C5B54` (0x4AC) | `0x143432868` (0x4AC) | slash-prefix |
+| `bss_head` | `0x142B5F000` (0x560) | `0x1433C6A40` (0x5C0) | `0x143433A40` (0x5C0) | - |
+| `bss_nv_state` | - | `0x1433C65C0` (0x40) | `0x143433A00` (0x40) | hub-night-vision |
+| `idata_padding` | `0x142B6525C` (0x1A4) | `0x1433CC2FC` (0xD04) | `0x143439318` (0xCE8) | slash-prefix |
+| `tls_padding` | `0x142B66010` (0x1F0) | `0x1433CD010` (0x1F0) | `0x14343A010` (0x1F0) | hub-speed |
+| `rsrc_padding` | `0x142B75580` (0x80) | `0x1433DC580` (0x80) | `0x143449580` (0x80) | slash-prefix |
+| `reloc_padding` | `0x142B8E794` (0x6C) | `0x1433F67E0` (0x20) | `0x143463990` (0x20) | - |
+| `reloc_tail` | `0x142B8E800` (0x800) | `0x1433F6800` (0x800) | `0x143463A00` (0x600) | tp-command, god-mode, slash-prefix |
 
 Where the 1:1 mapping needs a decision:
 
@@ -389,6 +403,14 @@ Where the 1:1 mapping needs a decision:
 - Every `.rdata`/`.data` family moved to the zero run with the same size and
   neighbours; keep the 1602 offset inside the run (e.g. `rdata_block` slots at
   `+0x37`, `+0x257`, `+0x427`, `+0x577`, `+0x5DD`, `+0x637`, `+0x707`).
+- **2103 only:** `text_padding` is `0xF0` at `.text` VirtualSize but only `0x90`
+  of it is file-backed (the rest is the mapped page tail - runtime zero, not
+  writable by a `--copy` build). `reloc_tail` is `0x600` (2001: `0x800`), so the
+  helper slot that ends at `+0x7F0` on 2001 must shrink, and `idata_padding` is
+  `0xCE8` (2001: `0xD04`). `bss_nv_state` moved from `.bss + 0x5C0` to
+  `.bss + 0xA00` (the client uses the first 4 bytes at `0x5C0`). The exe has
+  `DYNAMICBASE` and is ASLR-relocated: read the image base from the child's PEB
+  (`memory_patch.module_base`) and treat every VA here as preferred-base only.
 
 The page-permission patches keep their section-header **offsets** (the section
 table has the same 10 entries in the same order) but most of their original
