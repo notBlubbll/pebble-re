@@ -270,11 +270,15 @@ extra native mods through the same roots as the Python-mod loader
 contract.rs`. Prefer a native Rust port for new stub logic instead of a new
 hand-assembled stub.
 
-## 11. Ghidra headless database (build 2001)
+## 11. Ghidra headless databases (builds 2001 and 2103)
 
 Ghidra 12.2 is the independent second decompiler when Binary Ninja has no database
 for a build. The BN pack never produced a savable database for build 2001, so
-`_re/ghidra_proj` (gitignored) holds a full headless Ghidra database instead:
+`_re/ghidra_proj` (gitignored) holds a full headless Ghidra database instead; a
+second project, `_re/ghidra_proj_2103`, holds build 2103 (see below). One
+project per build, one `analyzeHeadless` process at a time.
+
+### 2001
 
 - project `Pebble-2001`, program `Pebble-2001.exe`
 - imported from `C:\Users\User\AppData\Local\Temp\opencode\Pebble-2001\Pebble\Pebble.exe`
@@ -304,10 +308,33 @@ $env:GHIDRA_HEADLESS_MAXMEM = '6G'
 `SetAnalysisOptions.java` is optional: it prints every analysis option and sets
 `Decompiler Parameter ID = false` / `Aggressive Instruction Finder = true`.
 
+### 2103
+
+- project `Pebble-2103`, program `Pebble-2103.exe`, in `_re/ghidra_proj_2103`
+  (gitignored)
+- imported from `C:\Users\User\AppData\Local\Temp\opencode\Pebble-2103\Pebble\Pebble.exe`
+  (SHA-256 `3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada`; a
+  byte-identical copy named `Pebble-2103.exe` was imported)
+- x86:LE:64:default:windows, full auto-analysis, 6 GB heap. A first run with the
+  default heap (2 GB) died with `OutOfMemoryError` in `X86Analyzer` after ~90
+  minutes and saved nothing - always set `GHIDRA_HEADLESS_MAXMEM=6G`.
+- gitignored: `_re/ghidra_proj_2103/`, dumps under `_re/decompiled/2103/`
+
+Rebuild:
+
+```powershell
+$env:GHIDRA_HEADLESS_MAXMEM = '6G'
+& "$env:USERPROFILE\scoop\apps\ghidra\current\support\analyzeHeadless.bat" `
+    _re\ghidra_proj_2103 Pebble-2103 `
+    -import C:\Users\User\AppData\Local\Temp\opencode\ghidra-2103\Pebble-2103.exe `
+    -scriptPath _re\scripts -preScript SetAnalysisOptions.java `
+    -analysisTimeoutPerFile 7200 -max-cpu 4
+```
+
 ### Query tool: `_re/ghidra.py`
 
 One `analyzeHeadless` invocation per query against the existing project
-(`-process Pebble-2001.exe -noanalysis -readOnly`), so a query costs a JVM start
+(`-process <program> -noanalysis -readOnly`), so a query costs a JVM start
 (~24 s measured) and never re-analyzes. Calls serialise on a lock file inside the
 project (a local Ghidra project can only be opened by one process).
 
@@ -317,21 +344,25 @@ python _re\ghidra.py decompile 0x1403F6350 --out _re\decompiled\2001\dispatcher.
 python _re\ghidra.py xrefs 0x1403F6350
 python _re\ghidra.py xrefs-str "Test inventory cleared."
 python _re\ghidra.py funcs-like "FUN_1403F"
+python _re\ghidra.py --build 2103 decompile 0x140079310   # -> _re/decompiled/2103/
+python _re\ghidra.py --build 2103 xrefs 0x1404000B0
 ```
 
 - `decompile <addr>` resolves the function CONTAINING the address, so an address
   inside a function works (`0x1400793BA` -> `FUN_140079310`). Output defaults to
   `<project dir>/../decompiled/2001/<sanitized name>__<entry hex>.c`.
+- `--build {2001,2103}` selects the project, program and default decompile
+  directory (`decompile` defaults to `<project dir>/../decompiled/<build>`).
 - `--project-dir` (or `PEBBLE_GHIDRA_PROJECT`) overrides the project location when
   running from a worktree; `PEBBLE_GHIDRA_TIMEOUT` (900 s) and
   `PEBBLE_GHIDRA_LOCK_TIMEOUT` (1800 s) tune the timeouts.
 - The Ghidra-side helper scripts live in `_re/scripts/`: `ExportDecomp.java`,
   `Xrefs.java`, `XrefsStr.java`, `FuncsLike.java` (plus `SetAnalysisOptions.java`).
   Ghidra caches the compiled classes, so only the first run pays compilation.
-- Build 2001 only: the program in the project is the 2001 client. Binary Ninja
-  stays primary for 1602 (and for interactive navigation generally). Rust
-  functions have no symbols, so they are `FUN_<addr>` in Ghidra - identify them by
-  callers (`xrefs`) or by cross-checking a BN/module-map dump.
+- One program per build: `--build 2001` (default) or `--build 2103` selects the
+  client. Binary Ninja stays primary for 1602 (and for interactive navigation
+  generally). Rust functions have no symbols, so they are `FUN_<addr>` in Ghidra
+  - identify them by callers (`xrefs`) or by cross-checking a BN/module-map dump.
 
 ## 12. Bounded cross references: `_re/xrefs_rip.py`
 

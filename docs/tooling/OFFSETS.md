@@ -346,6 +346,32 @@ Each field is evidence-backed individually (instruction alignment on `mode_apply
 and the chat-submit chain, or an exact wildcard byte pattern); the struct is not
 one uniform shift.
 
+### Hub-mod fields (2001 -> 2103)
+
+| field | 2001 | 2103 | evidence |
+|---|---:|---:|---|
+| NPC actor vector cap / ptr / len | 0x18C38 / 0x18C40 / 0x18C48 | 0x18868 / 0x18870 / 0x18878 | proximity scan `0x1400F7A24` reads `[rcx+0x18878]` len and `[rcx+0x18870]` ptr, stride 0x2F0 |
+| mob container / ptr / len | 0x4C0 / 0x4D8 / 0x4E0 | 0x4C0 / 0x4D8 / 0x4E0 | the client's own drop `0x1405AB841` reads `[client+0x420]` (2001 `0x1405A1F71`) |
+| mob registry | 0xFBF0 | 0xF820 | `add rdx,0xf820` in `0x1400E6640` (2001 `0x1400E67F0`: `add rdx,0xfbf0`) |
+
+### Hub-mod anchors (2103)
+
+| anchor | 2001 | 2103 |
+|---|---:|---:|
+| NPC actor constructor | 0x140A52350 | 0x140798900 |
+| actor-hit (damage) | 0x140A48730 | 0x14077D030 |
+| actor speech (right-click) | 0x140A51E50 | 0x140797430 |
+| mob spawner | 0x140ABBF00 | 0x140B8D950 |
+| mob record destructor | 0x14060F7F0 | 0x140618CA0 |
+| damage function | 0x140300760 | 0x1403079B0 |
+| snowman immune hook | 0x140384E62 | 0x14038C352 |
+| snowman right-click hook | 0x140385652 | 0x14038CB42 |
+| Hall sign-sync stores | 0x140926376 / 0x14092637E | 0x140E37686 / 0x140E3768E |
+
+The 0x2F0 NPC actor record and the 0x360 mob record keep their 2001 field
+offsets (actor kind +0x2E2, live +0x190, position +0x194; mob kind +0x356,
+y/z +0x1D4/+0x1D8, id +0x338).
+
 ## Quick start after an update
 
 ```powershell
@@ -1055,7 +1081,7 @@ Generated from the 1602 harvest report (`--verify-1602`: all anchors `OK`).
 
 ## Build 2103 (ported mods)
 
-Build `2026122103` (SHA-256 `3781888abf…`) is registered in
+Build `2026122103` (SHA-256 `3781888abfâ€¦`) is registered in
 `mods/clientside/src/builds.py`. The five mods below declare a `BUILDS["2103"]`
 table; every original below was re-read from the pristine 2103 image. Field
 shifts from 2001: creative `0xB354 -> 0xB294`, operator `0xB357 -> 0xB297`,
@@ -1091,6 +1117,41 @@ catalogue `0x142EB1E90` (755 entries, bound `0x2F4`). Test-realm handler
 `0x1401A3420`. Pose builder `0x1403FFC50`. Splash dialog function
 `0x140D84A30` (the 2001 `0x14098F450` equivalent).
 
+### Entity / mob / actor anchors (2103)
+
+> Derived from the 2103 exe SHA-256 `3781888a...`. Details and evidence:
+> [`docs/builds/2103/entities.md`](../builds/2103/entities.md),
+> [`mob-spawn.md`](../builds/2103/mob-spawn.md).
+
+| item | 2001 | 2103 |
+|---|---:|---:|
+| mob-kind name getter | `0x140A481F0` | `0x140B2F3F0` |
+| mob-kind jump table | `0x1426F095C` | `0x142761E2C` |
+| mob-kind generic lengths / pointers | `0x142711570` / `0x142711580` | `0x14277D8A0` / `0x14277D8B0` |
+| death_cause table (43) | `0x1427029C8` | `0x142786F28` |
+| model_keys (159) | `0x14273AD60` | `0x142777810` |
+| mob_rules (9) | `0x142E59468` | `0x142ED4168` |
+| multiplayer commands (12) | `0x14276E3F0` | `0x14272E918` |
+| mob spawner | `0x140ABBF00` | `0x140B8D950` |
+| mob damage core | `0x140AC82F0` | `0x140B99C50` |
+| critter spawner | `0x140A889A0` | `0x140B57440` |
+| message sender | `0x140FC7220` | `0x1407A1AF0` |
+| damage/death | `0x140300760` | `0x1403079B0` |
+| actor speech | `0x140A51E50` | `0x140797430` |
+| mob container (client) | `+0x4C0` | `+0x4C0` (Vec `+0x10/+0x18/+0x20`) |
+| mob registry (client) | `+0xFBF0` | `+0xF820` |
+| critter manager (client) | `+0x18AB8` | `+0x186E8` |
+| NPC actor vector (cap/ptr/len) | `+0x18C38/+0x18C40/+0x18C48` | `+0x18868/+0x18870/+0x18878` |
+| roster vector (cap/ptr/len) | `+0xB728/+0xB730/+0xB738` | `+0xB668/+0xB670/+0xB678` |
+| snowfolk vector (cap/ptr/len) | `+0x16830/+0x16838/+0x16840` | `+0x16460/+0x16468/+0x16470` |
+| DeathOrigin record | `+0x19648` | `+0x195E8` |
+| mob record size | `0x360` | `0x360` |
+| mob record kind / variant / id / health | `+0x356/+0x355/+0x338/+0x1FC` | `+0x356/+0x355/+0x338/+0x1FC` |
+| critter record size | `0x408` | `0x408` |
+
+The 2103 deltas are **not uniform**: `-0xC0` in the `0x5xxx-0xBxxx` client
+region, `-0x60` in `0x19xxx`, `-0x3D0` in `0x18xxx`, `+0x10` for the pose latch.
+
 ### Items / blocks / loot anchors (2103)
 
 Full derivation and 2001 -> 2103 diffs: [`docs/builds/2103/items.md`](../builds/2103/items.md),
@@ -1121,6 +1182,7 @@ Full derivation and 2001 -> 2103 diffs: [`docs/builds/2103/items.md`](../builds/
 | `loot.weight_block` | `0x142727DB0` | rows 0-14 identical to 2001 |
 | `loot.chest_filter` | `0x142703E68`, `0x14272DF48`, `0x142E1DEB0`, `0x142EDA880` | `339 340 341 342 344 343 615 616` |
 | `loot.tier_array` | `0x142DE0730` | 18-byte tier array |
+
 
 ## Historical 1207 baseline
 

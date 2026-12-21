@@ -54,6 +54,16 @@ The analysis artifacts are too large to commit and live outside the repo:
 - Rust source and module maps are regenerated from the exe with
   `_re/rust_panic_map.py` and `_re/rust_module_map.py` (see the analysis pack).
 
+Entity documentation for 2103:
+
+- [`entities.md`](entities.md) - mob kinds, death causes, model keys, mob rules,
+  the mob/critter/actor/roster record layouts and the 2001 -> 2103 function
+  relocation table.
+- [`mob-spawn.md`](mob-spawn.md) - spawning a mob client-side (mob spawner,
+  SYNC ping) and the critter spawner.
+- [`dialogue-character.md`](dialogue-character.md) - dialogue pools and
+  character-model anchors.
+
 ## Client field shifts (2001 -> 2103)
 
 | field | 2001 | 2103 |
@@ -67,6 +77,9 @@ The analysis artifacts are too large to commit and live outside the repo:
 | home mirror state | `0x6DC0` | `0x6D00` |
 | fly capability | `0x1A3E9` | `0x1A389` |
 | pose latch | `0xC68A` | `0xC69A` |
+| NPC actor vector | `0x18C38` | `0x18868` |
+| player position | `0x19D9C` | `0x19D3C` |
+| mob registry | `0xFBF0` | `0xF820` |
 
 ## Ported mods
 
@@ -83,6 +96,12 @@ Ported and verified against the 2103 image in this tree:
 | `god-mode` | 3 | chat `0x140078A46` (`lea rax,[rsp+0x190]`, continuation `0x140078A4E`); damage `0x1403079B0` (resume `0x1403079B6`); stub `.reloc` tail `0x143463B10` (`+0x110`, flag `+0x19B`, damage entry `+0x13C`); max-health `0x1400E94F0`; printer `0x14032BDB0` |
 | `back-command` | 3 | hook `0x14007899F` (`test al,al; jne`, resume `0x1400789A7`); stub `0x14313FD33`, data `0x1430216C0`; damage resume `0x1403079B6`; `void` cause index 31 (`&str` table `0x142786F28`, string `0x142786ED5`) |
 | `hub-speed` (znw extra mod) | 4 | chat hook `0x14007899A` (dispatcher call, resume `0x14007899F`); stat hook `0x1403434DD` (`movss [r15+0x19DD8],xmm0`); stub `.tls` `0x14343A010`; creative byte `0xB294`, realm `0x6D00` |
+| `hub-snowman` (znw extra mod) | 7 + native `hub_snowman.hall_gate` | marker `0x10` slot `0x142E3C5D8`, Hall gate `0x142E3C660`, spawn handler `0x142EC4048`, right-click stub `0x142EC3FEE` (hook `0x14038CB42`, `call 0x140797430`), immunity stub `0x142EC4118` (hook `0x14038C352`, `call 0x14077D030`); native gate resume `0x142E3C6A0`, slots realm `0x6D00`, actor vector `0x18868`, player `0x19D3C`, constructor `0x140798900` |
+| `hub-potlings` (znw extra mod) | 3 | stub `0x143140038`; marker claims `0x142E3C5E0` / `0x142E3C5E8`; mob record `0x360` (kind `0x356`, id `0x338`, y/z `0x1D4`/`0x1D8`), registry `0xF820`, spawner `0x140B8D950`, record destructor `0x140618CA0` |
+| `hub-signs` (znw extra mod) | 2 | `0x140E37686`, `0x140E3768E` (realm/session-state stores of the signs initializer) |
+
+The `bglogin` driver treats 2103 like 2001 (the sign-in form, `T` opens chat in
+the world); its `--build` value only selects those UI steps.
 
 The command-family stubs are all rel32/rip-relative (the local-command row
 handlers are row-relative), so they work under ASLR; the emulation tests run

@@ -326,10 +326,15 @@ CAVES = {
             note=".data VA + VirtualSize, exactly to raw end (raw - vsize = 0xC0)"),
         "rdata_block": Cave(
             "rdata_block", 0x142EC3A11, 0x787, ".rdata", status="proposed",
+            slots=_slots(("hub-snowman", "rightclick-stub", 0x5DD, 0x3C),
+                         ("hub-snowman", "snowman-handler", 0x637, 0xCA),
+                         ("hub-snowman", "immune-stub", 0x707, 0x23)),
             note="largest .rdata zero run (same 0x787 as 2001); keep the 2001 "
                  "relative slot offsets"),
         "rdata_markers": Cave(
             "rdata_markers", 0x142E3C5D8, 0x140, ".rdata", status="proposed",
+            slots=_slots(("hub-snowman", "marker-10", 0x0, 0x8),
+                         ("hub-snowman", "snowman-gate", 0x88, 0x40)),
             note="0x140 zero run; table +0, shared ret +0x80, Hall gate +0x88"),
         "rdata_gradient": Cave(
             "rdata_gradient", 0x1430213FF, 0x2B9, ".rdata", status="proposed",
@@ -339,6 +344,7 @@ CAVES = {
             note="0x501 run +0x381; ends where rdata_back_data starts"),
         "rdata_potlings": Cave(
             "rdata_potlings", 0x143140038, 0x3CC, ".rdata", status="proposed",
+            slots=_slots(("hub-potlings", "stub", 0, 0x39A)),
             note="0x3CC run starting 2 bytes after the back-stub run ends"),
         "rdata_back_stub": Cave(
             "rdata_back_stub", 0x14313FD33, 0x303, ".rdata", status="proposed",
