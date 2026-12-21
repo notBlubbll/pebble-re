@@ -361,3 +361,69 @@ first). Crash dumps land in `%LOCALAPPDATA%\CrashDumps\Pebble.exe.<pid>.dmp`. A 
 violation at a `0x14...` address in a process loaded elsewhere is a preferred-base absolute
 pointer in a patch: the launcher writes such values as plain data and the loader never
 relocates them.
+
+## 13. Tarnish (Rust-aware decompiler)
+
+[Tarnish](https://github.com/RMS-Studios/Tarnish) is a Rust/Go-aware decompiler built on
+Ghidra's decompiler engine (`engine/` and `specs/` in the distribution are Ghidra
+decompiler specs). It is the third opinion next to Binary Ninja (primary) and Ghidra:
+it rewrites Rust idioms (panic sites with `loc!`/`panic!`, Option returns from call-site
+pair returns, `alloc`/`dealloc`, trait-object calls) and annotates every function with the
+`src/<module>.rs:line` of its panic `Location` statics.
+
+Installed outside the repo at
+`C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\tools\tarnish\Tarnish-98d14a9-windows-x64`
+(release `build-98d14a9`, commit `98d14a9`, 2026-12-01). The zip contains only
+`tarnish.exe` (CLI), `tarnish-gui.exe` (desktop app), `Tarnish.cmd`, Ghidra decompiler
+specs under `engine/` and `specs/`, `build.json`, `README.md`, `LICENSE`, `NOTICE`.
+Override the location with `PEBBLE_TARNISH` (exe or directory).
+
+### Wrapper: `_re/tarnish.py`
+
+```powershell
+python _re\tarnish.py info --build 2103
+python _re\tarnish.py funcs --build 2103 --all -f "src/commands.rs"
+python _re\tarnish.py decompile --build 2103 0x1400788f0
+python _re\tarnish.py decompile --build 2001 0x140079310 --out _re\decompiled\2001\tarnish\chat_submit.c
+python _re\tarnish.py traits --build 2001 -f Iterator
+```
+
+- `--build` defaults to 2103 (the current port target); exe paths are
+  `PEBBLE_2001_EXE` / `PEBBLE_2103_EXE`, defaulting to the extracted builds under
+  `%TEMP%\opencode\Pebble-<build>\Pebble\Pebble.exe`.
+- `decompile` writes `_re/decompiled/<build>/tarnish/<name>__<addr>.c` (same
+  `name__addr` convention as the Ghidra dumps; `--out`/`--out-dir` override) and
+  prints the path; `info`/`funcs`/`traits` print to stdout.
+- Every call sets `TARNISH_NO_UPDATE_CHECK=1` (this machine's hosts file redirects
+  github.com, and Tarnish would otherwise check for updates every 5 s).
+- Tests: `python _re\test_tarnish.py` (integration tests skip without the exe/install;
+  the decompile one needs `PEBBLE_TARNISH_INTEGRATION=1`).
+
+### Cost
+
+Every subcommand is a fresh `tarnish.exe` process that reloads and analyses the whole
+~55 MB binary; there is no project file or server to reuse. Measured on this machine
+(8 GB free RAM): ~3.3-3.6 s `info`, ~4.1 s `funcs`, ~6.5 s `funcs --all`, 4.5-13.6 s for
+one `decompile` (function size dependent), ~4 s `traits` before it errors. Batch with
+`funcs -f` to locate candidates instead of decompiling in a loop.
+
+### Measured on our builds
+
+- build 2001: 55,606 functions, 8,263 with a name/source annotation, 12,853 panic
+  locations (11,649 in program source), no PDB.
+- build 2103: 56,073 functions, 12,974 panic locations.
+- rustc commit detected: `20ddd01716a87c0fcf06ae4752d85a4abc15bcdf` (rustc 1.100.1,
+  the same commit `_re/rust_panic_map.py` fixtures use) - the shipped library
+  signature set has **no signatures for it**, so std functions stay unnamed
+  (`tarnish: no signatures for rustc 20ddd01716`). `sigs add` can only learn from a
+  binary with a PDB built by the same rustc, which we do not have.
+- `traits` needs PDB type info and fails on our stripped exe (`error: no PDB type
+  info for this file`).
+- Function naming is `sub_<addr>` plus `[src/<module>.rs:line, ...]` from panic
+  `Location` statics - the same underlying data as `_re/rust_source_map.json`, but
+  per-function and aggregated by Tarnish itself.
+- `info` prints the whole embedded source-file list (~11 KB); redirect it.
+
+Known build-2103 addresses: chat-submit `0x1400788f0` (2001: `0x140079310`),
+command dispatcher `0x1404000b0` (2001: `0x1403F6350`).
+
