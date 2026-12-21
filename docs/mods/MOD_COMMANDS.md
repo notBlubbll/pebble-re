@@ -75,6 +75,13 @@ With the `slash-prefix` mod loaded:
 - Plain dot commands (`.godmode`, `.speed`, `.give`, ...) still work without
   `slash-prefix` for commands that the stock client forwards as plain chat.
   Unknown single-slash commands are normally eaten by the stock client.
+- **Build 2001 chat box:** the 2001 client originally routed only lines
+  starting with `/` into its command chain; a line starting with `.` typed in
+  the same box was sent as ordinary chat (the server logged
+  `unknown cheat command: .godmode`). `slash-prefix` widens that first-byte
+  test, so `.foo` now enters the chain exactly like `/foo`, and `//foo` is
+  unchanged. Commands the chain does not consume are still forwarded to the
+  server as chat, as before. Plain chat (no `.`/`/` prefix) is unaffected.
 
 ### Proxy and local server
 
@@ -225,7 +232,11 @@ validation, world state, and damage it chooses to send.
   render entry has no evidenced location, so the 2001 player stub only prints
   `.tp <player> is not available on this build.` and the name form is left
   alone. Its 2001 stub/data are at `0x142FBC800` / `0x14313F8D0` (the earlier
-  `.data`/`.rdata` proposals were not free at runtime).
+  `.data`/`.rdata` proposals were not free at runtime). The 2001 online roster
+  is `client+0xB728` (0x50-byte records: id `+0x28`/`+0x30`, name
+  `+0x40`/`+0x48`), and `client+0xD9B0` is the dimension directory (0x180-byte
+  records), not a player list - see
+  [`docs/builds/2001/remote-players.md`](../builds/2001/remote-players.md).
 - **1602 anchors:** hook `0x14003FB60` (offline arm `0x140041696`);
   `tp.teleport_routine = 0x14006F1C0` (was `0x140077E20`). Position /
   previous / velocity are `0x14550` / `0x1455C` / `0x14568` (was
