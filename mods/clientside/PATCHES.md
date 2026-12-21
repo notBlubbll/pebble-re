@@ -583,3 +583,26 @@ so they patch no section header. `pbmod.apply_mods` rejects overlapping
 patches, so no two mods patch the same header field; in the `--copy` path
 `make_copy_loadable` runs after `apply_mods`.
 
+## Build 2001 (port status of the command family)
+
+The 2001 client is registered in `mods/clientside/src/builds.py`; each mod
+declares its 2001 pins in a module-level `BUILDS` table (the module constants
+stay the 1602 table). Full address evidence is in
+`.opencode-findings/2001-commands-anchors.md` and `.opencode-findings/2001/offsets.md`.
+
+| mod | 2001 table | patches | notes |
+|---|---|---:|---|
+| `slash-prefix` | yes | 17 | same feature set; the 2001 chat chain is at `0x14007938D` (main), `0x1400793AB` (WorldEdit router), helper/trampoline/clear in the `.reloc` mapped tail |
+| `tp-command` | yes | 4 | `.tp x y z` works (`0x14007C050` teleport); `.tp <player>` is **not ported** (the remote-player render entry has no evidenced 2001 location) and the player stub says so |
+| `back-command` | no | 0 | not ported: the DeathOrigin record (`client+0x13E40`) and the current-realm key (`0x1CC0/0x1CD8/0x1CE0`) have no evidenced 2001 location, so `/back` cannot be implemented without guessing |
+
+2001 anchors for these mods: chat-submit `0x140079310`, dispatcher
+`0x1403F6350`, trimmer `0x1417E3320`, teleport routine `0x14007C050`, printer
+`0x1403243D0`, mode apply `0x140387750`, epilogue `0x140079808`, damage/death
+`0x140300760`. 2001 client fields: position `0x19D9C`, previous `0x19DA8`,
+velocity `0x19DB4`, yaw `0x19DC0`, pitch `0x19DC4`, spawn `0x19EA4`,
+respawn `0x19CAC`, realm discriminant `0x6DC0`, coins `0xD6E8`, fly capability
+`0x1A3E9`, fly toggle `0x19E57`, health `0x19DF0`, hurt cooldown `0x19DF8`,
+dead `0x19E58`, online roster `0xB730`/`0xB738` (stride `0x50`, name `+0x40/+0x48`).
+
+

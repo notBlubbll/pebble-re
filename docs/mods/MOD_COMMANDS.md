@@ -188,6 +188,12 @@ validation, world state, and damage it chooses to send.
 - Without `tp-command`, the proxy can parse `.tp` and reply, but the stock
   client ignores its own id in pose frames, so the proxy alone does not
   reliably move the player.
+- **Build 2001:** `.tp x y z` is ported (hook `0x1400793A2`, teleport routine
+  `0x14007C050`, stub in the `.reloc` mapped tail at `0x1433F6800`). The
+  one-token `.tp <player>` form is **not ported**: the 2001 remote-player
+  render entry has no evidenced location, so the 2001 player stub only prints
+  `.tp <player> is not available on this build.` and the name form is left
+  alone.
 - **1602 anchors:** hook `0x14003FB60` (offline arm `0x140041696`);
   `tp.teleport_routine = 0x14006F1C0` (was `0x140077E20`). Position /
   previous / velocity are `0x14550` / `0x1455C` / `0x14568` (was
@@ -264,6 +270,13 @@ proxy's item-entity mirror.
   `.give`, `/godmode` -> `.godmode`, `/speed 2` -> `.speed 2`, `/heal` ->
   `.heal`, `/go` -> `.go`, etc. `//<command>` strips one leading slash and
   reaches the stock vanilla dispatcher.
+- **Build 2001 anchors:** chat-submit `0x140079310` (main hook
+  `0x14007938D`, WorldEdit router `0x1400793AB`), Hall discriminant `0x6DC0`,
+  fly capability `0x1A3E9`, fly toggle `0x19E57`, coins `0xD6E8`, mode apply
+  `0x140387750`, clearchat literal `0x1426ADE31`, `/hub` tick hook
+  `0x14033B87F` (resume `0x14033B886`), player position `0x19D9C`, yaw
+  `0x19DC0`, pitch `0x19DC4`. The spectator byte (`0xB551` in 1602) has no
+  evidenced 2001 location, so `/c` and `/s` do not clear it on that build.
 
 ### Creative / gate unlock mods
 
