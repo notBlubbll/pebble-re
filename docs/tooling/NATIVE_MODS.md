@@ -183,8 +183,9 @@ All in `mods/clientside/src/memory_patch.py`, while the child is
    RWX, write the `call`s, flush the instruction cache.
 6. Resume the process.
 
-**ASLR**: the only fixed numbers are image-base VAs from the 1602 build. The
-live game base comes from the child's PEB (`ImageBaseAddress`), the DLL base
+**ASLR**: the only fixed numbers are image-base VAs, written per build (2001 is
+the current build; the 1602 constants are the base table the module declares).
+The live game base comes from the child's PEB (`ImageBaseAddress`), the DLL base
 from `LoadLibraryW`'s return value, and every address is derived from them.
 
 ### 3.5 Superseding a mod's Python stubs
@@ -255,6 +256,20 @@ continuation-sled slot. `manifest-<build>.json` then supplies that build's
 values for the same exports, so the handler never hard-codes one build's
 addresses. The Rust side reads the slots at hook time and fails closed while
 any of them is still zero.
+
+What exists for 2001 today (the current build; no hook is on by default there):
+
+| hook | 2001 | where |
+|---|---|---|
+| `chat_notice.dispatch` | available, `native/manifest-2001.json` | znw `mods/chat_notice` |
+| `hub_snowman.hall_gate` | available, `native/manifest-2001.json` (gate + spawn; the immune/right-click hooks are not registered) | znw `mods/hub_snowman` |
+| `hub_snowman.immune`, `hub_snowman.rightclick` | 1602 only | znw `mods/hub_snowman` |
+| `hub_night_vision.hall_effect`, `hub_online_list_style.self_name` | 1602 only (`"builds": ["1602"]`) | znw |
+| `hub_potlings.*`, `hub_preview.*` | no 2001 entries (`manifest-2001.json` is `[]`) | znw |
+| `god_mode.damage`, `god_mode.chat`, `slash_prefix.router/tick`, `styled_chat_format.format`, `summon_1602.dot_s`, `tp_command.chat`, `back_command.chat`, `v_trigger.vanish` | 1602 only (`"builds": ["1602"]`) | pebble-re `mods/native/pebble_native` |
+
+`--native-mods all` on 2001 therefore enables exactly two hooks (2 hooks from
+2 mods, 110 byte patches): every other port still carries 1602 constants.
 
 ### 3.8 Hook shapes: `Entry::Call`, `Entry::Function` and `Entry::Jmp`
 
@@ -629,7 +644,7 @@ in that repo:
 
 | mod | native source | documents |
 |---|---|---|
-| `hub_snowman` | `mods/hub_snowman/native/` | Hall snowman damage immunity (`hub_snowman.immune`) and right-click speech nop (`hub_snowman.rightclick`, 1602) |
+| `hub_snowman` | `mods/hub_snowman/native/` | Hall snowman damage immunity (`hub_snowman.immune`) and right-click speech nop (`hub_snowman.rightclick`, 1602 only); the 2001 gate + spawn hook (`hub_snowman.hall_gate`) |
 | `hub_online_list_style` | `mods/hub_online_list_style/native/` | Online-list self-name recolour (`hub_online_list_style.self_name`) |
 | `hub_night_vision` | `mods/hub_night_vision/native/` | Hall Night Vision refresh (`hub_night_vision.hall_effect`) |
 | `hub_potlings` | `mods/hub_potlings/native/` | RETIRED - `hub_potlings.immune` crashed the client (unaligned trampoline stack at a function-entry hook; a post-prologue site was also tried and faulted with a garbage saved rcx); not registered |
@@ -663,9 +678,11 @@ Those crates have no `native/mod.rs`, are built on their own
   itself ready (`--no-native` disables every hook).
 * **Live code patching**: a wrong thunk/rel32 or a race would crash the client;
   all writes happen while the process is suspended.
-* **Build coupling**: every VA is pinned to the exact 2026121602 build
-  (SHA-256 `ddda...23bd`); a client update invalidates the manifests and the
-  Rust constants together. Re-harvest with `_re/harvest_offsets.py`.
+* **Build coupling**: every VA is pinned to one exact build. 2001
+  (SHA-256 `25bc...1816`) is the current build; the older 1602
+  (`ddda...23bd`) constants are still the base of most manifests, so a client
+  update invalidates the manifests and the Rust constants together. Re-harvest
+  with `_re/harvest_offsets.py`.
 * **Rust handler bugs** in pointer validation would be native crashes, not
   Python exceptions - keep the unit tests exhaustive.
 * The handler runs on the game's own thread with a small stack budget; keep

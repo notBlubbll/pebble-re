@@ -75,6 +75,11 @@ class ModTableTests(unittest.TestCase):
     def test_default_build_is_the_module_itself(self):
         self.assertIs(builds.mod_table(self.module, "1602"), self.module)
 
+    def test_the_default_build_is_2001(self):
+        self.assertEqual(builds.DEFAULT_ID, "2001")
+        # the module's own constants are still the 1602 base table
+        self.assertEqual(builds.BASE_ID, "1602")
+
     def test_declared_build_overlays_and_falls_back(self):
         table = builds.mod_table(self.module, "2001")
         self.assertEqual(table.SOURCE_SHA256, "2001sha")

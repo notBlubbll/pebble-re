@@ -29,10 +29,11 @@ same messages a focused window receives directly to the top-level HWND:
 | text | `WM_KEYDOWN(vk)` + `WM_CHAR(code)` + `WM_KEYUP(vk)` |
 | Enter / Tab / Backspace | `WM_KEYDOWN` + (for Enter) `WM_CHAR(0x0d)` + `WM_KEYUP` |
 
-This was verified against build 2026121602: the driver walked the main menu,
-the multiplayer notice, the sign-in form, "Play as <name>", the realm select
-and chat commands while the window was never focused (`GetForegroundWindow`
-stayed on another process) and was later moved off-screen entirely.
+This was verified against build 2026121602 and works the same on 2001, the
+current build: the driver walked the main menu, the multiplayer notice, the
+sign-in form, "Play as <name>", the realm select and chat commands while the
+window was never focused (`GetForegroundWindow` stayed on another process) and
+was later moved off-screen entirely.
 
 The alternatives were not needed and are not implemented: `AttachThreadInput`
 + `SetForegroundWindow` still disturbs the user, and UI Automation or
@@ -56,11 +57,12 @@ python -m mods.clientside.src.verify_ingame --user znwtest1 --duration 90
 
 It launches the modded client through the launcher with a throwaway saves root,
 signs in (guest mode accepts `[A-Za-z0-9_]{3,24}`), joins Home and sends `.hub`,
-then watches for `--duration` seconds. Useful flags:
+then watches for `--duration` seconds. The target build defaults to 2001.
+Useful flags:
 
 | flag | effect |
 |---|---|
-| `--build ID` | target a registered build (`1602` default, `2001`); it selects the client install, turns on the 2001 sign-in flow and chat key |
+| `--build ID` | target a registered build (`2001` default, `1602`); it selects the client install, turns on the 2001 sign-in flow and chat key |
 | `--native-mods IDS` | pass a hook list (or `all`) to the launcher |
 | `--no-extra-mods` | built-in roster only |
 | `--mods-dir DIR` | explicit `.pbmod` packages |
@@ -75,15 +77,17 @@ then watches for `--duration` seconds. Useful flags:
 | `--linger SECONDS` | stay in Home before joining the Hall (portal previews draw there) |
 | `--walk/--turn/--look SECONDS` | try to move/rotate the camera with background input, starting `--walk-after` seconds after the join (default 40, while the Hall loads the keys are ignored); `--walk-key w/a/s/d` picks the movement key |
 | `--inject-marker` | relay the connection and inject the Hall snowman marker (`_re/snowman_relay.py`) |
+| `--relay-drop TYPES` | relay and suppress these server frame types (comma list); a diagnostic for a client that drops on one frame, not needed for a normal run |
 | `--screenshots DIR` | PrintWindow captures of each drive step |
 | `--keep` | leave the client running for debugging |
 
 Exit code 0 is PASS, 1 is FAIL; `--json` prints a machine-readable summary.
 
-## Build 2001
+## Build 2001 (the default)
 
-Build `2026122001` is driven the same way (posted messages only), but its
-start-up and menu flow differ:
+Build `2026122001` is THE build: `verify_ingame` and the launcher default to it,
+so `--build 2001` is normally unnecessary. It is driven the same way (posted
+messages only), but its start-up and menu flow differ:
 
 - **No title-menu sign-in.** Play goes to the server list; selecting the server
   opens a winit-drawn sign-in form (no child controls). The form's text fields
@@ -113,7 +117,7 @@ start-up and menu flow differ:
   `--reset-gpu` (`PEBBLE_RESET_GPU=1`).
 
 ```powershell
-python -m mods.clientside.src.verify_ingame --build 2001 --user znwtest2001x `
+python -m mods.clientside.src.verify_ingame --user znwtest2001x `
     --duration 60 --shots C:\temp\shots --command .home --command .hub
 ```
 

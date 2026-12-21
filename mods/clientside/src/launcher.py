@@ -29,7 +29,9 @@ BUILD = str(builds.by_id(builds.DEFAULT_ID).number)
 
 
 def _installed_root():
-    return builds.by_id(builds.DEFAULT_ID).installed_root()
+    build = builds.by_id(builds.DEFAULT_ID)
+    exe = build.find_exe()
+    return exe.parent if exe else build.installed_root()
 
 _INSTALLED = _installed_root()
 DEFAULT_ASSETS = _INSTALLED / "assets"
@@ -130,7 +132,7 @@ def main(argv=None):
                              "or the temp install of --build); its build is identified by SHA-256")
     parser.add_argument("--build", default=None, choices=builds.ids(),
                         help="target build id (default: identify --game by its SHA-256, "
-                             "else 1602); 2001 enables its settings schema, turns off "
+                             "else 2001); 2001 enables its settings schema, turns off "
                              "the vendor startup diagnostics and opens chat with T")
     parser.add_argument("--mod", action="append", default=[], metavar="FILE.pbmod",
                         help="optional .pbmod package (repeatable); default: built-in Python mods")
@@ -207,15 +209,12 @@ def main(argv=None):
         parser.error("choose either --local or --proxy")
     if args.no_native and args.native_mods is not None:
         parser.error("--no-native and --native-mods are mutually exclusive")
+    saves_given = args.saves is not None
     if args.local:
         args.server = args.server or "127.0.0.1:28444"
         args.server_name = args.server_name or "Pebble custom"
         args.web_url = args.web_url or "http://127.0.0.1:28081"
         if args.saves is None:
-            if args.build and args.build != builds.DEFAULT_ID:
-                parser.error(f"--local with build {args.build} needs an explicit --saves: "
-                             "the client can sign in with its built-in default account, "
-                             "so only a throwaway saves root is safe")
             args.saves = REPO_ROOT / "_re" / "local-profile"
     if args.proxy:
         args.server = args.server or "127.0.0.1:28443"
@@ -226,6 +225,13 @@ def main(argv=None):
         args.list = True
     source = args.game.read_bytes() if args.game.is_file() else None
     target_build = builds.resolve(args.build, source)
+    if args.local and not saves_given and target_build.id != builds.DEFAULT_ID:
+        # The default build is the user's own game (its normal saves root is
+        # fine).  A non-default client can sign in with its built-in default
+        # account, so it only ever runs against a throwaway saves root.
+        parser.error(f"--local with build {target_build.id} needs an explicit --saves: "
+                     "the client can sign in with its built-in default account, "
+                     "so only a throwaway saves root is safe")
     skipped = []
 
     def report_skip(name, build_id):

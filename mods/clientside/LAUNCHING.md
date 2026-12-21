@@ -1,37 +1,45 @@
 # Launching Pebble with mods
 
 All commands below run from the **repository root** on Windows, with Python 3
-and `pefile` installed. The current target is **build 2026121602**, installed at
-`%LOCALAPPDATA%\Programs\Pebble\Pebble.exe` on the target machine, with SHA-256
-`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`.
+and `pefile` installed. The current target is **build 2026122001** (2001 is THE
+build), normally the extracted copy at
+`%TEMP%\opencode\Pebble-2001\Pebble\Pebble.exe`, SHA-256
+`25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`.
+The previous build, 2026121602 (`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`,
+installed at `%LOCALAPPDATA%\Programs\Pebble\Pebble.exe` on the target machine),
+is still supported with `--build 1602` for tests.
 
-The per-mod sources are still named `*_1207.py`, but every patcher and constant
-in the default set targets 2026121602; 2026121207 is only the historical
-baseline their offsets were first derived from.
+The per-mod sources are still named `*_1207.py`, and their own constants are the
+**1602** table: a mod declares its 2001 constants in a `BUILDS["2001"]` overlay.
+2026121207 is only the historical baseline the first offsets were derived from.
 
 ## Launcher defaults
 
 Without overrides, `python -m mods.clientside.src.launcher` (or
 `mods\launch.cmd`) resolves:
 
-- **game** (`--game`): `%APPDATA%\Pebble\updates\2026121602\Pebble\Pebble.exe`
-  if that directory has both `Pebble.exe` and `assets`; otherwise
-  `%LOCALAPPDATA%\Programs\Pebble\Pebble.exe`. The target install has only the
-  Programs path.
-- **assets** (`--assets`): `<installed root>\assets`, exported to the game as
-  `PEBBLE_ASSETS`. It is resolved independently of `--game`, so pass both when
-  pointing at another install.
+- **game** (`--game`): the first `Pebble.exe` of build 2001 found in
+  `%APPDATA%\Pebble\updates\2026122001\Pebble`,
+  `%LOCALAPPDATA%\Programs\Pebble`, then `%TEMP%\opencode\Pebble-2001\Pebble`
+  (the extracted working copy used here). `--build 1602` resolves the same
+  candidates for 2026121602 instead.
+- **assets** (`--assets`): `<game folder>\assets`, exported to the game as
+  `PEBBLE_ASSETS`.
 - **cache** (`--cache`): `%TEMP%\opencode\pbmod-cache`, used only by `--copy`.
 - **saves** (`--saves`): unset by default; `--local` sets
-  `<repo>\_re\local-profile` for the default build. With `--build 2001` (or any
-  non-default build) `--local` refuses to guess: pass an explicit throwaway
-  `--saves` root, because a 2001 client can sign in with its built-in default
+  `<repo>\_re\local-profile` for the default build (the user's own game).
+  `--local` with any non-default build (`--build 1602`, or a 1602 exe
+  identified by its hash) refuses to guess: pass an explicit throwaway
+  `--saves` root, because such a client can sign in with its built-in default
   account (`test`, the user's account on our dev server).
 
 ## Build switch (`--build`)
 
 `--build ID` targets a registered build (`mods/clientside/src/builds.py`:
-`1602`, `2001`); without it the build is identified from `--game`'s SHA-256.
+`2001`, `1602`); without it the build is identified from `--game`'s SHA-256,
+and 2001 is the fallback default. **2001 is the build we ship against**; 1602 is
+the previous build and stays only because the per-build tables use its constants
+as their base (tests still exercise it with `--build 1602`).
 For `2001` the launcher
 
 - resolves `--game`/`--assets` from the 2001 build when they are not given
@@ -43,11 +51,13 @@ For `2001` the launcher
 - skips the 1602 autologin (`--autologin`): 2001's sign-in form is driven by
   `bglogin join --build 2001` instead,
 - loads only the mods that declare a 2001 table (`skipped <mod>: no table for
-  build 2001` otherwise), so today it runs the client essentially vanilla.
+  build 2001` otherwise): today `v-trigger` and `summon-1602` are 1602-only.
 
 ```powershell
-python -m mods.clientside.src.launcher --dry-run --build 2001 --game "$env:TEMP\opencode\Pebble-2001\Pebble\Pebble.exe"
-python -m mods.clientside.src.launcher --launch --build 2001 --local --saves "$env:TEMP\throwaway-2001"
+python -m mods.clientside.src.launcher --dry-run          # 2001, the default
+python -m mods.clientside.src.launcher --launch --local   # the user's game
+python -m mods.clientside.src.launcher --dry-run --build 1602 --game "$env:LOCALAPPDATA\Programs\Pebble\Pebble.exe"
+python -m mods.clientside.src.launcher --launch --local --build 1602 --saves "$env:TEMP\throwaway-1602"
 ```
 
 With no action flag, the launcher behaves as `--list`.
@@ -58,17 +68,23 @@ With no action flag, the launcher behaves as `--list`.
 mods\launch.cmd --dry-run
 ```
 
-Expected:
+Expected (the counts move as mods are ported; these are current):
 
 ```text
-Verified 93 patches from 15 mod(s) against C:\Users\<you>\AppData\Local\Programs\Pebble\Pebble.exe
-WorldEdit routing: local
+Build 2001 (2026122001) from C:\Users\<you>\AppData\Local\Temp\opencode\Pebble-2001\Pebble\Pebble.exe
+skipped v-trigger: no table for build 2001
+skipped summon-1602: no table for build 2001
+Verified 115 patches from 18 mod(s), skipped 2
+extra mod chat_notice_1602 0.3.0 from znw_pb-server (submodule)
+...                                (one line per extra mod)
+WorldEdit routing: server
+caves 2001: 23 runtime-verified, 0 proposed
 Nothing written; no game process started.
 ```
 
-The first line repeats the resolved `--game` path. `--dry-run` reads that exe,
-checks each mod's target SHA-256 and every original byte, and writes nothing:
-no cache, no exe, no game process.
+The first line names the resolved build and the `--game` path. `--dry-run` reads
+that exe, checks each mod's target SHA-256 and every original byte, and writes
+nothing: no cache, no exe, no game process.
 
 ## 2. Inspect the mods
 
@@ -80,24 +96,27 @@ prints each mod's name, version and target build, its description, and every
 patch as `name  VA-or-offset  original-hex -> patch-hex`:
 
 ```text
-creative-unlocker 1.3.0  target build 2026121602
+creative-unlocker 1.3.0  target build 2026122001
   ...
-  creative-inventory-gate-1        0x1403b7135       0f85a1000000 -> 909090909090
+  creative-inventory-gate-1        0x14046269e       0f85d1000000 -> 909090909090
 
-pose-motion 0.1.0  target build 2026121602
+pose-motion 0.1.0  target build 2026122001
   ...
-  pose-motion-branch               0x1403b786d       750e -> 9090
+  pose-motion-branch               0x1403f6144       742a -> 9090
 ```
 
-The default set is 13 built-in mods with 75 patches. `--list` writes nothing.
-`--archived` appends the archived `full-illumination` mod (14 mods / 76 patches).
+For 2001 the built-in set is 11 mods with 71 patches (v-trigger and
+summon-1602 have no 2001 table and are skipped); for the previous build,
+`--build 1602`, it is still 13 mods with 75 patches. `--list` writes nothing.
+`--archived` appends the archived `full-illumination` mod (1602 only).
 
 ### Extra mods (server-owned mods from znw_pb-server)
 
 The launcher also loads the server-owned mods (chat notices, Hub snowman, Hub
 speed, Hall Night Vision, ...) from znw_pb-server. Each mod is one folder with
-one `*_1602.py` entry module under a mods root; roots are tried in this order
-and de-duplicated by entry name (first wins):
+one `*_1602.py` entry module under a mods root (the `_1602` name is historical:
+the entry declares `BUILD_IDS = ("1602", "2001")` and its own `BUILDS` overlay);
+roots are tried in this order and de-duplicated by entry name (first wins):
 
 1. `PEBBLE_EXTRA_MODS` - os.pathsep-separated directories (highest priority),
 2. the sibling checkout `<pebble-re>\..\znw_pb-server\mods`,
@@ -185,7 +204,7 @@ script's own default searches `%APPDATA%\Pebble\updates`, where this install is
 not present:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File _re\start_local.ps1 -AllowSharedProfile -GameExe "$env:LOCALAPPDATA\Programs\Pebble\Pebble.exe"
+powershell -ExecutionPolicy Bypass -File _re\start_local.ps1 -AllowSharedProfile -GameExe "$env:TEMP\opencode\Pebble-2001\Pebble\Pebble.exe"
 ```
 
 Add `-GuestMode` for unauthenticated local testing, `-NoMods` for a raw
@@ -234,7 +253,7 @@ mods\launch.cmd --launch --proxy
 website `https://pebbleworlds.com`, and resolves `--worldedit-routing` to
 **server**: every `//...` line is left untouched for the official server's own
 WorldEdit (`//pos1`, `//set`, ...). `_re\start_proxy_client.ps1` launches the
-same thing; pass `-GameExe "$env:LOCALAPPDATA\Programs\Pebble\Pebble.exe"` if
+same thing; pass `-GameExe "$env:TEMP\opencode\Pebble-2001\Pebble\Pebble.exe"` if
 its default `%APPDATA%\Pebble\updates` search finds nothing.
 
 ## 6. Official server, direct with mods
@@ -323,13 +342,15 @@ pass explicitly.
 ## Troubleshooting
 
 - **Wrong build / hash**: `--dry-run` refuses a `Pebble.exe` whose SHA-256 is
-  not `ddda...23bd`; check that `--game` points at the 2026121602 install.
+  not `25bc...1816` (2001) or `ddda...23bd` (1602); check that `--game` points at
+  the 2026122001 install (or pass `--build 1602` for the old one).
 - **`pefile` missing**: `python -m pip install pefile`.
 - **Game window hidden**: the launcher forces a normal show state; autologin
   also needs a visible, focusable window.
 - **Port already in use**: stop the listener on `28444`/`28081` (local) or
   `28443` (proxy), or pass different ports to the server and launcher.
-- **Title screen stays open**: press Play, or use `--autologin`.
+- **Title screen stays open**: press Play, or use `--autologin` (1602 only;
+  2001 signs in through its form, see `bglogin`).
 - **No mods appear to work**: `mods\launch.cmd --dry-run` should print
-`Verified 93 patches from 15 mod(s)`; a launch prints
-`memory: 93 patches from 15 mod(s)`.
+  `Verified 115 patches from 18 mod(s), skipped 2` (with the extra mods
+  present); a launch prints `memory: 115 patches from 18 mod(s)`.

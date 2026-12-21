@@ -6,9 +6,13 @@ bytes, native hook manifests (`hook_va` / `original` / `resume_va`), cave and
 data addresses, the Rust source map and the per-module pseudocode. A new build
 invalidates all of it. This runbook is the order to re-derive it in.
 
-The 1602 build is the last fully pinned one; build 2001 is the worked example
-at the end. Nothing here launches the game until the verification ladder says
-so.
+The **current build is 2001** - `C:\Users\User\AppData\Local\Temp\opencode\Pebble-2001\Pebble\Pebble.exe`,
+SHA-256 `25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816` -
+and every port targets it. 1602 is the **previous** build: its tables stay in
+the code because each mod's own constants are the 1602 base table, and
+`--build 1602` still runs the old set for tests. The 2001 port is the worked
+example at the end. Nothing here launches the game until the verification
+ladder says so.
 
 ## 0. Pins you will be touching
 
@@ -310,9 +314,10 @@ skipped slash-prefix: no table for build 2001
 ```
 
 so a partially ported roster still runs and every port is verified
-incrementally (against 2001 today: `Verified 0 patches from 0 mod(s), skipped
-20`). A table that exists but whose `original` bytes do not match still
-hard-fails in `pbmod.apply_mods`: never edit `original` to make it apply.
+incrementally (against 2001 today: `Verified 115 patches from 18 mod(s), skipped
+2` - v-trigger and summon-1602 have no 2001 table). A table that exists but whose
+`original` bytes do not match still hard-fails in `pbmod.apply_mods`: never edit
+`original` to make it apply.
 
 Rules:
 
@@ -334,9 +339,10 @@ with the same rules the 1602 regions satisfy: a zero run in the pristine exe
 (file-backed padding, a mapped page tail, or `.bss`), no base relocation
 targeting it, no pointer-sized value in the image pointing into it, no
 `.pdata` coverage, and the same relative slot order as 1602. Every 2001 entry is
-marked `proposed` (statically derived); `RUNTIME_VERIFIED` lists the families
-that were then read zero from a live client at several moments (see the runtime
-audit above), and the launcher `--dry-run` reports both counts.
+now `runtime-verified` (`RUNTIME_VERIFIED` lists the families that were read
+zero from a live client at several moments, see the runtime audit above), and the
+launcher `--dry-run` reports both counts: `caves 2001: 23 runtime-verified, 0
+proposed`.
 
 | family | 1602 VA (size) | 2001 VA (size) | 2001 hosts |
 |---|---|---|---|
@@ -409,10 +415,11 @@ identical, so only the `map-*-padding` originals need re-deriving.
   1 ambiguous.
 - data pins: the three 1602 VAs are still zero at the same address, but that is
   weak evidence for a cave - re-find the 128-byte block before claiming it.
-- launcher dry-run against 2001 now builds a plan: `Build 2001 (2026122001)`,
-  20 `skipped` lines and `Verified 0 patches from 0 mod(s), skipped 20`. It
-  verifies nothing until mods are ported - expected, the roster is 1602-only.
-  Against 1602 the same command still prints `Verified 121 patches from 20
+- launcher dry-run against 2001 (initial port state) built a plan:
+  `Build 2001 (2026122001)`, 20 `skipped` lines and `Verified 0 patches from 0
+  mod(s), skipped 20` - nothing verified until mods were ported. Today the same
+  command prints `Verified 115 patches from 18 mod(s), skipped 2`; against the
+  previous build (`--build 1602`) it prints `Verified 119 patches from 20
   mod(s)`.
 - protocol: pool `0x14237d8a0` -> `0x142e56420`; `hello` build
   `2026121602` -> `2026122001`; string inventory 35,857 common, 4,574 only in

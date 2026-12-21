@@ -8,6 +8,12 @@ The layout follows the game's real Rust module paths (recovered from the
 binary's panic `Location` statics, see [`tooling/RUST_SOURCE_MAP.md`](tooling/RUST_SOURCE_MAP.md)),
 not the order in which the notes happened to be written.
 
+The **current client build is 2001** (`2026122001`; exe
+`C:\Users\User\AppData\Local\Temp\opencode\Pebble-2001\Pebble\Pebble.exe`, SHA-256
+`25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`). 1602
+(`2026121602`) is the previous build and is kept as the base of the per-build
+tables.
+
 ## Layout
 
 | Folder | What it documents | Client source it maps to |

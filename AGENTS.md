@@ -3,6 +3,16 @@
 Working notes for agents in this repo. Project overview is in `README.md`, wire format in
 `docs/protocol/PROTOCOL.md`, decompilation assessment in `_re/FINDINGS.md`.
 
+## Current build
+
+**2001 is THE build** (`2026122001`): the launcher, `verify_ingame` and every port
+target it by default. Its exe is
+`C:\Users\User\AppData\Local\Temp\opencode\Pebble-2001\Pebble\Pebble.exe`, 54,460,928
+bytes, SHA-256 `25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`.
+1602 (`2026121602`, SHA-256 `ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`)
+is the previous build: its tables stay because a mod module's own constants are the
+1602 base table, and `--build 1602` still runs the old set for tests.
+
 ## Mod ownership
 
 Mods that exist because of our server or Hub (markers, Hub rules, our feature set) live in
@@ -15,7 +25,8 @@ Every clientside mod is pinned to one exact build, and its pins are per-build
 tables: the registry is `mods/clientside/src/builds.py` (SHA-256 -> build id,
 the only identity), the cave map is `mods/clientside/src/caves.py`, and a mod
 module's own constants are its 1602 table with other builds added as a
-`BUILDS` dict of overrides. A mod with no table for the target build is skipped
+`BUILDS` dict of overrides. `DEFAULT_ID` is `2001` (`BASE_ID` stays `1602`). A
+mod with no table for the target build is skipped
 (`skipped <mod>: no table for build 2001`), never built from another build's
 constants; a declared table with wrong original bytes still hard-fails. See
 `docs/tooling/UPDATING.md#porting-a-mod-to-a-new-build`.
@@ -23,11 +34,11 @@ constants; a declared table with wrong original bytes still hard-fails. See
 ## Binary Ninja (primary RE tool)
 
 Binary Ninja Personal 5.3.9757 is installed locally and cracked. It is the primary RE
-tool for all x86-64 work on `Pebble.exe` and stays primary for the 1602 build; the
-shared 2001 database is being built under
-`C:\Users\User\AppData\Local\Temp\opencode\bn-2001\`. A Ghidra database for build 2001
-now exists at `_re/ghidra_proj` (gitignored, program `Pebble-2001.exe`) as the
-independent second decompiler - query it headlessly with `_re/ghidra.py` (see
+tool for all x86-64 work on `Pebble.exe`; the shared 2001 database lives under
+`C:\Users\User\AppData\Local\Temp\opencode\bn-2001\` (`Pebble-2001.bndb` - copy it
+before use, never commit it). A Ghidra database for build 2001 also exists at
+`_re/ghidra_proj` (gitignored, program `Pebble-2001.exe`) as the independent second
+decompiler - query it headlessly with `_re/ghidra.py` (see
 `docs/tooling/RETOOLS.md`). angr/Oxidizer is the third option (below).
 
 - Install: `C:\Users\User\AppData\Local\Programs\Vector35\BinaryNinja`
@@ -52,8 +63,9 @@ of re-implementing the bootstrap.
 The global OpenCode plugin `~/.config/opencode/plugins/binaryninja` (loaded via `plugins` in
 `~/.config/opencode/opencode.json`) exposes a `bn` namespace: `bn_open`, `bn_status`,
 `bn_funcs`, `bn_hlil`, `bn_disasm`, `bn_xrefs`, `bn_strings`, `bn_dump`, `bn_stop`.
-In Code Mode they are `tools.bn.*`. `bn_open` defaults to `Pebble.exe` in the project root
-and analysis takes ~40 s on it — open once, query many, `bn_stop` when done.
+In Code Mode they are `tools.bn.*`. `bn_open` takes the binary path explicitly - there
+is no repo-root `Pebble.exe` any more, so pass the 2001 exe (or a working copy) and
+analysis takes ~40 s - open once, query many, `bn_stop` when done.
 
 Raw fallbacks outside OpenCode (same HTTP server the plugin spawns):
 
@@ -98,8 +110,8 @@ Rules:
 project `Pebble-2001`, program `Pebble-2001.exe`, imported from the 2001 `Pebble.exe`
 (SHA-256 `25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`) with full
 auto-analysis. Use it when Binary Ninja has no database for the build, or as an
-independent cross-check; Binary Ninja is still primary for 1602. Query it without the
-GUI (one analyzeHeadless run per query, `-noanalysis`, project reused):
+independent cross-check (Binary Ninja stays primary when its database is warm). Query it
+without the GUI (one analyzeHeadless run per query, `-noanalysis`, project reused):
 
 ```powershell
 python _re\ghidra.py decompile 0x140462620   # -> _re/decompiled/2001/<name>__<addr>.c

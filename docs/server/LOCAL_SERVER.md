@@ -401,8 +401,10 @@ are in [`docs/protocol/PROTOCOL.md`](../protocol/PROTOCOL.md) "Build 2001".
   tags are requests whose exact 2001 reply shape is not established yet, so
   they are not answered with a guessed frame (an unanswered request is
   retried; a malformed reply can be fatal).
-- **World version:** new worlds default to 33. `PEBBLE_WORLD_VERSION=39`
-  (Python) or `"worldVersion": 39` (C# profile) switches to 2001's 39; a known
+- **World version:** 2001 is the current build, so a 2001 setup sets the new
+  world version to 39: `PEBBLE_WORLD_VERSION=39` (Python) or
+  `"worldVersion": 39` (C# profile - both `profiles/dev.json` and
+  `profiles/prod.json` carry it). Without it new worlds default to 33; a known
   1602 session is always told at most 33. Existing worlds keep their stored
   version.
 - **Login stub (`_re/local_auth.py`):** besides `/api/online` and

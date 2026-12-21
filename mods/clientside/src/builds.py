@@ -6,7 +6,7 @@ the only place that maps a hash to a build id, a build number, a PE timestamp,
 a size and the install paths to look in.
 
     >>> builds.identify(Path(exe).read_bytes()).id
-    '1602'
+    '2001'
 
 The launcher, ``build_pbmod`` and ``_re/build_drift.py`` all go through it.
 ``PEBBLE_BUILD`` (or ``--build``) exists for tests only: it forces a build id
@@ -14,8 +14,9 @@ instead of identifying the exe by its hash.
 
 Per-build mod tables
 --------------------
-A mod module's own constants are its table for the default build (1602).  To
-declare another build, the module adds a module-level ``BUILDS`` dict::
+A mod module's own constants are its table for the base build (1602; every mod
+was written against it first).  To declare another build, the module adds a
+module-level ``BUILDS`` dict::
 
     BUILDS = {
         "2001": {
@@ -38,7 +39,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ENV = "PEBBLE_BUILD"
-DEFAULT_ID = "1602"
+#: The build the launcher, verify_ingame and the docs target: 2001 is THE build.
+DEFAULT_ID = "2001"
+#: The build a mod module's own constants were written for.  Per-build tables
+#: are overrides on top of it, so it stays 1602 whatever the default is.
+BASE_ID = "1602"
 
 
 class UnknownBuild(ValueError):
@@ -49,7 +54,7 @@ class UnknownBuild(ValueError):
 class Build:
     """One exact Pebble.exe build."""
 
-    id: str                 # short id used in tables and filenames: "1602"
+    id: str                 # short id used in tables and filenames: "2001"
     number: int             # the client's own build number: 2026121602
     sha256: str             # the only identity: SHA-256 of Pebble.exe
     pe_timestamp: int       # PE header TimeDateStamp
@@ -143,7 +148,7 @@ def identify(source):
 
 
 def resolve(value=None, source=None, environ=None, strict=True):
-    """The build to target: an explicit id/number wins, else the exe hash, else 1602.
+    """The build to target: an explicit id/number wins, else the exe hash, else 2001.
 
     ``value`` may be a build id, a build number, a :class:`Build`, or None.
     The ``PEBBLE_BUILD`` environment variable is read when ``value`` is None;
@@ -207,10 +212,10 @@ class ModTable:
 def mod_table(module, build_id, mod=None):
     """The constant table ``module`` declares for ``build_id``, or None.
 
-    The module itself is the default build's table.  A ``BUILDS`` dict declares
-    other builds (see the module docstring); ``mod`` selects a nested per-mod
-    entry when one module backs several mods.  ``None`` means the mod has no
-    table for that build and the loader must skip it.
+    The module itself is the base build's (1602) table.  A ``BUILDS`` dict
+    declares other builds (see the module docstring); ``mod`` selects a nested
+    per-mod entry when one module backs several mods.  ``None`` means the mod has
+    no table for that build and the loader must skip it.
     """
     build = by_id(build_id)
     tables = getattr(module, "BUILDS", None) or {}
@@ -218,7 +223,7 @@ def mod_table(module, build_id, mod=None):
     if mod is not None and isinstance(entry, dict):
         entry = entry.get(mod)
     if entry is None:
-        return module if build.id == DEFAULT_ID else None
+        return module if build.id == BASE_ID else None
     return ModTable(module, entry)
 
 
@@ -232,7 +237,7 @@ def entry_builds(module, path=None):
 
     ``BUILD`` (one id) or ``BUILD_IDS`` (several) win; otherwise the entry
     filename suffix decides (``ENTRY_SUFFIXES``), and an unknown suffix means
-    the default build only.
+    the base build (1602) only.
     """
     declared = getattr(module, "BUILD_IDS", None)
     if declared is None:
@@ -246,4 +251,4 @@ def entry_builds(module, path=None):
         for build_id, suffixes in ENTRY_SUFFIXES.items():
             if any(stem.endswith(suffix) for suffix in suffixes):
                 return (build_id,)
-    return (DEFAULT_ID,)
+    return (BASE_ID,)

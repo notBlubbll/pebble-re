@@ -39,7 +39,6 @@ DEFAULT_SERVER_LOG_DIR = SIBLING_SERVER / "runtime" / "logs"
 DEFAULT_SERVER = "127.0.0.1:28444"
 DEFAULT_WEB_URL = "http://127.0.0.1:28081"
 CRASH_DUMP_DIR = Path(os.environ.get("LOCALAPPDATA", "")) / "CrashDumps"
-TEMP_INSTALL = Path(r"C:\Users\User\AppData\Local\Temp\opencode\Pebble-2026121602\Pebble")
 
 TS = re.compile(r"^(\d{2}):(\d{2}):(\d{2})\.(\d{3}) ")
 # A live client poses many times per second; a gap this long means it stalled.
@@ -169,10 +168,10 @@ def main(argv=None):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--game", type=Path, default=None,
                         help="Pebble.exe to launch (default: the temp install of --build, "
-                             "1602 when --build is omitted)")
+                             "2001 when --build is omitted)")
     parser.add_argument("--build", default=None, choices=builds.ids(),
                         help="client build to verify (default: identified from --game, "
-                             "else 1602); 2001 uses T to open chat")
+                             "else 2001); 2001 uses T to open chat")
     parser.add_argument("--assets", type=Path, default=None,
                         help="assets directory (default: next to --game)")
     parser.add_argument("--server", default=DEFAULT_SERVER, help=f"PEBBLE_SERVER (default {DEFAULT_SERVER})")
@@ -233,20 +232,15 @@ def main(argv=None):
                              "the shared server already sent it to another client")
     parser.add_argument("--relay-drop", default=None, metavar="TYPES",
                         help="relay the connection and suppress these server frame "
-                             "types (comma list). Build 2001 asks for `homes` after "
-                             "joining Home; the dev server's guessed empty answer "
-                             "makes the client drop the connection, so the in-game "
-                             "test uses --relay-drop homes until the server shape "
-                             "is re-derived")
+                             "types (comma list); a diagnostic for a client that drops "
+                             "on one frame, not needed for a normal run")
     parser.add_argument("--keep", action="store_true", help="leave the test client running")
     parser.add_argument("--json", action="store_true", help="print a JSON summary")
     args = parser.parse_args(argv)
 
     if args.game is None:
         wanted = builds.by_id(args.build) if args.build else builds.by_id(builds.DEFAULT_ID)
-        args.game = wanted.find_exe() or (TEMP_INSTALL / "Pebble.exe")
-        if not args.game.is_file():
-            args.game = None
+        args.game = wanted.find_exe()
     if args.build is None and args.game is not None:
         try:
             args.build = builds.identify(args.game.read_bytes()).id
