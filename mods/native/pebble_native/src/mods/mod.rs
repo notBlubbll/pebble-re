@@ -11,6 +11,9 @@
 //! shared (`lib.rs` aggregates automatically).
 
 pub mod god_mode;
+pub mod god_mode_chat;
+pub mod summon;
+pub mod v_trigger;
 
 /// Append every pebble-re-owned native mod's hooks to `hooks`.
 pub fn registry(hooks: &mut Vec<crate::Hook>) {
