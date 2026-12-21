@@ -537,6 +537,13 @@ render the literal `e` (previously `7`) in the gradient. The entry's look at
 `0x140B90578` in draw routine `0x140B900B0` is NOPed so section-sign colors
 render in styled chat text and names.
 
+The entry formatter is also available as a Rust native hook
+(`styled_chat_format.format`, `--native-mods`): it hooks the 0xB8-byte entry
+copy call at `0x14031E4A1` (resume `0x14031E4A6`), performs the copy and the
+same String rewrite through the client allocator, and supersedes the `stub`,
+`stub-extra` and `hook` patches. The two gradient hooks are mid-function `jmp`
+sites and stay in Python.
+
 ## `summon-1602` - client-side `/summon <mob|critter>`
 
 Version 0.2.0, 3 patches. The 461-byte stub is in `.rdata` at
