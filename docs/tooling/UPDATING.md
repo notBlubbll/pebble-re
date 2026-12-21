@@ -325,10 +325,14 @@ confirm it at runtime.
 Where the 1:1 mapping needs a decision:
 
 - `.xdata` spare shrank to 0xAC; the slash main stub (0x19B) starts there and
-  continues into the 0x400 mapped page tail (up to `0x1433C6000`).
+  continues into the 0x400 mapped page tail (up to `0x1433C6000`). The mapped
+  tail is only zero *at runtime* - its file bytes are `.idata` raw data - so a
+  `--copy` build would overwrite `.idata` there; keep the file-backed part of a
+  stub within the spare when the build must also work as `--copy`.
 - `.idata` has 0x104 file-backed plus a 0xC00 mapped tail up to
-  `0x1433CD000`: the spawn stub fits at the spare, the gold stub moves to the
-  raw end (`+0x104`) instead of directly after the spawn stub.
+  `0x1433CD000`: the spawn stub fits at the spare and the gold stub goes
+  directly after it (`icave + len(spawn)`), not at `+0x104` - `build_pbmod`
+  requires `len(spawn) + len(gold) <= 0x104` and appends gold to spawn.
 - `.reloc` padding is only 0x20, so chat-notice's 0x6A stub cannot sit right
   before the mapped tail any more; allocate it in a `.rdata` run (e.g.
   `0x14276C7F8`, 0x140 zero bytes) and re-check its `rel32` fields.
@@ -375,7 +379,11 @@ identical, so only the `map-*-padding` originals need re-deriving.
 - consolidated findings: [`docs/builds/2001/`](../builds/2001/README.md) - the
   full drift report with every per-patch status is
   [`drift.md`](../builds/2001/drift.md); [`offsets.md`](../builds/2001/offsets.md)
-  has the relocated anchors and client-field shifts.
+  has the relocated anchors and client-field shifts,
+  [`commands-anchors.md`](../builds/2001/commands-anchors.md) the chat-submit chain
+  and command-family anchors, and
+  [`analysis-pack.md`](../builds/2001/analysis-pack.md) the shared Binary Ninja
+  pack summary.
 
 Port agents are assigned per mod family from the drift report. Do not port a
 mod and change a launcher default in the same change.
