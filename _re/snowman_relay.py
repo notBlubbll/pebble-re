@@ -52,7 +52,7 @@ def send_frame(sock, payload, lock=None):
         sock.sendall(data)
 
 
-def pump_frames(source, sink, log_path, state, write_lock):
+def pump_frames(source, sink, log_path, state, write_lock, drop=(), inject_marker=True):
     """Relay server -> client frames, injecting/rewriting the snowman marker."""
     buffer = b""
     while True:
@@ -78,12 +78,15 @@ def pump_frames(source, sink, log_path, state, write_lock):
                 message = None
             if isinstance(message, dict):
                 kind = message.get("type")
+                if kind in drop:
+                    log_to(log_path, f"dropped {kind} frame")
+                    continue
                 if (kind == "error" and isinstance(message.get("message"), str)
                         and message["message"].startswith(OLD_SNOWMAN)):
                     message["message"] = SNOWMAN_MARKER + message["message"][len(OLD_SNOWMAN):]
                     payload = json.dumps(message, separators=(",", ":")).encode("utf-8")
                     log_to(log_path, "rewrote old snowman marker to the current one")
-                elif kind == "joined" and (message.get("realm") or {}).get("kind") == "hall":
+                elif kind == "joined" and inject_marker and (message.get("realm") or {}).get("kind") == "hall":
                     state["hall_joined"] = True
                     injected = json.dumps({"type": "error", "message": SNOWMAN_MARKER},
                                           separators=(",", ":")).encode("utf-8")
@@ -101,7 +104,7 @@ def pump_frames(source, sink, log_path, state, write_lock):
                 log_to(log_path, "injected snowman marker after joined hall")
 
 
-def handle(client, upstream_addr, log_path):
+def handle(client, upstream_addr, log_path, drop=(), inject_marker=True):
     try:
         upstream = socket.create_connection(upstream_addr, timeout=10)
         upstream.settimeout(None)
@@ -162,7 +165,7 @@ def handle(client, upstream_addr, log_path):
                 pass
 
     threading.Thread(target=client_to_server, daemon=True).start()
-    pump_frames(upstream, client, log_path, state, write_lock)
+    pump_frames(upstream, client, log_path, state, write_lock, drop, inject_marker)
     log_to(log_path, f"connection ended; peeks: {state['peeks']}; "
                      f"chats: {state['chats']}")
     for sock in (client, upstream):
@@ -179,7 +182,13 @@ def main(argv=None):
     parser.add_argument("--upstream", default="127.0.0.1:28444", help="real server address")
     parser.add_argument("--log", default=None, help="append relay evidence here")
     parser.add_argument("--once", action="store_true", help="serve a single connection and exit")
+    parser.add_argument("--drop", default="", metavar="TYPES",
+                        help="comma list of server frame types to suppress (e.g. homes)")
+    parser.add_argument("--no-marker", action="store_true",
+                        help="do not inject the Hall snowman marker")
     args = parser.parse_args(argv)
+    drop = tuple(part for part in args.drop.split(",") if part)
+    inject_marker = not args.no_marker
 
     host, _, port = args.listen.rpartition(":")
     upstream_host, _, upstream_port = args.upstream.rpartition(":")
@@ -192,7 +201,8 @@ def main(argv=None):
     while True:
         client, address = server.accept()
         log_to(args.log, f"relay accept {address[0]}:{address[1]}")
-        thread = threading.Thread(target=handle, args=(client, up_addr, args.log), daemon=True)
+        thread = threading.Thread(target=handle, args=(client, up_addr, args.log, drop,
+                                                       inject_marker), daemon=True)
         thread.start()
         if args.once:
             thread.join()

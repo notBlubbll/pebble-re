@@ -231,6 +231,13 @@ def main(argv=None):
                         help="relay the connection and inject the Hall snowman marker "
                              "(_re/snowman_relay.py), so the marker path runs even when "
                              "the shared server already sent it to another client")
+    parser.add_argument("--relay-drop", default=None, metavar="TYPES",
+                        help="relay the connection and suppress these server frame "
+                             "types (comma list). Build 2001 asks for `homes` after "
+                             "joining Home; the dev server's guessed empty answer "
+                             "makes the client drop the connection, so the in-game "
+                             "test uses --relay-drop homes until the server shape "
+                             "is re-derived")
     parser.add_argument("--keep", action="store_true", help="leave the test client running")
     parser.add_argument("--json", action="store_true", help="print a JSON summary")
     args = parser.parse_args(argv)
@@ -257,7 +264,7 @@ def main(argv=None):
     relay = None
     relay_log = None
     server = args.server
-    if args.inject_marker:
+    if args.inject_marker or args.relay_drop:
         # The shared dev server sends the marker only to the first Hall client,
         # so relay this client's connection and inject it after its Hall join.
         port = free_port()
@@ -265,10 +272,15 @@ def main(argv=None):
         relay_log.parent.mkdir(parents=True, exist_ok=True)
         if relay_log.exists():
             relay_log.unlink()
+        relay_argv = [sys.executable, "-m", "_re.snowman_relay",
+                      "--listen", f"127.0.0.1:{port}", "--upstream", args.server,
+                      "--log", str(relay_log)]
+        if args.relay_drop:
+            relay_argv += ["--drop", args.relay_drop]
+        if not args.inject_marker:
+            relay_argv.append("--no-marker")
         relay = subprocess.Popen(
-            [sys.executable, "-m", "_re.snowman_relay",
-             "--listen", f"127.0.0.1:{port}", "--upstream", args.server,
-             "--log", str(relay_log)],
+            relay_argv,
             cwd=str(REPO_ROOT), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         server = f"127.0.0.1:{port}"
         time.sleep(0.8)
@@ -470,7 +482,7 @@ def main(argv=None):
         new_dumps = new_crash_dumps(dumps_before, start)
         report = crash_report(saves)
         marker_injected = None
-        if relay_log is not None:
+        if relay_log is not None and args.inject_marker:
             marker_injected = "injected snowman marker" in bglogin.read_text(relay_log)
 
         evidence = [

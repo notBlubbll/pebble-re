@@ -434,7 +434,7 @@ _B2001 = {
     "STUB_ADDRESS": 0x1430DAE73,       # .rdata zero run (0x303)
     "STUB_LIMIT": 0x303,
     "DATA_ADDRESS": 0x142FBC740,       # free tail of the .rdata gradient run
-    "DATA_LIMIT": 0x240,
+    "DATA_LIMIT": 0xC0,                # ends at the tp player stub (0x142FBC800)
     # the "void" death-cause string (entry 31 of the 43-entry table 0x1427029C8)
     "CAUSE": 0x142702975,
     "CAUSE_INDEX": 31,
