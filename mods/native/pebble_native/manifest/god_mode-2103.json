@@ -1,6 +1,7 @@
 [
   {
     "id": "god_mode.damage",
+    "default": true,
     "mod": "god-mode",
     "hook_va": "0x1403079B0",
     "original": "415741564155",

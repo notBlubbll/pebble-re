@@ -1,4 +1,4 @@
-# Native Rust mods (experimental, opt-in)
+# Native Rust mods
 
 Compiled Rust replacements for the hand-assembled x86 stubs of the Python
 memory mods. The goal is **1:1 behaviour**: a native hook must do exactly what
@@ -6,11 +6,13 @@ the assembly stub did, byte for byte in its observable effects, while being
 written, reviewed and tested as Rust instead of hex.
 
 Status: **pipeline verified; per-mod manifests, per-mod checks and extra-root
-discovery in place**. The `hub_snowman.immune` actor-hit immunity hook and the
-five `hub_preview.*` portal-preview hooks are native and server-owned (they ship
-in znw_pb-server, see section 8). The logic-bearing Python mods are ported one at
-a time; each port is an independent agent job. The first pebble-re-owned port is
-the `god_mode.damage` pilot (`src/mods/god_mode.rs`), the worked example of
+discovery in place; eleven hooks are on by default on build 2103** after their
+in-game verification (2026-12-21). The `hub_snowman.immune` actor-hit immunity
+hook and the five `hub_preview.*` portal-preview hooks are native and
+server-owned (they ship in znw_pb-server, see section 8). The logic-bearing
+Python mods are ported one at a time; each port is an independent agent job.
+The first pebble-re-owned port is the `god_mode.damage` pilot
+(`src/mods/god_mode.rs`), the worked example of
 [section 6](#6-porting-a-python-stub-to-rust-step-by-step). All three hook
 shapes the stubs need are implemented: `call`, function entry and the
 mid-function `jmp` entry with dynamic stack alignment (section 6.4).
@@ -279,32 +281,35 @@ slots are free (see section 10).
 `--native-mods all` on 2001 therefore enables exactly two hooks (2 hooks from
 2 mods, 127 byte patches): every other port still carries 1602 constants.
 
-What exists for 2103 (no hook is on by default there; a per-build override file
-replaces its base manifest for that build):
+What exists for 2103 (a per-build override file replaces its base manifest for
+that build). Eleven hooks are `"default": true` there since the 2026-12-21
+in-game run proved them; three stay opt-in because the in-game evidence is
+incomplete:
 
 | hook | 2103 | where |
 |---|---|---|
-| `chat_notice.dispatch` | available, `native/manifest-2103.json` | znw `mods/chat_notice` |
-| `hub_snowman.hall_gate`, `hub_snowman.rightclick` | available, `native/manifest-2103.json` | znw `mods/hub_snowman` |
+| `chat_notice.dispatch` | **default** (proven: marker path ran, snowman spawned, no crash), `native/manifest-2103.json` | znw `mods/chat_notice` |
+| `hub_snowman.hall_gate` | **default** (proven: the Hall snowman spawn request), `native/manifest-2103.json` | znw `mods/hub_snowman` |
+| `hub_snowman.rightclick` | available, opt-in - the installer/survival was proven but no background right-click ever hit the actor | znw `mods/hub_snowman` |
 | `hub_snowman.immune` | 1602 only | znw `mods/hub_snowman` |
-| `hub_night_vision.hall_effect` | available, `native/manifest-2103.json` | znw `mods/hub_night_vision` |
-| `hub_online_list_style.self_name` | available, `native/manifest-2103.json` (opt-in; not default there) | znw `mods/hub_online_list_style` |
-| `hub_speed.chat`, `hub_speed.stat` | available, `native/manifest.json` (`"builds": ["2103"]`) | znw `mods/hub_speed` |
+| `hub_night_vision.hall_effect` | **default** (proven: the night-vision icon in the Hall), `native/manifest-2103.json` | znw `mods/hub_night_vision` |
+| `hub_online_list_style.self_name` | **default** (proven: own name orange in the Tab list), `native/manifest-2103.json` | znw `mods/hub_online_list_style` |
+| `hub_speed.chat`, `hub_speed.stat` | available, opt-in - they share one stub, so they are selected together; `.speed 3` passed through to the server (non-admin dev account, "Speed is admin-only."), the stat field read the Hall factor 2.0, but the `Speed set.` branch was never reachable | znw `mods/hub_speed` |
 | `hub_potlings.*`, `hub_preview.*` | no 2103 entries (`manifest-2103.json` is `[]`) | znw |
-| `god_mode.damage` | `function` @ `0x1403079B0`, resume `0x1403079B6`; supersedes `god-mode/damage-hook` | `manifest/god_mode-2103.json` |
-| `god_mode.chat` | `jmp` @ `0x140078A46`, resume `0x140078A4E`; supersedes `god-mode/chat-hook` | `manifest/god_mode_chat-2103.json` |
-| `back_command.chat` | `jmp` @ `0x14007899F`, resume `0x1400789A7`; supersedes `back-command/chat-hook` | `manifest/back_command-2103.json` |
-| `tp_command.chat` | `jmp` @ `0x140078982`, resume `0x14007898B`; supersedes `tp-command/hook`, `stub`, `player-stub`, `player-data` | `manifest/tp_command-2103.json` |
-| `styled_chat_format.format` | `call` @ `0x14038EB06` (the Python hook is at `0x14038EB0B`); supersedes `styled-chat-format/stub`, `stub-extra`, `hook` | `manifest/styled_chat_format-2103.json` |
-| `slash_prefix.router` / `.tick` | `jmp` @ `0x14007898B` / `0x1403434EF`; router supersedes `slash-we-replace`, `slash-we-replace-hook`, tick `tick-hook` + `spawn-helper-4..7` | `manifest/slash_prefix-2103.json` |
+| `god_mode.damage` | **default** (proven: a 120-block fall is harmless with god on, lethal with it off), `function` @ `0x1403079B0`, resume `0x1403079B6`; supersedes `god-mode/damage-hook` | `manifest/god_mode-2103.json` |
+| `god_mode.chat` | **default** (proven: `God mode enabled./disabled.` and the flag byte 0->1->0), `jmp` @ `0x140078A46`, resume `0x140078A4E`; supersedes `god-mode/chat-hook` | `manifest/god_mode_chat-2103.json` |
+| `back_command.chat` | **default** (proven: `No death to go back to.`), `jmp` @ `0x14007899F`, resume `0x1400789A7`; supersedes `back-command/chat-hook` | `manifest/back_command-2103.json` |
+| `tp_command.chat` | **default** (proven: `Teleported to 100 65 100.` and the client at x=z=100), `jmp` @ `0x140078982`, resume `0x14007898B`; supersedes `tp-command/hook`, `stub`, `player-stub`, `player-data` | `manifest/tp_command-2103.json` |
+| `styled_chat_format.format` | **default** (proven: the own-echo yellow name, `>>` and head portrait, plain server reply), `call` @ `0x14038EB06` (the Python hook is at `0x14038EB0B`); supersedes `styled-chat-format/stub`, `stub-extra`, `hook` | `manifest/styled_chat_format-2103.json` |
+| `slash_prefix.router` / `.tick` | **default** (router proven: `//copy` delivered as `.copy`; tick proven: the exact Hall spawn pose/yaw and the drained helper counter), `jmp` @ `0x14007898B` / `0x1403434EF`; router supersedes `slash-we-replace`, `slash-we-replace-hook`, tick `tick-hook` + `spawn-helper-4..7` | `manifest/slash_prefix-2103.json` |
 | `summon_1602.dot_s`, `v_trigger.vanish` | 1602 only (`"builds": ["1602"]`) | pebble-re `mods/native/pebble_native` |
 
-`--native-mods all` on 2103 therefore enables the znw hooks
-(`chat_notice.dispatch`, `hub_snowman.hall_gate`, `hub_snowman.rightclick`,
-`hub_night_vision.hall_effect`, `hub_online_list_style.self_name`,
-`hub_speed.chat`, `hub_speed.stat`) plus the pebble-re hooks listed above. No
-hook is on by default on 2103: `hub_online_list_style.self_name` is default on
-1602 only, and no 2103 override carries `"default": true`.
+`--native-mods all` on 2103 therefore enables all fourteen hooks: the eleven
+default ones above plus `hub_snowman.rightclick`, `hub_speed.chat` and
+`hub_speed.stat`. A plain launch enables the eleven default hooks only
+(`Verified 120 patches from 19 mod(s), skipped 1`, `native: 11 hooks from 9
+mod(s)`); `--no-native` restores the full Python roster (`Verified 148 patches
+from 19 mod(s), skipped 1`).
 
 The god-mode and back-command stubs stay on 2103: they own the flag byte and
 the local-command rows (`local-row-godmode/god/heal/back/kill`) the native chat
@@ -320,14 +325,14 @@ Re-checked in the 2026-12-21 final acceptance run (znw main cf215f9,
 is on by default there. `hub_preview.*`, `hub_potlings.*`, `hub_snowman.immune` /
 `hub_snowman.rightclick` and the pebble-re ports remain 1602-only.
 
-What exists for **2103** (the current build) in the znw mods: exactly the same
-two hooks as 2001 - `chat_notice.dispatch` and `hub_snowman.hall_gate` have
-`native/manifest-2103.json`; `hub_potlings` and `hub_preview` declare an empty
-2103 manifest on purpose, and `hub_night_vision.hall_effect` /
-`hub_online_list_style.self_name` stay 1602-only. `hub_snowman.immune` /
-`hub_snowman.rightclick` remain 1602-only (their assembly stubs cover 2103).
-In pebble-re's `pebble_native`, the native chain port gives 2103 slots to
-`back_command`, `god_mode`, `god_mode_chat`, `slash_prefix`,
+What exists for **2103** (the current build) in the znw mods:
+`chat_notice.dispatch`, `hub_snowman.hall_gate`, `hub_snowman.rightclick`,
+`hub_night_vision.hall_effect` and `hub_online_list_style.self_name` have
+`native/manifest-2103.json`, `hub_speed.chat` / `hub_speed.stat` declare
+`"builds": ["2103"]` in `native/manifest.json`, and `hub_potlings` /
+`hub_preview` declare an empty 2103 manifest on purpose. `hub_snowman.immune`
+remains 1602-only. In pebble-re's `pebble_native`, the native chain port gives
+2103 slots to `back_command`, `god_mode`, `god_mode_chat`, `slash_prefix`,
 `styled_chat_format` and `tp_command` (`manifest/*-2103.json`);
 `summon_1602` and `v_trigger` have no 2103 native manifest.
 
@@ -683,10 +688,13 @@ plus a negative control (the alignment instruction removed) that must fail.
   16-aligned frame; the proof is in section 6.4. `and rsp, -16` rewrites the
   flags, which is why the flags are saved first.
 * The mid-function glue restores every register, `rflags` and `rsp` from
-  `JmpContext`; the displaced instructions must be position-independent and
-  must not be a branch target from outside (a single 5+ byte instruction
-  guarantees that). It never returns to the handler, so a "leave the function"
-  stub is `ACTION_SKIP` to the epilogue.
+  `JmpContext`; the displaced instructions must not be a branch target from
+  outside (a single 5+ byte instruction guarantees that). `make_continuation`
+  relocates a leading `call rel32` / `jmp rel32` for the sled address (the
+  hub_speed chat hook's displaced dispatcher call is exactly that); every other
+  relative form must already be position-independent or the hook must use
+  `ACTION_SKIP` with explicit targets. It never returns to the handler, so a
+  "leave the function" stub is `ACTION_SKIP` to the epilogue.
 * The trampoline tail-jumps to the original instead of calling it so the
   original sees the same stack-argument offsets and the same return address
   (the resume address) it would see at the hook site.
@@ -914,19 +922,70 @@ Verified on this machine (2026-12-21, `native-chain-2103`: `god_mode.damage`,
   -> 92 patches and the five native hook lines (10 superseded patches);
   `--no-native` -> 102. 1602 (75 patches / 13 mods) and 2001 (94 / 12) are
   identical to origin/main.
-* The `default` flag is not set on any of them.
+* The `default` flag is set only on the eleven 2103 hooks proven in game (see
+  the next block); the 1602 ports stay opt-in.
 
 Assumed / not verified:
 
-* **`Entry::Function` in game**: the ABI argument is static (alignment,
-  callee-saved registers, `ret` to the caller) and the decision is
-  differentially checked, but the first real launch of `god_mode.damage` must
-  confirm the abort and the sled replay (damage taken with the flag off, none
-  with it on, no crash in the Hall).
+* **`Entry::Function` in game**: resolved for `god_mode.damage` on 2103 (the
+  fall test below). No other build runs it in game yet.
 * **In-game behaviour**: the differential and table checks prove the Rust
   decisions match their oracles for the tested inputs; a human still has to hit
   the snowman and look at a Home portal's Hub preview in game.
 * **A ported stub on `Entry::Jmp`**: the shape itself is proven (above), but a
   real port still needs its own differential check (`_re.native_check`) and its
   own in-game verification before it can be `default`.
+
+Verified on this machine (2026-12-21, build 2103 in-game native run):
+
+* **Router boundary check restored.** The 2103 native handler now uses the
+  canonical `route_with(line, true)`; the installed 2103 stub dropped the
+  token-boundary check only because its cave is exactly full. The 2103
+  differential oracle is the installed stub with that one documented
+  correction (the canonical 1602 stub decides the boundary): `slash_prefix.router@2103`
+  runs 190 cases, and a cargo test drives `/copyx` through the 2103 seam as a
+  resume.
+* **Continuation-sled rel32 relocation.** `make_continuation` now re-encodes a
+  leading `call rel32` / `jmp rel32` for the sled address (it takes
+  `source_va`). The hub_speed chat hook displaces `call 0x1404000B0`; copied
+  verbatim, the call jumped to free address space and the first chat line
+  DEP-faulted the client (two dumps, 0x7ff66d4c7726-type addresses). Covered by
+  `_re/test_native_mods`; the hub_speed pair then survived in game.
+* **`back_command.chat@2103` check fixed**: its assembly oracle still mapped
+  the old router `0x143463D98` as the stub exit, but the 2103 stub exits
+  through the shared handler router `0x1434328E8` (`.xdata + 0x80`).
+  `python -m _re.native_check --all` now passes completely.
+* **In game** (dev server `127.0.0.1:28444`, visible throwaway clients, game
+  launch lock held, all 14 hooks installed; screenshots under
+  `.opencode-findings/native-2103/`):
+  - `slash_prefix.tick`: `.hub` snap to `(70.7053, 65, 64.4698)`, yaw `+pi/2`,
+    pitch 0, helper pending counter 0 and Hub flag 1 read live.
+  - `slash_prefix.router`: `//copy` delivered as `.copy` (`<Player> .copy`
+    echo, `WorldEdit is admin-only.` reply).
+  - `god_mode.chat`: `God mode enabled.` / `God mode disabled.` and the flag
+    byte `0x143463CAB` read 1 then 0.
+  - `god_mode.damage`: a 120-block fall with god on survived at full hearts;
+    the same fall with god off showed the death screen (`fell from a high
+    place`).
+  - `back_command.chat`: `No death to go back to.`
+  - `tp_command.chat`: `Teleported to 100 65 100.`; the client position read
+    `100, 50, 100` (x/z exact, y clamped by the terrain).
+  - `styled_chat_format.format`: the own echo in a yellow name with `>>` and a
+    head portrait; the server reply plain.
+  - `hub_night_vision.hall_effect`: the night-vision icon in the Hall.
+  - `hub_online_list_style.self_name`: the own name orange in the Tab list.
+  - `hub_snowman.hall_gate`: the server logged the Hall snowman spawn request.
+  - `chat_notice.dispatch`: the marker path ran (the snowman reached the gate)
+    and the client survived.
+  - `hub_speed.chat`: `.speed 3` handled and passed through (the dev account
+    is not admin, so the server answered `Speed is admin-only.`); the
+    `Speed set.` branch is unreachable there. `hub_speed.stat`: the stat field
+    read `2.0` (the Hall factor). The pair stays opt-in.
+  - `hub_snowman.rightclick`: installed and survived right-clicks at the
+    crosshair and around it, but no background right-click hit the actor, so
+    there is no direct proof; it stays opt-in.
+
+Dry runs with `PEBBLE_EXTRA_MODS` = the znw main checkout: 2103 default
+`Verified 120 patches from 19 mod(s), skipped 1` (`native: 11 hooks from 9
+mod(s)`); `--no-native` 148; 2001 140; 1602 119 plus its one 1602 default hook.
 

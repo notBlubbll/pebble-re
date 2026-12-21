@@ -346,7 +346,8 @@ def install_native(pid: int, plan: dict, image_base: int) -> dict:
                 # continue path jumps to a sled that replays the displaced
                 # prologue and resumes.
                 resume_va = image_base + (int(hook["resume_va"], 16) - 0x140000000)
-                sled = native_mods.make_continuation(original, resume_va, sled_cursor)
+                sled = native_mods.make_continuation(original, resume_va, sled_cursor,
+                                                      source_va=hook_va)
                 if sled_cursor + len(sled) > page_end:
                     raise MemoryPatchError(
                         f"{hook['id']}: continuation sled does not fit the thunk page")
@@ -367,7 +368,8 @@ def install_native(pid: int, plan: dict, image_base: int) -> dict:
                 # instructions, then resume) plus a skip target: a live VA the
                 # ACTION_SKIP path jumps to (normally the function's epilogue).
                 resume_va = image_base + (int(hook["resume_va"], 16) - 0x140000000)
-                sled = native_mods.make_continuation(original, resume_va, sled_cursor)
+                sled = native_mods.make_continuation(original, resume_va, sled_cursor,
+                                                      source_va=hook_va)
                 if sled_cursor + len(sled) > page_end:
                     raise MemoryPatchError(
                         f"{hook['id']}: continuation sled does not fit the thunk page")

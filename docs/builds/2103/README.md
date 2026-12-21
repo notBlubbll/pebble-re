@@ -151,9 +151,21 @@ Verified with `launcher --dry-run --build 2103` against this exe
 | `hub-night-vision` | znw | 5 | hook `0x1403434E6`, realm byte `client+0x6D00` |
 | `hub-online-list-style` | znw | 5 | wrapper `0x142EC5908`, call `0x1400B9B29` |
 
-Not yet ported: the 1602-only native hooks
-`hub_night_vision.hall_effect` / `hub_online_list_style.self_name` (their
-Python mods are ported).
+## Native hooks on 2103
+
+Everything the 2103 roster needs has a native slot. After the 2026-12-21
+in-game run, eleven hooks are `"default": true` on this build (proven in game:
+`slash_prefix.router`/`.tick`, `god_mode.chat`/`.damage`,
+`back_command.chat`, `tp_command.chat`, `styled_chat_format.format`,
+`chat_notice.dispatch`, `hub_night_vision.hall_effect`,
+`hub_online_list_style.self_name`, `hub_snowman.hall_gate`). Still opt-in:
+`hub_snowman.rightclick` (installed and survived, but no background
+right-click hit the actor) and `hub_speed.chat`/`.stat` (they share one stub;
+`.speed 3` passed through to the non-admin dev account, the stat field read the
+Hall factor, but the `Speed set.` branch was never reachable). Not available on
+2103: `hub_snowman.immune` (1602 only), `hub_potlings.*` / `hub_preview.*`
+(empty 2103 manifests), `summon_1602.dot_s` and `v_trigger.vanish` (no 2103
+table). Details in `docs/tooling/NATIVE_MODS.md`.
 
 ## In-game status
 

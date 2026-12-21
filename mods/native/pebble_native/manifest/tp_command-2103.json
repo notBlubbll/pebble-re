@@ -1,6 +1,7 @@
 [
   {
     "id": "tp_command.chat",
+    "default": true,
     "mod": "tp-command",
     "hook_va": "0x140078982",
     "original": "4885d20f845d040000",

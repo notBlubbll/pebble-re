@@ -414,7 +414,7 @@ def _relative_patch(opcode, hook_va, thunk_va):
     return opcode + struct.pack("<i", delta)
 
 
-def make_continuation(original, resume_va, sled_va):
+def make_continuation(original, resume_va, sled_va, source_va=None):
     """Continuation sled: ``original`` + ``jmp resume``.
 
     Used by function-entry hooks (``Entry::Function``) and mid-function hooks
@@ -423,12 +423,30 @@ def make_continuation(original, resume_va, sled_va):
     continue action replays the displaced instructions and resumes exactly
     like the assembly stub.  ``original`` must be position-independent
     (pushes, register moves, ``sub rsp, imm``, plain arithmetic); a
-    rip-relative or relative-branch instruction cannot be copied verbatim -
-    move the hook after it.
+    rip-relative instruction cannot be copied verbatim - move the hook after
+    it.
+
+    One relative form is relocated instead of refused: when the displaced
+    stream starts with a ``call rel32`` (``E8``) or ``jmp rel32`` (``E9``), the
+    instruction is re-encoded for its new address from ``source_va`` (the hook
+    site) so it still reaches the same target.  Without ``source_va`` such a
+    stream is an error, because the copied bytes would silently branch into
+    whatever lies ``target - hook + sled`` away from the sled.
     """
     original = bytes(original)
     if len(original) < 5:
         raise NativeModError("a native hook needs at least 5 original bytes")
+    if original[0] in (0xE8, 0xE9):
+        if source_va is None:
+            raise NativeModError(
+                "a displaced rel32 branch needs source_va to be relocated")
+        target = source_va + 5 + struct.unpack_from("<i", original, 1)[0]
+        delta = target - (sled_va + 5)
+        if not -2**31 <= delta < 2**31:
+            raise NativeModError(
+                f"relocated branch target {target:#x} is out of rel32 range "
+                f"of the sled {sled_va:#x}")
+        original = original[:1] + struct.pack("<i", delta) + original[5:]
     return original + make_jump(sled_va + len(original), resume_va)
 
 

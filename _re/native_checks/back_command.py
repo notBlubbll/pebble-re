@@ -208,9 +208,10 @@ def _native(dll):
 #
 # The 2103 stub is the same template with the 2103 field offsets, entered at
 # 0x14313FD33 (rbx = client, rsi = text, rdi = length, al = dispatcher result).
-# Its "epilogue" is the shared handler router at 0x143463D98; the check installs
-# a `jmp chat epilogue` there exactly like the port's own unit test (the router
-# stub belongs to slash-prefix, not to this hook).
+# Its "epilogue" is the shared handler router (0x1434328E8, `.xdata + 0x80`);
+# the check installs a `jmp chat epilogue` there exactly like the port's own
+# unit test (the router stub belongs to slash-prefix, not to this hook).
+# 0x143463D98 is slash-prefix's T-chat routing stub on 2103, not the router.
 
 RELOC_DELTA = 0x40000000
 
@@ -268,7 +269,7 @@ def _assembly_2103(text, options, relocated=False):
     client, stack, text_at = 0x30000000, 0x40001000, 0x50000000
     stub = b["STUB_ADDRESS"] + shift
     data = b["DATA_ADDRESS"] + shift
-    router = 0x143463D98 + shift
+    router = bridge._SHARED_ROUTER_2103 + shift
     printer = b["PRINTER"] + shift
     chat_resume = b["CHAT_RESUME"] + shift
     epilogue = b["EPILOGUE"] + shift
