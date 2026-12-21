@@ -45,6 +45,18 @@ pub const HALL_REALM: u32 = 1;
 /// `god_mode_1207.STUB_ADDRESS (0x142B8E910) + FLAG_OFFSET (0x19B)`.
 pub const FLAG_VA: usize = 0x142B8EAAB;
 
+// Build 2103: the same function and the same stub layout, moved.
+// `manifest/god_mode-2103.json` overrides the base manifest for that build.
+
+/// 2103 entry of the local damage/death function (`0x1403079B0`).
+pub const HOOK_VA_2103: usize = 0x1403079B0;
+/// First instruction after the 2103 prologue prefix (`push r15/r14/r13`).
+pub const RESUME_VA_2103: usize = 0x1403079B6;
+/// 2103 client realm discriminant.
+pub const REALM_OFFSET_2103: usize = 0x6D00;
+/// 2103 flag byte: `god-mode` stub `0x143463B10` + `0x19B`.
+pub const FLAG_VA_2103: usize = 0x143463CAB;
+
 /// Continuation sled address, written by the launcher into this exported slot
 /// (the manifest's `original_export`).  Zero until the launcher installs it.
 #[no_mangle]
@@ -68,10 +80,19 @@ pub enum Decision {
 /// # Safety
 /// `client` must be null or point to mapped game memory.
 pub unsafe fn decide(client: *const u8, flag: u8) -> Decision {
+    decide_with(client, flag, REALM_OFFSET)
+}
+
+/// [`decide`] with the build's realm offset (the client struct moved between
+/// builds; the logic is identical).
+///
+/// # Safety
+/// `client` must be null or point to mapped game memory.
+pub unsafe fn decide_with(client: *const u8, flag: u8, realm_offset: usize) -> Decision {
     if client.is_null() {
         return Decision::Continue;
     }
-    let realm = core::ptr::read_unaligned(client.add(REALM_OFFSET).cast::<u32>());
+    let realm = core::ptr::read_unaligned(client.add(realm_offset).cast::<u32>());
     if flag != 0 || realm == HALL_REALM {
         Decision::Abort
     } else {
@@ -81,24 +102,25 @@ pub unsafe fn decide(client: *const u8, flag: u8) -> Decision {
 
 /// Trampoline handler: `ctx` holds the saved hook-site registers (rcx is the
 /// client at this entry).
-#[no_mangle]
-pub unsafe extern "C" fn pebble_handler_god_mode_damage(
+unsafe fn damage_handler(
     ctx: *mut Context,
-    _client: *mut u8,
+    realm_offset: usize,
+    flag_va: usize,
+    original: &AtomicU64,
 ) -> u32 {
     if ctx.is_null() {
         return ACTION_CALL_ORIGINAL;
     }
     let client = (*ctx).rcx as *const u8;
-    let flag_ptr = game::va(FLAG_VA) as *const u8;
+    let flag_ptr = game::va(flag_va) as *const u8;
     if flag_ptr.is_null() {
         return ACTION_RETURN; // fail closed: never jump to a null sled
     }
     let flag = core::ptr::read_unaligned(flag_ptr);
-    match decide(client, flag) {
+    match decide_with(client, flag, realm_offset) {
         Decision::Abort => ACTION_RETURN,
         Decision::Continue => {
-            if PEBBLE_ORIGINAL_GOD_MODE_DAMAGE.load(Ordering::Relaxed) == 0 {
+            if original.load(Ordering::Relaxed) == 0 {
                 // The launcher did not install the continuation sled.
                 ACTION_RETURN
             } else {
@@ -106,6 +128,28 @@ pub unsafe extern "C" fn pebble_handler_god_mode_damage(
             }
         }
     }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_god_mode_damage(
+    ctx: *mut Context,
+    _client: *mut u8,
+) -> u32 {
+    damage_handler(ctx, REALM_OFFSET, FLAG_VA, &PEBBLE_ORIGINAL_GOD_MODE_DAMAGE)
+}
+
+/// 2103 continuation sled slot (manifest `original_export`).
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_GOD_MODE_DAMAGE_2103: AtomicU64 = AtomicU64::new(0);
+
+/// 2103 handler at [`HOOK_VA_2103`].
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_god_mode_damage_2103(
+    ctx: *mut Context,
+    _client: *mut u8,
+) -> u32 {
+    damage_handler(ctx, REALM_OFFSET_2103, FLAG_VA_2103,
+                   &PEBBLE_ORIGINAL_GOD_MODE_DAMAGE_2103)
 }
 
 extern "C" {
@@ -120,6 +164,21 @@ crate::pebble_trampoline!(
     pebble_tramp_god_mode_damage,
     pebble_handler_god_mode_damage,
     PEBBLE_ORIGINAL_GOD_MODE_DAMAGE
+);
+
+extern "C" {
+    fn pebble_tramp_god_mode_damage_2103();
+}
+
+/// 2103 trampoline export read by the launcher.
+#[no_mangle]
+pub static PEBBLE_TRAMP_GOD_MODE_DAMAGE_2103: unsafe extern "C" fn() =
+    pebble_tramp_god_mode_damage_2103;
+
+crate::pebble_trampoline!(
+    pebble_tramp_god_mode_damage_2103,
+    pebble_handler_god_mode_damage_2103,
+    PEBBLE_ORIGINAL_GOD_MODE_DAMAGE_2103
 );
 
 /// Test seam for `_re/native_check.py`: the same decision, with the flag
@@ -137,6 +196,25 @@ pub unsafe extern "C" fn pebble_test_god_mode_damage(
     original: Option<unsafe extern "C" fn(*mut u8) -> u8>,
 ) -> u8 {
     match decide(client, flag) {
+        Decision::Abort => 0,
+        Decision::Continue => match original {
+            Some(run) => run(client),
+            None => 0,
+        },
+    }
+}
+
+/// 2103 seam: the same decision against the 2103 realm offset.
+///
+/// # Safety
+/// As for [`pebble_test_god_mode_damage`].
+#[no_mangle]
+pub unsafe extern "C" fn pebble_test_god_mode_damage_2103(
+    client: *mut u8,
+    flag: u8,
+    original: Option<unsafe extern "C" fn(*mut u8) -> u8>,
+) -> u8 {
+    match decide_with(client, flag, REALM_OFFSET_2103) {
         Decision::Abort => 0,
         Decision::Continue => match original {
             Some(run) => run(client),
@@ -235,5 +313,33 @@ mod tests {
         assert_eq!(hooks[0].hook_va, HOOK_VA);
         assert_eq!(hooks[0].entry, Entry::Function { resume: RESUME_VA });
         assert_eq!(hooks[0].exclude_patches, &[("god-mode", "damage-hook")]);
+    }
+
+    #[test]
+    fn documented_2103_addresses_match_the_python_stub() {
+        use crate::game::{rva, IMAGE_BASE};
+        assert_eq!(rva(HOOK_VA_2103), 0x3079B0);
+        assert_eq!(rva(RESUME_VA_2103), 0x3079B6);
+        assert_eq!(HOOK_VA_2103, IMAGE_BASE + 0x3079B0);
+        assert_eq!(RESUME_VA_2103 - HOOK_VA_2103, ORIGINAL.len());
+        // The flag is the 2103 stub's tail byte (0x143463B10 + 0x19B).
+        assert_eq!(FLAG_VA_2103, 0x143463CAB);
+        assert_eq!(REALM_OFFSET_2103, 0x6D00);
+    }
+
+    #[test]
+    fn decide_with_uses_the_2103_realm_offset() {
+        let mut client = vec![0u8; REALM_OFFSET.max(REALM_OFFSET_2103) + 4];
+        // The 1602 offset is nonzero but the 2103 one is not: continues.
+        client[REALM_OFFSET..REALM_OFFSET + 4].copy_from_slice(&1u32.to_le_bytes());
+        assert_eq!(unsafe { decide_with(client.as_mut_ptr(), 0, REALM_OFFSET_2103) },
+                   Decision::Continue);
+        // The Hall realm at the 2103 offset aborts even with the flag off.
+        client[REALM_OFFSET_2103..REALM_OFFSET_2103 + 4]
+            .copy_from_slice(&1u32.to_le_bytes());
+        assert_eq!(unsafe { decide_with(client.as_mut_ptr(), 0, REALM_OFFSET_2103) },
+                   Decision::Abort);
+        assert_eq!(unsafe { decide_with(client.as_mut_ptr(), 1, REALM_OFFSET_2103) },
+                   Decision::Abort);
     }
 }

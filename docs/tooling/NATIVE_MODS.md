@@ -279,6 +279,26 @@ slots are free (see section 10).
 `--native-mods all` on 2001 therefore enables exactly two hooks (2 hooks from
 2 mods, 127 byte patches): every other port still carries 1602 constants.
 
+What exists for 2103 (no hook is on by default there either; each override file
+replaces its base manifest for that build):
+
+| hook | 2103 entry | supersedes on 2103 | where |
+|---|---|---|---|
+| `god_mode.damage` | `function` @ `0x1403079B0`, resume `0x1403079B6` | `god-mode/damage-hook` | `manifest/god_mode-2103.json` |
+| `god_mode.chat` | `jmp` @ `0x140078A46`, resume `0x140078A4E` | `god-mode/chat-hook` | `manifest/god_mode_chat-2103.json` |
+| `back_command.chat` | `jmp` @ `0x14007899F`, resume `0x1400789A7` | `back-command/chat-hook` | `manifest/back_command-2103.json` |
+| `tp_command.chat` | `jmp` @ `0x140078982`, resume `0x14007898B` | `tp-command/hook`, `stub`, `player-stub`, `player-data` | `manifest/tp_command-2103.json` |
+| `styled_chat_format.format` | `call` @ `0x14038EB06` (the Python hook is at `0x14038EB0B`) | `styled-chat-format/stub`, `stub-extra`, `hook` | `manifest/styled_chat_format-2103.json` |
+| `slash_prefix.router` / `.tick` | `jmp` @ `0x14007898B` / `0x1403434EF` | router: `slash-we-replace`, `slash-we-replace-hook`; tick: `tick-hook`, `spawn-helper-4..7` | `manifest/slash_prefix-2103.json` |
+
+The god-mode and back-command stubs stay on 2103: they own the flag byte and
+the local-command rows (`local-row-godmode/god/heal/back/kill`) the native chat
+hooks do not replace. `summon_1602.dot_s` has no 2103 entry: on that build
+`.summon`/`.s` are rows of the local-command table routed into the summon stub
+inside the slash-prefix chain, whose scan/router stubs are still Python - a
+native summon would need a new hook in that chain, not a re-pin of the 1602
+`Entry::Jmp` site.
+
 Re-checked in the 2026-12-21 final acceptance run (znw main cf215f9,
 `PEBBLE_EXTRA_MODS` set): the 2001 inventory is unchanged - only
 `chat_notice.dispatch` and `hub_snowman.hall_gate` have 2001 slots, and no hook
@@ -847,6 +867,27 @@ Verified on this machine (2026-12-21, build 2103 `native-slash-2103`):
   `--no-native`. 1602 unchanged (75 / 72).
 
 
+
+Verified on this machine (2026-12-21, `native-chain-2103`: `god_mode.damage`,
+`god_mode.chat`, `back_command.chat`, `tp_command.chat`,
+`styled_chat_format.format`):
+
+* `cargo test` with the znw roots: 169 tests pass (each 2103 variant adds its
+  constant, per-build layout and seam tests; the 1602 tests are unchanged).
+* `python -m _re.native_check --all` (pebble-re checks): PASS, every 2103
+  differential run at the preferred and a relocated image base:
+  `god_mode.damage@2103` 12, `god_mode.chat@2103` 58,
+  `back_command.chat@2103` 46, `tp_command.chat@2103` 48 and
+  `styled_chat_format.format@2103` 36 cases (the znw-owned checks are separate;
+  `hub_snowman.immune` failed in the concurrently edited sibling checkout, not
+  in this port).
+* Dry runs with `--no-extra-mods`: 2103 `Verified 102 patches from 12 mod(s)`
+  without native hooks; with
+  `--native-mods god_mode.damage,god_mode.chat,back_command.chat,tp_command.chat,styled_chat_format.format`
+  -> 92 patches and the five native hook lines (10 superseded patches);
+  `--no-native` -> 102. 1602 (75 patches / 13 mods) and 2001 (94 / 12) are
+  identical to origin/main.
+* The `default` flag is not set on any of them.
 
 Assumed / not verified:
 

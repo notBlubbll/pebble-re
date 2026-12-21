@@ -32,7 +32,7 @@
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use crate::game;
-use crate::{Entry, Hook, JmpContext, ACTION_SKIP};
+use crate::{Entry, Hook, JmpContext, ACTION_CONTINUE, ACTION_SKIP};
 
 pub const MOD_NAME: &str = "god-mode";
 pub const HOOK_ID: &str = "god_mode.chat";
@@ -58,6 +58,33 @@ pub const CLIENT_STACK_OFFSET: usize = 0x70;
 
 /// The god flag byte (shared with `god_mode.damage`).
 pub const FLAG_VA: usize = 0x142B8EAAB;
+
+// Build 2103: the chat-submit chain moved; `manifest/god_mode_chat-2103.json`
+// overrides the base manifest for that build.
+//
+// The 2103 hook is at the plain-chat display path (`0x140078A46`), right before
+// the `declined-dot mark` hook owned by slash-prefix (`0x140078A4E`).  The
+// displaced `lea rax,[rsp+0x190]` is position-independent, so unlike 1602 the
+// ordinary-chat path can replay it (`ACTION_CONTINUE`).
+
+/// 2103 hook site (`lea rax,[rsp+0x190]`).
+pub const HOOK_VA_2103: usize = 0x140078A46;
+pub const ORIGINAL_2103: &[u8] =
+    &[0x48, 0x8D, 0x84, 0x24, 0x90, 0x01, 0x00, 0x00];
+/// The instruction after the displaced `lea` (the mark hook site).
+pub const RESUME_VA_2103: usize = 0x140078A4E;
+/// Chat epilogue of the 2103 chat-submit function.
+pub const EPILOGUE_VA_2103: usize = 0x140078DE8;
+/// 2103 max-health routine: `(client) -> i32`.
+pub const MAX_HEALTH_VA_2103: usize = 0x1400E94F0;
+/// 2103 local chat printer.
+pub const PRINTER_VA_2103: usize = 0x14032BDB0;
+/// 2103 current/max health field `.heal` writes.
+pub const HEALTH_OFFSET_2103: usize = 0x19D90;
+/// 2103 god flag byte (`god-mode` stub `0x143463B10` + `0x19B`).
+pub const FLAG_VA_2103: usize = 0x143463CAB;
+/// The client pointer at `[rsp+0x70]` (same frame layout as 1602).
+pub const CLIENT_STACK_OFFSET_2103: usize = 0x70;
 
 pub const MSG_ON: &[u8] = b"\xc2\xa7aGod mode enabled.";
 pub const MSG_OFF: &[u8] = b"\xc2\xa7cGod mode disabled.";
@@ -159,6 +186,16 @@ pub enum Action {
 /// byte and `effects` must accept the client pointer.
 pub unsafe fn apply<E: Effects>(client: *mut u8, line: &[u8], flag: *mut u8,
                                 effects: &mut E) -> Action {
+    apply_at(client, line, flag, HEALTH_OFFSET, effects)
+}
+
+/// [`apply`] with the build's health field offset (the client struct moved
+/// between builds; the command logic is identical).
+///
+/// # Safety
+/// As for [`apply`]; `health_offset + 4` bytes at `client` must be writable.
+pub unsafe fn apply_at<E: Effects>(client: *mut u8, line: &[u8], flag: *mut u8,
+                                   health_offset: usize, effects: &mut E) -> Action {
     match decide(line) {
         Decision::Empty => Action::Empty,
         Decision::Pass => Action::Pass,
@@ -171,7 +208,7 @@ pub unsafe fn apply<E: Effects>(client: *mut u8, line: &[u8], flag: *mut u8,
         Decision::Heal => {
             let max = effects.max_health(client);
             core::ptr::write_unaligned(
-                (client as usize + HEALTH_OFFSET) as *mut i32, max);
+                (client as usize + health_offset) as *mut i32, max);
             effects.print(client, MSG_HEAL);
             Action::Consumed
         }
@@ -208,14 +245,14 @@ pub struct Outcome {
 /// # Safety
 /// `line` must point to `len` readable bytes, `client` to a mapped client
 /// struct, `flag` to one writable byte and `out` to a writable [`Outcome`].
-#[no_mangle]
-pub unsafe extern "C" fn pebble_test_god_mode_chat(
+unsafe fn seam(
     line: *const u8,
     len: usize,
     client: *const u8,
     flag: *mut u8,
     max_health: i32,
     out: *mut Outcome,
+    health_offset: usize,
 ) -> u32 {
     if out.is_null() || flag.is_null() {
         return 0;
@@ -228,10 +265,10 @@ pub unsafe extern "C" fn pebble_test_god_mode_chat(
     }
     let text = core::slice::from_raw_parts(line, len);
     let client = client as usize;
-    let health_ptr = (client + HEALTH_OFFSET) as *mut i32;
+    let health_ptr = (client + health_offset) as *mut i32;
     {
         let mut recorder = Recorder { out, max_health };
-        match apply(client as *mut u8, text, flag, &mut recorder) {
+        match apply_at(client as *mut u8, text, flag, health_offset, &mut recorder) {
             Action::Empty => out.path = 0,
             Action::Pass => out.path = 1,
             Action::Consumed => {
@@ -248,6 +285,34 @@ pub unsafe extern "C" fn pebble_test_god_mode_chat(
     out.flag = *flag;
     out.health = health_ptr.read_unaligned();
     out.path
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pebble_test_god_mode_chat(
+    line: *const u8,
+    len: usize,
+    client: *const u8,
+    flag: *mut u8,
+    max_health: i32,
+    out: *mut Outcome,
+) -> u32 {
+    seam(line, len, client, flag, max_health, out, HEALTH_OFFSET)
+}
+
+/// 2103 seam: the same run against the 2103 health offset.
+///
+/// # Safety
+/// As for [`pebble_test_god_mode_chat`].
+#[no_mangle]
+pub unsafe extern "C" fn pebble_test_god_mode_chat_2103(
+    line: *const u8,
+    len: usize,
+    client: *const u8,
+    flag: *mut u8,
+    max_health: i32,
+    out: *mut Outcome,
+) -> u32 {
+    seam(line, len, client, flag, max_health, out, HEALTH_OFFSET_2103)
 }
 
 /// [`Effects`] that records every call into an [`Outcome`].
@@ -275,17 +340,26 @@ impl Effects for Recorder<'_> {
     }
 }
 
-/// The real game calls behind [`Effects`].
-struct GameEffects;
+/// The real game calls behind [`Effects`] for one build's addresses.
+struct GameEffects {
+    max_health_va: usize,
+    printer_va: usize,
+}
+
+impl GameEffects {
+    const fn new(max_health_va: usize, printer_va: usize) -> Self {
+        GameEffects { max_health_va, printer_va }
+    }
+}
 
 impl Effects for GameEffects {
     unsafe fn max_health(&mut self, client: *mut u8) -> i32 {
-        let call: MaxHealthFn = core::mem::transmute(game::va(MAX_HEALTH_VA));
+        let call: MaxHealthFn = core::mem::transmute(game::va(self.max_health_va));
         call(client)
     }
 
     unsafe fn print(&mut self, client: *mut u8, text: &[u8]) {
-        let call: PrintFn = core::mem::transmute(game::va(PRINTER_VA));
+        let call: PrintFn = core::mem::transmute(game::va(self.printer_va));
         call(client, text.as_ptr(), text.len())
     }
 }
@@ -312,11 +386,15 @@ unsafe fn client_at(hook_rsp: u64) -> *mut u8 {
 }
 
 /// Store a live target in the skip slot when the module is mapped.
-fn select(target_va: usize) {
+fn select_in(slot: &AtomicU64, target_va: usize) {
     let target = game::va(target_va) as u64;
     if target != 0 {
-        PEBBLE_SKIP_GOD_MODE_CHAT.store(target, Ordering::Relaxed);
+        slot.store(target, Ordering::Relaxed);
     }
+}
+
+fn select(target_va: usize) {
+    select_in(&PEBBLE_SKIP_GOD_MODE_CHAT, target_va);
 }
 
 /// Mid-function handler at `0x14003FB6D`.
@@ -347,7 +425,8 @@ pub unsafe extern "C" fn pebble_handler_god_mode_chat(
             if client.is_null() || flag.is_null() {
                 RESUME_VA
             } else {
-                match apply(client, line, flag, &mut GameEffects) {
+                match apply(client, line, flag,
+                            &mut GameEffects::new(MAX_HEALTH_VA, PRINTER_VA)) {
                     Action::Consumed => EPILOGUE_VA,
                     _ => RESUME_VA,
                 }
@@ -358,8 +437,58 @@ pub unsafe extern "C" fn pebble_handler_god_mode_chat(
     ACTION_SKIP
 }
 
+/// 2103 continuation sled slot (the displaced `lea` is replayed).
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_GOD_MODE_CHAT_2103: AtomicU64 = AtomicU64::new(0);
+/// 2103 skip target slot (the chat epilogue on a consumed command).
+#[no_mangle]
+pub static PEBBLE_SKIP_GOD_MODE_CHAT_2103: AtomicU64 = AtomicU64::new(0);
+
+/// 2103 mid-function handler at [`HOOK_VA_2103`].
+///
+/// Ordinary chat and the empty line continue (the sled replays the displaced
+/// `lea rax,[rsp+0x190]`); a consumed `.godmode`/`.god`/`.heal` skips to the
+/// chat epilogue.
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_god_mode_chat_2103(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    if ctx.is_null() {
+        return ACTION_CONTINUE;
+    }
+    let state = &*ctx;
+    // At the 2103 site the chat text is rsi and its length rdi (the 1602
+    // site had the text in r15).
+    let line: &[u8] = if state.rdi == 0 {
+        &[]
+    } else if state.rsi == 0 {
+        return ACTION_CONTINUE; // fail closed: unreadable line
+    } else {
+        core::slice::from_raw_parts(state.rsi as *const u8, state.rdi as usize)
+    };
+    if !matches!(decide(line), Decision::Toggle | Decision::Heal) {
+        return ACTION_CONTINUE;
+    }
+    let client = core::ptr::read_unaligned(
+        (state.rsp as usize + CLIENT_STACK_OFFSET_2103) as *const usize) as *mut u8;
+    let flag = game::va(FLAG_VA_2103);
+    if client.is_null() || flag.is_null() {
+        return ACTION_CONTINUE;
+    }
+    match apply_at(client, line, flag, HEALTH_OFFSET_2103,
+                   &mut GameEffects::new(MAX_HEALTH_VA_2103, PRINTER_VA_2103)) {
+        Action::Consumed => {
+            select_in(&PEBBLE_SKIP_GOD_MODE_CHAT_2103, EPILOGUE_VA_2103);
+            ACTION_SKIP
+        }
+        _ => ACTION_CONTINUE,
+    }
+}
+
 extern "C" {
     fn pebble_tramp_god_mode_chat();
+    fn pebble_tramp_god_mode_chat_2103();
 }
 
 /// Export read by the launcher: holds the trampoline address.
@@ -371,6 +500,18 @@ crate::pebble_jmp_trampoline!(
     pebble_handler_god_mode_chat,
     PEBBLE_ORIGINAL_GOD_MODE_CHAT,
     PEBBLE_SKIP_GOD_MODE_CHAT
+);
+
+/// 2103 trampoline export read by the launcher.
+#[no_mangle]
+pub static PEBBLE_TRAMP_GOD_MODE_CHAT_2103: unsafe extern "C" fn() =
+    pebble_tramp_god_mode_chat_2103;
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_god_mode_chat_2103,
+    pebble_handler_god_mode_chat_2103,
+    PEBBLE_ORIGINAL_GOD_MODE_CHAT_2103,
+    PEBBLE_SKIP_GOD_MODE_CHAT_2103
 );
 
 /// Registry entry: only `chat-hook` is superseded.  The `stub` patch must stay
@@ -529,6 +670,39 @@ mod tests {
         assert_eq!(rva(PRINTER_VA), 0x2C37B0);
         // The flag is the Python stub's tail byte and the pilot's FLAG_VA.
         assert_eq!(FLAG_VA, crate::mods::god_mode::FLAG_VA);
+    }
+
+    #[test]
+    fn documented_2103_addresses_match_the_python_stub() {
+        use crate::game::{rva, IMAGE_BASE};
+        assert_eq!(rva(HOOK_VA_2103), 0x78A46);
+        assert_eq!(rva(RESUME_VA_2103), 0x78A4E);
+        assert_eq!(rva(EPILOGUE_VA_2103), 0x78DE8);
+        assert_eq!(rva(MAX_HEALTH_VA_2103), 0xE94F0);
+        assert_eq!(rva(PRINTER_VA_2103), 0x32BDB0);
+        assert_eq!(IMAGE_BASE + 0x78A46, HOOK_VA_2103);
+        assert_eq!(RESUME_VA_2103 - HOOK_VA_2103, ORIGINAL_2103.len());
+        assert_eq!(FLAG_VA_2103, 0x143463B10 + 0x19B);
+    }
+
+    #[test]
+    fn seam_2103_heals_at_the_2103_health_offset() {
+        let mut client = vec![0u8; HEALTH_OFFSET_2103 + 4];
+        let mut flag = 0u8;
+        let mut out = Outcome::default();
+        let line = b".heal";
+        let path = unsafe {
+            pebble_test_god_mode_chat_2103(line.as_ptr(), line.len(),
+                                           client.as_mut_ptr(), &mut flag, 28,
+                                           &mut out)
+        };
+        assert_eq!(path, 4);
+        assert_eq!(out.print, 3);
+        assert_eq!(out.health, 28);
+        assert_eq!(
+            u32::from_le_bytes(client[HEALTH_OFFSET_2103..HEALTH_OFFSET_2103 + 4]
+                                   .try_into().unwrap()),
+            28);
     }
 
     #[test]
