@@ -135,7 +135,10 @@ def emulate_jmp_trampoline(dll, alignment, skip=False, patch=None):
         assert code.count(find) == 1, f"negative-control bytes not unique: {find.hex()}"
         machine.mem_write(tramp + code.index(find), replace)
 
-    stub = base + 0x10000
+    # The fake handler must be mapped outside the DLL image and within rel32
+    # of the trampoline's `call` (the image grows as native mods are added).
+    stub = base + ((pe.OPTIONAL_HEADER.SizeOfImage + 0xFFF) & ~0xFFF) + 0x1000
+    assert -2**31 <= stub - (tramp + call_at + 5) < 2**31
     for address, size in ((STACK, STACK_SIZE), (stub, 0x1000), (SLED, 0x1000),
                           (SKIP, 0x1000), (SCRATCH, 0x1000)):
         machine.mem_map(address, size)
