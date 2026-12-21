@@ -593,6 +593,34 @@ NEW_2001_MESSAGES = {
     "block_motion": "notify",
     "leaving": "notify",
 }
+
+# The 2001 `homes` reply payload (ServerMessage::Homes { list: List }).
+# `list` is NOT a bare array: the 2001 client deserializes it as a serde
+# struct named List with five required fields, matched by name in the
+# 2001 binary's List deserializer sub_141045fb0 (its only caller is the
+# Homes arm):
+#   active: u32      - world id of the active home (the homes menu compares
+#                      it with each entry's `world` to label a row "Active")
+#   worlds: [Entry]  - the homes, Entry { world: u32,
+#                      kind: "first" | "old" | "extra", locked: bool }
+#   slots: u32       - home capacity ("Create" is offered while used < slots)
+#   used: u32        - number of homes in use
+#   test: bool       - in a test realm
+# An empty JSON array fails with "invalid length 0, expected struct List
+# with 5 elements" and the client drops the connection, gives up after its
+# reconnects and shows "Lost connection to the server".
+HOME_WORLD_ID = 1
+
+
+def homes_list():
+    """The `list` field of the `homes` frame for one Home per player.
+
+    `world` is the opaque u32 token the client echoes back in
+    `switch_home { world }`; our server maps it to the player's Home realm.
+    """
+    return {"active": HOME_WORLD_ID,
+            "worlds": [{"world": HOME_WORLD_ID, "kind": "first", "locked": False}],
+            "slots": 1, "used": 1, "test": False}
 UNTAGGED_CHAT_MODE = os.environ.get("PEBBLE_UNTAGGED_CHAT", "world").strip().lower()
 if UNTAGGED_CHAT_MODE not in ("world", "global", "error"):
     UNTAGGED_CHAT_MODE = "world"
@@ -5532,11 +5560,7 @@ def handle(c, addr):
                 else:
                     send(c, {"type": "pong", "nonce": pong_nonce(nonce)})
             elif t == "get_homes":
-                # Homes variant shape: one field, `list` (serde metadata:
-                # "struct variant ServerMessage::Homes with 1 element" right
-                # after the `list` literal). The element shape is not
-                # re-derived yet, so answer with an empty, well-formed list.
-                send(c, {"type": "homes", "list": []})
+                send(c, {"type": "homes", "list": homes_list()})
             elif t in NEW_2001_MESSAGES:
                 log(f"  2001 {NEW_2001_MESSAGES[t]}: {t} "
                     f"{json.dumps(msg, separators=(',', ':'))[:200]}")
