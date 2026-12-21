@@ -49,7 +49,7 @@ Exact offsets; meanings inferred from use.
 
 | offset | read in | meaning |
 |---|---|---|
-| `+0x200` | pose `:91`, `:101` | hurt timer (>0 -> hurt pose flag `bVar9`) |
+| `+0x200` | pose `:91`, `:101` | pose-flag timer feeding `bVar9` (for the potling `bVar9` stays true) |
 | `+0x204` | pose `:85` | stun/lock timer (pose is skipped while > 0) |
 | `+0x210` | pose `:118` | age in seconds (`+= dt`) |
 | `+0x214` | pose `:130` | yaw (`* 5pi/8` for the arm swing) |
