@@ -16,10 +16,21 @@ mod example_mod;
 #[test]
 fn example_mod_registers_one_hook_through_the_public_api() {
     let hooks = example_mod::registry();
-    assert_eq!(hooks.len(), 1);
+    assert_eq!(hooks.len(), 2);
     assert_eq!(hooks[0].id, "contract.example");
     assert_eq!(hooks[0].hook_va, 0x140001000);
     assert_eq!(hooks[0].entry, pebble_native::Entry::Call);
     assert_eq!(hooks[0].original, &[0xE8, 0x00, 0x00, 0x00, 0x00]);
     assert_eq!(hooks[0].exclude_patches, &[("contract", "stub")]);
+}
+
+#[test]
+fn example_mod_registers_a_mid_function_hook_through_the_public_api() {
+    let hooks = example_mod::registry();
+    assert_eq!(hooks[1].id, "contract.mid");
+    assert_eq!(
+        hooks[1].entry,
+        pebble_native::Entry::Jmp { resume: 0x140002008, skip: 0x140003000 }
+    );
+    assert_eq!(hooks[1].trampoline_export, "PEBBLE_TRAMP_CONTRACT_MID");
 }

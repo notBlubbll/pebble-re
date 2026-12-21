@@ -11,8 +11,10 @@
 //! shared (`lib.rs` aggregates automatically).
 
 pub mod god_mode;
+pub mod styled_chat;
 
 /// Append every pebble-re-owned native mod's hooks to `hooks`.
 pub fn registry(hooks: &mut Vec<crate::Hook>) {
     hooks.extend(god_mode::registry());
+    hooks.extend(styled_chat::registry());
 }

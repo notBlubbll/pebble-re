@@ -250,6 +250,17 @@ is 1 (Hall), the stub returns immediately, skipping health loss, knockback,
 hurt cooldown and death. Otherwise it replays the three overwritten pushes and
 resumes at `0x1402A2BD6`. The Hall exemption applies even when the flag is off.
 
+Build 2001 (`2026122001`) is supported through the per-build table. The chat
+hook is the plain-chat path entry `0x140079466` (`lea rax,[rsp+0x190]`,
+continuation `0x14007946E`) in the chat-submit function `0x140079310`; there
+`rsi`/`rdi` hold the trimmed text/length and `rbx` the client. The damage hook
+is `0x140300760` (prologue `41 57 41 56 41 55`, resume `0x140300766`) in the
+player damage/death function (the mob damage core is `0x140AC82F0`). 2001
+fields: health `0x19DF0`, realm discriminant `0x6DC0`; max-health getter
+`0x1400E96C0`, printer `0x1403243D0`, epilogue `0x140079808`. The stub lives in
+the `.reloc` mapped tail at `0x1433F6910` (`+0x110`), flag at `+0x19B`, damage
+entry at `+0x13C`.
+
 ## `back-command` - `.back` and `.kill`
 
 Version 0.1.0, 3 patches: a stub in the zero `.rdata` padding at
@@ -492,6 +503,11 @@ motion u64, whose bits 16..23 carry the signed head pitch, and emits
 `pose_motion` (variant `0x4D`). It uses no cave bytes and is harmless when the
 latch is already set.
 
+Build 2001: the pose/motion branch is `0x1403F6144` (`74 2A`, `je
+0x1403F6170`). The latch is `client+0xC68A` (written by the `PBMOTN` v4 handler
+at `0x1403DF737`); the motion path calls the packer `0x140226340` and uses
+variant `0x60`, the bare path uses `0x5F`.
+
 ## `chat-channels` - channel-aware chat send
 
 Version 0.1.0, 1 patch:
@@ -508,6 +524,11 @@ client itself sends `PBCHST\0\x03`; a server replying `nonce + 1` sets the
 latch, so this patch is redundant with the local server (kept as a fallback).
 The local server routes global to everyone, world to the same realm and
 friends-only to accepted friends. No cave bytes.
+
+Build 2001: the latch is `client+0xC959` (written by the `PBCHST` v4 handler at
+`0x1403E23C2`) and the branch is `0x14004FBBC` (`0F 84 2F 22 00 00`, `je
+0x140051DF1`). When clear the client sends chat tag `0x49`; the fall-through
+builds tag `0x4C` with the channel flags from `client+0x18A93`/`0x18A94`.
 
 ## `styled-chat-format` - colored `Name >> Text` styled chat
 
@@ -536,6 +557,13 @@ render the literal `e` (previously `7`) in the gradient. The entry's look at
 `+0x30/+0x34` is left intact for the head portrait. The color gate at
 `0x140B90578` in draw routine `0x140B900B0` is NOPed so section-sign colors
 render in styled chat text and names.
+
+The entry formatter is also available as a Rust native hook
+(`styled_chat_format.format`, `--native-mods`): it hooks the 0xB8-byte entry
+copy call at `0x14031E4A1` (resume `0x14031E4A6`), performs the copy and the
+same String rewrite through the client allocator, and supersedes the `stub`,
+`stub-extra` and `hook` patches. The two gradient hooks are mid-function `jmp`
+sites and stay in Python.
 
 ## `summon-1602` - client-side `/summon <mob|critter>`
 
@@ -658,6 +686,9 @@ stay the 1602 table). Full address evidence is in
 |---|---|---:|---|
 | `slash-prefix` | yes | 17 | same feature set; the 2001 chat chain is at `0x14007938D` (main), `0x1400793AB` (WorldEdit router), helper/trampoline/clear in the `.reloc` mapped tail |
 | `tp-command` | yes | 4 | `.tp x y z` works (`0x14007C050` teleport); `.tp <player>` is **not ported** (the remote-player render entry has no evidenced 2001 location) and the player stub says so. The 2001 player stub/data moved off the `.data`/`.rdata` proposals that were not free at runtime: stub `0x142FBC800` (gradient run tail), data `0x14313F8D0` |
+| `god-mode` | yes | 3 | chat hook `0x140079466` (continuation `0x14007946E`), damage hook `0x140300760` (resume `0x140300766`), max-health `0x1400E96C0`, health `0x19DF0`, realm `0x6DC0`, stub `0x1433F6910` |
+| `pose-motion` | yes | 1 | branch `0x1403F6144`; pose latch `0xC68A`, motion variant `0x60` vs pose `0x5F` |
+| `chat-channels` | yes | 1 | branch `0x14004FBBC`; channel latch `0xC959`, channel flags `0x18A93`/`0x18A94` |
 | `back-command` | yes | 3 | `/back` reads the 2001 DeathOrigin record `client+0x19648` (realm tag/len `+0x10`, pointer `+0x18`, `-2` = none) and compares it with the current realm Option `client+0xEB50` (tag), key pointer `+0xEB70`, key length `+0xEB78`; `/kill` jumps to `0x140300766` (past god mode's entry guard) with lethal damage, the `void` cause (entry 31 of the 43-entry table `0x1427029C8`, string `0x142702975`) and the cause kind/length on the stack. Hook `0x1400793BF` (`test al,al; jne`, after the dispatcher), stub `0x1430DAE73` (`.rdata` run), data `0x142FBC740` (gradient run tail) |
 
 2001 anchors for these mods: chat-submit `0x140079310`, dispatcher

@@ -64,6 +64,10 @@ Build `2026122001`: `Pebble.exe` 54,460,928 bytes, image base `0x140000000`,
 `0x2B8F000`). The method was exact-bytes-at-site relocation plus normalized
 function fingerprints; no full 2001 decompilation was needed. Full table with
 per-row evidence and caveats: [`docs/builds/2001/offsets.md`](../builds/2001/offsets.md).
+The chat-submit chain layout and the command-family anchors are in
+[`docs/builds/2001/commands-anchors.md`](../builds/2001/commands-anchors.md);
+the shared Binary Ninja pack (source map, name pools, key functions) is summarised in
+[`docs/builds/2001/analysis-pack.md`](../builds/2001/analysis-pack.md).
 
 ### PE layout (2001)
 
@@ -99,11 +103,11 @@ per-row evidence and caveats: [`docs/builds/2001/offsets.md`](../builds/2001/off
 |---|---:|---:|
 | `dispatcher.entry` | 0x14006CF30 | **0x1403F6350** |
 | `chat.formatter` | 0x14071B1A0 | **0x1417E3320** |
-| `tp.teleport_routine` | 0x14006F1C0 | **0x14007C050** |
+| `tp.teleport_routine` | 0x14006F1C0 | **0x14007C050** (the analysis pack proposes 0x14007A310, but .pdata puts that inside the chat-submit function; open disagreement) |
 | `god.damage_hook` / resume | 0x1402A2BD0 / 0x1402A2BD6 | **0x140300760 / 0x140300766** |
 | `speed.stat_hook` / resume | 0x1402D92A9 / 0x1402D92B1 | **0x14033B86D / 0x14033B876** |
 | `slash.mode_apply` | 0x14031E5D0 | **0x140387750** |
-| `chat_notice.hook` / resume | 0x140341AA1 / 0x140341AA9 | **0x1403E7870 / 0x1403E7878** |
+| `chat_notice.hook` / resume | 0x140341AA1 / 0x140341AA9 | **0x1403CC65B / 0x1403CC663** (the port's arm; an earlier pass matched 0x1403E7870 / 0x1403E7878, which is the connection-status path with the same instruction shape) |
 | `styled_chat.hook` / resume | 0x14031E4A6 / 0x14031E4AB | **0x14038761B / 0x140387620** |
 | `summon.hook` | 0x14006D98F | **0x1403F71B6** |
 | `time.set_function` | 0x1400E4610 | **0x140102B30** |
@@ -117,7 +121,7 @@ per-row evidence and caveats: [`docs/builds/2001/offsets.md`](../builds/2001/off
 
 | field | 1602 | 2001 |
 |---|---:|---:|
-| connection/parser state | 0x8328 | UNKNOWN |
+| connection/parser state | 0x8328 | UNKNOWN (the command port reports 0x6B08 from the damage + mode_apply alignments - open disagreement) |
 | creative/operator mode | 0xB550 | 0xB354 |
 | operator flag | 0xB552 | 0xB357 |
 | operator/creative latch | **0xB553** | **0xB358** |
@@ -126,16 +130,31 @@ per-row evidence and caveats: [`docs/builds/2001/offsets.md`](../builds/2001/off
 | home mirror state / realm discriminant | **0x8570** | **0x6DC0** |
 | test owner | 0x8030 | 0x67F0 |
 | fly capability | 0x14DF5 | 0x1A3E9 |
+| fly capability 2 | 0x14DF6 | 0x1A3EA |
 | spectator flag | 0xB551 | UNKNOWN |
-| speed stat (companion +4) | 0x145EC (+0x145F0) | 0x19E38 |
+| speed stat (companion +4) | 0x145EC (+0x145F0) | 0x19E38 (+0x19E3C) |
 | health | 0x145A4 | 0x19DF0 |
+| hurt cooldown | 0x145AC | 0x19DF8 |
+| dead | 0x1460C | 0x19E58 |
+| fly toggle | 0x1460B | 0x19E57 |
 | chat-channel latch | 0xB982 | UNKNOWN |
 | pose-motion latch | 0xB94A | UNKNOWN |
 | coins | 0x12F68 | 0xD6E8 |
 | spawn point (canonical) | 0x1474C / 0x14754 | 0x19EA4 / 0x19EAC |
 | spawn point (respawn anchor) | 0x14404 / 0x1440C | 0x19CAC / 0x19CB4 |
+| position | 0x14550 | 0x19D9C |
+| previous position | 0x1455C | 0x19DA8 |
+| velocity | 0x14568 | 0x19DB4 |
+| yaw | 0x14574 | 0x19DC0 |
+| pitch | 0x14578 | 0x19DC4 |
+| online roster ptr / count | 0xAC00 / 0xAC08 | 0xB730 / 0xB738 |
+| roster record stride | 0x50 | 0x50 |
+| roster name ptr / len (record-relative) | +0x40 / +0x48 | +0x40 / +0x48 |
+| roster id (record-relative) | +0x20 / +0x28 | +0x20 / +0x28 |
 
-The struct was reordered, so these are per-field moves, not one delta.
+The struct was reordered, so these are per-field moves, not one delta. The lower
+rows (position through the roster) come from the command port; see
+[`docs/builds/2001/commands-anchors.md`](../builds/2001/commands-anchors.md#client-fields-2001-used-by-the-family).
 
 ### Command-family fields (2001 decompilation)
 

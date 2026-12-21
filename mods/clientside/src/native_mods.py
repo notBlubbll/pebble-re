@@ -25,9 +25,13 @@ Each merged hook carries a ``source`` label so the launcher log can show where
 a hook came from.  The DLL's Rust registry is the runtime source of truth.
 
 Optional hook fields read here: ``builds`` (only registered for those build
-ids), ``default`` (enabled without ``--native-mods``), ``entry`` (``call`` or
-``function``), ``resume_va``/``original_export`` (function-entry hooks).  A
-per-build ``manifest-<build>.json`` replaces its base manifest for that build.
+ids), ``default`` (enabled without ``--native-mods``), ``entry`` (``call``,
+``function`` or ``jmp``), ``resume_va``/``original_export`` (function-entry and
+mid-function hooks), ``skip_va``/``skip_export`` (mid-function hooks: the
+``ACTION_SKIP`` target) and ``slots`` (per-build constants written into
+exported ``AtomicU64`` statics, see :func:`hook_slots`).  A per-build
+``manifest-<build>.json`` replaces its
+base manifest for that build.
 
 Extra-mod roots
 ---------------
@@ -75,6 +79,70 @@ def requested(value=None, environ=None):
     """
     raw = value if value is not None else (environ if environ is not None else os.environ).get(ENV, "")
     return [part.strip() for part in raw.split(",") if part.strip()]
+
+
+# Manifest fields each entry kind needs (see docs/tooling/NATIVE_MODS.md 3.8).
+ENTRY_FIELDS = {
+    # The hook site is a real call: nothing beyond hook_va/original.
+    "call": (),
+    # Function entry: the launcher builds a continuation sled and stores it in
+    # the hook's exported slot.
+    "function": ("resume_va", "original_export"),
+    # Mid-function entry: the same sled plus the skip target slot.
+    "jmp": ("resume_va", "skip_va", "original_export", "skip_export"),
+}
+
+
+def hook_entry(hook):
+    """Validate ``hook``'s manifest fields for its entry kind and return it.
+
+    Entry kinds: ``call`` (default), ``function`` (function entry) and ``jmp``
+    (mid-function, dynamically aligned trampoline).  Raising here means the
+    launcher fails before starting a game, not after.
+    """
+    kind = hook.get("entry", "call")
+    if kind not in ENTRY_FIELDS:
+        raise NativeModError(
+            f"{hook.get('id', '?')}: unknown entry {kind!r}; "
+            f"known: {', '.join(sorted(ENTRY_FIELDS))}")
+    missing = [field for field in ENTRY_FIELDS[kind] if not hook.get(field)]
+    if missing:
+        raise NativeModError(
+            f"{hook.get('id', '?')}: entry {kind!r} needs {', '.join(missing)}")
+    return kind
+
+
+def hook_slots(hook):
+    """``[(export, value)]`` per-build constants the launcher writes into the DLL.
+
+    A hook entry may carry ``"slots": {"EXPORT_NAME": "0x..."}``: game
+    addresses or struct offsets that the Rust handler reads from an exported
+    ``AtomicU64`` static instead of hard-coding one build's values.  A
+    ``manifest-<build>.json`` supplies that build's values for the same
+    exports, so one compiled handler serves every build it is registered for.
+    """
+    slots = hook.get("slots")
+    if slots is None:
+        return []
+    if not isinstance(slots, dict):
+        raise NativeModError(f"{hook.get('id', '?')}: slots must be an object")
+    result = []
+    for name, raw in slots.items():
+        if not isinstance(name, str) or not name.isidentifier():
+            raise NativeModError(f"{hook.get('id', '?')}: bad slot export {name!r}")
+        try:
+            if isinstance(raw, bool) or not isinstance(raw, (int, str)):
+                raise TypeError(raw)
+            value = int(raw, 0) if isinstance(raw, str) else raw
+        except (TypeError, ValueError):
+            raise NativeModError(
+                f"{hook.get('id', '?')}: slot {name} value {raw!r} is not an integer"
+            ) from None
+        if not 0 <= value <= 0xFFFFFFFFFFFFFFFF:
+            raise NativeModError(
+                f"{hook.get('id', '?')}: slot {name} value {raw!r} does not fit 64 bits")
+        result.append((name, value))
+    return result
 
 
 def hook_applies(hook, build_id):
@@ -264,20 +332,24 @@ def select(ids, manifest=None, build=None):
     build_id = None if build is None else builds.resolve_id(build)
     available = [hook for hook in hooks if hook_applies(hook, build_id)]
     if "all" in ids:
-        return list(available)
-    known = {hook["id"]: hook for hook in available}
-    missing = [hook_id for hook_id in ids if hook_id not in known]
-    if missing:
-        elsewhere = [hook_id for hook_id in missing
-                     if any(hook["id"] == hook_id for hook in hooks)]
-        if elsewhere:
+        chosen = list(available)
+    else:
+        known = {hook["id"]: hook for hook in available}
+        missing = [hook_id for hook_id in ids if hook_id not in known]
+        if missing:
+            elsewhere = [hook_id for hook_id in missing
+                         if any(hook["id"] == hook_id for hook in hooks)]
+            if elsewhere:
+                raise NativeModError(
+                    f"native mod hook(s) not available for build {build_id}: "
+                    f"{', '.join(elsewhere)}")
             raise NativeModError(
-                f"native mod hook(s) not available for build {build_id}: "
-                f"{', '.join(elsewhere)}")
-        raise NativeModError(
-            f"unknown native mod hook(s): {', '.join(missing)}; "
-            f"known: {', '.join(sorted(known)) or 'none'}")
-    return [known[hook_id] for hook_id in ids]
+                f"unknown native mod hook(s): {', '.join(missing)}; "
+                f"known: {', '.join(sorted(known)) or 'none'}")
+        chosen = [known[hook_id] for hook_id in ids]
+    for hook in chosen:
+        hook_entry(hook)
+    return chosen
 
 
 def excluded_patches(hooks):
@@ -312,11 +384,11 @@ def make_call(hook_va, thunk_va):
 
 
 def make_jump(hook_va, thunk_va):
-    """Bytes of ``jmp thunk_va`` for a function-entry hook (rel32 range checked).
+    """Bytes of ``jmp thunk_va`` for a function-entry or mid-function hook.
 
-    A function entry is reached by the game's ``call``, so a ``jmp`` hook is
-    entered with the same ``rsp % 16 == 8`` the trampoline expects - unlike the
-    retired fake-return ``jmp`` shape.
+    A function entry is reached by the game's ``call`` (``rsp % 16 == 8``); a
+    mid-function site can have either parity, which the mid-function
+    trampoline aligns for dynamically.
     """
     return _relative_patch(b"\xe9", hook_va, thunk_va)
 
@@ -332,18 +404,20 @@ def _relative_patch(opcode, hook_va, thunk_va):
 
 
 def make_continuation(original, resume_va, sled_va):
-    """Continuation sled for a function-entry hook: ``original`` + ``jmp resume``.
+    """Continuation sled: ``original`` + ``jmp resume``.
 
-    The launcher writes it into its RWX thunk page and stores ``sled_va`` in the
-    hook's exported ``original_export`` slot, so ``ACTION_CALL_ORIGINAL`` replays
-    the displaced prologue and continues at ``resume_va`` exactly like the
-    assembly stub.  ``original`` must be position-independent (a prologue
-    prefix: pushes, register moves, ``sub rsp, imm``); a rip-relative or
-    relative-branch instruction cannot be copied verbatim.
+    Used by function-entry hooks (``Entry::Function``) and mid-function hooks
+    (``Entry::Jmp``).  The launcher writes it into its RWX thunk page and
+    stores ``sled_va`` in the hook's exported ``original_export`` slot, so the
+    continue action replays the displaced instructions and resumes exactly
+    like the assembly stub.  ``original`` must be position-independent
+    (pushes, register moves, ``sub rsp, imm``, plain arithmetic); a
+    rip-relative or relative-branch instruction cannot be copied verbatim -
+    move the hook after it.
     """
     original = bytes(original)
     if len(original) < 5:
-        raise NativeModError("a function-entry hook needs at least 5 original bytes")
+        raise NativeModError("a native hook needs at least 5 original bytes")
     return original + make_jump(sled_va + len(original), resume_va)
 
 

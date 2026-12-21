@@ -77,8 +77,8 @@ Client fields: 13/17 re-derived. Sections, tables and the creative-gate block ar
 | `tick.resume` | 0x1402D92C1 | - | UNKNOWN | - | not found | none | Site not inside an alignment block of the huge matched function 0x140329000. |
 | `slash.mode_apply` | 0x14031E5D0 | `41 57 41` ... | 0x140387750 | `41 57 41` ... | moved, bytes changed | anchor (function fingerprint + caller count) | 1602 fn 196 insns / 8 callers; here 196 insns / 10 callers, 23-insn aligned block at the site. Exact-byte hit 0x141D47DA0 is a 94-insn clone (1 caller). |
 | `v.send` | 0x1406BF720 | - | UNKNOWN | - | not found | none | No function match (best overlap 0.10 at 0x141E471B0, not credible). The send wrapper was not identified. |
-| `chat_notice.hook` | 0x140341AA1 | `48 8b 84` ... | 0x1403E7870 | `48 8b 84` ... | moved, bytes changed | unique pattern | unique pattern (constants exact) |
-| `chat_notice.resume` | 0x140341AA9 | `83 38 ff` ... | 0x1403E7878 | `83 38 ff` ... | moved, bytes changed | derived (hook + instruction length) | resume = hook 0x1403E7870 + 8 (mov rax,[rsp+0x108] is 8 bytes, as in 1602). |
+| `chat_notice.hook` | 0x140341AA1 | `48 8b 84` ... | 0x1403E7870 | `48 8b 84` ... | moved, bytes changed | unique pattern | unique pattern (constants exact). NOTE: the port uses **0x1403CC65B** (`mov rax,[rsp+0x108]`, the arm that consumes the decoded message `String`; resume 0x1403CC663) - 0x1403E7870 is the connection-status path with the same instruction shape, not the chat-notice arm. |
+| `chat_notice.resume` | 0x140341AA9 | `83 38 ff` ... | 0x1403E7878 | `83 38 ff` ... | moved, bytes changed | derived (hook + instruction length) | superseded by the note above: the 2001 resume is 0x1403CC663 (hook 0x1403CC65B + 8). |
 | `chat_notice.continuation` | 0x14033E290 | `48 8b 94` ... | 0x1403CABC5 | `48 8b bc` ... | moved, bytes changed | anchor (function match + token alignment) | aligned block of 7 insns in matched function 0x1403C6E40 |
 | `styled_chat.hook` | 0x14031E4A6 | `49 8d 54` ... | 0x14038761B | `49 8d 54` ... | moved, bytes changed | unique pattern | unique pattern (constants exact) |
 | `styled_chat.resume` | 0x14031E4AB | `49 89 96` ... | 0x140387620 | `49 89 96` ... | moved, bytes changed | unique pattern | unique pattern (constants exact) |
@@ -102,8 +102,8 @@ Client fields: 13/17 re-derived. Sections, tables and the creative-gate block ar
 | `tpa.handler_mirror_gate` | 0x1400E655E | `74 0a 4d` ... | 0x14010447E | `74 0a 4d` ... | moved, bytes changed | unique pattern | unique pattern (constants exact) |
 | `tpa.send_helper_mirror_gate` | 0x1400E6A72 | `75 18 48` ... | 0x140104992 | `75 18 48` ... | moved, bytes changed | unique pattern | unique pattern (constants exact) |
 | `visit.helper_mirror_gate` | 0x1400E6C1D | `80 b9 68` ... | 0x140104B3D | `80 b9 b8` ... | moved, bytes changed | unique pattern | unique pattern (constants exact) |
-| `friends.panel_flag` | 0x14036DDAE | - | UNKNOWN | - | not found | none | Function matched at 0.845 (0x1403FE870) but the site has no alignment block. |
-| `friends.panel_gate` | 0x1403717CB | - | UNKNOWN | - | not found | none | Function matched at 0.845 (0x1403FE870) but the site has no alignment block. |
+| `friends.panel_flag` | 0x14036DDAE | - | UNKNOWN | - | not found | none | Function matched at 0.845 (`0x1403FE870..0x14040AF52` per .pdata; HLIL at 0x1403FE870 renders the "Social" panel) but the site has no alignment block. A later note proposed `0x1403FF870..0x14040BF52`; that range is +0x1000 at both ends and is not a .pdata function boundary, so it is kept as an open disagreement, not applied. |
+| `friends.panel_gate` | 0x1403717CB | - | UNKNOWN | - | not found | none | Same function as `friends.panel_flag`; site has no alignment block. |
 | `test_realm.owner_gate` | 0x14016B790 | `75 14 48` ... | 0x14019FFB0 | `75 14 48` ... | moved, bytes changed | unique pattern | unique pattern (constants exact) |
 
 ## Functions
@@ -164,7 +164,7 @@ Client fields: 13/17 re-derived. Sections, tables and the creative-gate block ar
 
 - 1602 function 0x1403B70E0..0x1403B74D0, deny block 0x1403B71DC, 23 branches to it.
 - 2001 function 0x140462620..0x140462A75, deny block **0x140462775**, 22 branches to it.
-- Range check at 0x140462765: `lea eax,[rbx-0x2F4]; movzx eax,ax; cmp eax,0xFD0D; jae continue` -> item_count **755** (1602: 749, bound 750). The catalogue base comes from `lea r8,[rip+0x29963C8]` = 0x1426FB958 at 0x140462789, 0x60-byte records (id word at record-0x10).
+- Range check at 0x140462765: `lea eax,[rbx-0x2F4]; movzx eax,ax; cmp eax,0xFD0D; jae continue` -> item_count **755** (1602: 749, bound 750). The catalogue base comes from `lea r8,[rip+0x29963C8]` at 0x140462789; the instruction ends at 0x140462790, so the base is **0x142DF8B58** (an earlier note said 0x1426FB958 - that value is the displacement added to the wrong base), 0x60-byte records (id word at record-0x10).
 - The first nine branches are in the same order and of the same kind as the documented gates 1-9:
 
 | # | 1602 | 2001 |

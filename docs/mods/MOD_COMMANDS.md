@@ -120,6 +120,14 @@ validation, world state, and damage it chooses to send.
   `0x1400CF400`; realm discriminant `0x8570`. The damage hook also returns
   immediately in the Hall (`0x8570 == 1`). The 1207 max-health routine was
   `0x1400C61D0` and the damage hook `0x1401FE480`.
+- **2001 anchors:** chat hook `0x140079466` (plain-chat path entry in the
+  chat-submit function `0x140079310`, replayed continuation `0x14007946E`);
+  damage hook `0x140300760` (resume `0x140300766`, the player damage/death
+  function - the mob damage core is `0x140AC82F0`); health field `0x19DF0`;
+  max-health routine `0x1400E96C0` (called with the client and compared
+  against `[client+0x19DF0]`); realm discriminant `0x6DC0`; printer
+  `0x1403243D0`; epilogue `0x140079808`; stub `0x1433F6910` (`.reloc` mapped
+  tail `+0x110`).
 
 ### `.back` / `.kill`
 
@@ -381,6 +389,10 @@ handler is `0x14019FFA0` and the gate is `0x14019FFB0` (owner byte
 - NOPs the branch at `0x140047CFD` so Global/World/Friends selections are sent
   as `channel_chat` with their `global`/`friends` flags instead of untagged
   `chat`. The per-process latch is `client+0xB982`.
+- Build 2001: branch `0x14004FBBC` (`je 0x140051DF1`), latch `client+0xC959`
+  (set by the `PBCHST` v4 handler at `0x1403E23C2`), channel flags
+  `client+0x18A93`/`0x18A94`; tag `0x4C` is the channel-aware frame and `0x49`
+  the untagged one.
 
 The server notice / marker handling (`0x01 0x02` chat lines, killall and the
 extension marker table) is the server-owned `chat_notice` mod in
@@ -395,6 +407,9 @@ see "Extra mods".
   `pose_motion` (variant `0x4D`) with the packed motion u64, including head
   pitch. The local server's +1 pong reply already enables this, so the mod is
   redundant but harmless.
+- Build 2001: branch `0x1403F6144` (`je 0x1403F6170`), latch `client+0xC68A`
+  (set by the `PBMOTN` v4 handler at `0x1403DF737`), motion variant `0x60`,
+  bare pose `0x5F`.
 
 **Mod:** `full-illumination` (0.1.0, 1 patch) - no user command.
 
@@ -614,11 +629,11 @@ path; these are local-emulator conveniences, not official-server mods.
 | `pose-motion` | 0.1.0 | 1 | Always sends `pose_motion` with the packed motion u64 (head pitch). |
 | `tpa-unlocker` | 1.2.0 | 6 | Bypasses Magic Mirror gates for `/tpa`, `/visit`, `/home` and the friends panel. |
 | `chat-channels` | 0.1.0 | 1 | Forces channel-aware chat sending (`channel_chat` with Global/World/Friends flags) instead of untagged `chat`. |
-| `styled-chat-format` | 0.3.0 | 9 | Rewrites native `styled_chat` entries to colored `Name >> Text` with portraits; adds four native gradient palettes; marks `.rdata` executable and enables section-sign colors. |
+| `styled-chat-format` | 0.3.0 | 9 | Rewrites native `styled_chat` entries to colored `Name >> Text` with portraits; adds four native gradient palettes; marks `.rdata` executable and enables section-sign colors. The entry formatter is ported to Rust (`styled_chat_format.format`, opt-in via `--native-mods`); the gradient hooks stay Python. |
 | `summon-1602` | 0.2.0 | 3 | Client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26`, plus `SUMMON_SYNC` ping. |
 | `back-command` | 0.1.0 | 3 | `.back`/`/back` returns to the last death point when still in the same realm; `.kill`/`/kill` dies through the client's own damage/death path. |
 | `no-splash` | 0.1.0 | 1 | Hides the native `Loading Pebble…` startup window by clearing `WS_VISIBLE` on its `CreateWindowExW` style; window, thread, message loop and teardown stay intact. |
-| `native-rust` (experimental) | 0.1.0 | 6 hooks | Opt-in compiled Rust native mods from `mods/native/pebble_native` (`--native-mods`): `hub_snowman.immune` (Hub snowman hit immunity) and five `hub_preview.*` hooks (Hall portal preview shows OUR Hub). Server-owned Rust sources live in znw_pb-server `mods/<name>/native/`. Off by default; `--copy` unsupported. |
+| `native-rust` (experimental) | 0.1.0 | 9 hooks | Opt-in compiled Rust native mods from `mods/native/pebble_native` (`--native-mods`): `hub_snowman.immune` (Hub snowman hit immunity), `hub_snowman.rightclick` (right-click speech nop, 1602), five `hub_preview.*` hooks (Hall portal preview shows OUR Hub), `god_mode.damage` and the retired `hub_potlings.immune`. Server-owned Rust sources live in znw_pb-server `mods/<name>/native/`. Off by default; `--copy` unsupported. |
 
 Default total: **75 patches from 13 built-in mods**. The server-owned mods from `znw_pb-server/mods` (chat_notice, hub_snowman, hub_speed, hub_night_vision, hub_online_list_style, hub_signs) add 45 patches when the extra-mods roots are present. The obsolete 1207 `summon-unlocker`
 (6 patches if exported) is not in the default set and is replaced by
@@ -686,6 +701,7 @@ formatter).
 | chat_notice.hook / resume | 0x1402A56C9 / 0x1402A56D1 | **0x140341AA1 / 0x140341AA9** | 0x1403E7870 / 0x1403E7878 |
 | chat_notice.continuation | 0x14029F640 | **0x14033E290** (not 0x14033E27D) | 0x1403CABC5 |
 | styled_chat.hook / resume | 0x140268BB6 / 0x140268BBB | **0x14031E4A6 / 0x14031E4AB** | 0x14038761B / 0x140387620 |
+| styled_chat.entry_copy (native hook) | - | **0x14031E4A1** (`call 0x1422A29E0`, resume 0x14031E4A6) | UNKNOWN |
 | styled_chat.color_gate | 0x14109BBF8 | **0x140B90578** | UNKNOWN |
 | chat_channels.branch | 0x14003FD76 | **0x140047CFD** | UNKNOWN |
 | pose_motion.branch | 0x1402F376D | **0x1403B786D** | UNKNOWN |

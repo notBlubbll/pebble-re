@@ -11,7 +11,9 @@ five `hub_preview.*` portal-preview hooks are native and server-owned (they ship
 in znw_pb-server, see section 8). The logic-bearing Python mods are ported one at
 a time; each port is an independent agent job. The first pebble-re-owned port is
 the `god_mode.damage` pilot (`src/mods/god_mode.rs`), the worked example of
-[section 6](#6-porting-a-python-stub-to-rust-step-by-step).
+[section 6](#6-porting-a-python-stub-to-rust-step-by-step). All three hook
+shapes the stubs need are implemented: `call`, function entry and the
+mid-function `jmp` entry with dynamic stack alignment (section 6.4).
 
 A native hook can be **opt-in** (`--native-mods a,b`), **on by default** for a mod
 that declares its port ready (`"default": true` in its manifest entry, switched
@@ -32,9 +34,13 @@ mods/native/pebble_native/          the DLL crate (pebble-re)
                                   pebble-re-owned native mod
   manifest.json                   GENERATED (gitignored): every merged hook
   src/lib.rs                      Hook/Entry types, public constants, registry()
-  src/context.rs                  Context: volatile registers saved by the trampoline
+  src/context.rs                  Context (call/function glue) and JmpContext
+                                  (mid-function glue): registers the trampolines save
   src/game.rs                     module base, VA helpers, GameFns, struct offsets
-  src/trampoline.rs               pebble_trampoline! macro: shared x86-64 glue
+  src/trampoline.rs               pebble_trampoline! / pebble_jmp_trampoline!
+                                  macros: the shared x86-64 glue
+  src/probe.rs                    test seam: a jmp trampoline with no hook (the
+                                  offline emulation checks run its real bytes)
   src/mods/mod.rs                 pebble-re-owned native mods (one file per mod)
   src/mods/god_mode.rs            the `god_mode.damage` pilot (function entry)
   tests/contract.rs               compile test: a mod written against the
@@ -133,9 +139,10 @@ rel32 fits.
 handler may rewrite them before returning `CALL_ORIGINAL` (argument-rewriting
 ports).
 
-`Entry::Jmp { resume }` documents the other hook shape (the assembly immune
-stub uses it): the trampoline pushes `resume` as a fake return address before
-the same glue applies.
+Mid-function sites cannot use this glue (the entry parity is unknown), so
+`pebble_jmp_trampoline!` is a second glue with its own context
+(`JmpContext`, every GPR + `rflags` + `xmm0-15`), a dynamic stack alignment and
+two exits. Its contract is section 6.4.
 
 ### 3.3 Registry and manifest merge
 
@@ -234,15 +241,30 @@ Rust handler still carries the constants of one build; `builds` is the safety
 net that keeps it away from the others. `build.rs` merges only the base
 manifests (override files are the launcher's business).
 
-### 3.8 Hook shapes: `Entry::Call` and `Entry::Function`
+A hook that must run on several builds with different game addresses keeps
+**one compiled handler** and gets the per-build numbers from `slots`:
 
-| entry | hook site | launcher writes | trampoline entry `rsp % 16` |
-|---|---|---|---|
-| `call` | a 5-byte-plus `call` | `call rel32` (+ `nop`s) | 8 (the call pushed a return address) |
-| `function` | a **function entry** | `jmp rel32` (+ `nop`s over the prologue prefix) | 8 (the game's `call` pushed it) |
-| `jmp` | anything else | **refused** | unknown |
+```json
+"slots": {"PEBBLE_HUB_SNOWMAN_GATE_REALM": "0x8570"}
+```
 
-Both supported shapes are entered exactly like a callee, so the shared `0xD8`
+Each key is an `AtomicU64` static the Rust module exports (`#[no_mangle]`); the
+launcher writes every value into the injected DLL before resuming the process
+(`native_mods.hook_slots`, `memory_patch.install_native`), exactly like the
+continuation-sled slot. `manifest-<build>.json` then supplies that build's
+values for the same exports, so the handler never hard-codes one build's
+addresses. The Rust side reads the slots at hook time and fails closed while
+any of them is still zero.
+
+### 3.8 Hook shapes: `Entry::Call`, `Entry::Function` and `Entry::Jmp`
+
+| entry | hook site | launcher writes | trampoline | entry `rsp % 16` |
+|---|---|---|---|---|
+| `call` | a 5-byte-plus `call` | `call rel32` (+ `nop`s) | `pebble_trampoline!` | 8 (the call pushed a return address) |
+| `function` | a **function entry** | `jmp rel32` (+ `nop`s over the prologue prefix) | `pebble_trampoline!` | 8 (the game's `call` pushed it) |
+| `jmp` | any instruction boundary **mid-function** | `jmp rel32` (+ `nop`s over the displaced instructions) | `pebble_jmp_trampoline!` | **0 or 8** - whatever the function's frame has |
+
+`call` and `function` are entered exactly like a callee, so the shared `0xD8`
 trampoline frame is correctly aligned (section 7). The difference is what
 happens at the end:
 
@@ -269,13 +291,21 @@ handler sets it.
 register moves, `sub rsp, imm`, ...). A rip-relative or relative-branch
 instruction in the prefix cannot be replayed this way - move the hook after it.
 
-`Entry::Jmp` is the retired fake-return shape ("push `resume`, then run the
-glue"). It misaligns the frame at a function entry (`hub_potlings.immune`
-crashed in `movaps`) and its abort path would return to the fake address. Never
-push a fake return address before the glue, and the launcher refuses `"jmp"`
-entries with that message. Mid-function `jmp` hook sites stay ported in Python
-unless their stack alignment at the site can be proven and a matching
-trampoline variant exists.
+* `Entry::Jmp`: there is no return address to pop and no prologue to replay -
+  the site is an arbitrary instruction boundary, and `rsp % 16` is 0 or 8
+  depending on the function's frame, so the glue aligns dynamically and saves
+  the complete register state. `ACTION_CONTINUE` (2) replays the displaced
+  instructions through the sled and resumes; `ACTION_SKIP` (3) jumps to the
+  hook's skip target instead (the function's epilogue, or a target the handler
+  selected in the skip slot). The full contract and its alignment proof are in
+  [section 6.4](#64-the-mid-function-shape-entryjmp-implemented).
+
+Never push a fake return address before the glue: it misaligns the frame at a
+function entry (`hub_potlings.immune` crashed in `movaps`) and its abort path
+would return to the fake address. The launcher supports a mid-function `jmp`
+hook only with the fields that kind needs (`resume_va`, `skip_va`,
+`original_export`, `skip_export`), and refuses an incomplete entry before
+starting a game.
 
 ## 4. The native mod contract (frozen public API)
 
@@ -287,9 +317,12 @@ crate against exactly this list, so a break is caught by `cargo test`:
 | item | what a mod uses it for |
 |---|---|
 | `Context` | the handler's first argument: saved `rcx, rdx, r8, r9, r10, r11, rax, xmm[0..6]`; read, and write back to change what the resumed code sees. |
+| `JmpContext` | the mid-function handler's first argument: every general-purpose register, `rflags` and `xmm0-15` at the hook site, plus the hook-site `rsp`; read, and write the volatile fields back to change what the resumed code sees. |
 | `ACTION_RETURN`, `ACTION_CALL_ORIGINAL` | the handler's return value: answer the call yourself (set `Context::rax`) or tail-jump to the original. |
-| `Hook`, `Entry::{Call, Function { resume }}` | describe one hook for `registry()` (id, owning mod, hook VA, original bytes, entry shape, trampoline export, `exclude_patches`). |
+| `ACTION_CONTINUE`, `ACTION_SKIP` | the mid-function handler's return value: replay the displaced instructions and resume, or jump to the skip target. Any other value continues (fail closed). |
+| `Hook`, `Entry::{Call, Function { resume }, Jmp { resume, skip }}` | describe one hook for `registry()` (id, owning mod, hook VA, original bytes, entry shape, trampoline export, `exclude_patches`). |
 | `pebble_trampoline!(tramp, handler, original_slot)` | emits the shared trampoline; pair it with `extern "C" { fn tramp(); }`, an exported `static PEBBLE_TRAMP_*: unsafe extern "C" fn() = tramp;` and a `#[no_mangle] static AtomicU64` slot holding the original address. |
+| `pebble_jmp_trampoline!(tramp, handler, sled_slot, skip_slot)` | emits the mid-function trampoline; pair it with the same exported trampoline static and two `#[no_mangle] static AtomicU64` slots (continuation sled, skip target) whose exports the manifest names as `original_export` / `skip_export`. |
 | `game::{IMAGE_BASE, module_base, rva, va}` | convert documented image-base VAs to live pointers (ASLR-safe). |
 | `game::GameFns` (+ `AllocFn`, `DeallocFn`, `ChatPrinterFn`, `game::{ALLOC, DEALLOC, CHAT_PRINTER}`) | call the client's allocator/chat printer; construct it with doubles in unit tests. |
 | `game::{VEC_CAP, VEC_PTR, VEC_LEN}` | Rust `Vec`/`String` field offsets. |
@@ -357,24 +390,26 @@ names and sizes are from the 1602 roster (`build_pbmod.default_mods`); a mod's
 | mod (owner) | stub / cave patches (1602) | what the stub does | kind | proposed native replacement | risk | prio |
 |---|---|---|---|---|---|---|
 | `god-mode` (pebble-re) | stub 412 B @ `.reloc` tail `0x142B8E910`; `chat-hook` 5 B @ `0x14003FB6D`; `damage-hook` 6 B @ `0x1402A2BD0` | toggles the flag, `.heal`, damage immunity | logic | **pilot done**: `god_mode.damage` = `Entry::Function` @ `0x1402A2BD0` (abort = `ret`, sled replays 3 pushes). Next: `god_mode.chat` (multi-exit, mid-function) | damage low; chat medium (calls max-health + printer) | 1 / 8 |
-| `hub-night-vision` (znw) | stub 71 B @ `.data` `0x14233B3B8`; `hook` 8 B @ `0x1402D92B1`; 3 data patches | keeps the night-vision effect alive in the Hall | logic | mid-function hook; needs the dynamic-alignment shape (6.4); handler = effect-vector state check | low logic, blocked shape | 2 |
+| `hub-night-vision` (znw) | stub 71 B @ `.data` `0x14233B3B8`; `hook` 8 B @ `0x1402D92B1`; 3 data patches | keeps the night-vision effect alive in the Hall | logic | mid-function hook (`Entry::Jmp`, 6.4); handler = effect-vector state check | low logic | 2 |
 | `hub-online-list-style` (znw) | wrapper 98 B @ `.text` padding; `call-hook` 5 B @ `0x1400AE255`; 3 color patches | recolors the viewer's own roster name | logic | **`Entry::Call`** at the call-hook; handler rewrites the color globals it already patches | low (small, call site) | 3 |
-| `chat-notice` (znw) | stub 106 B @ `.reloc`; helper 101 B @ `.rdata`; `hook` 8 B @ `0x140341AA1`; 13 marker-table inits | injects server marker lines, dispatches extension markers | logic + data | marker tables stay data; the stub+helper are one handler on a mid-function hook (blocked shape) | medium (marker table ABI) | 4 |
-| `v-trigger` (pebble-re, mitm) | stub 102 B @ PE header slack; `hook` 15 B @ `0x14006CF7C` | matches `/v`, sends the vanish ping nonce | logic | mid-function hook; blocked shape. Handler = token match + `Send` call | low logic | 5 |
-| `summon-1602` (pebble-re) | stub 461 B @ `.rdata` `0x14262E120`; name table 373 B; `hook` 6 B @ `0x14003FB7C` | parses `.s <mob>`, spawns mob/critter, sends the SYNC ping | logic + data | table stays data (embed with `include_bytes!`); handler needs 2 game calls + `Send`; mid-function hook (blocked shape) | medium | 6 |
-| `hub-speed` (znw) | stub 417 B @ `.tls`; `chat-hook` 10 B @ `0x14003FB72`; `stat-hook` 8 B @ `0x1402D92A9` | `.speed`, Hall speed stat | logic | two mid-function hooks (blocked shape); handler writes the stat field | medium | 7 |
+| `chat-notice` (znw) | stub 106 B @ `.reloc`; helper 101 B @ `.rdata`; `hook` 8 B @ `0x140341AA1`; 13 marker-table inits | injects server marker lines, dispatches extension markers | logic + data | marker tables stay data; the stub+helper are one handler on a mid-function hook (`Entry::Jmp`; HLIL of `0x140341AA1` confirms a mid-function `mov rax,[rsp+0x1c0]`, not a call/function entry) | medium (marker table ABI) | 4 |
+| `v-trigger` (pebble-re, mitm) | stub 102 B @ PE header slack; `hook` 15 B @ `0x14006CF7C` | matches `/v`, sends the vanish ping nonce | logic | mid-function hook (`Entry::Jmp`). Handler = token match + `Send` call | low logic | 5 |
+| `summon-1602` (pebble-re) | stub 461 B @ `.rdata` `0x14262E120`; name table 373 B; `hook` 6 B @ `0x14003FB7C` | parses `.s <mob>`, spawns mob/critter, sends the SYNC ping | logic + data | table stays data (embed with `include_bytes!`); handler needs 2 game calls + `Send`; mid-function hook (`Entry::Jmp`) | medium | 6 |
+| `hub-speed` (znw) | stub 417 B @ `.tls`; `chat-hook` 10 B @ `0x14003FB72`; `stat-hook` 8 B @ `0x1402D92A9` | `.speed`, Hall speed stat | logic | two mid-function hooks (`Entry::Jmp`); handler writes the stat field | medium | 7 |
 | `back-command` (pebble-re) | stub 709 B @ `.rdata`; data 158 B; `chat-hook` 5 B @ `0x14003FB82` | `.back`/`.kill`, stores the previous pose, prints | logic | **`Entry::Call`** at the chat-hook (`e8 19 b6 6d 00` is a real call); handler keeps a pose ring buffer (data slot) | medium (big handler, printer) | 9 |
-| `tp-command` (pebble-re) | stub 252 B @ `.reloc`; player stub 763 B; player data 137 B; `hook` 13 B @ `0x14003FB60` | parses coordinates/names, calls the teleport routine | logic | mid-function hook (blocked shape); heavy float parsing, 2 game calls | high | 10 |
-| `hub-snowman` (znw) | marker 8 B; gate 64 B; handler 202 B; immune-stub 35 B; `snowman-immune` 5 B (native); rightclick 60 B; rightclick nop 5 B | spawns/guards the Hall snowman | logic + data | `hub_snowman.immune` is already native; the gate/handler/rightclick remain (mid-function hooks, blocked shape) | medium | 11 |
+| `tp-command` (pebble-re) | stub 252 B @ `.reloc`; player stub 763 B; player data 137 B; `hook` 13 B @ `0x14003FB60` | parses coordinates/names, calls the teleport routine | logic | mid-function hook (`Entry::Jmp`); heavy float parsing, 2 game calls | high | 10 |
+| `hub-snowman` (znw) | marker 8 B; gate 64 B; handler 202 B; immune-stub 35 B; `snowman-immune` 5 B (native); rightclick 60 B; rightclick nop 5 B | spawns/guards the Hall snowman | logic + data | `hub_snowman.immune` and `hub_snowman.rightclick` (`Entry::Call` @ `0x14031C544`, 1602 only) are native; the gate/handler remain (reached only through chat_notice's mid-function marker dispatch, `Entry::Jmp`) | medium | 11 |
 | `hub-potlings` (znw) | stub 922 B @ `.rdata`; 2 marker inits | Hub potling cycle + damage rule | logic | its entry hook is the cautionary tale (crashed); port last, in game only | high | 12 |
-| `styled-chat-format` (pebble-re) | stub 544 B; extra 258 B; `hook` 5 B @ `0x14031E4A6`; color-parse 6 B; gradient hooks 8/10 B; gradient code 697 B | rewrites chat entry `String`s, calls the allocator, gradient palettes | logic + data | the palette table stays data; handler calls alloc/dealloc and rewrites `String` fields; mid-function hooks (blocked shape) | very high (allocator + string ownership) | 13 |
+| `styled-chat-format` (pebble-re) | stub 544 B; extra 258 B; `hook` 5 B @ `0x14031E4A6`; color-parse 6 B; gradient hooks 8/10 B; gradient code 697 B | rewrites chat entry `String`s, calls the allocator, gradient palettes | logic + data | **formatter ported**: `styled_chat_format.format` = `Entry::Call` at the entry-copy call `0x14031E4A1` (the stub's site is the next instruction); handler copies the entry and rewrites the `String`s through the client allocator. The gradient style/colour hooks stay Python for now (`Entry::Jmp` sites; the style hook also needs the hook site's own `rsp`); the palette table stays data | very high (allocator + string ownership) | 13 |
 | `slash-prefix` (pebble-re) | 8 stubs (main 411 B, spawn 253, gold 100, clear 152, WorldEdit 127, router 143, trampoline 42, helper 928) + 3 section-header patches + 5 hooks | `/` prefix rewriting, `/hub` snap, `/spawn`, `/gold`, `/setspawn`, `/fly`, tick helper | logic + data | many interconnected mid-function hooks, a per-tick hook and a launch-mode-dependent stub; port last | very high | 14 |
 | `creative-unlocker`, `test-realm`, `pose-motion`, `tpa-unlocker`, `chat-channels`, `no-splash`, `hub-signs` (pebble-re/znw) | scalar branch/flag patches only (2-9 B each, 24+1+1+6+1+1+2 patches) | remove client gates / flip branches | data | none - stays byte patches (a native hook would only add risk) | - | - |
 
 Priority is smallest/safest first. `hub_preview.*` is already native (section
-8). The single biggest blocker is the hook shape: most remaining stubs hook a
-**mid-function** site with a `jmp`, and the current trampoline only has a
-proven shape for `call` sites and function entries (section 3.8).
+8). The hook shape is no longer a blocker: the mid-function entry
+(`Entry::Jmp`, section 6.4) is implemented and proven in the client, so every
+row with a `jmp`-style site is portable. What remains per row is handler work -
+multi-exit logic (use the skip slot), game calls, allocator/string ownership -
+plus the in-game verification each port needs before it can go `default`.
 
 ### 6.2 The steps
 
@@ -387,9 +422,10 @@ proven shape for `call` sites and function entries (section 3.8).
    `<znw>/mods/<name>/native/{mod.rs,manifest.json,native_check.py}`. Touch only
    your own mod's files.
 3. **Choose the hook shape** (section 3.8): a `call` site (`Entry::Call`), a
-   function entry (`Entry::Function`), or stop - a mid-function `jmp` site is
-   refused until the dynamic-alignment shape exists. Record the alignment
-   proof in the module docs.
+   function entry (`Entry::Function`) or an arbitrary mid-function boundary
+   (`Entry::Jmp`, section 6.4 - the safest choice there is a single displaced
+   instruction of 5+ bytes, because then no branch target can land inside the
+   patched range). Record the alignment note in the module docs.
 4. **Write the `decide`/`apply` Rust transcription** of the stub, constants
    first (hook VA, resume, original bytes, field offsets), then a pure
    `decide(...) -> Decision` that is unit-testable without the game.
@@ -399,14 +435,16 @@ proven shape for `call` sites and function entries (section 3.8).
    closed, never unwind.
 6. **Pair it with the exported trampoline**: `extern "C" { fn pebble_tramp_...; }`,
    `#[no_mangle] static PEBBLE_TRAMP_...: unsafe extern "C" fn() = ...;`, the
-   `AtomicU64` slot (`original_export` for a function-entry hook) and
-   `pebble_trampoline!(...)`.
+   `AtomicU64` slots (`original_export` for a function-entry hook; both
+   `original_export` and `skip_export` for a mid-function hook) and
+   `pebble_trampoline!(...)` / `pebble_jmp_trampoline!(...)`.
 7. **Add a `pebble_test_<hook>` seam** that routes "call original" through a
    caller-supplied function pointer, so ctypes can drive the decision.
 8. **Implement `registry()`** and list every hook in the manifest:
    `id`, `mod`, `hook_va`, `original`, `entry`, `resume_va` (function/jmp),
-   `original_export` (function), `trampoline_export`, `exclude_patches`
-   (every assembly patch it replaces), optional `builds`, optional `default`.
+   `original_export` (function/jmp), `skip_va` + `skip_export` (jmp),
+   `trampoline_export`, `exclude_patches` (every assembly patch it replaces),
+   optional `builds`, optional `default`.
 9. **Write ONE check file** (`_re/native_checks/<mod>.py` or
    `<mod>/native/native_check.py`) with `HOOKS = {...}`: an assembly runner
    (unicorn, from the oracle), a native ctypes runner, and the compared fields.
@@ -451,19 +489,104 @@ realm/0x101), `python -m _re.test_native_mods`, launcher dry run
 (`--native-mods god_mode.damage` -> `Verified 120 patches from 20 mod(s)`
 instead of 121, native hook line `omits: god-mode/damage-hook`).
 
-### 6.4 The mid-function shape (open design)
+### 6.4 The mid-function shape: `Entry::Jmp` (implemented)
 
 Most remaining stubs hook an arbitrary instruction in the middle of a
-function. Neither supported entry kind covers them: a `call` hook needs a real
-`call` site, and a function-entry abort (`ret`) is meaningless mid-function.
-The candidate is a dynamically aligned trampoline (`push rbp; mov rbp, rsp; and
-rsp, -16; ...; mov rsp, rbp; pop rbp; ret|jmp [slot]`) where the handler writes
-its continuation address (resume, epilogue or another path) into the hook's
-slot, so one hook can reproduce the stub's multiple exits. It is statically
-sound but has never run in the client, so `"jmp"` entries are a hard launcher
-error for now. Port agents: if your stub needs it, write the design and the
-alignment proof in your findings, keep the Python stub enabled, and port the
-parts that fit a `call`/function shape first.
+function: neither a `call` site nor a function entry. The launcher writes a
+5-byte `jmp rel32` there (plus `nop`s over the displaced instructions) and
+`pebble_jmp_trampoline!` is entered by that jump - no return address is
+pushed, and `rsp % 16` is whatever the function's frame has (0 or 8).
+
+**Manifest entry** (`manifest/<mod>.json`):
+
+```json
+{
+  "id": "example.mid",
+  "mod": "example",
+  "hook_va": "0x1403B7861",
+  "original": "b84c000000",
+  "entry": "jmp",
+  "resume_va": "0x1403B7866",
+  "skip_va": "0x1403B7866",
+  "original_export": "PEBBLE_SLED_EXAMPLE_MID",
+  "skip_export": "PEBBLE_SKIP_EXAMPLE_MID",
+  "trampoline_export": "PEBBLE_TRAMP_EXAMPLE_MID",
+  "exclude_patches": [["example", "stub"]]
+}
+```
+
+`original` is the displaced instruction stream (5 bytes or more, complete
+instructions, position-independent - the sled replays it verbatim), `resume_va`
+the address after it, `skip_va` the `ACTION_SKIP` target, and the two exports
+name the `AtomicU64` slots the launcher fills: `original_export` with the
+continuation sled address (`<original>; jmp <resume_va>` in the RWX thunk page,
+shared with the function-entry sleds) and `skip_export` with the live skip
+target. `native_mods.hook_entry` validates these fields at selection time, so
+an incomplete entry fails before a game starts.
+
+**Rust side** (`src/mods/<mod>.rs` or `<znw>/mods/<name>/native/mod.rs`): the
+handler is `unsafe extern "C" fn(ctx: *mut JmpContext, client: *mut u8) -> u32`,
+`client` being whatever `rsi` held at the hook site. It returns
+
+| action | constant | effect |
+|---|---|---|
+| CONTINUE | `ACTION_CONTINUE` (2) | restore the complete saved state, then jump to the continuation sled: the displaced instructions run and the code resumes at `resume_va`. |
+| SKIP | `ACTION_SKIP` (3) | restore the complete saved state, then jump to the skip target (normally the function's epilogue, or whatever the handler stored in the skip slot). |
+
+Any other return value continues (fail closed). The handler may rewrite the
+volatile fields of `JmpContext` (`rax`, `rcx`, `rdx`, `r8-r11`, the xmm
+registers) and the restored values take effect - that is the argument-rewriting
+mechanism. It must not write `rsp` (it is restored from the context) and must
+not depend on `Entry::Jmp` returning to it: the trampoline never returns.
+
+There is no separate RETURN action, deliberately. A mid-function "leave the
+function" stub must jump to the function's epilogue (or another exit the mod
+author has verified): the trampoline cannot know the frame that has to be
+unwound, and returning past the epilogue would leave the function's saved
+callee-saved registers unrestored. Express it as `ACTION_SKIP` with the
+epilogue as the skip target - that is the "exact epilogue expectations"
+contract, and it is refused otherwise because the honest answer for an
+arbitrary site is "continue".
+
+**Alignment and register fidelity (by construction).** At entry
+`R = rsp` with `R % 16` in `{0, 8}`:
+
+1. `push rbp; mov rbp, rsp` - `rbp = R - 8`; `push rax` - the original `rax`
+   sits at `[R-0x10]`; `pushfq; pop rax` - the flags are read into `rax`
+   **before** anything rewrites them (`and` would).
+2. `and rsp, -16` - whatever the parity, the base is now 16-aligned (the stack
+   is `R-0x10` here, so the base is `R-0x10` or `R-0x18`).
+3. `sub rsp, 0x1B8; add rsp, 8` - `E = base - 0x1B0` is still 16-aligned; the
+   frame is `[E, base)`: 8 scratch bytes at `[E-8, E)`, 32 bytes of shadow
+   space at `[E, E+0x20)`, and the `0x190`-byte `JmpContext` at `E+0x20`.
+4. Every GPR, `rflags` and `xmm0-15` is stored into the context. The
+   `movaps` slots are all `E+0x20+16k`, so they are 16-byte aligned by step 3
+   (`Context` layout: `src/context.rs`).
+5. `lea rcx, [ctx]; mov rdx, rsi; call handler` - at the call `rsp == E` and
+   `E % 16 == 0`, so the handler sees the Win64 entry alignment
+   (`rsp % 16 == 8`) and its shadow space is `[E, E+0x20)`.
+6. After the handler: the chosen target (skip slot for `ACTION_SKIP`, sled slot
+   otherwise) is stashed at `[R-8]` - the slot the entry `push rbp` wrote and
+   that nothing below `rsp` owns. Then every GPR, `xmm0-15` and finally the
+   flags are restored (`push [ctx+flags]; popfq` uses `[E-8]`), `rsp` is
+   restored from the context with `mov rsp, [rsp+0x20]` (the effective address
+   is computed before `rsp` changes), and `jmp [rsp-8]` jumps through the
+   stash with no register to restore afterwards.
+
+The glue writes nothing above the hook-site `rsp` (its frame is entirely
+below, and `[R-8]`/`[R-0x10]` are its own pushes), and it restores
+nonvolatile registers and `xmm6-15` exactly - even a handler that clobbers
+them cannot leak that into the game.
+
+**Proof.** `_re/native_checks/jmp_entry.py` emulates the real compiled
+trampoline bytes of `src/probe.rs` in unicorn for `rsp % 16 == 0` and `== 8`,
+with a fake handler that does aligned `movaps` spills in its own frame, uses
+the stack and clobbers `xmm0`/`xmm6`: every GPR, all 16 xmm registers,
+`rflags` and `rsp` must be identical at the sled, the same holds for the skip
+target, the bytes above the hook-site `rsp` must be untouched and the handler's
+frame must be 16-byte aligned. `_re/test_native_mods` runs the same emulation
+plus a negative control (the alignment instruction removed) that must fail.
+`python -m _re.native_check --all` runs it with every other check.
 
 ## 7. Calling-convention notes (what the glue relies on)
 
@@ -480,6 +603,15 @@ parts that fit a `call`/function shape first.
 * On an abort, nonvolatile registers and `xmm6-15` are intact: the glue only
   touches volatiles, and the Rust handler preserves the callee-saved set by
   the ABI. `rax` is whatever the handler leaves in `Context::rax`.
+* A mid-function site has **no** alignment guarantee: `rsp % 16` is 0 or 8.
+  `pebble_jmp_trampoline!` aligns dynamically, so the handler still gets a
+  16-aligned frame; the proof is in section 6.4. `and rsp, -16` rewrites the
+  flags, which is why the flags are saved first.
+* The mid-function glue restores every register, `rflags` and `rsp` from
+  `JmpContext`; the displaced instructions must be position-independent and
+  must not be a branch target from outside (a single 5+ byte instruction
+  guarantees that). It never returns to the handler, so a "leave the function"
+  stub is `ACTION_SKIP` to the epilogue.
 * The trampoline tail-jumps to the original instead of calling it so the
   original sees the same stack-argument offsets and the same return address
   (the resume address) it would see at the hook site.
@@ -497,7 +629,7 @@ in that repo:
 
 | mod | native source | documents |
 |---|---|---|
-| `hub_snowman` | `mods/hub_snowman/native/` | Hall snowman damage immunity (`hub_snowman.immune`) |
+| `hub_snowman` | `mods/hub_snowman/native/` | Hall snowman damage immunity (`hub_snowman.immune`) and right-click speech nop (`hub_snowman.rightclick`, 1602) |
 | `hub_potlings` | `mods/hub_potlings/native/` | RETIRED - `hub_potlings.immune` crashed the client (unaligned trampoline stack at a function-entry hook; a post-prologue site was also tried and faulted with a garbage saved rcx); not registered |
 | `hub_preview` | `mods/hub_preview/native/` | Hall portal preview draws OUR Hub (`hub_preview.*`) |
 
@@ -574,6 +706,29 @@ Verified on this machine (2026-12-21, pilot):
   `sub_1417009f0`; the surface reuses the Hall world meshed at startup. See
   `znw_pb-server/mods/hub_preview/native/README.md` ("Known limit").
 
+Verified on this machine (2026-12-21, mid-function entry):
+
+* `_re/native_checks/jmp_entry.py` emulates the probe trampoline's real
+  compiled bytes (from `pebble_native.dll`) in unicorn for `rsp % 16 == 0` and
+  `== 8`, with a handler that does aligned `movaps` spills, uses the stack and
+  clobbers `xmm0`/`xmm6`: every GPR, all 16 xmm registers, `rflags` and `rsp`
+  are identical at the continuation sled **and** at the skip target, the game
+  stack above the hook-site `rsp` is untouched and the handler's frame is
+  16-byte aligned. `python -m _re.native_check --all` passes; a negative
+  control with the dynamic alignment removed is caught
+  (`_re/test_native_mods.py`).
+* In game on the 1602 client: a throwaway probe (a temp extra-mod root, never
+  committed) hooked the pose builder's `mov eax, 0x4c` at `0x1403B7861` - one
+  5-byte instruction, `rsp % 16 == 0` at the site - with a handler that only
+  counts and continues. `verify_ingame` **PASS**: the client stayed 63 s in the
+  Hall (974 `poses_moving` frames, max gap 1.0 s), no new crash dump, no
+  `crash.txt`, and the hook fired 1085 times (~17 Hz, the pose rate - not a hot
+  loop).
+* Launcher: `Verified 121 patches from 20 mod(s)` unchanged without native
+  hooks; a mid-function hook is additive (omits nothing) and the launcher
+  writes its thunk, continuation sled and both slots into the thunk page
+  (`native: hook ... -> thunk ... -> trampoline ... -> sled ...` in the log).
+
 Assumed / not verified:
 
 * **`Entry::Function` in game**: the ABI argument is static (alignment,
@@ -584,3 +739,7 @@ Assumed / not verified:
 * **In-game behaviour**: the differential and table checks prove the Rust
   decisions match their oracles for the tested inputs; a human still has to hit
   the snowman and look at a Home portal's Hub preview in game.
+* **A ported stub on `Entry::Jmp`**: the shape itself is proven (above), but a
+  real port still needs its own differential check (`_re.native_check`) and its
+  own in-game verification before it can be `default`.
+

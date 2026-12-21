@@ -1041,8 +1041,10 @@ def _make_trampoline_2001():
     a.jcc8("75", "resume")             # jne resume
     a.jmp("hub_guard")
     a.label("resume")
-    a.jmp("resume_abs")
-    return a.finish({"resume_abs": _H2001["RESUME"], "hub_guard": _h2001_at("hub_guard")})
+    # 0x140079392 expects rax = text, rdx = len; the helper's resume exit
+    # restores both from rsi/rdi (this path loaded eax for its comparisons).
+    a.jmp("restore_resume")
+    return a.finish({"restore_resume": _h2001_at("resume"), "hub_guard": _h2001_at("hub_guard")})
 
 
 def _make_clear_stub_2001():
@@ -1084,14 +1086,16 @@ def _make_clear_stub_2001():
     a.label("rewrite")
     a.emit("c6062e")                   # mov byte [rsi], '.'
     a.label("pass")
-    a.jmp("resume")
+    # resume at 0x140079392 with rax = text, rdx = len: the comparisons above
+    # clobbered eax, so go through the helper's restoring exit.
+    a.jmp("restore_resume")
     a.label("alias")
     a.emit("4889d9")                   # mov rcx, rbx
     a.lea("rdx", "clearchat")
     a.emit("41b80a000000")             # mov r8d, 10
     a.call(h["DISPATCHER"])
     a.jmp("epilogue")
-    return a.finish({"resume": h["RESUME"], "epilogue": h["EPILOGUE"],
+    return a.finish({"restore_resume": _h2001_at("resume"), "epilogue": h["EPILOGUE"],
                      "clearchat": h["CLEARCHAT_STR"]})
 
 

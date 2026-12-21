@@ -20,6 +20,22 @@ CHAT_BRANCH_ORIGINAL = bytes.fromhex("0f84d2020000")  # je 0x140047FD5
 CHAT_BRANCH_PATCH = b"\x90" * len(CHAT_BRANCH_ORIGINAL)
 
 
+_2001_SHA256 = "25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816"
+
+#: Build 2001: the latch is client+0xC959 (written by the PBCHST v4 handler
+#: at 0x1403E23C2).  At 0x14004FBB5 the client tests it; when clear it jumps
+#: to 0x140051DF1 and sends chat tag 0x49, otherwise it sends tag 0x4C with the
+#: channel flags built from client+0x18A93/0x18A94.  NOPing the `je` keeps the
+#: channel-aware path, as in 1602.
+BUILDS = {
+    "2001": {
+        "SOURCE_SHA256": _2001_SHA256,
+        "CHAT_BRANCH_VA": 0x14004FBBC,
+        "CHAT_BRANCH_ORIGINAL": bytes.fromhex("0f842f220000"),  # je 0x140051DF1
+    },
+}
+
+
 def make_patch():
     return CHAT_BRANCH_PATCH
 

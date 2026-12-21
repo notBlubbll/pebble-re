@@ -1,0 +1,18 @@
+[
+  {
+    "id": "styled_chat_format.format",
+    "mod": "styled-chat-format",
+    "hook_va": "0x14031E4A1",
+    "original": "e83a45f801",
+    "entry": "call",
+    "resume_va": "0x14031E4A6",
+    "trampoline_export": "PEBBLE_TRAMP_STYLED_CHAT_FORMAT",
+    "exclude_patches": [
+      ["styled-chat-format", "stub"],
+      ["styled-chat-format", "stub-extra"],
+      ["styled-chat-format", "hook"]
+    ],
+    "builds": ["1602"],
+    "description": "Chat-entry formatter: hook the 0xB8-byte entry copy call at 0x14031E4A1 (the Python stub runs right after it at 0x14031E4A6), perform the copy and rewrite the entry's from-name/text Strings exactly like the assembly stub (yellow §e name for gold/plain, plain name for the gradient styles, \\u{e000}<2..6> palette sentinel, empty-text gradient line). Uses the client allocator for both new Strings and frees the old ones; supersedes styled-chat-format/stub, /stub-extra and /hook. The gradient style/colour hooks stay Python."
+  }
+]
