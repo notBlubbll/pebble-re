@@ -497,6 +497,7 @@ class ChatChain2001Tests(unittest.TestCase):
                  (b".where", "server", b".where", False),
                  (b".test", "server", b".test", False),
                  (b".tpa someone", "server", b".tpa someone", False),
+                 (b".tp Nobody", "server", b".tp Nobody", False),
                  (b"/hub", "server", b".hub", False),
                  (b"/where", "server", b".where", False),
                  (b"//pos1", "local", b".pos1", False),
