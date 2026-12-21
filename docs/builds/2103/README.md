@@ -82,6 +82,10 @@ Entity documentation for 2103:
   interpolation, and the server-as-sender constraints;
   [`mob-frame-snowman-example.json`](mob-frame-snowman-example.json) is the
   prototype frame set.
+- [`folk-track-to-actor.md`](folk-track-to-actor.md) - whether `folk` records
+  can drive NPC actors (they cannot: the folk map has no actor reader), the
+  record field semantics that are proven, actor ids vs folk ids, and the
+  marker-based spec for a server-steered Hub snowman.
 
 ## Client field shifts (2001 -> 2103)
 
@@ -199,10 +203,13 @@ and the client peeks it instead of the built-in Hall. Client-side state:
   (`0x1401F28D0`, `0x140307020`). No client patch is needed for the fold with
   `zhub`.
 - `slash_prefix.tick` (native, default) sets the Hub flag in the Hub dimension
-  (realm kind 2 + key `zhub`) but performs no Hall-spawn snap there - the server
-  places the player. The `/hub` guard accepts realm 1 or 2 while that flag is 1,
-  so `/hub` in the Hub dimension answers `Already in the Hub.` and `/hall` +
-  `/hub` back keep working.
+  (realm kind 2 + key `zhub`) and, when the `/hub` arm is pending, snaps ONCE to
+  the Hub arrival point (70.7053, 65.0, 64.4698; yaw +pi/2, pitch 0 - the same
+  pose as the Hall snap) and drains the arm. The server no longer teleports
+  (its `teleported` frame disconnected the client). The `/hub` guard accepts
+  realm 1 or 2 while that flag is 1, so `/hub` inside the Hub dimension answers
+  `Already in the Hub.` with no snap, and `/hall` + `/hub` back still snaps
+  once.
 - NOT yet exercised in game: the server Hub dimension was not deployed on the
   dev server during this work (no `hub-dimension` commit on znw main), so the
   portal preview / lead frames and the page-size probe still need a live run.
