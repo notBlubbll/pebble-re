@@ -47,7 +47,8 @@ and rewrites input before the existing dot-command hooks run:
   `Already in the Hub.` notice: no join, no reload, no snap. The flag is 0
   outside the Hall, 1 in OUR Hub and 2 after `/hall`; the tick sets 0 outside
   the Hall, 1 on a Hall entry without a command (portal arrivals) and keeps 2
-  for the real Hall. On 2103 the Hub is also a DIMENSION (key `hub`): the
+  for the real Hall. On 2103 the Hub is also a DIMENSION (key `zhub`, not
+  `hub` - the client folds `hub` into `hall`): the
   native tick sets the same flag 1 there (recognising the realm key) but
   performs no snap - the server places the player at the Hub arrival point,
   so the guard's realm test accepts dimension 2 as well and `/hub` in the Hub

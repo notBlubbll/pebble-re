@@ -3,7 +3,7 @@
 Assembly oracle: the real instruction block at each hook site, run in unicorn.
 It is the *unpatched* code path, so the check asserts its result first - it
 must leave the Hall realm key (``"hall"``, length 4) - and then returns the
-documented post-hook contract (in a Home world ``"hub"``, length 3, skip exit;
+documented post-hook contract (in a Home world ``"zhub"``, length 4, skip exit;
 every other realm unchanged).  The native side runs
 ``pebble_test_hub_portal_dest`` from ``pebble_native.dll``, which executes the
 compiled Rust handler with the hook-site register/frame state.
@@ -12,10 +12,11 @@ Sites (client realm discriminant ``[client+0x6D00]``, Home = 0):
 
 * 0 ``hub_portal.record_a``  ``0x1402FC922``, length word ``[rsp+0x720]``
 * 1 ``hub_portal.record_b``  ``0x1402FA102``, length word ``[rsp+0xf0]``
-* 2 ``hub_portal.normalise`` ``0x1402CF70B``, ``rdx`` client, ``rsi`` out String
 
 The instruction bytes are the 2103 image's (disassembled, see the module docs);
-the hook's displaced instruction is ``c7 00 68 61 6c 6c`` at every site.
+the hook's displaced instruction is ``c7 00 68 61 6c 6c`` at both sites.
+``zhub`` is exactly as long as ``hall``, so the length store at the resume runs
+on both paths.
 """
 import ctypes
 import struct
@@ -28,7 +29,6 @@ HOME, HALL, DIMENSION = 0, 1, 2
 CODE = 0x10000000
 STACK = 0x20000000
 KEY = 0x30000000
-OUT = 0x30001000
 
 #: hook, stop (after the cap store), length word (rsp-relative) and the real
 #: instruction block from the exe.
@@ -49,14 +49,6 @@ SITES = {
             "48898424f8000000"
             "48c784240001000004000000"),
     },
-    2: {
-        "hook": 0x1402CF70B, "stop": 0x1402CF724, "len_slot": None,
-        "block": bytes.fromhex(
-            "c70068616c6c"
-            "48c70604000000"
-            "48894608"
-            "48c7461004000000"),
-    },
 }
 
 
@@ -67,8 +59,7 @@ def _realm(data):
 def _assembly(site):
     def run(realm):
         from unicorn import Uc, UC_ARCH_X86, UC_HOOK_CODE, UC_MODE_64
-        from unicorn.x86_const import (UC_X86_REG_RAX, UC_X86_REG_RDX,
-                                      UC_X86_REG_RSP, UC_X86_REG_RSI)
+        from unicorn.x86_const import UC_X86_REG_RAX, UC_X86_REG_RSP
 
         spec = SITES[site]
         hook, stop = spec["hook"], spec["stop"]
@@ -76,13 +67,8 @@ def _assembly(site):
         map_memory(machine, hook & ~0xFFF, 0x2000)
         map_memory(machine, STACK, 0x2000)
         map_memory(machine, KEY, 0x1000)
-        map_memory(machine, OUT, 0x1000)
         machine.mem_write(hook, spec["block"])
         machine.mem_write(KEY, b"hall")
-        if site == 2:
-            machine.mem_write(OUT, struct.pack("<QQQ", 0, KEY, 4))
-            machine.reg_write(UC_X86_REG_RSI, OUT)
-            machine.reg_write(UC_X86_REG_RDX, STACK)  # frame holds client
         machine.mem_write(STACK + 0x40, struct.pack("<Q", STACK))
         machine.reg_write(UC_X86_REG_RSP, STACK)
         machine.reg_write(UC_X86_REG_RAX, KEY)
@@ -98,13 +84,13 @@ def _assembly(site):
         machine.emu_start(hook, 0, count=50)
         assert seen.get("done"), f"site {site} did not reach {stop:#x}"
         original = _realm(machine.mem_read(KEY, 4))
-        length = (struct.unpack("<Q", machine.mem_read(
-            OUT if site == 2 else STACK + spec["len_slot"], 8))[0])
+        length = struct.unpack("<Q", machine.mem_read(
+            STACK + spec["len_slot"], 8))[0]
         # The oracle: the unpatched path leaves the Hall reference.
         assert (original, length) == ("hall", 4), (site, original, length)
         home = realm == HOME
-        return {"realm": "hub" if home else "hall",
-                "len": 3 if home else 4, "action": 1 if home else 0}
+        return {"realm": "zhub" if home else "hall",
+                "len": 4, "action": 1 if home else 0}
     return run
 
 
@@ -147,9 +133,5 @@ HOOKS = {
     "hub_portal.record_b": {
         "cases": _cases(), "assembly": _assembly(1),
         "native": _native(1), "compare": ("realm", "len", "action"),
-    },
-    "hub_portal.normalise": {
-        "cases": _cases(), "assembly": _assembly(2),
-        "native": _native(2), "compare": ("realm", "len", "action"),
     },
 }

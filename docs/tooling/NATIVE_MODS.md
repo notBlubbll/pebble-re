@@ -303,11 +303,11 @@ incomplete:
 | `styled_chat_format.format` | **default** (proven: the own-echo yellow name, `>>` and head portrait, plain server reply), `call` @ `0x14038EB06` (the Python hook is at `0x14038EB0B`); supersedes `styled-chat-format/stub`, `stub-extra`, `hook` | `manifest/styled_chat_format-2103.json` |
 | `slash_prefix.router` / `.tick` | **default** (router proven: `//copy` delivered as `.copy`; tick proven: the exact Hall spawn pose/yaw and the drained helper counter), `jmp` @ `0x14007898B` / `0x1403434EF`; router supersedes `slash-we-replace`, `slash-we-replace-hook`, tick `tick-hook` + `spawn-helper-4..7` | `manifest/slash_prefix-2103.json` |
 | `summon_1602.dot_s`, `v_trigger.vanish` | 1602 only (`"builds": ["1602"]`) | pebble-re `mods/native/pebble_native` |
-| `hub_portal.record_a`, `hub_portal.record_b`, `hub_portal.normalise` | available, opt-in - the Home portal default-destination rewrite; not proven in game yet (the server Hub dimension was not deployed) | `manifest/hub_portal.json` | pebble-re `mods/native/pebble_native` |
+| `hub_portal.record_a`, `hub_portal.record_b` | available, opt-in - the Home portal default-destination rewrite (Hall -> `zhub`); in-game proof pending | `manifest/hub_portal.json` | pebble-re `mods/native/pebble_native` |
 
-`--native-mods all` on 2103 therefore enables all seventeen hooks: the eleven
+`--native-mods all` on 2103 therefore enables all sixteen hooks: the eleven
 default ones above plus `hub_snowman.rightclick`, `hub_speed.chat`,
-`hub_speed.stat` and the three `hub_portal.*` hooks. A plain launch enables the eleven default hooks only
+`hub_speed.stat` and the two `hub_portal.*` hooks. A plain launch enables the eleven default hooks only
 (`Verified 120 patches from 19 mod(s), skipped 1`, `native: 11 hooks from 9
 mod(s)`); `--no-native` restores the full Python roster (`Verified 148 patches
 from 19 mod(s), skipped 1`).

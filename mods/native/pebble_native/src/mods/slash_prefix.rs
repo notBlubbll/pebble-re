@@ -472,8 +472,9 @@ pub const REALM_KEY_LEN_2103: usize = 0x6D18;
 pub const HOME_REALM: u32 = 0;
 /// `Realm::Dimension { key }`.
 pub const DIMENSION_REALM: u32 = 2;
-/// Our Hub dimension's key on the server.
-pub const HUB_DIMENSION_KEY: &[u8] = b"hub";
+/// Our Hub dimension's key on the server. `zhub`, not `hub`: the realm-key
+/// normaliser folds a key of exactly `hub` into `hall`.
+pub const HUB_DIMENSION_KEY: &[u8] = b"zhub";
 pub const POSITION_OFFSET_2103: usize = 0x19D3C;
 pub const PREVIOUS_OFFSET_2103: usize = 0x19D48;
 pub const VELOCITY_OFFSET_2103: usize = 0x19D54;
@@ -1057,12 +1058,12 @@ mod tests {
         let mut helper = vec![0u8; HUB_FLAG_OFFSET_2103 + 1];
         client[REALM_OFFSET_2103..REALM_OFFSET_2103 + 4]
             .copy_from_slice(&DIMENSION_REALM.to_le_bytes());
-        client[KEY_AT..KEY_AT + 3].copy_from_slice(b"hub");
+        client[KEY_AT..KEY_AT + 4].copy_from_slice(b"zhub");
         let key_ptr = client.as_ptr() as usize + KEY_AT;
         client[REALM_KEY_PTR_2103..REALM_KEY_PTR_2103 + 8]
             .copy_from_slice(&(key_ptr as u64).to_le_bytes());
         client[REALM_KEY_LEN_2103..REALM_KEY_LEN_2103 + 8]
-            .copy_from_slice(&3u64.to_le_bytes());
+            .copy_from_slice(&4u64.to_le_bytes());
         helper[PENDING_OFFSET_2103..PENDING_OFFSET_2103 + 2]
             .copy_from_slice(&5u16.to_le_bytes());
         unsafe {
@@ -1075,12 +1076,15 @@ mod tests {
         assert_eq!(u16::from_le_bytes(
             [helper[PENDING_OFFSET_2103], helper[PENDING_OFFSET_2103 + 1]]), 5);
 
-        // A different dimension is not our Hub.
-        client[KEY_AT..KEY_AT + 3].copy_from_slice(b"abc");
-        unsafe {
-            tick_with(client.as_mut_ptr(), helper.as_mut_ptr(),
-                      &TICK_LAYOUT_2103)
-        };
-        assert_eq!(helper[HUB_FLAG_OFFSET_2103], 0);
+        // A different dimension is not our Hub - and neither is the official
+        // "hub" key, which the client folds into the Hall.
+        for key in [&b"abcd"[..], b"hub\0"] {
+            client[KEY_AT..KEY_AT + 4].copy_from_slice(key);
+            unsafe {
+                tick_with(client.as_mut_ptr(), helper.as_mut_ptr(),
+                          &TICK_LAYOUT_2103)
+            };
+            assert_eq!(helper[HUB_FLAG_OFFSET_2103], 0);
+        }
     }
 }
