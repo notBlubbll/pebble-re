@@ -71,6 +71,58 @@ def snapshot_1602():
     return payload
 
 
+def decode_homes_list(frame):
+    """Decoder for the 2001 `homes` frame, written from the decompiled evidence.
+
+    Mirrors serde's derived Deserialize for ServerMessage::Homes { list: List }
+    in the 2001 binary: List is a struct with the 5 named fields
+    active/worlds/slots/used/test (a JSON object, or a 5-element array),
+    Entry a struct with world/kind/locked, Kind an externally tagged unit enum
+    ("first" | "old" | "extra"). Raises ValueError where serde would error.
+    """
+    if not isinstance(frame, dict) or frame.get("type") != "homes":
+        raise ValueError("not a homes frame")
+    raw = frame["list"]
+
+    def struct(value, fields):
+        if isinstance(value, dict):
+            unknown = set(value) - set(fields)
+            if unknown:
+                raise ValueError(f"unknown field {sorted(unknown)[0]!r}")
+            missing = [f for f in fields if f not in value]
+            if missing:
+                raise ValueError(f"missing field {missing[0]!r}")
+            return [value[f] for f in fields]
+        if isinstance(value, list):
+            if len(value) != len(fields):
+                raise ValueError(f"invalid length {len(value)}, expected struct "
+                                 f"with {len(fields)} elements")
+            return value
+        raise ValueError("expected a struct")
+
+    def uint(value):
+        if type(value) is not int or not 0 <= value < 2**32:
+            raise ValueError(f"expected u32, got {value!r}")
+        return value
+
+    def boolean(value):
+        if type(value) is not bool:
+            raise ValueError(f"expected bool, got {value!r}")
+        return value
+
+    active, worlds, slots, used, test = struct(raw, ("active", "worlds", "slots", "used", "test"))
+    if not isinstance(worlds, list):
+        raise ValueError("worlds is not a sequence")
+    entries = []
+    for entry in worlds:
+        world, kind, locked = struct(entry, ("world", "kind", "locked"))
+        if kind not in ("first", "old", "extra"):
+            raise ValueError(f"unknown variant {kind!r}")
+        entries.append((uint(world), kind, boolean(locked)))
+    return {"active": uint(active), "worlds": entries, "slots": uint(slots),
+            "used": uint(used), "test": boolean(test)}
+
+
 def new_2001_names():
     """Keys of the server's NEW_2001_MESSAGES decision table (single source)."""
     import ast
@@ -185,7 +237,33 @@ class Build2001(unittest.TestCase):
         self.hello(BUILD_2001, name="Fresh")
         self.wire.send({"type": "get_homes"})
         homes = self.wire.until("homes")
-        self.assertEqual(homes["list"], [])
+        # `list` is the List struct, not an array: an empty array makes the
+        # 2001 client fail with "invalid length 0, expected struct List with
+        # 5 elements" and drop the connection.
+        self.assertEqual(list(homes), ["type", "list"])
+        self.assertEqual(list(homes["list"]),
+                         ["active", "worlds", "slots", "used", "test"])
+        entry = homes["list"]["worlds"][0]
+        self.assertEqual(list(entry), ["world", "kind", "locked"])
+        self.assertEqual(homes["list"]["active"], entry["world"])
+        self.assertEqual(entry["kind"], "first")
+        self.assertIs(entry["locked"], False)
+        self.assertEqual(homes["list"]["used"], len(homes["list"]["worlds"]))
+        self.assertLessEqual(homes["list"]["used"], homes["list"]["slots"])
+        self.assertIs(homes["list"]["test"], False)
+        for key in ("active", "slots", "used"):
+            self.assertIs(type(homes["list"][key]), int)
+            self.assertTrue(0 <= homes["list"][key] < 2**32)
+        self.assertIs(type(entry["world"]), int)
+        self.assertTrue(0 <= entry["world"] < 2**32)
+        decoded = decode_homes_list(homes)
+        self.assertEqual(decoded["active"], decoded["worlds"][0][0])
+        # The old reply was a bare array: serde rejects it with
+        # "invalid length 0, expected struct List with 5 elements".
+        with self.assertRaises(ValueError):
+            decode_homes_list({"type": "homes", "list": []})
+        with self.assertRaises(ValueError):
+            decode_homes_list({"type": "homes", "list": {"active": 0}})
 
     def test_edit_blocks_with_o_is_accepted(self):
         welcome = self.hello(BUILD_2001, name="Fresh")

@@ -1340,8 +1340,8 @@ Our handling:
 
 | tag | decision | reply |
 |---|---|---|
-| `get_homes` | implemented | `homes` `{list: []}` |
-| every other new tag | logged, no reply yet | none |
+| `get_homes` | implemented | `homes` `{list: <List>}` (see below) |
+| `switch_home`, `make_home` | logged, no reply yet | none |
 
 `block_motion` and `leaving` are also sent by the live 2001 client although
 they are not in the 40-type static list; they are logged the same way. The
@@ -1353,11 +1353,44 @@ request is never answered with a guessed frame: a malformed reply can be fatal
 to the client, while an unanswered one is merely retried. The full list lives
 in `NEW_2001_MESSAGES` (`_re/server.py`, `GameServer.Handle.cs`).
 
-`get_homes` is answered because its reply shape is established: the serde
-metadata says `struct variant ServerMessage::Homes with 1 element` right after
-the `list` literal. The element shape is not re-derived, so the list is empty
-(one Home per player is a later feature, together with `switch_home` /
-`make_home`).
+#### `homes`
+
+`list` is **not an array**. The 2001 client deserializes it as a serde struct
+named `List` with five required fields; an empty array is rejected with
+`invalid length 0, expected struct List with 5 elements` and the client drops
+the connection (it then reconnects a few times and shows "Lost connection to
+the server"). The shapes, from the 2001 binary (image base `0x140000000`):
+
+```
+ServerMessage::Homes { list: List }
+List  { active: u32, worlds: [Entry], slots: u32, used: u32, test: bool }
+Entry { world: u32, kind: Kind, locked: bool }
+Kind  = "first" | "old" | "extra"        (externally tagged unit enum)
+```
+
+Evidence: the serde metadata `liststruct variant ServerMessage::Homes with 1
+element` (`0x142782988`) is the only field of `Homes`; its `List`
+deserializer is `sub_141045FB0` (its only caller is the Homes arm
+`sub_141084260`), which matches the field names `active`/`worlds`/`slots`/
+`used`/`test` (`0x14277F7B8`-`0x14277F7D8`) and reports `struct List with 5
+elements`; `worlds` deserializes a `Vec` of `Entry` (`sub_1407A5750`), whose
+field matcher (`sub_1411B9BF0`) compares `world` (a u32 via
+`sub_141041F10`), `kind` (`sub_141045760`, variants `first`/`old`/`extra` at
+`0x14277F828`) and `locked` (a bool); the homes menu
+(`src_multiplayer_homes_menu_rs_389`, `0x14045B440`) compares `active` with an
+entry's `world` to label a row "Active", offers "Create" while
+`used < slots`, and shows "No free slots" otherwise.
+
+Both servers answer one Home per player:
+
+```json
+{"type":"homes","list":{"active":1,"worlds":[{"world":1,"kind":"first","locked":false}],"slots":1,"used":1,"test":false}}
+```
+
+`world` is the opaque u32 token the client echoes back in
+`switch_home {world}`; `active` is the token of the active Home. `switch_home`
+and `make_home` are still only logged: the `home_rejected` field shape is not
+re-derived, so no reply is sent rather than a guessed one.
 
 ### New server tags
 

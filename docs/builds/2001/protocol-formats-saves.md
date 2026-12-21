@@ -328,7 +328,8 @@ Applies to `znw_pb-server` (C#, submodule not checked out in this working copy) 
    (`_re/server.py:~6669`, `log(f"  (unhandled {t})")`) silently drops unknown types, so a
    2001 client retries forever on anything that expects a reply. Minimum: log and ignore
    them explicitly (no error frame). Recommended handlers, by feature:
-   - homes: `get_homes`, `switch_home`, `make_home` (and send `homes`/`home_rejected`)
+   - homes: `get_homes`, `switch_home`, `make_home` (and send `homes`/`home_rejected`);
+     the `homes` reply shape is now derived (section 8a)
    - mail: `mailbox` (and `mailbox`, `letter_available`)
    - library/traveler: `put_work`, `fetch_work`, `open_work`, `create_traveler`,
      `send_work`, `publish_work`, `fetch_painting`, `fetch_book`, `tower_book`,
@@ -359,6 +360,46 @@ Applies to `znw_pb-server` (C#, submodule not checked out in this working copy) 
    mailbox/letters, work/traveler boards, market, pantry, fair, fishing, sleepers.
 7. **`homes` tag.** Add it to the server-message name tables if the C# server enumerates
    known ServerMessage tags - it is a new tag whose literal is not in the server pool.
+
+## 8a. The `homes` reply (derived from the 2001 binary)
+
+`list` is not an array. The client's serde code decodes it as a struct named `List`
+with five required fields; an empty array fails with `invalid length 0, expected
+struct List with 5 elements` and the client drops the connection (observed: 4
+reconnects, then "Lost connection to the server").
+
+```
+ServerMessage::Homes { list: List }
+List  { active: u32, worlds: [Entry], slots: u32, used: u32, test: bool }
+Entry { world: u32, kind: Kind, locked: bool }
+Kind  = "first" | "old" | "extra"
+```
+
+Evidence (image base `0x140000000`):
+- `0x142782988` = `liststruct variant ServerMessage::Homes with 1 element` - the
+  merged literal giving both the field name (`list`, len 4) and the serde metadata.
+- `sub_141084260` is the Homes arm (it builds variant index 81) and `sub_141045FB0`
+  is the `List` deserializer (only caller: the Homes arm). `List`'s field names come
+  from the static array at `0x14277F7B8` (`active`,`worlds`,`slots`,`used`,`test`)
+  and the error `struct List with 5 elements`.
+- Field types: `active`/`slots`/`used` go through `sub_141041F10` (an integer
+  visitor that rejects values above `0xffffffff`, i.e. u32); `worlds` through
+  `sub_141146E30` -> `sub_1407A5750` (`Vec<Entry>`); `test` through `sub_1407AFE40`
+  (bool, accepts only the bool content kind).
+- `Entry`: `sub_1411B9BF0` matches `world` (`0x14277F777`), `kind`, `locked`
+  (`0x14277F788`); `world` is deserialized as u32, `kind` by `sub_141045760`
+  (externally tagged enum, names `first`/`old`/`extra` at `0x14277F828`), `locked`
+  as a bool.
+- Consumer: the homes menu `src_multiplayer_homes_menu_rs_389` (`0x14045B440`)
+  compares `active` with each entry's `world` to label a row "Active", offers
+  "Create" while `used < slots` and shows "No free slots" otherwise, and shows
+  "Mirror required" for a locked entry.
+
+`world` is an opaque u32 token; the client echoes it back in `switch_home { world }`.
+One Home per player: `{"active":1,"worlds":[{"world":1,"kind":"first","locked":false}],
+"slots":1,"used":1,"test":false}`. `home_rejected` has one field (`struct variant
+ServerMessage::HomeRejected with 1 element`, `0x1427829D0`), but its field name and
+type are not derived yet, so `switch_home`/`make_home` stay unanswered.
 
 ## 9. Confidence and gaps
 
