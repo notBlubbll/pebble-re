@@ -290,6 +290,19 @@ mirror capability `0x8568`. The old `That command is unavailable in this
 session.` string is gone; the generic 1602 fallback at `0x14006EC8A` prints
 `Unknown command: /<cmd>.`.
 
+Build 2001 (`2026122001`): the same gates in the relocated dispatcher -
+operator block `0x1403F690F`/`0x1403F6918`, `/day` `/night` `0x1403F6ECB`,
+`/time` `/weather` `0x1403F6EF9`/`0x1403F6F02`, `/visit` `0x1403F710D`, local
+test-realm chain `0x1403F6F22` - and the creative inventory at `0x140462620`
+(deny block `0x140462775`, 16 gate branches NOPed, hard denies `0x1404627CC`
+for 314 `MINECART` and bit 0 of the `0x8201580001` bitmap for 637
+`WIZARD_HAT`, catalogue `0x142DF8B58` with 755 entries). 2001 fields:
+creative `0xB354`, operator `0xB357`, creative latch `0xB358`, time
+permission `0x6912`, mirror capability `0x6DB8`, home discriminant `0x6DC0`,
+fly capability `0x1A3E9`. `/time set` has no 2001 entry: the 2001 handler
+(`0x140102B30`) runs the block the 1602 patch forced, with no `test dil,dil`
+gate left to patch.
+
 **Mod:** `tpa-unlocker` (1.2.0, 6 patches)
 
 Bypasses the Magic Mirror capability gates for `/tpa`, the `/tpa` send helper,
@@ -303,8 +316,12 @@ disables it).
   `0x14036DDAE`/`0x1403717CB`.
 - **1602 fields:** mirror capability `0x8568`, home mirror state `0x8570`
   (was `0x3BC0`/`0x3BC8`).
+- **2001 sites:** `/tpa` handler `0x14010447E`, send helper `0x140104992`,
+  visit helper `0x140104B3D`, home gate `0x1403F7FEB`, friends panel
+  `0x140405C9A`/`0x1404090EB`; fields mirror capability `0x6DB8`, home
+  mirror state `0x6DC0`.
 - The `/visit` dispatcher mirror gate is patched by `creative-unlocker`
-  (`0x14006D8EF`), so it is not repeated here.
+  (`0x14006D8EF`, 2001: `0x1403F710D`), so it is not repeated here.
 
 **Mod:** `test-realm` (0.1.0, 1 patch, opt-in/unverified)
 
@@ -312,7 +329,9 @@ Skips the `/test` owner gate (`0x14016B790`, owner byte `client+0x8030`) so
 the client runs its local test-realm scenario instead of printing `The
 private test realm is only available to the server owner.`. The realm switch
 saves/swaps/restores realm state locally; its return path has not been
-exercised in a real client. Use only with a throwaway profile.
+exercised in a real client. Use only with a throwaway profile. In 2001 the
+handler is `0x14019FFA0` and the gate is `0x14019FFB0` (owner byte
+`client+0x67F0`).
 
 ### Experimental `/v`
 
