@@ -53,3 +53,11 @@ Still 1602-only at this commit: `v-trigger`, `tp-command`, `god-mode`,
 
 Details and per-patch tables are in `mods/clientside/PATCHES.md` and
 `docs/tooling/OFFSETS.md`.
+
+## Files
+
+| File | Scope | Baseline doc it extends |
+|---|---|---|
+| [`items.md`](items.md) | item record array, id space, creative catalogue, hard-denied ids, full 2103 table | `docs/builds/2001/items.md`, `docs/src/items/ITEMS.md` |
+| [`blocks.md`](blocks.md) | block registry/lookup/constructor, state decode, copy list | `docs/builds/2001/blocks.md`, `docs/src/blocks/BLOCKS.md` |
+| [`loot-tables.md`](loot-tables.md) | loot roller and tables, chest filter, server impact | `docs/builds/2001/loot-tables.md`, `docs/server/CHESTS.md` |
