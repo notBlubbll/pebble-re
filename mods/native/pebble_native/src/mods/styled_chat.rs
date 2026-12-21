@@ -68,6 +68,20 @@ pub const RESUME_VA: usize = 0x14031E4A6;
 /// Size of one chat entry.
 pub const ENTRY_SIZE: usize = 0xB8;
 
+// Build 2103: the same entry-copy call, moved; `manifest/styled_chat_format-2103.json`
+// overrides the base manifest for that build.
+
+/// The 2103 entry-copy call (the Python hook is at `0x14038EB0B`).
+pub const HOOK_VA_2103: usize = 0x14038EB06;
+/// `call 0x1426443D0` (the 0xB8-byte entry copy).
+pub const ORIGINAL_2103: &[u8] = &[0xE8, 0xC5, 0x58, 0x2B, 0x02];
+/// The Python hook's resume, right after the call.
+pub const RESUME_VA_2103: usize = 0x14038EB0B;
+/// 2103 client allocator entry.
+pub const ALLOC_2103: usize = 0x141AE7E30;
+/// 2103 client deallocator entry.
+pub const DEALLOC_2103: usize = 0x141AE7E40;
+
 // Chat entry fields (Rust `String` = `Vec<u8>`: {cap, ptr, len}).
 pub const TEXT_CAP: usize = 0x00;
 pub const TEXT_PTR: usize = 0x08;
@@ -289,8 +303,35 @@ pub unsafe extern "C" fn pebble_handler_styled_chat_format(
     ACTION_RETURN
 }
 
+/// 2103 handler: performs the displaced entry copy and rewrites it with the
+/// 2103 allocator.
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_styled_chat_format_2103(
+    ctx: *mut Context,
+    _client: *mut u8,
+) -> u32 {
+    if ctx.is_null() {
+        return ACTION_RETURN;
+    }
+    let entry = (*ctx).rcx as *mut u8;
+    let source = (*ctx).rdx as *const u8;
+    let len = (*ctx).r8 as usize;
+    if entry.is_null() || source.is_null() || len == 0 || len > ENTRY_SIZE {
+        return ACTION_RETURN;
+    }
+    core::ptr::copy_nonoverlapping(source, entry, len);
+    if game::module_base() == 0 {
+        return ACTION_RETURN;
+    }
+    let alloc: game::AllocFn = core::mem::transmute(game::va(ALLOC_2103));
+    let dealloc: game::DeallocFn = core::mem::transmute(game::va(DEALLOC_2103));
+    let _ = apply(entry, alloc, dealloc);
+    ACTION_RETURN
+}
+
 extern "C" {
     fn pebble_tramp_styled_chat_format();
+    fn pebble_tramp_styled_chat_format_2103();
 }
 
 /// Export read by the launcher: holds the trampoline address.
@@ -308,6 +349,22 @@ crate::pebble_trampoline!(
     pebble_tramp_styled_chat_format,
     pebble_handler_styled_chat_format,
     PEBBLE_ORIGINAL_STYLED_CHAT_FORMAT
+);
+
+/// 2103 continuation slot: this hook always answers the call, so it is never
+/// read; it exists because the shared trampoline glue takes one.
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_STYLED_CHAT_FORMAT_2103: AtomicU64 = AtomicU64::new(0);
+
+/// 2103 trampoline export read by the launcher.
+#[no_mangle]
+pub static PEBBLE_TRAMP_STYLED_CHAT_FORMAT_2103: unsafe extern "C" fn() =
+    pebble_tramp_styled_chat_format_2103;
+
+crate::pebble_trampoline!(
+    pebble_tramp_styled_chat_format_2103,
+    pebble_handler_styled_chat_format_2103,
+    PEBBLE_ORIGINAL_STYLED_CHAT_FORMAT_2103
 );
 
 /// Test seam for `_re/native_check.py`: [`apply`] on a caller-supplied entry
@@ -556,6 +613,17 @@ mod tests {
         let (name, text, _, _) = run("A \u{bb} B \u{bb} C", 0);
         assert_eq!(name, "\u{a7}eA".as_bytes());
         assert_eq!(text, "\u{a7}eA\u{a7}8>> \u{a7}fB \u{bb} C".as_bytes());
+    }
+
+    #[test]
+    fn documented_2103_addresses_match_the_python_stub() {
+        use crate::game::{rva, IMAGE_BASE};
+        assert_eq!(rva(HOOK_VA_2103), 0x38EB06);
+        assert_eq!(rva(RESUME_VA_2103), 0x38EB0B);
+        assert_eq!(IMAGE_BASE + 0x38EB06, HOOK_VA_2103);
+        assert_eq!(HOOK_VA_2103 + ORIGINAL_2103.len(), RESUME_VA_2103);
+        assert_eq!(ALLOC_2103, 0x141AE7E30);
+        assert_eq!(DEALLOC_2103, 0x141AE7E40);
     }
 
     #[test]

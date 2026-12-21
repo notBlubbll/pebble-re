@@ -239,6 +239,17 @@ def native_mod_dirs(environ=None):
     return found
 
 
+def _is_per_build(path):
+    """True for a per-build override manifest (`<mod>-<build>.json`).
+
+    Same rule as `build.rs`: the last `-` segment is all digits.  Overrides are
+    selected by the launcher for one build and must never be merged as a base
+    manifest (that would duplicate every hook id they share with it).
+    """
+    tail = path.stem.rsplit("-", 1)[-1]
+    return bool(tail) and tail.isdigit()
+
+
 def manifest_sources(environ=None, build=None):
     """``[(path, source_label)]`` per-mod manifest files in merge order.
 
@@ -251,7 +262,7 @@ def manifest_sources(environ=None, build=None):
     sources = []
     if MANIFEST_DIR.is_dir():
         for path in sorted(MANIFEST_DIR.glob("*.json")):
-            if build_id and path.stem.endswith(f"-{build_id}"):
+            if _is_per_build(path):
                 continue
             override = (path.with_name(f"{path.stem}-{build_id}.json")
                         if build_id else None)

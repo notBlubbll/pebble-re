@@ -163,6 +163,8 @@ class Outcome(ctypes.Structure):
         ("damage_amount", ctypes.c_uint32),
         ("damage_arg5", ctypes.c_uint64),
         ("damage_arg6", ctypes.c_uint64),
+        ("damage_arg5_hi", ctypes.c_uint64),
+        ("damage_arg6_hi", ctypes.c_uint64),
         ("damage_rsp_mod16", ctypes.c_uint32),
         ("damage_zero", ctypes.c_ubyte * 16),
         ("damage_cause", ctypes.c_ubyte * 4),
@@ -198,6 +200,203 @@ def _native(dll):
         return result
 
     return run
+
+
+# --------------------------------------------------------------------------- #
+# Build 2103
+# --------------------------------------------------------------------------- #
+#
+# The 2103 stub is the same template with the 2103 field offsets, entered at
+# 0x14313FD33 (rbx = client, rsi = text, rdi = length, al = dispatcher result).
+# Its "epilogue" is the shared handler router at 0x143463D98; the check installs
+# a `jmp chat epilogue` there exactly like the port's own unit test (the router
+# stub belongs to slash-prefix, not to this hook).
+
+RELOC_DELTA = 0x40000000
+
+
+def build_client_2103(base, death_tag=TAG_NONE, death_key=None,
+                      current_tag=NO_TAG, current_key=None, health=20,
+                      dead=0, fly=(0, 0)):
+    b = bridge._B2103
+    image = bytearray(CLIENT_SIZE)
+
+    def put(offset, data):
+        image[offset:offset + len(data)] = data
+
+    def qword(offset, value):
+        put(offset, struct.pack("<Q", value))
+
+    put(b["DEATH_POS"], struct.pack("<3f", 10.0, 20.0, 30.0))
+    qword(b["DEATH_REALM_LEN"], death_tag)
+    if death_key is not None:
+        qword(b["DEATH_REALM_PTR"], base + DEATH_KEY_AT)
+        put(DEATH_KEY_AT, death_key)
+    qword(b["REALM_TAG"], current_tag)
+    if current_key is not None:
+        qword(b["REALM_LEN"], len(current_key))
+        qword(b["REALM_PTR"], base + CURRENT_KEY_AT)
+        put(CURRENT_KEY_AT, current_key)
+    put(b["HEALTH"], struct.pack("<i", health))
+    put(b["DEAD"], bytes([dead]))
+    put(b["FLY_CAPABILITY"], bytes([fly[0]]))
+    put(b["FLY_TOGGLE"], bytes([fly[1]]))
+    return image
+
+
+def _read_pose_2103(memory):
+    b = bridge._B2103
+
+    def floats(offset, count):
+        return struct.unpack(f"<{count}f", memory(offset, count * 4))
+    return {"position": floats(b["POSITION"], 3),
+            "previous": floats(b["PREVIOUS"], 3),
+            "velocity": floats(b["VELOCITY"], 2),
+            "fly": tuple(memory(b["FLY_CAPABILITY"], 2))}
+
+
+def _assembly_2103(text, options, relocated=False):
+    from unicorn import Uc, UC_ARCH_X86, UC_MODE_64, UC_HOOK_CODE
+    from unicorn.x86_const import (UC_X86_REG_RAX, UC_X86_REG_RBX,
+                                   UC_X86_REG_RCX, UC_X86_REG_RDX,
+                                   UC_X86_REG_R8, UC_X86_REG_R9,
+                                   UC_X86_REG_RDI, UC_X86_REG_RSI,
+                                   UC_X86_REG_RSP, UC_X86_REG_RIP)
+
+    b = bridge._B2103
+    shift = RELOC_DELTA if relocated else 0
+    client, stack, text_at = 0x30000000, 0x40001000, 0x50000000
+    stub = b["STUB_ADDRESS"] + shift
+    data = b["DATA_ADDRESS"] + shift
+    router = 0x143463D98 + shift
+    printer = b["PRINTER"] + shift
+    chat_resume = b["CHAT_RESUME"] + shift
+    epilogue = b["EPILOGUE"] + shift
+    damage_resume = b["DAMAGE_RESUME"] + shift
+    machine = Uc(UC_ARCH_X86, UC_MODE_64)
+    for address, size in ((stub & ~0xFFF, 0x2000), (data & ~0xFFF, 0x2000),
+                          (router & ~0xFFF, 0x2000), (client, CLIENT_SIZE),
+                          (stack - 0x1000, 0x4000), (text_at, 0x1000),
+                          (printer & ~0xFFF, 0x2000),
+                          (chat_resume & ~0xFFF, 0x2000),
+                          (epilogue & ~0xFFF, 0x2000),
+                          (damage_resume & ~0xFFF, 0x2000),
+                          ((b["CAUSE"] + shift) & ~0xFFF, 0x2000)):
+        map_memory(machine, address, size)
+    machine.mem_write(b["CAUSE"] + shift, bridge.CAUSE)
+    code, data_bytes = bridge._make_stub_2103(b["STUB_ADDRESS"])
+    machine.mem_write(stub, code)
+    machine.mem_write(data, data_bytes)
+    machine.mem_write(router, b"\xe9" + struct.pack("<i", epilogue - (router + 5)))
+    machine.mem_write(client, bytes(build_client_2103(client, **options)))
+    machine.mem_write(text_at, bytes(text))
+    machine.mem_write(stack + 0x70, struct.pack("<Q", client))
+    machine.reg_write(UC_X86_REG_RBX, client)
+    machine.reg_write(UC_X86_REG_RSI, text_at)
+    machine.reg_write(UC_X86_REG_RDI, len(text))
+    machine.reg_write(UC_X86_REG_RSP, stack)
+    observed = {"prints": [], "damage": None, "end": None}
+
+    def fake_ret(uc):
+        rsp = uc.reg_read(UC_X86_REG_RSP)
+        ret = struct.unpack("<Q", bytes(uc.mem_read(rsp, 8)))[0]
+        uc.reg_write(UC_X86_REG_RSP, rsp + 8)
+        uc.reg_write(UC_X86_REG_RIP, ret)
+
+    def on_instruction(uc, address, size, _user):
+        if address == printer:
+            rcx = uc.reg_read(UC_X86_REG_RCX)
+            rdx = uc.reg_read(UC_X86_REG_RDX)
+            r8 = uc.reg_read(UC_X86_REG_R8)
+            observed["prints"].append((rcx - client, bytes(uc.mem_read(rdx, r8))))
+            fake_ret(uc)
+        elif address == damage_resume:
+            rsp = uc.reg_read(UC_X86_REG_RSP)
+            r8 = uc.reg_read(UC_X86_REG_R8)
+            r9 = uc.reg_read(UC_X86_REG_R9)
+            observed["damage"] = {
+                "client": uc.reg_read(UC_X86_REG_RCX) - client,
+                "amount": uc.reg_read(UC_X86_REG_RDX) & 0xFFFFFFFF,
+                "arg5": struct.unpack("<Q", bytes(uc.mem_read(rsp + 0x20, 8)))[0],
+                "arg6": struct.unpack("<Q", bytes(uc.mem_read(rsp + 0x28, 8)))[0],
+                "arg5_hi": struct.unpack("<Q", bytes(uc.mem_read(rsp + 0x40, 8)))[0],
+                "arg6_hi": struct.unpack("<Q", bytes(uc.mem_read(rsp + 0x48, 8)))[0],
+                "rsp_mod16": rsp % 16,
+                "zero": bytes(uc.mem_read(r8, 16)),
+                "cause": bytes(uc.mem_read(r9, 4)),
+            }
+            cleanup = struct.unpack("<Q", bytes(uc.mem_read(rsp + 0x18, 8)))[0]
+            uc.mem_write(client + b["FLY_CAPABILITY"], b"\x00")
+            uc.mem_write(client + b["FLY_TOGGLE"], b"\x00")
+            uc.reg_write(UC_X86_REG_RSP, rsp + 0x20)
+            uc.reg_write(UC_X86_REG_RIP, cleanup)
+        elif address == chat_resume:
+            if observed["end"] is None:
+                observed["end"] = "resume"
+            uc.emu_stop()
+        elif address == epilogue:
+            observed["end"] = "epilogue"
+            uc.emu_stop()
+
+    machine.hook_add(UC_HOOK_CODE, on_instruction)
+    machine.emu_start(stub, 0, count=4000)
+    result = {"path": 0 if observed["end"] == "resume" else 1,
+              "msg": observed["prints"][0][1] if observed["prints"] else b"",
+              "damage_client": 0, "damage_amount": 0, "damage_arg5": 0,
+              "damage_arg6": 0, "damage_arg5_hi": 0, "damage_arg6_hi": 0,
+              "damage_rsp_mod16": 0,
+              "damage_zero": bytes(16), "damage_cause": bytes(4)}
+    if observed["damage"]:
+        result.update({f"damage_{name}": value
+                       for name, value in observed["damage"].items()})
+    result.update(_read_pose_2103(
+        lambda offset, size: bytes(machine.mem_read(client + offset, size))))
+    return result
+
+
+def _native_2103(dll):
+    lib = ctypes.WinDLL(str(dll))
+    entry = lib.pebble_test_back_command_2103
+    entry.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p,
+                      ctypes.POINTER(Outcome)]
+    entry.restype = ctypes.c_uint32
+
+    def run(text, options, relocated=False):
+        shift = 0x1000 if relocated else 0
+        buffer = (ctypes.c_ubyte * (CLIENT_SIZE + shift))()
+        base = ctypes.addressof(buffer) + shift
+        ctypes.memmove(base, bytes(build_client_2103(base, **options)),
+                       CLIENT_SIZE)
+        line = ctypes.create_string_buffer(bytes(text))
+        out = Outcome()
+        entry(ctypes.cast(line, ctypes.c_void_p), len(text),
+              ctypes.c_void_p(base), ctypes.byref(out))
+        result = {"path": out.path,
+                  "msg": bytes(out.msg[:out.msg_len]),
+                  "damage_client": (out.damage_client - base
+                                    if out.damage_client else 0),
+                  "damage_amount": out.damage_amount,
+                  "damage_arg5": out.damage_arg5,
+                  "damage_arg6": out.damage_arg6,
+                  "damage_arg5_hi": out.damage_arg5_hi,
+                  "damage_arg6_hi": out.damage_arg6_hi,
+                  "damage_rsp_mod16": out.damage_rsp_mod16,
+                  "damage_zero": bytes(out.damage_zero),
+                  "damage_cause": bytes(out.damage_cause)}
+        result.update(_read_pose_2103(
+            lambda offset, size: bytes(buffer[shift + offset:
+                                              shift + offset + size])))
+        return result
+
+    return run
+
+
+def _cases_2103():
+    prepared = []
+    for label, text, options in _cases():
+        prepared.append((f"{label} @base", text, options, False))
+        prepared.append((f"{label} @reloc", text, options, True))
+    return prepared
 
 
 def _cases():
@@ -241,6 +440,17 @@ HOOKS = {
         "native": _native,
         "compare": ("path", "msg", "damage_client", "damage_amount",
                     "damage_arg5", "damage_arg6", "damage_rsp_mod16",
+                    "damage_zero", "damage_cause",
+                    "position", "previous", "velocity", "fly"),
+    },
+    "back_command.chat@2103": {
+        "cases": _cases_2103(),
+        "assembly": _assembly_2103,
+        "native": _native_2103,
+        # The 2103 kill frame carries the damage function's stack arguments at
+        # [rsp+0x40]/[rsp+0x48] (the 1602 frame's 0x20 slots are not written).
+        "compare": ("path", "msg", "damage_client", "damage_amount",
+                    "damage_arg5_hi", "damage_arg6_hi", "damage_rsp_mod16",
                     "damage_zero", "damage_cause",
                     "position", "previous", "velocity", "fly"),
     },

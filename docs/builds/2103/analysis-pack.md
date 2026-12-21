@@ -30,6 +30,29 @@ repo root (`_re/ghidra_proj_2103`, gitignored).
 | `name_pools_2103.md` | message/field name pools and server tag pool, relocated and diffed against 2001 |
 | `key_functions_2103.md` | 2001 key functions relocated into 2103 (shape LCS + panic names), confidence |
 
+## Ghidra database
+
+- project `_re/ghidra_proj_2103` in the repo root (gitignored), program
+  `Pebble-2103.exe`, imported from a byte-identical copy of the 2103 exe.
+- import + full auto-analysis: **7,334 s (~2h02m)** elapsed; analysis itself
+  7,199 s, which hit the 7,200 s per-file timeout, so the tail of the analyzer
+  list was skipped. The database answers queries: `decompile 0x140001420`
+  (`entry`) and `xrefs 0x1404000B0` both work.
+- the first attempt with the default 2 GB heap died with `OutOfMemoryError` in
+  `X86Analyzer` after ~90 min and saved nothing - always set
+  `GHIDRA_HEADLESS_MAXMEM=6G`.
+- biggest analyzers: `WindowsResourceReference` 3,827 s, `Decompiler Switch
+  Analysis` 1,005 s, `x86 Constant Reference Analyzer` 507 s, `Disassemble Entry
+  Points` 363 s, `Aggressive Instruction Finder` 182 s, `Scalar Operand
+  References` 176 s, `Function ID` 149 s.
+- query (from any worktree; the project lives in the main checkout):
+
+  ```powershell
+  python _re\ghidra.py --build 2103 --project-dir C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\Pebble\_re\ghidra_proj_2103 decompile 0x1404000B0
+  ```
+
+  Output lands in `_re/decompiled/2103/` (gitignored).
+
 ## Rust source map: 2001 vs 2103
 
 Same rustc (1.100.1, commit `20ddd01716a87c0fcf06ae4752d85a4abc15bcdf`).
@@ -113,7 +136,10 @@ detail lines are in `key_functions_2103.md`.
 
 The matches agree with the drift report: the chat cluster moved by `-0xA20`
 (hook `0x1400793A2 -> 0x140078982`, inside `0x1400788F0`), the dispatcher family
-by `+0x9D60`, damage/death by `+0x7250`. Data pins (local-command table
+by `+0x9D60`, damage/death by `+0x7250`. The Ghidra 2103 database corroborates
+it independently: `xrefs 0x1404000B0` shows an unconditional call from
+`0x14007899A` inside `FUN_1400788F0` - the relocated chat-submit function calls
+the relocated dispatcher. Data pins (local-command table
 `0x142E0AAB0`, scan `0x1431DD710`) are not functions and cannot be byte-matched
 - the drift report marks them `cave`; the 2103 cave port owns them.
 
