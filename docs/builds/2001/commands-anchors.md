@@ -151,6 +151,26 @@ the cleanup, every other line still takes the plain-chat path.  A leading `.`
 is therefore treated exactly like a leading `/` by the chain's own prefix
 matching (`.foo` and `/foo` are the same command; `//foo` is unchanged).
 
+Live check (2026-12-21, throwaway 2001 client against a local parity server on
+127.0.0.1, mods memory-patched): typing the command set in the normal T-chat
+box gave
+
+- `.godmode` -> the god-mode flag byte (`0x1433F6AAA`) went 0 -> 1; the later
+  `/godmode` made it 1 -> 0 (polled from the live process).
+- `.heal`, `.back`, `.speed 3`, `.tp 100 65 100` -> no chat or cheat frame in
+  the server log.  `.back` printed `No death to go back to.`, `.speed 3`
+  printed `Speed set.` and `.godmode` printed `God mode enabled.`
+  (screenshots).
+- `.tp 100 65 100` -> the streamed pose moved from
+  `(1187.6, 66.0, 1252.5)` to `(100.5, 65.0, 100.5)` with no server
+  `teleported` frame.
+- `hello` -> one `channel_chat` frame with the text `hello`.
+
+Known consequence: a literal `.hub` (and `/hub`, which the chain rewrites to
+`.hub`) is consumed by the chain and never reaches the server, so the server
+does not join the Hall.  `verify_ingame --realm hall` therefore times out on
+2001; use `--realm home` for in-game command checks.
+
 
 
 
