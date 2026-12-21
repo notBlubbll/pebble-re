@@ -125,3 +125,21 @@ Nothing in this folder launches the game; the verification ladder in
 | [`items.md`](items.md) | item record array, id space, creative catalogue, hard-denied ids, full 2103 table | `docs/builds/2001/items.md`, `docs/src/items/ITEMS.md` |
 | [`blocks.md`](blocks.md) | block registry/lookup/constructor, state decode, copy list | `docs/builds/2001/blocks.md`, `docs/src/blocks/BLOCKS.md` |
 | [`loot-tables.md`](loot-tables.md) | loot roller and tables, chest filter, server impact | `docs/builds/2001/loot-tables.md`, `docs/server/CHESTS.md` |
+
+## Chat-family port status (2001 -> 2103)
+
+Verified with `launcher --dry-run --build 2103` against this exe
+(`PEBBLE_EXTRA_MODS` = the znw worktree mods):
+
+| mod | owner | patches | notes |
+|---|---|---:|---|
+| `chat-channels` | pebble-re | 1 | branch `0x14004F08A`, latch `client+0xC969` |
+| `styled-chat-format` | pebble-re | 11 | full re-link incl. the 2103 palette stub |
+| `summon-1602` | pebble-re | 4 | stub `0x142EC3C68`, table `0x142EC5793`, rows 5/6; mobs + critters |
+| `chat-notice` | znw | 20 | Python stub/helper/hook + native `manifest-2103.json` |
+| `hub-night-vision` | znw | 5 | hook `0x1403434E6`, realm byte `client+0x6D00` |
+| `hub-online-list-style` | znw | 5 | wrapper `0x142EC5908`, call `0x1400B9B29` |
+
+Not yet ported: the 1602-only native hooks
+`hub_night_vision.hall_effect` / `hub_online_list_style.self_name` (their
+Python mods are ported).

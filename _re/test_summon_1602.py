@@ -110,56 +110,93 @@ TEXT_2001 = 0x21000000
 STACK_2001 = 0x30008000
 
 
-def run_stub_2001(text, image_base=0x140000000):
-    """Emulate the 2001 handler with the spawn/send/router calls faked.
+_VALUES_2001 = {
+    "stub": bridge._2001_STUB, "code": bridge._STUB_2001, "table": bridge._2001_TABLE,
+    "spawn": bridge._2001_SPAWN, "send": bridge._2001_SEND, "critter": 0x140A889A0,
+    "shared": bridge._2001_SHARED_ROUTER, "miss": bridge._2001_MISS_ROUTER,
+    "position": bridge._2001_POSITION, "container": bridge._2001_CONTAINER,
+    "registry": bridge._2001_REGISTRY, "connection": bridge._2001_CONNECTION,
+    "ping": bridge._2001_PING, "critter_manager": 0x18AB8,
+}
+
+
+def _values_2103():
+    from mods.clientside.src import builds, slash_prefix_1207
+
+    slash = builds.mod_table(slash_prefix_1207, "2103", "slash-prefix")
+    return {
+        "stub": bridge._2103_STUB, "code": bridge._STUB_2103,
+        "table": bridge._2103_TABLE,
+        "spawn": bridge._2103_SPAWN, "send": bridge._2103_SEND,
+        "critter": 0x140B57440,
+        "shared": slash.SHARED_ROUTER_ADDRESS, "miss": slash.MISS_ROUTER_ADDRESS,
+        "position": bridge._2103_POSITION, "container": bridge._2103_CONTAINER,
+        "registry": bridge._2103_REGISTRY, "connection": bridge._2103_CONNECTION,
+        "ping": bridge._2103_PING, "critter_manager": 0x186E8,
+        "image_size": 0x3500000,
+    }
+
+
+_VALUES_2103 = _values_2103()
+
+
+def run_stub_2001(text, image_base=0x140000000, values=None):
+    """Emulate the 2001 (or 2103) handler with the spawn/send/router calls faked.
 
     `image_base` relocates the whole image: every reference in the stub is
     rip-relative or rel32, so the same bytes must keep working at any base.
     """
+    v = _VALUES_2001 if values is None else values
     shift = image_base - 0x140000000
     machine = Uc(UC_ARCH_X86, UC_MODE_64)
-    machine.mem_map(image_base, 0x3400000)
+    machine.mem_map(image_base, v.get("image_size", 0x3400000))
     machine.mem_map(CLIENT_2001, 0x20000)
     machine.mem_map(TEXT_2001, 0x1000)
     machine.mem_map(0x30000000, 0x10000)
-    machine.mem_write(bridge._2001_STUB + shift, bridge._STUB_2001)
-    machine.mem_write(bridge._2001_TABLE + shift, bridge.make_table())
+    machine.mem_write(v["stub"] + shift, v["code"])
+    machine.mem_write(v["table"] + shift, bridge.make_table())
     machine.mem_write(TEXT_2001, text)
     machine.reg_write(UC_X86_REG_RSP, STACK_2001)
     machine.reg_write(UC_X86_REG_RBX, CLIENT_2001)
     machine.reg_write(UC_X86_REG_RSI, TEXT_2001)
     machine.reg_write(UC_X86_REG_RDI, len(text))
-    machine.mem_write(CLIENT_2001 + bridge._2001_POSITION,
+    machine.mem_write(CLIENT_2001 + v["position"],
                       struct.pack("<3f", 10.0, 64.0, 20.0))
     calls = []
     fallback = []
 
     def hook(mu, address, _size, _user):
-        if address in (bridge._2001_SPAWN + shift, bridge._2001_SEND + shift):
+        if address in (v["spawn"] + shift, v["send"] + shift, v["critter"] + shift):
             call_rsp = mu.reg_read(UC_X86_REG_RSP)
             ret = struct.unpack("<Q", mu.mem_read(call_rsp, 8))[0]
             regs = {"rcx": mu.reg_read(UC_X86_REG_RCX),
                     "rdx": mu.reg_read(UC_X86_REG_RDX),
                     "r8": mu.reg_read(UC_X86_REG_R8),
                     "r9": mu.reg_read(UC_X86_REG_R9)}
-            if address == bridge._2001_SPAWN + shift:
+            if address == v["spawn"] + shift:
                 regs["pos"] = struct.unpack("<3f", mu.mem_read(regs["r9"], 12))
+            elif address == v["critter"] + shift:
+                regs["pos"] = struct.unpack("<3f", mu.mem_read(regs["r8"], 12))
             else:
                 regs["payload"] = struct.unpack("<2Q", mu.mem_read(regs["rdx"], 16))
             calls.append((address - shift, regs))
             mu.reg_write(UC_X86_REG_RSP, call_rsp + 8)
             mu.reg_write(UC_X86_REG_RIP, ret)
-        elif address == bridge._2001_SHARED_ROUTER + shift:
+        elif address == v["shared"] + shift:
             calls.append((address - shift, {}))
             mu.emu_stop()
-        elif address == bridge._2001_MISS_ROUTER + shift:
+        elif address == v["miss"] + shift:
             fallback.append((mu.reg_read(UC_X86_REG_RSI),
                              mu.reg_read(UC_X86_REG_RDI)))
             mu.emu_stop()
 
     machine.hook_add(UC_HOOK_CODE, hook)
-    machine.emu_start(bridge._2001_STUB + shift, 0, count=5000)
+    machine.emu_start(v["stub"] + shift, 0, count=5000)
     return calls, fallback
+
+
+def run_stub_2103(text, image_base=0x140000000):
+    return run_stub_2001(text, image_base, values=_VALUES_2103)
 
 
 @unittest.skipIf(Uc is None, "unicorn is not installed")
@@ -197,8 +234,8 @@ class Summon2001StubTests(unittest.TestCase):
         calls, _ = run_stub_2001(b".s 0")
         self.assertEqual(calls[0][1]["r8"], 0)
 
-    def test_critters_and_unknown_names_fall_through(self):
-        for text in (b".s pig", b".s horse", b".s item 1", b".s nope", b".s"):
+    def test_unknown_names_fall_through(self):
+        for text in (b".s item 1", b".s nope", b".s"):
             with self.subTest(text=text):
                 calls, fallback = run_stub_2001(text)
                 self.assertEqual(calls, [])
@@ -217,6 +254,59 @@ class Summon2001StubTests(unittest.TestCase):
         calls, fallback = run_stub_2001(b".s item 1", image_base=base)
         self.assertEqual(calls, [])
         self.assertEqual(fallback, [(TEXT_2001, len(b".s item 1"))])
+
+    def test_critters_spawn_through_the_critter_collection(self):
+        for text, kind in ((b".s pig", 3), (b".s horse", 7), (b".s deer", 8)):
+            with self.subTest(text=text):
+                calls, fallback = run_stub_2001(text)
+                self.assertEqual(fallback, [])
+                self.assertEqual(calls[0][0], _VALUES_2001["critter"])
+                self.assertEqual(calls[0][1]["rcx"],
+                                 CLIENT_2001 + _VALUES_2001["critter_manager"])
+                self.assertEqual(calls[0][1]["rdx"], kind)
+                self.assertEqual(calls[0][1]["pos"], (11.5, 64.0, 21.5))
+                self.assertEqual(calls[1][0], bridge._2001_SEND)
+                self.assertEqual(calls[2][0], bridge._2001_SHARED_ROUTER)
+
+
+@unittest.skipIf(Uc is None, "unicorn is not installed")
+class Summon2103StubTests(unittest.TestCase):
+    def test_stub_and_table_fit_their_caves(self):
+        self.assertLessEqual(len(bridge._STUB_2103), 0x1CD)
+        self.assertLessEqual(len(bridge.make_table()), 0x1E9)
+
+    def test_mob_spawns_and_sends_the_sync_ping(self):
+        calls, fallback = run_stub_2103(b".s Jelly")
+        self.assertEqual(fallback, [])
+        self.assertEqual(calls[0][0], bridge._2103_SPAWN)
+        regs = calls[0][1]
+        self.assertEqual(regs["rcx"], CLIENT_2001 + bridge._2103_CONTAINER)
+        self.assertEqual(regs["rdx"], CLIENT_2001 + bridge._2103_REGISTRY)
+        self.assertEqual(regs["r8"], 4)
+        self.assertEqual(regs["pos"], (11.5, 64.0, 21.5))
+        self.assertEqual(calls[1][0], bridge._2103_SEND)
+        self.assertEqual(calls[1][1]["rcx"], CLIENT_2001 + bridge._2103_CONNECTION)
+        self.assertEqual(calls[1][1]["payload"], (0x69, 0x53594E43))
+        self.assertEqual(calls[2][0], _VALUES_2103["shared"])
+
+    def test_critter_spawns_through_the_collection(self):
+        calls, fallback = run_stub_2103(b".s pig")
+        self.assertEqual(fallback, [])
+        self.assertEqual(calls[0][0], _VALUES_2103["critter"])
+        self.assertEqual(calls[0][1]["rcx"], CLIENT_2001 + _VALUES_2103["critter_manager"])
+        self.assertEqual(calls[0][1]["rdx"], 3)
+        self.assertEqual(calls[0][1]["pos"], (11.5, 64.0, 21.5))
+        self.assertEqual(calls[1][0], bridge._2103_SEND)
+
+    def test_relocated_image_base_keeps_the_handler(self):
+        base = 0x7FF700000000
+        calls, fallback = run_stub_2103(b".summon potling", image_base=base)
+        self.assertEqual(fallback, [])
+        self.assertEqual(calls[0][0], bridge._2103_SPAWN)
+        self.assertEqual(calls[0][1]["r8"], 15)
+        calls, fallback = run_stub_2103(b".s pig", image_base=base)
+        self.assertEqual(fallback, [])
+        self.assertEqual(calls[0][0], _VALUES_2103["critter"])
 
 
 if __name__ == "__main__":

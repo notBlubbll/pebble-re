@@ -158,6 +158,7 @@ The struct was reordered, so these are per-field moves, not one delta. The lower
 rows (position through the roster) come from the command port; see
 [`docs/builds/2001/commands-anchors.md`](../builds/2001/commands-anchors.md#client-fields-2001-used-by-the-family).
 
+
 ### Client field shifts (2103)
 
 2103 keeps the 2001 struct shape with smaller per-group moves. Every row below
@@ -183,6 +184,19 @@ chat-submit function), never by assuming one delta:
 | DeathOrigin realm ptr | 0x19660 | **0x19600** | idem |
 | current realm tag | 0xEB50 | **0xE780** | same `Option` test before the key conversion |
 | current realm key cap/ptr/len | 0xEB68/0xEB70/0xEB78 | **0xE798/0xE7A0/0xE7A8** | the header at 0xE798 is passed to the key conversion; the 2001 doc's cap/ptr/len layout gives the other two (`-0x3D0`) |
+
+Chat-family fields (this port; full evidence in
+`.opencode-findings/2103/port-chat.md`):
+
+| field | 2001 | 2103 | evidence |
+|---|---:|---:|---|
+| chat Vec (cap/ptr/len) | 0x19200/08/10 | **0x19108/10/18** | styled-chat append `0x14038E8C0` |
+| chat-channel latch | 0xC959 | **0xC969** | `cmp byte [rdi+0xC969],0` at `0x14004F083` |
+| connection | 0x6B08 | **0x6A48** | dispatcher `0x140400C64` (same `cmp dword [rax],-1` block) |
+| mob container | 0x4C0 | 0x4C0 | spawner caller `0x14013D3DE` |
+| mob registry | 0xFBF0 | **0xF820** | same caller |
+
+
 
 ### Remote players and realms (2001)
 
