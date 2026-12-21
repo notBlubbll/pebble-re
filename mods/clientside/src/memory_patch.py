@@ -209,9 +209,10 @@ def apply_memory_patches(pid: int, game_bytes: bytes, mods) -> int:
             _write_memory(handle, base + rva, patch)
         # Flush instruction cache over the image (WriteProcessMemory updates
         # data, but a freshly resumed CPU must see the new code bytes).
-        image_size = max(rva + len(p) for rva, _o, p, _l in plan)
-        kernel32.FlushInstructionCache(handle, ctypes.c_void_p(base),
-                                       max(image_size, 0x1000))
+        if plan:
+            image_size = max(rva + len(p) for rva, _o, p, _l in plan)
+            kernel32.FlushInstructionCache(handle, ctypes.c_void_p(base),
+                                           max(image_size, 0x1000))
         return base
     finally:
         kernel32.CloseHandle(handle)

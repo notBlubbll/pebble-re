@@ -60,6 +60,7 @@ then watches for `--duration` seconds. Useful flags:
 
 | flag | effect |
 |---|---|
+| `--build ID` | target a registered build (`1602` default, `2001`); it selects the client install, turns on the 2001 sign-in flow and chat key |
 | `--native-mods IDS` | pass a hook list (or `all`) to the launcher |
 | `--no-extra-mods` | built-in roster only |
 | `--mods-dir DIR` | explicit `.pbmod` packages |
@@ -78,6 +79,43 @@ then watches for `--duration` seconds. Useful flags:
 | `--keep` | leave the client running for debugging |
 
 Exit code 0 is PASS, 1 is FAIL; `--json` prints a machine-readable summary.
+
+## Build 2001
+
+Build `2026122001` is driven the same way (posted messages only), but its
+start-up and menu flow differ:
+
+- **No title-menu sign-in.** Play goes to the server list; selecting the server
+  opens a winit-drawn sign-in form (no child controls). The form's text fields
+  only accept typed text after a posted **left click** focuses them
+  (`WM_MOUSEMOVE` + `WM_LBUTTONDOWN`/`WM_LBUTTONUP` with client coordinates, no
+  `SendInput`, no cursor move), and the Sign in button is a posted click as well.
+  The driver computes the widget positions as fractions of the client area
+  (username/password fields and Sign in), so a resized window still works.
+- **Account safety.** 2001 can fall back to its compiled-in default account
+  (the shared dev account `test`) when no usable account file exists. `bglogin
+  join --build 2001` therefore seeds an unparseable `account-<64 hex>.json`
+  latch, which makes the client show the form instead. The form is then filled
+  with the throwaway `--user` name, and `verify_ingame --build 2001` refuses to
+  continue unless the server log shows a `hello` with that exact name.
+- **Chat.** `T` opens chat (Enter opens the Game Menu in the world); Enter
+  inside the chat box sends. `bglogin command --build 2001` does that.
+- **Startup marker.** There is no `first frame shown` line any more; startup
+  ends with `window presentation submitted` (`saves::first_frame_shown` accepts
+  either). A failed or cancelled start (`could not start`, `start_failed`,
+  `cancelled while loading`) stops the wait with the client's own message.
+- **Startup window.** The splash is now an untitled 480x150 `STATIC` dialog
+  ("Loading Pebble...", "Keep waiting" after 30 s, "Cancel"). It has no title,
+  so the window search ignores it; the real window is still titled `Pebble`.
+- **GPU retry files.** `gpu.lock` / `gpu-attempts.txt` in the saves root are the
+  client's graphics retry bookkeeping. The launcher passes
+  `PEBBLE_NO_DIAGNOSTICS=1` for 2001 and only clears the retry state with
+  `--reset-gpu` (`PEBBLE_RESET_GPU=1`).
+
+```powershell
+python -m mods.clientside.src.verify_ingame --build 2001 --user znwtest2001x `
+    --duration 60 --shots C:\temp\shots --command .home --command .hub
+```
 
 ## What PASS proves
 
