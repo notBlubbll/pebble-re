@@ -24,26 +24,41 @@ def mod_table(module, build=None, source=None, mod=None):
     return builds.mod_table(module, builds.resolve(build, source, strict=False).id, mod)
 
 
-def local_rows(bridge):
-    """Patches claiming this mod's rows in slash-prefix's 2001 command table.
+def local_rows(bridge, target=None):
+    """Patches claiming this mod's rows in slash-prefix's command table.
 
-    A mod declares ``LOCAL_ROWS`` (``(row index, prefix, handler VA)``) in its
-    own BUILDS table; slash-prefix owns the scan and the table cave, so the
-    row patch is just data at a fixed address.  Rows are independent of mod
-    order: slash-prefix never patches the table itself.
+    A mod declares ``LOCAL_ROWS`` (``(row index, prefix, handler VA[, table
+    address])``) in its own BUILDS table; slash-prefix owns the scan and the
+    table cave, so the row patch is just data at a fixed address.  Rows are
+    independent of mod order: slash-prefix never patches the table itself.
+
+    The table address is the row's 4th element when given, else the
+    slash-prefix table of ``target`` (the build being built), else the base
+    build's table - never blindly the 1602 module default for a newer build.
     """
     rows = getattr(bridge, "LOCAL_ROWS", ())
     if not rows:
         return []
     from . import slash_prefix_1207 as slash
 
+    table = None
+    if target is not None:
+        table = builds.mod_table(slash, target.id, "slash-prefix")
+        if table is None:
+            return []
+    default_table = (table.LOCAL_TABLE_ADDRESS if table is not None
+                     else slash.LOCAL_TABLE_ADDRESS)
     patches = []
-    for index, prefix, handler in rows:
+    for row in rows:
+        index, prefix, handler = row[:3]
+        table_address = row[3] if len(row) > 3 else default_table
+        row_address = table_address + index * slash.LOCAL_ROW_SIZE
+        prefix = bytes(prefix).lower()
         patches.append({
-            "name": "local-row-" + bytes(prefix).decode("ascii", "replace"),
-            "va": slash.LOCAL_TABLE_ADDRESS + index * slash.LOCAL_ROW_SIZE,
+            "name": "local-row-" + prefix.decode("ascii", "replace"),
+            "va": row_address,
             "original": bytes(slash.LOCAL_ROW_SIZE),
-            "patch": slash.make_local_row(index, prefix, handler),
+            "patch": slash.make_local_row(index, prefix, handler, table_address),
         })
     return patches
 
@@ -185,7 +200,7 @@ def god_mode(source, build=None):
         {"name": "damage-hook", "va": bridge.DAMAGE_HOOK,
          "original": bridge.DAMAGE_ORIGINAL,
          "patch": bridge.make_damage_jump(bridge.STUB_ADDRESS)},
-    ] + local_rows(bridge)
+    ] + local_rows(bridge, target)
     return {
         "name": "god-mode",
         "version": "0.4.0",
@@ -232,6 +247,17 @@ def slash_prefix(source, worldedit_routing="local", build=None):
     we_stub = bridge.make_we_stub()
     replace_stub = bridge.make_replace_stub(worldedit_routing)
     helper = bridge.make_helper(bridge.load_hall_spawn())
+    helper_patches = []
+    if isinstance(helper, (list, tuple)):
+        helper_patches = [
+            {"name": f"spawn-helper-{index}", "va": va,
+             "original": bytes(len(blob)), "patch": blob}
+            for index, (va, blob) in enumerate(helper)]
+    elif len(helper) != bridge.HELPER_SIZE:
+        raise ValueError("unexpected spawn helper size")
+    else:
+        helper_patches = [{"name": "spawn-helper", "va": bridge.HELPER_ADDRESS,
+                           "original": bytes(len(helper)), "patch": helper}]
     if len(stub) > xspare:
         raise ValueError("slash-prefix stub does not fit .xdata padding")
     if len(spawn_stub) + len(gold_stub) > ispare:
@@ -250,10 +276,8 @@ def slash_prefix(source, worldedit_routing="local", build=None):
     if (bridge.IMAGE_BASE + idata.VirtualAddress + idata.Misc_VirtualSize
             + len(spawn_stub) != bridge.GOLD_STUB_ADDRESS):
         raise ValueError("unexpected gold stub address")
-    if len(helper) != bridge.HELPER_SIZE:
-        raise ValueError("unexpected spawn helper size")
     extra_patches = []
-    if target.id == "2001":
+    if target.id in ("2001", "2103"):
         scan = bridge.LOCAL_SCAN
         scan_offset = pe.get_offset_from_rva(bridge.LOCAL_SCAN_ADDRESS - bridge.IMAGE_BASE)
         table_offset = pe.get_offset_from_rva(bridge.LOCAL_TABLE_ADDRESS - bridge.IMAGE_BASE)
@@ -361,8 +385,7 @@ def slash_prefix(source, worldedit_routing="local", build=None):
              "original": bytes(len(bridge.TRAMPOLINE)), "patch": bridge.TRAMPOLINE},
             {"name": "clear-stub", "va": bridge.CLEAR_STUB_ADDRESS,
              "original": bytes(len(clear_stub)), "patch": clear_stub},
-            {"name": "spawn-helper", "va": bridge.HELPER_ADDRESS,
-             "original": bytes(len(helper)), "patch": helper},
+            *helper_patches,
             {"name": "tick-hook", "va": bridge.TICK_HOOK,
              "original": bridge.TICK_ORIGINAL,
              "patch": bridge.make_tick_jump()},
@@ -402,7 +425,7 @@ def back_command(source, build=None):
              "original": bytes(len(data)), "patch": data},
             {"name": "chat-hook", "va": bridge.CHAT_HOOK,
              "original": bridge.CHAT_ORIGINAL, "patch": bridge.make_hook_jump()},
-        ] + local_rows(bridge),
+        ] + local_rows(bridge, target),
     }
 
 
@@ -669,7 +692,7 @@ def summon_1602(source, build=None):
     if target.id == "2001":
         # No hook patch: slash-prefix's local-command table owns the entry and
         # this mod claims its rows (see local_rows).
-        patches += local_rows(bridge)
+        patches += local_rows(bridge, target)
         description = (
             "Implements /summon <mob> and /s <mob> (and .summon/.s once dot "
             "lines reach the local command chain) by spawning a mob into the "

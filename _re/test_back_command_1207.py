@@ -223,41 +223,51 @@ class BackCommand2001Tests(unittest.TestCase):
     """The 2001 table: hook on the dispatcher result at 0x1400793BF."""
 
     T = bridge._B2001
+    MAKE_STUB = staticmethod(bridge._make_stub_2001)
+    MAKE_HOOK = staticmethod(bridge._make_hook_jump_2001)
+    ROUTER_ADDRESS = 0x1433C5BD4
+    ROUTER_BYTES = None                   # filled from slash's 2001 router
+    SLOT_ADDRESS = 0x1433CD1B2             # the real router reads its site slot
+    CAUSE = 0x142702000
+    CAUSE_OFFSET = 0x975
+    SHIFT = 0
 
     CLIENT = 0x30000000
     STACK = 0x40001000
     TEXT = 0x50000000
-    CAUSE = 0x142702000
 
     def run_stub(self, text, al=0, death_tag=0xFFFFFFFFFFFFFFFE, death_len=0,
                  death_ptr=0, current_tag=0xFFFFFFFFFFFFFFFF, current_len=0,
                  current_ptr=0, health=20, dead=0, fly=(0, 0)):
         h = self.T
-        stub = h["STUB_ADDRESS"]
+        shift = self.SHIFT
+        stub = h["STUB_ADDRESS"] + shift
         machine = Uc(UC_ARCH_X86, UC_MODE_64)
         pages = {}
+        slot = () if self.SLOT_ADDRESS is None else ((self.SLOT_ADDRESS + shift, 0x1000),)
         for address, size in ((stub & ~0xFFF, 0x2000),
-                              (0x1433C5000, 0x2000),
-                              (0x1433CD000, 0x1000),
-                              (h["DATA_ADDRESS"] & ~0xFFF, 0x1000),
+                              (self.ROUTER_ADDRESS + shift, 0x2000),
+                              (h["DATA_ADDRESS"] + shift & ~0xFFF, 0x1000),
+                              *slot,
                               (self.CLIENT, 0x20000),
                               (self.STACK - 0x1000, 0x4000),
                               (self.TEXT, 0x1000),
-                              (self.CAUSE, 0x1000),
-                              (h["PRINTER"] & ~0xFFF, 0x2000),
-                              (h["EPILOGUE"] & ~0xFFF, 0x2000),
-                              (h["CHAT_RESUME"] & ~0xFFF, 0x2000),
-                              (h["DAMAGE_RESUME"] & ~0xFFF, 0x2000)):
+                              (self.CAUSE + shift, 0x1000),
+                              (h["PRINTER"] + shift & ~0xFFF, 0x2000),
+                              (h["EPILOGUE"] + shift & ~0xFFF, 0x2000),
+                              (h["CHAT_RESUME"] + shift & ~0xFFF, 0x2000),
+                              (h["DAMAGE_RESUME"] + shift & ~0xFFF, 0x2000)):
             page = address & ~0xFFF
             pages[page] = max(pages.get(page, 0), size)
         for page, size in pages.items():
             machine.mem_map(page, size)
-        code, data = bridge._make_stub_2001(stub)
+        code, data = self.MAKE_STUB(h["STUB_ADDRESS"])
         machine.mem_write(stub, code)
         from mods.clientside.src import slash_prefix_1207 as slash
-        machine.mem_write(slash.SHARED_ROUTER_ADDRESS, slash._SHARED_ROUTER_2001)
-        machine.mem_write(h["DATA_ADDRESS"], data)
-        machine.mem_write(self.CAUSE + 0x975, b"void")
+        router = self.ROUTER_BYTES or slash._SHARED_ROUTER_2001
+        machine.mem_write(self.ROUTER_ADDRESS + shift, router)
+        machine.mem_write(h["DATA_ADDRESS"] + shift, data)
+        machine.mem_write(self.CAUSE + shift + self.CAUSE_OFFSET, b"void")
         machine.mem_write(self.TEXT, text)
         machine.mem_write(self.TEXT + 0x400, b"hall")
         machine.mem_write(self.TEXT + 0x410, b"home")
@@ -285,7 +295,7 @@ class BackCommand2001Tests(unittest.TestCase):
         observed = {"prints": [], "calls": [], "end": None}
 
         def on_instruction(uc, address, size, _user):
-            if address == h["PRINTER"]:
+            if address == h["PRINTER"] + shift:
                 rcx = uc.reg_read(UC_X86_REG_RCX)
                 rdx = uc.reg_read(UC_X86_REG_RDX)
                 r8 = uc.reg_read(UC_X86_REG_R8)
@@ -294,7 +304,7 @@ class BackCommand2001Tests(unittest.TestCase):
                 ret = struct.unpack("<Q", bytes(uc.mem_read(rsp, 8)))[0]
                 uc.reg_write(UC_X86_REG_RSP, rsp + 8)
                 uc.reg_write(UC_X86_REG_RIP, ret)
-            elif address == h["DAMAGE_RESUME"]:
+            elif address == h["DAMAGE_RESUME"] + shift:
                 rsp = uc.reg_read(UC_X86_REG_RSP)
                 observed["calls"].append({
                     "client": uc.reg_read(UC_X86_REG_RCX),
@@ -312,13 +322,13 @@ class BackCommand2001Tests(unittest.TestCase):
                 machine.mem_write(self.CLIENT + h["FLY_TOGGLE"], b"\x00")
                 uc.reg_write(UC_X86_REG_RSP, rsp + 0x20)
                 uc.reg_write(UC_X86_REG_RIP, cleanup)
-            elif address == h["CHAT_RESUME"]:
+            elif address == h["CHAT_RESUME"] + shift:
                 observed["end"] = "resume"
                 observed["resume"] = (uc.reg_read(UC_X86_REG_RBX),
                                       uc.reg_read(UC_X86_REG_RSI),
                                       uc.reg_read(UC_X86_REG_RDI))
                 uc.emu_stop()
-            elif address == h["EPILOGUE"]:
+            elif address == h["EPILOGUE"] + shift:
                 observed["end"] = "epilogue"
                 uc.emu_stop()
 
@@ -341,17 +351,17 @@ class BackCommand2001Tests(unittest.TestCase):
         self.assertEqual(h["DEATH_REALM_PTR"], 0x19660)
         self.assertEqual(h["REALM_TAG"], 0xEB50)
         self.assertEqual(h["DAMAGE_RESUME"], 0x140300766)
-        hook = bridge._make_hook_jump_2001()
+        hook = self.MAKE_HOOK()
         self.assertEqual(len(hook), len(h["CHAT_ORIGINAL"]))
         self.assertEqual(hook[0], 0xE9)
         self.assertEqual(h["CHAT_HOOK"] + 5 + struct.unpack("<i", hook[1:5])[0],
                          h["STUB_ADDRESS"])
-        code, data = bridge._make_stub_2001(h["STUB_ADDRESS"])
+        code, data = self.MAKE_STUB(h["STUB_ADDRESS"])
         self.assertLessEqual(len(code), h["STUB_LIMIT"])
         self.assertLessEqual(len(data), h["DATA_LIMIT"])
 
     def test_2001_kill_calls_past_the_god_mode_entry(self):
-        code, _data = bridge._make_stub_2001(self.T["STUB_ADDRESS"])
+        code, _data = self.MAKE_STUB(self.T["STUB_ADDRESS"])
         targets = []
         for i in range(len(code) - 5):
             if code[i] in (0xE8, 0xE9):
@@ -428,3 +438,50 @@ class BackCommand2001Tests(unittest.TestCase):
         result = self.run_stub(b".kill", dead=1)
         self.assertEqual(result["calls"], [])
         self.assertEqual(result["end"], "epilogue")
+
+@unittest.skipIf(Uc is None, "unicorn package not installed")
+class BackCommand2103Tests(BackCommand2001Tests):
+    """The 2103 table: same chain shape, re-derived sites and client fields."""
+
+    T = bridge._B2103
+    MAKE_STUB = staticmethod(bridge._make_stub_2103)
+    MAKE_HOOK = staticmethod(bridge._make_hook_jump_2103)
+    ROUTER_ADDRESS = 0x143463D98
+    ROUTER_BYTES = b"\xe9" + struct.pack("<i", bridge._B2103["EPILOGUE"] - (0x143463D98 + 5))
+    SLOT_ADDRESS = None                   # the test router is a plain rel32 jump
+    CAUSE = 0x142786000
+    CAUSE_OFFSET = 0xED5
+    SHIFT = 0
+
+    def test_2001_layout_and_hook(self):     # overrides the 2001-specific asserts
+        h = self.T
+        self.assertEqual(h["DEATH_POS"], 0x195E8)
+        self.assertEqual(h["DEATH_REALM_LEN"], 0x195F8)
+        self.assertEqual(h["DEATH_REALM_PTR"], 0x19600)
+        self.assertEqual(h["REALM_TAG"], 0xE780)
+        self.assertEqual(h["REALM_PTR"], 0xE7A0)
+        self.assertEqual(h["REALM_LEN"], 0xE7A8)
+        self.assertEqual(h["DAMAGE_RESUME"], 0x1403079B6)
+        self.assertEqual(h["CHAT_HOOK"], 0x14007899F)
+        hook = self.MAKE_HOOK()
+        self.assertEqual(len(hook), len(h["CHAT_ORIGINAL"]))
+        self.assertEqual(hook[0], 0xE9)
+        self.assertEqual(h["CHAT_HOOK"] + 5 + struct.unpack("<i", hook[1:5])[0],
+                         h["STUB_ADDRESS"])
+        code, data = self.MAKE_STUB(h["STUB_ADDRESS"])
+        self.assertLessEqual(len(code), h["STUB_LIMIT"])
+        self.assertLessEqual(len(data), h["DATA_LIMIT"])
+
+    def test_2103_relocated_base(self):
+        # The loader relocates code, not patch data: every stub reference is
+        # rel32/row-relative, so the same bytes must work at any base.
+        self.SHIFT = 0x7FF700000000 - 0x140000000
+        result = self.run_stub(b".back", death_tag=0xFFFFFFFFFFFFFFFF)
+        self.assertEqual([msg for _c, msg in result["prints"]], [bridge.MSG_OK])
+        self.assertEqual(result["position"], (10.0, 20.5, 30.0))
+        killed = self.run_stub(b".kill", health=7, fly=(1, 1))
+        self.assertEqual(len(killed["calls"]), 1)
+        self.assertEqual(killed["calls"][0]["cause"], b"void")
+        self.assertEqual(killed["fly"], (1, 1))
+        plain = self.run_stub(b"hello")
+        self.assertEqual(plain["end"], "resume")

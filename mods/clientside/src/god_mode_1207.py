@@ -156,21 +156,57 @@ class _Emit:
 from .slash_prefix_1207 import LOCAL_ROWS as _SLASH_LOCAL_ROWS  # noqa: E402
 from .slash_prefix_1207 import SHARED_ROUTER_ADDRESS as _SHARED_ROUTER  # noqa: E402
 
+_2103_SHA256 = "3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada"
+
+#: 2103 addresses, client fields and hook sites (see
+#: .opencode-findings/2103/port-gods.md and docs/tooling/OFFSETS.md).
+#: Every entry was re-derived from the 2103 pseudocode/bytes, never copied.
+_H2103 = {
+    "SOURCE_SHA256": _2103_SHA256,
+    # chat hook: the plain-chat display path of chat-submit 0x1400788F0,
+    # right before the 8-byte `lea rax,[rsp+0x190]` (0x140078A46) that ends
+    # exactly at slash-prefix's declined-dot mark hook (0x140078A4E).
+    "CHAT_HOOK": 0x140078A46,
+    "CHAT_ORIGINAL": bytes.fromhex("488d842490010000"),   # lea rax,[rsp+0x190]
+    "CHAT_NEXT": 0x140078A4E,                              # mov [rsp+0x3c0],rax
+    # damage hook: the player damage/death function, prologue push r15/r14/r13,
+    # rcx = client at entry (0x1403079B0).
+    "DAMAGE_HOOK": 0x1403079B0,
+    "DAMAGE_ORIGINAL": bytes.fromhex("415741564155"),
+    "DAMAGE_RESUME": 0x1403079B6,
+    "STUB_ADDRESS": 0x143463B10,            # reloc_tail 0x143463A00 + 0x110 (caves.py)
+    "DAMAGE_OFFSET": 0x13C,
+    "FLAG_OFFSET": 0x19B,
+    "REALM_OFFSET": 0x6D00,                  # 2001 0x6DC0, -0xC0 (damage pseudocode)
+    "HEALTH_OFFSET": 0x19D90,                # 2001 0x19DF0, -0x60
+    # max-health getter: the 2103 twin of 2001's 0x1400E96C0, at the same
+    # `mov edi,[rsi+health]; mov rcx,rsi; call; cmp edi,eax` site
+    # (0x140077FE3..) as 2001's 0x140078A93.. site.
+    "MAX_HEALTH": 0x1400E94F0,
+    "PRINTER": 0x14032BDB0,                  # 2001 0x1403243D0, same display call
+    "EPILOGUE": 0x140078DE8,                 # `je/jne` target of both chat hooks
+    # shared handler return router: reloc_tail + 0x398 (slash-prefix layout).
+    "SHARED_ROUTER": 0x143463D98,
+    "LOCAL_ROWS": (
+        (_SLASH_LOCAL_ROWS["godmode"], b"godmode", 0x143463B10, 0x142EC53AC),
+        (_SLASH_LOCAL_ROWS["god"], b"god", 0x143463B10, 0x142EC53AC),
+        (_SLASH_LOCAL_ROWS["heal"], b"heal", 0x143463B10, 0x142EC53AC),
+    ),
+}
+
 
 _MSG_ENABLED = b"\xc2\xa7aGod mode enabled."
 _MSG_DISABLED = b"\xc2\xa7cGod mode disabled."
 _MSG_HEALED = b"\xc2\xa7aHealed."
 
 
-def _build_stub_2001():
-    """The 2001 god-mode stub: chat entry, damage entry, flag and messages.
+def _build_stub(h, shared_router):
+    """One build's god-mode stub: chat entry, damage entry, flag and messages.
 
-    Chat entry contract (2001 chat-submit 0x140079310): rsi = text, rdi = len,
+    Chat entry contract (the chat-submit function): rsi = text, rdi = len,
     rbx = client.  Damage entry: rcx = client.  The flag byte sits at
-    ``FLAG_OFFSET`` inside the stub (the .reloc mapped tail is writable at
-    runtime).
+    ``FLAG_OFFSET`` inside the stub (the mapped tail is writable at runtime).
     """
-    h = _H2001
     a = _Emit(h["STUB_ADDRESS"])
     a.emit("4885ff")                       # test rdi,rdi
     a.jcc("84", "replay_chat")
@@ -276,10 +312,11 @@ def _build_stub_2001():
     a.jmp("shared_router")
     return a.finish({"chat_epilogue": h["EPILOGUE"], "chat_next": h["CHAT_NEXT"],
                      "damage_resume": h["DAMAGE_RESUME"],
-                     "shared_router": _SHARED_ROUTER})
+                     "shared_router": shared_router})
 
 
-_STUB_2001 = _build_stub_2001()
+_STUB_2001 = _build_stub(_H2001, _SHARED_ROUTER)
+_STUB_2103 = _build_stub(_H2103, _H2103["SHARED_ROUTER"])
 
 
 def make_stub_2001(address=_H2001["STUB_ADDRESS"]):
@@ -288,13 +325,35 @@ def make_stub_2001(address=_H2001["STUB_ADDRESS"]):
     return _STUB_2001
 
 
+def _make_chat_jump(h):
+    return relative(b"\xe9", h["CHAT_HOOK"], h["STUB_ADDRESS"]) + b"\x90" * (
+        len(h["CHAT_ORIGINAL"]) - 5)
+
+
+def _make_damage_jump(h):
+    return relative(b"\xe9", h["DAMAGE_HOOK"], h["STUB_ADDRESS"] + h["DAMAGE_OFFSET"]) + b"\x90"
+
+
 def make_chat_jump_2001(address=_H2001["STUB_ADDRESS"]):
-    return relative(b"\xe9", _H2001["CHAT_HOOK"], address) + b"\x90" * (
-        len(_H2001["CHAT_ORIGINAL"]) - 5)
+    return _make_chat_jump(_H2001)
 
 
 def make_damage_jump_2001(address=_H2001["STUB_ADDRESS"]):
-    return relative(b"\xe9", _H2001["DAMAGE_HOOK"], address + _H2001["DAMAGE_OFFSET"]) + b"\x90"
+    return _make_damage_jump(_H2001)
+
+
+def make_stub_2103(address=_H2103["STUB_ADDRESS"]):
+    if address != _H2103["STUB_ADDRESS"]:
+        raise ValueError("2103 god-mode stub is assembled for the fixed .reloc tail address")
+    return _STUB_2103
+
+
+def make_chat_jump_2103(address=_H2103["STUB_ADDRESS"]):
+    return _make_chat_jump(_H2103)
+
+
+def make_damage_jump_2103(address=_H2103["STUB_ADDRESS"]):
+    return _make_damage_jump(_H2103)
 
 
 from .slash_prefix_1207 import LOCAL_ROWS as _SLASH_LOCAL_ROWS
@@ -330,6 +389,27 @@ BUILDS = {
         "make_stub": make_stub_2001,
         "make_chat_jump": make_chat_jump_2001,
         "make_damage_jump": make_damage_jump_2001,
+    },
+    "2103": {
+        "SOURCE_SHA256": _H2103["SOURCE_SHA256"],
+        "CHAT_HOOK": _H2103["CHAT_HOOK"],
+        "CHAT_ORIGINAL": _H2103["CHAT_ORIGINAL"],
+        "CHAT_NEXT": _H2103["CHAT_NEXT"],
+        "DAMAGE_HOOK": _H2103["DAMAGE_HOOK"],
+        "DAMAGE_ORIGINAL": _H2103["DAMAGE_ORIGINAL"],
+        "DAMAGE_RESUME": _H2103["DAMAGE_RESUME"],
+        "STUB_ADDRESS": _H2103["STUB_ADDRESS"],
+        "DAMAGE_OFFSET": _H2103["DAMAGE_OFFSET"],
+        "FLAG_OFFSET": _H2103["FLAG_OFFSET"],
+        "REALM_OFFSET": _H2103["REALM_OFFSET"],
+        "HEALTH_OFFSET": _H2103["HEALTH_OFFSET"],
+        "MAX_HEALTH": _H2103["MAX_HEALTH"],
+        "PRINTER": _H2103["PRINTER"],
+        "EPILOGUE": _H2103["EPILOGUE"],
+        "LOCAL_ROWS": _H2103["LOCAL_ROWS"],
+        "make_stub": make_stub_2103,
+        "make_chat_jump": make_chat_jump_2103,
+        "make_damage_jump": make_damage_jump_2103,
     },
 }
 
