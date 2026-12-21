@@ -20,6 +20,22 @@ POSE_MOTION_BRANCH_ORIGINAL = bytes.fromhex("750e")  # jne 0x1403b787d (skip mot
 POSE_MOTION_BRANCH_PATCH = b"\x90" * len(POSE_MOTION_BRANCH_ORIGINAL)
 
 
+_2001_SHA256 = "25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816"
+
+#: Build 2001: the pose/motion branch in the 2001 pose builder 0x1403F60xx.
+#: The latch is client+0xC68A (written by the PBMOTN v4 handler at
+#: 0x1403DF737); the branch at 0x1403F6144 selects the bare `pose` variant
+#: 0x5F when clear and the motion path (packer call 0x140226340, variant
+#: 0x60) when set.  NOPing it always takes the motion path, as in 1602.
+BUILDS = {
+    "2001": {
+        "SOURCE_SHA256": _2001_SHA256,
+        "POSE_MOTION_BRANCH_VA": 0x1403F6144,
+        "POSE_MOTION_BRANCH_ORIGINAL": bytes.fromhex("742a"),   # je 0x1403F6170
+    },
+}
+
+
 def make_patch():
     return POSE_MOTION_BRANCH_PATCH
 

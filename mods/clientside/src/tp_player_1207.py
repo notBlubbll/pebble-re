@@ -278,6 +278,114 @@ def make_hook_jump(address=PLAYER_STUB_ADDRESS):
     return b"\xe9" + struct.pack("<i", address - (HOOK + 5))
 
 
+# --------------------------------------------------------------------------- #
+# build 2001: the chat chain was refactored (hook 0x1400793A2, rax = text,
+# rdx = length, rbx = client).  The remote-player render entry the 1602 stub
+# reads (client+0x1180/+0x1188, id at entry+0x58/+0x60, pose at entry-0x10) has
+# no evidenced 2001 location yet, so the name form is not ported: the 2001
+# player stub only recognizes `.tp <one name token>` and says so; the
+# coordinate form (tp_bridge) still handles `.tp x y z`.
+# --------------------------------------------------------------------------- #
+from .slash_prefix_1207 import _Asm as _Asm2001  # noqa: E402
+
+_TPP2001 = {
+    "HOOK": 0x1400793A2,
+    "PLAYER_STUB_ADDRESS": 0x1430DAE73,       # .rdata zero run (0x303)
+    "PLAYER_STUB_LIMIT": 0x303,
+    "PLAYER_DATA_ADDRESS": 0x142FE2D4D,       # neighbouring .rdata zero run (0x24B)
+    "PLAYER_DATA_LIMIT": 0x24B,
+    "COORD_STUB": 0x1433F6800,
+    "EPILOGUE": 0x140079808,
+    "PRINTER": 0x1403243D0,
+    "MSG": b"\xc2\xa7c.tp <player> is not available on this build.",
+}
+
+
+def _make_player_stub_2001(address):
+    if address != _TPP2001["PLAYER_STUB_ADDRESS"]:
+        raise ValueError("tp player stub is assembled for the fixed 2001 .rdata address")
+    a = _Asm2001(address)
+    a.emit("50")                       # push rax
+    a.emit("52")                       # push rdx
+    a.emit("4883fa05")                 # cmp rdx, 5
+    a.jcc("82", "fall")                # jb fall
+    a.emit("4989c2")                   # mov r10, rax
+    a.emit("4989d3")                   # mov r11, rdx
+    a.emit("418b02")                   # mov eax, [r10]
+    a.emit("0d20202020")               # or eax, 0x20202020
+    a.emit("3d2e747020")               # cmp eax, '.tp '
+    a.jcc("84", "prefix")              # je
+    a.emit("3d2f747020")               # cmp eax, '/tp '
+    a.jcc("85", "fall")                # jne fall
+    a.label("prefix")
+    a.emit("4983c204")                 # add r10, 4
+    a.emit("4983eb04")                 # sub r11, 4
+    a.emit("4531c9")                   # xor r9d, r9d
+    a.label("loop")
+    a.emit("4d85db")                   # test r11, r11
+    a.jcc("84", "done")                # jz done
+    a.emit("418a02")                   # mov al, [r10]
+    a.emit("3c20")                     # cmp al, ' '
+    a.jcc("84", "adv")                 # je
+    a.emit("3c09")                     # cmp al, 9
+    a.jcc("84", "adv")                 # je
+    a.emit("41ffc1")                   # inc r9d
+    a.emit("4183f902")                 # cmp r9d, 2
+    a.jcc("83", "fall")                # jae fall
+    a.label("tok")
+    a.emit("4d85db")                   # test r11, r11
+    a.jcc("84", "done")                # jz done
+    a.emit("418a02")                   # mov al, [r10]
+    a.emit("3c20")                     # cmp al, ' '
+    a.jcc("84", "adv")                 # je
+    a.emit("3c09")                     # cmp al, 9
+    a.jcc("84", "adv")                 # je
+    a.emit("49ffc2")                   # inc r10
+    a.emit("49ffcb")                   # dec r11
+    a.jmp("tok")
+    a.label("adv")
+    a.emit("49ffc2")                   # inc r10
+    a.emit("49ffcb")                   # dec r11
+    a.jmp("loop")
+    a.label("done")
+    a.emit("4183f901")                 # cmp r9d, 1
+    a.jcc("85", "fall")                # jne fall
+    a.emit("4889d9")                   # mov rcx, rbx
+    a.lea("rdx", "msg")
+    a.emit("41b8" + struct.pack("<I", len(_TPP2001["MSG"])).hex())   # mov r8d, len
+    a.call(_TPP2001["PRINTER"])
+    a.jmp("epilogue")
+    a.label("fall")
+    a.emit("5a")                       # pop rdx
+    a.emit("58")                       # pop rax
+    a.jmp("coord")
+    a.label("epilogue")
+    a.jmp("epilogue_abs")
+    code = a.finish({"msg": _TPP2001["PLAYER_DATA_ADDRESS"],
+                     "coord": _TPP2001["COORD_STUB"],
+                     "epilogue_abs": _TPP2001["EPILOGUE"]})
+    return code, _TPP2001["MSG"]
+
+
+def _make_hook_jump_2001():
+    return (b"\xe9" + struct.pack("<i", _TPP2001["PLAYER_STUB_ADDRESS"] - (_TPP2001["HOOK"] + 5))
+            + b"\x90" * 4)
+
+
+BUILDS = {
+    "2001": {
+        "SOURCE_SHA256": "25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816",
+        "HOOK": _TPP2001["HOOK"],
+        "PLAYER_STUB_ADDRESS": _TPP2001["PLAYER_STUB_ADDRESS"],
+        "PLAYER_STUB_LIMIT": _TPP2001["PLAYER_STUB_LIMIT"],
+        "PLAYER_DATA_ADDRESS": _TPP2001["PLAYER_DATA_ADDRESS"],
+        "PLAYER_DATA_LIMIT": _TPP2001["PLAYER_DATA_LIMIT"],
+        "make_player_stub": _make_player_stub_2001,
+        "make_hook_jump": _make_hook_jump_2001,
+    },
+}
+
+
 def patch_image(source):
     """Apply the whole tp-command 0.3.0 mod: coordinate stub, player stub, hook."""
     import hashlib

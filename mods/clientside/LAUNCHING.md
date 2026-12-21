@@ -23,7 +23,32 @@ Without overrides, `python -m mods.clientside.src.launcher` (or
   pointing at another install.
 - **cache** (`--cache`): `%TEMP%\opencode\pbmod-cache`, used only by `--copy`.
 - **saves** (`--saves`): unset by default; `--local` sets
-  `<repo>\_re\local-profile`.
+  `<repo>\_re\local-profile` for the default build. With `--build 2001` (or any
+  non-default build) `--local` refuses to guess: pass an explicit throwaway
+  `--saves` root, because a 2001 client can sign in with its built-in default
+  account (`test`, the user's account on our dev server).
+
+## Build switch (`--build`)
+
+`--build ID` targets a registered build (`mods/clientside/src/builds.py`:
+`1602`, `2001`); without it the build is identified from `--game`'s SHA-256.
+For `2001` the launcher
+
+- resolves `--game`/`--assets` from the 2001 build when they are not given
+  (`%TEMP%\opencode\Pebble-2001\Pebble` here),
+- exports `PEBBLE_NO_DIAGNOSTICS=1` so the client's startup diagnostics
+  (`/api/startup/v1`) never report a private-server launch to the vendor,
+- passes `--reset-gpu` (`PEBBLE_RESET_GPU=1`) only when asked, to clear a stuck
+  `gpu.lock` / `gpu-attempts.txt` retry state,
+- skips the 1602 autologin (`--autologin`): 2001's sign-in form is driven by
+  `bglogin join --build 2001` instead,
+- loads only the mods that declare a 2001 table (`skipped <mod>: no table for
+  build 2001` otherwise), so today it runs the client essentially vanilla.
+
+```powershell
+python -m mods.clientside.src.launcher --dry-run --build 2001 --game "$env:TEMP\opencode\Pebble-2001\Pebble\Pebble.exe"
+python -m mods.clientside.src.launcher --launch --build 2001 --local --saves "$env:TEMP\throwaway-2001"
+```
 
 With no action flag, the launcher behaves as `--list`.
 

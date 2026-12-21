@@ -120,6 +120,14 @@ validation, world state, and damage it chooses to send.
   `0x1400CF400`; realm discriminant `0x8570`. The damage hook also returns
   immediately in the Hall (`0x8570 == 1`). The 1207 max-health routine was
   `0x1400C61D0` and the damage hook `0x1401FE480`.
+- **2001 anchors:** chat hook `0x140079466` (plain-chat path entry in the
+  chat-submit function `0x140079310`, replayed continuation `0x14007946E`);
+  damage hook `0x140300760` (resume `0x140300766`, the player damage/death
+  function - the mob damage core is `0x140AC82F0`); health field `0x19DF0`;
+  max-health routine `0x1400E96C0` (called with the client and compared
+  against `[client+0x19DF0]`); realm discriminant `0x6DC0`; printer
+  `0x1403243D0`; epilogue `0x140079808`; stub `0x1433F6910` (`.reloc` mapped
+  tail `+0x110`).
 
 ### `.back` / `.kill`
 
@@ -188,6 +196,12 @@ validation, world state, and damage it chooses to send.
 - Without `tp-command`, the proxy can parse `.tp` and reply, but the stock
   client ignores its own id in pose frames, so the proxy alone does not
   reliably move the player.
+- **Build 2001:** `.tp x y z` is ported (hook `0x1400793A2`, teleport routine
+  `0x14007C050`, stub in the `.reloc` mapped tail at `0x1433F6800`). The
+  one-token `.tp <player>` form is **not ported**: the 2001 remote-player
+  render entry has no evidenced location, so the 2001 player stub only prints
+  `.tp <player> is not available on this build.` and the name form is left
+  alone.
 - **1602 anchors:** hook `0x14003FB60` (offline arm `0x140041696`);
   `tp.teleport_routine = 0x14006F1C0` (was `0x140077E20`). Position /
   previous / velocity are `0x14550` / `0x1455C` / `0x14568` (was
@@ -264,6 +278,13 @@ proxy's item-entity mirror.
   `.give`, `/godmode` -> `.godmode`, `/speed 2` -> `.speed 2`, `/heal` ->
   `.heal`, `/go` -> `.go`, etc. `//<command>` strips one leading slash and
   reaches the stock vanilla dispatcher.
+- **Build 2001 anchors:** chat-submit `0x140079310` (main hook
+  `0x14007938D`, WorldEdit router `0x1400793AB`), Hall discriminant `0x6DC0`,
+  fly capability `0x1A3E9`, fly toggle `0x19E57`, coins `0xD6E8`, mode apply
+  `0x140387750`, clearchat literal `0x1426ADE31`, `/hub` tick hook
+  `0x14033B87F` (resume `0x14033B886`), player position `0x19D9C`, yaw
+  `0x19DC0`, pitch `0x19DC4`. The spectator byte (`0xB551` in 1602) has no
+  evidenced 2001 location, so `/c` and `/s` do not clear it on that build.
 
 ### Creative / gate unlock mods
 
@@ -358,6 +379,10 @@ handler is `0x14019FFA0` and the gate is `0x14019FFB0` (owner byte
 - NOPs the branch at `0x140047CFD` so Global/World/Friends selections are sent
   as `channel_chat` with their `global`/`friends` flags instead of untagged
   `chat`. The per-process latch is `client+0xB982`.
+- Build 2001: branch `0x14004FBBC` (`je 0x140051DF1`), latch `client+0xC959`
+  (set by the `PBCHST` v4 handler at `0x1403E23C2`), channel flags
+  `client+0x18A93`/`0x18A94`; tag `0x4C` is the channel-aware frame and `0x49`
+  the untagged one.
 
 The server notice / marker handling (`0x01 0x02` chat lines, killall and the
 extension marker table) is the server-owned `chat_notice` mod in
@@ -372,6 +397,9 @@ see "Extra mods".
   `pose_motion` (variant `0x4D`) with the packed motion u64, including head
   pitch. The local server's +1 pong reply already enables this, so the mod is
   redundant but harmless.
+- Build 2001: branch `0x1403F6144` (`je 0x1403F6170`), latch `client+0xC68A`
+  (set by the `PBMOTN` v4 handler at `0x1403DF737`), motion variant `0x60`,
+  bare pose `0x5F`.
 
 **Mod:** `full-illumination` (0.1.0, 1 patch) - no user command.
 
@@ -536,7 +564,7 @@ select the shape; see [`docs/server/LOCAL_SERVER.md`](../server/LOCAL_SERVER.md)
 | `.day`, `.day-on`, `.day-off`, `.night` | emulator dot command | Day/night helpers mirroring the proxy: `.day`/`.day-on` enable day lock at 1000, `.night` sets 13000 and disables it, `.day-off` disables it. |
 | `.hub` | emulator dot command | Join OUR Hub Hall and reply `Joining Hall`. With `slash-prefix`, `/hub` arms the Hall-spawn snap first and reaches this as `.hub`. |
 | `.hall`, `/hall` | emulator dot command | Join the real (official) Hall read-only, replying `Joining the real Hall`. Same Hall wire shape as `.hub` (the client renders its built-in Hall base) but a separate `hall:real-hall` storage key, so it shows only the official overlay (`PEBBLE_REAL_HALL_CELLS`; default `_re/hall_cells.txt` when captured, otherwise empty = the client's baked-in Hall) and none of our edits, signs, chests or portals. `joined` mirrors the official Hall (`editable:false`) and the server sends NO `teleported` (any teleport into the real Hall makes the client drop the connection); with `slash-prefix`, `/hall` arms the same client-side Hall-spawn snap as `/hub` before becoming `.hall`. Block and sign edits are rejected with `The real Hall is read-only.` and the client's change is reverted. The Hub portal inside the real Hall previews OUR Hub (one bounded `realm_peek` page) and entering it joins OUR Hall like `.hub`; `/hub`, `.home` and `.go` keep their normal meaning. |
-| `.killall`, `/killall` | emulator dot command | Kill all mobs in the current world: broadcasts the `\x01\x04killall` marker to every joined client in the realm; `chat_notice` (znw extra mod) clears the local mob Vec (`client+0x420`), the authority's next `mob_frame` syncs followers, and the command prints `Killed all mobs.`. |
+| `.killall`, `/killall` | emulator dot command | Kill all mobs in the current world: broadcasts the `\x01\x04killall` marker to every joined client in the realm; `chat_notice` (znw extra mod) clears the local mob Vec length (`client+0x420` on 1602, `client+0x4E0` on 2001 - the mob container moved to `client+0x4C0`), the authority's next `mob_frame` syncs followers, and the command prints `Killed all mobs.`. |
 | `.pos`, `.coords` | emulator dot command | Report the player's current coordinates (`Position: x, y, z`) in chat; `/pos` and `/coords` reach it after slash-prefix rewriting. |
 | `.tp <x> <y> <z>` | emulator dot command | Teleport with absolute or `~` relative coordinates and print `Teleported to x, y, z.`; `/tp` reaches it after slash-prefix rewriting (the `tp-command` client mod also teleports locally). |
 | `.up <n>`, `.down <n>` | emulator dot command | Move `n` blocks straight up/down (1-1024) from the latest position through the `.tp` path: same `teleported` frame and `Teleported to x, y, z.` reply. `/up <n>` and `/down <n>` reach it after slash-prefix rewriting. |
@@ -591,11 +619,11 @@ path; these are local-emulator conveniences, not official-server mods.
 | `pose-motion` | 0.1.0 | 1 | Always sends `pose_motion` with the packed motion u64 (head pitch). |
 | `tpa-unlocker` | 1.2.0 | 6 | Bypasses Magic Mirror gates for `/tpa`, `/visit`, `/home` and the friends panel. |
 | `chat-channels` | 0.1.0 | 1 | Forces channel-aware chat sending (`channel_chat` with Global/World/Friends flags) instead of untagged `chat`. |
-| `styled-chat-format` | 0.3.0 | 9 | Rewrites native `styled_chat` entries to colored `Name >> Text` with portraits; adds four native gradient palettes; marks `.rdata` executable and enables section-sign colors. |
+| `styled-chat-format` | 0.3.0 | 9 | Rewrites native `styled_chat` entries to colored `Name >> Text` with portraits; adds four native gradient palettes; marks `.rdata` executable and enables section-sign colors. The entry formatter is ported to Rust (`styled_chat_format.format`, opt-in via `--native-mods`); the gradient hooks stay Python. |
 | `summon-1602` | 0.2.0 | 3 | Client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26`, plus `SUMMON_SYNC` ping. |
 | `back-command` | 0.1.0 | 3 | `.back`/`/back` returns to the last death point when still in the same realm; `.kill`/`/kill` dies through the client's own damage/death path. |
 | `no-splash` | 0.1.0 | 1 | Hides the native `Loading Pebble…` startup window by clearing `WS_VISIBLE` on its `CreateWindowExW` style; window, thread, message loop and teardown stay intact. |
-| `native-rust` (experimental) | 0.1.0 | 7 hooks | Opt-in compiled Rust native mods from `mods/native/pebble_native` (`--native-mods`): `hub_snowman.immune` (Hub snowman hit immunity), five `hub_preview.*` hooks (Hall portal preview shows OUR Hub) and `hub_online_list_style.self_name` (online-list self name in donator orange; on by default on 1602, `--no-native` restores the Python wrapper). Server-owned Rust sources live in znw_pb-server `mods/<name>/native/`. Off by default except hooks that declare themselves ready; `--copy` unsupported. |
+| `native-rust` (experimental) | 0.1.0 | 10 hooks | Opt-in compiled Rust native mods from `mods/native/pebble_native` (`--native-mods`): `hub_snowman.immune` (Hub snowman hit immunity), `hub_snowman.rightclick` (right-click speech nop, 1602), five `hub_preview.*` hooks (Hall portal preview shows OUR Hub), `hub_online_list_style.self_name` (online-list self name in donator orange; on by default on 1602, `--no-native` restores the Python wrapper), `god_mode.damage` and the retired `hub_potlings.immune`. Server-owned Rust sources live in znw_pb-server `mods/<name>/native/`. Off by default except hooks that declare themselves ready; `--copy` unsupported. |
 
 Default total: **75 patches from 13 built-in mods**. The server-owned mods from `znw_pb-server/mods` (chat_notice, hub_snowman, hub_speed, hub_night_vision, hub_online_list_style, hub_signs) add 45 patches when the extra-mods roots are present. The obsolete 1207 `summon-unlocker`
 (6 patches if exported) is not in the default set and is replaced by
@@ -663,6 +691,7 @@ formatter).
 | chat_notice.hook / resume | 0x1402A56C9 / 0x1402A56D1 | **0x140341AA1 / 0x140341AA9** | 0x1403E7870 / 0x1403E7878 |
 | chat_notice.continuation | 0x14029F640 | **0x14033E290** (not 0x14033E27D) | 0x1403CABC5 |
 | styled_chat.hook / resume | 0x140268BB6 / 0x140268BBB | **0x14031E4A6 / 0x14031E4AB** | 0x14038761B / 0x140387620 |
+| styled_chat.entry_copy (native hook) | - | **0x14031E4A1** (`call 0x1422A29E0`, resume 0x14031E4A6) | UNKNOWN |
 | styled_chat.color_gate | 0x14109BBF8 | **0x140B90578** | UNKNOWN |
 | chat_channels.branch | 0x14003FD76 | **0x140047CFD** | UNKNOWN |
 | pose_motion.branch | 0x1402F376D | **0x1403B786D** | UNKNOWN |
@@ -716,6 +745,27 @@ not occur in the 1602 image; `summon` appears only in a gear-effect
 description. The 1602 mob-kind names are recovered from the getter at
 `0x140C79D10` (27 kinds `0..26`, listed in `docs/src/entities/ENTITIES.md`); the 1207
 completion names are not a 1602 table.
+
+### Build 2001 anchors (marker block: `chat_notice`, `hub_snowman`)
+
+| Anchor | 1602 | 2001 | evidence |
+|---|---:|---:|---|
+| `chat_notice.hook` / resume | 0x140341AA1 / 0x140341AA9 | **0x1403CC65B / 0x1403CC663** | error arm of the message loop: hook = `mov rax,[rsp+0x108]`, then `cmp dword [rax],-1`, three loads of the message `String` (cap `[rsp+0x268]`, ptr `[rsp+0x270]`, len `[rsp+0x278]`) and `jne` to the format+print+dealloc path - the 1602 shape with new stack slots |
+| `chat_notice.continuation` | 0x14033E290 | **0x1403CABC5** | message-loop head, element stride 0x150 |
+| `chat_notice.printer` | 0x1402C37B0 | **0x1403243D0** | same prologue and `§`-prefix check, signature `(client, text, len)` |
+| `chat_notice.dealloc` | 0x141777B20 | **0x141AA4430** | thunk pair shape; called `(ptr, cap, 1)` from the arm's error path |
+| `EXT_MARKER_TABLE` / `EXT_MARKER_RET` | 0x14262E818 / 0x14262E898 | **0x1426CF2A8 / 0x1426CF328** | 2001 cave map `rdata_markers` (zero run, 0 relocs, 0 qword refs) |
+| chat stub (page) | `.reloc` padding 0x142B8E794 | **0x14276C7F8** (`.rdata`) | `.reloc` padding is only 0x20 in 2001; 0x140-byte zero run, 0 relocs, 0 qword refs |
+| `hub_snowman.gate` | 0x14262E8A0 | **0x1426CF330** | `rdata_markers +0x88` |
+| `hub_snowman.handler` | 0x14262E500 | **0x142710360** | `rdata_block +0x637` |
+| `hub_snowman.immune-stub` | 0x14262E5D0 | **0x142710430** | `rdata_block +0x707` |
+| `hub_snowman.rightclick-stub` | 0x14262E4A6 | **not ported** | right-click hook site not identified in 2001 |
+| `hub_snowman.immune` hook | 0x14031B44E | **0x140384E62** | `call 0x140A48730`; neighbouring instructions byte-identical to 1602 |
+| realm discriminant | 0x8570 | **0x6DC0** | `/home` mirror gate aligns: `cmp dword [rbx+0x6dc0],1` at 0x1403F7FE4 with the same following code (`lea rcx,..`, `mov dx,0x1f4`) |
+| mob container | client+0x400 | **client+0x4C0** (len +0x4E0) | damage-core caller `lea rcx,[rsi+0x4c0]` mirrors the 1602 `lea rcx,[rsi+0x400]` |
+| NPC actor vector | 0x130F8 | **0x18C38** (ptr 0x18C40, len 0x18C48) | 0x1400F7B74: `imul rdx,rdx,0x2f0`, vector loads, live `+0x190`, pos `+0x194` |
+| player position | 0x14550 | **0x19D9C** (y 0x19DA0, z 0x19DA4) | 0x1400F7EBB reads x and z of the same Vec3 |
+| actor constructor | 0x140B85350 | **0x140A52350** | same bytes; reads kind `+0x2E2` / walk `+0x2DC` (actor record layout unchanged) |
 
 ### Stock commands absent in 1602, and their mod replacements
 
