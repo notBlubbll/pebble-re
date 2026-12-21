@@ -92,6 +92,30 @@ clearly labelled build section, not as a replacement.
   their 2001 client stubs did not consume them and need a re-check. The Hub
   screenshot shows the Night Vision effect icon.
 
+## In-game status
+
+Final acceptance run, 2026-12-21, against the DEV server (`127.0.0.1:28444`) with the
+full roster (`PEBBLE_EXTRA_MODS` = znw main) and a visible, throwaway 2001 client.
+Evidence lives in the main checkout under `.opencode-findings/final-2001/`:
+`shots/` (driver screenshots), `verify-shots/` (`verify_ingame`),
+`acceptance-trace.jsonl`, `driver-console.log` and `verify-console.log`.
+
+| area | status | evidence / note |
+|---|---|---|
+| sign-in through the form, Home/Hall/Hub switching (`/hub`, `.home`, `.hub`) | verified on 2001 | signed in as a throwaway account; `/hub` lands at `(70.7, 65, 64.47)` with yaw `+1.5708` |
+| server commands `.where`, `.test`, `.realm`, `.gamemode 1/0` | verified on 2001 | server log replies (`sending test1..test15`, mode change) |
+| local commands `.godmode` (on/off), `.heal`, `.back`, `.speed 3`, `.tp 100 65 100` | verified on 2001 | `.back` replies `No death to go back to.`; coordinate `.tp` moves the pose with no server `teleported` frame |
+| WorldEdit `//pos1`, `//pos2`, `//set stone` in Home | verified on 2001 | the lines reach the server as `.pos1`/`.pos2`/`.set stone` |
+| summon `/summon`, `.summon`, `/s potling` (mob kind) | verified on 2001 | mob Vec len rises 0->1->2->3; `living_mobs` reaches the server |
+| server-side `.tp <player>` | verified on 2001 | `teleported` frame plus `poses` at the peer's pose; `No player named NobodyHere.` |
+| chat rendering (server/local reply, own echo, peer line, join/leave, greeting, welcome) | verified on 2001 | screenshots `70-76`; the greeting gradient stays the known flat-cyan gap |
+| snowman marker + survival (`verify_ingame --visible --inject-marker`) | verified on 2001 | PASS: 1004 poses, max gap 0.2 s, no new crash dump, marker injected |
+| summon SYNC ping (`nonce 0x53594E43`) | ported but unverified | the spawn works but the ping never appears in the server log; the server answers it correctly when a peer sends it |
+| `.tp <player>` client pose continuity | ported but unverified | the server teleports the player, then the 2001 client reconnects (its local pose resets) |
+| critter spawner | not ported | the 2001 summon stub rejects the critter names (no located 2001 spawner) |
+| v-trigger | not ported | launcher reports `skipped v-trigger: no table for build 2001` |
+| portal preview | not ported | `hub_preview` has no 2001 native entries and its hooks are disabled |
+
 ## Files
 
 | File | Scope | Baseline doc it extends |

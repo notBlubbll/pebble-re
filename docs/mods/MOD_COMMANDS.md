@@ -89,6 +89,10 @@ With the `slash-prefix` mod loaded:
   (`godmode`/`god`/`heal`, `back`/`kill`, `speed`, coordinate `tp`,
   `summon`/`s`, clear-chat) are consumed with no frame.  Plain chat (no
   `.`/`/` prefix) is unaffected.
+  The 2001 chat entry style is now initialised before the printer copies it
+  (the chat-entry trampoline), so a line renders with its intended style
+  instead of the previous stale one; verified in game for server replies,
+  local replies, the viewer's own echo and another player's line.
 
 ### Proxy and local server
 
@@ -547,6 +551,22 @@ addresses come from the manifest `slots`. Enable with
 Testing: each mod ships its tests in its folder and they run against the pebble-re
 checkout on `PYTHONPATH` with a fake `LOCALAPPDATA` (see the mod README), e.g.
 `python mods\hub_snowman\tests\test_hub_snowman.py`.
+
+### Build 2001 acceptance rows
+
+From the 2026-12-21 final acceptance run (visible throwaway client, DEV server,
+full roster). Evidence in the main checkout under
+`.opencode-findings/final-2001/`.
+
+| item | 2001 status | note |
+|---|---|---|
+| chat style fix | verified | the chat entry style is set before the printer copies it; replies, own echo and peer lines render in their own styles |
+| `/summon`, `.summon`, `/s` | mob kinds only | they reach the local handler and spawn; critter names fall through (no 2001 critter spawner). The `SUMMON_SYNC` ping was not observed in the server log during the run |
+| `.tp <player>` | server-side | the 2001 client forwards the name form; the server resolves it same-realm and sends `teleported` (no `teleport_request`). The client then reconnects, so the local pose continuity is unverified |
+| v-trigger | known gap | no 2001 table: `skipped v-trigger: no table for build 2001` |
+| critter spawner | known gap | no located 2001 critter collection |
+| portal preview | known gap | `hub_preview` has no 2001 native entries and its hooks are disabled |
+| greeting gradient | known gap | the greeting renders flat cyan |
 
 ## 3. Proxy commands (`_re/proxy.py`)
 

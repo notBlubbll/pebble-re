@@ -115,6 +115,12 @@ messages only), but its start-up and menu flow differ:
   client's graphics retry bookkeeping. The launcher passes
   `PEBBLE_NO_DIAGNOSTICS=1` for 2001 and only clears the retry state with
   `--reset-gpu` (`PEBBLE_RESET_GPU=1`).
+- **Parked vs visible.** Since the 2026-12-21 11:33 reboot the parked
+  (off-screen) window ignores the posted Sign-in click, so a 2001 run must stay
+  visible: pass `--visible` to `verify_ingame` (or `--no-park` to
+  `bglogin join`, `park=False` from Python). The sign-in clicks are fractions of
+  the client area aimed at the middle of each field row (username, password,
+  Sign in); that placement is the fixed one in znw main (cf215f9).
 
 ```powershell
 python -m mods.clientside.src.verify_ingame --user znwtest2001x `

@@ -271,6 +271,12 @@ What exists for 2001 today (the current build; no hook is on by default there):
 `--native-mods all` on 2001 therefore enables exactly two hooks (2 hooks from
 2 mods, 127 byte patches): every other port still carries 1602 constants.
 
+Re-checked in the 2026-12-21 final acceptance run (znw main cf215f9,
+`PEBBLE_EXTRA_MODS` set): the 2001 inventory is unchanged - only
+`chat_notice.dispatch` and `hub_snowman.hall_gate` have 2001 slots, and no hook
+is on by default there. `hub_preview.*`, `hub_potlings.*`, `hub_snowman.immune` /
+`hub_snowman.rightclick` and the pebble-re ports remain 1602-only.
+
 ### 3.8 Hook shapes: `Entry::Call`, `Entry::Function` and `Entry::Jmp`
 
 | entry | hook site | launcher writes | trampoline | entry `rsp % 16` |
