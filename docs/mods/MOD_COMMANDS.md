@@ -303,6 +303,19 @@ mirror capability `0x8568`. The old `That command is unavailable in this
 session.` string is gone; the generic 1602 fallback at `0x14006EC8A` prints
 `Unknown command: /<cmd>.`.
 
+Build 2001 (`2026122001`): the same gates in the relocated dispatcher -
+operator block `0x1403F690F`/`0x1403F6918`, `/day` `/night` `0x1403F6ECB`,
+`/time` `/weather` `0x1403F6EF9`/`0x1403F6F02`, `/visit` `0x1403F710D`, local
+test-realm chain `0x1403F6F22` - and the creative inventory at `0x140462620`
+(deny block `0x140462775`, 16 gate branches NOPed, hard denies `0x1404627CC`
+for 314 `MINECART` and bit 0 of the `0x8201580001` bitmap for 637
+`WIZARD_HAT`, catalogue `0x142DF8B58` with 755 entries). 2001 fields:
+creative `0xB354`, operator `0xB357`, creative latch `0xB358`, time
+permission `0x6912`, mirror capability `0x6DB8`, home discriminant `0x6DC0`,
+fly capability `0x1A3E9`. `/time set` has no 2001 entry: the 2001 handler
+(`0x140102B30`) runs the block the 1602 patch forced, with no `test dil,dil`
+gate left to patch.
+
 **Mod:** `tpa-unlocker` (1.2.0, 6 patches)
 
 Bypasses the Magic Mirror capability gates for `/tpa`, the `/tpa` send helper,
@@ -316,8 +329,12 @@ disables it).
   `0x14036DDAE`/`0x1403717CB`.
 - **1602 fields:** mirror capability `0x8568`, home mirror state `0x8570`
   (was `0x3BC0`/`0x3BC8`).
+- **2001 sites:** `/tpa` handler `0x14010447E`, send helper `0x140104992`,
+  visit helper `0x140104B3D`, home gate `0x1403F7FEB`, friends panel
+  `0x140405C9A`/`0x1404090EB`; fields mirror capability `0x6DB8`, home
+  mirror state `0x6DC0`.
 - The `/visit` dispatcher mirror gate is patched by `creative-unlocker`
-  (`0x14006D8EF`), so it is not repeated here.
+  (`0x14006D8EF`, 2001: `0x1403F710D`), so it is not repeated here.
 
 **Mod:** `test-realm` (0.1.0, 1 patch, opt-in/unverified)
 
@@ -325,7 +342,9 @@ Skips the `/test` owner gate (`0x14016B790`, owner byte `client+0x8030`) so
 the client runs its local test-realm scenario instead of printing `The
 private test realm is only available to the server owner.`. The realm switch
 saves/swaps/restores realm state locally; its return path has not been
-exercised in a real client. Use only with a throwaway profile.
+exercised in a real client. Use only with a throwaway profile. In 2001 the
+handler is `0x14019FFA0` and the gate is `0x14019FFB0` (owner byte
+`client+0x67F0`).
 
 ### Experimental `/v`
 
@@ -409,8 +428,8 @@ roots. An uninitialised submodule prints
 
 **Marker extension table.** `chat_notice` handles `0x01 0x02` (chat line) and
 `0x01 0x04` (killall) itself. For an error message `0x01 <byte>` with `<byte>`
-in `0x10..0x1F` it calls `EXT_MARKER_TABLE[byte - 0x10]` (`0x14262E818`, 16 qwords,
-every slot initialised to a shared `ret`). A mod claims a slot with
+in `0x10..0x1F` it calls `EXT_MARKER_TABLE[byte - 0x10]` (`0x14262E818` on 1602, `0x1426CF2A8` on 2001;
+16 qwords, every slot initialised to a shared `ret`). A mod claims a slot with
 `chat_notice_1602.extra_marker_patch(byte, handler_va)`; the stored value is the
 signed 32-bit offset from the table to the handler (the client is
 ASLR-relocated). Handler ABI: `rcx` = client, `r10` = message pointer, `r9` =
@@ -530,7 +549,7 @@ select the shape; see [`docs/server/LOCAL_SERVER.md`](../server/LOCAL_SERVER.md)
 | `.day`, `.day-on`, `.day-off`, `.night` | emulator dot command | Day/night helpers mirroring the proxy: `.day`/`.day-on` enable day lock at 1000, `.night` sets 13000 and disables it, `.day-off` disables it. |
 | `.hub` | emulator dot command | Join OUR Hub Hall and reply `Joining Hall`. With `slash-prefix`, `/hub` arms the Hall-spawn snap first and reaches this as `.hub`. |
 | `.hall`, `/hall` | emulator dot command | Join the real (official) Hall read-only, replying `Joining the real Hall`. Same Hall wire shape as `.hub` (the client renders its built-in Hall base) but a separate `hall:real-hall` storage key, so it shows only the official overlay (`PEBBLE_REAL_HALL_CELLS`; default `_re/hall_cells.txt` when captured, otherwise empty = the client's baked-in Hall) and none of our edits, signs, chests or portals. `joined` mirrors the official Hall (`editable:false`) and the server sends NO `teleported` (any teleport into the real Hall makes the client drop the connection); with `slash-prefix`, `/hall` arms the same client-side Hall-spawn snap as `/hub` before becoming `.hall`. Block and sign edits are rejected with `The real Hall is read-only.` and the client's change is reverted. The Hub portal inside the real Hall previews OUR Hub (one bounded `realm_peek` page) and entering it joins OUR Hall like `.hub`; `/hub`, `.home` and `.go` keep their normal meaning. |
-| `.killall`, `/killall` | emulator dot command | Kill all mobs in the current world: broadcasts the `\x01\x04killall` marker to every joined client in the realm; `chat_notice` (znw extra mod) clears the local mob Vec (`client+0x420`), the authority's next `mob_frame` syncs followers, and the command prints `Killed all mobs.`. |
+| `.killall`, `/killall` | emulator dot command | Kill all mobs in the current world: broadcasts the `\x01\x04killall` marker to every joined client in the realm; `chat_notice` (znw extra mod) clears the local mob Vec length (`client+0x420` on 1602, `client+0x4E0` on 2001 - the mob container moved to `client+0x4C0`), the authority's next `mob_frame` syncs followers, and the command prints `Killed all mobs.`. |
 | `.pos`, `.coords` | emulator dot command | Report the player's current coordinates (`Position: x, y, z`) in chat; `/pos` and `/coords` reach it after slash-prefix rewriting. |
 | `.tp <x> <y> <z>` | emulator dot command | Teleport with absolute or `~` relative coordinates and print `Teleported to x, y, z.`; `/tp` reaches it after slash-prefix rewriting (the `tp-command` client mod also teleports locally). |
 | `.up <n>`, `.down <n>` | emulator dot command | Move `n` blocks straight up/down (1-1024) from the latest position through the `.tp` path: same `teleported` frame and `Teleported to x, y, z.` reply. `/up <n>` and `/down <n>` reach it after slash-prefix rewriting. |
@@ -614,30 +633,30 @@ historical baseline.
 
 ### Dispatcher and chat path
 
-| Anchor | 1207 | 1602 |
-|---|---:|---:|
-| dispatcher.entry | 0x1400685E0 | **0x14006CF30** |
-| dispatcher.v_hook | 0x14006880A | **0x14006CF7C** |
-| dispatcher.v_connected | 0x140068817 | **0x14006CF8B** |
-| dispatcher.v_offline | 0x140069E7E | **0x14006E238** |
-| dispatcher.v_done | 0x1400704D7 | **0x14006ECD5** |
-| dispatcher.epilogue | 0x14006C761 | **0x14006E870** (medium confidence) |
-| summon.hook | 0x14006957B | **0x14006D98F** |
-| chat.slash_hook | 0x140038E0F | **0x14003FB58** |
-| chat.tp_hook | 0x140038E17 | **0x14003FB60** |
-| chat.tp_offline | 0x14003B791 | **0x140041696** |
-| chat.god_hook | 0x140038E24 | **0x14003FB6D** |
-| chat.speed_hook | 0x140038E29 | **0x14003FB72** |
-| chat.summon_dot_hook | 0x140038E32 | **0x14003FB7C** (summon-1602, 6 bytes) |
-| chat.summon_dot_resume | 0x140038E3D | **0x14003FB82** (no-match resume) |
-| chat.slash_target | 0x14003B7A3 | **0x1400416A9** |
-| chat.formatter | 0x140DEEFD0 | **0x14071B1A0** |
-| chat.epilogue | 0x14003E75F | **0x140046DB7** |
-| v.send | 0x1411A1A70 | **0x1406BF720** |
-| tp.teleport_routine | 0x140077E20 | **0x14006F1C0** |
-| slash.mode_apply | 0x140268CE0 | **0x14031E5D0** |
-| slash.clearchat_string | 0x142218338 | **0x1425119E8** |
-| god.damage_hook / resume | 0x1401FE480 / 0x1401FE486 | **0x1402A2BD0 / 0x1402A2BD6** (role inferred) |
+| Anchor | 1207 | 1602 | 2001 |
+|---|---:|---:|---:|
+| dispatcher.entry | 0x1400685E0 | **0x14006CF30** | 0x1403F6350 |
+| dispatcher.v_hook | 0x14006880A | **0x14006CF7C** | UNKNOWN |
+| dispatcher.v_connected | 0x140068817 | **0x14006CF8B** | UNKNOWN |
+| dispatcher.v_offline | 0x140069E7E | **0x14006E238** | UNKNOWN |
+| dispatcher.v_done | 0x1400704D7 | **0x14006ECD5** | UNKNOWN |
+| dispatcher.epilogue | 0x14006C761 | **0x14006E870** (medium confidence) | UNKNOWN |
+| summon.hook | 0x14006957B | **0x14006D98F** | 0x1403F71B6 |
+| chat.slash_hook | 0x140038E0F | **0x14003FB58** | UNKNOWN |
+| chat.tp_hook | 0x140038E17 | **0x14003FB60** | UNKNOWN |
+| chat.tp_offline | 0x14003B791 | **0x140041696** | UNKNOWN |
+| chat.god_hook | 0x140038E24 | **0x14003FB6D** | UNKNOWN |
+| chat.speed_hook | 0x140038E29 | **0x14003FB72** | UNKNOWN |
+| chat.summon_dot_hook | 0x140038E32 | **0x14003FB7C** (summon-1602, 6 bytes) | UNKNOWN |
+| chat.summon_dot_resume | 0x140038E3D | **0x14003FB82** (no-match resume) | UNKNOWN |
+| chat.slash_target | 0x14003B7A3 | **0x1400416A9** | UNKNOWN |
+| chat.formatter | 0x140DEEFD0 | **0x14071B1A0** | 0x1417E3320 |
+| chat.epilogue | 0x14003E75F | **0x140046DB7** | UNKNOWN |
+| v.send | 0x1411A1A70 | **0x1406BF720** | UNKNOWN |
+| tp.teleport_routine | 0x140077E20 | **0x14006F1C0** | 0x14007C050 |
+| slash.mode_apply | 0x140268CE0 | **0x14031E5D0** | 0x140387750 |
+| slash.clearchat_string | 0x142218338 | **0x1425119E8** | ambiguous: 0x1426ADE31 / 0x14276E3E2 |
+| god.damage_hook / resume | 0x1401FE480 / 0x1401FE486 | **0x1402A2BD0 / 0x1402A2BD6** (role inferred) | 0x140300760 / 0x140300766 |
 
 The 1207 `That command is unavailable in this session.` string is gone; the
 generic fallback at `0x14006EC8A` prints `Unknown command: /<cmd>.` through
@@ -649,51 +668,59 @@ formatter).
 
 ### Mod feature anchors
 
-| Feature | 1207 | 1602 |
-|---|---:|---:|
-| speed.stat_hook / resume | 0x14022C999 / 0x14022C9A1 | **0x1402D92A9 / 0x1402D92B1** |
-| hub.tick_hook / resume | - | **0x1402D92B9 / 0x1402D92C1** |
-| heal.max_health | 0x1400C61D0 | **0x1400CF400** |
-| chat_notice.hook / resume | 0x1402A56C9 / 0x1402A56D1 | **0x140341AA1 / 0x140341AA9** |
-| chat_notice.continuation | 0x14029F640 | **0x14033E290** (not 0x14033E27D) |
-| styled_chat.hook / resume | 0x140268BB6 / 0x140268BBB | **0x14031E4A6 / 0x14031E4AB** |
-| styled_chat.color_gate | 0x14109BBF8 | **0x140B90578** |
-| chat_channels.branch | 0x14003FD76 | **0x140047CFD** |
-| pose_motion.branch | 0x1402F376D | **0x1403B786D** |
-| full_illumination.curve | 0x1421D47A0 | **0x1425F6FAB** |
+| Feature | 1207 | 1602 | 2001 |
+|---|---:|---:|---:|
+| speed.stat_hook / resume | 0x14022C999 / 0x14022C9A1 | **0x1402D92A9 / 0x1402D92B1** | 0x14033B86D / 0x14033B876 |
+| hub.tick_hook / resume | - | **0x1402D92B9 / 0x1402D92C1** | UNKNOWN / UNKNOWN |
+| heal.max_health | 0x1400C61D0 | **0x1400CF400** | UNKNOWN |
+| chat_notice.hook / resume | 0x1402A56C9 / 0x1402A56D1 | **0x140341AA1 / 0x140341AA9** | 0x1403E7870 / 0x1403E7878 |
+| chat_notice.continuation | 0x14029F640 | **0x14033E290** (not 0x14033E27D) | 0x1403CABC5 |
+| styled_chat.hook / resume | 0x140268BB6 / 0x140268BBB | **0x14031E4A6 / 0x14031E4AB** | 0x14038761B / 0x140387620 |
+| styled_chat.color_gate | 0x14109BBF8 | **0x140B90578** | UNKNOWN |
+| chat_channels.branch | 0x14003FD76 | **0x140047CFD** | UNKNOWN |
+| pose_motion.branch | 0x1402F376D | **0x1403B786D** | UNKNOWN |
+| full_illumination.curve | 0x1421D47A0 | **0x1425F6FAB** | 0x142E8B186 |
 
 ### Client fields
 
-| Field | 1207 | 1602 |
-|---|---:|---:|
-| connection_state | 0x39C8 | **0x8328** |
-| creative_mode | 0x5EC8 | **0xB550** |
-| operator_flag | 0x5ECA | **0xB552** |
-| spectator | 0x5EC9 | **0xB551** |
-| time_permission | 0x3878 | **0x8130** |
-| mirror_capability | 0x3BC0 | **0x8568** |
-| home_mirror_state | 0x3BC8 | **0x8570** |
-| test_owner | 0x3790 | **0x8030** |
-| coins | 0x70C0 | **0x12F68** |
-| health | 0xE67C | **0x145A4** |
-| position / prev / velocity | 0xE628 / 0xE634 / 0xE640 | **0x14550 / 0x1455C / 0x14568** |
-| cleared_state offset/length | 0x80 / 0x348 | **0x80 / 0x348** |
-| speed_stat (+ companion) | 0xE6C4 | **0x145EC** (+0x145F0) |
-| fly_capability | 0xEE11 | **0x14DF5** |
-| fly_toggle | 0xE6E1 | **0x1460B** |
-| spawn_point (canonical) | 0xEADC | **0x1474C / 0x14754** |
-| spawn_point (respawn copy) | - | **0x14404 / 0x1440C** |
+| Field | 1207 | 1602 | 2001 |
+|---|---:|---:|---:|
+| connection_state | 0x39C8 | **0x8328** | UNKNOWN |
+| creative_mode | 0x5EC8 | **0xB550** | 0xB354 |
+| operator_flag | 0x5ECA | **0xB552** | 0xB357 |
+| spectator | 0x5EC9 | **0xB551** | UNKNOWN |
+| time_permission | 0x3878 | **0x8130** | 0x6912 |
+| mirror_capability | 0x3BC0 | **0x8568** | 0x6DB8 |
+| home_mirror_state | 0x3BC8 | **0x8570** | 0x6DC0 |
+| test_owner | 0x3790 | **0x8030** | 0x67F0 |
+| coins | 0x70C0 | **0x12F68** | 0xD6E8 |
+| health | 0xE67C | **0x145A4** | 0x19DF0 |
+| position / prev / velocity | 0xE628 / 0xE634 / 0xE640 | **0x14550 / 0x1455C / 0x14568** | - |
+| cleared_state offset/length | 0x80 / 0x348 | **0x80 / 0x348** | - |
+| speed_stat (+ companion) | 0xE6C4 | **0x145EC** (+0x145F0) | 0x19E38 |
+| fly_capability | 0xEE11 | **0x14DF5** | 0x1A3E9 |
+| fly_toggle | 0xE6E1 | **0x1460B** | - |
+| spawn_point (canonical) | 0xEADC | **0x1474C / 0x14754** | 0x19EA4 / 0x19EAC |
+| spawn_point (respawn copy) | - | **0x14404 / 0x1440C** | 0x19CAC / 0x19CB4 |
 
 ### Tables
 
-| Table | 1207 | 1602 |
-|---|---|---|
-| multiplayer | 0x142218348, 13 | **0x1425119F8, 13** (unchanged) |
-| death_cause | 0x141FB3F10, 42 | **0x14255FCD0, 43** (`dwarf` inserted at index 3) |
-| model_keys | 0x1421BDC78, 161 | **0x1425A6F58, 159** |
-| mob_rules | 0x141FA4C60, 9 | **0x142532C70, 9** (unchanged) |
-| help | 0x141F394B0, 78 | **UNKNOWN / gone** (now inline literals in the dispatcher) |
-| summon completion | 0x141F366B0, 36 | **gone** (1602 mob-kind names recovered from getter 0x140C79D10; 27 kinds 0..26) |
+| Table | 1207 | 1602 | 2001 |
+|---|---|---|---|
+| multiplayer | 0x142218348, 13 | **0x1425119F8, 13** (unchanged) | UNKNOWN (OFFSETS) / 0x14276E3F0, 12 (entities) |
+| death_cause | 0x141FB3F10, 42 | **0x14255FCD0, 43** (`dwarf` inserted at index 3) | UNKNOWN (OFFSETS) / 0x1427029C8, 43 (entities) |
+| model_keys | 0x1421BDC78, 161 | **0x1425A6F58, 159** | UNKNOWN (OFFSETS) / 0x14273AD60, 159 (entities) |
+| mob_rules | 0x141FA4C60, 9 | **0x142532C70, 9** (unchanged) | UNKNOWN (OFFSETS) / 0x142E59468, 9 (entities) |
+| help | 0x141F394B0, 78 | **UNKNOWN / gone** (now inline literals in the dispatcher) | - |
+| summon completion | 0x141F366B0, 36 | **gone** (1602 mob-kind names recovered from getter 0x140C79D10; 27 kinds 0..26) | - |
+
+The 2001 column is the 2001 pass, not a port. `UNKNOWN` means the anchor was not
+placed automatically; `-` means it is not in the 2001 offsets report. Where the
+table-based `entities.md` decode and the pointer-voting `OFFSETS.md` pass disagree
+on a table base, both values are kept above (`entities.md` decoded the exact
+`(ptr,len)` run; `OFFSETS.md` could not find a consistent base). The full 2001
+anchor and drift tables are in [`docs/builds/2001/offsets.md`](../builds/2001/offsets.md),
+[`drift.md`](../builds/2001/drift.md) and [`docs/tooling/OFFSETS.md`](../tooling/OFFSETS.md#build-2001-offsets).
 
 `/help` is now implemented with inline literals in the dispatcher
 (`0x14006CF30`, compare `0x14006D821`, print `0x14006DFD8`, printer
@@ -702,6 +729,27 @@ not occur in the 1602 image; `summon` appears only in a gear-effect
 description. The 1602 mob-kind names are recovered from the getter at
 `0x140C79D10` (27 kinds `0..26`, listed in `docs/src/entities/ENTITIES.md`); the 1207
 completion names are not a 1602 table.
+
+### Build 2001 anchors (marker block: `chat_notice`, `hub_snowman`)
+
+| Anchor | 1602 | 2001 | evidence |
+|---|---:|---:|---|
+| `chat_notice.hook` / resume | 0x140341AA1 / 0x140341AA9 | **0x1403CC65B / 0x1403CC663** | error arm of the message loop: hook = `mov rax,[rsp+0x108]`, then `cmp dword [rax],-1`, three loads of the message `String` (cap `[rsp+0x268]`, ptr `[rsp+0x270]`, len `[rsp+0x278]`) and `jne` to the format+print+dealloc path - the 1602 shape with new stack slots |
+| `chat_notice.continuation` | 0x14033E290 | **0x1403CABC5** | message-loop head, element stride 0x150 |
+| `chat_notice.printer` | 0x1402C37B0 | **0x1403243D0** | same prologue and `§`-prefix check, signature `(client, text, len)` |
+| `chat_notice.dealloc` | 0x141777B20 | **0x141AA4430** | thunk pair shape; called `(ptr, cap, 1)` from the arm's error path |
+| `EXT_MARKER_TABLE` / `EXT_MARKER_RET` | 0x14262E818 / 0x14262E898 | **0x1426CF2A8 / 0x1426CF328** | 2001 cave map `rdata_markers` (zero run, 0 relocs, 0 qword refs) |
+| chat stub (page) | `.reloc` padding 0x142B8E794 | **0x14276C7F8** (`.rdata`) | `.reloc` padding is only 0x20 in 2001; 0x140-byte zero run, 0 relocs, 0 qword refs |
+| `hub_snowman.gate` | 0x14262E8A0 | **0x1426CF330** | `rdata_markers +0x88` |
+| `hub_snowman.handler` | 0x14262E500 | **0x142710360** | `rdata_block +0x637` |
+| `hub_snowman.immune-stub` | 0x14262E5D0 | **0x142710430** | `rdata_block +0x707` |
+| `hub_snowman.rightclick-stub` | 0x14262E4A6 | **not ported** | right-click hook site not identified in 2001 |
+| `hub_snowman.immune` hook | 0x14031B44E | **0x140384E62** | `call 0x140A48730`; neighbouring instructions byte-identical to 1602 |
+| realm discriminant | 0x8570 | **0x6DC0** | `/home` mirror gate aligns: `cmp dword [rbx+0x6dc0],1` at 0x1403F7FE4 with the same following code (`lea rcx,..`, `mov dx,0x1f4`) |
+| mob container | client+0x400 | **client+0x4C0** (len +0x4E0) | damage-core caller `lea rcx,[rsi+0x4c0]` mirrors the 1602 `lea rcx,[rsi+0x400]` |
+| NPC actor vector | 0x130F8 | **0x18C38** (ptr 0x18C40, len 0x18C48) | 0x1400F7B74: `imul rdx,rdx,0x2f0`, vector loads, live `+0x190`, pos `+0x194` |
+| player position | 0x14550 | **0x19D9C** (y 0x19DA0, z 0x19DA4) | 0x1400F7EBB reads x and z of the same Vec3 |
+| actor constructor | 0x140B85350 | **0x140A52350** | same bytes; reads kind `+0x2E2` / walk `+0x2DC` (actor record layout unchanged) |
 
 ### Stock commands absent in 1602, and their mod replacements
 
@@ -729,3 +777,32 @@ handlers may exist in another form, but the mods provide the local behaviour:
   `[client+0x8028] == 0` dispatcher path; the other path drops Error strings.
 - Static analysis only: no command or patch was run against a live server.
 
+
+### Build 2001 port anchors - znw Hub mods
+
+The server-owned Hub mods (`hub_signs`, `hub_speed`, `hub_night_vision`,
+`hub_online_list_style`) now declare a 2001 table in their entry modules
+(`BUILD_IDS`/`BUILDS`) and verify against build 2001
+(`25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`,
+54,460,928 bytes, image base `0x140000000`). Every row below was re-derived from
+the 2001 image (Capstone/`pefile`), not copied from 1602.
+
+| Anchor | 1602 | 2001 | Evidence |
+|---|---:|---:|---|
+| realm discriminant (`client+`) | `0x8570` | **`0x6DC0`** | `83 bb c0 6d 00 00 01` = `cmp dword [rbx+0x6DC0], 1` at `0x1403F7FE4`, immediately before the relocated `/home` branch; the 2001 offsets pass also lists it |
+| creative/operator mode | `0xB550` | **`0xB354`** | `cmp byte [rbx+0xB354], 0` in the relocated creative gate; 2001 offsets pass |
+| primary speed stat | `0x145EC` | **`0x19E38`** | `f34 0f 11 87 38 9e 01 00` = `movss [r15+0x19E38], xmm0` at `0x14033B86D` |
+| companion speed stat | `0x145F0` | **`0x19E3C`** | next store `f34 0f 11 8f 3c 9e 01 00` at `0x14033B876` |
+| speed helper | `0x1402B7310` | **`0x140315870`** | the effect-scan loop `cmp byte [rax+r8], 2` is unique in both images; 2001 call sites `0x14026F373`, `0x14033B868` |
+| hub_signs session stores | `0x1415B0866`, `0x1415B086E` | **`0x140926376`, `0x14092637E`** | the 2001 initializer is instruction-for-instruction identical around both stores (`[rsi+0x10]` realm, `[rsi+0x30]` state, later `cmp realm, -1` / `cmp realm, 1` Hall special case) |
+| night-vision hook | `0x1402D92B1` | **`0x14033B876`** | the companion stat store above |
+| effect apply routine | `0x1401AB430` | **`0x1401FD5C0`** | same jump-table/append shape with the effect vector `+0x19550/+0x19558/+0x19560` (1602 `+0x13D70/+0x13D78/+0x13D80`); `.pdata` start |
+| effect refresh ceiling (8.0f) | `0x1423470E0` | **`0x142688EE8`** | `maxss xmm0, [rip+...]` at `0x1401FD999` resolves to this dword (`00000041`) |
+| hub_online_list_style name-style routine | `0x1407F2340` | **`0x140AE5350`** | identical prologue; the plain-path colour sites inside it match instruction-for-instruction |
+| hub_online_list_style call site | `0x1400AE255` | **`0x1400B9C59`** | `e8 f2 b6 a2 00` = `call 0x140AE5350`, followed by the same deallocation block as 1602 |
+| hub_online_list_style main/shadow colour | `0x1407F27D4`, `0x1407F2849` | **`0x140AE57E4`, `0x140AE5859`** | identical `lea ebx,[r15+0xffffff]` / `or r15d,0x3f3f3f` |
+| hub_online_list_style globals / wrapper | `0x14233B3B0` / `0x1422A3F70` | **`0x14267B940`** / **`0x1425E2110`** | 2001 `.data` / `.text` zero-run slots (see `caves.py`) |
+
+`hub_preview` stays 1602-only: `native/manifest-2001.json` is empty because
+four of its five hooks call the streamed section accessor, which has no verified
+2001 address, and the feature is parked on 1602 anyway.

@@ -5,6 +5,16 @@ hardware GPU) with Pebble `0.1.0` build `2026121602` (Pebble.exe SHA-256
 `ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`,
 45,645,824 bytes), Mesa 26.3.1 lavapipe.
 
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+The same procedure applies to build `2026122001`; write `build 2026122001` (not
+`2026121602`) in `gpu.txt` and keep `use vulkan`. The expected log lines are
+unchanged (`adapter: llvmpipe (...)`, `limits: ...`, `GPU device ready`). This
+was not re-run on a 2001 client. Details:
+[`docs/builds/2001/render-engine-distribution.md`](../../builds/2001/render-engine-distribution.md).
+
 ## Why the normal launch fails
 
 - The default `dx12` backend picks **Microsoft Basic Render Driver**

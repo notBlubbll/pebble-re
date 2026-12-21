@@ -6,6 +6,19 @@ Decoded on build **2026121602** (`Pebble.exe` SHA-256
 section. This document records **structure** - field names, types and
 encodings. Real player save contents are not reproduced here.
 
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+Build `2026122001` (same SHA-256 prefix) changes these element counts:
+**`Snapshot` 23 -> 24** (`home_seed` inserted before `chest_commit`),
+**`PlayerSave` 39 -> 43** (`balloon_posts`, `carvings`, `fence_lines`, `leads`),
+while `Inventory` (22), `Dim` (27) and `Location` (4) are unchanged. The
+decoder is schema-agnostic and needs no code change. PBW1 is unchanged as far as
+strings show (`Dim` still 27) but no 2001 world file was produced, so this is
+**unverified at the sample level**. Details:
+[`docs/builds/2001/protocol-formats-saves.md`](../builds/2001/protocol-formats-saves.md).
+
 Tools added with this document:
 
 ```powershell

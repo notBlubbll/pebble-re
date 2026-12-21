@@ -1,4 +1,14 @@
-# Dwarf / forge dialogue — build 2026121602
+# Dwarf / forge dialogue - build 2026121602
+
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+The forge-master 15-line blob is **unchanged and still byte-exact** (2001 file
+`0x2705A38`-`0x2705C5F`); smith-shopkeeper greetings are unchanged but their
+attribution remains unverified. The 1602 code address was **not re-located**.
+`src/models/dwarf.rs` is still in the source map. Details:
+[`docs/builds/2001/dialogue-character.md`](../../builds/2001/dialogue-character.md).
 
 Exact dialogue strings recovered from `Pebble.exe`
 (SHA-256 `ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`).

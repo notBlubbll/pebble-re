@@ -15,6 +15,20 @@ Historical: this document was first written against build `2026121203`
 expected to match 2026121602; where an offset below was not re-measured on
 2026121602 it is marked as such.
 
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+Build `2026122001` (`Pebble.exe`, 54,460,928 bytes, image base
+`0x140000000`, build stamp at VA `0x142EB33F6`) keeps the update mechanism but
+changes its layout markers and texts: `installed.txt` / `portable.txt` (the
+shipped zip has `portable.txt` = `zip`), the archive may carry
+`Pebble/Pebble.pak`, and the failure texts were rewritten (`Build <n> could not
+start. Reinstall from pebbleworlds.com ...`). **Startup diagnostics** are new:
+a queued record posted to `/api/startup/v1` (disable with Settings >
+Diagnostics or `PEBBLE_NO_DIAGNOSTICS=1`). Telemetry endpoints are unchanged.
+Details: [`docs/builds/2001/render-engine-distribution.md`](../../builds/2001/render-engine-distribution.md).
+
 ## The artifact
 
 | property | value |

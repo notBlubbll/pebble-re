@@ -56,3 +56,7 @@ the real source tree; it is not checked in and is regenerated per build - see
   `src/world.rs` and its children, `docs/src/render/` about `src/render/`.
 - Cross-cutting notes ([`ENGINE.md`](ENGINE.md)) and the startup path
   ([`loadbar.md`](loadbar.md)) sit at this folder's root.
+- Each affected doc now carries a short **Build 2001** section with the
+  headline deltas; the full per-feature findings for that build are consolidated
+  under [`docs/builds/2001/`](../builds/2001/README.md). The 1602 content below
+  remains the current description.

@@ -1,4 +1,14 @@
-# Greeter cat dialogue — build 2026121602
+# Greeter cat dialogue - build 2026121602
+
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+Still 16 lines (8 pairs), but the **copper-hint pair was replaced**: the two
+1602 copper lines survive only as English language-pack keys, and two new
+copper lines are inline in the 2001 greeter pool. The other 14 lines are
+unchanged. The code VAs quoted in the 1602 doc were **not re-located** for
+2001. Details: [`docs/builds/2001/dialogue-character.md`](../../builds/2001/dialogue-character.md).
 
 Exact dialogue strings recovered from `Pebble.exe`
 (SHA-256 `ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`).

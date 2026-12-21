@@ -112,6 +112,38 @@ realm and save preconditions; an inventory or save inconsistency is possible.
 Keep a copied save root and do not point this at an account or world you care
 about.
 
+### Build 2001 (`2026122001`)
+
+The same mod declares a 2001 table (`BUILDS` in `unlock_1207.py`, resolved by
+`builds.mod_table`). The client struct was relaid out non-uniformly, so each
+site was re-identified by its role and its tested field re-derived:
+creative `0xB354`, operator `0xB357`, creative latch `0xB358`, time permission
+`0x6912`, mirror capability `0x6DB8`, home discriminant `0x6DC0`, test owner
+`0x67F0`, fly capability `0x1A3E9`.
+
+| patch | VA | original | replacement |
+|---|---|---|---|
+| `operator-block-creative` | `0x1403F690F` | `75 48` | `90 90` |
+| `operator-block-flag` | `0x1403F6918` | `74 3F` | `90 90` |
+| `day-night-creative` | `0x1403F6ECB` | `74 2E` | `EB 2E` |
+| `time-weather-mode` | `0x1403F6EF9` | `74 2D` | `90 90` |
+| `time-weather-permission` | `0x1403F6F02` | `75 24` | `90 90` |
+| `visit-mirror` | `0x1403F710D` | `0F 84 2C 1F 00 00` | 6 x `90` |
+| `local-dispatch-in-test-realm` | `0x1403F6F22` | `0F 84 D8 00 00 00` | `E9 D9 00 00 00 90` |
+
+`time-set-permission` has no 2001 row: the 1602 `test dil, dil` branch was
+constant-taken and the 2001 `/time` handler `0x140102B30` runs the block
+unconditionally (`0x140102DD5`), so there is nothing left to patch.
+
+The creative inventory is `0x140462620` (deny block `0x140462775`, catalogue
+`0x142DF8B58`, 755 entries, bound `0x2F4`). Its 16 gate branches to the deny
+block are NOPed (the 1602 nine in the same order, then `0x14046271C`,
+`0x14046272B`, `0x14046273A` -> `EB 0B`, `0x140462745`, `0x14046274E`,
+`0x140462757`, `0x140462760`); the hard denies are `0x1404627CC` (`74 A7`,
+314 `MINECART`) and bit 0 of the bitmap `0x8201580001` at `0x1404627B5`
+(`48 BA 01 00 58 01 82 00 00 00` -> `48 BA 00 00 58 01 82 00 00 00`,
+637 `WIZARD_HAT`).
+
 ## `test-realm` - `/test` owner gate (unverified)
 
 Version 0.1.0, 1 patch:
@@ -124,6 +156,11 @@ The `/test` handler `0x14016B780` (called from the dispatcher arm at
 `0x14006D65A`) checks the owner byte `client+0x8030`, whose only writer is the
 internal `PBTEST` v4 event (`0x14034F807`). NOPing the branch falls through into
 the local realm-switch preparation instead of returning early.
+
+Build 2001: handler `0x14019FFA0`, gate `0x14019FFB0` (`75 14` -> `90 90`),
+owner byte `client+0x67F0`; the following instructions
+(`cmp qword [rcx+0x67E8],0` / `mov byte [rsi+0x67F5],1`) are the 1602 pair with
+the same field shifts.
 
 This mod is kept separate because the switch saves, swaps and restores realm
 state locally and its return path has never been exercised in a real client.
@@ -254,6 +291,16 @@ shown. The main window is not parented or owned by it (`hWndParent = hMenu =
 0`), it hosts no event loop or GPU surface, and `startup.txt` ("first frame
 shown") is written by the game's own startup path, so startup timing is
 unchanged.
+
+Build 2001 (`2026122001`) is supported through the per-build table as well.
+The splash is now a 480x150 cancellable startup dialog created by
+`0x14098F450`: `mov r9d, 0x90800000` (`WS_POPUP | WS_VISIBLE | WS_BORDER`) at
+`0x14098F526`, patched to `0x80800000` (`41 B9 00 00 80 90` ->
+`41 B9 00 00 80 80`). The window is still the top-level `STATIC` window
+(`CreateWindowExW(0x88, "STATIC", NULL, ...)`), and the only `ShowWindow` in
+that function targets the "Keep waiting" child, so clearing `WS_VISIBLE` at
+creation still hides the splash. The original instruction is unique in the
+2001 image.
 
 ## `slash-prefix` - `/` as the custom-command prefix
 
@@ -412,6 +459,23 @@ The 1207 `/tpa` offline-branch gate is merged in 1602: the handler
 item/capability checks; the request is still sent to the server as
 `teleport_request` and the target still accepts with `/tpaccept`. `/tpaccept`
 itself has no mirror gate.
+
+Build 2001 (`2026122001`): mirror capability `client+0x6DB8`, home mirror
+state `client+0x6DC0`.
+
+| patch | VA | original | replacement |
+|---|---|---|---|
+| `tpa-mirror-gate` | `0x14010447E` | `74 0A` | `90 90` |
+| `tpa-send-helper-mirror-gate` | `0x140104992` | `75 18` | `EB 18` |
+| `visit-helper-mirror-gate` | `0x140104B3D` | `80 B9 B8 6D 00 00 01 75 22` | 9 x `90` |
+| `home-mirror-gate` | `0x1403F7FEB` | `74 18` | `EB 18` |
+| `friends-panel-mirror-flag` | `0x140405C9A` | `44 0F B6 B8 B8 6D 00 00` | `41 BF 01 00 00 00 90 90` |
+| `friends-panel-mirror-gate` | `0x1404090EB` | `80 B8 B8 6D 00 00 00` | `80 B8 B8 6D 00 00 FF` |
+
+The three capability reads at `0x140104477`, `0x14010498B` and `0x140104B3D`
+are the only `[reg+0x6DB8]` byte compares in the image, in the same order and
+function shape as the 1602 trio; the friends-panel pair are the only
+`movzx`/`cmp` readers left. The `/visit` dispatcher gate is `0x1403F710D`.
 
 ## `pose-motion` - always emit `pose_motion`
 
