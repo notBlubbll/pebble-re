@@ -985,6 +985,42 @@ catalogue `0x142EB1E90` (755 entries, bound `0x2F4`). Test-realm handler
 `0x1401A3420`. Pose builder `0x1403FFC50`. Splash dialog function
 `0x140D84A30` (the 2001 `0x14098F450` equivalent).
 
+### Entity / mob / actor anchors (2103)
+
+> Derived from the 2103 exe SHA-256 `3781888a...`. Details and evidence:
+> [`docs/builds/2103/entities.md`](../builds/2103/entities.md),
+> [`mob-spawn.md`](../builds/2103/mob-spawn.md).
+
+| item | 2001 | 2103 |
+|---|---:|---:|
+| mob-kind name getter | `0x140A481F0` | `0x140B2F3F0` |
+| mob-kind jump table | `0x1426F095C` | `0x142761E2C` |
+| mob-kind generic lengths / pointers | `0x142711570` / `0x142711580` | `0x14277D8A0` / `0x14277D8B0` |
+| death_cause table (43) | `0x1427029C8` | `0x142786F28` |
+| model_keys (159) | `0x14273AD60` | `0x142777810` |
+| mob_rules (9) | `0x142E59468` | `0x142ED4168` |
+| multiplayer commands (12) | `0x14276E3F0` | `0x14272E918` |
+| mob spawner | `0x140ABBF00` | `0x140B8D950` |
+| mob damage core | `0x140AC82F0` | `0x140B99C50` |
+| critter spawner | `0x140A889A0` | `0x140B57440` |
+| message sender | `0x140FC7220` | `0x1407A1AF0` |
+| damage/death | `0x140300760` | `0x1403079B0` |
+| actor speech | `0x140A51E50` | `0x140797430` |
+| mob container (client) | `+0x4C0` | `+0x4C0` (Vec `+0x10/+0x18/+0x20`) |
+| mob registry (client) | `+0xFBF0` | `+0xF820` |
+| critter manager (client) | `+0x18AB8` | `+0x186E8` |
+| NPC actor vector (cap/ptr/len) | `+0x18C38/+0x18C40/+0x18C48` | `+0x18868/+0x18870/+0x18878` |
+| roster vector (cap/ptr/len) | `+0xB728/+0xB730/+0xB738` | `+0xB668/+0xB670/+0xB678` |
+| snowfolk vector (cap/ptr/len) | `+0x16830/+0x16838/+0x16840` | `+0x16460/+0x16468/+0x16470` |
+| DeathOrigin record | `+0x19648` | `+0x195E8` |
+| mob record size | `0x360` | `0x360` |
+| mob record kind / variant / id / health | `+0x356/+0x355/+0x338/+0x1FC` | `+0x356/+0x355/+0x338/+0x1FC` |
+| critter record size | `0x408` | `0x408` |
+
+The 2103 deltas are **not uniform**: `-0xC0` in the `0x5xxx-0xBxxx` client
+region, `-0x60` in `0x19xxx`, `-0x3D0` in `0x18xxx`, `+0x10` for the pose latch.
+
+
 ## Historical 1207 baseline
 
 Build `2026121207` (SHA-256

@@ -21,6 +21,16 @@ pristine 2103 image's bytes and disassembly.
 `mods/clientside/src/caves.py`). The 2001 -> 2103 drift report is in
 `.opencode-findings/2103/drift.md` / `drift.json`.
 
+Entity documentation for 2103:
+
+- [`entities.md`](entities.md) - mob kinds, death causes, model keys, mob rules,
+  the mob/critter/actor/roster record layouts and the 2001 -> 2103 function
+  relocation table.
+- [`mob-spawn.md`](mob-spawn.md) - spawning a mob client-side (mob spawner,
+  SYNC ping) and the critter spawner.
+- [`dialogue-character.md`](dialogue-character.md) - dialogue pools and
+  character-model anchors.
+
 ## Client field shifts (2001 -> 2103)
 
 | field | 2001 | 2103 |
