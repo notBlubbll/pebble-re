@@ -1045,6 +1045,45 @@ ROUTE_CHAT = 0x14004DE90                        # the stock plain-chat path
 #: The routing stub sits right after the shared handler router in .xdata
 #: (file-backed spare ends at +0xAC, so the stub is 0x12 bytes at most).
 ROUTE_STUB_ADDRESS = _H2001["STUB_ADDRESS"] + 0x9A
+#: Declined dot-command forwarding.  After the dispatcher returns false the
+#: stock chain shows a non-'/' line locally at 0x140079466 (it calls the chat
+#: append 0x1403243D0, not the network send).  On 1602 the dispatcher itself
+#: forwarded dot commands; on 2001 it does not, so a dot line no local handler
+#: consumed must take the stock plain-chat send (0x14004DE90) instead.
+#:
+#:    0x14004D9BF  call 0x140079310     <- call hook (5 bytes)
+#:    0x14004D9C4  jmp 0x14004FF78
+#:    0x140079466  chat display path
+#:    0x14007946E  mov [rsp+0x3c0], rax  <- mark hook (8 bytes)
+#:
+#: The call stub saves the client, clears the marker, calls the chain and then
+#: either sends the line (marker set) or runs the cleanup.  The mark stub sets
+#: the marker only for a line whose first byte is '.'.
+DECLINE_CALL_HOOK = 0x14004D9BF
+DECLINE_CALL_ORIGINAL = bytes.fromhex("e84cb90200")   # call 0x140079310
+DECLINE_MARK_HOOK = 0x14007946E
+DECLINE_MARK_ORIGINAL = bytes.fromhex("48898424c0030000")  # mov [rsp+0x3c0], rax
+DECLINE_MARK_RESUME = 0x140079476
+DECLINE_CLEANUP = 0x14004FF78
+DECLINE_SEND = 0x14004DE90
+#: Both stubs live in the runtime-verified .text padding; the marker byte and
+#: the saved client pointer sit after them.
+DECLINE_MARK_STUB_ADDRESS = 0x1425E2110 + 0x62
+DECLINE_CALL_STUB_ADDRESS = 0x1425E2110 + 0xA0
+DECLINE_CLIENT_ADDRESS = 0x1425E2110 + 0xD8
+DECLINE_FLAG_ADDRESS = 0x1425E2110 + 0xE0
+DECLINE_LEN_ADDRESS = 0x1425E2110 + 0xE8
+#: The stock dispatcher 0x1403F6350 claims dot commands: for text not starting
+#: with '/' it returns 1 without doing anything (traced live: `.zzz` and `.hub`
+#: both leave it with rax=1 and the chain jumps to the epilogue, so the chat
+#: send is never reached).  Every command it really handles is compared as a
+#: '/'-prefixed token, so a dot line can never match one.  This hook makes the
+#: dispatcher decline dot lines (return 0), which puts them back on the stock
+#: "not a command" path that ends in the plain-chat send.
+DISPATCH_HOOK = 0x1403F6350
+DISPATCH_ORIGINAL = bytes.fromhex("415741564155")   # push r15 ; push r14 ; push r13
+DISPATCH_REPLAY = 0x1403F6356
+DISPATCH_STUB_ADDRESS = 0x1433CD010 + 0x1C0
 
 
 def make_local_row(index, prefix, handler):
@@ -1267,10 +1306,106 @@ def _make_route_jump_2001():
     return jump + b"\x90" * (len(ROUTE_ORIGINAL) - len(jump))
 
 
+def _make_decline_mark_stub_2001():
+    """Set the decline marker when the local chat-display path gets a dot line.
+
+    Entered at 0x14007946E with [rsp+0x190] = trimmed text pointer.  The
+    displaced store is replayed and control resumes at 0x140079476.
+    """
+    a = _Asm(DECLINE_MARK_STUB_ADDRESS)
+    a.emit("488b842490010000")         # mov rax, [rsp+0x190]  text
+    a.emit("80382e")                  # cmp byte [rax], '.'
+    a.jcc8("75", "replay")            # jne replay
+    a.emit("c605")                    # mov byte [rip+flag], 1
+    disp = DECLINE_FLAG_ADDRESS - (DECLINE_MARK_STUB_ADDRESS + len(a.code) + 5)
+    a.code.extend(struct.pack("<i", disp) + b"\x01")
+    a.label("replay")
+    a.emit("488b842498010000")         # mov rax, [rsp+0x198]  length
+    a.emit("488905")
+    a.fixups.append((len(a.code), 4, "len"))
+    a.code.extend(b"\x00" * 4)         # mov [rip+len], rax
+    a.emit("488d842490010000")         # lea rax, [rsp+0x190]
+    a.emit("48898424c0030000")         # mov [rsp+0x3c0], rax (displaced)
+    a.jmp("resume")
+    return a.finish({"resume": DECLINE_MARK_RESUME, "len": DECLINE_LEN_ADDRESS})
+
+
+def _make_decline_call_stub_2001():
+    """Call the chain, then forward a declined dot line to the stock chat send.
+
+    Entered at 0x14004D9BF with rdi = client, r14 = text, r15 = length (the
+    chain preserves the callee-saved r14/r15).  The original `call` and
+    `jmp 0x14004FF78` are replaced as a pair.
+    """
+    a = _Asm(DECLINE_CALL_STUB_ADDRESS)
+    a.emit("48893d")
+    a.fixups.append((len(a.code), 4, "client"))
+    a.code.extend(b"\x00" * 4)         # mov [rip+client], rdi
+    a.emit("c605")                    # mov byte [rip+flag], 0
+    disp = DECLINE_FLAG_ADDRESS - (DECLINE_CALL_STUB_ADDRESS + len(a.code) + 5)
+    a.code.extend(struct.pack("<i", disp) + b"\x00")
+    a.call("chain")                   # call 0x140079310
+    a.emit("803d")                    # cmp byte [rip+flag], 0
+    disp = DECLINE_FLAG_ADDRESS - (DECLINE_CALL_STUB_ADDRESS + len(a.code) + 5)
+    a.code.extend(struct.pack("<i", disp) + b"\x00")
+    a.jcc("84", "cleanup")            # je cleanup
+    a.emit("488b3d")
+    a.fixups.append((len(a.code), 4, "client"))
+    a.code.extend(b"\x00" * 4)         # mov rdi, [rip+client]
+    a.emit("4c8b3d")
+    a.fixups.append((len(a.code), 4, "len"))
+    a.code.extend(b"\x00" * 4)         # mov r15, [rip+len]
+    a.jmp("send")
+    a.label("cleanup")
+    a.jmp("cleanup_abs")
+    return a.finish({"client": DECLINE_CLIENT_ADDRESS, "flag": DECLINE_FLAG_ADDRESS,
+                     "len": DECLINE_LEN_ADDRESS,
+                     "chain": 0x140079310, "send": DECLINE_SEND,
+                     "cleanup_abs": DECLINE_CLEANUP})
+
+
+def _make_decline_mark_jump_2001():
+    jump = relative(b"\xe9", DECLINE_MARK_HOOK, DECLINE_MARK_STUB_ADDRESS)
+    return jump + b"\x90" * (len(DECLINE_MARK_ORIGINAL) - len(jump))
+
+
+def _make_decline_call_jump_2001():
+    return relative(b"\xe9", DECLINE_CALL_HOOK, DECLINE_CALL_STUB_ADDRESS)
+
+
+def _make_dispatch_stub_2001():
+    """Make the dispatcher decline dot lines.
+
+    Entered instead of the dispatcher prologue with rdx = text pointer.  The
+    three displaced pushes are replayed for the normal path; a dot line
+    returns 0 immediately (no frame was set up, so a plain `ret` is the
+    dispatcher's own return to the chain).
+    """
+    a = _Asm(DISPATCH_STUB_ADDRESS)
+    a.emit("803a2e")                  # cmp byte [rdx], '.'
+    a.jcc8("75", "real")              # jne real
+    a.emit("31c0")                   # xor eax, eax
+    a.emit("c3")                     # ret
+    a.label("real")
+    a.emit("4157")                   # push r15
+    a.emit("4156")                   # push r14
+    a.emit("4155")                   # push r13
+    a.jmp("replay")
+    return a.finish({"replay": DISPATCH_REPLAY})
+
+
+def _make_dispatch_jump_2001():
+    jump = relative(b"\xe9", DISPATCH_HOOK, DISPATCH_STUB_ADDRESS)
+    return jump + b"\x90" * (len(DISPATCH_ORIGINAL) - len(jump))
+
+
 _MISS_ROUTER_2001 = _make_miss_router_2001()
 _SEND_REPLAY_2001 = _make_send_replay_2001()
 _SEND_STUB_2001 = _make_send_stub_2001()
 _ROUTE_STUB_2001 = _make_route_stub_2001()
+_DECLINE_MARK_STUB_2001 = _make_decline_mark_stub_2001()
+_DECLINE_CALL_STUB_2001 = _make_decline_call_stub_2001()
+_DISPATCH_STUB_2001 = _make_dispatch_stub_2001()
 
 
 def _make_shared_router_2001():
@@ -1558,6 +1693,21 @@ BUILDS = {
         "ROUTE_STUB_ADDRESS": ROUTE_STUB_ADDRESS,
         "ROUTE_STUB": _ROUTE_STUB_2001,
         "ROUTE_HOOK_JUMP": _make_route_jump_2001(),
+        "DECLINE_MARK_HOOK": DECLINE_MARK_HOOK,
+        "DECLINE_MARK_ORIGINAL": DECLINE_MARK_ORIGINAL,
+        "DECLINE_MARK_STUB_ADDRESS": DECLINE_MARK_STUB_ADDRESS,
+        "DECLINE_MARK_STUB": _DECLINE_MARK_STUB_2001,
+        "DECLINE_MARK_JUMP": _make_decline_mark_jump_2001(),
+        "DECLINE_CALL_HOOK": DECLINE_CALL_HOOK,
+        "DECLINE_CALL_ORIGINAL": DECLINE_CALL_ORIGINAL,
+        "DECLINE_CALL_STUB_ADDRESS": DECLINE_CALL_STUB_ADDRESS,
+        "DECLINE_CALL_STUB": _DECLINE_CALL_STUB_2001,
+        "DECLINE_CALL_JUMP": _make_decline_call_jump_2001(),
+        "DISPATCH_HOOK": DISPATCH_HOOK,
+        "DISPATCH_ORIGINAL": DISPATCH_ORIGINAL,
+        "DISPATCH_STUB_ADDRESS": DISPATCH_STUB_ADDRESS,
+        "DISPATCH_STUB": _DISPATCH_STUB_2001,
+        "DISPATCH_JUMP": _make_dispatch_jump_2001(),
         "TICK_HOOK": _H2001["TICK_HOOK"],
         "TICK_ORIGINAL": _H2001["TICK_ORIGINAL"],
         "CLEARCHAT_STR": _H2001["CLEARCHAT_STR"],

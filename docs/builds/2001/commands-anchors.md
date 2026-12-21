@@ -61,12 +61,14 @@ fall-through reuse that exit.
 
 ## Local-command table (the pre-dispatch choke point)
 
-The dispatcher treats dot commands as commands of its own: it forwards
-`.godmode`, `.heal`, `.back`, `.kill`, `.speed`, ... to the server as
-`channel_chat` and returns `true` ("handled").  A local handler placed after
-the call (back-command at `0x1400793BF`) or on the plain-chat path
-(god-mode at `0x140079466`) therefore never sees them.  Every locally handled
-command must be claimed **before** `0x1400793BA`.
+The dispatcher treats dot commands as commands of its own: on 1602 it
+forwards `.godmode`, `.heal`, `.back`, `.kill`, `.speed`, ... to the server as
+`channel_chat` and returns `true` ("handled").  On 2001 it returns `true` for
+a dot line **without forwarding anything** (see "The dispatcher claims dot
+lines" below), so a local handler placed after the call (back-command at
+`0x1400793BF`) or on the plain-chat path (god-mode at `0x140079466`) never
+sees them.  Every locally handled command must be claimed **before**
+`0x1400793BA`.
 
 `slash-prefix` owns one shared choke point in its first hook
 (`0x14007938D`): after the trim it scans a fixed 5-row table and jumps to the
@@ -151,25 +153,65 @@ the cleanup, every other line still takes the plain-chat path.  A leading `.`
 is therefore treated exactly like a leading `/` by the chain's own prefix
 matching (`.foo` and `/foo` are the same command; `//foo` is unchanged).
 
-Live check (2026-12-21, throwaway 2001 client against a local parity server on
-127.0.0.1, mods memory-patched): typing the command set in the normal T-chat
-box gave
+### The dispatcher claims dot lines (2026-12-21, traced live)
 
-- `.godmode` -> the god-mode flag byte (`0x1433F6AAA`) went 0 -> 1; the later
-  `/godmode` made it 1 -> 0 (polled from the live process).
-- `.heal`, `.back`, `.speed 3`, `.tp 100 65 100` -> no chat or cheat frame in
-  the server log.  `.back` printed `No death to go back to.`, `.speed 3`
-  printed `Speed set.` and `.godmode` printed `God mode enabled.`
-  (screenshots).
-- `.tp 100 65 100` -> the streamed pose moved from
-  `(1187.6, 66.0, 1252.5)` to `(100.5, 65.0, 100.5)` with no server
-  `teleported` frame.
-- `hello` -> one `channel_chat` frame with the text `hello`.
+Routing dot lines into the chain is not enough.  The chain calls the stock
+dispatcher `0x1403F6350` at `0x1400793BA`; on 2001 it returns **1** for a dot
+line, so the chain jumps to its epilogue (`0x1400793C1 jne 0x140079808`) and
+the chat send is never reached.  A Frida trace of the live client for `.zzz`
+and `.hub` shows
 
-Known consequence: a literal `.hub` (and `/hub`, which the chain rewrites to
-`.hub`) is consumed by the chain and never reaches the server, so the server
-does not join the Hall.  `verify_ingame --realm hall` therefore times out on
-2001; use `--realm home` for in-game command checks.
+```
+route_hook -> command_block -> chain_entry -> dispatcher
+           -> dispatcher_ret 0x1 -> epilogue -> cleanup
+```
+
+`0x1400793C7` and `0x140079466` are never executed.  The dispatcher's real
+handlers are all compared as `'/'-prefixed tokens` (`/day`, `/time`, `/tp`,
+`/home`, ...), so a dot line can never match one; the `1` comes from the
+`0x1403F6454 -> 0x1403F6598` path (the slash parser is called, nothing
+matches, and the function returns "command-like" without doing anything).
+The display path at `0x140079466` is local only: it formats `"\t<Player> "`
+and calls the chat-append `0x1403243D0` (the chat Vec `client+0x19200`),
+never the network send.
+
+`slash-prefix` adds three pieces:
+
+1. **Dispatcher entry hook** `0x1403F6350` (6 bytes `41 57 41 56 41 55` ->
+   `e9 .. 90`) to a stub at `0x1433CD1D0` (`.tls` padding):
+   `cmp byte [rdx], '.' ; jne real ; xor eax,eax ; ret`; otherwise the three
+   pushes are replayed and it jumps to `0x1403F6356`.  Dot lines now take the
+   stock "dispatcher declined" path.
+2. **Call hook** `0x14004D9BF` (`e8 4c b9 02 00` -> `e9 ..`): the stub saves
+   the client (`rdi`), clears the marker, calls the chain, then either
+   forwards the line or runs the cleanup `0x14004FF78`.
+3. **Mark hook** `0x14007946E` (8 bytes `48 89 84 24 c0 03 00 00` -> `e9 ..`):
+   when the local display path is reached with a line starting with `.`, it
+   sets the marker and saves the length from `[rsp+0x198]` (the WorldEdit
+   `//x` shift changes the length; `r14` still holds the text pointer).  The
+   stub replays the displaced store and resumes at `0x140079476`.
+
+The forwarding stub reloads `r14`/`r15` (text/length) and `rdi` (client) and
+jumps to `0x14004DE90`, the stock plain-chat send.  Lines a local handler
+consumed never reach the display path, so they still end at the epilogue with
+no frame.
+
+Live matrix (2026-12-21, throwaway 2001 client, local parity server on
+127.0.0.1:28502, mods memory-patched, ASLR base `0x7ff7d4e20000`):
+
+| typed | server log | memory |
+|---|---|---|
+| `.hub` (in Home) | `channel_chat ".hub"` -> `join hall` | pending `0x258` -> `0`, hub_flag 1 (the snap ran) |
+| `.HUB` (in Hub) | nothing | hub_flag stays 1 |
+| `.where` | `channel_chat ".where"` -> `You are in the Hub.` | |
+| `.test` | `channel_chat ".test"` -> `sending test1..test15` + `test1..` lines | |
+| `.tp 100 65 100` | nothing | local pose change |
+| `.godmode` | nothing | god flag `0x1433F6AAA` 0 -> 1 |
+| `//pos1` | `channel_chat ".pos1"` -> `Position 1 set to (100, -328, 100).` | |
+| `hello` | exactly one `channel_chat "hello"` | |
+| `.home` | `channel_chat ".home"` -> `join home` | |
+| `hi` | exactly one `channel_chat "hi"` | |
+| `/hub` | `channel_chat ".hub"` -> `join hall` | pose snapped to `(70.7053, 65.0, 64.4698)`, yaw `1.5707964` |
 
 
 

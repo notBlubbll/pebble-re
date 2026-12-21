@@ -26,8 +26,8 @@ try:
     from unicorn import Uc, UC_ARCH_X86, UC_MODE_64, UC_HOOK_CODE
     from unicorn.x86_const import (UC_X86_REG_RBX, UC_X86_REG_RCX, UC_X86_REG_RDX,
                                    UC_X86_REG_RDI, UC_X86_REG_RIP, UC_X86_REG_R8,
-                                   UC_X86_REG_RSI, UC_X86_REG_RSP, UC_X86_REG_R14,
-                                   UC_X86_REG_R15,
+                                   UC_X86_REG_RSI, UC_X86_REG_RSP, UC_X86_REG_R13,
+                                   UC_X86_REG_R14, UC_X86_REG_R15,
                                    UC_X86_REG_RAX, UC_X86_REG_XMM0, UC_X86_REG_XMM1)
 except ImportError:                                        # pragma: no cover
     Uc = None
@@ -112,11 +112,13 @@ class ChatChain2001Tests(unittest.TestCase):
         cls.HS = hub_speed_1602._table(_Chain.source or Path(EXE).read_bytes())[1]
 
     def run_chat(self, text, routing="server", dispatcher_handles=False,
-                 realm=0, flag=0, fields=None, route=False, image_base=None):
+                 realm=0, flag=0, fields=None, route=False, image_base=None,
+                 forward=False):
         chain = _Chain(routing, image_base=image_base)
         uc, H, DATA = chain.uc, self.H, self.DATA
         A = chain.at
         events, dispatches, prints, teleports, damages = [], [], [], [], []
+        send_texts = []
         uc.mem_write(TEXT, text + b"\0" * 4)
         for offset, payload in (fields or {}).items():
             uc.mem_write(CLIENT + offset, payload)
@@ -139,9 +141,22 @@ class ChatChain2001Tests(unittest.TestCase):
             # Enter at the T-chat routing block (0x14004D9A3): the plain-chat
             # path is then a terminal too, before it builds/sends a message.
             terminals[A(0x14004DE90)] = "plain_chat"
+        if forward:
+            # A declined dot line must cross into the stock chat send: keep
+            # running through the local display path and the chain epilogue.
+            # A line a local handler consumed returns to the cleanup instead.
+            terminals = {A(0x14004DE90): "send", A(0x14004FF78): "cleanup"}
+        forward_calls = ({A(0x1425BF3F0), A(0x1403243D0), A(0x141AA4430)}
+                         if forward else set())
 
         def on_code(uc, address, size, userdata):
-            if address in terminals:
+            if address in forward_calls:
+                events.append("forward_call")
+                chain.fake_ret()
+            elif address in terminals:
+                if address == A(0x14004DE90):
+                    send_texts.append(bytes(uc.mem_read(
+                        uc.reg_read(UC_X86_REG_R14), uc.reg_read(UC_X86_REG_R15))))
                 events.append(terminals[address])
                 uc.emu_stop()
             elif address == A(H["TRIM"]):
@@ -207,7 +222,16 @@ class ChatChain2001Tests(unittest.TestCase):
                 events.append("helper")
 
         uc.hook_add(UC_HOOK_CODE, on_code)
-        if route:
+        if forward:
+            # Enter at the routing block (route) or at the stock command block
+            # (0x14004D9B6) so the real call site and its cave run; rdi = client,
+            # r14 = text, r15 = length.
+            uc.reg_write(UC_X86_REG_RDI, CLIENT)
+            uc.reg_write(UC_X86_REG_R14, TEXT)
+            uc.reg_write(UC_X86_REG_R15, len(text))
+            uc.reg_write(UC_X86_REG_RSP, STACK)
+            uc.emu_start(A(0x14004D9A3 if route else 0x14004D9B6), 0, count=200000)
+        elif route:
             # Registers as the real routing block sees them: rdi = client,
             # r14 = text, r15 = length.  The chain entry sets rbx from rcx.
             uc.reg_write(UC_X86_REG_RDI, CLIENT)
@@ -221,9 +245,9 @@ class ChatChain2001Tests(unittest.TestCase):
             uc.reg_write(UC_X86_REG_RDX, TEXT)
             uc.reg_write(UC_X86_REG_R8, len(text))
             uc.reg_write(UC_X86_REG_RSP, STACK)
-            uc.emu_start(A(0x140079310), 0, count=60000)
+            uc.emu_start(A(0x140079310), 0, count=200000)
         return dict(events=events, dispatches=dispatches, prints=prints,
-                    teleports=teleports, damages=damages,
+                    teleports=teleports, damages=damages, send_texts=send_texts,
                     text=bytes(uc.mem_read(TEXT, len(text) + 4)),
                     god_flag=(bytes(uc.mem_read(
                         A(self.GOD.STUB_ADDRESS) + self.GOD.FLAG_OFFSET, 1))[0]
@@ -235,7 +259,10 @@ class ChatChain2001Tests(unittest.TestCase):
                     hub_flag=bytes(uc.mem_read(
                         A(H["HELPER_ADDRESS"]) + DATA["hub_flag"], 1))[0],
                     coins=struct.unpack("<I", bytes(uc.mem_read(
-                        CLIENT + H["COINS"], 4)))[0])
+                        CLIENT + H["COINS"], 4)))[0],
+                    decline_flag=bytes(uc.mem_read(
+                        A(self.slash.DECLINE_FLAG_ADDRESS), 1))[0],
+                    final_rip=uc.reg_read(UC_X86_REG_RIP))
 
     def assert_chain_dispatch(self, got, expected_text):
         """Exactly one dispatcher call, with the 2001 chain ABI intact."""
@@ -457,6 +484,105 @@ class ChatChain2001Tests(unittest.TestCase):
                             dispatcher_handles=True)
         self.assertEqual(got["dispatches"], [])
         self.assertEqual(got["god_flag"], 1)
+
+    def test_declined_dot_lines_cross_the_send_boundary_once(self):
+        # A dot line the dispatcher declines (every server-owned dot command)
+        # must leave through the stock plain-chat send exactly once, with the
+        # text the chain settled on - from the routed T-chat entry (route) and
+        # from the chain entry (a '/' line rewritten to '.').
+        cases = ((b".hub", "server", b".hub", False),
+                 (b".where", "server", b".where", False),
+                 (b".test", "server", b".test", False),
+                 (b".tpa someone", "server", b".tpa someone", False),
+                 (b"/hub", "server", b".hub", False),
+                 (b"/where", "server", b".where", False),
+                 (b"//pos1", "local", b".pos1", False),
+                 (b".hub", "server", b".hub", True))
+        for text, routing, expected, route in cases:
+            with self.subTest(text=text, route=route):
+                got = self.run_chat(text, routing=routing, forward=True,
+                                    route=route)
+                self.assertEqual(got["events"].count("send"), 1, got["events"])
+                self.assertEqual(got["send_texts"], [expected])
+
+    def test_local_commands_never_cross_the_send_boundary(self):
+        back_fields = {self.BACK.DEATH_REALM_LEN: struct.pack("<Q", 0),
+                       self.BACK.REALM_TAG: struct.pack("<Q", 0xFFFFFFFFFFFFFFFF),
+                       self.BACK.DEATH_POS: struct.pack("<fff", 10.0, 20.0, 30.0)}
+        kill_fields = {self.BACK.DEAD: b"\x00",
+                       self.BACK.FLY_CAPABILITY: b"\x01",
+                       self.BACK.FLY_TOGGLE: b"\x01",
+                       self.BACK.HURT_COOLDOWN: struct.pack("<i", 5),
+                       self.BACK.HEALTH: struct.pack("<i", 10)}
+        cases = ((b".godmode", {}), (b".heal", {}),
+                 (b".back", {"fields": back_fields}),
+                 (b".kill", {"fields": kill_fields}),
+                 (b".speed 3", {}), (b".tp 1 2 3", {}),
+                 (b".hub", {"realm": 1, "flag": 1}))
+        for text, options in cases:
+            with self.subTest(text=text):
+                got = self.run_chat(text, forward=True, **options)
+                self.assertNotIn("send", got["events"], got["events"])
+
+    def test_decline_forwarding_is_position_independent(self):
+        # Same forwarding decision with the image mapped at 0x7FF700000000:
+        # the stubs use rip-relative data and rel32 jumps only.
+        base = 0x7FF700000000
+        got = self.run_chat(b".where", forward=True, image_base=base)
+        self.assertEqual(got["events"].count("send"), 1, got["events"])
+        self.assertEqual(got["send_texts"], [b".where"])
+        got = self.run_chat(b".godmode", forward=True, image_base=base)
+        self.assertNotIn("send", got["events"], got["events"])
+        self.assertEqual(got["god_flag"], 1)
+
+    def run_dispatch(self, text, image_base=None):
+        """Run the dispatcher entry hook alone: return (events, rax, pushes)."""
+        chain = _Chain("server", image_base=image_base)
+        uc, A = chain.uc, chain.at
+        uc.mem_write(TEXT, text + b"\0" * 4)
+        uc.mem_write(STACK, struct.pack("<Q", 0x50003000))
+        events = []
+        terminals = {0x50003000: "returned", A(self.slash.DISPATCH_REPLAY): "body"}
+
+        def on_code(uc, address, size, userdata):
+            if address in terminals:
+                events.append(terminals[address])
+                uc.emu_stop()
+
+        uc.hook_add(UC_HOOK_CODE, on_code)
+        uc.reg_write(UC_X86_REG_RCX, CLIENT)
+        uc.reg_write(UC_X86_REG_RDX, TEXT)
+        uc.reg_write(UC_X86_REG_R8, len(text))
+        uc.reg_write(UC_X86_REG_RSP, STACK)
+        uc.reg_write(UC_X86_REG_R13, 0x13)
+        uc.reg_write(UC_X86_REG_R14, 0x14)
+        uc.reg_write(UC_X86_REG_R15, 0x15)
+        uc.emu_start(A(self.slash.DISPATCH_HOOK), 0, count=100)
+        rsp = uc.reg_read(UC_X86_REG_RSP)
+        pushed = [struct.unpack("<Q", bytes(uc.mem_read(rsp + i, 8)))[0]
+                  for i in (0, 8, 0x10)]
+        return events, uc.reg_read(UC_X86_REG_RAX), pushed
+
+    def test_dispatcher_declines_dot_lines(self):
+        # The stock dispatcher returns 1 for dot text without doing anything;
+        # the hook returns 0 so the chain continues to the chat send.
+        for text in (b".zzz", b".hub", b".where", b".pos1", b".tp Nobody"):
+            with self.subTest(text=text):
+                events, rax, _pushed = self.run_dispatch(text)
+                self.assertEqual(events, ["returned"])
+                self.assertEqual(rax, 0)
+
+    def test_dispatcher_keeps_slash_lines(self):
+        for text in (b"/help", b"/day", b"/tp 1 2 3"):
+            with self.subTest(text=text):
+                events, _rax, pushed = self.run_dispatch(text)
+                self.assertEqual(events, ["body"])
+                self.assertEqual(pushed, [0x13, 0x14, 0x15])
+
+    def test_dispatcher_decline_is_position_independent(self):
+        events, rax, _pushed = self.run_dispatch(b".zzz", image_base=0x7FF700000000)
+        self.assertEqual(events, ["returned"])
+        self.assertEqual(rax, 0)
 
 @unittest.skipUnless(HAVE, "2001 executable or znw_pb-server mods not available")
 class StatChain2001Tests(unittest.TestCase):
