@@ -45,9 +45,23 @@ pub enum Entry {
     /// The hook site is a 5-byte `call`; the trampoline was entered with the
     /// resume address already on the stack.
     Call,
-    /// The hook site is a 5-byte `jmp`; the trampoline pushes `resume` as a
-    /// fake return address before saving registers.
+    /// LEGACY, UNSAFE, refused by the launcher: a plain `jmp` at a site whose
+    /// stack alignment is unknown.  The documented shape pushed `resume` as a
+    /// fake return address, which misaligns the trampoline frame at a function
+    /// entry (the `hub_potlings.immune` crash).  Use [`Entry::Function`] at a
+    /// function entry instead.
     Jmp { resume: usize },
+    /// The hook site is a **function entry**, hooked with a 5-byte `jmp` over
+    /// the prologue prefix in `Hook::original` (padded with `nop`s).
+    ///
+    /// A function entry is reached by a `call`, so `rsp % 16 == 8` - exactly
+    /// the alignment the shared trampoline expects; it does NOT push a fake
+    /// return address.  `ACTION_RETURN` therefore `ret`s to the real caller
+    /// (the "abort" path: set `Context::rax` to the function's no-op result),
+    /// and `ACTION_CALL_ORIGINAL` jumps to a continuation sled the launcher
+    /// builds from `original` + `resume` (replay the displaced prologue, then
+    /// continue at `resume`).
+    Function { resume: usize },
 }
 
 /// One native hook: everything the launcher and the docs need.

@@ -5,6 +5,20 @@ Current build: `2026121602` (`Pebble.exe`, 45,645,824 bytes, image base
 `ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`). Addresses
 below are for 2026121602; the 1207 value is in parentheses where an anchor moved.
 
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+In build `2026122001` the backend enum is still exactly five names in the same
+order (`dx12`, `vulkan`, `metal`, `gl`, `software`), now contiguous at
+`0x14276D7D0` (pointer array `0x142770770`, lengths `0x1427707A8` = 4,6,5,2,8);
+`PEBBLE_GPU`/`WGPU_BACKEND` and the `gpu.txt` directive set are unchanged. The
+`directx` alias is **gone** (0 matches); whether the other aliases were removed
+is **unproven**. New graphics-failure recovery: `Pebble could not start graphics.`
+dialog, `Try safe graphics once`, `gpu.lock`/`gpu-attempts.txt`,
+`PEBBLE_RESET_GPU`, `PEBBLE_NO_DIALOG`. Details:
+[`docs/builds/2001/render-engine-distribution.md`](../../builds/2001/render-engine-distribution.md).
+
 Pebble picks a wgpu backend from three inputs, highest precedence first:
 
 1. `PEBBLE_GPU` environment variable

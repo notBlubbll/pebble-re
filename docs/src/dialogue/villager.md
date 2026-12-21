@@ -1,4 +1,14 @@
-# Villager dialogue — build 2026121602
+# Villager dialogue - build 2026121602
+
+## Build 2001
+
+> Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
+
+All villager pools are **unchanged**: idle 14 lines, conversation exchange 14
+lines, frog haiku A (10) and pool B (6 re-references in the order 2, 9, 6, 4,
+7, 1). Only the addresses moved. 2001 adds five 7,406-key language packs, so
+every English line is now also a localization key. Addresses:
+[`docs/builds/2001/dialogue-character.md`](../../builds/2001/dialogue-character.md).
 
 Exact dialogue strings recovered from the `(ptr, len)` `&'static str` tables in
 `Pebble.exe` (SHA-256 `ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`).

@@ -6,8 +6,9 @@ compiled Rust from ``mods/native/pebble_native``.  The launcher injects
 ``call`` at the hook site that reaches a per-hook thunk (``jmp [trampoline]``),
 and omits the assembly byte patches the native hook replaces.
 
-Everything here is OFF by default: without ``--native-mods`` (or
-``PEBBLE_NATIVE_MODS``) the byte-patch roster is exactly the historical one.
+Everything here is OFF by default unless a hook declares
+``"default": true`` for the target build (``--no-native`` forces it all off), so
+without a native request the byte-patch roster is exactly the historical one.
 
 Manifests
 ---------
@@ -22,6 +23,11 @@ The launcher's source of truth is the merge of
 time and writes the generated ``manifest.json`` the Rust drift test reads.
 Each merged hook carries a ``source`` label so the launcher log can show where
 a hook came from.  The DLL's Rust registry is the runtime source of truth.
+
+Optional hook fields read here: ``builds`` (only registered for those build
+ids), ``default`` (enabled without ``--native-mods``), ``entry`` (``call`` or
+``function``), ``resume_va``/``original_export`` (function-entry hooks).  A
+per-build ``manifest-<build>.json`` replaces its base manifest for that build.
 
 Extra-mod roots
 ---------------
@@ -69,6 +75,48 @@ def requested(value=None, environ=None):
     """
     raw = value if value is not None else (environ if environ is not None else os.environ).get(ENV, "")
     return [part.strip() for part in raw.split(",") if part.strip()]
+
+
+def hook_applies(hook, build_id):
+    """Whether ``hook`` is registered for ``build_id``.
+
+    A hook may carry ``"builds": ["1602", ...]`` when its Rust constants only
+    exist for those builds; without the field it applies to every build.  An
+    unknown build (``None``) never hides a hook.
+    """
+    builds = hook.get("builds")
+    return not builds or build_id is None or build_id in builds
+
+
+def default_ids(build=None, manifest=None, mods=None):
+    """Hook ids enabled by default (``"default": true``) for the build.
+
+    This is the per-mod "my native port is ready" declaration: the hook's
+    Python stubs are superseded without an explicit ``--native-mods``.
+    ``mods`` (the loaded roster) restricts the defaults to hooks whose owning
+    Python mod is actually in the plan - a native hook that depends on its
+    mod's data patches must never run without them.  ``--no-native`` is handled
+    by :func:`resolve_requested`.
+    """
+    hooks = (manifest if manifest is not None
+             else load_manifest(build=build))["hooks"]
+    build_id = None if build is None else builds.resolve_id(build)
+    owners = None if mods is None else {mod["name"] for mod in mods}
+    return [hook["id"] for hook in hooks
+            if hook.get("default") is True and hook_applies(hook, build_id)
+            and (owners is None or hook.get("mod") in owners)]
+
+
+def resolve_requested(value=None, environ=None, no_native=False, build=None,
+                      manifest=None, mods=None):
+    """Ids to enable for a launch: ``--no-native`` wins, then the explicit
+    list (``--native-mods``/``PEBBLE_NATIVE_MODS``), then the per-build
+    defaults.  ``--native-mods a,b`` keeps working exactly as before.
+    """
+    if no_native:
+        return []
+    ids = requested(value, environ)
+    return ids if ids else default_ids(build=build, manifest=manifest, mods=mods)
 
 
 def extra_mod_roots(environ=None):
@@ -203,16 +251,29 @@ def load_manifest(path=MANIFEST, environ=None, build=None):
 
 
 def select(ids, manifest=None, build=None):
-    """Return the manifest hook entries for ``ids`` (``all`` = everything)."""
+    """Return the manifest hook entries for ``ids`` (``all`` = everything).
+
+    Hooks restricted with ``"builds"`` are only available for those builds;
+    asking for one on another build is an error naming the build, not a
+    silently missing hook.
+    """
     hooks = (manifest if manifest is not None
              else load_manifest(build=build))["hooks"]
     if not ids:
         return []
+    build_id = None if build is None else builds.resolve_id(build)
+    available = [hook for hook in hooks if hook_applies(hook, build_id)]
     if "all" in ids:
-        return list(hooks)
-    known = {hook["id"]: hook for hook in hooks}
+        return list(available)
+    known = {hook["id"]: hook for hook in available}
     missing = [hook_id for hook_id in ids if hook_id not in known]
     if missing:
+        elsewhere = [hook_id for hook_id in missing
+                     if any(hook["id"] == hook_id for hook in hooks)]
+        if elsewhere:
+            raise NativeModError(
+                f"native mod hook(s) not available for build {build_id}: "
+                f"{', '.join(elsewhere)}")
         raise NativeModError(
             f"unknown native mod hook(s): {', '.join(missing)}; "
             f"known: {', '.join(sorted(known)) or 'none'}")
@@ -247,13 +308,43 @@ def make_thunk(handler_va):
 
 def make_call(hook_va, thunk_va):
     """Bytes of ``call thunk_va`` to write at ``hook_va`` (rel32 range checked)."""
+    return _relative_patch(b"\xe8", hook_va, thunk_va)
+
+
+def make_jump(hook_va, thunk_va):
+    """Bytes of ``jmp thunk_va`` for a function-entry hook (rel32 range checked).
+
+    A function entry is reached by the game's ``call``, so a ``jmp`` hook is
+    entered with the same ``rsp % 16 == 8`` the trampoline expects - unlike the
+    retired fake-return ``jmp`` shape.
+    """
+    return _relative_patch(b"\xe9", hook_va, thunk_va)
+
+
+def _relative_patch(opcode, hook_va, thunk_va):
     if not 0 <= hook_va <= 0xFFFFFFFFFFFFFFFF or not 0 <= thunk_va <= 0xFFFFFFFFFFFFFFFF:
         raise NativeModError("hook and thunk must be 64-bit addresses")
     delta = thunk_va - (hook_va + 5)
     if not -2**31 <= delta < 2**31:
         raise NativeModError(
             f"thunk {thunk_va:#x} is out of rel32 range of hook {hook_va:#x}")
-    return b"\xe8" + struct.pack("<i", delta)
+    return opcode + struct.pack("<i", delta)
+
+
+def make_continuation(original, resume_va, sled_va):
+    """Continuation sled for a function-entry hook: ``original`` + ``jmp resume``.
+
+    The launcher writes it into its RWX thunk page and stores ``sled_va`` in the
+    hook's exported ``original_export`` slot, so ``ACTION_CALL_ORIGINAL`` replays
+    the displaced prologue and continues at ``resume_va`` exactly like the
+    assembly stub.  ``original`` must be position-independent (a prologue
+    prefix: pushes, register moves, ``sub rsp, imm``); a rip-relative or
+    relative-branch instruction cannot be copied verbatim.
+    """
+    original = bytes(original)
+    if len(original) < 5:
+        raise NativeModError("a function-entry hook needs at least 5 original bytes")
+    return original + make_jump(sled_va + len(original), resume_va)
 
 
 def export_rvas(dll=DLL):
