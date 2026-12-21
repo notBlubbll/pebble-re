@@ -11,6 +11,16 @@ The pack itself (Binary Ninja database, Rust source map, module plan, name pools
 is a working set under `%TEMP%\opencode\bn-2001\` and is not checked in; this
 file is its summary. The 2001 `.bndb` is warm - opening it needs no analysis.
 
+> **Status 2026-12-21, 13:50:** the working set no longer exists - the PC restart at
+> 11:33 wiped `%TEMP%\opencode\bn-2001\` (the `.bndb` and every file in the table
+> below). It is deliberately **not** rebuilt: the 2001 client is about to be replaced
+> by a newer build. Until then use the Ghidra 2001 database (`_re/ghidra_proj`,
+> queried with `_re/ghidra.py`) or a fresh Binary Ninja analysis of the exe
+> (`_re/bn.py`, about 40 s, copied to your own temp path); the "do not start another
+> full analysis" rule below applied only while a shared database existed. The
+> addresses in the `docs/builds/2001/` documents are unaffected (they were verified
+> against the exe). For the next client build follow `docs/tooling/UPDATING.md`.
+
 ## Contents
 
 | file | contents |
