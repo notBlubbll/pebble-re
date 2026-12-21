@@ -292,8 +292,10 @@ def _make_gradient_style_patch_2001():
 
 
 def _make_gradient_color_patch_2001():
+    # The site is a 10-byte original (same instruction stream as 1602): the
+    # 5-byte jmp plus FIVE nops. A shorter patch would shift every later byte.
     return relative(b"\xe9", _2001["GRADIENT_COLOR_HOOK_VA"],
-                    _2001["GRADIENT_CAVE_ADDRESS"] + 0x41) + b"\x90" * 4
+                    _2001["GRADIENT_CAVE_ADDRESS"] + 0x41) + b"\x90" * 5
 
 
 def _make_hook_jump_2001():

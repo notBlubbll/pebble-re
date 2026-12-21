@@ -176,6 +176,11 @@ def apply_mods(source, mods):
                 offset = patch["offset"]
             else:
                 offset, virtual_tail = _patch_offset(pe, base, patch["va"] - base)
+            if len(patch["patch"]) != len(patch["original"]):
+                raise ModError(
+                    f"{mod['name']}/{patch['name']}: patch length {len(patch['patch'])} "
+                    f"differs from its original length {len(patch['original'])}; a patch "
+                    f"must overwrite exactly its original bytes")
             end = offset + len(patch["original"])
             if end > len(result):
                 if not virtual_tail:
