@@ -278,6 +278,15 @@ proxy's item-entity mirror.
   36-entry table at `0x141F366B0` and could spawn mobs client-side. That
   implementation is 1207-pinned and not part of the 1602 default set; the
   1207 mob name/id lists do not apply to 1602.
+- **Build 2001:** `summon-1602` 0.3.0 ports the mob path: the spawner is
+  `0x140ABBF00` (`client+0x4C0` container, `client+0xFBF0` registry,
+  `client+0x19D9C` position) and the `SUMMON_SYNC` ping uses discriminant
+  `0x69` through `0x140FC7220` (`client+0x6B08`). There is no dedicated chat
+  hook: the command claims rows 5 (`summon`) and 6 (`s`) in slash-prefix's
+  2001 local-command table, so `.s`, `.summon`, `/s` and `/summon` all reach
+  the same handler. The critter collection has no located 2001 spawner yet,
+  so critter names fall through. Recipe:
+  [`docs/builds/2001/mob-spawn.md`](../builds/2001/mob-spawn.md).
 
 ### Slash-prefix direct commands
 
@@ -663,7 +672,7 @@ path; these are local-emulator conveniences, not official-server mods.
 | `tpa-unlocker` | 1.2.0 | 6 | Bypasses Magic Mirror gates for `/tpa`, `/visit`, `/home` and the friends panel. |
 | `chat-channels` | 0.1.0 | 1 | Forces channel-aware chat sending (`channel_chat` with Global/World/Friends flags) instead of untagged `chat`. |
 | `styled-chat-format` | 0.3.0 | 9 | Rewrites native `styled_chat` entries to colored `Name >> Text` with portraits; adds four native gradient palettes; marks `.rdata` executable and enables section-sign colors. The entry formatter is ported to Rust (`styled_chat_format.format`, opt-in via `--native-mods`); the gradient hooks stay Python. |
-| `summon-1602` | 0.2.0 | 3 | Client-side `/summon <mob>` / `.s <mob>` for the 27 known 1602 mob kinds `0..26`, plus `SUMMON_SYNC` ping. |
+| `summon-1602` | 0.3.0 | 3 (1602) / 4 (2001) | Client-side `/summon <mob>` / `.s <mob>` for the 27 known mob kinds `0..26`, plus `SUMMON_SYNC` ping; 2001 mob path through slash-prefix's local-command rows. |
 | `back-command` | 0.1.0 | 3 | `.back`/`/back` returns to the last death point when still in the same realm; `.kill`/`/kill` dies through the client's own damage/death path. |
 | `no-splash` | 0.1.0 | 1 | Hides the native `Loading Pebble…` startup window by clearing `WS_VISIBLE` on its `CreateWindowExW` style; window, thread, message loop and teardown stay intact. |
 | `native-rust` (experimental) | 0.1.0 | 11 hooks | Opt-in compiled Rust native mods from `mods/native/pebble_native` (`--native-mods`): `hub_snowman.immune` (Hub snowman hit immunity), `hub_snowman.rightclick` (right-click speech nop, native hook on 1602), five `hub_preview.*` hooks (Hall portal preview shows OUR Hub), `hub_online_list_style.self_name` (online-list self name in donator orange; on by default on 1602, `--no-native` restores the Python wrapper), `hub_night_vision.hall_effect` (Hall Night Vision refresh, 1602), `god_mode.damage` and the retired `hub_potlings.immune`. Server-owned Rust sources live in znw_pb-server `mods/<name>/native/`. Off by default except hooks that declare themselves ready; `--copy` unsupported. |

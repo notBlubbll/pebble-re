@@ -657,6 +657,16 @@ embedded in the Rust module and no-match lines continue through the launcher's
 continuation sled to `0x14003FB82`. The Python stub stays the oracle
 (`--no-native` restores all three patches).
 
+**Build 2001** (same mod, `BUILDS["2001"]`): 4 patches - `stub` at
+`0x14270FF80`, `name-table` at `0x142E0AE97` and the two local-command rows
+`local-row-summon` / `local-row-s` at `0x142E0AB14` / `0x142E0AB28` (no chat
+hook of its own; see [`docs/builds/2001/mob-spawn.md`](../../docs/builds/2001/mob-spawn.md)).
+The handler is assembled for the slash-prefix choke point
+(`rsi` text, `rdi` length, `rbx` client), spawns through `0x140ABBF00`
+(`client+0x4C0`, `client+0xFBF0`, position `client+0x19D9C`) and sends the
+`Ping` discriminant `0x69` with the same `SUMMON_SYNC` nonce through
+`0x140FC7220` (`client+0x6B08`). Critter names fall through on 2001.
+
 ## `summon-unlocker` - obsolete 1207 mod
 
 The 1207 `summon-unlocker` (`summon_unlock_1207.py`, still pinned to the 1207
