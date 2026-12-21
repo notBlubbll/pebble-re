@@ -1024,6 +1024,24 @@ SEND_STUB_ADDRESS = 0x1433CD1C0
 #: Shared handler return router: site 0 returns to the chat epilogue, site 1
 #: (plain-chat send) returns to the send function's cleanup without sending.
 SHARED_ROUTER_ADDRESS = 0x1433C5BD4
+#: T-chat input routing: on the normal chat-submit path (the big function
+#: 0x14004A320..0x140054846) the line only enters the command chain when its
+#: first byte is '/'.  This hook widens that test to '.' too, so dot commands
+#: typed in the ordinary chat box reach the chain above unchanged.
+#:
+#:    0x14004D9A3  test r15,r15 ; je chat
+#:    0x14004D9AC  cmp byte [r14], '/'      <- hook (10 bytes)
+#:    0x14004D9B0  jne chat
+#:    0x14004D9B6  mov rcx,rdi ; mov rdx,r14 ; mov r8,r15 ; call 0x140079310
+#:    0x14004D9C4  jmp 0x14004FF78
+#:    0x14004DE90  chat: trim, build the message, ... send at 0x14004FBB5
+ROUTE_HOOK = 0x14004D9AC
+ROUTE_ORIGINAL = bytes.fromhex("41803e2f0f85da040000")  # cmp byte [r14],'/' ; jne chat
+ROUTE_COMMAND = 0x14004D9B6                     # the stock command-path block
+ROUTE_CHAT = 0x14004DE90                        # the stock plain-chat path
+#: The routing stub sits right after the shared handler router in .xdata
+#: (file-backed spare ends at +0xAC, so the stub is 0x12 bytes at most).
+ROUTE_STUB_ADDRESS = _H2001["STUB_ADDRESS"] + 0x9A
 
 
 def make_local_row(prefix, handler):
@@ -1210,9 +1228,35 @@ def _make_send_hook_2001():
             + b"\x90" * (len(SEND_ORIGINAL) - 5))
 
 
+def _make_route_stub_2001():
+    """Widen the chat-submit first-byte test from '/' to '/' or '.'.
+
+    Entered with r14 = text pointer, r15 = length.  The original code after
+    the displaced compare/branch is reused unchanged: a command line goes to
+    ROUTE_COMMAND (which calls the chain and then the cleanup), everything
+    else to ROUTE_CHAT (the plain chat send).  Only `al` is clobbered.
+    """
+    a = _Asm(ROUTE_STUB_ADDRESS)
+    a.emit("418a06")                   # mov al, [r14]
+    a.emit("24fe")                     # and al, 0xfe   ('/'=0x2f, '.'=0x2e)
+    a.emit("3c2e")                     # cmp al, 0x2e
+    a.jcc("85", "chat")                # jne chat
+    a.jmp("command")
+    stub = a.finish({"chat": ROUTE_CHAT, "command": ROUTE_COMMAND})
+    if ROUTE_STUB_ADDRESS + len(stub) > _H2001["STUB_ADDRESS"] + 0xAC:
+        raise ValueError("2001 chat-route stub overruns the .xdata file-backed spare")
+    return stub
+
+
+def _make_route_jump_2001():
+    jump = relative(b"\xe9", ROUTE_HOOK, ROUTE_STUB_ADDRESS)
+    return jump + b"\x90" * (len(ROUTE_ORIGINAL) - len(jump))
+
+
 _MISS_ROUTER_2001 = _make_miss_router_2001()
 _SEND_REPLAY_2001 = _make_send_replay_2001()
 _SEND_STUB_2001 = _make_send_stub_2001()
+_ROUTE_STUB_2001 = _make_route_stub_2001()
 
 
 def _make_shared_router_2001():
@@ -1495,6 +1539,11 @@ BUILDS = {
         "SEND_CLEANUP": SEND_CLEANUP,
         "SHARED_ROUTER_ADDRESS": SHARED_ROUTER_ADDRESS,
         "SHARED_ROUTER": _SHARED_ROUTER_2001,
+        "ROUTE_HOOK": ROUTE_HOOK,
+        "ROUTE_ORIGINAL": ROUTE_ORIGINAL,
+        "ROUTE_STUB_ADDRESS": ROUTE_STUB_ADDRESS,
+        "ROUTE_STUB": _ROUTE_STUB_2001,
+        "ROUTE_HOOK_JUMP": _make_route_jump_2001(),
         "TICK_HOOK": _H2001["TICK_HOOK"],
         "TICK_ORIGINAL": _H2001["TICK_ORIGINAL"],
         "CLEARCHAT_STR": _H2001["CLEARCHAT_STR"],

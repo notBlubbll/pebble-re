@@ -75,6 +75,13 @@ With the `slash-prefix` mod loaded:
 - Plain dot commands (`.godmode`, `.speed`, `.give`, ...) still work without
   `slash-prefix` for commands that the stock client forwards as plain chat.
   Unknown single-slash commands are normally eaten by the stock client.
+- **Build 2001 chat box:** the 2001 client originally routed only lines
+  starting with `/` into its command chain; a line starting with `.` typed in
+  the same box was sent as ordinary chat (the server logged
+  `unknown cheat command: .godmode`). `slash-prefix` widens that first-byte
+  test, so `.foo` now enters the chain exactly like `/foo`, and `//foo` is
+  unchanged. Commands the chain does not consume are still forwarded to the
+  server as chat, as before. Plain chat (no `.`/`/` prefix) is unaffected.
 
 ### Proxy and local server
 

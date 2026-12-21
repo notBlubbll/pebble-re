@@ -267,10 +267,14 @@ def slash_prefix(source, worldedit_routing="local", build=None):
              "original": bytes(len(bridge.MISS_ROUTER)), "patch": bridge.MISS_ROUTER},
             {"name": "local-command-router", "va": bridge.SHARED_ROUTER_ADDRESS,
              "original": bytes(len(bridge.SHARED_ROUTER)), "patch": bridge.SHARED_ROUTER},
+            {"name": "chat-route-stub", "va": bridge.ROUTE_STUB_ADDRESS,
+             "original": bytes(len(bridge.ROUTE_STUB)), "patch": bridge.ROUTE_STUB},
+            {"name": "chat-route-hook", "va": bridge.ROUTE_HOOK,
+             "original": bridge.ROUTE_ORIGINAL, "patch": bridge.ROUTE_HOOK_JUMP},
         ]
     return {
         "name": "slash-prefix",
-        "version": "0.6.7",
+        "version": "0.6.8",
         "target_build": target.number,
         "target_sha256": bridge.SOURCE_SHA256,
         "description": ("Makes single `/` a custom-command prefix: `/foo` becomes "
@@ -288,7 +292,10 @@ def slash_prefix(source, worldedit_routing="local", build=None):
                         "and `//replace`/`//copy`/`//paste` are routed to "
                         "`.replace`/`.copy`/`.paste` for WorldEdit in local routing "
                         "mode. With server routing (proxy/official), `//` lines are "
-                        "left untouched for the server's WorldEdit."),
+                        "left untouched for the server's WorldEdit. On 2001 the "
+                        "chat-submit input routing is widened so lines typed in the "
+                        "normal chat box that start with `.` enter the same command "
+                        "chain as `/` lines (they used to bypass it entirely)."),
         "patches": [
             {"name": "map-xdata-padding", "offset": xdata.get_file_offset() + 8,
              "original": struct.pack("<I", xdata.Misc_VirtualSize),

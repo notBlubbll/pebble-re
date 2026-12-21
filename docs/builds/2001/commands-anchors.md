@@ -17,6 +17,7 @@ back-command) was built from. The full per-patch drift table is in
 | teleport routine | 0x14006F1C0 | 0x14007C050 | aligned 123 insns (offsets.md); same prologue + `^` parser (`cmp bpl,0x5e` at 0x14007C0B8). Open disagreement: the analysis pack proposes 0x14007A310 (medium), but .pdata puts that address inside the chat-submit function 0x140079310..0x14007B9D2, while 0x14007C050 starts its own function 0x14007C050..0x14007C944 - the tp stub calls 0x14007C050. |
 | chat epilogue/cleanup | 0x140046DB7 | 0x140079808 | shared return block of 0x140079310 (restores xmm6-15, `add rsp,0x5e8`, pops) |
 | chat send path | 0x14003FB7C | 0x140079466 | builds message from stored slice [rsp+0x190]/[rsp+0x198], calls 0x1403243D0 |
+| T-chat command/chat split | no split (chain is the chat path) | 0x14004D9AC | `cmp byte [r14],'/' ; jne chat` in the 0x14004A320 function; see "T-chat input routing" below |
 | printer | 0x1402C37B0 | 0x1403243D0 | unique pattern (offsets.md) |
 | mode apply | 0x14031E5D0 | 0x140387750 | function fingerprint + caller count (offsets.md) |
 | damage/death | 0x1402A2BD0 | 0x140300760 | aligned 31 insns (offsets.md); `cmp byte [rcx+0x1460c]` -> `cmp byte [rsi+0x19e58]` |
@@ -98,23 +99,57 @@ After a miss the scan falls through to the rest of the main stub unchanged:
 `.hub` still reaches the trampoline and everything else still reaches the
 dispatcher exactly once.
 
-### T-chat bypasses this chain (2026-12-21, live)
+### T-chat input routing (2026-12-21)
 
-The chain above is not on the plain T-chat send path of the 2001 client.  A
-throwaway 2001 client against the local server was driven with
-`verify_ingame`; `.godmode`, `.heal`, `.back`, `.kill` and `.speed 3` all
-arrived at the server as `channel_chat` frames, while a diagnostic marker
-placed in the chain's main stub right after the trim call stayed zero - the
-stub never ran.  The dispatcher's only static caller is `0x1400793BA`, so dot
-commands typed as plain chat do not pass through the dispatcher either.
+The plain T-chat send path of 2001 is the big function
+`0x14004A320..0x140054846` (its `.pdata` entry).  The command/chat split
+happens on the first byte of the line at `0x14004D9A3`, before the line is
+trimmed or copied:
 
-A hook on the plain send function around `0x14004FBB5`/`0x14004FBBC` (text
-`[rbx+0x38]`/`[rbx+0x40]`, client `rdi`) was built and unit-tested against
-that ABI: it consumed the commands before the frame was built, but the live
-client crashed right after the command sequence (crash dump, faulting thread
-in ntdll/the DX12 driver), so the send-site hook was REVERTED.  T-chat dot
-commands are therefore still NOT consumed in-game; the chain choke point
-below only covers lines that enter `0x140079310`.
+```
+0x14004D9A3  test r15, r15                 ; r15 = text length, r14 = text
+0x14004D9A6  je   0x14004DE90              ; empty -> chat
+0x14004D9AC  cmp  byte [r14], 0x2f         ; '/'
+0x14004D9B0  jne  0x14004DE90              ; not '/' -> chat
+0x14004D9B6  mov  rcx, rdi                 ; rdi = client
+0x14004D9B9  mov  rdx, r14
+0x14004D9BC  mov  r8, r15
+0x14004D9BF  call 0x140079310              ; the command chain above
+0x14004D9C4  jmp  0x14004FF78              ; cleanup
+```
+
+`0x14004DE90` trims the line, builds the message struct and reaches the send
+branch at `0x14004FBB5`/`0x14004FBBC` (text `[rbx+0x38]`/`[rbx+0x40]`, the
+branch `chat-channels` patches).  That is why dot commands typed in the box
+used to arrive at the server as `channel_chat` and never touched the chain:
+the only test on the way to the chain was `cmp byte [r14], '/'`.
+
+There is a second `cmp byte [r14], 0x2f` at `0x14004C3E5`, but it belongs to a
+different path: direct-branch reachability from `0x14004C3DC` never reaches
+the send site `0x14004FBB5`, while reachability from `0x14004D9A3` reaches
+both the send site and the chain entry `0x140079310`.  Two more `/` tests
+(`0x14004BA5F`, `0x140051283`) are not reachable from the T-chat path at all.
+
+`slash-prefix` patches the 10-byte test at `0x14004D9AC`
+(`41 80 3e 2f 0f 85 da 04 00 00`) to a jump into a stub at `0x1433C5BEE`
+(`.xdata`, after the shared handler router):
+
+```
+mov al, [r14]      ; 41 8a 06
+and al, 0xfe       ; 24 fe      '/' = 0x2f, '.' = 0x2e
+cmp al, 0x2e       ; 3c 2e
+jne 0x14004DE90    ; 0f 85 ...  chat
+jmp 0x14004D9B6    ; e9 ...     the stock command block
+```
+
+Both branches are the stock code: command lines still call the chain and then
+the cleanup, every other line still takes the plain-chat path.  A leading `.`
+is therefore treated exactly like a leading `/` by the chain's own prefix
+matching (`.foo` and `/foo` are the same command; `//foo` is unchanged).
+
+
+
+
 
 ## Client fields (2001) used by the family
 

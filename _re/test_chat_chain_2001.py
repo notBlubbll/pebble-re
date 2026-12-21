@@ -26,7 +26,8 @@ try:
     from unicorn import Uc, UC_ARCH_X86, UC_MODE_64, UC_HOOK_CODE
     from unicorn.x86_const import (UC_X86_REG_RBX, UC_X86_REG_RCX, UC_X86_REG_RDX,
                                    UC_X86_REG_RDI, UC_X86_REG_RIP, UC_X86_REG_R8,
-                                   UC_X86_REG_RSI, UC_X86_REG_RSP, UC_X86_REG_R15,
+                                   UC_X86_REG_RSI, UC_X86_REG_RSP, UC_X86_REG_R14,
+                                   UC_X86_REG_R15,
                                    UC_X86_REG_RAX, UC_X86_REG_XMM0, UC_X86_REG_XMM1)
 except ImportError:                                        # pragma: no cover
     Uc = None
@@ -105,7 +106,7 @@ class ChatChain2001Tests(unittest.TestCase):
         cls.HS = hub_speed_1602._table(_Chain.source or Path(EXE).read_bytes())[1]
 
     def run_chat(self, text, routing="server", dispatcher_handles=False,
-                 realm=0, flag=0, fields=None):
+                 realm=0, flag=0, fields=None, route=False):
         chain = _Chain(routing)
         uc, H, DATA = chain.uc, self.H, self.DATA
         events, dispatches, prints, teleports, damages = [], [], [], [], []
@@ -127,6 +128,10 @@ class ChatChain2001Tests(unittest.TestCase):
         uc.mem_write(H["HELPER_ADDRESS"] + DATA["hub_flag"], bytes([flag]))
         uc.mem_write(STACK + 0x70, struct.pack("<Q", CLIENT))
         terminals = {H["EPILOGUE"]: "epilogue", H["CHAT_PATH"]: "chat"}
+        if route:
+            # Enter at the T-chat routing block (0x14004D9A3): the plain-chat
+            # path is then a terminal too, before it builds/sends a message.
+            terminals[0x14004DE90] = "plain_chat"
 
         def on_code(uc, address, size, userdata):
             if address in terminals:
@@ -195,12 +200,21 @@ class ChatChain2001Tests(unittest.TestCase):
                 events.append("helper")
 
         uc.hook_add(UC_HOOK_CODE, on_code)
-        uc.reg_write(UC_X86_REG_RBX, CLIENT)
-        uc.reg_write(UC_X86_REG_RCX, CLIENT)
-        uc.reg_write(UC_X86_REG_RDX, TEXT)
-        uc.reg_write(UC_X86_REG_R8, len(text))
-        uc.reg_write(UC_X86_REG_RSP, STACK)
-        uc.emu_start(0x140079310, 0, count=60000)
+        if route:
+            # Registers as the real routing block sees them: rdi = client,
+            # r14 = text, r15 = length.  The chain entry sets rbx from rcx.
+            uc.reg_write(UC_X86_REG_RDI, CLIENT)
+            uc.reg_write(UC_X86_REG_R14, TEXT)
+            uc.reg_write(UC_X86_REG_R15, len(text))
+            uc.reg_write(UC_X86_REG_RSP, STACK)
+            uc.emu_start(0x14004D9A3, 0, count=60000)
+        else:
+            uc.reg_write(UC_X86_REG_RBX, CLIENT)
+            uc.reg_write(UC_X86_REG_RCX, CLIENT)
+            uc.reg_write(UC_X86_REG_RDX, TEXT)
+            uc.reg_write(UC_X86_REG_R8, len(text))
+            uc.reg_write(UC_X86_REG_RSP, STACK)
+            uc.emu_start(0x140079310, 0, count=60000)
         return dict(events=events, dispatches=dispatches, prints=prints,
                     teleports=teleports, damages=damages,
                     text=bytes(uc.mem_read(TEXT, len(text) + 4)),
@@ -369,6 +383,99 @@ class ChatChain2001Tests(unittest.TestCase):
             with self.subTest(text=text):
                 got = self.run_chat(text, dispatcher_handles=True)
                 self.assert_chain_dispatch(got, text)
+
+    def test_route_dot_lines_into_the_chain(self):
+        # The T-chat routing block tested only '/' before the routing patch;
+        # every line starting with '.' now enters the chain like '/' does.
+        for text in (b".godmode", b".god", b".heal", b".back", b".kill",
+                     b".speed 3", b".tp 100 65 100", b".hub", b".home",
+                     b".zzz", b"..", b". ", b".godmode extra"):
+            with self.subTest(text=text):
+                got = self.run_chat(text, route=True)
+                self.assertNotIn("plain_chat", got["events"], got["events"])
+
+    def test_route_keeps_slash_and_plain_chat(self):
+        for text in (b"/godmode", b"/hub", b"//pos1"):
+            with self.subTest(text=text):
+                got = self.run_chat(text, route=True)
+                self.assertNotIn("plain_chat", got["events"], got["events"])
+        for text in (b"hello", b"", b"!", b" /spaced", b",comma", b"1st"):
+            with self.subTest(text=text):
+                got = self.run_chat(text, route=True)
+                self.assertIn("plain_chat", got["events"])
+
+    def test_route_dot_godmode_is_consumed_end_to_end(self):
+        # From the real routing block, through the chain, to the local
+        # handler: no dispatcher call, the god flag is set.
+        got = self.run_chat(b".godmode", route=True, dispatcher_handles=True)
+        self.assertEqual(got["dispatches"], [])
+        self.assertEqual(got["prints"], [b"\xc2\xa7aGod mode enabled."])
+        self.assertEqual(got["god_flag"], 1)
+        self.assertIn("epilogue", got["events"])
+
+    def test_route_is_position_independent(self):
+        # The live client is ASLR'd (observed base 0x7FF77A570000), so the
+        # routing hook and stub must hold no preferred-base absolute address.
+        # Map the patched image at 0x7FF700000000, apply the PE base
+        # relocations like the loader, slide every "va" patch and run the
+        # same routing block.
+        delta = 0x7FF700000000 - 0x140000000
+        mods, patched = _Chain.plan("server")
+        source = _Chain.source
+        pe = pefile.PE(data=source, fast_load=True)
+        uc = Uc(UC_ARCH_X86, UC_MODE_64)
+        size = (pe.OPTIONAL_HEADER.SizeOfImage + 0xFFF) & ~0xFFF
+        uc.mem_map(0x7FF700000000, size)
+        for section in pe.sections:
+            raw = patched[section.PointerToRawData:section.PointerToRawData
+                          + section.SizeOfRawData]
+            uc.mem_write(0x7FF700000000 + section.VirtualAddress,
+                         raw + bytes(section.SizeOfRawData - len(raw)))
+        pe.parse_data_directories(
+            directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_BASERELOC"]])
+        for block in pe.DIRECTORY_ENTRY_BASERELOC:
+            for entry in block.entries:
+                if entry.type == 0:                 # IMAGE_REL_BASED_ABSOLUTE
+                    continue
+                addr = 0x7FF700000000 + entry.rva
+                if entry.type == 3:                # IMAGE_REL_BASED_HIGHLOW
+                    value = struct.unpack("<I", uc.mem_read(addr, 4))[0]
+                    uc.mem_write(addr, struct.pack("<I", (value + delta) & 0xFFFFFFFF))
+                elif entry.type == 10:             # IMAGE_REL_BASED_DIR64
+                    value = struct.unpack("<Q", uc.mem_read(addr, 8))[0]
+                    uc.mem_write(addr, struct.pack("<Q", value + delta))
+                else:
+                    self.fail(f"unsupported relocation type {entry.type}")
+        for mod in mods:
+            for patch in mod["patches"]:
+                if "va" in patch:
+                    uc.mem_write(patch["va"] + delta, patch["patch"])
+        uc.mem_map(TEXT, 0x4000)
+        uc.mem_map(STACK - 0x4000, 0x8000)
+        uc.mem_write(STACK + 0x70, struct.pack("<Q", CLIENT))
+        start = 0x14004D9A3 + delta
+        terminals = {0x14004DE90 + delta: "chat", 0x140079310 + delta: "chain"}
+        events = []
+
+        def on_code(uc, address, size, userdata):
+            if address in terminals:
+                events.append(terminals[address])
+                uc.emu_stop()
+
+        uc.hook_add(UC_HOOK_CODE, on_code)
+        for text, expected in ((b"hello", "chat"), (b"", "chat"),
+                               (b".godmode", "chain"), (b"/godmode", "chain"),
+                               (b"//pos1", "chain"), (b". ", "chain"),
+                               (b"!", "chat")):
+            with self.subTest(text=text):
+                uc.mem_write(TEXT, text + b"\0" * 4)
+                uc.reg_write(UC_X86_REG_RDI, CLIENT)
+                uc.reg_write(UC_X86_REG_R14, TEXT)
+                uc.reg_write(UC_X86_REG_R15, len(text))
+                uc.reg_write(UC_X86_REG_RSP, STACK)
+                events.clear()
+                uc.emu_start(start, 0, count=200)
+                self.assertEqual(events, [expected])
 
 
 @unittest.skipUnless(HAVE, "2001 executable or znw_pb-server mods not available")
