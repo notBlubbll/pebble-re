@@ -74,7 +74,7 @@ Expected (the counts move as mods are ported; these are current):
 Build 2001 (2026122001) from C:\Users\<you>\AppData\Local\Temp\opencode\Pebble-2001\Pebble\Pebble.exe
 skipped v-trigger: no table for build 2001
 skipped summon-1602: no table for build 2001
-Verified 124 patches from 18 mod(s), skipped 2
+Verified 126 patches from 18 mod(s), skipped 2
 extra mod chat_notice_1602 0.3.0 from znw_pb-server (submodule)
 ...                                (one line per extra mod)
 WorldEdit routing: server
@@ -352,5 +352,5 @@ pass explicitly.
 - **Title screen stays open**: press Play, or use `--autologin` (1602 only;
   2001 signs in through its form, see `bglogin`).
 - **No mods appear to work**: `mods\launch.cmd --dry-run` should print
-  `Verified 124 patches from 18 mod(s), skipped 2` (with the extra mods
-  present); a launch prints `memory: 124 patches from 18 mod(s)`.
+  `Verified 126 patches from 18 mod(s), skipped 2` (with the extra mods
+  present); a launch prints `memory: 126 patches from 18 mod(s)`.
