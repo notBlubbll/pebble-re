@@ -1,4 +1,9 @@
-# Build 2103 - consolidated findings
+# Build 2103 - index and consolidated findings
+
+Build **2103** is the next Pebble client build after 2001. It is *in porting*:
+it is registered in `mods/clientside/src/builds.py`, some mods already have a
+2103 table, and the launcher still defaults to 2001 (`DEFAULT_ID`) until the
+whole roster is ported and verified in-game.
 
 Static re-derivation of build **2026122103** against the documented build
 **2026122001** (the previous port target) and the 1602 baseline. No 2103 client
@@ -9,17 +14,45 @@ pristine 2103 image's bytes and disassembly.
 
 | | value |
 |---|---|
+| build id | `2103` |
 | build number | `2026122103` (docs call it "2103") |
+| `Pebble.exe` | `C:\Users\User\AppData\Local\Temp\opencode\Pebble-2103\Pebble\Pebble.exe` |
 | `Pebble.exe` size | 54,910,976 bytes (`0x345E000`) |
 | SHA-256 | `3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada` |
 | PE timestamp | 2026-12-21 09:28:37 UTC (`0x6B28F145`) |
 | image base | `0x140000000` |
 | `SizeOfImage` | `0x3464000` |
+| rustc | 1.100.1 |
+| archive | `Pebble-Windows-x64_2026122103.zip` (kept untouched) |
 | baseline | build `2026122001`, 54,460,928 bytes, SHA-256 `25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816` |
 
-`caves.md` in this directory is the runtime-audited cave map (see
-`mods/clientside/src/caves.py`). The 2001 -> 2103 drift report is in
-`.opencode-findings/2103/drift.md` / `drift.json`.
+## Contents of this folder
+
+| file | contents |
+|---|---|
+| `README.md` | this index and the consolidated findings |
+| `drift.md` | generated 2001 -> 2103 drift report (moved/ambiguous/not-found/cave rows per mod pin) |
+| `analysis-pack.md` | summary of the shared analysis working set (Ghidra project, Binary Ninja database, Rust source map, key functions, name pools, PE layout, module plan) |
+| `caves.md` | the runtime-audited cave map (see `mods/clientside/src/caves.py`) |
+| `protocol-formats-saves.md` | 2103 protocol, formats and save notes |
+| `items.md` | item record array, id space, creative catalogue, hard-denied ids, full 2103 table |
+| `blocks.md` | block registry/lookup/constructor, state decode, copy list |
+| `loot-tables.md` | loot roller and tables, chest filter, server impact |
+
+Cross-check notes live in `docs/tooling/UPDATING.md` (the "2103 in porting"
+paragraph) and `docs/tooling/RETOOLS.md` (Ghidra/Binary Ninja setup).
+
+## Working set (volatile, not checked in)
+
+The analysis artifacts are too large to commit and live outside the repo:
+
+- Ghidra: `_re/ghidra_proj_2103` (gitignored), program `Pebble-2103.exe`,
+  queried with `python _re\ghidra.py --build 2103 <subcommand>`.
+- Binary Ninja: `%TEMP%\opencode\bn-2103\` - `Pebble-2103.bndb` plus the
+  generated maps and notes. It is a temp directory: copy the `.bndb` before
+  modifying it, and expect it to disappear with a reboot or cleanup.
+- Rust source and module maps are regenerated from the exe with
+  `_re/rust_panic_map.py` and `_re/rust_module_map.py` (see the analysis pack).
 
 ## Client field shifts (2001 -> 2103)
 
@@ -53,6 +86,9 @@ Still 1602-only at this commit: `v-trigger`, `tp-command`, `god-mode`,
 
 Details and per-patch tables are in `mods/clientside/PATCHES.md` and
 `docs/tooling/OFFSETS.md`.
+
+Nothing in this folder launches the game; the verification ladder in
+`docs/tooling/UPDATING.md` is what gates the switch.
 
 ## Files
 
