@@ -43,7 +43,7 @@ def local_rows(bridge):
             "name": "local-row-" + bytes(prefix).decode("ascii", "replace"),
             "va": slash.LOCAL_TABLE_ADDRESS + index * slash.LOCAL_ROW_SIZE,
             "original": bytes(slash.LOCAL_ROW_SIZE),
-            "patch": slash.make_local_row(prefix, handler),
+            "patch": slash.make_local_row(index, prefix, handler),
         })
     return patches
 

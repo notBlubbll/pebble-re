@@ -71,14 +71,18 @@ command must be claimed **before** `0x1400793BA`.
 `slash-prefix` owns one shared choke point in its first hook
 (`0x14007938D`): after the trim it scans a fixed 5-row table and jumps to the
 row's handler on a match.  The scan is at `0x1431DD710` (`.pdata` padding,
-marked executable) and the table at `0x1431DD780` (20-byte rows):
+marked executable) and the table at `0x1431DD780` (16-byte rows):
 
 ```
 +0   u8   prefix length (0 = unused row)
 +1   u8   reserved
 +2   ..   prefix, case-insensitive, WITHOUT the leading '.'/'/'
-+12  u64  absolute handler address
++12  i32  handler address relative to this row's runtime address
 ```
+
+The handler is deliberately row-relative (the scan does `movsxd r8, [r10+12];
+add r8, r10; jmp r8`): patch data is written verbatim and is **not** relocated
+by the loader, so an absolute preferred-base pointer crashes under ASLR.
 
 The scan compares `text+1`, so `.god` and `/god` are the same command, and
 requires the next byte to be end-of-text, a space or a tab.  Rows are claimed

@@ -235,8 +235,8 @@ CAVES = {
             note="0x212 zero run; table at +0xB still fits the 0x175 table"),
         "pdata_padding": Cave(
             "pdata_padding", 0x1431DD710, 0xF0, ".pdata", status="proposed",
-            slots=_slots(("slash-prefix", "local-command-scan", 0x0, 0x6E),
-                         ("slash-prefix", "local-command-table", 0x70, 0x64),
+            slots=_slots(("slash-prefix", "local-command-scan", 0x0, 0x74),
+                         ("slash-prefix", "local-command-table", 0x80, 0x50),
                          ("slash-prefix", "local-command-miss", 0xD4, 0x6)),
             note="2001 pre-dispatch local-command choke point: the scan runs "
                  "from the first chat hook (slash-prefix main stub) AND from the "

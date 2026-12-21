@@ -989,12 +989,15 @@ def _h2001_at(name):
 #: anything is dispatched to the server.  The same scan also runs at the plain
 #: chat send site (SEND_HOOK), where T-chat dot commands are actually sent.
 #: The table lives in the file-backed zero .pdata padding right after the
-#: scan: one 20-byte row per command:
+#: scan: one 16-byte row per command:
 #:
 #:     +0  u8  prefix length (0 = unused row)
 #:     +1  u8  reserved
 #:     +2  10-byte prefix, case-insensitive, WITHOUT the leading '.'/'/'
-#:     +12 u64 absolute handler address
+#:     +12 i32 handler address relative to this row's runtime address
+#:
+#: The handler is row-relative, never an absolute pointer: patch data is not
+#: relocated by the loader, so an absolute handler would break under ASLR.
 #:
 #: The scan compares text+1 (so `.god` and `/god` are the same command) and
 #: requires the next byte to be end-of-text, a space or a tab.  A row is
@@ -1002,8 +1005,8 @@ def _h2001_at(name):
 #: table (LOCAL_ROWS), never by slash-prefix itself: slash-prefix only patches
 #: the scan code, so row claims can be applied in any mod order.
 LOCAL_SCAN_ADDRESS = 0x1431DD710            # file-backed zero .pdata padding
-LOCAL_TABLE_ADDRESS = LOCAL_SCAN_ADDRESS + 0x70
-LOCAL_ROW_SIZE = 20
+LOCAL_TABLE_ADDRESS = LOCAL_SCAN_ADDRESS + 0x80
+LOCAL_ROW_SIZE = 16
 LOCAL_TABLE_ROWS = 5
 LOCAL_ROWS = {"godmode": 0, "god": 1, "heal": 2, "back": 3, "kill": 4}
 #: Miss router (jmp [cont]) and the send-site replay, in the .pdata tail.
@@ -1044,13 +1047,22 @@ ROUTE_CHAT = 0x14004DE90                        # the stock plain-chat path
 ROUTE_STUB_ADDRESS = _H2001["STUB_ADDRESS"] + 0x9A
 
 
-def make_local_row(prefix, handler):
-    """One 20-byte local-command table row (see the table layout above)."""
+def make_local_row(index, prefix, handler):
+    """One 16-byte local-command table row (see the table layout above).
+
+    The handler is stored as a signed 32-bit offset from the row's own runtime
+    address, never as an absolute pointer: the loader relocates code, not
+    patch data, so an absolute handler crashes under ASLR.
+    """
     prefix = bytes(prefix).lower()
     if not 1 <= len(prefix) <= 10:
         raise ValueError("a local-command prefix must be 1..10 bytes")
+    row_address = LOCAL_TABLE_ADDRESS + index * LOCAL_ROW_SIZE
+    delta = handler - row_address
+    if not -0x80000000 <= delta < 0x80000000:
+        raise ValueError("local-command handler is out of int32 range")
     return (bytes([len(prefix), 0]) + prefix.ljust(10, b"\0")
-            + struct.pack("<Q", handler))
+            + struct.pack("<i", delta))
 
 
 def _make_local_scan(cont_address):
@@ -1090,13 +1102,15 @@ def _make_local_scan(cont_address):
     a.emit("4180f920")                 # cmp r9b, ' '
     a.jcc8("76", "hit")                # jbe hit (space, tab, control)
     a.label("next")
-    a.emit("4983c214")                 # add r10, LOCAL_ROW_SIZE
+    a.emit("4983c210")                 # add r10, LOCAL_ROW_SIZE
     a.emit("41ffcb")                   # dec r11d
     a.jcc8("75", "row")                # jnz row
     a.label("nomatch")
     a.jmp("miss")
     a.label("hit")
-    a.emit("4d8b420c")                 # mov r8, [r10+0xc]  handler
+    a.emit("458b420c")                 # mov r8d, [r10+0xc]  row-relative delta
+    a.emit("4d63c0")                   # movsxd r8, r8d
+    a.emit("4d01d0")                   # add r8, r10       runtime handler
     a.emit("488b1d")
     a.fixups.append((len(a.code), 4, "client_slot"))
     a.code.extend(b"\x00" * 4)          # mov rbx, [rip+client_slot]

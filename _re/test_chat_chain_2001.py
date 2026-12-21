@@ -62,24 +62,30 @@ class _Chain:
             cls.plans[routing] = (mods, patched)
         return cls.plans[routing]
 
-    def __init__(self, routing="server"):
+    def __init__(self, routing="server", image_base=None):
         mods, patched = self.plan(routing)
         pe = pefile.PE(data=self.source, fast_load=True)
+        self.preferred = pe.OPTIONAL_HEADER.ImageBase
+        self.base = self.preferred if image_base is None else image_base
         self.uc = Uc(UC_ARCH_X86, UC_MODE_64)
         size = (pe.OPTIONAL_HEADER.SizeOfImage + 0xFFF) & ~0xFFF
-        self.uc.mem_map(pe.OPTIONAL_HEADER.ImageBase, size)
+        self.uc.mem_map(self.base, size)
         for section in pe.sections:
             raw = patched[section.PointerToRawData:section.PointerToRawData
                           + section.SizeOfRawData]
-            self.uc.mem_write(pe.OPTIONAL_HEADER.ImageBase + section.VirtualAddress,
+            self.uc.mem_write(self.base + section.VirtualAddress,
                               raw + bytes(section.SizeOfRawData - len(raw)))
         for mod in mods:
             for patch in mod["patches"]:
                 if "va" in patch:
-                    self.uc.mem_write(patch["va"], patch["patch"])
+                    self.uc.mem_write(self.at(patch["va"]), patch["patch"])
         self.uc.mem_map(CLIENT, 0x20000)
         self.uc.mem_map(TEXT, 0x4000)
         self.uc.mem_map(STACK - 0x4000, 0x8000)
+
+    def at(self, va):
+        """The runtime address of a preferred-base image VA."""
+        return self.base + (va - self.preferred)
 
     def fake_ret(self):
         rsp = self.uc.reg_read(UC_X86_REG_RSP)
@@ -106,9 +112,10 @@ class ChatChain2001Tests(unittest.TestCase):
         cls.HS = hub_speed_1602._table(_Chain.source or Path(EXE).read_bytes())[1]
 
     def run_chat(self, text, routing="server", dispatcher_handles=False,
-                 realm=0, flag=0, fields=None, route=False):
-        chain = _Chain(routing)
+                 realm=0, flag=0, fields=None, route=False, image_base=None):
+        chain = _Chain(routing, image_base=image_base)
         uc, H, DATA = chain.uc, self.H, self.DATA
+        A = chain.at
         events, dispatches, prints, teleports, damages = [], [], [], [], []
         uc.mem_write(TEXT, text + b"\0" * 4)
         for offset, payload in (fields or {}).items():
@@ -125,35 +132,35 @@ class ChatChain2001Tests(unittest.TestCase):
         uc.mem_write(CLIENT + 0xB354, b"\x01")
         uc.mem_write(CLIENT + H["SPAWN"], struct.pack("<fff", 12.5, 65.0, 34.5))
         uc.mem_write(CLIENT + H["RESPAWN"], struct.pack("<fff", 12.5, 65.0, 34.5))
-        uc.mem_write(H["HELPER_ADDRESS"] + DATA["hub_flag"], bytes([flag]))
+        uc.mem_write(A(H["HELPER_ADDRESS"]) + DATA["hub_flag"], bytes([flag]))
         uc.mem_write(STACK + 0x70, struct.pack("<Q", CLIENT))
-        terminals = {H["EPILOGUE"]: "epilogue", H["CHAT_PATH"]: "chat"}
+        terminals = {A(H["EPILOGUE"]): "epilogue", A(H["CHAT_PATH"]): "chat"}
         if route:
             # Enter at the T-chat routing block (0x14004D9A3): the plain-chat
             # path is then a terminal too, before it builds/sends a message.
-            terminals[0x14004DE90] = "plain_chat"
+            terminals[A(0x14004DE90)] = "plain_chat"
 
         def on_code(uc, address, size, userdata):
             if address in terminals:
                 events.append(terminals[address])
                 uc.emu_stop()
-            elif address == H["TRIM"]:
+            elif address == A(H["TRIM"]):
                 events.append("trim")
                 uc.reg_write(UC_X86_REG_RAX, uc.reg_read(UC_X86_REG_RCX))
                 chain.fake_ret()
-            elif address == H["PRINTER"]:
+            elif address == A(H["PRINTER"]):
                 prints.append(bytes(uc.mem_read(uc.reg_read(UC_X86_REG_RDX),
                                                 uc.reg_read(UC_X86_REG_R8))))
                 events.append("printer")
                 chain.fake_ret()
-            elif address == H["MODE_APPLY"]:
+            elif address == A(H["MODE_APPLY"]):
                 events.append("mode_apply")
                 chain.fake_ret()
-            elif self.GOD is not None and address == self.GOD.MAX_HEALTH:
+            elif self.GOD is not None and address == A(self.GOD.MAX_HEALTH):
                 events.append("max_health")
                 uc.reg_write(UC_X86_REG_RAX, 20)
                 chain.fake_ret()
-            elif address == H["DISPATCHER"]:
+            elif address == A(H["DISPATCHER"]):
                 rdx, r8 = uc.reg_read(UC_X86_REG_RDX), uc.reg_read(UC_X86_REG_R8)
                 dispatches.append(dict(rcx=uc.reg_read(UC_X86_REG_RCX),
                                        rbx=uc.reg_read(UC_X86_REG_RBX),
@@ -164,11 +171,11 @@ class ChatChain2001Tests(unittest.TestCase):
                 events.append("dispatcher")
                 uc.reg_write(UC_X86_REG_RAX, 1 if dispatcher_handles else 0)
                 chain.fake_ret()
-            elif address == H["TELEPORT"]:
+            elif address == A(H["TELEPORT"]):
                 teleports.append(address)
                 events.append("teleport")
                 chain.fake_ret()
-            elif self.BACK is not None and address == self.BACK.DAMAGE_RESUME:
+            elif self.BACK is not None and address == A(self.BACK.DAMAGE_RESUME):
                 # The kill stub enters the death function past its prologue
                 # with the three entry pushes on the stack: emulate its
                 # epilogue (pop r15/r14/r13, then ret to kill_return).
@@ -178,25 +185,25 @@ class ChatChain2001Tests(unittest.TestCase):
                 events.append("damage")
                 uc.reg_write(UC_X86_REG_RSP, rsp + 0x20)
                 uc.reg_write(UC_X86_REG_RIP, target)
-            elif address == 0x1400357A0:
+            elif address == A(0x1400357A0):
                 events.append("slash_parser")
                 uc.reg_write(UC_X86_REG_RAX, 0)
                 chain.fake_ret()
-            elif address == H["STUB_ADDRESS"]:
+            elif address == A(H["STUB_ADDRESS"]):
                 events.append("slash_main_stub")
-            elif address == H["REPLACE_STUB_ADDRESS"]:
+            elif address == A(H["REPLACE_STUB_ADDRESS"]):
                 events.append("router_stub")
-            elif address == self.HS.STUB_ADDRESS:
+            elif address == A(self.HS.STUB_ADDRESS):
                 events.append("hub_speed_stub")
-            elif address == 0x1430DAE73:
+            elif address == A(0x1430DAE73):
                 events.append("tp_player_stub")
-            elif address == 0x1433F6800:
+            elif address == A(0x1433F6800):
                 events.append("tp_coord_stub")
-            elif address == H["WE_STUB_ADDRESS"]:
+            elif address == A(H["WE_STUB_ADDRESS"]):
                 events.append("we_stub")
-            elif address == H["TRAMPOLINE_ADDRESS"]:
+            elif address == A(H["TRAMPOLINE_ADDRESS"]):
                 events.append("trampoline")
-            elif address == H["HELPER_ADDRESS"] + self.slash._H2001_CODE:
+            elif address == A(H["HELPER_ADDRESS"]) + self.slash._H2001_CODE:
                 events.append("helper")
 
         uc.hook_add(UC_HOOK_CODE, on_code)
@@ -207,26 +214,26 @@ class ChatChain2001Tests(unittest.TestCase):
             uc.reg_write(UC_X86_REG_R14, TEXT)
             uc.reg_write(UC_X86_REG_R15, len(text))
             uc.reg_write(UC_X86_REG_RSP, STACK)
-            uc.emu_start(0x14004D9A3, 0, count=60000)
+            uc.emu_start(A(0x14004D9A3), 0, count=60000)
         else:
             uc.reg_write(UC_X86_REG_RBX, CLIENT)
             uc.reg_write(UC_X86_REG_RCX, CLIENT)
             uc.reg_write(UC_X86_REG_RDX, TEXT)
             uc.reg_write(UC_X86_REG_R8, len(text))
             uc.reg_write(UC_X86_REG_RSP, STACK)
-            uc.emu_start(0x140079310, 0, count=60000)
+            uc.emu_start(A(0x140079310), 0, count=60000)
         return dict(events=events, dispatches=dispatches, prints=prints,
                     teleports=teleports, damages=damages,
                     text=bytes(uc.mem_read(TEXT, len(text) + 4)),
                     god_flag=(bytes(uc.mem_read(
-                        self.GOD.STUB_ADDRESS + self.GOD.FLAG_OFFSET, 1))[0]
+                        A(self.GOD.STUB_ADDRESS) + self.GOD.FLAG_OFFSET, 1))[0]
                         if self.GOD is not None else None),
                     position=struct.unpack("<fff", bytes(uc.mem_read(
                         CLIENT + H["POSITION"], 12))),
                     pending=struct.unpack("<H", bytes(uc.mem_read(
-                        H["HELPER_ADDRESS"] + DATA["pending"], 2)))[0],
+                        A(H["HELPER_ADDRESS"]) + DATA["pending"], 2)))[0],
                     hub_flag=bytes(uc.mem_read(
-                        H["HELPER_ADDRESS"] + DATA["hub_flag"], 1))[0],
+                        A(H["HELPER_ADDRESS"]) + DATA["hub_flag"], 1))[0],
                     coins=struct.unpack("<I", bytes(uc.mem_read(
                         CLIENT + H["COINS"], 4)))[0])
 
@@ -279,6 +286,25 @@ class ChatChain2001Tests(unittest.TestCase):
                 got = self.run_chat(text, routing="local")
                 self.assertIn("we_stub", got["events"])
                 self.assert_chain_dispatch(got, expected)
+
+    def test_relocated_image_base_keeps_the_chain(self):
+        # The loader relocates code, not patch data: a handler stored as an
+        # absolute preferred-base pointer jumps into unmapped memory here.
+        base = 0x7FF700000000
+        for text in (b".hub", b".home", b"hello"):
+            with self.subTest(text=text):
+                got = self.run_chat(text, dispatcher_handles=True, image_base=base)
+                self.assert_chain_dispatch(got, text)
+        got = self.run_chat(b".godmode", dispatcher_handles=True, image_base=base)
+        self.assertEqual(got["dispatches"], [])
+        self.assertEqual(got["god_flag"], 1)
+        fields = {self.BACK.DEATH_REALM_LEN: struct.pack("<Q", 0),
+                  self.BACK.REALM_TAG: struct.pack("<Q", 0xFFFFFFFFFFFFFFFF),
+                  self.BACK.DEATH_POS: struct.pack("<fff", 10.0, 20.0, 30.0)}
+        got = self.run_chat(b".back", dispatcher_handles=True, fields=fields,
+                            image_base=base)
+        self.assertEqual(got["dispatches"], [])
+        self.assertEqual(got["prints"], [b"\xc2\xa7aBack to where you died."])
 
     def test_speed_is_consumed_by_its_hook(self):
         got = self.run_chat(b".speed 3")
@@ -414,69 +440,23 @@ class ChatChain2001Tests(unittest.TestCase):
         self.assertIn("epilogue", got["events"])
 
     def test_route_is_position_independent(self):
-        # The live client is ASLR'd (observed base 0x7FF77A570000), so the
-        # routing hook and stub must hold no preferred-base absolute address.
-        # Map the patched image at 0x7FF700000000, apply the PE base
-        # relocations like the loader, slide every "va" patch and run the
-        # same routing block.
-        delta = 0x7FF700000000 - 0x140000000
-        mods, patched = _Chain.plan("server")
-        source = _Chain.source
-        pe = pefile.PE(data=source, fast_load=True)
-        uc = Uc(UC_ARCH_X86, UC_MODE_64)
-        size = (pe.OPTIONAL_HEADER.SizeOfImage + 0xFFF) & ~0xFFF
-        uc.mem_map(0x7FF700000000, size)
-        for section in pe.sections:
-            raw = patched[section.PointerToRawData:section.PointerToRawData
-                          + section.SizeOfRawData]
-            uc.mem_write(0x7FF700000000 + section.VirtualAddress,
-                         raw + bytes(section.SizeOfRawData - len(raw)))
-        pe.parse_data_directories(
-            directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_BASERELOC"]])
-        for block in pe.DIRECTORY_ENTRY_BASERELOC:
-            for entry in block.entries:
-                if entry.type == 0:                 # IMAGE_REL_BASED_ABSOLUTE
-                    continue
-                addr = 0x7FF700000000 + entry.rva
-                if entry.type == 3:                # IMAGE_REL_BASED_HIGHLOW
-                    value = struct.unpack("<I", uc.mem_read(addr, 4))[0]
-                    uc.mem_write(addr, struct.pack("<I", (value + delta) & 0xFFFFFFFF))
-                elif entry.type == 10:             # IMAGE_REL_BASED_DIR64
-                    value = struct.unpack("<Q", uc.mem_read(addr, 8))[0]
-                    uc.mem_write(addr, struct.pack("<Q", value + delta))
-                else:
-                    self.fail(f"unsupported relocation type {entry.type}")
-        for mod in mods:
-            for patch in mod["patches"]:
-                if "va" in patch:
-                    uc.mem_write(patch["va"] + delta, patch["patch"])
-        uc.mem_map(TEXT, 0x4000)
-        uc.mem_map(STACK - 0x4000, 0x8000)
-        uc.mem_write(STACK + 0x70, struct.pack("<Q", CLIENT))
-        start = 0x14004D9A3 + delta
-        terminals = {0x14004DE90 + delta: "chat", 0x140079310 + delta: "chain"}
-        events = []
-
-        def on_code(uc, address, size, userdata):
-            if address in terminals:
-                events.append(terminals[address])
-                uc.emu_stop()
-
-        uc.hook_add(UC_HOOK_CODE, on_code)
-        for text, expected in ((b"hello", "chat"), (b"", "chat"),
-                               (b".godmode", "chain"), (b"/godmode", "chain"),
-                               (b"//pos1", "chain"), (b". ", "chain"),
-                               (b"!", "chat")):
+        # The live client is ASLR'd (observed base 0x7FF77A570000): the routing
+        # hook and stub are rel32-only, so the same decision holds at a slid
+        # base, all the way through the chain.
+        base = 0x7FF700000000
+        for text in (b".godmode", b"/godmode", b"//pos1", b". "):
             with self.subTest(text=text):
-                uc.mem_write(TEXT, text + b"\0" * 4)
-                uc.reg_write(UC_X86_REG_RDI, CLIENT)
-                uc.reg_write(UC_X86_REG_R14, TEXT)
-                uc.reg_write(UC_X86_REG_R15, len(text))
-                uc.reg_write(UC_X86_REG_RSP, STACK)
-                events.clear()
-                uc.emu_start(start, 0, count=200)
-                self.assertEqual(events, [expected])
-
+                got = self.run_chat(text, route=True, image_base=base,
+                                    dispatcher_handles=True)
+                self.assertNotIn("plain_chat", got["events"], got["events"])
+        for text in (b"hello", b"", b"!"):
+            with self.subTest(text=text):
+                got = self.run_chat(text, route=True, image_base=base)
+                self.assertIn("plain_chat", got["events"])
+        got = self.run_chat(b".godmode", route=True, image_base=base,
+                            dispatcher_handles=True)
+        self.assertEqual(got["dispatches"], [])
+        self.assertEqual(got["god_flag"], 1)
 
 @unittest.skipUnless(HAVE, "2001 executable or znw_pb-server mods not available")
 class StatChain2001Tests(unittest.TestCase):
