@@ -269,7 +269,7 @@ What exists for 2001 today (the current build; no hook is on by default there):
 | `god_mode.damage`, `god_mode.chat`, `slash_prefix.router/tick`, `styled_chat_format.format`, `summon_1602.dot_s`, `tp_command.chat`, `back_command.chat`, `v_trigger.vanish` | 1602 only (`"builds": ["1602"]`) | pebble-re `mods/native/pebble_native` |
 
 `--native-mods all` on 2001 therefore enables exactly two hooks (2 hooks from
-2 mods, 110 byte patches): every other port still carries 1602 constants.
+2 mods, 119 byte patches): every other port still carries 1602 constants.
 
 ### 3.8 Hook shapes: `Entry::Call`, `Entry::Function` and `Entry::Jmp`
 

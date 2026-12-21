@@ -74,7 +74,7 @@ Expected (the counts move as mods are ported; these are current):
 Build 2001 (2026122001) from C:\Users\<you>\AppData\Local\Temp\opencode\Pebble-2001\Pebble\Pebble.exe
 skipped v-trigger: no table for build 2001
 skipped summon-1602: no table for build 2001
-Verified 115 patches from 18 mod(s), skipped 2
+Verified 124 patches from 18 mod(s), skipped 2
 extra mod chat_notice_1602 0.3.0 from znw_pb-server (submodule)
 ...                                (one line per extra mod)
 WorldEdit routing: server
@@ -105,7 +105,7 @@ pose-motion 0.1.0  target build 2026122001
   pose-motion-branch               0x1403f6144       742a -> 9090
 ```
 
-For 2001 the built-in set is 11 mods with 71 patches (v-trigger and
+For 2001 the built-in set is 11 mods with 80 patches (v-trigger and
 summon-1602 have no 2001 table and are skipped); for the previous build,
 `--build 1602`, it is still 13 mods with 75 patches. `--list` writes nothing.
 `--archived` appends the archived `full-illumination` mod (1602 only).
@@ -352,5 +352,5 @@ pass explicitly.
 - **Title screen stays open**: press Play, or use `--autologin` (1602 only;
   2001 signs in through its form, see `bglogin`).
 - **No mods appear to work**: `mods\launch.cmd --dry-run` should print
-  `Verified 115 patches from 18 mod(s), skipped 2` (with the extra mods
-  present); a launch prints `memory: 115 patches from 18 mod(s)`.
+  `Verified 124 patches from 18 mod(s), skipped 2` (with the extra mods
+  present); a launch prints `memory: 124 patches from 18 mod(s)`.
