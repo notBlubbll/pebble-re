@@ -32,12 +32,11 @@
     "trampoline_export": "PEBBLE_TRAMP_SLASH_PREFIX_TICK_2103",
     "exclude_patches": [
       ["slash-prefix", "tick-hook"],
-      ["slash-prefix", "spawn-helper-4"],
       ["slash-prefix", "spawn-helper-5"],
       ["slash-prefix", "spawn-helper-6"],
       ["slash-prefix", "spawn-helper-7"]
     ],
     "builds": ["2103"],
-    "description": "2103 mid-function hook at 0x1403434EF (mov rcx,[r15+0xd6f0], client in r15). The per-tick /hub and /hall Hall-spawn snap: a realm dword of 1 arms the Hub flag (0 outside the Hall, 1 our Hub, 2 the real Hall), a nonzero bounded pending counter drains and snaps the player once to the Hall spawn (position + previous = spawn, velocity zero, yaw +pi/2, pitch 0) unless already standing on it. It shares the Python helper data block at 0x142EC541C (spawn +0x00, pending +0x0C, flag +0x0E) because the /hub arm and guard still live in the chat stub. Supersedes tick-hook and the four helper pieces (spawn-helper-4..7) that hold only tick code; the remaining helper pieces and the page-permission patches other stubs need stay."
+    "description": "2103 mid-function hook at 0x1403434EF (mov rcx,[r15+0xd6f0], client in r15). The per-tick /hub, /hall and /edit arrival snap: a realm dword of 1 arms the Hub flag (0 outside the Hall, 1 our Hub, 2 the real Hall), a nonzero bounded pending counter drains and snaps the player once to the Hall spawn (position + previous = spawn, velocity zero, yaw +pi/2, pitch 0) unless already standing on it; in the Hub dimension (realm 2, key zhub) an armed counter snaps once and drains. It shares the Python helper data block at 0x142EC541C (spawn +0x00, pending +0x0C, flag +0x0E) because the /hub//hall//edit arm and guard still live in the chat stub. Supersedes tick-hook and the three helper pieces (spawn-helper-5..7) that hold only tick code; spawn-helper-4 stays because the helper stream now puts the /edit arm in it before the tick entry, and the page-permission patches other stubs need stay."
   }
 ]

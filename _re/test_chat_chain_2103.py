@@ -228,6 +228,15 @@ class ChatChain2103Tests(unittest.TestCase):
         self.assertEqual(got["send_texts"], [b".hub"])
         self.assertEqual(got["pending"], self.slash._ARM_TICKS)
 
+    def test_edit_arms_the_snap_and_crosses_the_send_boundary(self):
+        # .edit and /edit join the Hub DIMENSION; the arm is client-side, the
+        # line itself still reaches the server (send boundary).
+        for text in (b".edit", b"/edit"):
+            with self.subTest(text=text):
+                got = self.run_chat(text, route=True, forward=True)
+                self.assertEqual(got["send_texts"], [b".edit"])
+                self.assertEqual(got["pending"], self.slash._ARM_TICKS)
+
     def test_local_row_exits_to_the_shared_router_not_the_we_router(self):
         # 0x143463D98 is slash-prefix's WE/T-chat replace stub on 2103, not the
         # handler return router.  A god-mode row consumed by the local scan must

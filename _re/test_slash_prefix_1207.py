@@ -1093,6 +1093,26 @@ class SlashPrefix2103Tests(unittest.TestCase):
         self.assertEqual(got["hub_flag"], 2)
         self.assertEqual(got["pending"], bridge._ARM_TICKS)
 
+    def test_2103_edit_arms_the_snap_and_is_not_swallowed(self):
+        # /edit and .edit both enter the Hub DIMENSION; only the slash /hub
+        # used to arm the arrival snap, so an edit join kept the Home position.
+        for text in (b".edit", b"/edit"):
+            with self.subTest(text=text):
+                got = self._run_chat(text)
+                self.assertEqual(got["end"], "resume")
+                self.assertEqual(got["pending"], bridge._ARM_TICKS)
+                self.assertEqual(got["prints"], [])
+        # Inside the Hub .edit is not swallowed by the hub guard (the server
+        # may rejoin in edit mode), but it still arms the snap.
+        got = self._run_chat(b".edit", realm=2, flag=1)
+        self.assertEqual(got["end"], "resume")
+        self.assertEqual(got["pending"], bridge._ARM_TICKS)
+        self.assertEqual(got["prints"], [])
+        # The /hub guard is unchanged: in our Hub it never arms.
+        got = self._run_chat(b".hub", realm=1, flag=1)
+        self.assertEqual(got["prints"], [b"\xc2\xa7aAlready in the Hub."])
+        self.assertEqual(got["pending"], 0)
+
     def test_2103_hub_in_our_hub_is_swallowed(self):
         for text in (b"/hub", b".hub"):
             with self.subTest(text=text):
