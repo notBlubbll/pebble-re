@@ -237,6 +237,8 @@ class BackCommand2001Tests(unittest.TestCase):
         machine = Uc(UC_ARCH_X86, UC_MODE_64)
         pages = {}
         for address, size in ((stub & ~0xFFF, 0x2000),
+                              (0x1433C5000, 0x2000),
+                              (0x1433CD000, 0x1000),
                               (h["DATA_ADDRESS"] & ~0xFFF, 0x1000),
                               (self.CLIENT, 0x20000),
                               (self.STACK - 0x1000, 0x4000),
@@ -252,6 +254,8 @@ class BackCommand2001Tests(unittest.TestCase):
             machine.mem_map(page, size)
         code, data = bridge._make_stub_2001(stub)
         machine.mem_write(stub, code)
+        from mods.clientside.src import slash_prefix_1207 as slash
+        machine.mem_write(slash.SHARED_ROUTER_ADDRESS, slash._SHARED_ROUTER_2001)
         machine.mem_write(h["DATA_ADDRESS"], data)
         machine.mem_write(self.CAUSE + 0x975, b"void")
         machine.mem_write(self.TEXT, text)

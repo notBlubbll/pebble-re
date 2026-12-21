@@ -24,6 +24,30 @@ def mod_table(module, build=None, source=None, mod=None):
     return builds.mod_table(module, builds.resolve(build, source, strict=False).id, mod)
 
 
+def local_rows(bridge):
+    """Patches claiming this mod's rows in slash-prefix's 2001 command table.
+
+    A mod declares ``LOCAL_ROWS`` (``(row index, prefix, handler VA)``) in its
+    own BUILDS table; slash-prefix owns the scan and the table cave, so the
+    row patch is just data at a fixed address.  Rows are independent of mod
+    order: slash-prefix never patches the table itself.
+    """
+    rows = getattr(bridge, "LOCAL_ROWS", ())
+    if not rows:
+        return []
+    from . import slash_prefix_1207 as slash
+
+    patches = []
+    for index, prefix, handler in rows:
+        patches.append({
+            "name": "local-row-" + bytes(prefix).decode("ascii", "replace"),
+            "va": slash.LOCAL_TABLE_ADDRESS + index * slash.LOCAL_ROW_SIZE,
+            "original": bytes(slash.LOCAL_ROW_SIZE),
+            "patch": slash.make_local_row(prefix, handler),
+        })
+    return patches
+
+
 def creative_unlocker(source=None, build=None):
     target = builds.resolve(build, source, strict=False)
     table = builds.mod_table(unlock_1207, target.id, "creative-unlocker")
@@ -149,6 +173,16 @@ def god_mode(source, build=None):
     if bridge is None:
         return None
     stub = bridge.make_stub(bridge.STUB_ADDRESS)
+    patches = [
+        {"name": "stub", "va": bridge.STUB_ADDRESS,
+         "original": bytes(len(stub)), "patch": stub},
+        {"name": "chat-hook", "va": bridge.CHAT_HOOK,
+         "original": bridge.CHAT_ORIGINAL,
+         "patch": bridge.make_chat_jump(bridge.STUB_ADDRESS)},
+        {"name": "damage-hook", "va": bridge.DAMAGE_HOOK,
+         "original": bridge.DAMAGE_ORIGINAL,
+         "patch": bridge.make_damage_jump(bridge.STUB_ADDRESS)},
+    ] + local_rows(bridge)
     return {
         "name": "god-mode",
         "version": "0.4.0",
@@ -160,16 +194,7 @@ def god_mode(source, build=None):
                         "`.heal` (and `/heal`) to set local health to max health without "
                         "dispatcher gates. Both chat lines are consumed locally and print a "
                         "notice."),
-        "patches": [
-            {"name": "stub", "va": bridge.STUB_ADDRESS,
-             "original": bytes(len(stub)), "patch": stub},
-            {"name": "chat-hook", "va": bridge.CHAT_HOOK,
-             "original": bridge.CHAT_ORIGINAL,
-             "patch": bridge.make_chat_jump(bridge.STUB_ADDRESS)},
-            {"name": "damage-hook", "va": bridge.DAMAGE_HOOK,
-             "original": bridge.DAMAGE_ORIGINAL,
-             "patch": bridge.make_damage_jump(bridge.STUB_ADDRESS)},
-        ],
+        "patches": patches,
     }
 
 
@@ -190,6 +215,7 @@ def slash_prefix(source, worldedit_routing="local", build=None):
     xdata = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".xdata")
     idata = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".idata")
     rsrc = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".rsrc")
+    pdata = next(s for s in pe.sections if s.Name.rstrip(b"\0") == b".pdata")
     xcave = xdata.PointerToRawData + xdata.Misc_VirtualSize
     icave = idata.PointerToRawData + idata.Misc_VirtualSize
     rcave = rsrc.PointerToRawData + rsrc.Misc_VirtualSize
@@ -223,6 +249,31 @@ def slash_prefix(source, worldedit_routing="local", build=None):
         raise ValueError("unexpected gold stub address")
     if len(helper) != bridge.HELPER_SIZE:
         raise ValueError("unexpected spawn helper size")
+    extra_patches = []
+    if target.id == "2001":
+        scan = bridge.LOCAL_SCAN
+        scan_offset = pe.get_offset_from_rva(bridge.LOCAL_SCAN_ADDRESS - bridge.IMAGE_BASE)
+        table_size = bridge.LOCAL_ROW_SIZE * bridge.LOCAL_TABLE_ROWS
+        if source[scan_offset:scan_offset + len(scan) + table_size] != bytes(len(scan) + table_size):
+            raise ValueError("expected empty .pdata padding is unavailable "
+                             "for the local-command scan/table")
+        extra_patches = [
+            {"name": "pdata-executable", "offset": pdata.get_file_offset() + 0x24,
+             "original": struct.pack("<I", pdata.Characteristics),
+             "patch": struct.pack("<I", pdata.Characteristics | 0x20000000)},
+            {"name": "local-command-scan", "va": bridge.LOCAL_SCAN_ADDRESS,
+             "original": bytes(len(scan)), "patch": scan},
+            {"name": "local-command-router", "va": bridge.SHARED_ROUTER_ADDRESS,
+             "original": bytes(len(bridge.SHARED_ROUTER)), "patch": bridge.SHARED_ROUTER},
+            {"name": "local-miss-router", "va": bridge.MISS_ROUTER_ADDRESS,
+             "original": bytes(len(bridge.MISS_ROUTER)), "patch": bridge.MISS_ROUTER},
+            {"name": "local-send-replay", "va": bridge.SEND_REPLAY_ADDRESS,
+             "original": bytes(len(bridge.SEND_REPLAY)), "patch": bridge.SEND_REPLAY},
+            {"name": "local-send-stub", "va": bridge.SEND_STUB_ADDRESS,
+             "original": bytes(len(bridge.SEND_STUB)), "patch": bridge.SEND_STUB},
+            {"name": "local-send-hook", "va": bridge.SEND_HOOK,
+             "original": bridge.SEND_ORIGINAL, "patch": bridge.SEND_HOOK_JUMP},
+        ]
     return {
         "name": "slash-prefix",
         "version": "0.6.7",
@@ -272,6 +323,7 @@ def slash_prefix(source, worldedit_routing="local", build=None):
             {"name": "rsrc-executable", "offset": rsrc.get_file_offset() + 0x24,
              "original": struct.pack("<I", rsrc.Characteristics),
              "patch": struct.pack("<I", rsrc.Characteristics | 0x20000000)},
+            *extra_patches,
             {"name": "worldedit-stub", "offset": rcave,
              "original": source[rcave:rcave + len(we_stub)],
              "patch": we_stub},
@@ -324,7 +376,7 @@ def back_command(source, build=None):
              "original": bytes(len(data)), "patch": data},
             {"name": "chat-hook", "va": bridge.CHAT_HOOK,
              "original": bridge.CHAT_ORIGINAL, "patch": bridge.make_hook_jump()},
-        ],
+        ] + local_rows(bridge),
     }
 
 

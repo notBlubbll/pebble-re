@@ -211,6 +211,8 @@ class GodMode2001CodeTests(unittest.TestCase):
         machine = Uc(UC_ARCH_X86, UC_MODE_64)
         pages = {}
         for address, size in ((self.stub_address, 0x2000),
+                              (0x1433C5000, 0x2000),
+                              (0x1433CD000, 0x1000),
                               (0x30000000, 0x20000),
                               (0x40000000, 0x4000),
                               (0x50000000, 0x1000),
@@ -225,6 +227,8 @@ class GodMode2001CodeTests(unittest.TestCase):
         for address, size in pages.items():
             machine.mem_map(address, size)
         machine.mem_write(self.stub_address, self.t.make_stub(self.stub_address))
+        from mods.clientside.src import slash_prefix_1207 as slash
+        machine.mem_write(slash.SHARED_ROUTER_ADDRESS, slash._SHARED_ROUTER_2001)
         return machine
 
     def _run_chat(self, text, flag=0, health=5, max_health=28):

@@ -69,7 +69,7 @@ _H2001 = {
     "DAMAGE_RESUME": 0x140300766,
     "STUB_ADDRESS": 0x1433F6910,            # .reloc mapped tail +0x110 (caves.py)
     "DAMAGE_OFFSET": 0x13C,
-    "FLAG_OFFSET": 0x19B,
+    "FLAG_OFFSET": 0x19A,
     "REALM_OFFSET": 0x6DC0,
     "HEALTH_OFFSET": 0x19DF0,
     # max-health getter: called with rcx=client, result compared against
@@ -151,6 +151,10 @@ class _Emit:
                 raise ValueError(f"short branch to {label} out of range")
             self.code[offset:offset + size] = struct.pack("<i" if size == 4 else "<b", displacement)
         return bytes(self.code)
+
+
+from .slash_prefix_1207 import LOCAL_ROWS as _SLASH_LOCAL_ROWS  # noqa: E402
+from .slash_prefix_1207 import SHARED_ROUTER_ADDRESS as _SHARED_ROUTER  # noqa: E402
 
 
 _MSG_ENABLED = b"\xc2\xa7aGod mode enabled."
@@ -265,8 +269,14 @@ def _build_stub_2001():
     a.pad_to(h["FLAG_OFFSET"])
     a.label("flag")
     a.emit("00")
-    return a.finish({"epilogue": h["EPILOGUE"], "chat_next": h["CHAT_NEXT"],
-                     "damage_resume": h["DAMAGE_RESUME"]})
+    # Return routing: the same stub serves the command chain (site 0, return
+    # to the chat epilogue) and the plain-chat send site (site 1, return to
+    # the send function's cleanup instead of sending the line).
+    a.label("epilogue")
+    a.jmp("shared_router")
+    return a.finish({"chat_epilogue": h["EPILOGUE"], "chat_next": h["CHAT_NEXT"],
+                     "damage_resume": h["DAMAGE_RESUME"],
+                     "shared_router": _SHARED_ROUTER})
 
 
 _STUB_2001 = _build_stub_2001()
@@ -287,6 +297,11 @@ def make_damage_jump_2001(address=_H2001["STUB_ADDRESS"]):
     return relative(b"\xe9", _H2001["DAMAGE_HOOK"], address + _H2001["DAMAGE_OFFSET"]) + b"\x90"
 
 
+from .slash_prefix_1207 import LOCAL_ROWS as _SLASH_LOCAL_ROWS
+from .slash_prefix_1207 import SEND_CLEANUP as _SEND_CLEANUP
+from .slash_prefix_1207 import SLOT_SITE as _SLOT_SITE
+
+
 BUILDS = {
     "2001": {
         "SOURCE_SHA256": _2001_SHA256,
@@ -304,6 +319,14 @@ BUILDS = {
         "MAX_HEALTH": _H2001["MAX_HEALTH"],
         "PRINTER": _H2001["PRINTER"],
         "EPILOGUE": _H2001["EPILOGUE"],
+        # Claimed in slash-prefix's pre-dispatch local-command table: the
+        # dispatcher treats dot commands as server commands and returns
+        # "handled", so the plain-chat hook never sees .godmode/.god/.heal.
+        "LOCAL_ROWS": (
+            (_SLASH_LOCAL_ROWS["godmode"], b"godmode", _H2001["STUB_ADDRESS"]),
+            (_SLASH_LOCAL_ROWS["god"], b"god", _H2001["STUB_ADDRESS"]),
+            (_SLASH_LOCAL_ROWS["heal"], b"heal", _H2001["STUB_ADDRESS"]),
+        ),
         "make_stub": make_stub_2001,
         "make_chat_jump": make_chat_jump_2001,
         "make_damage_jump": make_damage_jump_2001,

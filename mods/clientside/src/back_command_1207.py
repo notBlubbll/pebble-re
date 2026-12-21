@@ -404,6 +404,8 @@ if __name__ == "__main__":
 # Damage/death entry 0x140300760, three entry pushes end at 0x140300766.
 # --------------------------------------------------------------------------- #
 from .slash_prefix_1207 import _Asm as _Asm2001  # noqa: E402
+from .slash_prefix_1207 import LOCAL_ROWS as _SLASH_LOCAL_ROWS  # noqa: E402
+from .slash_prefix_1207 import SHARED_ROUTER_ADDRESS as _SHARED_ROUTER  # noqa: E402
 
 _B2001 = {
     "SOURCE_SHA256": "25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816",
@@ -439,6 +441,7 @@ _B2001 = {
     "CAUSE": 0x142702975,
     "CAUSE_INDEX": 31,
 }
+_LABELS2001 = {}
 
 
 def _b2001_mov_rip(a, opcode, label):
@@ -487,6 +490,7 @@ def _make_stub_2001(address):
     a = _Asm2001(address)
     a.emit("84c0")                     # test al, al
     a.jcc("85", "epilogue")            # jne epilogue (dispatcher handled it)
+    a.label("table_entry")              # entry used by slash-prefix's local table
     a.emit("4883ff05")                 # cmp rdi, 5
     a.jcc("82", "resume")              # jb resume
     a.emit("8b4601")                   # mov eax, [rsi+1]
@@ -606,11 +610,13 @@ def _make_stub_2001(address):
     a.label("resume")
     a.jmp("resume_abs")
     a.label("epilogue")
-    a.jmp("epilogue_abs")
+    a.jmp("shared_router")
+    _LABELS2001.update(a.labels)
     return a.finish({"resume_abs": h["CHAT_RESUME"],
                      "epilogue_abs": h["EPILOGUE"],
                      "cause_abs": h["CAUSE"],
                      "zero_vec": h["DATA_ADDRESS"],
+                     "shared_router": _SHARED_ROUTER,
                      "save_rsp": h["DATA_ADDRESS"] + _DATA2001_OFFSETS["save_rsp"],
                      "save_client": h["DATA_ADDRESS"] + _DATA2001_OFFSETS["save_client"],
                      "save_fly1": h["DATA_ADDRESS"] + _DATA2001_OFFSETS["save_fly1"],
@@ -642,6 +648,8 @@ def _make_data_2001():
 
 
 _DATA2001, _DATA2001_OFFSETS = _make_data_2001()
+_make_stub_2001(_B2001["STUB_ADDRESS"])
+_B2001["TABLE_ENTRY"] = _B2001["STUB_ADDRESS"] + _LABELS2001["table_entry"]
 
 
 def _make_hook_jump_2001():
@@ -676,6 +684,14 @@ BUILDS = {
         "STUB_LIMIT": _B2001["STUB_LIMIT"],
         "DATA_ADDRESS": _B2001["DATA_ADDRESS"],
         "DATA_LIMIT": _B2001["DATA_LIMIT"],
+        "TABLE_ENTRY": _B2001["TABLE_ENTRY"],
+        # Claimed in slash-prefix's pre-dispatch local-command table.  The
+        # dispatcher consumes dot commands (returns "handled"), so the
+        # post-dispatch chat hook at 0x1400793BF never sees them.
+        "LOCAL_ROWS": (
+            (_SLASH_LOCAL_ROWS["back"], b"back", _B2001["TABLE_ENTRY"]),
+            (_SLASH_LOCAL_ROWS["kill"], b"kill", _B2001["TABLE_ENTRY"]),
+        ),
         "make_stub": _make_stub_2001,
         "make_data": _make_data_2001,
         "make_hook_jump": _make_hook_jump_2001,
