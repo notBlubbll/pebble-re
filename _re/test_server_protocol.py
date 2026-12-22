@@ -3507,8 +3507,8 @@ class ServerProtocol(unittest.TestCase):
                 self.wire.send({"type": "channel_chat", "text": ".seed", "global": True})
                 self.assertEqual(self.wire.until(frame_type), frame)
                 if env.get("PEBBLE_COMMAND_NOTICE") == "cheats":
-                    # Already in the Hall: /hub only changes read-only state it
-                    # already has, so the join is a no-op - no second joined.
+                    # Already in the read-only Hub: /hub is only the notice,
+                    # so there is no second joined frame and no reload.
                     mark = len(self.wire.pending)
                     self.wire.send({"type": "channel_chat", "text": ".hub", "global": True})
                     self.wire.send({"type": "ping", "nonce": 0x48554200})
@@ -3516,9 +3516,32 @@ class ServerProtocol(unittest.TestCase):
                     frames = self.wire.pending[mark:]
                     self.assertIn({"type": "styled_chat",
                                    "from": {"id": "f" * 32, "name": "CHEATS", "realm": HALL},
-                                   "text": "Joining the Hub", "global": False,
+                                   "text": "Already in the Hub.", "global": False,
                                    "style": "pebble"}, frames)
                     self.assertEqual([m for m in frames if m["type"] == "joined"], [])
+
+    def test_hub_and_edit_switch_replies(self):
+        self.join(HALL)                                  # read-only Hub
+        mark = len(self.wire.pending)
+        self.wire.send({"type": "chat", "text": ".hub"})
+        self.wire.send({"type": "ping", "nonce": 0x48554210})
+        self.wire.wait_pong(0x48554210)
+        frames = self.wire.pending[mark:]
+        self.assertIn({"type": "error", "message": "\x01\x027Already in the Hub."}, frames)
+        self.assertEqual([m for m in frames if m["type"] == "joined"], [])
+        # /edit re-opens the editable view of the one Hub record ...
+        self.wire.send({"type": "chat", "text": ".edit"})
+        edit = self.wire.until("joined")
+        self.assertEqual(edit["realm"], HALL)
+        self.assertTrue(edit["editable"])
+        self.wire.until("error")
+        # ... and /hub reloads it read-only, without a teleport.
+        self.wire.send({"type": "chat", "text": ".hub"})
+        back = self.wire.until("joined")
+        self.assertEqual(back["realm"], HALL)
+        self.assertFalse(back["editable"])
+        self.assertEqual(self.wire.until("error"),
+                         {"type": "error", "message": "\x01\x027Joining the Hub"})
 
     def test_reference_worlds_shop_and_leaderboard(self):
         self.wire.send({"type": "list_realms"})

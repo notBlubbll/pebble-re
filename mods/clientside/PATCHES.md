@@ -484,7 +484,10 @@ rest of the helper (dispatch, `/hub`, `/hall`, `/fly`, `/spawn`, the arm and the
 in-Hub guard) is still needed by the chat stub, so `spawn-helper-0..3`, the data
 block (`spawn-helper-8`) and every page-permission patch stay. The snap's arm
 counter and Hub flag still live in the helper data block because the arm and
-the guard are chat-path code.
+the guard are chat-path code. On 2103 the guard forwards `/hub`/`.hub` (and
+`/edit`/`.edit`) without arming while already in OUR Hub, so the server owns the
+reply (read-only reload from `/edit`, `Already in the Hub.` otherwise) and the
+player keeps their position.
 
 | patch | location | original | replacement |
 |---|---|---|---|

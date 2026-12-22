@@ -228,6 +228,15 @@ class ChatChain2103Tests(unittest.TestCase):
         self.assertEqual(got["send_texts"], [b".hub"])
         self.assertEqual(got["pending"], self.slash._ARM_TICKS)
 
+    def test_hub_inside_the_hub_crosses_the_send_boundary_without_arming(self):
+        # /hub from /edit (or the read-only Hub) must reach the server so it
+        # can reload the world; the client must not snap the player.
+        for text in (b"/hub", b".hub"):
+            with self.subTest(text=text):
+                got = self.run_chat(text, route=True, forward=True, realm=1, flag=1)
+                self.assertEqual(got["send_texts"], [b".hub"])
+                self.assertEqual(got["pending"], 0)
+
     def test_edit_arms_the_snap_and_crosses_the_send_boundary(self):
         # .edit and /edit join the Hub DIMENSION; the arm is client-side, the
         # line itself still reaches the server (send boundary).
@@ -236,6 +245,10 @@ class ChatChain2103Tests(unittest.TestCase):
                 got = self.run_chat(text, route=True, forward=True)
                 self.assertEqual(got["send_texts"], [b".edit"])
                 self.assertEqual(got["pending"], self.slash._ARM_TICKS)
+                # Inside the Hub the line is still sent, but no snap is armed.
+                got = self.run_chat(text, route=True, forward=True, realm=1, flag=1)
+                self.assertEqual(got["send_texts"], [b".edit"])
+                self.assertEqual(got["pending"], 0)
 
     def test_local_row_exits_to_the_shared_router_not_the_we_router(self):
         # 0x143463D98 is slash-prefix's WE/T-chat replace stub on 2103, not the

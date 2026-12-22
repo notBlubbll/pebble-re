@@ -1093,42 +1093,47 @@ class SlashPrefix2103Tests(unittest.TestCase):
         self.assertEqual(got["hub_flag"], 2)
         self.assertEqual(got["pending"], bridge._ARM_TICKS)
 
-    def test_2103_edit_arms_the_snap_and_is_not_swallowed(self):
-        # /edit and .edit both enter the Hub DIMENSION; only the slash /hub
-        # used to arm the arrival snap, so an edit join kept the Home position.
+    def test_2103_edit_arms_outside_the_hub_and_forwards_inside(self):
+        # /edit and .edit keep the line and arm the arrival snap outside the
+        # Hub (a Home -> edit join lands on the Hub spawn).
         for text in (b".edit", b"/edit"):
             with self.subTest(text=text):
                 got = self._run_chat(text)
                 self.assertEqual(got["end"], "resume")
                 self.assertEqual(got["pending"], bridge._ARM_TICKS)
                 self.assertEqual(got["prints"], [])
-        # Inside the Hub .edit is not swallowed by the hub guard (the server
-        # may rejoin in edit mode), but it still arms the snap.
+        # Inside OUR Hub the line is still forwarded to the server (it may
+        # re-open edit mode) but no snap is armed: the player stays put.
         got = self._run_chat(b".edit", realm=2, flag=1)
         self.assertEqual(got["end"], "resume")
-        self.assertEqual(got["pending"], bridge._ARM_TICKS)
+        self.assertEqual(got["pending"], 0)
         self.assertEqual(got["prints"], [])
-        # The /hub guard is unchanged: in our Hub it never arms.
         got = self._run_chat(b".hub", realm=1, flag=1)
-        self.assertEqual(got["prints"], [b"\xc2\xa7aAlready in the Hub."])
+        self.assertEqual(got["end"], "resume")
+        self.assertEqual(got["text"][:4], b".hub")
+        self.assertEqual(got["prints"], [])
         self.assertEqual(got["pending"], 0)
 
-    def test_2103_hub_in_our_hub_is_swallowed(self):
+    def test_2103_hub_in_our_hub_is_forwarded_without_a_snap(self):
+        # The server owns the reply: /hub in the read-only Hub answers
+        # "Already in the Hub." and /hub in /edit reloads the Hub read-only.
         for text in (b"/hub", b".hub"):
             with self.subTest(text=text):
                 got = self._run_chat(text, realm=1, flag=1)
-                self.assertEqual(got["end"], "epilogue")
-                self.assertEqual(got["prints"], [b"\xc2\xa7aAlready in the Hub."])
+                self.assertEqual(got["end"], "resume")
+                self.assertEqual(got["text"][:4], b".hub")
+                self.assertEqual(got["prints"], [])
                 self.assertEqual(got["pending"], 0)
 
     def test_2103_hub_dimension_counts_as_our_hub(self):
         # The native tick sets the same Hub flag in the Hub DIMENSION (realm
-        # 2, key "hub"), so the guard swallows /hub there too.
+        # 2, key "hub"), so there too the line is forwarded without a snap.
         for text in (b"/hub", b".hub"):
             with self.subTest(text=text):
                 got = self._run_chat(text, realm=2, flag=1)
-                self.assertEqual(got["end"], "epilogue")
-                self.assertEqual(got["prints"], [b"\xc2\xa7aAlready in the Hub."])
+                self.assertEqual(got["end"], "resume")
+                self.assertEqual(got["text"][:4], b".hub")
+                self.assertEqual(got["prints"], [])
                 self.assertEqual(got["pending"], 0)
         # Another dimension (flag 0) arms the snap like any other realm.
         got = self._run_chat(b"/hub", realm=2, flag=0)

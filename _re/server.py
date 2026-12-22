@@ -4826,8 +4826,15 @@ def dot_command(c, state, text):
                                     "friends": head == ".friends"},
                          discord_explicit=head == ".global")
     elif head == ".hub" and len(parts) == 1:
-        join_realm(c, state, {"kind": "hall"}, hub_editable=False)
-        command_notice(c, state, "Joining the Hub")
+        # In OUR Hub the server owns the answer: from /edit this reloads the
+        # read-only Hub (the joined frame carries editable:false), and in the
+        # read-only Hub it is just a notice - no join, no reload.  Anywhere
+        # else it is a normal Hub join.
+        if is_hub(state.get("realm")) and not state.get("hub_editable"):
+            command_notice(c, state, "Already in the Hub.")
+        else:
+            join_realm(c, state, {"kind": "hall"}, hub_editable=False)
+            command_notice(c, state, "Joining the Hub")
     elif head == ".hubportal":
         hubportal_command(c, state, arg_text)
     elif head == ".edit" and len(parts) == 1:

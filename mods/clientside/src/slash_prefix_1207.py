@@ -42,17 +42,22 @@ and rewrites input before the existing dot-command hooks run:
   Hall spawn once and clears the counter. On that snap tick it also restores
   the `/hub` facing (yaw +pi/2, pitch 0) exactly once; the look direction is
     never touched on later ticks. The counter drains on every Hall tick, so
-  a stale arm cannot pin the player later. In OUR Hub (`/hub` or `.hub` while
-  the helper's realm flag is 1) the command is swallowed with an
-  `Already in the Hub.` notice: no join, no reload, no snap. The flag is 0
+    a stale arm cannot pin the player later. The flag is 0
   outside the Hall, 1 in OUR Hub and 2 after `/hall`; the tick sets 0 outside
   the Hall, 1 on a Hall entry without a command (portal arrivals) and keeps 2
   for the real Hall. On 2103 the Hub is also a DIMENSION (key `zhub`, not
   `hub` - the client folds `hub` into `hall`): the
   native tick sets the same flag 1 there (recognising the realm key) but
-  performs no snap - the server places the player at the Hub arrival point,
-  so the guard's realm test accepts dimension 2 as well and `/hub` in the Hub
-  dimension is swallowed like in the Hall Hub.
+  performs no snap - the server places the player at the Hub arrival point.
+  On 1602/2001, in OUR Hub (`/hub` or `.hub` while the helper's realm flag
+  is 1) the command is swallowed with an `Already in the Hub.` notice: no
+  join, no reload, no snap. On 2103 the server owns the reply: the guard
+  only stops arming inside OUR Hub (flag 1, realm Hall or hub dimension)
+  and forwards the line, so `/hub` in `/edit` reloads the Hub read-only
+  without moving the player, `/hub` in the read-only Hub is answered with
+  `Already in the Hub.` (no reload), and `/edit` from the read-only Hub is
+  never swallowed; `/hub` from Home/another realm (and `/hall` + `/hub`)
+  still arms the one-shot snap.
 - `/hall` marks the real Hall in that flag, arms the same bounded Hall-spawn
   snap and becomes `.hall` (the
   read-only real Hall join). The real Hall is the same realm kind as our Hub,
@@ -1961,8 +1966,7 @@ def _build_helper_2103(spawn=DEFAULT_HALL_SPAWN):
     a.emit("0d20202020")               # or
     a.emit("3d2f656469")               # cmp eax, '/edi'
     a.jcc("85", "t_hall_check")        # jne t_hall_check
-    a.lea("r11", "pending")            # arm the arrival snap, keep the line
-    a.jmp("arm_set")
+    a.jmp("hub_arm_guard")             # keep the line; arm only outside the Hub
     a.label("t_hall_check")
     a.emit("3d2f68616c")               # cmp eax, '/hal'
     a.jcc("85", "clear")               # jne
@@ -2042,8 +2046,14 @@ def _build_helper_2103(spawn=DEFAULT_HALL_SPAWN):
     a.call("printer")
     a.jmp("epilogue")
 
-    # --- /hub guard and the shared arm -------------------------------------- #
+    # --- /hub and /edit arm guard ------------------------------------------- #
+    # In OUR Hub (flag 1, realm Hall or hub dimension) the line is forwarded
+    # WITHOUT arming the arrival snap: the server answers with the read-only
+    # reload (/hub from /edit) or the "Already in the Hub." notice, and the
+    # player keeps their position.  Everywhere else (/hall, the real Hall,
+    # Home, another dimension) the bounded snap is armed as before.
     a.label("hub_guard")
+    a.label("hub_arm_guard")
     a.lea("r11", "pending")
     a.emit("41807b0201")               # cmp byte [r11+2], 1 (OUR Hub)
     a.jcc("85", "arm")                 # jne arm
@@ -2051,17 +2061,12 @@ def _build_helper_2103(spawn=DEFAULT_HALL_SPAWN):
     a.emit("ffc8")                     # dec eax
     a.emit("83f801")                   # cmp eax, 1
     a.jcc("87", "arm")                 # ja arm   (1 = Hall, 2 = hub dimension)
-    a.emit("4889d9")                   # mov rcx, rbx
-    a.lea("rdx", "msg_already")
-    a.emit("41b8" + struct.pack("<I", len(_H2103_MSG["msg_already"])).hex())
-    a.call("printer")
-    a.jmp("epilogue")
+    a.emit("c6062e")                   # mov byte [rsi], '.'
+    a.jmp("resume")
     a.label("hall_mark")
     a.lea("r11", "pending")
     a.emit("41c6430202")               # mov byte [r11+2], 2
-    a.jmp("arm")
     a.label("arm")
-    a.label("arm_set")
     a.emit("6641c703" + struct.pack("<H", _ARM_TICKS).hex())     # mov word [r11], ARM_TICKS
     a.emit("c6062e")                   # mov byte [rsi], '.'
     a.jmp("resume")
@@ -2459,7 +2464,7 @@ def _make_shared_router_2103():
 
 
 def _make_trampoline_2103():
-    """Divert `.hub` to the Hub guard and `.edit` to the arrival-snap arm."""
+    """Divert `.hub` and `.edit` to the shared arm guard."""
     a = _Asm(_H2103["TRAMPOLINE_ADDRESS"])
     a.emit("4883ff04")                 # cmp rdi, 4
     a.jcc8("72", "resume")             # jb resume (the dword read needs 4 bytes)
@@ -2471,16 +2476,14 @@ def _make_trampoline_2103():
     a.jcc8("75", "resume")             # jne resume
     a.emit("3d2e656469")               # cmp eax, '.edi'
     a.jcc8("75", "resume")             # jne resume
-    a.lea("r11", "pending")            # arm the arrival snap, keep the line
-    a.jmp("arm_set")
+    a.jmp("hub_arm_guard")             # keep the line; arm only outside the Hub
     a.label("hub_go")
     a.jmp("hub_guard")
     a.label("resume")
     a.jmp("restore_resume")
     return a.finish({"restore_resume": _h2103_at("resume"),
                      "hub_guard": _h2103_at("hub_guard"),
-                     "pending": _H2103["HELPER_DATA_ADDRESS"] + _H2103_DATA["pending"],
-                     "arm_set": _h2103_at("arm_set")})
+                     "hub_arm_guard": _h2103_at("hub_arm_guard")})
 
 
 def _make_clear_stub_2103():

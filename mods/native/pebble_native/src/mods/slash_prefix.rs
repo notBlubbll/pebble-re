@@ -342,8 +342,8 @@ pub unsafe fn tick_with(client: *mut u8, helper: *mut u8, layout: &TickLayout) {
         // The Hub as a dimension: the guard and the flag treat it as OUR Hub.
         // An armed /hub (the pending counter, set outside the Hub) snaps ONCE
         // to the Hub arrival point - the same pose as the Hall snap - and is
-        // drained; inside the Hub the guard swallows /hub, so a second one
-        // never arms and never snaps.
+        // drained; inside the Hub the guard forwards /hub without arming, so
+        // an in-Hub switch never snaps.
         *flag = 1;
         if *pending != 0 {
             *pending = 0;
@@ -1148,6 +1148,32 @@ mod tests {
         assert_eq!(hub.position(), [1.0, 2.0, 3.0]);
         assert_eq!(hub.helper[HUB_FLAG_OFFSET_2103], 1);
         assert_eq!(hub.pending(), 0);
+    }
+
+    #[test]
+    fn tick_2103_hall_does_not_snap_without_an_arm() {
+        // /hub from /edit: the chat guard forwards the line without arming,
+        // so the tick in the Hall-kind Hub leaves the player where they are.
+        let mut client = vec![0u8; PITCH_OFFSET_2103 + 4];
+        let mut helper = vec![0u8; HUB_FLAG_OFFSET_2103 + 1];
+        client[REALM_OFFSET_2103..REALM_OFFSET_2103 + 4]
+            .copy_from_slice(&1u32.to_le_bytes());
+        for (index, value) in [1.0f32, 2.0, 3.0].iter().enumerate() {
+            let at = POSITION_OFFSET_2103 + index * 4;
+            client[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        helper[HUB_FLAG_OFFSET_2103] = 1;
+        for (index, value) in [70.7053f32, 65.0, 64.4698].iter().enumerate() {
+            let at = HALL_SPAWN_OFFSET_2103 + index * 4;
+            helper[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        unsafe {
+            tick_with(client.as_mut_ptr(), helper.as_mut_ptr(), &TICK_LAYOUT_2103)
+        };
+        let position = f32::from_le_bytes(
+            client[POSITION_OFFSET_2103..POSITION_OFFSET_2103 + 4].try_into().unwrap());
+        assert_eq!(position, 1.0);
+        assert_eq!(helper[HUB_FLAG_OFFSET_2103], 1);
     }
 
     #[test]

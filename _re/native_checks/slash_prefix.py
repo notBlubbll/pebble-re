@@ -460,7 +460,7 @@ def _tick_cases_2103():
         ("zhub arrival snaps once", 2, (1.0, 2.0, 3.0), 5, 0, 1, spawn, b"zhub"),
         ("zhub drains, no second snap", 2, (1.0, 2.0, 3.0), 1, 0, 2, spawn, b"zhub"),
         ("zhub on spawn drains", 2, spawn, 3, 1, 1, spawn, b"zhub"),
-        # Inside the Hub the guard swallows /hub, so nothing is armed.
+        # Inside the Hub the guard forwards /hub without arming the snap.
         ("zhub unarmed no snap", 2, (1.0, 2.0, 3.0), 0, 1, 1, spawn, b"zhub"),
         # The official "hub" key is folded into the Hall: not our dimension.
         ("hub key is not zhub", 2, (1.0, 2.0, 3.0), 5, 0, 1, spawn, b"hub\0"),
