@@ -228,6 +228,17 @@ client peeks it instead of the built-in Hall. Client-side state:
   destination: `sub_1404825e0` builds no preview image and sends no join when
   the resolved key is `hall` (at the preview call 0x140485FC0 and the entry
   call 0x140488690, both compared as `len == 4 && key == "hall"`).
+  A 2103 source map (regenerate with
+  `python _re/rust_panic_map.py --exe <2103 exe> --allow-mismatch --out <map.json>`,
+  see `docs/tooling/RUST_SOURCE_MAP.md`) now labels the record walk: the
+  vector is `client+0xd8c8`/`+0xd8d0`, and a record carries its key String at
+  `+0x08/+0x10`, the destination Option at `+0x18`, flags at `+0x68`, the
+  shape kind at `+0xe0` (5 = drawn), a byte at `+0xec` and the id at `+0xf0`.
+  Drawing itself could not be reproduced in a driven client: posted mouse
+  messages drive the winit menus but not the in-world pencil (no
+  `portal_stroke` for any hotbar slot), while keyboard input, `.tp`, `.look`
+  and chat commands do work - see the findings
+  `.opencode-findings/2103/home-hub-portals.md`.
 - The dimension key is `zhub`, not `hub`: the realm-key normaliser
   `0x1402CF5F0` folds a key of exactly `hub` into `hall` (`0x1402CF70B`), and
   the official client treats `hub` as a Hall alias in several places
