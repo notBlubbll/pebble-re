@@ -145,7 +145,7 @@ class ServerProtocol(unittest.TestCase):
         else:
             self.fail("server did not start")
         self.wire.send({"type": "hello", "version": 4, "name": "Test"})
-        self.wire.until("welcome")
+        self.welcome = self.wire.until("welcome")
 
     def stop_server(self):
         self.wire.close()
@@ -3554,6 +3554,105 @@ class ServerProtocol(unittest.TestCase):
         self.assertFalse(back["editable"])
         self.assertEqual(self.wire.until("error"),
                          {"type": "error", "message": "\x01\x027Joining the Hub"})
+
+    def test_rejoin_reenters_the_current_realm(self):
+        self.join(HALL)
+        self.wire.send({"type": "died", "cause": "test_fall"})
+        self.wire.send({"type": "channel_chat", "text": ".rejoin", "global": True})
+        self.assertEqual(self.reply(), "Rejoining Hub")
+        self.assertEqual(self.wire.until("joined")["realm"], HALL)
+        # Idempotent: a second /rejoin is another clean join, not an error.
+        self.wire.send({"type": "channel_chat", "text": ".rejoin", "global": True})
+        self.assertEqual(self.reply(), "Rejoining Hub")
+        self.assertEqual(self.wire.until("joined")["realm"], HALL)
+        # The slash router forwards /rejoin to the same command.
+        self.wire.send({"type": "chat", "text": "/rejoin"})
+        self.assertEqual(self.reply(), "Rejoining Hub")
+        self.assertEqual(self.wire.until("joined")["realm"], HALL)
+        # Outside the Hub the notice names the realm.
+        self.join(HOME)
+        self.wire.send({"type": "channel_chat", "text": ".rejoin", "global": True})
+        self.assertEqual(self.reply(), "Rejoining Home")
+        self.assertEqual(self.wire.until("joined")["realm"], HOME)
+
+    def test_msg_reaches_only_the_two_sessions_and_r_replies(self):
+        def notice(wire):
+            while True:
+                text = wire.until("error").get("message", "")
+                if "joined the server" in text or "left the server" in text:
+                    continue
+                return text[3:] if text.startswith("\x01\x02") else text
+
+        self.join(HALL)
+        other = Wire(self.port)
+        third = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "MsgOther"})
+            other.until("welcome")
+            other.send({"type": "join", "realm": HALL})
+            other.until("joined")
+            third.send({"type": "hello", "version": 4, "name": "MsgThird"})
+            third.until("welcome")
+            third.send({"type": "join", "realm": HALL})
+            third.until("joined")
+
+            self.wire.send({"type": "channel_chat", "text": ".msg MsgOther hello", "global": True})
+            self.assertEqual(notice(self.wire), "you -> MsgOther: hello")
+            self.assertEqual(notice(other), "Test -> you: hello")
+            third.send({"type": "ping", "nonce": 0x4D534731})
+            third.wait_pong(0x4D534731)
+            self.assertFalse([m for m in third.pending if "hello" in m.get("message", "")])
+
+            other.send({"type": "channel_chat", "text": ".r back", "global": True})
+            self.assertEqual(notice(other), "you -> Test: back")
+            self.assertEqual(notice(self.wire), "MsgOther -> you: back")
+
+            # Prefix, aliases and the slash router reach the same command.
+            self.wire.send({"type": "channel_chat", "text": ".w MsgOt prefix", "global": True})
+            self.assertEqual(notice(self.wire), "you -> MsgOther: prefix")
+            self.assertEqual(notice(other), "Test -> you: prefix")
+            self.wire.send({"type": "chat", "text": "/msg MsgOther slash"})
+            self.assertEqual(notice(self.wire), "you -> MsgOther: slash")
+            self.assertEqual(notice(other), "Test -> you: slash")
+
+            self.wire.send({"type": "channel_chat", "text": ".msg Test x", "global": True})
+            self.assertEqual(notice(self.wire), "You cannot message yourself.")
+            self.wire.send({"type": "channel_chat", "text": ".msg NobodyHere x", "global": True})
+            self.assertEqual(notice(self.wire), "NobodyHere is not online")
+            self.wire.send({"type": "channel_chat", "text": ".msg Msg x", "global": True})
+            self.assertEqual(notice(self.wire),
+                             "Several players match 'Msg': MsgOther, MsgThird.")
+            self.wire.send({"type": "channel_chat", "text": ".msg MsgOther", "global": True})
+            self.assertEqual(notice(self.wire), "Use /msg <player> <message>")
+            third.send({"type": "channel_chat", "text": ".r x", "global": True})
+            self.assertEqual(notice(third), "No one to reply to.")
+        finally:
+            other.close()
+            third.close()
+
+    def test_last_realm_is_reported_and_restored(self):
+        self.join(DIM)
+        self.stop_server()
+        self.start_server()
+        self.assertEqual(self.welcome["player"]["realm"], DIM)
+        self.assertEqual(self.join(DIM)["realm"], DIM)
+        # The Hub always restores read-only: /edit is never remembered.
+        self.join_edit()
+        self.stop_server()
+        self.start_server()
+        self.assertEqual(self.welcome["player"]["realm"], HALL)
+        self.assertFalse(self.join(HALL)["editable"])
+
+    def test_last_realm_falls_back_when_it_no_longer_resolves(self):
+        ident = self.welcome["player"]["id"]
+        self.join(DIM)
+        self.stop_server()
+        path = Path(self.tmp.name) / ("player.json" if ident == PLAYER else f"player-{ident}.json")
+        record = json.loads(path.read_text(encoding="utf-8"))
+        record["last_realm"] = "dimension:gone-realm-key"
+        path.write_text(json.dumps(record), encoding="utf-8")
+        self.start_server()
+        self.assertEqual(self.welcome["player"]["realm"], HALL)
 
     def test_reference_worlds_shop_and_leaderboard(self):
         self.wire.send({"type": "list_realms"})

@@ -62,9 +62,10 @@ server can reload `/edit` back to read-only or answer that it is already there;
 and joins the real official Hall read-only (our Hub stays on `/hub`);
 `/clearchat` stays stock,
 while `/cc` and `/cls` call the stock `/clearchat`. `/hub`, `/home`, `/goto`,
-`/realm`, `/dimension` and `/random` also reach the corresponding proxy
-commands. On the local server these reply as head-less command lines
-(`Joining Hall` / `Joining Home`), while the proxy keeps its `CHEATS` reply.
+`/realm`, `/dimension`, `/random`, `/rejoin`, `/msg` and `/r` also reach the
+corresponding server commands. On the local server these reply as head-less
+command lines (`Joining Hall` / `Joining Home` / `Rejoining Hub`), while the
+proxy keeps its `CHEATS` reply.
 `/help` lists the custom commands with `/` prefixes. The complete
 mod command reference is [`MOD_COMMANDS.md`](MOD_COMMANDS.md).
 `/up <n>` and `/down <n>` reuse the `.tp` coordinate path for vertical moves of

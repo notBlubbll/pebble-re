@@ -91,6 +91,13 @@ Server, reply:
  "reconnect":"<64 hex>","home_seed":"<u64>",
  "home_terrain":8,"mirror":false}
 ```
+`player.realm` is the account's remembered last realm, not always the Hall:
+the server stores it on every realm join (and on `leaving`/disconnect) and
+reports it on the next sign-in, falling back to the Hub when there is none or
+it no longer resolves. The Hub itself is always reported read-only (a Hall
+realm, never the `/edit` flag). The client is expected to answer with a `join`
+for the reported realm.
+
 then `friends`, `roster`, `poses`; the client answers with `list_realms`,
 `get_progress`, `get_paintings`, `client_info`, `join`:
 ```json
@@ -422,7 +429,12 @@ redelivered after login. Friend lists include offline players, but currently
 use a hall realm placeholder for them and are capped at 64; paging and offline
 realm/presence semantics are not verified. Friend requests, lists, and chat still
 need testing with real clients on the local server. Direct messages and decline
-behavior are not implemented from verified wire evidence.
+behavior are not implemented from verified wire evidence. The local server does
+implement `/msg <player> <message>` (aliases `.message`, `.tell`, `.whisper`,
+`.w`, `.dm`) and `/r` as server-side chat commands, delivered as notice lines to
+exactly the sender and the recipient; this is not the client's vanilla
+direct-message path (that arm needs the direct-message capability latch, which
+the server does not set).
 
 The captured native `join_leave` notice was not visible in the local client.
 Build 1207 analysis found a join/leave-style notice formatter that suppresses its

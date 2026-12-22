@@ -598,7 +598,6 @@ NEW_2001_MESSAGES = {
     "dungeon_floor": "notify",
     # Not in the 40-type static list but sent by the live 2001 client.
     "block_motion": "notify",
-    "leaving": "notify",
 }
 
 # The 2001 `homes` reply payload (ServerMessage::Homes { list: List }).
@@ -821,6 +820,34 @@ def save_player(ident, p):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(p, f)
     os.replace(tmp, player_path(ident))
+
+
+# Last realm per account, kept in player.json (survives restarts) with an
+# in-process cache so a realm bounce costs no file read.
+LAST_REALM_CACHE = {}
+
+def last_realm(ident):
+    if not ident:
+        return None
+    with lock:
+        if ident in LAST_REALM_CACHE:
+            return LAST_REALM_CACHE[ident]
+        value = load_player(ident).get("last_realm")
+        value = value if isinstance(value, str) and value else None
+        LAST_REALM_CACHE[ident] = value
+        return value
+
+def remember_last_realm(ident, realm):
+    if not ident or not isinstance(realm, dict):
+        return
+    key = realm_key(realm)
+    with lock:
+        if LAST_REALM_CACHE.get(ident) == key:
+            return
+        LAST_REALM_CACHE[ident] = key
+        record = load_player(ident)
+        record["last_realm"] = key
+        save_player(ident, record)
 
 def valid_look(value):
     return type(value) is int and 0 <= value < 2**32
@@ -4854,6 +4881,12 @@ def dot_command(c, state, text):
         command_notice(c, state, "Joining the real Hall")
     elif head == ".hall":
         command_notice(c, state, "Use /hall")
+    elif head == ".rejoin" and len(parts) == 1:
+        rejoin_command(c, state)
+    elif head in (".msg", ".message", ".tell", ".whisper", ".w", ".dm"):
+        message_command(c, state, arg_text)
+    elif head in (".r", ".reply"):
+        reply_command(c, state, arg_text)
     elif head == ".killall" and len(parts) == 1:
         kill_all_mobs(c, state)
     elif head in (".d", ".drop") and len(parts) in (2, 3):
@@ -5782,7 +5815,8 @@ def handle(c, addr):
                     # a later connection cannot receive an earlier join notice
                     # (or any broadcast before its own welcome).
                     send(c, {"type": "welcome", "version": 4,
-                             "player": {"id": state["id"], "name": state["name"], "realm": {"kind": "hall"}},
+                             "player": {"id": state["id"], "name": state["name"],
+                                        "realm": welcome_realm(state)},
                              "reconnect": reconnect, "home_seed": home_seed(state["id"]),
                              "home_terrain": wire_terrain(home_terrain(state["id"]), state), "mirror": SERVER_MIRROR})
                     send_friend_lists(state, page=True)
@@ -6745,6 +6779,10 @@ def handle(c, addr):
                     announce_death(state, msg.get("cause"))
             elif t == "respawned":
                 state["dead"] = False
+            elif t == "leaving":
+                # Going back to the title screen: keep the realm for the next
+                # sign-in before the socket closes.
+                remember_last_realm(state.get("id"), state.get("realm"))
             elif t == "dungeon":
                 send(c, {"type": "dungeon", "realm": realm, "by": "",
                          "msg": {"d": "shared", "on": True}})
@@ -6799,7 +6837,8 @@ def handle(c, addr):
                         dot_command(c, state, "." + slash_text[1:])
                     elif slash_cmd == "killall" and len(slash_parts) == 1:
                         kill_all_mobs(c, state)
-                    elif slash_cmd == "undo":
+                    elif slash_cmd in ("undo", "rejoin", "msg", "message", "tell",
+                                        "whisper", "w", "dm", "r", "reply"):
                         dot_command(c, state, "." + slash_text[1:])
                     elif parse_time_command("." + slash_text[1:]) is not None:
                         action, value = parse_time_command("." + slash_text[1:])
@@ -6845,7 +6884,8 @@ def handle(c, addr):
                         dot_command(c, state, "." + text[1:].strip())
                     elif cmd == "killall" and len(parts) == 1:
                         kill_all_mobs(c, state)
-                    elif cmd == "undo":
+                    elif cmd in ("undo", "rejoin", "msg", "message", "tell",
+                                 "whisper", "w", "dm", "r", "reply"):
                         dot_command(c, state, "." + text[1:].strip())
                     elif cmd in ("gamemode", "gm", "creative", "survival", "spectator"):
                         choice = cmd if cmd in MODES else (parts[1].lower() if len(parts) > 1 else "")
@@ -7235,6 +7275,7 @@ def handle(c, addr):
                     if state["id"] in key:
                         TELEPORT_REQUESTS.pop(key, None)
                 broadcast_roster()
+                remember_last_realm(state.get("id"), state.get("realm"))
                 schedule_leave(state)
                 refresh_sim(state.get("realm"))
         log("close")
@@ -7918,7 +7959,137 @@ def maybe_enter_hall_home_portal(c, state, pos):
     open_hall_home_portal(c, state)
 
 
-def join_realm(c, state, r, hub_editable=None):
+def parse_realm_key(key):
+    """Inverse of realm_key(). The Hub alias and its hidden dimension both
+    fold to "hall", so a remembered Hub always restores read-only."""
+    if not isinstance(key, str) or not key:
+        return None
+    if key == "hall":
+        return {"kind": "hall"}
+    kind, _, rest = key.partition(":")
+    if not rest:
+        return None
+    if kind == "hall":
+        return HallRealm(rest)
+    if kind == "home":
+        return {"kind": "home", "owner": rest}
+    if kind == "dimension":
+        return {"kind": "dimension", "key": rest}
+    return None
+
+
+def resolve_remembered_realm(ident):
+    """The account's remembered realm, or None when it no longer resolves."""
+    r = parse_realm_key(last_realm(ident))
+    if r is None:
+        return None
+    if is_hub(r):
+        return {"kind": "hall"}
+    if r.get("kind") == "home":
+        owner = r.get("owner")
+        if owner == ident:
+            return r
+        exists = bool(owner) and (
+            os.path.isfile(player_path(owner))
+            or os.path.isdir(realm_state_dir("home:" + owner))
+            or ("home:" + owner) in REALMS)
+        return r if exists else None
+    if r.get("kind") == "dimension":
+        key = r.get("key") or ""
+        if is_creative_home_key(key):
+            return r if creative_home_owner(key) == ident else None
+        known = (key in HUB_DIMENSIONS or key in REFERENCE_DIMENSIONS
+                 or key in FEATURED_DIMENSIONS or ("dimension:" + key) in REALMS)
+        return r if known else None
+    return r if is_real_hall(r) else None
+
+
+def welcome_realm(state):
+    pending = state.get("pending_realm")
+    if isinstance(pending, dict):
+        return pending
+    return resolve_remembered_realm(state.get("id")) or {"kind": "hall"}
+
+
+def realm_label(state, r):
+    if is_hub(r):
+        return "Hub"
+    if is_real_hall(r):
+        return "real Hall"
+    if r.get("kind") == "hall":
+        return "Hall"
+    if r.get("kind") == "home":
+        return "Home"
+    key = r.get("key") or ""
+    if is_creative_home_key(key):
+        return "Creative Home"
+    return "dimension " + key
+
+
+def rejoin_command(c, state):
+    """Re-enter the current realm with a fresh `joined` (works while dead)."""
+    r = state.get("realm")
+    if not state.get("joined") or not isinstance(r, dict):
+        command_notice(c, state, "Join a realm first.")
+        return
+    state["dead"] = False
+    state.pop("last_attacker", None)
+    command_notice(c, state, f"Rejoining {realm_label(state, r)}")
+    join_realm(c, state, r, force=True)
+
+
+def deliver_private_message(c, state, target, text):
+    """One line for each of the two involved sessions, nobody else."""
+    target_c = CLIENTS.get(target.get("id"))
+    command_notice(c, state, f"you -> {target.get('name')}: {text}")
+    if target_c is not None:
+        command_notice(target_c, target, f"{state.get('name')} -> you: {text}")
+    # Both sides can /r the other: a reply continues the conversation.
+    target["last_messenger"] = state.get("id")
+    state["last_messenger"] = target.get("id")
+
+
+def message_command(c, state, arg_text):
+    split = (arg_text or "").split(None, 1)
+    if len(split) < 2 or not split[1].strip():
+        command_notice(c, state, "Use /msg <player> <message>")
+        return
+    wanted, text = split[0].lstrip("@"), split[1].strip()
+    with lock:
+        peers = [p for p in SESSIONS.values()
+                 if isinstance(p.get("id"), str) and isinstance(p.get("name"), str) and p["name"]]
+    target = next((p for p in peers if p["name"].casefold() == wanted.casefold()), None)
+    if target is None:
+        matches = [p for p in peers if p["name"].casefold().startswith(wanted.casefold())]
+        if len(matches) == 1:
+            target = matches[0]
+        elif len(matches) > 1:
+            names = ", ".join(p["name"] for p in matches)
+            command_notice(c, state, f"Several players match '{wanted}': {names}.")
+            return
+    if target is None:
+        command_notice(c, state, f"{wanted} is not online")
+        return
+    if target["id"] == state["id"]:
+        command_notice(c, state, "You cannot message yourself.")
+        return
+    deliver_private_message(c, state, target, text)
+
+
+def reply_command(c, state, text):
+    text = (text or "").strip()
+    if not text:
+        command_notice(c, state, "Use /r <message>")
+        return
+    with lock:
+        target = SESSIONS.get(state.get("last_messenger"))
+    if target is None:
+        command_notice(c, state, "No one to reply to.")
+        return
+    deliver_private_message(c, state, target, text)
+
+
+def join_realm(c, state, r, hub_editable=None, force=False):
     with lock:
         portal_entry = is_hub_dimension(r)
         if portal_entry and HUB_PORTAL_ENTRY_JOINS_HALL:
@@ -7959,7 +8130,9 @@ def join_realm(c, state, r, hub_editable=None):
             request_slot_swap(c, state, "normal", r,
                               "Leaving your Creative Home - reconnecting to restore inventory.")
             return
-        if (state.get("joined") and previous is not None and previous == r
+        # force is /rejoin: re-entering the SAME realm on purpose (dead or
+        # stuck), so the duplicate-join suppression must not swallow it.
+        if (not force and state.get("joined") and previous is not None and previous == r
                 and not (is_hub(r)
                          and previous_hub_editable != state.get("hub_editable"))):
             # The 1602 client repeats its join right after a realm transition.
@@ -7970,11 +8143,12 @@ def join_realm(c, state, r, hub_editable=None):
         started = time.perf_counter()
         state["joined"] = True
         state["realm"] = r
+        remember_last_realm(state.get("id"), r)
         # Entering the Hall always starts disarmed: the arrival point may be the
         # Home portal exit itself, and only leaving the volume re-arms it.
         if isinstance(r, dict) and r.get("kind") == "hall":
             state["home_portal_armed"] = False
-        if previous != r:
+        if force or previous != r:
             state["pos"] = None
             # Portal claims are per realm; a rejoin re-announces them.
             state["claimed_portals"] = set()
@@ -8033,7 +8207,7 @@ def join_realm(c, state, r, hub_editable=None):
         # Only on an actual realm entry: the client sends a redundant `join`
         # right after walking through a portal, and the official server does
         # not replay twice for one entry.
-        if previous != r:
+        if force or previous != r:
             send_portal_snapshot(c, r, state["id"])
         send(c, {"type": "operator", "op": is_admin(state)})
         # Joining an ordinary world must not enforce a game mode; a Creative

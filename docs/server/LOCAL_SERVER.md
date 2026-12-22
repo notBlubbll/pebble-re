@@ -131,6 +131,17 @@ once per realm (`realm_entry`): it carries the revision read from
 state files. A `join` for the realm the session is already in is a no-op (the
 client repeats it after a transition; a second `joined` makes it reload the
 world), and each real join logs `join <realm> for <name> in <ms> ms`.
+The account's last realm is remembered in its player record (`last_realm`,
+written on every realm join and on `leaving`/disconnect) and reported as
+`welcome.player.realm`, so the next sign-in returns to where the player left
+instead of the Hub. A realm that no longer resolves (a dimension gone from the
+directory, a foreign Home without a record) falls back to the Hub, and the Hub
+always restores read-only (never `/edit`); the first login still starts in the
+Hub. `/rejoin` (`.rejoin`) forces a fresh `joined` for the current realm
+without leaving it, clearing the server-side dead state (it works while dead and
+is idempotent); `.msg <player> <text>` (aliases `.message`, `.tell`,
+`.whisper`, `.w`, `.dm`) and `.r <text>` send private notice lines to exactly
+the two involved sessions.
 Day lock is on by default outside the Hall
 (`PEBBLE_DAY_LOCK=0` disables it); the Hall has no automatic day-lock loop and
 other realms only re-send the day clock every 120 s. `.time`/`.day`/`.night`
