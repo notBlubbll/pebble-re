@@ -70,15 +70,16 @@ base inside the actor `Vec`.
 | `+0x1C0`, `+0x1C4` | f32 | look timer / elapsed | `sub_1407902F0`; AI blends over `0.44` s (HLIL 3335) |
 | `+0x1DC` | f32 | wander retry timer | HLIL 2373-2411 |
 | `+0x1EC`, `+0x1F4` | f32 x/y, f32 z | physics position | constructor `uStack_1dc`/`fStack_1d4`; teleport `sub_140247DB0`; AI integration HLIL 3645-3647 |
-| `+0x1F8`, `+0x200` | f32 x/y, f32 z | secondary position copy | teleport helper; refreshed at AI entry |
+| `+0x1F8`, `+0x200` | f32 x/y, f32 z | previous position (render interpolation) | AI entry copies `+0x1EC/+0x1F4` into them (HLIL 22-23); `sub_1407905E0` draws `pos = +0x1EC*alpha + +0x1F8*(1-alpha)` (HLIL 89-92) |
 | `+0x204`, `+0x20C` | f32 | horizontal velocity x / z | teleport helper zeroes them |
 | `+0x208` | f32 | vertical velocity / step impulse | clamped `[-40*dt, 3.2]`, set `1.1`/`12.9` on step (HLIL 3594-3628) |
-| `+0x210`, `+0x214` | f32 | body yaw current / target | teleport helper sets both; smoothed in `sub_1407905E0` |
+| `+0x210`, `+0x214` | f32 | body yaw current / yaw at frame start | AI entry stores `+0x214 = +0x210` (HLIL 24) before turning `+0x210`; the model builder uses the difference as the per-frame turn delta (HLIL 275-285) |
 | `+0x218`, `+0x220` | f32 x/y, f32 z | home / spawn position | constructor (`uStack_1b0`/`fStack_1a8`); loader `sub_1407998F0` writes it |
 | `+0x224` | f32 | action timer | set 99.0, 1.8, 0.7, 0 by state transitions |
-| `+0x228` | f32 | destination timer | set 1.1 in state 4 (`0x14079F181`), 8.0 on new target |
-| `+0x234` | f32 | target ground height | HLIL 1947 |
-| `+0x238` | f32 | target x | HLIL 1946 |
+| `+0x228` | f32 | destination timer / walk budget | set 1.1 in state 4 (`0x14079F181`), 8.0 on a new walk target (HLIL 1199) |
+| `+0x230` | f32 | walk target x | written with `+0x234`/`+0x238` on a point accepted (HLIL 1195); read by state 1 (HLIL 1464) |
+| `+0x234` | f32 | target ground height | HLIL 1196 |
+| `+0x238` | f32 | walk target z | HLIL 1197; read by state 1 (HLIL 1465) |
 | `+0x23C` | f32 | target z | HLIL 1948 |
 | `+0x264` | f32 | blocked timer (40.0) | HLIL 835 |
 | `+0x284` | f32 | animation blend | HLIL 3839-3845 |
@@ -156,7 +157,13 @@ Two wander mechanisms are visible:
 
 `sub_140797900` builds `arg8/arg9` before calling the AI:
 `arg8` = array of 3-float points, `arg9` = count, derived from every actor's
-`+0x98..+0xA4` 16-byte anchor through `FUN_140659310`. The AI picks from it:
+`+0x98..+0xA4` 16-byte anchor through `FUN_140659310`. The anchor is
+`{u32 flags, f32 x, f32 y, f32 z}`: bit 0 of `flags` enables it, and the
+converter copies `+4..+0xC` as the point. **It skips the anchor of the actor
+being processed** (`param_2[3]` is `&index`; the loop's `*piVar2 != iVar6`
+test), so the list is the OTHER actors' anchors: a lone snowman can never be
+steered through its own anchor (this is why the server-steered snowman drives
+the walk target fields instead). The AI picks from it:
 
 ```text
 // sub_140799E00, HLIL 1845-2062 (state 0 / idle)
@@ -358,7 +365,54 @@ face...) is **not extracted**; only the packing site (constructor lines
 - Full transition guards for states 3, 5, 6, 7 (write sites are known, entry
   conditions are partially recovered).
 - Exact map of the appearance bitfield (`+0x2DD..+0x2E2`).
-- Meaning of `+0x98` anchors and therefore of the shared point list.
 - Whether the 2103 `hub_snowman` stubs still write the right position/yaw
   offsets (they use the 1602 `+0x194/+0x1A0`; the 2103 AI uses `+0x1EC/+0x210`).
+  Resolved: the steered handler now writes neither (section 11-12).
 - Semantic of `data_142727AA0` (speed vs radius vs height).
+
+## 11. Turning (body rotation)
+
+The AI turns the body toward the desired heading; it never snaps:
+
+- `sub_140799E00` HLIL 2856-2859 (the walk arm):
+  `yaw (+0x210) += min(8*dt, 1) * wrap(desired - yaw)` - at most **8 rad/s**
+  (458 deg/s, 0.133 rad per 60 fps frame): a 90 deg direction change takes
+  about 0.196 s / 12 frames.
+- HLIL 3118-3124 (the look-at/collision arm) uses **13 rad/s**.
+- The desired heading while walking is the direction to the walk target
+  (`+0x230/+0x238`): `arg6` from the `atan2` at HLIL 1694 / from the resolver
+  output at HLIL 1553-1560.
+- State 2 is the explicit turn state: entered with `+0x224 = 0`,
+  `+0x228 = 1.8` (one 8-byte store `0x3fe6666600000000`, HLIL 1324), turns
+  toward the *path point* `var_234/var_22c` (from `sub_140e18b90`, **not** the
+  walk-target fields) and resumes state 1 at HLIL 1460-1462.
+- `+0x214` is not a persistent yaw target: the AI overwrites it with the
+  current yaw at entry (HLIL 24). The model builder then uses
+  `(+0x210 - +0x214)` as the per-frame turn delta for the animation blend
+  (HLIL 275-285), so a server that writes `+0x210/+0x214` fabricates deltas.
+
+Consequence for server steering: write the walk target and state 1, never a
+yaw. The AI turns at 8 rad/s while it walks.
+
+## 12. Head and model inputs (why a steered snowman can lose its head)
+
+- The drawn position is interpolated from `+0x1EC/+0x1F4` (current) and
+  `+0x1F8/+0x200` (previous): HLIL 89-92. The interpolation assumes one frame
+  of lag; a 10 Hz teleport that writes both pairs makes the motion stepped.
+- The appearance bytes `+0x2DD..+0x2E1` select model variants (HLIL 2424-2428);
+  `+0x2E2` is only read as the kind (`== 7`, `- 1 < 5`). Forcing kind 0 does not
+  change a part variant.
+- Look-at (`sub_1407902F0` + the blend at HLIL 3023-3159) reuses `+0x2E5` as an
+  in-progress latch: during the 0.44 s blend the AI writes
+  `+0x2E5 = (blend >= 1)` (HLIL 3125) while the selector requires
+  `+0x2E5 != 0` to run (selector lines 13-16) - it oscillates while a player is
+  in sight.
+- The procedural parts take angles from `+0x174`, `+0x23C`, `+0x248`, `+0x258`,
+  `+0x25C` and the yaw delta (HLIL 2510-2524, 275-285); a NaN or an extreme
+  value in one of them collapses a part.
+- The removed `M` handler wrote `+0x1EC/+0x1F4`, `+0x1F8/+0x200` and
+  `+0x210/+0x214` ten times a second. The `W` handler writes none of them (only
+  `+0x230/+0x234/+0x238`, `+0x224`, `+0x228`, `+0x2EC`).
+- **Unverified:** which part disappears and at which field value - no in-game
+  sampling was possible in this session (the dev server could not be
+  restarted). The inference above is from the dataflow, not a reproduction.
