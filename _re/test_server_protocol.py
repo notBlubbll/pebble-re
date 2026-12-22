@@ -145,7 +145,7 @@ class ServerProtocol(unittest.TestCase):
         else:
             self.fail("server did not start")
         self.wire.send({"type": "hello", "version": 4, "name": "Test"})
-        self.wire.until("welcome")
+        self.welcome = self.wire.until("welcome")
 
     def stop_server(self):
         self.wire.close()
@@ -1956,8 +1956,13 @@ class ServerProtocol(unittest.TestCase):
         self.extra_env = {"PEBBLE_SYNC_SIM": "1", "PEBBLE_JOIN_NOTICE": "styled"}
         self.start_server()
         self.join(HALL)
-        self.assertEqual(self.wire.until("mob_roles")["authority"], PLAYER)
-        self.assertTrue(self.wire.until("clock")["lead"])
+        # The Hub has no client authority: no player is named and every client
+        # follows the server-authored clock.
+        self.assertEqual(self.wire.until("mob_roles")["authority"], "")
+        join_clock = self.wire.until("clock")
+        self.assertFalse(join_clock["lead"])
+        self.assertTrue(join_clock["snap"])
+        self.assertIsInstance(join_clock["clock"], dict)
         clock = {"time": 100.5, "sky": 0, "left": 4.0, "spell": False, "spell_left": 0.0}
         self.wire.send({"type": "clock", "clock": clock})
         self.wire.send({"type": "ping", "nonce": 119})
@@ -1970,33 +1975,23 @@ class ServerProtocol(unittest.TestCase):
             other.send({"type": "join", "realm": HALL})
             other.until("joined")
             roles = other.until("mob_roles")
-            self.assertEqual((roles["authority"], set(roles["peers"])), (PLAYER, {PLAYER, other_id}))
+            self.assertEqual((roles["authority"], set(roles["peers"])), ("", {PLAYER, other_id}))
             follower_clock = other.until("clock")
-            self.assertEqual((follower_clock["lead"], follower_clock["clock"], follower_clock["snap"]),
-                             (False, clock, True))
+            self.assertEqual((follower_clock["lead"], follower_clock["snap"]), (False, True))
+            self.assertIsInstance(follower_clock["clock"], dict)
             self.wire.until("mob_roles")
+            # A Hub client's clock and mob_frame are not relayed: the server
+            # owns the Hub's clock and creatures.
             other.send({"type": "clock", "clock": dict(clock, time=999.0)})
             other.send({"type": "mob_frame", "frame": {"t": 99, "town": True}})
             self.wire.send({"type": "ping", "nonce": 120})
             while True:
                 msg = self.wire.recv()
-                self.assertNotIn(msg.get("type"), ("clock", "mob_frame"))
+                self.assertNotIn(msg.get("type"), ("mob_frame",))
+                if msg.get("type") == "clock":
+                    self.assertNotEqual(msg["clock"]["time"], 999.0)
                 if msg.get("type") == "pong" and msg.get("nonce") == 120:
                     break
-            clock = dict(clock, time=101.0)
-            self.wire.send({"type": "clock", "clock": clock})
-            self.assertEqual(other.until("clock")["clock"], clock)
-            frame = {"t": 1, "full": True, "town": True, "mobs": "synthetic",
-                     "notes": [["unverified"]],
-                     "folk": "Rk9MSw==", "folk_gone": ["folk-id"],
-                     "shops": [{"p": [2592, 4160, 3936], "k": 6, "seed": 1213547091,
-                                "w": 0, "sold": 0}]}
-            self.wire.send({"type": "mob_frame", "frame": frame})
-            msg = other.until("mob_frame")
-            # Hub frames keep the mob list but drop full (the folk latch flag),
-            # folk, folk_gone and shops.
-            self.assertEqual((msg["realm"], msg["frame"], msg["notes"]),
-                             (HALL, {"t": 1, "town": True, "mobs": "synthetic"}, []))
             hit = {"i": 1, "damage": 2, "from": [1.0, 2.0, 3.0]}
             other.send({"type": "mob_hit", "hit": hit})
             hit_msg = self.wire.until("mob_hit")
@@ -2010,23 +2005,19 @@ class ServerProtocol(unittest.TestCase):
                 self.assertNotEqual(msg.get("type"), "mob_hit")
                 if msg.get("type") == "pong" and msg.get("nonce") == 122:
                     break
+            # Leaving the Hub never hands authority to the remaining player.
             self.join(HOME)
-            self.assertEqual(other.until("mob_roles")["authority"], other_id)
-            promoted = other.until("clock")
-            self.assertEqual((promoted["lead"], promoted["clock"]), (True, clock))
-            self.wire.send({"type": "mob_frame", "frame": {"t": 2, "town": True}})
+            self.assertEqual(other.until("mob_roles")["authority"], "")
+            remaining_clock = other.until("clock")
+            self.assertFalse(remaining_clock["lead"])
+            # Outside the Hub the relay is unchanged: both join Home and the
+            # single authority's frame is relayed.
+            other.send({"type": "join", "realm": HOME})
+            other.until("joined")
             other.send({"type": "ping", "nonce": 121})
             while True:
                 msg = other.recv()
-                self.assertNotEqual(msg.get("type"), "mob_frame")
                 if msg.get("type") == "pong" and msg.get("nonce") == 121:
-                    break
-            other.send({"type": "join", "realm": HOME})
-            other.until("joined")
-            other.send({"type": "ping", "nonce": 123})
-            while True:
-                msg = other.recv()
-                if msg.get("type") == "pong" and msg.get("nonce") == 123:
                     break
             self.wire.send({"type": "mob_frame", "frame": {
                 "t": 3, "full": True, "town": True, "folk": "Rk9MSw==",
@@ -2058,9 +2049,13 @@ class ServerProtocol(unittest.TestCase):
             frame = {"t": 5, "town": True, "mobs": "abc",
                      "notes": [["peer-id", [note]]]}
             self.wire.send({"type": "mob_frame", "frame": frame})
-            relayed = other.until("mob_frame")
-            self.assertEqual(relayed["frame"], {"t": 5, "town": True, "mobs": "abc"})
-            self.assertEqual(relayed["notes"], [note])
+            # The Hub has no client authority: a Hub mob_frame is not relayed.
+            other.send({"type": "ping", "nonce": 213})
+            while True:
+                msg = other.recv()
+                self.assertNotEqual(msg.get("type"), "mob_frame")
+                if msg.get("type") == "pong" and msg.get("nonce") == 213:
+                    break
             shots = [{"kind": "arrow", "position": [1.0, 2.0, 3.0],
                       "velocity": [0.0, 1.0, 0.0]}]
             self.wire.send({"type": "shots", "shots": shots})
@@ -2128,7 +2123,7 @@ class ServerProtocol(unittest.TestCase):
         self.extra_env = {"PEBBLE_SYNC_SIM": "1", "PEBBLE_JOIN_NOTICE": "styled"}
         self.start_server()
         self.join(HALL)
-        self.assertEqual(self.wire.until("mob_roles")["authority"], PLAYER)
+        self.assertEqual(self.wire.until("mob_roles")["authority"], "")
         self.wire.until("clock")
         other = Wire(self.port)
         try:
@@ -2137,11 +2132,10 @@ class ServerProtocol(unittest.TestCase):
             other.send({"type": "join", "realm": HALL})
             other.until("joined")
             roles = other.until("mob_roles")
-            self.assertEqual(roles["authority"], PLAYER)
+            self.assertEqual(roles["authority"], "")
             self.wire.until("mob_roles")
-            # The 1602 client asks for simulation authority after a join.  In
-            # the Hub that must not demote the parked client: a demoted
-            # follower drops the Hub creatures it owns locally.
+            # The 1602 client asks for simulation authority after a join, but
+            # the Hub has no authority to hand out: no roles are resent.
             other.send({"type": "ping", "nonce": 0x53594E43})
             other.send({"type": "ping", "nonce": 88})
             while True:
@@ -2149,16 +2143,14 @@ class ServerProtocol(unittest.TestCase):
                 self.assertNotEqual(msg.get("type"), "mob_roles")
                 if msg.get("type") == "pong" and msg.get("nonce") == 88:
                     break
-            # Hub frames keep the authority's mob list; the full flag and the
-            # shopkeeper folk/shops state stay local. Noises still relay.
-            frame = {"t": 7, "full": True, "town": True, "mobs": "pig",
-                     "folk": "Rk9MSw==", "folk_gone": ["x"], "shops": [],
-                     "noises": [{"n": "slime_squish"}]}
-            self.wire.send({"type": "mob_frame", "frame": frame})
-            relayed = other.until("mob_frame")
-            self.assertEqual(relayed["frame"],
-                             {"t": 7, "town": True, "mobs": "pig",
-                              "noises": [{"n": "slime_squish"}]})
+            # A Hub mob_frame is not relayed either.
+            self.wire.send({"type": "mob_frame", "frame": {"t": 7, "town": True, "mobs": "pig"}})
+            other.send({"type": "ping", "nonce": 89})
+            while True:
+                msg = other.recv()
+                self.assertNotEqual(msg.get("type"), "mob_frame")
+                if msg.get("type") == "pong" and msg.get("nonce") == 89:
+                    break
             # Outside the Hub the authority handoff still happens.
             self.join(HOME)
             other.send({"type": "join", "realm": HOME})
@@ -3293,7 +3285,8 @@ class ServerProtocol(unittest.TestCase):
         self.stop_server()
         self.extra_env = {"PEBBLE_SYNC_SIM": "1", "PEBBLE_JOIN_NOTICE": "styled"}
         self.start_server()
-        self.join(HALL)
+        # A non-Hub realm: the Hub names no authority any more.
+        self.join(HOME)
         self.assertEqual(self.wire.until("mob_roles")["authority"], PLAYER)
         self.wire.until("clock")
         peers = []
@@ -3305,13 +3298,13 @@ class ServerProtocol(unittest.TestCase):
                 w.send({"type": "hello", "version": 4, "name": name})
                 ident = w.until("welcome")["player"]["id"]
                 peer_ids.append(ident)
-                w.send({"type": "join", "realm": HALL})
+                w.send({"type": "join", "realm": HOME})
                 w.until("joined")
                 roles = w.until("mob_roles")
                 self.assertEqual(roles["authority"], PLAYER)
                 self.assertEqual(roles["peers"], sorted(roles["peers"]))
             remaining = sorted(peer_ids)
-            self.join(HOME)
+            self.join(DIM)
             seen = []
             for w, _name in peers:
                 while True:
@@ -3646,6 +3639,143 @@ class ServerProtocol(unittest.TestCase):
         self.assertFalse(back["editable"])
         self.assertEqual(self.wire.until("error"),
                          {"type": "error", "message": "\x01\x027Joining the Hub"})
+
+    def test_rejoin_reenters_the_current_realm_and_resets_a_dead_session(self):
+        # Alive: re-enter on the same connection with a fresh joined (the
+        # duplicate-join suppression must not swallow it).
+        self.join(HALL)
+        self.wire.send({"type": "channel_chat", "text": ".rejoin", "global": True})
+        self.assertEqual(self.reply(), "Rejoining Hub")
+        self.assertEqual(self.wire.until("joined")["realm"], HALL)
+        # Idempotent.
+        self.wire.send({"type": "channel_chat", "text": ".rejoin", "global": True})
+        self.assertEqual(self.wire.until("joined")["realm"], HALL)
+        # Dead: a fresh joined does not clear the 2103 death screen in game, so
+        # the connection is reset and the client resumes with its token.
+        self.wire.send({"type": "died", "cause": "test_fall"})
+        self.wire.send({"type": "channel_chat", "text": ".rejoin", "global": True})
+        # The notice is best effort: an abortive close can discard queued data.
+        try:
+            self.assertEqual(self.reply(), "Rejoining Hub")
+        except (EOFError, ConnectionResetError):
+            pass
+        with self.assertRaises((EOFError, ConnectionResetError)):
+            self.wire.recv()
+        self.wire.close()
+        # What the client's own reconnect does: a new connection with the same
+        # account. welcome reports the remembered realm.
+        self.wire = Wire(self.port)
+        self.wire.send({"type": "hello", "version": 4, "name": "Test"})
+        self.assertEqual(self.wire.until("welcome")["player"]["realm"], HALL)
+        self.wire.send({"type": "join", "realm": HALL})
+        self.assertEqual(self.wire.until("joined")["realm"], HALL)
+        # Home is remembered across joins too.
+        self.join(HOME)
+        self.assertEqual(json.loads((Path(self.tmp.name) / "player.json").read_text(
+            encoding="utf-8"))["last_realm"], "home:" + PLAYER)
+
+    def test_msg_reaches_only_the_two_sessions_and_r_replies(self):
+        def notice(wire):
+            while True:
+                text = wire.until("error").get("message", "")
+                if "joined the server" in text or "left the server" in text:
+                    continue
+                return text[3:] if text.startswith("\x01\x02") else text
+
+        self.join(HALL)
+        other = Wire(self.port)
+        third = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "MsgOther"})
+            other.until("welcome")
+            other.send({"type": "join", "realm": HALL})
+            other.until("joined")
+            third.send({"type": "hello", "version": 4, "name": "MsgThird"})
+            third.until("welcome")
+            third.send({"type": "join", "realm": HALL})
+            third.until("joined")
+
+            self.wire.send({"type": "channel_chat", "text": ".msg MsgOther hello", "global": True})
+            self.assertEqual(notice(self.wire), "you -> MsgOther: hello")
+            self.assertEqual(notice(other), "Test -> you: hello")
+            third.send({"type": "ping", "nonce": 0x4D534731})
+            third.wait_pong(0x4D534731)
+            self.assertFalse([m for m in third.pending if "hello" in m.get("message", "")])
+
+            other.send({"type": "channel_chat", "text": ".r back", "global": True})
+            self.assertEqual(notice(other), "you -> Test: back")
+            self.assertEqual(notice(self.wire), "MsgOther -> you: back")
+
+            # Prefix, aliases and the slash router reach the same command.
+            self.wire.send({"type": "channel_chat", "text": ".w MsgOt prefix", "global": True})
+            self.assertEqual(notice(self.wire), "you -> MsgOther: prefix")
+            self.assertEqual(notice(other), "Test -> you: prefix")
+            self.wire.send({"type": "chat", "text": "/msg MsgOther slash"})
+            self.assertEqual(notice(self.wire), "you -> MsgOther: slash")
+            self.assertEqual(notice(other), "Test -> you: slash")
+
+            self.wire.send({"type": "channel_chat", "text": ".msg Test x", "global": True})
+            self.assertEqual(notice(self.wire), "You cannot message yourself.")
+            self.wire.send({"type": "channel_chat", "text": ".msg NobodyHere x", "global": True})
+            self.assertEqual(notice(self.wire), "NobodyHere is not online")
+            self.wire.send({"type": "channel_chat", "text": ".msg Msg x", "global": True})
+            self.assertEqual(notice(self.wire),
+                             "Several players match 'Msg': MsgOther, MsgThird.")
+            self.wire.send({"type": "channel_chat", "text": ".msg MsgOther", "global": True})
+            self.assertEqual(notice(self.wire), "Use /msg <player> <message>")
+            third.send({"type": "channel_chat", "text": ".r x", "global": True})
+            self.assertEqual(notice(third), "No one to reply to.")
+        finally:
+            other.close()
+            third.close()
+
+    def test_reconnect_token_replaces_a_stale_connection(self):
+        # After a server close the client opens several reconnect attempts at
+        # once; a hello carrying its reconnect token must take the account over
+        # instead of looping on the duplicate-name error.
+        first = Wire(self.port)
+        first.send({"type": "hello", "version": 4, "name": "ReconnectGuest"})
+        first.until("welcome")
+        second = Wire(self.port)
+        try:
+            second.send({"type": "hello", "version": 4, "name": "ReconnectGuest",
+                         "reconnect": "token"})
+            self.assertEqual(second.until("welcome")["player"]["name"], "ReconnectGuest")
+            closed = False
+            for _ in range(50):
+                try:
+                    first.recv()
+                except (EOFError, ConnectionResetError):
+                    closed = True
+                    break
+            self.assertTrue(closed)
+        finally:
+            second.close()
+            first.close()
+
+    def test_last_realm_is_reported_and_restored(self):
+        self.join(DIM)
+        self.stop_server()
+        self.start_server()
+        self.assertEqual(self.welcome["player"]["realm"], DIM)
+        self.assertEqual(self.join(DIM)["realm"], DIM)
+        # The Hub always restores read-only: /edit is never remembered.
+        self.join_edit()
+        self.stop_server()
+        self.start_server()
+        self.assertEqual(self.welcome["player"]["realm"], HALL)
+        self.assertFalse(self.join(HALL)["editable"])
+
+    def test_last_realm_falls_back_when_it_no_longer_resolves(self):
+        ident = self.welcome["player"]["id"]
+        self.join(DIM)
+        self.stop_server()
+        path = Path(self.tmp.name) / ("player.json" if ident == PLAYER else f"player-{ident}.json")
+        record = json.loads(path.read_text(encoding="utf-8"))
+        record["last_realm"] = "dimension:gone-realm-key"
+        path.write_text(json.dumps(record), encoding="utf-8")
+        self.start_server()
+        self.assertEqual(self.welcome["player"]["realm"], HALL)
 
     def test_reference_worlds_shop_and_leaderboard(self):
         self.wire.send({"type": "list_realms"})

@@ -598,7 +598,6 @@ NEW_2001_MESSAGES = {
     "dungeon_floor": "notify",
     # Not in the 40-type static list but sent by the live 2001 client.
     "block_motion": "notify",
-    "leaving": "notify",
 }
 
 # The 2001 `homes` reply payload (ServerMessage::Homes { list: List }).
@@ -642,6 +641,24 @@ SYNC_PICKUP = os.environ.get("PEBBLE_SYNC_PICKUP", "1") != "0"
 SYNC_PITCH = os.environ.get("PEBBLE_SYNC_PITCH", "1") != "0"
 SYNC_MOB = os.environ.get("PEBBLE_SYNC_MOB", "1") != "0"
 SYNC_SIM = os.environ.get("PEBBLE_SYNC_SIM", "1") != "0" and SYNC_MOB
+# Pose relay rates in Hz: the server keeps only the latest pose of each player
+# and flushes a batched snapshot at the moving rate while a player moves and at
+# the idle rate otherwise. 0 disables the throttle (every pose relayed, the old
+# 20 Hz behaviour); 20 keeps the old cadence selectable.
+def _pose_rate(name, default):
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ValueError(f"invalid {name}") from None
+    if not math.isfinite(value) or not 0 <= value <= 60:
+        raise ValueError(f"invalid {name}")
+    return value
+
+POSE_MOVING_HZ = _pose_rate("PEBBLE_POSE_MOVING_HZ", 5.0)
+POSE_IDLE_HZ = _pose_rate("PEBBLE_POSE_IDLE_HZ", 1.0)
 DAY_LOCK_DEFAULT = os.environ.get("PEBBLE_DAY_LOCK", "1") != "0"
 DAY_TIME = 1000.0
 DAY_LOCK_INTERVAL = 120.0
@@ -941,6 +958,33 @@ def supporter_command(c, state, parts, arg_text):
     persist_supporter(target["id"], target["supporter"])
     command_notice(c, state, f"Gave {tier} supporter to {target['name']}.")
 
+
+# Last realm per account, kept in player.json (survives restarts) with an
+# in-process cache so a realm bounce costs no file read.
+LAST_REALM_CACHE = {}
+
+def last_realm(ident):
+    if not ident:
+        return None
+    with lock:
+        if ident in LAST_REALM_CACHE:
+            return LAST_REALM_CACHE[ident]
+        value = load_player(ident).get("last_realm")
+        value = value if isinstance(value, str) and value else None
+        LAST_REALM_CACHE[ident] = value
+        return value
+
+def remember_last_realm(ident, realm):
+    if not ident or not isinstance(realm, dict):
+        return
+    key = realm_key(realm)
+    with lock:
+        if LAST_REALM_CACHE.get(ident) == key:
+            return
+        LAST_REALM_CACHE[ident] = key
+        record = load_player(ident)
+        record["last_realm"] = key
+        save_player(ident, record)
 
 def valid_look(value):
     return type(value) is int and 0 <= value < 2**32
@@ -1703,6 +1747,7 @@ def reset_profile(ident):
         PROPS_META.pop(home, None)
         HEADS.pop(home, None)
         HEADS_META.pop(home, None)
+        LAST_REALM_CACHE.pop(ident, None)
         for path in (player_path(ident), progress_path(ident),
                      progress_path(ident, "creative"), clipboard_path(ident),
                      edits_path(home), legacy_edits_path(home),
@@ -2070,45 +2115,134 @@ def pose_entry(peer):
             "yaw": normalized_yaw(peer.get("yaw", 0.0))}
 
 
+# Batched pose relay: clients send pose_motion at ~20 Hz; keep only the latest
+# pose per player and flush a full snapshot at POSE_MOVING_HZ / POSE_IDLE_HZ.
+# Joins, realm changes, teleports/respawns and the final resting pose go out
+# immediately; the order is never inverted and `motions` stays paired.
+POSE_RELAY = {}  # realm key -> {"pending", "next", "last", "pos": {id: (x,y,z)}}
+POSE_TELEPORT_DISTANCE = 8.0
+POSE_EPSILON = 0.0001
+
+
+def _pose_interval(moving):
+    hz = POSE_MOVING_HZ if moving else POSE_IDLE_HZ
+    return 0.0 if hz <= 0 else 1.0 / hz
+
+
+def _motion_active(motion):
+    if motion is None:
+        return False
+    if isinstance(motion, (int, float)):
+        return motion != 0
+    if isinstance(motion, str):
+        return motion not in ("", "0", "0.0")
+    return True
+
+
+def _send_pose_batch(key):
+    """Send the latest pose snapshot to every peer in the realm (lock held)."""
+    for ident, peer in list(SESSIONS.items()):
+        if not peer.get("joined") or realm_key(peer.get("realm")) != key:
+            continue
+        if ident not in CLIENTS:
+            continue
+        players, motions = [], []
+        for other in SESSIONS.values():
+            if (not other.get("joined")
+                    or realm_key(other.get("realm")) != key
+                    or other.get("pos") is None):
+                continue
+            if not vanish_mod.visible_to(other, peer, PRIVATE_VANISH):
+                continue
+            players.append(pose_entry(other))
+            other_motion = other.get("motion")
+            motions.append(other_motion if other_motion is not None else 0)
+        if not players:
+            continue
+        try:
+            send(CLIENTS[ident], {"type": "poses_moving", "players": players,
+                                  "motions": motions})
+        except (OSError, KeyError):
+            pass
+
+
+def _remember_poses(relay, key):
+    for ident, peer in SESSIONS.items():
+        if (peer.get("joined") and realm_key(peer.get("realm")) == key
+                and isinstance(peer.get("pos"), list)):
+            relay["pos"][ident] = tuple(peer["pos"][:3])
+
+
 def broadcast_pose(state, motion=None):
     with lock:
         if not state.get("joined") or state.get("pos") is None:
             return
         state["motion"] = motion
-        # Official 1207 pose frames always wrap yaw modulo 2*pi and send
-        # `poses_moving` as a batched snapshot of every visible player in the
-        # realm (with parallel `motions`). The stock client expects that
-        # complete shape; per-player packets made the remote model blink.
-        for ident, peer in list(SESSIONS.items()):
-            if not peer.get("joined") or peer.get("realm") != state["realm"]:
-                continue
-            if motion is None:
+        realm = state.get("realm")
+        key = realm_key(realm)
+        relay = POSE_RELAY.setdefault(
+            key, {"pending": False, "next": 0.0, "last": 0.0, "pos": {}})
+        now = time.monotonic()
+        if motion is None:
+            # The final resting pose: relay it right away, as before.
+            for ident, peer in list(SESSIONS.items()):
+                if not peer.get("joined") or realm_key(peer.get("realm")) != key:
+                    continue
                 if ident == state["id"] or not vanish_mod.visible_to(
                         state, peer, PRIVATE_VANISH):
                     continue
-                packet = {"type": "poses", "players": [pose_entry(state)]}
+                try:
+                    send(CLIENTS[ident], {"type": "poses",
+                                          "players": [pose_entry(state)]})
+                except (OSError, KeyError):
+                    pass
+            relay["pending"] = False
+            relay["last"] = now
+            relay["next"] = now + _pose_interval(False)
+            _remember_poses(relay, key)
+        else:
+            last = relay["pos"].get(state["id"])
+            pos = state["pos"][:3]
+            changed = (last is None
+                       or any(abs(last[i] - pos[i]) > POSE_EPSILON for i in range(3)))
+            jump = (last is not None
+                    and sum((last[i] - pos[i]) ** 2 for i in range(3))
+                    > POSE_TELEPORT_DISTANCE ** 2)
+            interval = _pose_interval(changed or _motion_active(motion))
+            if interval <= 0 or jump or relay["last"] == 0 or now >= relay["next"]:
+                _send_pose_batch(key)
+                _remember_poses(relay, key)
+                relay["pending"] = False
+                relay["last"] = now
+                relay["next"] = now + interval
             else:
-                players, motions = [], []
-                for other in SESSIONS.values():
-                    if (not other.get("joined")
-                            or other.get("realm") != state["realm"]
-                            or other.get("pos") is None):
-                        continue
-                    if not vanish_mod.visible_to(other, peer, PRIVATE_VANISH):
-                        continue
-                    players.append(pose_entry(other))
-                    other_motion = other.get("motion")
-                    motions.append(other_motion if other_motion is not None else 0)
-                if not players:
-                    continue
-                packet = {"type": "poses_moving", "players": players,
-                          "motions": motions}
-            try:
-                send(CLIENTS[ident], packet)
-            except (OSError, KeyError):
-                pass
-        if state.get("realm") is not None:
-            push_watched_poses(state["realm"])
+                relay["pending"] = True
+                relay["next"] = min(relay["next"], now + interval)
+        if realm is not None:
+            push_watched_poses(realm)
+
+
+def pose_relay_tick(now=None):
+    """Flush the trailing edge of a movement burst (lock held per realm)."""
+    now = time.monotonic() if now is None else now
+    with lock:
+        for key, relay in list(POSE_RELAY.items()):
+            if not relay["pending"] or now < relay["next"]:
+                continue
+            _send_pose_batch(key)
+            _remember_poses(relay, key)
+            relay["pending"] = False
+            relay["last"] = now
+            relay["next"] = now + _pose_interval(False)
+
+
+def pose_relay_loop():
+    while True:
+        try:
+            pose_relay_tick()
+        except Exception as exc:  # the loop must survive a bad frame
+            log(f"pose relay loop error: {exc!r}")
+        time.sleep(0.02)
 
 
 def normalize_watch_realms(realms, state):
@@ -2576,10 +2710,10 @@ def send_clock(c, state, target_time=None, *, snap=True):
 
 
 def day_lock_active(state):
-    """Automatic day lock is off in the Hall and on elsewhere when enabled."""
+    """Automatic day lock is off in the Hub and on elsewhere when enabled."""
     if not state.get("day_lock", DAY_LOCK_DEFAULT):
         return False
-    return (state.get("realm") or {}).get("kind") != "hall"
+    return not is_hub(state.get("realm"))
 
 
 def maybe_send_day_clock(c, state, force=False):
@@ -4992,6 +5126,12 @@ def dot_command(c, state, text):
         command_notice(c, state, "Joining the real Hall")
     elif head == ".hall":
         command_notice(c, state, "Use /hall")
+    elif head == ".rejoin" and len(parts) == 1:
+        rejoin_command(c, state)
+    elif head in (".msg", ".message", ".tell", ".whisper", ".w", ".dm"):
+        message_command(c, state, arg_text)
+    elif head in (".r", ".reply"):
+        reply_command(c, state, arg_text)
     elif head == ".killall" and len(parts) == 1:
         kill_all_mobs(c, state)
     elif head in (".d", ".drop") and len(parts) in (2, 3):
@@ -5152,6 +5292,26 @@ def refresh_sim(realm, prefer=None):
         sim = SIM_REALMS.setdefault(key, {"leader": None, "clock": None})
         peers = [ident for ident, peer in SESSIONS.items()
                  if peer.get("joined") and realm_key(peer.get("realm")) == key and ident in CLIENTS]
+        peers.sort()
+        if is_hub(realm):
+            # The Hub has no client authority: the server owns its shared state
+            # (clock, potlings, snowman), so mob_roles never names a player and
+            # every Hub client is an equal follower.
+            sim["leader"] = None
+            hub_clock = hub_clock_snapshot(key)
+            for ident in peers:
+                peer_realm = SESSIONS[ident].get("realm") or realm
+                if realm_key(peer_realm) != key:
+                    peer_realm = realm
+                try:
+                    send(CLIENTS[ident], {"type": "mob_roles", "realm": peer_realm,
+                                          "authority": HUB_NO_AUTHORITY, "peers": peers})
+                    send(CLIENTS[ident], {"type": "clock", "realm": peer_realm,
+                                          "lead": False, "clock": dict(hub_clock), "snap": True})
+                except (OSError, KeyError):
+                    pass
+            hub_potling_join(key)
+            return
         previous = sim["leader"]
         # Spectator clients do not simulate mobs; prefer a non-spectator peer
         # as authority (earliest-connected wins among equals). `prefer` lets a
@@ -5208,6 +5368,71 @@ def promote_sim_authority(state):
     refresh_sim(realm, prefer=state["id"])
 
 
+# ---------------------------------------------------------------------------
+# Server-authored Hub clock (C# parity: Features/HubClock.cs).
+#
+# The Hub used to follow one player's client simulation. With no client
+# authority the server runs the clock itself. Evidence: the dev log's Hall
+# clock keeps `time` 18000.0 (fixed midnight, daylight speed 0), cycles `sky`
+# 0/1/2 and counts `left`/`spell_left` down. The client's exact weather state
+# machine is not reverse-engineered, so the phase lengths are modelled (a
+# 300 s sky phase and a 140 s spell inside a 300 s cycle) to stay
+# deterministic and identical on every client.
+# ---------------------------------------------------------------------------
+HUB_NO_AUTHORITY = ""
+HUB_CLOCK = {}  # realm key -> elapsed seconds since the server clock epoch
+HUB_CLOCK_TIME = 18000.0
+HUB_CLOCK_SKY_PHASE = 300.0
+HUB_CLOCK_SKY_COUNT = 3
+HUB_CLOCK_SPELL_CYCLE = 300.0
+HUB_CLOCK_SPELL_ON = 140.0
+
+
+def hub_clock_snapshot(key, advance=0.0):
+    elapsed = HUB_CLOCK.get(key, 0.0) + max(0.0, advance)
+    HUB_CLOCK[key] = elapsed
+    left = HUB_CLOCK_SKY_PHASE - elapsed % HUB_CLOCK_SKY_PHASE
+    if left <= 1e-9 or left >= HUB_CLOCK_SKY_PHASE:
+        left = HUB_CLOCK_SKY_PHASE
+    sky = int(elapsed // HUB_CLOCK_SKY_PHASE) % HUB_CLOCK_SKY_COUNT
+    spell_phase = elapsed % HUB_CLOCK_SPELL_CYCLE
+    spell = spell_phase < HUB_CLOCK_SPELL_ON
+    return {"time": HUB_CLOCK_TIME, "sky": sky, "left": round(left, 3),
+            "spell": spell,
+            "spell_left": round(HUB_CLOCK_SPELL_ON - spell_phase if spell else 0.0, 3)}
+
+
+def hub_clock_tick(seconds):
+    """Advance the Hub clock and push it to every Hub client (no authority)."""
+    with lock:
+        groups = {}
+        for ident, peer in SESSIONS.items():
+            if peer.get("joined") and is_hub(peer.get("realm")) and ident in CLIENTS:
+                groups.setdefault(realm_key(peer.get("realm")), []).append(
+                    (ident, peer.get("realm")))
+        for key, members in groups.items():
+            snapshot = hub_clock_snapshot(key, max(0.0, seconds))
+            for ident, realm in members:
+                try:
+                    send(CLIENTS[ident], {"type": "clock", "realm": realm,
+                                          "lead": False, "clock": dict(snapshot),
+                                          "snap": False})
+                except (OSError, KeyError):
+                    pass
+
+
+def hub_clock_loop():
+    last = time.monotonic()
+    while True:
+        now = time.monotonic()
+        try:
+            hub_clock_tick(now - last)
+        except Exception as exc:  # the loop must survive a bad frame
+            log(f"hub clock loop error: {exc!r}")
+        last = now
+        time.sleep(2.0)
+
+
 def finite_number(value):
     if type(value) not in (int, float):
         return False
@@ -5245,6 +5470,11 @@ def flatten_mob_notes(raw_notes):
 def relay_sim(state, msg):
     realm = state.get("realm")
     if not SYNC_SIM or not state.get("joined") or not realm:
+        return
+    # The Hub has no client authority: the server authors its clock and owns
+    # its creatures, so a Hub client's clock/mob_frame is never relayed.
+    # living_mobs still goes through store_living_mobs (the one-per-world rule).
+    if is_hub(realm):
         return
     with lock:
         sim = SIM_REALMS.get(realm_key(realm))
@@ -5380,12 +5610,11 @@ def hub_potling_join(key):
 
 
 def hub_potling_tick(now=None):
-    """Send the current cycle to the Hub's mob authority only.
+    """Send the current cycle to EVERY ready Hub client.
 
-    The authority is the realm's SIM_REALMS leader (shared by the Hall alias
-    and the hidden dimension). No authority -> no potlings. A handover or a
-    join resends the current cycle so every client's deterministic potling ids
-    stay matchable.
+    The Hub has no mob authority any more: the cycle is idempotent and every
+    client derives the same deterministic potling ids, so all of them run it.
+    A join resends the current cycle so the ids stay matchable.
     """
     if not HUB_POTLINGS_ENABLED:
         return
@@ -5402,12 +5631,17 @@ def hub_potling_tick(now=None):
                 realms.pop(key, None)
         HUB_POTLING["immediate"] &= set(groups)
         for key, idents in groups.items():
-            leader = SIM_REALMS.get(key, {}).get("leader")
-            authority = [i for i in idents
-                         if i == leader and SESSIONS[i].get("pos") is not None]
-            if not authority:
+            # Hub creatures are server-owned and identical on every client: the
+            # cycle marker goes to EVERY ready non-spectator client (the cycle
+            # is idempotent and every client derives the same deterministic
+            # ids), not to one authority. The spawner only paces the ticker.
+            ready = [i for i in idents
+                     if SESSIONS[i].get("client_info")
+                     and SESSIONS[i].get("pos") is not None
+                     and player_mode(SESSIONS[i]) != "spectator"]
+            if not ready:
                 continue
-            spawner = authority[0]
+            spawner = ready[0]
             entry = realms.get(key)
             immediate = key in HUB_POTLING["immediate"]
             if entry is None:
@@ -5421,12 +5655,15 @@ def hub_potling_tick(now=None):
                 continue
             HUB_POTLING["immediate"].discard(key)
             cycle = HUB_POTLING["cycle"]
-            try:
-                send(CLIENTS[spawner], {"type": "error",
-                                        "message": hub_potling_cycle_message(cycle)})
-            except (OSError, KeyError):
-                pass
-            log(f"hub potling cycle {cycle} sent to authority {spawner} in {key}")
+            message = hub_potling_cycle_message(cycle)
+            sent = 0
+            for ident in ready:
+                try:
+                    send(CLIENTS[ident], {"type": "error", "message": message})
+                    sent += 1
+                except (OSError, KeyError):
+                    pass
+            log(f"hub potling cycle {cycle} broadcast to {sent} client(s) in {key}")
 
 
 def hub_potling_loop():
@@ -5879,9 +6116,27 @@ def handle(c, addr):
                     break
                 ident = player_id(name)
                 with lock:
-                    if (state["id"] is not None and state["id"] != ident) or (ident in CLIENTS and CLIENTS[ident] is not c):
+                    if state["id"] is not None and state["id"] != ident:
                         send(c, {"type": "error", "message": "Guest name already in use."})
                         break
+                    if ident in CLIENTS and CLIENTS[ident] is not c:
+                        # A reconnect takes the account over from its stale
+                        # connection (the client opens several attempts at once
+                        # after a server close and otherwise loops on the
+                        # duplicate-name error). A hello without a reconnect
+                        # token is still rejected.
+                        if not msg.get("reconnect"):
+                            send(c, {"type": "error", "message": "Guest name already in use."})
+                            break
+                        stale = SESSIONS.pop(ident, None)
+                        if stale is not None and stale.get("joined"):
+                            clear_vehicle_rider(stale.get("realm"), ident)
+                        old = CLIENTS.pop(ident, None)
+                        if old is not None and old is not c:
+                            try:
+                                old.close()
+                            except OSError:
+                                pass
                     if ACCOUNT_DB:
                         try:
                             name, reconnect = accounts.exchange(ACCOUNT_DB, name, msg.get("invite"), msg.get("reconnect"))
@@ -5923,7 +6178,8 @@ def handle(c, addr):
                     # a later connection cannot receive an earlier join notice
                     # (or any broadcast before its own welcome).
                     send(c, {"type": "welcome", "version": 4,
-                             "player": {"id": state["id"], "name": state["name"], "realm": {"kind": "hall"}},
+                             "player": {"id": state["id"], "name": state["name"],
+                                        "realm": welcome_realm(state)},
                              "reconnect": reconnect, "home_seed": home_seed(state["id"]),
                              "home_terrain": wire_terrain(home_terrain(state["id"]), state), "mirror": SERVER_MIRROR})
                     send_friend_lists(state, page=True)
@@ -6758,12 +7014,18 @@ def handle(c, addr):
             elif t == "mob_roles":
                 if SYNC_SIM:
                     refresh_sim(realm)
+                elif is_hub(realm):
+                    send(c, {"type": "mob_roles", "realm": realm,
+                             "authority": HUB_NO_AUTHORITY, "peers": [state["id"]]})
                 else:
                     send(c, {"type": "mob_roles", "realm": realm, "authority": state["id"],
                              "peers": [state["id"]]})
             elif t == "clock":
                 if SYNC_SIM:
                     relay_sim(state, msg)
+                elif is_hub(realm):
+                    send(c, {"type": "clock", "realm": realm, "lead": False,
+                             "clock": hub_clock_snapshot(realm_key(realm)), "snap": True})
                 elif day_lock_active(state):
                     send_clock(c, state, state.get("day_lock_target_time", DAY_TIME), snap=True)
                 else:
@@ -6897,6 +7159,10 @@ def handle(c, addr):
                     announce_death(state, msg.get("cause"))
             elif t == "respawned":
                 state["dead"] = False
+            elif t == "leaving":
+                # Going back to the title screen: keep the realm for the next
+                # sign-in before the socket closes.
+                remember_last_realm(state.get("id"), state.get("realm"))
             elif t == "dungeon":
                 send(c, {"type": "dungeon", "realm": realm, "by": "",
                          "msg": {"d": "shared", "on": True}})
@@ -6951,7 +7217,8 @@ def handle(c, addr):
                         dot_command(c, state, "." + slash_text[1:])
                     elif slash_cmd == "killall" and len(slash_parts) == 1:
                         kill_all_mobs(c, state)
-                    elif slash_cmd == "undo":
+                    elif slash_cmd in ("undo", "rejoin", "msg", "message", "tell",
+                                        "whisper", "w", "dm", "r", "reply"):
                         dot_command(c, state, "." + slash_text[1:])
                     elif parse_time_command("." + slash_text[1:]) is not None:
                         action, value = parse_time_command("." + slash_text[1:])
@@ -6997,7 +7264,8 @@ def handle(c, addr):
                         dot_command(c, state, "." + text[1:].strip())
                     elif cmd == "killall" and len(parts) == 1:
                         kill_all_mobs(c, state)
-                    elif cmd == "undo":
+                    elif cmd in ("undo", "rejoin", "msg", "message", "tell",
+                                 "whisper", "w", "dm", "r", "reply"):
                         dot_command(c, state, "." + text[1:].strip())
                     elif cmd in ("gamemode", "gm", "creative", "survival", "spectator"):
                         choice = cmd if cmd in MODES else (parts[1].lower() if len(parts) > 1 else "")
@@ -7370,6 +7638,10 @@ def handle(c, addr):
                     log(f"  2103 {t} {json.dumps(msg, separators=(',', ':'))[:200]}")
                 else:
                     log(f"  (unhandled {t})")
+    except _RejoinKick:
+        # Match the C# reconnect (AbortWithReset): the client resumes on a
+        # reset socket, not a graceful FIN.
+        state["abort_conn"] = True
     except Exception as e:
         if not state.get("hub_refresh"):
             log(f"err {e!r}")
@@ -7387,8 +7659,14 @@ def handle(c, addr):
                     if state["id"] in key:
                         TELEPORT_REQUESTS.pop(key, None)
                 broadcast_roster()
+                remember_last_realm(state.get("id"), state.get("realm"))
                 schedule_leave(state)
                 refresh_sim(state.get("realm"))
+        if state.pop("abort_conn", False):
+            try:
+                c.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            except OSError:
+                pass
         log("close")
         c.close()
 
@@ -8070,7 +8348,151 @@ def maybe_enter_hall_home_portal(c, state, pos):
     open_hall_home_portal(c, state)
 
 
-def join_realm(c, state, r, hub_editable=None, server_push=False):
+def parse_realm_key(key):
+    """Inverse of realm_key(). The Hub alias and its hidden dimension both
+    fold to "hall", so a remembered Hub always restores read-only."""
+    if not isinstance(key, str) or not key:
+        return None
+    if key == "hall":
+        return {"kind": "hall"}
+    kind, _, rest = key.partition(":")
+    if not rest:
+        return None
+    if kind == "hall":
+        return HallRealm(rest)
+    if kind == "home":
+        return {"kind": "home", "owner": rest}
+    if kind == "dimension":
+        return {"kind": "dimension", "key": rest}
+    return None
+
+
+def resolve_remembered_realm(ident):
+    """The account's remembered realm, or None when it no longer resolves."""
+    r = parse_realm_key(last_realm(ident))
+    if r is None:
+        return None
+    if is_hub(r):
+        return {"kind": "hall"}
+    if r.get("kind") == "home":
+        owner = r.get("owner")
+        if owner == ident:
+            return r
+        exists = bool(owner) and (
+            os.path.isfile(player_path(owner))
+            or os.path.isdir(realm_state_dir("home:" + owner))
+            or ("home:" + owner) in REALMS)
+        return r if exists else None
+    if r.get("kind") == "dimension":
+        key = r.get("key") or ""
+        if is_creative_home_key(key):
+            return r if creative_home_owner(key) == ident else None
+        known = (key in HUB_DIMENSIONS or key in REFERENCE_DIMENSIONS
+                 or key in FEATURED_DIMENSIONS or ("dimension:" + key) in REALMS)
+        return r if known else None
+    return r if is_real_hall(r) else None
+
+
+def welcome_realm(state):
+    pending = state.get("pending_realm")
+    if isinstance(pending, dict):
+        return pending
+    return resolve_remembered_realm(state.get("id")) or {"kind": "hall"}
+
+
+def realm_label(state, r):
+    if is_hub(r):
+        return "Hub"
+    if is_real_hall(r):
+        return "real Hall"
+    if r.get("kind") == "hall":
+        return "Hall"
+    if r.get("kind") == "home":
+        return "Home"
+    key = r.get("key") or ""
+    if is_creative_home_key(key):
+        return "Creative Home"
+    return "dimension " + key
+
+
+class _RejoinKick(Exception):
+    """Close the connection so the client reconnects and re-joins its realm."""
+
+
+def rejoin_command(c, state):
+    """Kick the connection; the client reconnects into its remembered realm.
+
+    The 2103 client's death screen and stuck state are client-side: a fresh
+    `joined` on the same connection does not clear the death screen (verified
+    in game), and chat cannot be sent while dead. The client reconnects by
+    itself after a server close - the same shape reset_profile uses.
+    """
+    r = state.get("realm")
+    if not state.get("joined") or not isinstance(r, dict):
+        command_notice(c, state, "Join a realm first.")
+        return
+    was_dead = bool(state.get("dead"))
+    state["dead"] = False
+    state.pop("last_attacker", None)
+    command_notice(c, state, f"Rejoining {realm_label(state, r)}")
+    remember_last_realm(state.get("id"), r)
+    if was_dead:
+        raise _RejoinKick()
+    join_realm(c, state, r, force=True)
+
+
+def deliver_private_message(c, state, target, text):
+    """One line for each of the two involved sessions, nobody else."""
+    target_c = CLIENTS.get(target.get("id"))
+    command_notice(c, state, f"you -> {target.get('name')}: {text}")
+    if target_c is not None:
+        command_notice(target_c, target, f"{state.get('name')} -> you: {text}")
+    # Both sides can /r the other: a reply continues the conversation.
+    target["last_messenger"] = state.get("id")
+    state["last_messenger"] = target.get("id")
+
+
+def message_command(c, state, arg_text):
+    split = (arg_text or "").split(None, 1)
+    if len(split) < 2 or not split[1].strip():
+        command_notice(c, state, "Use /msg <player> <message>")
+        return
+    wanted, text = split[0].lstrip("@"), split[1].strip()
+    with lock:
+        peers = [p for p in SESSIONS.values()
+                 if isinstance(p.get("id"), str) and isinstance(p.get("name"), str) and p["name"]]
+    target = next((p for p in peers if p["name"].casefold() == wanted.casefold()), None)
+    if target is None:
+        matches = [p for p in peers if p["name"].casefold().startswith(wanted.casefold())]
+        if len(matches) == 1:
+            target = matches[0]
+        elif len(matches) > 1:
+            names = ", ".join(p["name"] for p in matches)
+            command_notice(c, state, f"Several players match '{wanted}': {names}.")
+            return
+    if target is None:
+        command_notice(c, state, f"{wanted} is not online")
+        return
+    if target["id"] == state["id"]:
+        command_notice(c, state, "You cannot message yourself.")
+        return
+    deliver_private_message(c, state, target, text)
+
+
+def reply_command(c, state, text):
+    text = (text or "").strip()
+    if not text:
+        command_notice(c, state, "Use /r <message>")
+        return
+    with lock:
+        target = SESSIONS.get(state.get("last_messenger"))
+    if target is None:
+        command_notice(c, state, "No one to reply to.")
+        return
+    deliver_private_message(c, state, target, text)
+
+
+def join_realm(c, state, r, hub_editable=None, server_push=False, force=False):
     with lock:
         portal_entry = is_hub_dimension(r)
         if portal_entry and HUB_PORTAL_ENTRY_JOINS_HALL:
@@ -8129,7 +8551,8 @@ def join_realm(c, state, r, hub_editable=None, server_push=False):
             request_slot_swap(c, state, "normal", r,
                               "Leaving your Creative Home - reconnecting to restore inventory.")
             return
-        if (state.get("joined") and previous is not None and previous == r
+        # force is /rejoin: an intentional re-entry of the SAME realm.
+        if (not force and state.get("joined") and previous is not None and previous == r
                 and not (is_hub(r)
                          and previous_hub_editable != state.get("hub_editable"))):
             # The 1602 client repeats its join right after a realm transition.
@@ -8157,6 +8580,7 @@ def join_realm(c, state, r, hub_editable=None, server_push=False):
         started = time.perf_counter()
         state["joined"] = True
         state["realm"] = r
+        remember_last_realm(state.get("id"), r)
         # A join the client sent is confirmed by definition; a pushed one is not
         # until the client asks for the realm itself.
         state["client_join_confirmed"] = (not server_push) or redirected
@@ -8164,7 +8588,7 @@ def join_realm(c, state, r, hub_editable=None, server_push=False):
         # Home portal exit itself, and only leaving the volume re-arms it.
         if isinstance(r, dict) and r.get("kind") == "hall":
             state["home_portal_armed"] = False
-        if previous != r:
+        if force or previous != r:
             state["pos"] = None
             # Portal claims are per realm; a rejoin re-announces them.
             state["claimed_portals"] = set()
@@ -8223,7 +8647,7 @@ def join_realm(c, state, r, hub_editable=None, server_push=False):
         # Only on an actual realm entry: the client sends a redundant `join`
         # right after walking through a portal, and the official server does
         # not replay twice for one entry.
-        if previous != r:
+        if force or previous != r:
             send_portal_snapshot(c, r, state["id"])
         send(c, {"type": "operator", "op": is_admin(state)})
         send_supporter_frames(c, state, grants=True)
@@ -8259,6 +8683,9 @@ if HUB_PORTALS_ENABLED:
     threading.Thread(target=hub_portal_loop, daemon=True).start()
 if HUB_POTLINGS_ENABLED:
     threading.Thread(target=hub_potling_loop, daemon=True).start()
+if SYNC_SIM:
+    threading.Thread(target=hub_clock_loop, daemon=True).start()
+threading.Thread(target=pose_relay_loop, daemon=True).start()
 if HUB_SNOWMAN_SEED:
     try:
         HUB_SNOWMAN["seed"] = int(HUB_SNOWMAN_SEED, 0) & hub_snowman_mod.MASK64
