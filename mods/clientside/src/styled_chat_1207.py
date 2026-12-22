@@ -360,19 +360,70 @@ _2103 = {
 # logic as the 2001 one, but it returns the renderer's packed colour itself:
 # 2103 0x1406B2276 is followed by a colour-stop struct + call 0x140E95C90, and
 # the function tail at 0x1406B22F4 is the epilogue, so the stub packs
-# b<<24|g<<16|r<<8|1 and jumps to it.  r8 is the table cursor and the scratch
-# dwords live at [rsp+8..0x10]: rsi/rbx/... are callee-saved and the 2103
-# resume returns from the function.  1.0f/255.0f are stored in the style hook
-# padding at +0x1F/+0x23, the palette table at +0x241.
+# b<<24|g<<16|r<<8|1 and jumps to it.
+#
+# Everything the stub needs after a `call` is spilled ABOVE the 0x20-byte
+# shadow space of its own calls ([rsp+0x20] and up): Win64 makes every register
+# except rbx/rbp/rsi/rdi/r12-r15 volatile, and a callee owns [rsp..rsp+0x20) of
+# its caller on entry - it may spill the four register arguments there.  The
+# first version kept the table cursor in r8 and `t` in xmm2 across the three
+# roundf calls; the real 2103 CRT roundf clobbered both, so only the r channel
+# (computed before the first call) was exact and g/b read whatever the callee
+# left behind - a flat dark red line whose colour changed between frames.  The
+# stub now stores `t` at [rsp+0x28], the table cursor at [rsp+0x40] and the
+# three rounded channels at [rsp+0x30/+0x34/+0x38], reloading each before use.
+# 1.0f/255.0f are stored in the style hook padding at +0x1F/+0x23, the palette
+# table at +0x241.
 _PALETTE_STUB_2103 = bytes.fromhex(
-    "0f57c9f30f5fc8f30f1015cffffffff30f5dd10fb605a58d410083e80283f804760231c06bc018"
-    "4c8d05d20100004901c0f3410f1000f3410f10580cf30f5cd8f30f59daf30f58c3e89b3062ff"
-    "0f57c9f30f5fc8f30f102586ffffff0f28c4f30f5dc1f30f2cc089442408f3410f104004f3410f"
-    "105810f30f5cd8f30f59daf30f58c3e8603062ff0f57c9f30f5fc8f30f10254bffffff0f28c4f3"
-    "0f5dc1f30f2cc08944240cf3410f104008f3410f105814f30f5cd8f30f59daf30f58c3e8253062"
-    "ff0f57c9f30f5fc8f30f102510ffffff0f28c4f30f5dc1f30f2cc0894424108b442410c1e0188b"
-    "4c240cc1e11009c88b4c2408c1e10809c883c801e9b20d69fd"
+    "0f57c9f30f5fc8f30f1015cffffffff30f5dd1f30f115424280fb6059f8d410083e80283f804760231c06bc0184c8d05"
+    "cc0100004901c04c89442440f30f10542428f3410f1000f3410f10580cf30f5cd8f30f59daf30f58c3e88a3062ff0f57"
+    "c9f30f5fc8f30f102575ffffff0f28c4f30f5dc1f30f2cc089442430f30f105424284c8b442440f3410f104004f3410f"
+    "105810f30f5cd8f30f59daf30f58c3e8443062ff0f57c9f30f5fc8f30f10252fffffff0f28c4f30f5dc1f30f2cc08944"
+    "2434f30f105424284c8b442440f3410f104008f3410f105814f30f5cd8f30f59daf30f58c3e8fe2f62ff0f57c9f30f5f"
+    "c8f30f1025e9feffff0f28c4f30f5dc1f30f2cc0894424388b442438c1e0188b4c2434c1e11009c88b4c2430c1e10809"
+    "c883c801e98b0d69fd"
 )
+
+
+def _verify_palette_stub_2103(stub):
+    """Check every rip-relative field of the 2103 palette stub.
+
+    The stub is a hand-assembled blob with fixed rel32 fields; a cave move or a
+    careless edit would otherwise only show up as wrong colours in game.
+    """
+    cave = _2103["GRADIENT_CAVE_ADDRESS"]
+    start = cave + 0x41
+    # (label, opcode before the rel32, expected target, expected count).  A
+    # count of None means "every occurrence must resolve to the target".
+    fields = [
+        ("1.0f", bytes.fromhex("f30f1015"), cave + 0x1F, 1),
+        ("255.0f", bytes.fromhex("f30f1025"), cave + 0x23, 3),
+        ("selector", bytes.fromhex("0fb605"), _2103["GRADIENT_SELECTOR_ADDRESS"], 1),
+        ("table", bytes.fromhex("4c8d05"), cave + 0x241, 1),
+        ("roundf", bytes.fromhex("e8"), _2103["ROUNDF"], 3),
+        ("resume", bytes.fromhex("e9"), _2103["PALETTE_RESUME"], 1),
+    ]
+    for label, opcode, target, count in fields:
+        found, at = 0, stub.find(opcode)
+        while at != -1:
+            if at + len(opcode) + 4 <= len(stub):
+                disp = struct.unpack_from("<i", stub, at + len(opcode))[0]
+                if start + at + len(opcode) + 4 + disp == target:
+                    found += 1
+            at = stub.find(opcode, at + 1)
+        if found != count:
+            raise ValueError(f"2103 palette stub has {found} {label} site(s), expected {count}")
+    for label, pattern, count in (
+            ("t spill", bytes.fromhex("f30f11542428"), 1),
+            ("t reload", bytes.fromhex("f30f10542428"), 3)):
+        found, at = 0, stub.find(pattern)
+        while at != -1:
+            found += 1
+            at = stub.find(pattern, at + 1)
+        if found != count:
+            raise ValueError(f"2103 palette stub has {found} {label} site(s), expected {count}")
+    if len(stub) > 0x200:
+        raise ValueError("2103 palette stub does not fit before the palette table")
 
 
 def _make_stub_2103(address=_2103["STUB_ADDRESS"]):
@@ -403,6 +454,7 @@ def _make_stub_extra_2103(address=_2103["STUB_EXTRA_ADDRESS"]):
 def _make_gradient_code_2103():
     """Re-link the style hook and append the 2103 palette stub and table."""
     base = _2103["GRADIENT_CAVE_ADDRESS"]
+    _verify_palette_stub_2103(_PALETTE_STUB_2103)
     style = bytearray(_relink(_STYLE_HOOK, GRADIENT_CAVE_ADDRESS, base, (
         (0x12, GRADIENT_SELECTOR_ADDRESS, _2103["GRADIENT_SELECTOR_ADDRESS"]),
         (0x1B, 0x1407F28F3, _2103["STYLE_RESUME"]),

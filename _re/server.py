@@ -673,9 +673,15 @@ if len(GREETING_COLOR) != 1 or GREETING_COLOR not in "0123456789abcdef":
     GREETING_COLOR = "1"
 GRADIENT_STYLES = {"pebble": 2, "blue_cyan": 3, "sunset": 4, "emerald": 5, "red_gold": 6}
 STYLED_CHAT_STYLES = ("plain", "gold", *GRADIENT_STYLES)
-GREETING_STYLE = os.environ.get("PEBBLE_GREETING_STYLE", "pebble").strip().lower()
+GREETING_STYLE = os.environ.get("PEBBLE_GREETING_STYLE", "blue_cyan").strip().lower()
 if GREETING_STYLE not in STYLED_CHAT_STYLES:
-    GREETING_STYLE = "pebble"
+    GREETING_STYLE = "blue_cyan"
+# Per-account greeting window (C# parity: greetingRepeatSeconds): a reconnect
+# inside it gets no greeting, an account unseen for longer gets a new one.
+GREETING_REPEAT = float(os.environ.get("PEBBLE_GREETING_REPEAT_SECONDS", "1800"))
+if not math.isfinite(GREETING_REPEAT) or not 0 <= GREETING_REPEAT <= 86400:
+    raise ValueError("invalid greeting repeat window")
+GREETED_AT = {}
 ACCOUNT_DB = os.environ.get("PEBBLE_ACCOUNT_DB")
 HUB_PORTAL_INTERVAL = float(os.environ.get("PEBBLE_HUB_PORTAL_INTERVAL", str(hub_portals.DEFAULT_INTERVAL)))
 # home_size on joined: parity with the official server, which always sends
@@ -7978,9 +7984,15 @@ def join_realm(c, state, r, hub_editable=None):
         ent = realm_entry(r)
         reset_notice_window(state)
         if not state.get("greeted"):
+            # One greeting decision per session; the account window spans
+            # reconnects (a reconnect builds a new session).
             state["greeted"] = True
-            for packet in greeting_packets(state):
-                deliver_notice(state, packet)
+            now = time.time()
+            last = GREETED_AT.get(state.get("id"))
+            if last is None or now - last >= GREETING_REPEAT:
+                GREETED_AT[state.get("id")] = now
+                for packet in greeting_packets(state):
+                    deliver_notice(state, packet)
         home_size = {"home_size": HOME_SIZE} if HOME_SIZE else {}
         if is_hub_dimension(r):
             # The hidden Hub dimension: same world record as the Hall alias,

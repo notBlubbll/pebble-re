@@ -733,8 +733,14 @@ class ServerProtocol(unittest.TestCase):
 
     def test_custom_greeting_for_new_and_returning_players(self):
         self.stop_server()
-        self.extra_env = {"PEBBLE_SERVER_GREETING": "1"}
+        self.extra_env = {"PEBBLE_SERVER_GREETING": "1",
+                          "PEBBLE_GREETING_REPEAT_SECONDS": "1"}
         self.start_server()
+        greeting = {"type": "styled_chat",
+                    "from": {"id": "f" * 32,
+                             "name": "\ue0003Enjoy your time here :)",
+                             "realm": {"kind": "hall"}},
+                    "text": "", "global": True, "style": "pebble"}
         fresh = Wire(self.port)
         try:
             fresh.send({"type": "hello", "version": 4, "name": "FreshGuest"})
@@ -746,12 +752,7 @@ class ServerProtocol(unittest.TestCase):
             fresh.wait_pong(81)
             self.assertEqual(fresh.until("error")["message"],
                              "\x01\x02" + "1" + "Welcome to our server!")
-            self.assertEqual(fresh.until("styled_chat"),
-                             {"type": "styled_chat",
-                              "from": {"id": "f" * 32,
-                                       "name": "Enjoy your time here :)",
-                                       "realm": {"kind": "hall"}},
-                              "text": "", "global": True, "style": "pebble"})
+            self.assertEqual(fresh.until("styled_chat"), greeting)
         finally:
             fresh.close()
         deadline = time.time() + 3
@@ -773,18 +774,25 @@ class ServerProtocol(unittest.TestCase):
             again.send({"type": "pose", "position": [0.0, 64.0, 0.0], "yaw": 0.0})
             again.send({"type": "ping", "nonce": 82})
             again.wait_pong(82)
-            self.assertEqual(again.until("styled_chat"),
-                             {"type": "styled_chat",
-                              "from": {"id": "f" * 32,
-                                       "name": "Enjoy your time here :)",
-                                       "realm": {"kind": "hall"}},
-                              "text": "", "global": True, "style": "pebble"})
-            again.send({"type": "ping", "nonce": 83})
-            again.wait_pong(83)
-            self.assertFalse(any(m.get("type") == "error" for m in again.pending))
+            # A reconnect inside the window is not greeted again.
             self.assertFalse(any(m.get("type") == "styled_chat" for m in again.pending))
+            self.assertFalse(any(m.get("type") == "error" for m in again.pending))
         finally:
             again.close()
+        time.sleep(1.1)
+        later = Wire(self.port)
+        try:
+            later.send({"type": "hello", "version": 4, "name": "FreshGuest"})
+            later.until("welcome")
+            later.send({"type": "join", "realm": HALL})
+            later.until("joined")
+            later.send({"type": "pose", "position": [0.0, 64.0, 0.0], "yaw": 0.0})
+            later.send({"type": "ping", "nonce": 85})
+            later.wait_pong(85)
+            # Offline longer than the window: a new greeting.
+            self.assertEqual(later.until("styled_chat"), greeting)
+        finally:
+            later.close()
 
     def test_custom_greeting_style_selects_gradient_palette(self):
         self.stop_server()
