@@ -1238,8 +1238,13 @@ def leaderboard_rows(state, standing):
             if not all(type(score.get(k)) is int and 0 <= score[k] < 2**64
                        for k in ("worth", "worlds")):
                 continue
+            peer = SESSIONS.get(ident)
+            look = peer.get("published_head_look") if peer else None
+            if look is None:
+                look = load_published_head_look(ident)
             rows.append({"id": ident, "name": record.get("name", "Player"),
-                         "online": ident in CLIENTS, "standing": score, "look": 0})
+                         "online": ident in CLIENTS, "standing": score,
+                         "look": look if look is not None else 0})
         return sorted(rows, key=lambda row: (-row["standing"]["worth"], row["name"]))
 
 def _safe_realm_name(value):

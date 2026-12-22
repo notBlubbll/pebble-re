@@ -3819,6 +3819,11 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(self.wire.until("leaderboard")["rows"][0]["standing"]["worth"], 25)
         self.wire.send({"type": "leaderboard", "standing": {"worth": -1, "worlds": 1}})
         self.assertEqual(self.wire.until("leaderboard")["rows"][0]["standing"]["worth"], 25)
+        # The official server's rows carry the player's head look (captured
+        # 2026-12-15); ours reports the published head look.
+        self.wire.send({"type": "publish_head_look", "look": 4242})
+        self.wire.send({"type": "leaderboard"})
+        self.assertEqual(self.wire.until("leaderboard")["rows"][0]["look"], 4242)
         self.wire.send({"type": "get_auction"})
         self.assertGreater(self.wire.until("auction_board")["now"], 0)
         self.stop_server()
@@ -3827,6 +3832,7 @@ class ServerProtocol(unittest.TestCase):
         row = self.wire.until("leaderboard")["rows"][0]
         self.assertEqual(row["standing"], {"worth": 25, "worlds": 1})
         self.assertTrue(row["online"])
+        self.assertEqual(row["look"], 4242)
         self.wire.send({"type": "list_realms"})
         self.assertEqual(self.wire.until("realms")["dimensions"], [DIM["key"], FLAT])
 
