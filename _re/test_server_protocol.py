@@ -145,7 +145,7 @@ class ServerProtocol(unittest.TestCase):
         else:
             self.fail("server did not start")
         self.wire.send({"type": "hello", "version": 4, "name": "Test"})
-        self.wire.until("welcome")
+        self.welcome = self.wire.until("welcome")
 
     def stop_server(self):
         self.wire.close()
@@ -2559,7 +2559,7 @@ class ServerProtocol(unittest.TestCase):
             self.wire.send({"type": "channel_chat", "text": ".tp TpPeer",
                             "global": True, "look": 0})
             moved = self.wire.until("teleported")
-            self.assertEqual(moved["target"], [11.0, 20.0, 30.0])
+            self.assertEqual(moved["target"], [10.0, 20.0, 30.0])
             notice(self.wire, "Teleported to TpPeer.")
             self.assertNotIn("teleport_request", collect(peer, 44))
 
@@ -2584,7 +2584,7 @@ class ServerProtocol(unittest.TestCase):
             self.wire.send({"type": "channel_chat", "text": "/tp TpPeer",
                             "global": True, "look": 0})
             moved = self.wire.until("teleported")
-            self.assertEqual(moved["target"], [11.0, 20.0, 30.0])
+            self.assertEqual(moved["target"], [10.0, 20.0, 30.0])
             notice(self.wire, "Teleported to TpPeer.")
 
             # Coordinates keep their old meaning.
@@ -2597,6 +2597,48 @@ class ServerProtocol(unittest.TestCase):
         finally:
             peer.close()
             stranger.close()
+
+    def test_home_to_home_switch_reconnects_and_redirects(self):
+        # A pushed Home -> Home join does not make the 2103 client rebuild its
+        # world, so the server reconnects and redirects the client's own join.
+        self.join(HOME)
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "HomeSwitchB"})
+            other_id = other.until("welcome")["player"]["id"]
+            other_home = {"kind": "home", "owner": other_id}
+            other.send({"type": "join", "realm": other_home})
+            seed_b = other.until("joined")["seed"]
+            other.send({"type": "pose", "position": [40.0, 70.0, 40.0], "yaw": 0.0})
+            other.send({"type": "ping", "nonce": 6})
+            other.wait_pong(6)
+            self.wire.send({"type": "channel_chat", "text": ".go HomeSwitchB",
+                            "global": True, "look": 0})
+            # The server drops this connection instead of pushing joined.
+            with self.assertRaises((EOFError, ConnectionResetError, OSError)):
+                while True:
+                    self.wire.recv()
+            self.wire.close()
+            self.wire = Wire(self.port)
+            self.wire.send({"type": "hello", "version": 4, "name": "Test"})
+            self.wire.until("welcome")
+            # The client joins the realm it remembers; pending_realm redirects.
+            self.wire.send({"type": "join", "realm": HOME})
+            redirected = self.wire.until("joined")
+            self.assertEqual(redirected["realm"], other_home)
+            self.assertEqual(redirected["seed"], seed_b)
+            # The first pose in the visited Home is moved next to the owner.
+            self.wire.send({"type": "pose", "position": [39.0, 70.0, 40.0], "yaw": 0.0})
+            self.assertEqual(self.wire.until("teleported")["target"], [40.0, 70.0, 40.0])
+            # The redirected join confirms the realm: .tp works and lands on the
+            # target pose.
+            self.wire.send({"type": "ping", "nonce": 7})
+            self.wire.wait_pong(7)
+            self.wire.send({"type": "channel_chat", "text": ".tp HomeSwitchB",
+                            "global": True, "look": 0})
+            self.assertEqual(self.wire.until("teleported")["target"], [40.0, 70.0, 40.0])
+        finally:
+            other.close()
 
     def test_progress_switch_and_edits_survive_restart(self):
 
@@ -3105,7 +3147,13 @@ class ServerProtocol(unittest.TestCase):
             self.assertEqual(denied["edits"], [{"position": top, "state": 0}])
             self.assertEqual(self.wire.until("blocks_changed")["edits"],
                              [{"position": top, "state": grave_state}])
-            self.assertEqual(self.wire.until("grave_owned")["cells"], [top])
+            # The owned grave set did not change, so grave_owned is not resent.
+            self.wire.sock.settimeout(0.5)
+            try:
+                with self.assertRaises(socket.timeout):
+                    self.wire.until("grave_owned")
+            finally:
+                self.wire.sock.settimeout(3)
             # Breaking the gravestone (data 15 has shape bits) must not be
             # mistaken for placing a full block on a halfblock.
             self.wire.send({"type": "edit_blocks", "realm": HOME, "edits": [
@@ -3547,6 +3595,143 @@ class ServerProtocol(unittest.TestCase):
         self.assertFalse(back["editable"])
         self.assertEqual(self.wire.until("error"),
                          {"type": "error", "message": "\x01\x027Joining the Hub"})
+
+    def test_rejoin_reenters_the_current_realm_and_resets_a_dead_session(self):
+        # Alive: re-enter on the same connection with a fresh joined (the
+        # duplicate-join suppression must not swallow it).
+        self.join(HALL)
+        self.wire.send({"type": "channel_chat", "text": ".rejoin", "global": True})
+        self.assertEqual(self.reply(), "Rejoining Hub")
+        self.assertEqual(self.wire.until("joined")["realm"], HALL)
+        # Idempotent.
+        self.wire.send({"type": "channel_chat", "text": ".rejoin", "global": True})
+        self.assertEqual(self.wire.until("joined")["realm"], HALL)
+        # Dead: a fresh joined does not clear the 2103 death screen in game, so
+        # the connection is reset and the client resumes with its token.
+        self.wire.send({"type": "died", "cause": "test_fall"})
+        self.wire.send({"type": "channel_chat", "text": ".rejoin", "global": True})
+        # The notice is best effort: an abortive close can discard queued data.
+        try:
+            self.assertEqual(self.reply(), "Rejoining Hub")
+        except (EOFError, ConnectionResetError):
+            pass
+        with self.assertRaises((EOFError, ConnectionResetError)):
+            self.wire.recv()
+        self.wire.close()
+        # What the client's own reconnect does: a new connection with the same
+        # account. welcome reports the remembered realm.
+        self.wire = Wire(self.port)
+        self.wire.send({"type": "hello", "version": 4, "name": "Test"})
+        self.assertEqual(self.wire.until("welcome")["player"]["realm"], HALL)
+        self.wire.send({"type": "join", "realm": HALL})
+        self.assertEqual(self.wire.until("joined")["realm"], HALL)
+        # Home is remembered across joins too.
+        self.join(HOME)
+        self.assertEqual(json.loads((Path(self.tmp.name) / "player.json").read_text(
+            encoding="utf-8"))["last_realm"], "home:" + PLAYER)
+
+    def test_msg_reaches_only_the_two_sessions_and_r_replies(self):
+        def notice(wire):
+            while True:
+                text = wire.until("error").get("message", "")
+                if "joined the server" in text or "left the server" in text:
+                    continue
+                return text[3:] if text.startswith("\x01\x02") else text
+
+        self.join(HALL)
+        other = Wire(self.port)
+        third = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "MsgOther"})
+            other.until("welcome")
+            other.send({"type": "join", "realm": HALL})
+            other.until("joined")
+            third.send({"type": "hello", "version": 4, "name": "MsgThird"})
+            third.until("welcome")
+            third.send({"type": "join", "realm": HALL})
+            third.until("joined")
+
+            self.wire.send({"type": "channel_chat", "text": ".msg MsgOther hello", "global": True})
+            self.assertEqual(notice(self.wire), "you -> MsgOther: hello")
+            self.assertEqual(notice(other), "Test -> you: hello")
+            third.send({"type": "ping", "nonce": 0x4D534731})
+            third.wait_pong(0x4D534731)
+            self.assertFalse([m for m in third.pending if "hello" in m.get("message", "")])
+
+            other.send({"type": "channel_chat", "text": ".r back", "global": True})
+            self.assertEqual(notice(other), "you -> Test: back")
+            self.assertEqual(notice(self.wire), "MsgOther -> you: back")
+
+            # Prefix, aliases and the slash router reach the same command.
+            self.wire.send({"type": "channel_chat", "text": ".w MsgOt prefix", "global": True})
+            self.assertEqual(notice(self.wire), "you -> MsgOther: prefix")
+            self.assertEqual(notice(other), "Test -> you: prefix")
+            self.wire.send({"type": "chat", "text": "/msg MsgOther slash"})
+            self.assertEqual(notice(self.wire), "you -> MsgOther: slash")
+            self.assertEqual(notice(other), "Test -> you: slash")
+
+            self.wire.send({"type": "channel_chat", "text": ".msg Test x", "global": True})
+            self.assertEqual(notice(self.wire), "You cannot message yourself.")
+            self.wire.send({"type": "channel_chat", "text": ".msg NobodyHere x", "global": True})
+            self.assertEqual(notice(self.wire), "NobodyHere is not online")
+            self.wire.send({"type": "channel_chat", "text": ".msg Msg x", "global": True})
+            self.assertEqual(notice(self.wire),
+                             "Several players match 'Msg': MsgOther, MsgThird.")
+            self.wire.send({"type": "channel_chat", "text": ".msg MsgOther", "global": True})
+            self.assertEqual(notice(self.wire), "Use /msg <player> <message>")
+            third.send({"type": "channel_chat", "text": ".r x", "global": True})
+            self.assertEqual(notice(third), "No one to reply to.")
+        finally:
+            other.close()
+            third.close()
+
+    def test_reconnect_token_replaces_a_stale_connection(self):
+        # After a server close the client opens several reconnect attempts at
+        # once; a hello carrying its reconnect token must take the account over
+        # instead of looping on the duplicate-name error.
+        first = Wire(self.port)
+        first.send({"type": "hello", "version": 4, "name": "ReconnectGuest"})
+        first.until("welcome")
+        second = Wire(self.port)
+        try:
+            second.send({"type": "hello", "version": 4, "name": "ReconnectGuest",
+                         "reconnect": "token"})
+            self.assertEqual(second.until("welcome")["player"]["name"], "ReconnectGuest")
+            closed = False
+            for _ in range(50):
+                try:
+                    first.recv()
+                except (EOFError, ConnectionResetError):
+                    closed = True
+                    break
+            self.assertTrue(closed)
+        finally:
+            second.close()
+            first.close()
+
+    def test_last_realm_is_reported_and_restored(self):
+        self.join(DIM)
+        self.stop_server()
+        self.start_server()
+        self.assertEqual(self.welcome["player"]["realm"], DIM)
+        self.assertEqual(self.join(DIM)["realm"], DIM)
+        # The Hub always restores read-only: /edit is never remembered.
+        self.join_edit()
+        self.stop_server()
+        self.start_server()
+        self.assertEqual(self.welcome["player"]["realm"], HALL)
+        self.assertFalse(self.join(HALL)["editable"])
+
+    def test_last_realm_falls_back_when_it_no_longer_resolves(self):
+        ident = self.welcome["player"]["id"]
+        self.join(DIM)
+        self.stop_server()
+        path = Path(self.tmp.name) / ("player.json" if ident == PLAYER else f"player-{ident}.json")
+        record = json.loads(path.read_text(encoding="utf-8"))
+        record["last_realm"] = "dimension:gone-realm-key"
+        path.write_text(json.dumps(record), encoding="utf-8")
+        self.start_server()
+        self.assertEqual(self.welcome["player"]["realm"], HALL)
 
     def test_reference_worlds_shop_and_leaderboard(self):
         self.wire.send({"type": "list_realms"})

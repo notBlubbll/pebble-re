@@ -194,6 +194,11 @@ def main(argv=None):
                         help="PEBBLE_LAYOUT for the launched client: streamed (default, "
                              "2496-block wrap), normal (1248-block wrap) or none (leave it "
                              "unset)")
+    parser.add_argument("--no-telemetry", action="store_true",
+                        help="set PEBBLE_NO_DIAGNOSTICS=1: the client sends no startup "
+                             "diagnostics, game-start, crash or report records at all "
+                             "(without it, --local lets the loopback web listener catch "
+                             "them; 2001 always opts out)")
     parser.add_argument("--reset-gpu", action="store_true",
                         help="2001 only: set PEBBLE_RESET_GPU=1 so a stuck gpu.lock / "
                              "gpu-attempts.txt retry state is cleared on this launch")
@@ -318,11 +323,20 @@ def main(argv=None):
     env["PEBBLE_ASSETS"] = str(args.assets)
     env["PEBBLE_HANDED_OFF"] = "1"  # keep the updater from handing off to the installed build
     env["PEBBLE_BROWSER_LOGIN"] = "0"
-    if target_build.id == "2001":
-        # Never report a private-server launch to the vendor's diagnostics
-        # endpoint (/api/startup/v1); the 2001 client also writes gpu.lock and
-        # gpu-attempts.txt into the saves root.
+    if args.no_telemetry:
         env["PEBBLE_NO_DIAGNOSTICS"] = "1"
+    elif args.local and target_build.id != "2001":
+        # In --local mode PEBBLE_WEB_URL points at our own web listener, so the
+        # startup diagnostics / game-start / crash / report records are caught
+        # locally (never the vendor); drop an inherited opt-out so they are.
+        env.pop("PEBBLE_NO_DIAGNOSTICS", None)
+    elif target_build.id == "2001":
+        # 2001 keeps its historical opt-out (its diagnostics path was never
+        # verified against our listener).
+        env["PEBBLE_NO_DIAGNOSTICS"] = "1"
+    if target_build.id == "2001":
+        # The 2001 client also writes gpu.lock and gpu-attempts.txt into the
+        # saves root.
         if args.reset_gpu:
             env["PEBBLE_RESET_GPU"] = "1"
     for key, value in (("PEBBLE_SERVER", args.server), ("PEBBLE_SERVER_NAME", args.server_name),

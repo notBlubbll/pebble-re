@@ -91,6 +91,16 @@ Server, reply:
  "reconnect":"<64 hex>","home_seed":"<u64>",
  "home_terrain":8,"mirror":false}
 ```
+`player.realm` is the account's remembered last realm, not always the Hall:
+the server stores it on every realm join (and on `leaving`/disconnect) and
+reports it on the next sign-in, falling back to the Hub when there is none or
+it no longer resolves. The Hub itself is always reported read-only (a Hall
+realm, never the `/edit` flag). The client is expected to answer with a `join`
+for the reported realm. A `/rejoin` command replies `Rejoining <realm>` and
+then closes the connection without a kick frame; the client reconnects with its
+token and follows this same welcome path, which is how a stuck death screen is
+cleared (a fresh `joined` on the same connection does not clear it).
+
 then `friends`, `roster`, `poses`; the client answers with `list_realms`,
 `get_progress`, `get_paintings`, `client_info`, `join`:
 ```json
@@ -123,6 +133,19 @@ A join is the client's loading screen: while it runs, the client stops sending
   server does not answer the duplicate, and a second `joined` makes the client
   discard its loaded world and request a fresh `get_block_snapshot` (observed:
   a 4.6 s freeze instead of 0.5 s).
+- A server-pushed `joined` (`.go`, `.visit`, `.home`, `.dim`) only makes the
+  client rebuild its world when the realm **kind** changes (Hall -> Home). For
+  a switch between two realms of the same kind (Home -> another player's Home)
+  the client keeps its old generated terrain, still peeks and edits the world it
+  already has, and applies the destination's snapshot on top of it (live: a
+  visitor stood inside solid blocks at the owner's water and its client synced
+  its own terrain into the owner's Home as `edit_blocks`). Both servers
+  therefore route a same-kind pushed switch through a reconnect and redirect
+  the client's next `join` to the destination (`pending_realm`) and, on the first pose in the new world, move the player next to the owner with a normal `teleported`.
+- A realm the server pushed is not *confirmed* until the client asks for it
+  with its own `join` (or the join is redirected from `pending_realm`);
+  `.tp <player>` refuses to move a player whose client has not confirmed the
+  realm yet, because the teleport would land inside the old world's blocks.
 - `get_block_snapshot` → the first `block_snapshot_cells` page answers in the
   same ballpark as `joined`; the remaining pages stream in one burst.
 - The dimension directory (`list_realms` → `realms` + `dimension_directory`,
@@ -370,8 +393,11 @@ reaches the server: the server resolves the name among online players (exact
 id, exact name, unique prefix), refuses a player in another realm
 (`<name> is not in this world.`), and answers the requester with the same
 `teleported` frame shape as the coordinate form (`target` is a three-number
-array) pointing one block beside the target's last pose, then
-`Teleported to <name>.`. It never emits `teleport_request`, never moves the
+array) pointing at the target's last pose (the cell the target stands in, so
+the arrival is never inside a wall or over a hole), then `Teleported to
+<name>.`. It also refuses while the requester's client has not confirmed the
+current realm (see Join timing): `Your client is still loading this world;
+wait a moment and try again.` It never emits `teleport_request`, never moves the
 target and never joins another realm. Unknown names answer `No player named
 <name>.`, ambiguous prefixes `Several players match '<name>': ...` (every
 match, sorted), and your own name `You cannot teleport to yourself.`. This has
@@ -428,7 +454,12 @@ redelivered after login. Friend lists include offline players, but currently
 use a hall realm placeholder for them and are capped at 64; paging and offline
 realm/presence semantics are not verified. Friend requests, lists, and chat still
 need testing with real clients on the local server. Direct messages and decline
-behavior are not implemented from verified wire evidence.
+behavior are not implemented from verified wire evidence. The local server does
+implement `/msg <player> <message>` (aliases `.message`, `.tell`, `.whisper`,
+`.w`, `.dm`) and `/r` as server-side chat commands, delivered as notice lines to
+exactly the sender and the recipient; this is not the client's vanilla
+direct-message path (that arm needs the direct-message capability latch, which
+the server does not set).
 
 The captured native `join_leave` notice was not visible in the local client.
 Build 1207 analysis found a join/leave-style notice formatter that suppresses its

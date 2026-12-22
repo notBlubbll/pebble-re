@@ -382,17 +382,41 @@ def mouse_move(hwnd, dx, dy=0, steps=20, interval=0.01):
              "--dy", str(dy), "--steps", str(steps), "--interval", _numbers(interval)])
 
 
-def click(hwnd, x=None, y=None):
-    """Post a left click at the window centre (or at client ``x``/``y``).
+def click(hwnd, x=None, y=None, right=False):
+    """Post a click at the window centre (or at client ``x``/``y``).
 
-    Uses posted ``WM_LBUTTONDOWN``/``WM_LBUTTONUP`` messages: the window is
-    never focused and the pointer never moves.
+    Uses posted ``WM_LBUTTONDOWN``/``WM_LBUTTONUP`` messages (``WM_RBUTTON*``
+    with ``right=True``): the window is never focused and the pointer never
+    moves.
     """
     argv = ["click", "--json", "--hwnd", str(hwnd)]
     if x is not None:
         argv += ["--x", str(x)]
     if y is not None:
         argv += ["--y", str(y)]
+    if right:
+        argv += ["--right"]
+    _events(argv)
+
+
+def drag(hwnd, x0=None, y0=None, x1=None, y1=None, dx=0, dy=0, steps=24, interval=0.01,
+         right=False):
+    """Post a left-button drag at client coordinates (no cursor, no focus).
+
+    From ``(x0, y0)`` (default: the window centre) to ``(x1, y1)``, or by
+    ``dx``/``dy`` when no end point is given: ``WM_MOUSEMOVE`` to the start,
+    ``WM_LBUTTONDOWN``, ``steps`` moves carrying ``MK_LBUTTON``, then
+    ``WM_LBUTTONUP``.
+    """
+    argv = ["drag", "--json", "--hwnd", str(hwnd)]
+    for name, value in (("x0", x0), ("y0", y0), ("x1", x1), ("y1", y1)):
+        if value is not None:
+            argv += [f"--{name}", str(value)]
+    if x1 is None and y1 is None:
+        argv += ["--dx", str(dx), "--dy", str(dy)]
+    argv += ["--steps", str(steps), "--interval", _numbers(interval)]
+    if right:
+        argv += ["--right"]
     _events(argv)
 
 
