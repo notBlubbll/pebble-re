@@ -87,6 +87,11 @@ Admin command: `.supporter <player> [tier]`, `.supporter off <player>`,
   game socket locally leaves website sign-in pointed at the official website.
   A custom server needs a local website implementation as well as both overrides
   for independent sign-in; setting `PEBBLE_SERVER` alone is not sufficient.
+  In 2103 the resolver is `FUN_1407a9150` (same file + env order).
+- The website half is HTTP, not the wire protocol: sign-in/device flow,
+  startup diagnostics, game-start/crash/report telemetry and the update check.
+  The nine routes, their shapes and where our servers store the diagnostic
+  records are in [`WEB_API.md`](WEB_API.md).
 
 The client dials the configured server at startup. Pointed at a plain-TCP listener it
 connected and closed without sending (TLS expected); pointed at a TLS listener with

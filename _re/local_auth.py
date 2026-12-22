@@ -13,6 +13,7 @@ import threading
 import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 
 try:
     from . import accounts
@@ -42,30 +43,58 @@ TELEMETRY_ROUTES = frozenset({"/api/startup/v1", "/api/game-start",
 # windows-x64 entry up in this map and does nothing when it is absent.
 LATEST_NO_UPDATE = {"platforms": {}}
 
-# Never write credentials or per-install identifiers to the telemetry log.
+# Redaction rules (documented in docs/protocol/WEB_API.md): credential-ish
+# keys are masked wherever they occur at any depth. The install id, build,
+# platform and graphics facts are kept - they name an install, not a person.
 REDACT_KEYS = frozenset({"token", "ticket", "password", "secret", "authorization",
-                        "cookie", "session", "install", "install_id", "installid",
-                        "devicecode", "usercode"})
+                        "cookie", "session", "reconnect", "devicecode", "usercode"})
+REDACTED = "<redacted>"
 
 MAX_TELEMETRY_BODY = 262144
 RECENT_LIMIT = 200
 
 
 def telemetry_dir():
-    """Where telemetry-*.log lives (shared with the C# admin API)."""
+    """Where the telemetry JSONL mirror lives."""
     override = os.environ.get("ZNW_TELEMETRY_DIR")
     if override:
         return override
     return os.path.join(os.getcwd(), "runtime", "logs")
 
 
-def redact(value, key=""):
-    """Recursively blank credential-ish fields; keeps the interesting facts."""
+def telemetry_db(directory=None):
+    """The sqlite database the records are persisted in.
+
+    The account DB when one is configured (the client's sign-in state already
+    lives there), else a telemetry DB next to the JSONL mirror.
+    """
+    return (os.environ.get("ZNW_TELEMETRY_DB")
+            or os.environ.get("PEBBLE_ACCOUNT_DB")
+            or os.path.join(directory or telemetry_dir(), "telemetry.sqlite3"))
+
+
+TELEMETRY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS telemetry (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    route TEXT NOT NULL,
+    account TEXT,
+    install_id TEXT,
+    build INTEGER,
+    platform TEXT,
+    payload TEXT NOT NULL,
+    received_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_telemetry_route ON telemetry(route, received_at DESC);
+"""
+
+
+def redact(value):
+    """Mask credentials recursively; keeps every other field verbatim."""
     if isinstance(value, dict):
-        return {k: ("<redacted>" if k.lower() in REDACT_KEYS else redact(v, k))
+        return {k: (REDACTED if k.lower() in REDACT_KEYS else redact(v))
                 for k, v in value.items()}
     if isinstance(value, list):
-        return [redact(v, key) for v in value]
+        return [redact(v) for v in value]
     return value
 
 
@@ -81,24 +110,51 @@ def parse_body(raw, content_type):
     return text if len(text) <= 4096 else text[:4096] + "…"
 
 
-class TelemetryLog:
-    """Append-only JSONL log plus a bounded in-memory tail."""
+def telemetry_record(route, method, remote, content_type, user_agent, raw):
+    """One caught record: the column values plus the redacted payload."""
+    body = parse_body(raw, content_type)
+    account = install = build = platform = None
+    if isinstance(body, dict):
+        account = body.get("username") or body.get("account") or body.get("player")
+        install = body.get("install") or body.get("install_id")
+        build = body.get("build") if isinstance(body.get("build"), int) else None
+        platform = body.get("platform")
+    return {"route": route, "method": method, "remote": remote,
+            "content_type": content_type, "user_agent": user_agent,
+            "account": account, "install": install, "build": build,
+            "platform": platform, "payload": body,
+            "received_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime())}
 
-    def __init__(self, directory=None, limit=RECENT_LIMIT):
+
+class TelemetryLog:
+    """JSONL mirror + sqlite persistence + a bounded in-memory tail."""
+
+    def __init__(self, directory=None, db_path=None, limit=RECENT_LIMIT):
         self.directory = directory
+        self.db_path = db_path
         self.recent = deque(maxlen=limit)
         self.lock = threading.Lock()
 
     def directory_path(self):
         return self.directory if self.directory is not None else telemetry_dir()
 
+    def database_path(self):
+        return self.db_path if self.db_path is not None else telemetry_db(self.directory_path())
+
     def path(self, when=None):
         stamp = time.strftime("%Y%m%d", time.localtime(when))
         return os.path.join(self.directory_path(), f"telemetry-{stamp}.log")
 
+    def connect(self):
+        path = self.database_path()
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        db = sqlite3.connect(path, timeout=10, isolation_level=None)
+        db.executescript(TELEMETRY_SCHEMA)
+        return db
+
     def add(self, entry):
         entry = dict(entry)
-        entry.setdefault("ts", time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()))
+        entry.setdefault("received_at", time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()))
         with self.lock:
             self.recent.append(entry)
             try:
@@ -106,13 +162,73 @@ class TelemetryLog:
                 with open(self.path(), "a", encoding="utf-8") as handle:
                     handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
             except OSError:
-                pass  # logging must never break the client's request
+                pass
+            try:
+                db = self.connect()
+                try:
+                    db.execute(
+                        "INSERT INTO telemetry(route, account, install_id, build,"
+                        " platform, payload, received_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (entry.get("route"), entry.get("account"), entry.get("install"),
+                         entry.get("build"), entry.get("platform"),
+                         json.dumps(entry.get("payload"), ensure_ascii=False),
+                         entry["received_at"]))
+                finally:
+                    db.close()
+            except sqlite3.Error:
+                pass  # persistence must never break the client's request
         return entry
 
-    def tail(self, limit=50):
-        with self.lock:
-            entries = list(self.recent)
-        return entries[-max(1, min(limit, RECENT_LIMIT)):]
+    @staticmethod
+    def _filters(since, route):
+        where, params = [], []
+        if since:
+            where.append("received_at >= ?")
+            params.append(since)
+        if route:
+            where.append("route = ?")
+            params.append(route)
+        return (" WHERE " + " AND ".join(where) if where else ""), params
+
+    def tail(self, limit=50, since=None, route=None):
+        limit = max(1, min(int(limit), 1000))
+        try:
+            db = self.connect()
+            try:
+                clause, params = self._filters(since, route)
+                rows = db.execute(
+                    "SELECT id, route, account, install_id, build, platform, payload,"
+                    " received_at FROM telemetry" + clause
+                    + " ORDER BY id DESC LIMIT ?", (*params, limit)).fetchall()
+            finally:
+                db.close()
+            entries = []
+            for row in reversed(rows):
+                payload = row[6]
+                try:
+                    payload = json.loads(payload)
+                except ValueError:
+                    pass
+                entries.append({"id": row[0], "route": row[1], "account": row[2],
+                                "install": row[3], "build": row[4], "platform": row[5],
+                                "payload": payload, "received_at": row[7]})
+            return entries
+        except sqlite3.Error:
+            with self.lock:
+                entries = list(self.recent)
+            return entries[-limit:]
+
+    def count(self, since=None, route=None):
+        try:
+            db = self.connect()
+            try:
+                clause, params = self._filters(since, route)
+                return db.execute("SELECT COUNT(*) FROM telemetry" + clause,
+                                  params).fetchone()[0]
+            finally:
+                db.close()
+        except sqlite3.Error:
+            return 0
 
 
 
@@ -211,11 +327,9 @@ class GuestLogin(BaseHTTPRequestHandler):
         if route in TELEMETRY_ROUTES:
             log = getattr(self.server, "telemetry", None)
             if log is not None:
-                log.add({"path": route, "method": self.command,
-                         "remote": self.client_address[0],
-                         "content_type": self.headers.get("Content-Type", ""),
-                         "user_agent": self.headers.get("User-Agent", ""),
-                         "body": parse_body(raw, self.headers.get("Content-Type"))})
+                log.add(telemetry_record(route, self.command, self.client_address[0],
+                                         self.headers.get("Content-Type", ""),
+                                         self.headers.get("User-Agent", ""), raw))
         if route == "/api/device/start":
             return self.reply(200, {"deviceCode": "local-device",
                                     "userCode": "LOCAL-01",
@@ -236,27 +350,27 @@ class GuestLogin(BaseHTTPRequestHandler):
         if (self.headers.get("Origin")
                 or self.headers.get("Host", "").split(":")[0] not in ("127.0.0.1", "localhost")):
             return self.reject_post(403, {"error": "local client only"})
-        raw = self.read_body() if self.command == "POST" else None
-        log = getattr(self.server, "telemetry", None)
-        if log is not None:
-            log.add({"path": "/api/latest", "method": self.command,
-                     "remote": self.client_address[0],
-                     "content_type": self.headers.get("Content-Type", ""),
-                     "user_agent": self.headers.get("User-Agent", ""),
-                     "body": parse_body(raw, self.headers.get("Content-Type"))})
+        if self.command == "POST":
+            self.read_body()
         return self.reply(200, LATEST_NO_UPDATE)
 
     def telemetry_tail(self):
         if (self.headers.get("Origin")
                 or self.headers.get("Host", "").split(":")[0] not in ("127.0.0.1", "localhost")):
             return self.reply(403, {"error": "local client only"})
-        limit = 50
-        match = re.search(r"[?&]limit=(\d+)", self.path)
-        if match:
-            limit = int(match.group(1))
+        query = parse_qs(urlsplit(self.path).query)
+        try:
+            limit = int((query.get("limit") or ["50"])[0])
+        except ValueError:
+            limit = 50
+        since = (query.get("since") or [None])[0]
+        route = (query.get("route") or [None])[0]
         log = getattr(self.server, "telemetry", None)
-        entries = log.tail(limit) if log is not None else []
-        return self.reply(200, {"entries": entries, "count": len(entries)})
+        entries = log.tail(limit, since, route) if log is not None else []
+        total = log.count(since, route) if log is not None else 0
+        return self.reply(200, {"entries": entries, "count": len(entries),
+                                "total": total, "limit": limit, "since": since,
+                                "route": route})
 
 
     def game_login(self):
@@ -290,11 +404,15 @@ def main():
     parser.add_argument("--telemetry-dir", default=None,
                         help="where telemetry-*.log is written (default: "
                              "$ZNW_TELEMETRY_DIR or ./runtime/logs)")
+    parser.add_argument("--telemetry-db", default=None,
+                        help="sqlite database for the caught records (default: "
+                             "$ZNW_TELEMETRY_DB, else $PEBBLE_ACCOUNT_DB, else "
+                             "<telemetry-dir>/telemetry.sqlite3)")
     args = parser.parse_args()
     server = ThreadingHTTPServer(("127.0.0.1", args.port), GuestLogin)
     server.account_db = os.environ.get("PEBBLE_ACCOUNT_DB")
     server.default_username = os.environ.get("PEBBLE_DEFAULT_USER") or "test"
-    server.telemetry = TelemetryLog(args.telemetry_dir)
+    server.telemetry = TelemetryLog(args.telemetry_dir, args.telemetry_db)
     online_url = os.environ.get("PEBBLE_ONLINE_URL")
     token_file = os.environ.get("PEBBLE_ADMIN_API_TOKEN_FILE")
     if online_url and token_file:

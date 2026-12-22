@@ -42,6 +42,13 @@ Local files / OS-side data: `shared-server.json`, `gpu.txt`, `startup.txt`,
 `%LOCALAPPDATA%\CrashDumps` is Windows Error Reporting's own local dump - the
 client uploads nothing there.
 
+The nine HTTP routes (`/api/device/start|poll|download`, `/api/game-login`,
+`/api/startup/v1`, `/api/game-start|crash|report`, `/api/latest`) and their
+request/response shapes are tabulated in
+[`docs/protocol/WEB_API.md`](../../protocol/WEB_API.md). Our servers answer
+them all: the C# `WebApi` (T-SQL `dbo.client_telemetry`) and the Python
+`_re/local_auth.py` (sqlite `telemetry`), each with `GET /v1/telemetry`.
+
 There is **no third-party analytics SDK and no hardcoded vendor IP**: the only
 dotted-quad literals in the whole image are `127.0.0.1` variants (a regex over
 all 54,910,976 bytes finds 12 x `127.0.0.1`, 1 x `127.0.0.12`, 1 x `27.0.0.1`),

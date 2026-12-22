@@ -485,15 +485,17 @@ are in [`docs/protocol/PROTOCOL.md`](../protocol/PROTOCOL.md) "Build 2001".
   the official website - a custom server has no upstream, and the official
   service must never be contacted by our tooling.
 - **Caught telemetry:** the four telemetry routes (startup diagnostics,
-  game-start, crash, report) plus `/api/latest` are written as redacted JSONL
-  to `runtime/logs/telemetry-YYYYMMDD.log` (`--telemetry-dir` or
-  `ZNW_TELEMETRY_DIR` overrides the directory; tokens, tickets, passwords and
-  the install id are replaced by `<redacted>`). `GET /v1/telemetry?limit=N`
-  on the same listener returns the recent entries, and the C# admin API
-  serves the same view at `GET /v1/telemetry` (it reads the log directory of
-  its own working tree). `/api/latest` answers `{"platforms": {}}` = nothing
-  newer, so the client never tries to download. Sign-in bodies are never
-  logged.
+  game-start, crash, report) are persisted in sqlite (`telemetry` table:
+  route, account, install id, build, platform, payload, received UTC) in
+  `$ZNW_TELEMETRY_DB`, else `$PEBBLE_ACCOUNT_DB`, else
+  `<telemetry dir>/telemetry.sqlite3` (`--telemetry-dir` / `--telemetry-db`);
+  a JSONL mirror is still written to `runtime/logs/telemetry-YYYYMMDD.log`.
+  `GET /v1/telemetry?limit=N&since=<iso>&route=/api/...` returns the recent
+  entries (newest first) with `count` and `total`. Credentials are masked
+  (`<redacted>`: password, ticket, token, reconnect, deviceCode, userCode,
+  authorization, cookie, session, secret) at any depth; sign-in bodies are
+  never recorded. `/api/latest` answers `{"platforms": {}}` = nothing newer,
+  so the client never tries to download.
 - **Default account:** 2001 has no title/"Play as" flow. On a fresh saves root
   it silently signs in with its built-in default account name `test` and joins
   a realm; the sign-in form appears only when an invalid remembered account is
