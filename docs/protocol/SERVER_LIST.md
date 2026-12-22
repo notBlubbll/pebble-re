@@ -33,19 +33,30 @@ The struct has no other field: the HLIL of `0x1407a9150` writes exactly nine
 slots (`name.ptr/len`, `address.ptr/len`, `website.ptr/len`, `build`) and the
 defaults above. There is no status, MOTD, icon or player-count slot.
 
-## 2. The `Servers` screen
+## 2. The `Servers` screen (pre-login listing)
 
 The multiplayer screen has the strings `Servers`, `Signing in as {name}`,
 `Play as {arg1}`, `Switch account`, `Forget login` (packed block at
-`0x142715a7c`, drawn at `0x1400ba225`). It is fed by the one configured server
+`0x142715a7c`, drawn at `0x1400ba225`), plus `Online ({arg1})`
+(`0x142715c00`) and the ping labels. It is fed by the one configured server
 above; no second source (recent-servers file, directory endpoint) was found:
 `get_servers`, `servers.json`, `last_server` and `server_list` do not occur in
 the image.
 
-The screen has no latency, player-count or MOTD text: the whole block is those
-five strings, and `latency` occurs in the image only in wgpu/Vulkan extension
-names, never as a UI label. The ping below is therefore not displayed as a
-millisecond figure.
+What the entry shows and where each element comes from:
+
+| element | source in 2103 | evidence |
+|---|---|---|
+| server name / address / website | `shared-server.json` or the three env overrides | section 1 |
+| picture | local asset `assets/textures/ui/server_pebble.png` (shipped; `package-manifest.json` lists it with SHA-256 `d2019442b66e9bd113bcb97928a025240d807b3bfe985bbf5cbfb7403a9f3bb0`); the client's string pool holds `ui/server_pebble` right before ` ms` and `-- ms` | manifest entry; string pool at `0x142deaf4b` |
+| ping | `N ms`, placeholder `-- ms`, measured client-side on the probe connection (section 3) | string pool ` ms` / `-- ms`; probe captures |
+| players | `Online ({arg1})` (`0x142715c00`) formatted at `0x1400b94fc` from a dword at `[client+0xb678]`; in the image that dword is the length of a 0x50-byte-entry name registry (ptr `+0xb670`) whose only writes are constants (0 at `0x1401a3f87`, `0x1401a5a62`; 4 at `0x140403dab`) | `field_xrefs.py 0xb678`; HLIL of `0x1404036e0` (world.rs) |
+
+The picture is never downloaded: the client's nine web routes are JSON API
+calls only (section 9), so an operator changes the listing picture by
+replacing `assets/textures/ui/server_pebble.png` in the install. There is no
+MOTD text on this screen and no icon field in the protocol: `motd` and
+`favicon` do not occur in the image, and `Pong` has no field for them.
 
 ## 3. Ping and pong: versioned record requests
 
@@ -104,8 +115,12 @@ closes, once every ~5 s while the server is selected
 ```
 
 The probe is always `PBSTATS\x01`, and the answer is always `PBSTATS\x02`.
-The older official-session captures (build 2026121207 clients) go straight
-from TLS to `hello`; their first ping comes after login (section 5).
+The listing shows this round trip as `N ms` (the ` ms` / `-- ms` labels that
+sit next to `ui/server_pebble` in the string pool) and `-- ms` until the first
+answer: the number is the client's own timer over the probe, never a value
+from the server. The older official-session captures (build 2026121207
+clients) go straight from TLS to `hello`; their first ping comes after login
+(section 5).
 
 ## 4. Before login: hello and welcome
 

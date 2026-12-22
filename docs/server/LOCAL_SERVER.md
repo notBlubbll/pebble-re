@@ -512,6 +512,25 @@ Still open (see Known limitations): the exact reply shapes of the new
 requests, the `request` echo question, and the 2001 block-edit
 acknowledgement/conflict behaviour.
 
+## Server listing (pre-login)
+
+The title-screen `Servers` entry is fed entirely by the client and its install,
+not by this server:
+
+- name, address and website come from `assets/shared-server.json` (or
+  `PEBBLE_SERVER_NAME` / `PEBBLE_SERVER` / `PEBBLE_WEB_URL`);
+- the picture is the shipped local texture `assets/textures/ui/server_pebble.png`
+  - an operator rebrands the entry by replacing that file; it is never
+  downloaded (the client has no HTTP route for images);
+- the ping (`N ms`, `-- ms` before the first answer) is the client's own round
+  trip over the pre-login probe. The server only has to answer it: a
+  short-lived connection carrying `{"type":"ping","nonce":5783276492835541761}`
+  (`PBSTATS\x01`) must get `{"type":"pong","nonce":5783276492835541762}` and
+  must not be answered with `Log in first.` or closed;
+- there is no server-supplied MOTD or player count before login: the only
+  pre-login frame in either direction is `ping`/`pong`, and `Pong` has one
+  field. The `Online ({arg1})` label is fed by client state.
+
 ## Known limitations
 
 - Private `/test` realm switching is **not implemented**. The local server
