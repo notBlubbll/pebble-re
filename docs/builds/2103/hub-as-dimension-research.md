@@ -118,6 +118,23 @@ static map (the source map only labels panic sites). **Unknown:** the precise
 store of the default; a runtime hook on the `portal_lead` serializer is the
 shortest way to find it.
 
+### Update (2026-12-22): the drawn default is the unbound lead, and Hall is skipped
+
+A live 2103 run with the `hub_portal` native hooks enabled (`--native-mods all`)
+still announced a freshly DRAWN Home portal as `{"realm":{"kind":"hall"},
+"open_both":false,"exit_open_both":true}` (no exit), so the hooks at
+`0x1402FC922` / `0x1402FA102` do not reach that default. Both sites are in
+`sub_1402f3e60` (0x1402F3E60-0x1402FD89A), which resolves realms and updates
+portal records (`client+0xd8c0`, stride 0x128, id at `+0xf0`) but only READS
+the destination caches (`client+0x6a48`, `client+0xe780`). The client also
+special-cases a `hall` destination in `sub_1404825e0` (portal use/preview): it
+builds no preview image (so the aperture shows the client's built-in Hall, and
+only `watch_realms` - poses - is sent) and sends no `join` on entry. A drawn
+Home portal therefore needs its default lead rewritten to the `zhub` dimension
+(with the Hall exit stand), not just the record's Hall key; a resolver-wide
+rewrite would also turn the Home's normal Hall exit into a dimension join and
+bring back the generated base around our deck.
+
 ## b. Who creates the portal, and whether the server can substitute the destination
 
 ### Frames
