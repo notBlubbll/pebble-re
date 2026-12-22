@@ -3555,11 +3555,18 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(self.wire.until("error"),
                          {"type": "error", "message": "\x01\x027Joining the Hub"})
 
-    def test_rejoin_kicks_and_rejoins_the_remembered_realm(self):
-        # A fresh `joined` on the same connection does not clear the 2103 death
-        # screen in game, and the death screen blocks chat, so /rejoin closes
-        # the connection and the client reconnects into its remembered realm.
+    def test_rejoin_reenters_the_current_realm_and_resets_a_dead_session(self):
+        # Alive: re-enter on the same connection with a fresh joined (the
+        # duplicate-join suppression must not swallow it).
         self.join(HALL)
+        self.wire.send({"type": "channel_chat", "text": ".rejoin", "global": True})
+        self.assertEqual(self.reply(), "Rejoining Hub")
+        self.assertEqual(self.wire.until("joined")["realm"], HALL)
+        # Idempotent.
+        self.wire.send({"type": "channel_chat", "text": ".rejoin", "global": True})
+        self.assertEqual(self.wire.until("joined")["realm"], HALL)
+        # Dead: a fresh joined does not clear the 2103 death screen in game, so
+        # the connection is reset and the client resumes with its token.
         self.wire.send({"type": "died", "cause": "test_fall"})
         self.wire.send({"type": "channel_chat", "text": ".rejoin", "global": True})
         # The notice is best effort: an abortive close can discard queued data.
@@ -3577,28 +3584,10 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(self.wire.until("welcome")["player"]["realm"], HALL)
         self.wire.send({"type": "join", "realm": HALL})
         self.assertEqual(self.wire.until("joined")["realm"], HALL)
-        # Repeatable, and the slash router forwards /rejoin to the same command.
-        self.wire.send({"type": "chat", "text": "/rejoin"})
-        try:
-            self.assertEqual(self.reply(), "Rejoining Hub")
-        except (EOFError, ConnectionResetError):
-            pass
-        with self.assertRaises((EOFError, ConnectionResetError)):
-            self.wire.recv()
-        self.wire.close()
-        # Home is remembered across the kick too.
-        self.wire = Wire(self.port)
-        self.wire.send({"type": "hello", "version": 4, "name": "Test"})
-        self.wire.until("welcome")
+        # Home is remembered across joins too.
         self.join(HOME)
-        self.wire.send({"type": "channel_chat", "text": ".rejoin", "global": True})
-        try:
-            self.assertEqual(self.reply(), "Rejoining Home")
-        except (EOFError, ConnectionResetError):
-            pass
-        with self.assertRaises((EOFError, ConnectionResetError)):
-            self.wire.recv()
-        self.wire.close()
+        self.assertEqual(json.loads((Path(self.tmp.name) / "player.json").read_text(
+            encoding="utf-8"))["last_realm"], "home:" + PLAYER)
 
     def test_msg_reaches_only_the_two_sessions_and_r_replies(self):
         def notice(wire):

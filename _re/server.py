@@ -8074,7 +8074,9 @@ def rejoin_command(c, state):
     state.pop("last_attacker", None)
     command_notice(c, state, f"Rejoining {realm_label(state, r)}")
     remember_last_realm(state.get("id"), r)
-    raise _RejoinKick()
+    if state.get("dead"):
+        raise _RejoinKick()
+    join_realm(c, state, r, force=True)
 
 
 def deliver_private_message(c, state, target, text):
@@ -8128,7 +8130,7 @@ def reply_command(c, state, text):
     deliver_private_message(c, state, target, text)
 
 
-def join_realm(c, state, r, hub_editable=None):
+def join_realm(c, state, r, hub_editable=None, force=False):
     with lock:
         portal_entry = is_hub_dimension(r)
         if portal_entry and HUB_PORTAL_ENTRY_JOINS_HALL:
@@ -8169,7 +8171,8 @@ def join_realm(c, state, r, hub_editable=None):
             request_slot_swap(c, state, "normal", r,
                               "Leaving your Creative Home - reconnecting to restore inventory.")
             return
-        if (state.get("joined") and previous is not None and previous == r
+        # force is /rejoin: an intentional re-entry of the SAME realm.
+        if (not force and state.get("joined") and previous is not None and previous == r
                 and not (is_hub(r)
                          and previous_hub_editable != state.get("hub_editable"))):
             # The 1602 client repeats its join right after a realm transition.
@@ -8185,7 +8188,7 @@ def join_realm(c, state, r, hub_editable=None):
         # Home portal exit itself, and only leaving the volume re-arms it.
         if isinstance(r, dict) and r.get("kind") == "hall":
             state["home_portal_armed"] = False
-        if previous != r:
+        if force or previous != r:
             state["pos"] = None
             # Portal claims are per realm; a rejoin re-announces them.
             state["claimed_portals"] = set()
@@ -8244,7 +8247,7 @@ def join_realm(c, state, r, hub_editable=None):
         # Only on an actual realm entry: the client sends a redundant `join`
         # right after walking through a portal, and the official server does
         # not replay twice for one entry.
-        if previous != r:
+        if force or previous != r:
             send_portal_snapshot(c, r, state["id"])
         send(c, {"type": "operator", "op": is_admin(state)})
         # Joining an ordinary world must not enforce a game mode; a Creative
