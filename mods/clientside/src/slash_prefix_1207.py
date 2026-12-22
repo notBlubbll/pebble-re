@@ -1955,10 +1955,15 @@ def _build_helper_2103(spawn=DEFAULT_HALL_SPAWN):
     a.jcc("85", "clear")               # jne clear
     a.jmp("hub_guard")
 
-    # --- /hall ------------------------------------------------------------- #
+    # --- /hall and /edit (length 5) --------------------------------------- #
     a.label("t_hall")
     a.emit("8b06")                     # mov eax, [rsi]
     a.emit("0d20202020")               # or
+    a.emit("3d2f656469")               # cmp eax, '/edi'
+    a.jcc("85", "t_hall_check")        # jne t_hall_check
+    a.lea("r11", "pending")            # arm the arrival snap, keep the line
+    a.jmp("arm_set")
+    a.label("t_hall_check")
     a.emit("3d2f68616c")               # cmp eax, '/hal'
     a.jcc("85", "clear")               # jne
     a.emit("0fb64604")                 # movzx eax, byte [rsi+4]
@@ -2056,6 +2061,7 @@ def _build_helper_2103(spawn=DEFAULT_HALL_SPAWN):
     a.emit("41c6430202")               # mov byte [r11+2], 2
     a.jmp("arm")
     a.label("arm")
+    a.label("arm_set")
     a.emit("6641c703" + struct.pack("<H", _ARM_TICKS).hex())     # mov word [r11], ARM_TICKS
     a.emit("c6062e")                   # mov byte [rsi], '.'
     a.jmp("resume")
@@ -2453,21 +2459,28 @@ def _make_shared_router_2103():
 
 
 def _make_trampoline_2103():
-    """Divert a bare `.hub` (non-slash text) to the helper's Hub guard."""
+    """Divert `.hub` to the Hub guard and `.edit` to the arrival-snap arm."""
     a = _Asm(_H2103["TRAMPOLINE_ADDRESS"])
-    a.emit("803e2e")                   # cmp byte [rsi], '.'
-    a.jcc8("75", "resume")             # jne resume
     a.emit("4883ff04")                 # cmp rdi, 4
-    a.jcc8("75", "resume")             # jne resume
+    a.jcc8("72", "resume")             # jb resume (the dword read needs 4 bytes)
     a.emit("8b06")                     # mov eax, [rsi]
     a.emit("0d20202020")               # or eax, 0x20202020
     a.emit("3d2e687562")               # cmp eax, '.hub'
+    a.jcc8("74", "hub_go")             # je hub_go
+    a.emit("4883ff05")                 # cmp rdi, 5
     a.jcc8("75", "resume")             # jne resume
+    a.emit("3d2e656469")               # cmp eax, '.edi'
+    a.jcc8("75", "resume")             # jne resume
+    a.lea("r11", "pending")            # arm the arrival snap, keep the line
+    a.jmp("arm_set")
+    a.label("hub_go")
     a.jmp("hub_guard")
     a.label("resume")
     a.jmp("restore_resume")
     return a.finish({"restore_resume": _h2103_at("resume"),
-                     "hub_guard": _h2103_at("hub_guard")})
+                     "hub_guard": _h2103_at("hub_guard"),
+                     "pending": _H2103["HELPER_DATA_ADDRESS"] + _H2103_DATA["pending"],
+                     "arm_set": _h2103_at("arm_set")})
 
 
 def _make_clear_stub_2103():
