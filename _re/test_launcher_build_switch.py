@@ -123,15 +123,16 @@ class LaunchEnvironmentTests(unittest.TestCase):
         def wait(self):
             return 0
 
-    def launch_env(self, extra):
+    def launch_env(self, extra, exe=None):
+        exe = exe or EXE_2001
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(launcher.pbmod, "apply_mods",
-                                  side_effect=lambda source, mods: (source, [])), \
+                                  side_effect=lambda source, mods, allow_mapped=False: (source, [])), \
                 mock.patch.object(launcher.memory_patch, "launch_patched",
                                   return_value=self.FakeGame()) as launch:
             code = launcher.main(
-                ["--launch", "--game", str(EXE_2001), "--assets",
-                 str(EXE_2001.parent / "assets"), "--saves", tmp,
+                ["--launch", "--game", str(exe), "--assets",
+                 str(exe.parent / "assets"), "--saves", tmp,
                  "--no-extra-mods", *extra])
             self.assertEqual(code, 0)
         return launch.call_args.args[2]
@@ -152,6 +153,21 @@ class LaunchEnvironmentTests(unittest.TestCase):
         env = self.launch_env(["--reset-gpu"])  # no --build: identify by SHA-256
         self.assertEqual(env["PEBBLE_NO_DIAGNOSTICS"], "1")
         self.assertEqual(env["PEBBLE_RESET_GPU"], "1")
+
+    @unittest.skipUnless(HAVE_2103, "2103 executable not installed")
+    def test_2103_local_catches_diagnostics_instead_of_disabling_them(self):
+        # --local points PEBBLE_WEB_URL at our own listener, so the records are
+        # caught there; an inherited opt-out is dropped.
+        with mock.patch.dict("os.environ", {"PEBBLE_NO_DIAGNOSTICS": "1"}):
+            env = self.launch_env(["--local", "--build", "2103"], exe=EXE_2103)
+        self.assertNotIn("PEBBLE_NO_DIAGNOSTICS", env)
+        self.assertEqual(env["PEBBLE_WEB_URL"], "http://127.0.0.1:28081")
+        self.assertEqual(env["PEBBLE_SERVER"], "127.0.0.1:28444")
+
+    @unittest.skipUnless(HAVE_2103, "2103 executable not installed")
+    def test_no_telemetry_opt_out(self):
+        env = self.launch_env(["--local", "--build", "2103", "--no-telemetry"], exe=EXE_2103)
+        self.assertEqual(env["PEBBLE_NO_DIAGNOSTICS"], "1")
 
 
 if __name__ == "__main__":
