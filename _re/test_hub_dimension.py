@@ -199,34 +199,48 @@ class HubDimension(unittest.TestCase):
 
         self.wire.send({"type": "chat", "text": ".edit"})
         joined = self.wire.until("joined")
-        self.assertEqual((joined["realm"], joined["editable"]), (HUB_DIM, True))
+        self.assertEqual((joined["realm"], joined["editable"]), (HALL, True))
         self.assertTrue(no_teleport(self.wire),
                         "no teleported after the zhub join (the 2103 client closes on it)")
 
         pos = [40, 70, 40]
-        self.wire.send({"type": "edit_blocks", "realm": HUB_DIM,
+        self.wire.send({"type": "edit_blocks", "realm": HALL,
                         "edits": [{"position": pos, "state": 128}]})
         self.assertEqual(self.wire.until("blocks_changed")["by"], PLAYER)
 
         other = self.client("Other")
         other.send({"type": "chat", "text": ".hub"})
         hub_joined = other.until("joined")
-        self.assertEqual((hub_joined["realm"], hub_joined["editable"]), (HUB_DIM, False))
+        self.assertEqual((hub_joined["realm"], hub_joined["editable"]), (HALL, False))
         self.assertTrue(no_teleport(other))
         self.assertIn(tuple(pos), self.snapshot(other, HUB_DIM))
 
         # /hub is read-only: the server acks the batch and corrects it.
-        other.send({"type": "edit_blocks", "realm": HUB_DIM,
+        other.send({"type": "edit_blocks", "realm": HALL,
                     "edits": [{"position": [41, 70, 40], "state": 128}]})
         self.assertEqual(other.until("blocks_changed")["by"], other.player_id)
         fix = other.until("blocks_changed")
         self.assertEqual(fix["by"], "")
         self.assertEqual(fix["edits"], [{"position": [41, 70, 40], "state": 0}])
+        self.assertEqual(other.until("error")["message"],
+                         "\x01\x027The Hub is read-only here; use /edit.")
 
-        # The old Hall alias serves the same record and the same edit.
-        other.send({"type": "join", "realm": HALL})
-        self.assertEqual(other.until("joined")["realm"], HALL)
+        # The old Hall alias (already this session's realm) serves the same
+        # record and the same edit.
         self.assertIn(tuple(pos), self.snapshot(other, HALL))
+
+    def test_portal_entry_flag(self):
+        # Default: entering through a portal that names zhub is the ordinary
+        # read-only dimension join.
+        self.wire.send({"type": "join", "realm": HUB_DIM})
+        joined = self.wire.until("joined")
+        self.assertEqual((joined["realm"], joined["editable"]), (HUB_DIM, False))
+        # Experimental flag: answer with the Hall-kind joined shape instead.
+        port, _ = self.server("portal-hall", {"PEBBLE_HUB_PORTAL_ENTRY_JOINS_HALL": "1"})
+        wire = self.client("Portal", port)
+        wire.send({"type": "join", "realm": HUB_DIM})
+        flagged = wire.until("joined")
+        self.assertEqual((flagged["realm"], flagged["editable"]), (HALL, False))
 
     def test_hub_peek_pages(self):
         self.wire.send({"type": "peek_realm", "request": 1, "realm": HUB_DIM,
@@ -269,6 +283,10 @@ class HubDimension(unittest.TestCase):
         lead = self.wire.until("portal_lead")
         self.assertEqual(opened["portal"]["shape"]["stands"], [[6, 70, 10]])
         self.assertEqual(lead["lead"]["realm"], HUB_DIM)
+        self.assertEqual(lead["lead"]["exit"],
+                         {"kind": "stand", "stands": [[64, 65, 64]], "axis": 1})
+        self.assertEqual((lead["lead"]["open_both"], lead["lead"]["exit_open_both"]),
+                         (True, False))
         self.assertEqual(self.wire.until("error")["message"],
                          "\x01\x027Hub portal opened at 6, 70, 10.")
 
@@ -313,7 +331,7 @@ class HubDimension(unittest.TestCase):
         other = self.client("Other", game_port)
         other.send({"type": "chat", "text": ".edit"})
         joined = other.until("joined")
-        self.assertEqual((joined["realm"], joined["editable"]), (HUB_DIM, True))
+        self.assertEqual((joined["realm"], joined["editable"]), (HALL, True))
         # Grants are in-memory: revoke takes effect immediately.
         self.assertEqual(request("POST", "/v1/admin/revoke",
                                  json.dumps({"name": "Other"}))[0], 200)

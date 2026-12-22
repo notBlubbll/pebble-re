@@ -211,9 +211,9 @@ class HallCommand(unittest.TestCase):
         self.assertNotIn("teleported", [m["type"] for m in self.wire.pending])
         self.wire.pending.clear()
 
-        self.join(".hub", HUB_DIM)
+        self.join(".hub", HALL)
         self.assertEqual(self.notice(), "Joining the Hub")
-        self.assertEqual(self.snapshot(HUB_DIM), HUB_RAW)
+        self.assertEqual(self.snapshot(HALL), HUB_RAW)
 
         # Slash form without the slash-prefix mod reaches the same command.
         self.join("/hall")
@@ -249,9 +249,9 @@ class HallCommand(unittest.TestCase):
         self.assertEqual(fix["edits"], [{"position": [5, 64, 5], "state": 192}])
         self.assertEqual(self.notice(), "The real Hall is read-only.")
 
-        self.join(".hub", HUB_DIM)
+        self.join(".hub", HALL)
         self.notice()
-        hub_raw = self.snapshot(HUB_DIM)
+        hub_raw = self.snapshot(HALL)
         self.assertNotIn((5, 64, 5), decode_cells(hub_raw))
         self.assertFalse((Path(self.tmp.name) / "s0" / "realm_hall_real-hall" / "edits.json").exists())
 
@@ -288,7 +288,7 @@ class HallCommand(unittest.TestCase):
         self.wire.send({"type": "join", "realm": HALL})
         joined = self.wire.until("joined")
         self.assertEqual(joined["realm"], HALL)
-        self.assertTrue(joined["editable"])
+        self.assertFalse(joined["editable"])
         self.assertEqual(self.snapshot(), HUB_RAW)
 
         # Explicit commands still work from the real Hall.

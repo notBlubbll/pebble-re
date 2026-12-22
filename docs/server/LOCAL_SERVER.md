@@ -93,19 +93,29 @@ The Hub is also served as a hidden dimension `{"kind":"dimension","key":"zhub"}`
 alias. The key is not `hub`: the 2103 client normalises a realm key of exactly
 `hub` to `hall`. It is omitted from the realm directory and the
 `.realm`/`.go`/`.random` resolvers but is joinable by name.
-`/hub` (`.hub`) joins it read-only (`editable:false`) with NO `teleported`
-after the join: the 2103 client closes the connection on an unsolicited
-bare-target teleport, so landing is client-side (the `/hub` snap). `/edit`
-(`.edit`) is admin-only (`Hub editing is admin-only.` otherwise) and joins it
-with `editable:true`; block and sign edits there are stored once and broadcast
-to every client in BOTH refs, while `/hub` acknowledges and reverts them with
-`The Hub is read-only here; use /edit.`. `/hubportal [x y z]` (`.hubportal`,
-admin debug) opens a stand portal in the current realm whose destination is
-`zhub` (default cell: 4 blocks ahead of the pose along its yaw, snapped to the
-floor) and replies `Hub portal opened at x, y, z.`.
+`/hub` (`.hub`) joins the Hub **Hall** read-only (`joined {"kind":"hall"}`,
+`seed:null`, `editable:false`) with NO `teleported` after the join: the 2103
+client closes the connection on an unsolicited bare-target teleport, so landing
+is client-side (the `/hub` snap). The Hall type is deliberate - the client
+renders its built-in Hall base under our overlay and never generates terrain
+around the deck. `/edit` (`.edit`) is admin-only (`Hub editing is admin-only.`
+otherwise) and joins the same Hall-kind realm with `editable:true`; block and
+sign edits there are stored once and broadcast to every client in BOTH refs,
+while a read-only Hub join acknowledges and reverts them with
+`The Hub is read-only here; use /edit.`. The old `{"kind":"hall"}` alias is the
+same read-only view. A portal join naming the dimension is read-only too; with
+the experimental `PEBBLE_HUB_PORTAL_ENTRY_JOINS_HALL=1` it is answered with the
+Hall-kind `joined` instead (unproven on a real client).
+`/hubportal [x y z]` (`.hubportal`, admin debug) opens a stand portal in the
+current realm whose lead is the `zhub` dimension with the Hall exit stand
+(`{"exit":{"kind":"stand","stands":[[64,65,64]],"axis":1},"open_both":true,
+"exit_open_both":false}`; default cell: 4 blocks ahead of the pose along its
+yaw, snapped to the floor) and replies `Hub portal opened at x, y, z.`.
 A `peek_realm` for `zhub` pages OUR merged map nearest-first with an opaque
 `next` cursor; the page size is `PEBBLE_HUB_PEEK_PAGE` (default 64) and can be
 changed at runtime through `GET`/`POST /v1/hub/peek_page` on the admin API.
+`GET /v1/admin/list` and `POST /v1/admin/grant`/`revoke` manage in-memory
+operator grants (lost on restart).
 
 The client's Hall world is 128x128x127: Hall snapshot cells must stay within
 x/z `0..127` and y `1..127`, sorted by x/y/z, and avoid block id 9 (bedrock)

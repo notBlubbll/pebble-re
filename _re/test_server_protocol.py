@@ -157,6 +157,23 @@ class ServerProtocol(unittest.TestCase):
         self.stop_server()
         self.tmp.cleanup()
 
+    def join_edit(self):
+        """Join OUR Hub as the admin-editable hall (the /edit path)."""
+        self.join(HALL)
+        self.wire.send({"type": "chat", "text": ".edit"})
+        msg = self.wire.until("joined")
+        # Consume the command notice but keep the join payload frames (signs,
+        # portal snapshot, operator, clock) available to the test.
+        kept = []
+        while True:
+            frame = self.wire.recv()
+            if frame["type"] == "error":
+                self.assertTrue("Joining the Hub in edit mode" in frame.get("message", ""), frame)
+                break
+            kept.append(frame)
+        self.wire.pending = self.wire.pending + kept
+        return msg
+
     def join(self, realm):
         self.wire.send({"type": "join", "realm": realm})
         msg = self.wire.until("joined")
@@ -234,7 +251,8 @@ class ServerProtocol(unittest.TestCase):
             self.assertEqual(welcome["player"]["name"], "FreshGuest")
             self.assertNotEqual(welcome["player"]["id"], PLAYER)
             other.send({"type": "join", "realm": HALL})
-            self.assertTrue(other.until("joined")["editable"])
+            # The Hub Hall alias is read-only unless /edit was used.
+            self.assertFalse(other.until("joined")["editable"])
         finally:
             if other:
                 other.close()
@@ -859,7 +877,7 @@ class ServerProtocol(unittest.TestCase):
             other.close()
 
     def test_hall_join_pushes_signs_and_accepts_hall_edits(self):
-        self.join(HALL)
+        self.join_edit()
         self.assertEqual(self.wire.until("signs"),
                          {"type": "signs", "realm": HALL,
                           "revision": 0, "entries": [], "next": None})
@@ -885,7 +903,7 @@ class ServerProtocol(unittest.TestCase):
                                             "sign": None})
 
     def test_hub_signs_broadcast_persist_across_restart_and_real_hall_rejects(self):
-        self.join(HALL)
+        self.join_edit()
         first = self.wire.until("signs")
         self.assertEqual(first, {"type": "signs", "realm": HALL,
                                  "revision": 0, "entries": [], "next": None})
@@ -911,7 +929,7 @@ class ServerProtocol(unittest.TestCase):
         # The Hub sign survives a server restart and is pushed on the next join.
         self.stop_server()
         self.start_server()
-        self.join(HALL)
+        self.join_edit()
         replay = self.wire.until("signs")
         self.assertEqual(replay["revision"], 1)
         self.assertEqual(replay["entries"], [expected_entry])
@@ -928,7 +946,7 @@ class ServerProtocol(unittest.TestCase):
         self.wire = Wire(self.port)
         self.wire.send({"type": "hello", "version": 4, "name": "Test"})
         self.wire.until("welcome")
-        self.join(HALL)
+        self.join_edit()
         self.assertEqual(self.wire.until("signs")["entries"], [expected_entry])
         # The real Hall stays read-only: no sign edit is accepted there.
         self.wire.send({"type": "chat", "text": ".hall"})
@@ -954,7 +972,7 @@ class ServerProtocol(unittest.TestCase):
         expected 0 as "unknown" (last writer wins, every player may edit signs
         there anyway) while a non-zero expected is still checked.
         """
-        self.join(HALL)
+        self.join_edit()
         self.wire.until("signs")
         pos = [23, 66, 23]
         sign = {"facing": 2, "mount": 0, "elevation": 0,
@@ -2600,7 +2618,7 @@ class ServerProtocol(unittest.TestCase):
 
         hall = self.join(HALL)
         self.assertIsNone(hall["seed"])
-        self.assertTrue(hall["editable"])
+        self.assertFalse(hall["editable"])
         joined = self.join(DIM)
         self.assertEqual((joined["seed"], joined["terrain"]), (42, 9))
         self.assertEqual(self.snapshot(DIM)[1], b"")
@@ -2784,7 +2802,7 @@ class ServerProtocol(unittest.TestCase):
     def test_hall_snapshot_and_unsupported_preview_keep_connection_alive(self):
         hall = self.join(HALL)
         self.assertIsNone(hall["seed"])
-        self.assertTrue(hall["editable"])
+        self.assertFalse(hall["editable"])
         revision, cells = self.snapshot(HALL)
         self.assertEqual(revision, hall["revision"])
         self.assertEqual(cells, base64.b64decode(self.hall_cells.read_text().strip()))
@@ -2801,7 +2819,7 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(self.join(HOME)["realm"], HOME)
 
     def test_hall_edits_persist_in_additional_snapshot_pages(self):
-        hall = self.join(HALL)
+        hall = self.join_edit()
         original = base64.b64decode(self.hall_cells.read_text().strip())
         edit = {"position": [123, 65, 456], "state": 2501}
         self.wire.send({"type": "edit_blocks", "realm": HALL, "edits": [edit]})
@@ -2810,7 +2828,7 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(self.snapshot(HALL)[1], original + struct.pack("<HHBH", 123, 456, 65, 2501))
         self.stop_server()
         self.start_server()
-        self.assertEqual(self.join(HALL)["revision"], changed["revision"])
+        self.assertEqual(self.join_edit()["revision"], changed["revision"])
         self.assertEqual(self.snapshot(HALL)[1], original + struct.pack("<HHBH", 123, 456, 65, 2501))
 
     def test_sorted_hall_snapshot_fast_path_merges_edits(self):
@@ -2820,7 +2838,7 @@ class ServerProtocol(unittest.TestCase):
                        for x, y, z, state in cells)
         self.hall_cells.write_text(base64.b64encode(raw).decode(), encoding="utf-8")
         self.start_server()
-        self.join(HALL)
+        self.join_edit()
         revision, data = self.snapshot(HALL)
         self.assertEqual(data, raw)
         self.wire.send({"type": "edit_blocks", "realm": HALL, "edits": [
@@ -2846,7 +2864,7 @@ class ServerProtocol(unittest.TestCase):
                        for x, y, z, state in cells)
         self.hall_cells.write_text(base64.b64encode(raw).decode(), encoding="utf-8")
         self.start_server()
-        self.join(HALL)
+        self.join_edit()
         revision, data = self.snapshot(HALL)
         ordered = sorted(cells, key=lambda cell: (cell[0], cell[1], cell[2]))
         expected = b"".join(struct.pack("<HHBH", x, z, y, state)
@@ -2922,7 +2940,7 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(self.reply(), "Seed: 42")
 
     def test_realm_edits_are_stored_in_per_realm_folders(self):
-        self.join(HALL)
+        self.join_edit()
         self.wire.send({"type": "edit_blocks", "realm": HALL, "edits": [
             {"position": [1, 2, 3], "state": 64}]})
         self.wire.until("blocks_changed")
@@ -3206,7 +3224,7 @@ class ServerProtocol(unittest.TestCase):
                 w.close()
 
     def test_placing_block_on_halfblock_targets_cell_above(self):
-        self.join(HALL)
+        self.join_edit()
         self.wire.send({"type": "edit_blocks", "realm": HALL, "edits": [
             {"position": [2, 65, 3], "state": 528}]})
         changed = self.wire.until("blocks_changed")
@@ -3240,7 +3258,7 @@ class ServerProtocol(unittest.TestCase):
                          "Use /speed <1-5>.")
 
     def test_worldedit_pos_and_set_commands(self):
-        self.join(HALL)
+        self.join_edit()
         self.wire.send({"type": "edit_blocks", "realm": HALL, "edits": [
             {"position": [1, 2, 3], "state": 13600, "material": 56320}]})
         self.wire.until("blocks_changed")
@@ -3445,13 +3463,13 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(self.wire.until("error"),
                          {"type": "error", "message": "\x01\x027Joining Home"})
         self.wire.send({"type": "channel_chat", "text": ".hub", "global": True})
-        self.assertEqual(self.wire.until("joined")["realm"], HUB_DIM)
+        self.assertEqual(self.wire.until("joined")["realm"], HALL)
         self.assertEqual(self.wire.until("error"),
                          {"type": "error", "message": "\x01\x027Joining the Hub"})
         self.wire.send({"type": "channel_chat", "text": ".seed", "global": True})
         self.assertEqual(self.wire.until("error"),
                          {"type": "error",
-                          "message": "\x01\x027Seed: none (the Hub has no terrain seed)."})
+                          "message": "\x01\x027Seed: none (the Hall has no seed)."})
         # Command replies never carry the legacy CHEATS sender name.
         self.wire.send({"type": "ping", "nonce": 0x48454144})
         self.wire.wait_pong(0x48454144)
@@ -3489,19 +3507,18 @@ class ServerProtocol(unittest.TestCase):
                 self.wire.send({"type": "channel_chat", "text": ".seed", "global": True})
                 self.assertEqual(self.wire.until(frame_type), frame)
                 if env.get("PEBBLE_COMMAND_NOTICE") == "cheats":
-                    # /hub switches from the Hall alias to the hidden Hub
-                    # dimension: one join is replayed, then the notice.
+                    # Already in the Hall: /hub only changes read-only state it
+                    # already has, so the join is a no-op - no second joined.
                     mark = len(self.wire.pending)
                     self.wire.send({"type": "channel_chat", "text": ".hub", "global": True})
                     self.wire.send({"type": "ping", "nonce": 0x48554200})
                     self.wire.wait_pong(0x48554200)
                     frames = self.wire.pending[mark:]
                     self.assertIn({"type": "styled_chat",
-                                   "from": {"id": "f" * 32, "name": "CHEATS", "realm": HUB_DIM},
+                                   "from": {"id": "f" * 32, "name": "CHEATS", "realm": HALL},
                                    "text": "Joining the Hub", "global": False,
                                    "style": "pebble"}, frames)
-                    joined = [m for m in frames if m["type"] == "joined"]
-                    self.assertEqual([m["realm"] for m in joined], [HUB_DIM])
+                    self.assertEqual([m for m in frames if m["type"] == "joined"], [])
 
     def test_reference_worlds_shop_and_leaderboard(self):
         self.wire.send({"type": "list_realms"})
