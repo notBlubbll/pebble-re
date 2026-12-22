@@ -119,3 +119,88 @@ malformed variant can kill the connection). What we send is documented in
 [`PROTOCOL.md`](../../protocol/PROTOCOL.md) section "Supporter accounts"
 (`tier_cape`, `shop_grants`, the gold `name_styles` style) from a per-account
 record managed with `.supporter` (admin only).
+
+## 7. Second pass: exact shapes and the one crash source
+
+> Binary Ninja 5.3.9757; all VAs in the 2103 exe `3781888a...`.
+
+### 7.1 Dispatch table
+
+The message dispatcher (`0x1403d3590`) switches on the tag through the
+190-entry jump table at `0x1426f7fd0` (`_re/dump_dispatch_table.py`):
+`supporter_reward` (94) -> `0x1403dae4a`, `shop_grants` (95) ->
+`0x1403d4f88`, `tier_cape` (102) -> `0x1403d4ac5`, `wearing` (103) ->
+`0x1403d48cf`.
+
+### 7.2 `supporter_reward` has no payload and is the "premium" switch
+
+`0x1403dae4a` is six instructions:
+
+```
+mov rax, qword [rsp+0x40]      ; client
+mov byte [rax+0xc952], 1       ; supporter state on
+jmp 0x1403eb780               ; epilogue
+```
+
+`[client+0xc952]` is exactly what the kofi_reward tick checks
+(`0x140407110`: `if (*(arg1+0xc952) == 0) return;` then
+`sub_140bb9260(arg1+0xd310)` / `sub_140bb8d60`). The serde field table has no
+record between `to_supporter` (`0x142e302c0`, supporter_direct_chat) and
+`grants` (`0x142e30310`, shop_grants), so the variant has no named fields -
+send `{"type":"supporter_reward"}`.
+
+### 7.3 `tier_cape.cape` is TierCape { early_days, pebble }
+
+`0x14121cba0` (enum deserializer): `lea rax,[0x142e2c8d0]`,
+`mov [rsp+0x28], 2`, `lea r8,[0x142e2c8b8]` ("TierCape"), `r9d = 8`. The list
+at `0x142e2c8d0` is `("early_days",10), ("pebble",6)`. **`gold` is not a
+TierCape** - it is not accepted by this enum.
+
+### 7.4 `wearing[].cape` is the 7-variant Cape enum
+
+The name parser at `0x1412249c0` maps `none`->0, `plain`->1, `gold`->2,
+`early_days`->3, `pebble`->4, `snowfall`->5, `dungeon`->6 (e.g.
+`0x1412249d2 cmp dword [rdx], 0x646c6f67` = "gold" -> `[rax+1] = 2`; the
+reverse mapping is at `0x141224ac0`). The roster's `cape:"gold"` is therefore
+valid, and the client itself sends `{"type":"wearing","cape":"none"}` on join.
+
+### 7.5 `name_styles`
+
+`NameStyle` at `0x142e2c7a0`: `plain`, `gold`, `pebble`. The gold style was
+captured from the official server and is what the roster sends for supporters.
+
+### 7.6 `shop_grants` is the crash source (wire test)
+
+The element type is `ShopGrant` (`struct ShopGrant with 3 elements`,
+`0x142eed998`); the `grants` field record is `0x142e30318`. The embedded
+catalogue (`0x142dc5800`) deserializes into the same type and every grant
+there is exactly `{"item": "<name>", "n": 1}` - so `{item, n}` is the wire
+shape. But the client resolves `item` against the shop's own vocabulary
+(`0x1407d19b0`: `item:` aliases, `cosmetic:` names via `0x1414a2400`, and the
+literal `cape:snowfall`), and a raw grant delivered outside a shop session
+does not survive.
+
+Proven on a throwaway 2103 client against an isolated local stack
+(`_re/supporter_prove.py`, 10 s after every frame, process liveness +
+Application Error log):
+
+| frame | result |
+|---|---|
+| `{"type":"supporter_reward"}` | accepted, no disconnect |
+| `{"type":"tier_cape","cape":"early_days"}` | accepted, no disconnect |
+| `{"type":"tier_cape","cape":"pebble"}` | accepted, no disconnect |
+| `{"type":"shop_grants","grants":[{"item":"cape:snowfall","n":1}]}` | **client dropped the connection 4 ms later and entered a reconnect loop** |
+
+Server log: `20:23:14.724 S>C {"type":"shop_grants",...}` then `20:23:14.728
+close`, `20:23:15.023 hello (reconnect)` - the client reconnects deliberately
+(the "Reconnecting to check the fitted tool." path), and the reconnect then
+closes again. That reconnect path is where the reported `0xc0000005` at
+`0x1403ee176` happened in the user's game.
+
+### 7.7 Item presentation (why no grants are needed)
+
+The item display function maps cape `0x129` variant 0..3 to Gold/Early Days/
+Pebble/Snowfall Cape, `0x160` to "Golden Pickaxe", `0x23b` to "Golden Trophy"
+and `0xf` to "Gold Supporter Pouch"; `0x140bb9680` retints the worn cape with
+the gold material pigment once `[client+0xc952]` is set. The gold look is thus
+driven by `supporter_reward`, not by item grants.

@@ -840,21 +840,23 @@ def save_player(ident, p):
     os.replace(tmp, player_path(ident))
 
 # ---- supporter ("premium" / Ko-fi) ----------------------------------------
-# The 2103 client gets supporter content as ordinary server messages:
-# `tier_cape` (one field, cape) selects the tier cape, `shop_grants` (one
-# field, grants) hands the account its items exactly like a shop purchase.
-# The client owns the presentation and the one-shot save flags
-# (kofi_reward_received, kofi_trophy_received, tier_capes_received,
-# shop_received); the server records what it already granted so a reconnect
-# does not hand the same reward out twice.
+# Shapes proven from the 2103 client (docs/builds/2103/supporter-packets.md):
+# `tier_cape.cape` is a TierCape enum with exactly two variants, `early_days`
+# and `pebble` (serde variant table 0x142e2c8d0 - there is NO gold tier cape);
+# `supporter_reward` is the frame that sets the client's supporter state
+# (handler 0x1403dae4a -> [client+0xc952] = 1) which the kofi_reward tick
+# (0x140407110) uses to apply the gold cape pigment and the reward items; the
+# gold chat name is the `name_styles` style `gold` (NameStyle is
+# plain/gold/pebble). `shop_grants` is NOT sent: the grant element is a
+# ShopGrant the client resolves against the shop vocabulary, and a raw
+# `{"item": ..., "n": ...}` grant makes the client drop and reconnect.
 SUPPORTERS_PATH = os.path.join(STATE, "supporters.json")
+# tier -> (tier cape or None, send supporter_reward)
 SUPPORTER_TIERS = {
-    "supporter": ("gold", ["cape:gold", "item:supporter_pouch",
-                           "item:golden_pickaxe", "item:trophy_gold"]),
-    "early_days": ("early_days", ["cape:early_days"]),
-    "pebble": ("pebble", ["cape:pebble"]),
-    "all": ("gold", ["cape:gold", "item:supporter_pouch", "item:golden_pickaxe",
-                     "item:trophy_gold", "cape:early_days", "cape:pebble"]),
+    "supporter": (None, True),
+    "early_days": ("early_days", False),
+    "pebble": ("pebble", False),
+    "all": ("pebble", True),
 }
 
 def load_supporters():
@@ -881,34 +883,29 @@ def persist_supporter(ident, record):
         save_supporters(all_records)
 
 def send_supporter_frames(c, state, grants=True):
-    """The frames the official server sends for a supporter account.
+    """The supporter frames our server sends, from the per-account record.
 
-    `grants` sends only rewards not delivered yet; the tier cape is re-sent
-    on every join because it is presentation, not a grant.
+    `tier_cape` is presentation (a TierCape enum value, re-sent on every join);
+    `supporter_reward` sets the client's supporter state and is also re-sent on
+    every join because a fresh client process starts with the flag clear.
+    The `grants` argument is kept for callers; no `shop_grants` is sent.
     """
     record = state.get("supporter")
     if not isinstance(record, dict):
         return
-    send(c, {"type": "tier_cape", "cape": record.get("cape") or "gold"})
-    if not grants or not state.get("id"):
-        return
-    _cape, catalog = SUPPORTER_TIERS.get(record.get("tier"), SUPPORTER_TIERS["supporter"])
-    granted = record.setdefault("granted", [])
-    fresh = [g for g in catalog if g not in granted]
-    if not fresh:
-        return
-    send(c, {"type": "shop_grants", "grants": [{"item": g, "n": 1} for g in fresh]})
-    granted.extend(fresh)
-    persist_supporter(state["id"], record)
+    cape, reward = SUPPORTER_TIERS.get(record.get("tier"), SUPPORTER_TIERS["supporter"])
+    cape = record.get("cape") if record.get("cape") in ("early_days", "pebble") else cape
+    if cape:
+        send(c, {"type": "tier_cape", "cape": cape})
+    if reward:
+        send(c, {"type": "supporter_reward"})
 
 def grant_supporter(c, state, tier):
     if tier not in SUPPORTER_TIERS:
         tier = "supporter"
-    cape, catalog = SUPPORTER_TIERS[tier]
-    previous = state.get("supporter") if isinstance(state.get("supporter"), dict) else {}
+    cape, _reward = SUPPORTER_TIERS[tier]
     record = {"tier": tier, "cape": cape,
-              "since": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-              "granted": [g for g in previous.get("granted", []) if g in catalog]}
+              "since": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
     state["supporter"] = record
     send_supporter_frames(c, state, grants=True)
     broadcast_roster()
@@ -916,6 +913,41 @@ def grant_supporter(c, state, tier):
 def revoke_supporter(state):
     state["supporter"] = None
     broadcast_roster()
+
+def supporter_raw_command(c, state, parts, arg_text):
+    """`.supporterraw <player> <json>` - debug: send one exact frame to a player.
+
+    Admin-only; used to prove each supporter frame alone on a throwaway client.
+    """
+    if not is_admin(state):
+        command_notice(c, state, "That command is admin-only.")
+        return
+    bits = arg_text.split(None, 1)
+    if len(parts) < 3 or len(bits) < 2:
+        command_notice(c, state, "use .supporterraw <player> <json frame>")
+        return
+    target_name, payload = parts[1], bits[1]
+    try:
+        frame = json.loads(payload)
+    except ValueError as exc:
+        command_notice(c, state, f"bad json: {exc}")
+        return
+    if not isinstance(frame, dict) or not frame.get("type"):
+        command_notice(c, state, "frame needs a type")
+        return
+    with lock:
+        target = next((s for s in SESSIONS.values()
+                       if str(s.get("name", "")).casefold() == target_name.casefold()), None)
+        conn = CLIENTS.get(target.get("id")) if target else None
+    if target is None:
+        command_notice(c, state, f"No player named {target_name}.")
+        return
+    if conn is None:
+        command_notice(c, state, f"{target.get('name')} is not connected.")
+        return
+    send(conn, frame)
+    command_notice(c, state, f"Sent {frame.get('type')} to {target.get('name')}.")
+
 
 def supporter_command(c, state, parts, arg_text):
     if not is_admin(state):
@@ -929,8 +961,7 @@ def supporter_command(c, state, parts, arg_text):
             if not isinstance(record, dict):
                 continue
             name = (peers.get(ident) or {}).get("name") or ident
-            lines.append(f"{name}: {record.get('tier')} since {str(record.get('since'))[:10]} "
-                         f"({len(record.get('granted') or [])} granted)")
+            lines.append(f"{name}: {record.get('tier')} since {str(record.get('since'))[:10]}")
         command_notice(c, state, "\n".join(lines) if lines else "No supporters.")
         return
     revoke = parts[1] in ("off", "remove", "revoke") or (
@@ -5155,6 +5186,8 @@ def dot_command(c, state, text):
         command_notice(c, state, "inventory grants need the proxy; the local server can .d")
     elif head == ".supporter":
         supporter_command(c, state, parts, arg_text)
+    elif head == ".supporterraw":
+        supporter_raw_command(c, state, parts, arg_text)
     elif head == ".lock":
         chest_lock_command(c, state, parts)
     else:

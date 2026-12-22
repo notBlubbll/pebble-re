@@ -151,7 +151,7 @@ likewise a proxy-injected local game-mode command, not a stock 1602 arm.
 The server's supporter command (`.supporter <player> [tier]`,
 `.supporter off <player>`, `.supporter list`, admin only) is documented in
 [`MOD_COMMANDS.md`](MOD_COMMANDS.md); it sends the client's own
-`tier_cape`/`shop_grants` frames, it is not a stock command.
+`supporter_reward`/`tier_cape` frames, it is not a stock command.
 
 ## Built-in help table (1207; absent in 1602)
 

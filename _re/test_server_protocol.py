@@ -1341,15 +1341,17 @@ class ServerProtocol(unittest.TestCase):
                 self.assertIn("Gave supporter supporter to Test", frame["message"])
                 break
             frames.append(frame)
-        self.assertTrue(any(f["type"] == "tier_cape" and f.get("cape") == "gold"
-                            for f in frames), frames)
-        grants = [f for f in frames if f["type"] == "shop_grants"]
-        self.assertTrue(grants and {"item:trophy_gold"} <= {g["item"]
-                        for g in grants[0]["grants"]}, frames)
+        # The only supporter frames the 2103 client accepts: supporter_reward
+        # (sets the client's supporter state) and a valid TierCape value. No
+        # tier_cape for the gold membership (TierCape is early_days/pebble)
+        # and no shop_grants (an unresolved grant drops the connection).
+        self.assertTrue(any(f["type"] == "supporter_reward" for f in frames), frames)
+        self.assertFalse(any(f["type"] == "tier_cape" for f in frames), frames)
+        self.assertFalse(any(f["type"] == "shop_grants" for f in frames), frames)
         stored = json.loads((Path(self.tmp.name) / "supporters.json").read_text(encoding="utf-8"))
         self.assertEqual(stored[PLAYER]["tier"], "supporter")
 
-        # A reconnect replays the cape (presentation) but never the items.
+        # A reconnect replays the same presentation frames.
         self.wire.send({"type": "join", "realm": HALL})
         self.wire.send({"type": "ping", "nonce": 0x53555050})
         frames = []
@@ -1358,7 +1360,19 @@ class ServerProtocol(unittest.TestCase):
             if frame["type"] == "pong" and frame.get("nonce") == 0x53555050:
                 break
             frames.append(frame)
-        self.assertTrue(any(f["type"] == "tier_cape" for f in frames), frames)
+        self.assertTrue(any(f["type"] == "supporter_reward" for f in frames), frames)
+
+        # The tier capes carry the only valid TierCape values.
+        self.wire.send({"type": "chat", "text": ".supporter Test early_days"})
+        frames = []
+        while True:
+            frame = self.wire.recv()
+            if frame["type"] == "error":
+                self.assertIn("Gave early_days supporter to Test", frame["message"])
+                break
+            frames.append(frame)
+        self.assertTrue(any(f["type"] == "tier_cape" and f.get("cape") == "early_days"
+                            for f in frames), frames)
         self.assertFalse(any(f["type"] == "shop_grants" for f in frames), frames)
 
         other = Wire(self.port)

@@ -204,12 +204,15 @@ validation, world state, and damage it chooses to send.
 
 - Grants are stored per account (`supporters.json` in the local server state,
   the account's player JSON in the C# server) and survive restarts.
-- On grant (and on every later join) the server sends the frames the official
-  server uses for supporter content: `tier_cape` with the tier's cape, and a
-  one-time `shop_grants` with the reward items (`cape:gold`,
-  `item:supporter_pouch`, `item:golden_pickaxe`, `item:trophy_gold` for the
-  `supporter` tier). The client applies them itself (gold cape, gold name in
-  the `name_styles` roster, rewards in the inventory and its save flags).
+- On grant (and on every later join) the server sends only the frames the 2103
+  client is proven to accept: `supporter_reward` (no payload - it sets the
+  client's supporter state, which drives the gold name pigment, the gold cape
+  and the reward items) and, for the tier-cap tiers, `tier_cape` with a valid
+  `TierCape` value (`early_days` or `pebble`; there is no gold tier cape). The
+  gold chat name comes from the `name_styles` roster style `gold`.
+- `shop_grants` is deliberately not sent: a raw `{"item":..,"n":..}` grant
+  makes the client drop the connection and reconnect ("Reconnecting to check
+  the fitted tool."), which is the path that crashed it.
 - Non-admins get `That command is admin-only.`; unknown tiers list the valid
   ones; an offline or unknown player is refused.
 - What is proven and what is not: see
