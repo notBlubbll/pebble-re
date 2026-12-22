@@ -6174,12 +6174,23 @@ def handle(c, addr):
                         state["supporter"] = load_supporters().get(ident)
                         state["save_in_flight"] = False
                     CLIENTS[ident], SESSIONS[ident] = c, state
+                    # A token hello resumes the remembered realm directly; a
+                    # token-less sign-in is welcomed in the Hub and moved to the
+                    # remembered realm right after its first join (the 2103 client
+                    # dropped its connection about a second after a welcome that
+                    # named a Home, 2026-12-22).
+                    wr = welcome_realm(state)
+                    state["auto_realm"] = None
+                    if (first_hello and not isinstance(state.get("pending_realm"), dict)
+                            and msg.get("reconnect") is None and not is_hub(wr)):
+                        state["auto_realm"] = wr
+                        wr = {"kind": "hall"}
                     # Complete registration and the announcement atomically so
                     # a later connection cannot receive an earlier join notice
                     # (or any broadcast before its own welcome).
                     send(c, {"type": "welcome", "version": 4,
                              "player": {"id": state["id"], "name": state["name"],
-                                        "realm": welcome_realm(state)},
+                                        "realm": wr},
                              "reconnect": reconnect, "home_seed": home_seed(state["id"]),
                              "home_terrain": wire_terrain(home_terrain(state["id"]), state), "mirror": SERVER_MIRROR})
                     send_friend_lists(state, page=True)
@@ -6210,6 +6221,14 @@ def handle(c, addr):
                     open_hall_home_portal(c, state, target)
                 else:
                     join_realm(c, state, target)
+                # A token-less sign-in lands in the Hub first and is moved to
+                # its remembered realm right after that first join; a client
+                # that asks for another realm first is left where it asked to be.
+                auto = state.pop("auto_realm", None)
+                if (isinstance(auto, dict) and state.get("joined")
+                        and is_hub(state.get("realm"))):
+                    join_realm(c, state, auto, server_push=True)
+                    command_notice(c, state, f"Joining {realm_label(state, auto)}")
             elif t == "peek_realm":
                 r = msg.get("realm") or realm
                 if isinstance(r, dict) and is_hub_dimension(r):
