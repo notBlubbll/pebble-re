@@ -144,6 +144,19 @@ once per realm (`realm_entry`): it carries the revision read from
 state files. A `join` for the realm the session is already in is a no-op (the
 client repeats it after a transition; a second `joined` makes it reload the
 world), and each real join logs `join <realm> for <name> in <ms> ms`.
+The account's last realm is remembered in its player record (`last_realm`,
+written on every realm join and on `leaving`/disconnect) and reported as
+`welcome.player.realm`, so the next sign-in returns to where the player left
+instead of the Hub. A realm that no longer resolves (a dimension gone from the
+directory, a foreign Home without a record) falls back to the Hub, and the Hub
+always restores read-only (never `/edit`); the first login still starts in the
+Hub. `/rejoin` (`.rejoin`) replies `Rejoining <realm>`, clears the server-side
+dead state and closes the connection (no kick frame) so the client reconnects
+and re-joins its remembered realm - a fresh `joined` on the same connection did
+not clear the 2103 death screen in game, and the death screen blocks chat;
+`.msg <player> <text>` (aliases `.message`, `.tell`,
+`.whisper`, `.w`, `.dm`) and `.r <text>` send private notice lines to exactly
+the two involved sessions.
 Day lock is on by default outside the Hall
 (`PEBBLE_DAY_LOCK=0` disables it); the Hall has no automatic day-lock loop and
 other realms only re-send the day clock every 120 s. `.time`/`.day`/`.night`
@@ -464,6 +477,16 @@ are in [`docs/protocol/PROTOCOL.md`](../protocol/PROTOCOL.md) "Build 2001".
   `/api/game-crash` and `/api/game-report` locally. Nothing is forwarded to
   the official website - a custom server has no upstream, and the official
   service must never be contacted by our tooling.
+- **Caught telemetry:** the four telemetry routes (startup diagnostics,
+  game-start, crash, report) plus `/api/latest` are written as redacted JSONL
+  to `runtime/logs/telemetry-YYYYMMDD.log` (`--telemetry-dir` or
+  `ZNW_TELEMETRY_DIR` overrides the directory; tokens, tickets, passwords and
+  the install id are replaced by `<redacted>`). `GET /v1/telemetry?limit=N`
+  on the same listener returns the recent entries, and the C# admin API
+  serves the same view at `GET /v1/telemetry` (it reads the log directory of
+  its own working tree). `/api/latest` answers `{"platforms": {}}` = nothing
+  newer, so the client never tries to download. Sign-in bodies are never
+  logged.
 - **Default account:** 2001 has no title/"Play as" flow. On a fresh saves root
   it silently signs in with its built-in default account name `test` and joins
   a realm; the sign-in form appears only when an invalid remembered account is

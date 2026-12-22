@@ -1,15 +1,19 @@
 """Network-isolated tests; never submit credentials to the real website."""
 import http.client
 import json
+import tempfile
 import threading
 import unittest
+from pathlib import Path
 
-from _re.local_auth import GuestLogin, ThreadingHTTPServer
+from _re.local_auth import GuestLogin, TelemetryLog, ThreadingHTTPServer
 
 
 class LocalAuthTests(unittest.TestCase):
     def setUp(self):
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), GuestLogin)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.server.telemetry = TelemetryLog(self.tmp.name)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
 
@@ -17,6 +21,7 @@ class LocalAuthTests(unittest.TestCase):
         self.server.shutdown()
         self.thread.join()
         self.server.server_close()
+        self.tmp.cleanup()
 
     def request(self, payload, headers=None, path="/api/game-login"):
         conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
@@ -89,6 +94,51 @@ class LocalAuthTests(unittest.TestCase):
                 response = conn.getresponse()
                 self.assertEqual(response.status, 204)
                 self.assertEqual(response.read(), b"")
+            finally:
+                conn.close()
+
+    def test_telemetry_is_caught_redacted_and_never_forwarded(self):
+        payload = {"install": "0123456789abcdef", "build": 2026122103,
+                   "platform": "windows-x64", "events": [{"kind": "first_frame"}],
+                   "ticket": "pb_deadbeef", "nested": {"password": "hunter2", "scale": 1.5}}
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
+        try:
+            conn.request("POST", "/api/game-start", json.dumps(payload),
+                         {"Content-Type": "application/json"})
+            response = conn.getresponse()
+            self.assertEqual(response.status, 204)
+            self.assertEqual(response.read(), b"")
+        finally:
+            conn.close()
+        status, tail = self.get("/v1/telemetry")
+        self.assertEqual(status, 200)
+        self.assertEqual(tail["count"], 1)
+        entry = tail["entries"][0]
+        self.assertEqual(entry["path"], "/api/game-start")
+        self.assertEqual(entry["body"]["build"], 2026122103)
+        self.assertEqual(entry["body"]["events"], [{"kind": "first_frame"}])
+        self.assertEqual(entry["body"]["install"], "<redacted>")
+        self.assertEqual(entry["body"]["ticket"], "<redacted>")
+        self.assertEqual(entry["body"]["nested"], {"password": "<redacted>", "scale": 1.5})
+        logs = list(Path(self.tmp.name).glob("telemetry-*.log"))
+        self.assertEqual(len(logs), 1)
+        self.assertEqual(json.loads(logs[0].read_text(encoding="utf-8").splitlines()[0]),
+                         entry)
+
+    def test_sign_in_is_never_logged(self):
+        self.request({"username": "OfflinePlayer", "password": "not-a-real-password"})
+        _, tail = self.get("/v1/telemetry")
+        self.assertEqual(tail["entries"], [])
+
+    def test_update_check_answers_nothing_newer(self):
+        for method in ("GET", "POST"):
+            conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
+            try:
+                conn.request(method, "/api/latest", "" if method == "GET" else "{}",
+                             {"Content-Type": "application/json"})
+                response = conn.getresponse()
+                self.assertEqual(response.status, 200)
+                self.assertEqual(json.loads(response.read()), {"platforms": {}})
             finally:
                 conn.close()
 
