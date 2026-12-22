@@ -304,12 +304,15 @@ following server-side mechanisms:
   `PEBBLE_SYNC_PICKUP=1` (the default); `=0` is only for isolation testing.
 - `PEBBLE_SYNC_SIM`: **keep**. The 2026121602 client still speaks
   `mob_frame`, `mob_roles`, `living_mobs`, `clock` and `shots`; this is a
-  multi-client emulation feature, not a client workaround. In the Hub the
-  relayed `mob_frame` drops `full`/`folk`/`folk_gone`/`shops` (noises and events
-  still relay, and `mobs` is relayed): the fixed shopkeepers keep their
-  points, while the single Hub mob authority's creature state is shared. The
-  `0x11` potling cycle goes only to that authority and is resent after a
-  handover.
+  multi-client emulation feature, not a client workaround. In the Hub there is
+  no client mob authority any more: `mob_roles` names no player (empty
+  `authority`, all peers listed), the server runs the Hub clock
+  (`Features/HubClock.cs`; `lead:false` to every client, `snap:true` on join),
+  a Hub client's `clock`/`mob_frame` is not relayed, and the `0x11` potling
+  cycle is broadcast to every ready Hub client (idempotent cycle,
+  deterministic ids). `mob_hit` still relays to the other Hub clients (except
+  hits on invulnerable potling ids) and the `0x12` kill marker goes to all.
+  Other realms keep the authority relay.
 - `SUMMON_SYNC_NONCE`: **keep the server-side nonce**. The 1602
   `summon-1602` clientside mod handles `/summon <mob>` / `.s <mob>` for the
   27 known 1602 mob kinds `0..26`, spawns locally through `0x140CD6670` and
@@ -318,12 +321,16 @@ following server-side mechanisms:
    `.s item ...` still reaches the proxy's summon-item mirror.
 - **Hall snowman and other Hub markers:** server-owned clientside mods in
   `znw_pb-server/mods` (marker bytes `0x01 0x10..0x1F`). The snowman marker is
-  the C# server's; the Python parity server sends the `0x11` potling cycle to
-  the Hub authority when `PEBBLE_HUB_POTLINGS=1` (default off). See
+  the C# server's; the Python parity server broadcasts the `0x11` potling cycle
+  to every ready Hub client when `PEBBLE_HUB_POTLINGS=1` (default off). See
   `znw_pb-server/mods/README.md`.
 - Pose/`poses_moving` relay: **keep**. Both `pose` and `pose_motion` still
   exist in 1602 and head pitch travels in `motion`. With the server's +1
   `PBMOTN` reply the clientside `pose-motion` NOP mod is **redundant**.
+  The relay is throttled (`PEBBLE_POSE_MOVING_HZ` default 5,
+  `PEBBLE_POSE_IDLE_HZ` default 1; 0 = unthrottled, 20 = old cadence): the
+  latest pose is batched, never reordered, and joins/teleports/rest poses go
+  out immediately.
 - Chat channels: **keep the server-side +1 `PBCHST` reply**. It sets the
   1602 channel-chat latch (`client+0xB982`), so the clientside `chat-channels`
   NOP mod is **redundant** with this server; the untagged `chat` fallback is

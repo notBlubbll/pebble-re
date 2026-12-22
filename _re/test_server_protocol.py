@@ -1912,8 +1912,13 @@ class ServerProtocol(unittest.TestCase):
         self.extra_env = {"PEBBLE_SYNC_SIM": "1", "PEBBLE_JOIN_NOTICE": "styled"}
         self.start_server()
         self.join(HALL)
-        self.assertEqual(self.wire.until("mob_roles")["authority"], PLAYER)
-        self.assertTrue(self.wire.until("clock")["lead"])
+        # The Hub has no client authority: no player is named and every client
+        # follows the server-authored clock.
+        self.assertEqual(self.wire.until("mob_roles")["authority"], "")
+        join_clock = self.wire.until("clock")
+        self.assertFalse(join_clock["lead"])
+        self.assertTrue(join_clock["snap"])
+        self.assertIsInstance(join_clock["clock"], dict)
         clock = {"time": 100.5, "sky": 0, "left": 4.0, "spell": False, "spell_left": 0.0}
         self.wire.send({"type": "clock", "clock": clock})
         self.wire.send({"type": "ping", "nonce": 119})
@@ -1926,33 +1931,23 @@ class ServerProtocol(unittest.TestCase):
             other.send({"type": "join", "realm": HALL})
             other.until("joined")
             roles = other.until("mob_roles")
-            self.assertEqual((roles["authority"], set(roles["peers"])), (PLAYER, {PLAYER, other_id}))
+            self.assertEqual((roles["authority"], set(roles["peers"])), ("", {PLAYER, other_id}))
             follower_clock = other.until("clock")
-            self.assertEqual((follower_clock["lead"], follower_clock["clock"], follower_clock["snap"]),
-                             (False, clock, True))
+            self.assertEqual((follower_clock["lead"], follower_clock["snap"]), (False, True))
+            self.assertIsInstance(follower_clock["clock"], dict)
             self.wire.until("mob_roles")
+            # A Hub client's clock and mob_frame are not relayed: the server
+            # owns the Hub's clock and creatures.
             other.send({"type": "clock", "clock": dict(clock, time=999.0)})
             other.send({"type": "mob_frame", "frame": {"t": 99, "town": True}})
             self.wire.send({"type": "ping", "nonce": 120})
             while True:
                 msg = self.wire.recv()
-                self.assertNotIn(msg.get("type"), ("clock", "mob_frame"))
+                self.assertNotIn(msg.get("type"), ("mob_frame",))
+                if msg.get("type") == "clock":
+                    self.assertNotEqual(msg["clock"]["time"], 999.0)
                 if msg.get("type") == "pong" and msg.get("nonce") == 120:
                     break
-            clock = dict(clock, time=101.0)
-            self.wire.send({"type": "clock", "clock": clock})
-            self.assertEqual(other.until("clock")["clock"], clock)
-            frame = {"t": 1, "full": True, "town": True, "mobs": "synthetic",
-                     "notes": [["unverified"]],
-                     "folk": "Rk9MSw==", "folk_gone": ["folk-id"],
-                     "shops": [{"p": [2592, 4160, 3936], "k": 6, "seed": 1213547091,
-                                "w": 0, "sold": 0}]}
-            self.wire.send({"type": "mob_frame", "frame": frame})
-            msg = other.until("mob_frame")
-            # Hub frames keep the mob list but drop full (the folk latch flag),
-            # folk, folk_gone and shops.
-            self.assertEqual((msg["realm"], msg["frame"], msg["notes"]),
-                             (HALL, {"t": 1, "town": True, "mobs": "synthetic"}, []))
             hit = {"i": 1, "damage": 2, "from": [1.0, 2.0, 3.0]}
             other.send({"type": "mob_hit", "hit": hit})
             hit_msg = self.wire.until("mob_hit")
@@ -1966,23 +1961,19 @@ class ServerProtocol(unittest.TestCase):
                 self.assertNotEqual(msg.get("type"), "mob_hit")
                 if msg.get("type") == "pong" and msg.get("nonce") == 122:
                     break
+            # Leaving the Hub never hands authority to the remaining player.
             self.join(HOME)
-            self.assertEqual(other.until("mob_roles")["authority"], other_id)
-            promoted = other.until("clock")
-            self.assertEqual((promoted["lead"], promoted["clock"]), (True, clock))
-            self.wire.send({"type": "mob_frame", "frame": {"t": 2, "town": True}})
+            self.assertEqual(other.until("mob_roles")["authority"], "")
+            remaining_clock = other.until("clock")
+            self.assertFalse(remaining_clock["lead"])
+            # Outside the Hub the relay is unchanged: both join Home and the
+            # single authority's frame is relayed.
+            other.send({"type": "join", "realm": HOME})
+            other.until("joined")
             other.send({"type": "ping", "nonce": 121})
             while True:
                 msg = other.recv()
-                self.assertNotEqual(msg.get("type"), "mob_frame")
                 if msg.get("type") == "pong" and msg.get("nonce") == 121:
-                    break
-            other.send({"type": "join", "realm": HOME})
-            other.until("joined")
-            other.send({"type": "ping", "nonce": 123})
-            while True:
-                msg = other.recv()
-                if msg.get("type") == "pong" and msg.get("nonce") == 123:
                     break
             self.wire.send({"type": "mob_frame", "frame": {
                 "t": 3, "full": True, "town": True, "folk": "Rk9MSw==",
@@ -2014,9 +2005,13 @@ class ServerProtocol(unittest.TestCase):
             frame = {"t": 5, "town": True, "mobs": "abc",
                      "notes": [["peer-id", [note]]]}
             self.wire.send({"type": "mob_frame", "frame": frame})
-            relayed = other.until("mob_frame")
-            self.assertEqual(relayed["frame"], {"t": 5, "town": True, "mobs": "abc"})
-            self.assertEqual(relayed["notes"], [note])
+            # The Hub has no client authority: a Hub mob_frame is not relayed.
+            other.send({"type": "ping", "nonce": 213})
+            while True:
+                msg = other.recv()
+                self.assertNotEqual(msg.get("type"), "mob_frame")
+                if msg.get("type") == "pong" and msg.get("nonce") == 213:
+                    break
             shots = [{"kind": "arrow", "position": [1.0, 2.0, 3.0],
                       "velocity": [0.0, 1.0, 0.0]}]
             self.wire.send({"type": "shots", "shots": shots})
@@ -2084,7 +2079,7 @@ class ServerProtocol(unittest.TestCase):
         self.extra_env = {"PEBBLE_SYNC_SIM": "1", "PEBBLE_JOIN_NOTICE": "styled"}
         self.start_server()
         self.join(HALL)
-        self.assertEqual(self.wire.until("mob_roles")["authority"], PLAYER)
+        self.assertEqual(self.wire.until("mob_roles")["authority"], "")
         self.wire.until("clock")
         other = Wire(self.port)
         try:
@@ -2093,11 +2088,10 @@ class ServerProtocol(unittest.TestCase):
             other.send({"type": "join", "realm": HALL})
             other.until("joined")
             roles = other.until("mob_roles")
-            self.assertEqual(roles["authority"], PLAYER)
+            self.assertEqual(roles["authority"], "")
             self.wire.until("mob_roles")
-            # The 1602 client asks for simulation authority after a join.  In
-            # the Hub that must not demote the parked client: a demoted
-            # follower drops the Hub creatures it owns locally.
+            # The 1602 client asks for simulation authority after a join, but
+            # the Hub has no authority to hand out: no roles are resent.
             other.send({"type": "ping", "nonce": 0x53594E43})
             other.send({"type": "ping", "nonce": 88})
             while True:
@@ -2105,16 +2099,14 @@ class ServerProtocol(unittest.TestCase):
                 self.assertNotEqual(msg.get("type"), "mob_roles")
                 if msg.get("type") == "pong" and msg.get("nonce") == 88:
                     break
-            # Hub frames keep the authority's mob list; the full flag and the
-            # shopkeeper folk/shops state stay local. Noises still relay.
-            frame = {"t": 7, "full": True, "town": True, "mobs": "pig",
-                     "folk": "Rk9MSw==", "folk_gone": ["x"], "shops": [],
-                     "noises": [{"n": "slime_squish"}]}
-            self.wire.send({"type": "mob_frame", "frame": frame})
-            relayed = other.until("mob_frame")
-            self.assertEqual(relayed["frame"],
-                             {"t": 7, "town": True, "mobs": "pig",
-                              "noises": [{"n": "slime_squish"}]})
+            # A Hub mob_frame is not relayed either.
+            self.wire.send({"type": "mob_frame", "frame": {"t": 7, "town": True, "mobs": "pig"}})
+            other.send({"type": "ping", "nonce": 89})
+            while True:
+                msg = other.recv()
+                self.assertNotEqual(msg.get("type"), "mob_frame")
+                if msg.get("type") == "pong" and msg.get("nonce") == 89:
+                    break
             # Outside the Hub the authority handoff still happens.
             self.join(HOME)
             other.send({"type": "join", "realm": HOME})
@@ -3201,7 +3193,8 @@ class ServerProtocol(unittest.TestCase):
         self.stop_server()
         self.extra_env = {"PEBBLE_SYNC_SIM": "1", "PEBBLE_JOIN_NOTICE": "styled"}
         self.start_server()
-        self.join(HALL)
+        # A non-Hub realm: the Hub names no authority any more.
+        self.join(HOME)
         self.assertEqual(self.wire.until("mob_roles")["authority"], PLAYER)
         self.wire.until("clock")
         peers = []
@@ -3213,13 +3206,13 @@ class ServerProtocol(unittest.TestCase):
                 w.send({"type": "hello", "version": 4, "name": name})
                 ident = w.until("welcome")["player"]["id"]
                 peer_ids.append(ident)
-                w.send({"type": "join", "realm": HALL})
+                w.send({"type": "join", "realm": HOME})
                 w.until("joined")
                 roles = w.until("mob_roles")
                 self.assertEqual(roles["authority"], PLAYER)
                 self.assertEqual(roles["peers"], sorted(roles["peers"]))
             remaining = sorted(peer_ids)
-            self.join(HOME)
+            self.join(DIM)
             seen = []
             for w, _name in peers:
                 while True:

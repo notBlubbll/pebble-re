@@ -171,6 +171,12 @@ contain account credentials and personal game data; do not publish it.
   The local server relays a batched `poses_moving` snapshot of all visible
   realm players with parallel `motions` and wraps yaw modulo 2π; bare `pose`
   frames use normalized yaw too. Verified between real clients.
+  The batch is throttled: the server keeps only the latest pose of each
+  player and flushes at `poseMovingHz` (default 5) while a player moves and
+  `poseIdleHz` (default 1) otherwise (`PEBBLE_POSE_MOVING_HZ` /
+  `PEBBLE_POSE_IDLE_HZ`; 0 disables the throttle, 20 restores the old
+  cadence). Joins, realm changes, teleports/respawns and the final resting
+  pose are relayed immediately, and the per-player order is never inverted.
   In 1602 the `PBMOTN` v4 latch is `client+0xb94a` and the pose builder branches
   on it at `0x1403b786d` (`75 0e`). With the server's `+1` pong the branch is not
   taken and `pose_motion` is emitted natively, so the packaged `pose-motion`
@@ -540,20 +546,24 @@ it (`hubSnowmanSteer: false`). An old client ignores `W` (its handler needs the
 longer S/M payload), so a new server never moves an old client's snowman by
 teleport.
 
-Hub creatures follow the mob authority: the `0x11` potling cycle is sent ONLY
-to OUR Hub's current mob authority (the client that just received the `clock`
-`lead:true` flag); if there is no authority there are no potlings. The message
+Hub creatures are server-owned and identical on every client: OUR Hub has NO
+client mob authority any more. `mob_roles` for a Hub realm names no player
+(`authority` is the empty string, `peers` is every joined peer id, sorted) and
+every Hub client gets the server-authored `clock` with `lead:false`
+(`snap:true` on join). The server runs the Hub clock itself: the Hall keeps its
+fixed midnight `time` 18000, `sky` cycles 0/1/2 and `spell`/`spell_left` are
+the weather spell counters (the C# `HubClock`; the exact client weather state
+machine is not reverse-engineered, so the phase lengths are modelled). The
+`0x11` potling cycle is sent to EVERY ready non-spectator Hub client; it
 carries the full cycle number after `C<letter>#`, e.g. `0x01 0x11 CB#00000001`,
-and that client spawns potlings with the deterministic record id
-`0x70000000 | (cycle & 0x7ffff) << 9 | site << 8 | ring`. On an authority
-change the new authority gets the current cycle again, and the cycle number
-advances only on the 60 s boundary. A `mob_hit` on those ids from any client is
-relayed by the server to every other client in the Hub. Shopkeeper folk state
-stays client-local: the Hub relay drops `folk`, `folk_gone` and `shops` from
-`mob_frame`s. `mobs` and `full` ARE relayed: the Hub has one authority and its
-frame is the shared creature state. Noises and events still sync. A join ping
-never changes the Hub's simulation authority. The `0x12` kill marker goes to
-every Hub client.
+and every client runs the same idempotent cycle and spawns potlings with the
+deterministic record id `0x70000000 | (cycle & 0x7ffff) << 9 | site << 8 | ring`.
+The cycle number advances only on the 60 s boundary; joins resend the current
+cycle. No `mob_frame` from a Hub client is relayed (the server owns the
+creatures), so shopkeepers stay client-placed and no client can re-home them.
+A `mob_hit` on a Hub potling id is dropped (potlings are invulnerable); any
+other Hub `mob_hit` is relayed to the other clients. The `0x12` kill marker goes
+to every Hub client. No authority hand-off logic runs for Hub realms.
 
 The Hub server drops `mob_hit` frames whose id is a Hub potling id instead of
 relaying them (`0x70000000` tag, ring 0..9), so a potling cannot be hurt
@@ -613,20 +623,15 @@ the server picks a random remaining active peer as the new authority. Peer id
 lists are sorted like the official server. Every authority change sends a
 `clock` snapshot with the new `lead` flag to all peers, and new followers
 receive one as well, so clients switch simulation and frame ingestion cleanly.
-In OUR Hub a join never changes the authority: the joining client's
-summon-sync ping is ignored there and the previous leader is kept while it is
-present. The Hub's Hall alias and its hidden `zhub` dimension share ONE
-authority (the realm key is the same).
-The server relays captured clock and mob-frame shapes to peers and sends peer
-mob hits to the authority. In the Hub (the Hall alias or the `zhub` dimension)
-the relayed `mob_frame` keeps `mobs`, `noises` and events but drops `full`,
-`folk`, `folk_gone` and `shops`: Hub shopkeepers are fixed, client-placed NPCs,
-so another client's NPC simulation must not re-home them when authority changes
-hands, and `full` is only the folk applier's once-per-realm latch - relaying it
-without the folk data it accompanies would arm that latch spuriously. The mob
-list is the authority's shared creature state. The `0x11`
-potling cycle is sent only to the authority (see the marker section). Other
-realms relay the frame unchanged (notes are still omitted). A client that runs a local `/summon`/`.s` handler
+In OUR Hub there is no authority at all: `mob_roles` never names a player, a
+Hub client's `clock`/`mob_frame` is ignored (the server authors the Hub clock
+and owns the creatures), and a join or summon-sync ping never changes
+anything. The Hub's Hall alias and its hidden `zhub` dimension share one
+realm record (the realm key is the same), so they also share the one server
+clock. The `0x11` potling cycle is broadcast to every ready Hub client (see
+the marker section). Other realms keep the authority model: the server relays
+captured clock and mob-frame shapes to peers and sends peer mob hits to the
+authority, and relays the frame unchanged (notes are still omitted). A client that runs a local `/summon`/`.s` handler
 sends a `ping` with nonce `0x53594e43`; the server treats it as a request to
 make that sender the realm's mob authority so its newly spawned mob is included
 in the next `mob_frame`.
