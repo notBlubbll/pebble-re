@@ -1,6 +1,7 @@
 """Network-isolated tests; never submit credentials to the real website."""
 import http.client
 import json
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -97,7 +98,7 @@ class LocalAuthTests(unittest.TestCase):
             finally:
                 conn.close()
 
-    def test_telemetry_is_caught_redacted_and_never_forwarded(self):
+    def test_telemetry_is_caught_redacted_and_persisted(self):
         payload = {"install": "0123456789abcdef", "build": 2026122103,
                    "platform": "windows-x64", "events": [{"kind": "first_frame"}],
                    "ticket": "pb_deadbeef", "nested": {"password": "hunter2", "scale": 1.5}}
@@ -110,25 +111,40 @@ class LocalAuthTests(unittest.TestCase):
             self.assertEqual(response.read(), b"")
         finally:
             conn.close()
-        status, tail = self.get("/v1/telemetry")
+        status, tail = self.get("/v1/telemetry?route=/api/game-start&limit=10")
         self.assertEqual(status, 200)
-        self.assertEqual(tail["count"], 1)
+        self.assertEqual((tail["count"], tail["total"]), (1, 1))
         entry = tail["entries"][0]
-        self.assertEqual(entry["path"], "/api/game-start")
-        self.assertEqual(entry["body"]["build"], 2026122103)
-        self.assertEqual(entry["body"]["events"], [{"kind": "first_frame"}])
-        self.assertEqual(entry["body"]["install"], "<redacted>")
-        self.assertEqual(entry["body"]["ticket"], "<redacted>")
-        self.assertEqual(entry["body"]["nested"], {"password": "<redacted>", "scale": 1.5})
+        self.assertEqual(entry["route"], "/api/game-start")
+        self.assertEqual(entry["account"], None)
+        # The install id names an install, not a person: kept in its column.
+        self.assertEqual(entry["install"], "0123456789abcdef")
+        self.assertEqual(entry["build"], 2026122103)
+        self.assertEqual(entry["platform"], "windows-x64")
+        self.assertEqual(entry["payload"]["ticket"], "<redacted>")
+        self.assertEqual(entry["payload"]["events"], [{"kind": "first_frame"}])
+        self.assertEqual(entry["payload"]["nested"],
+                         {"password": "<redacted>", "scale": 1.5})
+        # Persisted in sqlite (not only the JSONL mirror).
+        db = sqlite3.connect(self.server.telemetry.database_path())
+        try:
+            rows = db.execute("SELECT route, install_id, build, platform, payload"
+                              " FROM telemetry").fetchall()
+        finally:
+            db.close()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][:4], ("/api/game-start", "0123456789abcdef",
+                                      2026122103, "windows-x64"))
+        self.assertIn("<redacted>", rows[0][4])
+        self.assertNotIn("hunter2", rows[0][4])
         logs = list(Path(self.tmp.name).glob("telemetry-*.log"))
         self.assertEqual(len(logs), 1)
-        self.assertEqual(json.loads(logs[0].read_text(encoding="utf-8").splitlines()[0]),
-                         entry)
 
-    def test_sign_in_is_never_logged(self):
+    def test_sign_in_and_update_check_are_never_stored(self):
         self.request({"username": "OfflinePlayer", "password": "not-a-real-password"})
+        self.get("/api/latest")
         _, tail = self.get("/v1/telemetry")
-        self.assertEqual(tail["entries"], [])
+        self.assertEqual((tail["entries"], tail["total"]), ([], 0))
 
     def test_update_check_answers_nothing_newer(self):
         for method in ("GET", "POST"):
