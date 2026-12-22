@@ -300,8 +300,8 @@ following server-side mechanisms:
 - `PEBBLE_SYNC_SIM`: **keep**. The 2026121602 client still speaks
   `mob_frame`, `mob_roles`, `living_mobs`, `clock` and `shots`; this is a
   multi-client emulation feature, not a client workaround. In the Hub the
-  relayed `mob_frame` drops `folk`/`folk_gone`/`shops` (noises and events still
-  relay, and `mobs`/`full` are now relayed): the fixed shopkeepers keep their
+  relayed `mob_frame` drops `full`/`folk`/`folk_gone`/`shops` (noises and events
+  still relay, and `mobs` is relayed): the fixed shopkeepers keep their
   points, while the single Hub mob authority's creature state is shared. The
   `0x11` potling cycle goes only to that authority and is resent after a
   handover.

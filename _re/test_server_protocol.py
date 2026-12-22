@@ -1934,12 +1934,15 @@ class ServerProtocol(unittest.TestCase):
             clock = dict(clock, time=101.0)
             self.wire.send({"type": "clock", "clock": clock})
             self.assertEqual(other.until("clock")["clock"], clock)
-            frame = {"t": 1, "town": True, "mobs": "synthetic", "notes": [["unverified"]],
+            frame = {"t": 1, "full": True, "town": True, "mobs": "synthetic",
+                     "notes": [["unverified"]],
                      "folk": "Rk9MSw==", "folk_gone": ["folk-id"],
                      "shops": [{"p": [2592, 4160, 3936], "k": 6, "seed": 1213547091,
                                 "w": 0, "sold": 0}]}
             self.wire.send({"type": "mob_frame", "frame": frame})
             msg = other.until("mob_frame")
+            # Hub frames keep the mob list but drop full (the folk latch flag),
+            # folk, folk_gone and shops.
             self.assertEqual((msg["realm"], msg["frame"], msg["notes"]),
                              (HALL, {"t": 1, "town": True, "mobs": "synthetic"}, []))
             hit = {"i": 1, "damage": 2, "from": [1.0, 2.0, 3.0]}
@@ -1974,11 +1977,12 @@ class ServerProtocol(unittest.TestCase):
                 if msg.get("type") == "pong" and msg.get("nonce") == 123:
                     break
             self.wire.send({"type": "mob_frame", "frame": {
-                "t": 3, "town": True, "folk": "Rk9MSw==",
+                "t": 3, "full": True, "town": True, "folk": "Rk9MSw==",
                 "shops": [{"p": [1, 2, 3], "k": 6}]}})
             home_frame = other.until("mob_frame")
             self.assertEqual(home_frame["frame"]["folk"], "Rk9MSw==")
             self.assertEqual(home_frame["frame"]["shops"], [{"p": [1, 2, 3], "k": 6}])
+            self.assertIs(home_frame["frame"]["full"], True)
         finally:
             other.close()
 

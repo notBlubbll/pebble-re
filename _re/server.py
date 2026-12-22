@@ -5125,11 +5125,14 @@ def relay_sim(state, msg):
             # client-placed NPCs. Relaying another client's folk/shops state
             # lets its simulation re-home them: on an authority handoff the
             # survivor applies the departed client's last frame and the
-            # shopkeepers walk off their shop positions. The mob list and the
-            # full-frame replace flag ARE relayed now: the Hub has one mob
-            # authority and its frame is the shared creature state.
+            # shopkeepers walk off their shop positions. The mob list IS
+            # relayed: the Hub has one mob authority and its frame is the
+            # shared creature state. `full` is read only by the folk applier
+            # (a once-per-realm latch), so it is dropped together with folk:
+            # arming that latch without the folk data it accompanies can only
+            # confuse the follower. The mobs apply path ignores it.
             if is_hub(realm):
-                for key in ("folk", "folk_gone", "shops"):
+                for key in ("folk", "folk_gone", "shops", "full"):
                     frame.pop(key, None)
             if len(json.dumps(frame, separators=(",", ":"))) > 262144:
                 return
