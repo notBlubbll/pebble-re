@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from mods.private_server.commands import test_realm as test_realm_mod, v as vanish_mod
 
 try:
-    from . import accounts, admin_api, discord_webhook, friends, hub_portals, painting_png
+    from . import accounts, admin_api, discord_webhook, friends, hub_portals, hub_snowman as hub_snowman_mod, painting_png
     from .block_names import RANGES as BLOCK_RANGES, lookup as lookup_block_name
     from .minecraft_import import _MC_BLOCKS
 except ImportError:
@@ -19,6 +19,7 @@ except ImportError:
     import discord_webhook
     import friends
     import hub_portals
+    import hub_snowman as hub_snowman_mod
     import painting_png
     from block_names import RANGES as BLOCK_RANGES, lookup as lookup_block_name
     from minecraft_import import _MC_BLOCKS
@@ -5276,6 +5277,75 @@ def hub_potling_loop():
         time.sleep(1.0)
 
 
+# ---------------------------------------------------------------------------
+# Server-steered Hub snowman (mixed prototype)
+#
+# The server walks ONE snowman actor on OUR Hub deck and every client applies
+# the walk to its own copy through the chat-notice markers (protocol and the
+# deterministic walk: _re/hub_snowman.py).  This loop is the Python parity of
+# the C# server's HubSnowmanLoopAsync.
+# ---------------------------------------------------------------------------
+HUB_SNOWMAN = {"sim": None, "seed": hub_snowman_mod.DEFAULT_SEED}
+HUB_SNOWMAN_ACTOR = hub_snowman_mod.ACTOR_ID
+HUB_SNOWMAN_FLOOR = hub_snowman_mod.FLOOR_Y
+HUB_SNOWMAN_TICK = hub_snowman_mod.TICK
+HUB_SNOWMAN_RESEND = hub_snowman_mod.RESEND
+
+
+def hub_snowman_tick(now=None, dt=HUB_SNOWMAN_TICK):
+    """Tick the Hub snowman and send S/M markers to every client in OUR Hub."""
+    if not HUB_SNOWMAN_ENABLED:
+        return
+    now = time.monotonic() if now is None else now
+    with lock:
+        clients = [(ident, peer) for ident, peer in SESSIONS.items()
+                   if peer.get("joined") and is_hub(peer.get("realm"))
+                   and ident in CLIENTS]
+        idents = frozenset(ident for ident, _peer in clients)
+        if HUB_SNOWMAN.get("seen") != idents:
+            HUB_SNOWMAN["seen"] = idents
+            log(f"hub snowman: {len(clients)} client(s) in the Hub")
+        if not clients:
+            return
+        sim = HUB_SNOWMAN["sim"]
+        if sim is None or not sim.cells:
+            sim = HUB_SNOWMAN["sim"] = hub_snowman_mod.HubSnowmanSim(HUB_SNOWMAN["seed"])
+            walkable = hub_snowman_mod.walkable_cells(_hall_raw(HALL_CELLS)[0])
+            spawn = load_realm_spawn("hall") or DEFAULT_HALL_SPAWN
+            sim.configure(walkable, hub_snowman_mod.start_cell(walkable, spawn))
+        sim.tick(dt)
+        spawn = hub_snowman_mod.message(0x13, HUB_SNOWMAN_ACTOR,
+                                        (sim.x, HUB_SNOWMAN_FLOOR, sim.z), sim.yaw)
+        for ident, peer in clients:
+            key = realm_key(peer.get("realm"))
+            if (peer.get("hub_snowman_key") != key
+                    or now - peer.get("hub_snowman_at", -1e9) >= HUB_SNOWMAN_RESEND):
+                try:
+                    send(CLIENTS[ident], {"type": "error", "message": spawn})
+                except OSError:
+                    continue
+                peer["hub_snowman_key"] = key
+                peer["hub_snowman_at"] = now
+        if not sim.moving:
+            return
+        move = hub_snowman_mod.message(0x14, HUB_SNOWMAN_ACTOR,
+                                       (sim.x, HUB_SNOWMAN_FLOOR, sim.z), sim.yaw)
+        for ident, _peer in clients:
+            try:
+                send(CLIENTS[ident], {"type": "error", "message": move})
+            except OSError:
+                pass
+
+
+def hub_snowman_loop():
+    while True:
+        try:
+            hub_snowman_tick()
+        except Exception as exc:  # the loop must survive a bad frame
+            log(f"hub snowman loop error: {exc!r}")
+        time.sleep(HUB_SNOWMAN_TICK)
+
+
 def relay_player_hit(state, target_id, hit):
     """Same-realm PvP hit relay; client remains the damage authority."""
     if not PVP_ENABLED or not state.get("joined") or state.get("dead"):
@@ -7192,6 +7262,10 @@ HUB_PEEK_PAGE_CONFIG = {"size": HUB_PEEK_PAGE}
 # Server side of the hub_potlings clientside mod (matches the znw profile
 # switch). Off by default; the parity tests enable it explicitly.
 HUB_POTLINGS_ENABLED = os.environ.get("PEBBLE_HUB_POTLINGS", "0") != "0"
+# Server side of the server-steered Hub snowman (the C# dev profile enables it
+# by default; the Python emulator keeps it off unless a test asks for it).
+HUB_SNOWMAN_ENABLED = os.environ.get("PEBBLE_HUB_SNOWMAN", "0") != "0"
+HUB_SNOWMAN_SEED = os.environ.get("PEBBLE_HUB_SNOWMAN_SEED")
 
 
 class HallRealm(dict):
@@ -7936,6 +8010,14 @@ if HUB_PORTALS_ENABLED:
     threading.Thread(target=hub_portal_loop, daemon=True).start()
 if HUB_POTLINGS_ENABLED:
     threading.Thread(target=hub_potling_loop, daemon=True).start()
+if HUB_SNOWMAN_SEED:
+    try:
+        HUB_SNOWMAN["seed"] = int(HUB_SNOWMAN_SEED, 0) & hub_snowman_mod.MASK64
+    except ValueError:
+        log(f"ignoring bad PEBBLE_HUB_SNOWMAN_SEED {HUB_SNOWMAN_SEED!r}")
+if HUB_SNOWMAN_ENABLED:
+    log(f"hub snowman loop started (seed {HUB_SNOWMAN['seed']:#018x})")
+    threading.Thread(target=hub_snowman_loop, daemon=True).start()
 DISCORD_WEBHOOK = discord_webhook.load(os.path.join(STATE, "discord-webhook.json"), log)
 srv = socket.socket()
 srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
