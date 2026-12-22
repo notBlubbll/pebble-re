@@ -432,6 +432,19 @@ class ServerProtocol(unittest.TestCase):
         self.wire.send({"type": "ping", "nonce": 17})
         self.assertEqual(self.wire.until("pong")["nonce"], 17)
 
+    def test_prelogin_probe_is_answered(self):
+        # The 2103 client probes a server before login: a short-lived
+        # connection that carries only the fixed PBSTATS record request
+        # (captured against our C# stack, server-20261222-115103-115940.log:
+        # ping 0x5042535441545301 -> pong 0x5042535441545302 -> close).
+        probe = Wire(self.port)
+        try:
+            probe.send({"type": "ping", "nonce": 0x5042535441545301})
+            self.assertEqual(probe.until("pong")["nonce"], 0x5042535441545302)
+            self.assertEqual(probe.pending, [])
+        finally:
+            probe.close()
+
     def test_v4_record_ping_nonces_advance_one_version(self):
         self.join(HALL)
         for ping, pong in (

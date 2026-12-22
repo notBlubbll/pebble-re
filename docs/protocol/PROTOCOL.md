@@ -208,7 +208,10 @@ S>C: {"type":"pong","nonce":5783276493070139396}   # PBSTOP\x00\x04
 ```
 
 The 2103 client also opens a short-lived probe connection before `hello`,
-sends only `PBSTATS\x01` and closes after the pong. The full record list,
+sends only `PBSTATS\x01` and closes after the pong. The Servers screen shows
+that probe's round trip as `N ms` (`-- ms` before the first answer) next to
+the local `ui/server_pebble` picture, and its player label `Online ({arg1})`
+is fed by a client-side field, not by any frame. The full record list,
 the probe log and the "no status/MOTD/player-count frame" evidence are in
 [`SERVER_LIST.md`](SERVER_LIST.md).
 
