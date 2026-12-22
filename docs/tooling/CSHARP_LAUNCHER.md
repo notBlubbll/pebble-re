@@ -136,7 +136,7 @@ Base: `dict(os.environ)` (`launcher.py:317`). Always set:
 | `PEBBLE_ASSETS` | `--assets` (default `<game>/assets`) | `launcher.py:318`, `201-207` |
 | `PEBBLE_HANDED_OFF` | `1` (no updater handoff) | `launcher.py:319` |
 | `PEBBLE_BROWSER_LOGIN` | `0` (password UI) | `launcher.py:320` |
-| `PEBBLE_NO_DIAGNOSTICS` | `1` (2001/2103 only; no vendor startup report) | `launcher.py:321-325` |
+| `PEBBLE_NO_DIAGNOSTICS` | `1` with `--no-telemetry`; 2001 always gets `1`; for 2103 `--local` drops an inherited value so the loopback web listener catches the records | `launcher.py` telemetry block |
 | `PEBBLE_RESET_GPU` | `1` only with `--reset-gpu` (2001/2103) | `launcher.py:326-327` |
 | `PEBBLE_SERVER` | `--server` / preset | `launcher.py:328-332` |
 | `PEBBLE_SERVER_NAME` | `--server-name` / preset | `launcher.py:328-332` |
@@ -211,7 +211,7 @@ recommendation for where the work should live.
 | **Save-root handling** | `--saves` is created (`launcher.py:315-316`); `start_local.ps1:55-59` backs up `account-*.json`; shared profiles require `-AllowSharedProfile` (`start_local.ps1:42-43`); each root has its own remembered account (`LOGIN.md:56-64`). | **Launcher** (isolation + backup + clear error); conversion stays external | yes for the local preset |
 | **Crash monitoring** | `verify_ingame` checks `%LOCALAPPDATA%\CrashDumps\Pebble.exe.*.dmp` and `<saves>\crash.txt` (`INGAME_VERIFICATION.md:132-145`); `gpu.lock`/`gpu-attempts.txt` retry state (`INGAME_VERIFICATION.md:115-118`). | **Launcher** (detect, report, point at logs); no upload unless the user opts in | no, but needed for support |
 | **Server status** | `PEBBLE_SERVER_NAME` is only a label (`launcher.py:328-332`); `_re/local_auth.py` exposes `/api/online` (`LOCAL_API.md:3-9`, `21-44`). | **Launcher** displays; **Service** provides the data | no |
-| **Diagnostics opt-out** | `PEBBLE_NO_DIAGNOSTICS=1` for 2001/2103 (`launcher.py:321-325`). | **Launcher** (always, before the exe starts) | yes (privacy) |
+| **Diagnostics opt-out** | `--no-telemetry` -> `PEBBLE_NO_DIAGNOSTICS=1`; `--local` keeps diagnostics on so `_re/local_auth.py` catches them (they never leave the machine). | **Launcher** (before the exe starts) | yes (privacy) |
 | **GPU retry reset** | `--reset-gpu` -> `PEBBLE_RESET_GPU=1` (`launcher.py:197-199`, `326-327`). | **Launcher** (expose the flag) | no |
 | **Marker relay** | `_re/snowman_relay.py` injects the Hall marker for tests (`snowman_relay.py:1-23`; `INGAME_VERIFICATION.md:147-157`). | **External** (test tooling) | no |
 

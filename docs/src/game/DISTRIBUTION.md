@@ -15,6 +15,43 @@ Historical: this document was first written against build `2026121203`
 expected to match 2026121602; where an offset below was not re-measured on
 2026121602 it is marked as such.
 
+## Build 2103 - current default
+
+> Derived from the 2103 exe SHA-256 `3781888a...`, 2026-12-22 (full survey in
+> `.opencode-findings/2103/telemetry.md`).
+
+Build `2026122103` (`Pebble.exe`, 54,910,976 bytes, image base `0x140000000`)
+keeps the 2001 mechanism unchanged in kind. Every destination the client can
+reach is derived from two configuration values - the **web base** and the
+**server address** - so a private deployment redirects everything with
+`PEBBLE_WEB_URL` + `PEBBLE_SERVER`:
+
+| destination | scheme/host/port/path | trigger | what leaves the machine | gate | our launcher |
+|---|---|---|---|---|---|
+| game socket | `tls://pebbleworlds.com:28443` (default) / `PEBBLE_SERVER` | start, join, every frame | account ticket, player pose, chat, world edits, market/auction commands | `assets/shared-server.json`, `PEBBLE_SERVER` | redirected: `127.0.0.1:28444` |
+| web base | `https://pebbleworlds.com` (`0x142e2313f`) / `PEBBLE_WEB_URL` | - | - | env | redirected: `http://127.0.0.1:28081` |
+| sign-in | `POST <web>/api/device/start`, `/api/device/poll`, `/api/device/download`, `/api/game-login` (`0x142e3c425`, `0x142e3c3e1`, `0x142e3c570`, `0x142e3c584`) | user sign-in | install id, username, password or device code; ticket comes back | `PEBBLE_BROWSER_LOGIN`, user action | redirected |
+| startup diagnostics | `POST <web>/api/startup/v1` (`0x142e3c471`) | every start, queued in `startup-queue` and retried | `install build windows-x64 events` = adapter, backend, deviceType, driver, route, badRoutes, scale, startup, first_frame, handedOff, version `0.1.0` | `PEBBLE_NO_DIAGNOSTICS`, Settings > Diagnostics (`diagnostics-off`) | redirected; the launcher does not disable it on 2103, but no record was observed in the 2103 survey |
+| telemetry / crash | `POST <web>/api/game-start`, `/api/game-crash`, `/api/game-report` (`0x142e34ad1`, `0x142e34ae0`, `0x142e34b39`) | first frame, crash, report; spool `pebble-reports` | install id, build, platform, event records (incl. adapter/backend/startup facts); the crash note | `PEBBLE_NO_DIAGNOSTICS` | redirected; no record was observed in the 2103 survey |
+| update check | `GET <web>/api/latest` (`0x142e3c97a`) | start / update UI | nothing (a request) | `PEBBLE_HANDED_OFF` (handoff only) | redirected; answered "nothing newer" by our web listener |
+| links (browser only) | `https://pebbleworlds.com/activate?code=`, `/shop`, `https://ko-fi.com/pebblegamer`, `/tiers` | user click | the URL, in the user's browser - not the client | `PEBBLE_NO_BROWSER` / `PEBBLE_BROWSER_LOGIN=0` | our launcher sets `PEBBLE_BROWSER_LOGIN=0` |
+
+Local files / OS-side data: `shared-server.json`, `gpu.txt`, `startup.txt`,
+`crash.txt`, `crash-sent.txt`, `installed.txt`, `portable.txt`,
+`startup-queue/`, `pebble-reports/` all live in the assets or saves root;
+`%LOCALAPPDATA%\CrashDumps` is Windows Error Reporting's own local dump - the
+client uploads nothing there.
+
+There is **no third-party analytics SDK and no hardcoded vendor IP**: the only
+dotted-quad literals in the whole image are `127.0.0.1` variants (a regex over
+all 54,910,976 bytes finds 12 x `127.0.0.1`, 1 x `127.0.0.12`, 1 x `27.0.0.1`),
+the only hosts are `pebbleworlds.com`, `ko-fi.com` and library doc links
+(`github.com/gfx-rs/wgpu`, `registry.khronos.org`, `www.w3.org`), and the only
+network imports are `ws2_32` (`connect`, `getaddrinfo`, `send`, ...) plus
+SChannel (`secur32`, `crypt32`, `ncrypt`) - no WinHTTP/InternetOpen second
+stack. `g.shift.xyz`, `pl.xyz`, `in.light.xyz` etc. are WGSL swizzles
+(`g.shift.xyz` inside shader source at `0x142e82120`), not hosts.
+
 ## Build 2001
 
 > Derived from the 2001 exe SHA-256 `25bc1854...`, 2026-12-21.
