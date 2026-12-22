@@ -3757,8 +3757,13 @@ class ServerProtocol(unittest.TestCase):
         self.join(DIM)
         self.stop_server()
         self.start_server()
-        self.assertEqual(self.welcome["player"]["realm"], DIM)
-        self.assertEqual(self.join(DIM)["realm"], DIM)
+        # A token-less sign-in is welcomed in the Hub (the 2103 client drops a
+        # welcome that names another realm) and moved to the remembered realm
+        # right after its first join.
+        self.assertEqual(self.welcome["player"]["realm"], HALL)
+        self.assertEqual(self.join(HALL)["realm"], HALL)
+        moved = self.wire.until("joined")
+        self.assertEqual(moved["realm"], DIM)
         # The Hub always restores read-only: /edit is never remembered.
         self.join_edit()
         self.stop_server()
