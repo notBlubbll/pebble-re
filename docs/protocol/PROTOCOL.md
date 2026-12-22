@@ -51,25 +51,26 @@ presentation messages. Field evidence (2103, Binary Ninja):
 
 | frame | fields | meaning |
 |---|---|---|
-| `tier_cape` | `cape` | the tier cape to wear (`early_days` is the only enum variant named) |
-| `shop_grants` | `grants` | item grants, the same shape the shop uses for a purchase |
+| `tier_cape` | `cape` | the tier cape to wear; `TierCape` has exactly two variants, `early_days` and `pebble` (serde variant table `0x142e2c8d0`) - there is no gold tier cape |
+| `supporter_reward` | none | switches the supporter presentation on: the handler `0x1403dae4a` sets `[client+0xc952] = 1`, which the kofi_reward tick (`0x140407110`) uses for the gold cape pigment and the reward items |
+| `shop_grants` | `grants` | item grants, the shop's own `{item, n}` shape; **not sent by us** - a raw grant makes the client drop and reconnect |
 | `supporter_chat` | `from`, `text` | the supporters chat line (a malformed one is fatal to the connection) |
 | `supporter_direct_chat` | `from`, `to`, `text`, `to_supporter` | direct message to/from a supporter |
-| `name_styles` | `players` (`[{id, style}]`) | name colour, `pebble` or `gold` |
+| `name_styles` | `players` (`[{id, style}]`) | name colour; `NameStyle` is `plain`/`gold`/`pebble` |
+| `wearing` | `players` (`[{id, cape}]`) | worn cape; `Cape` is `none`/`plain`/`gold`/`pebble`/`early_days`/`snowfall`/`dungeon` (`0x1412249c0`), so `gold` is valid |
 
 The client applies the reward in `src/kofi_reward.rs` and `src/tier_capes.rs`
 and records the result in its progress Snapshot (`kofi_reward_received`,
 `kofi_trophy_received` booleans; `shop_received`, `tier_capes_received`
-arrays). The `supporter_reward` field list was not recovered, so our server
-does not send that frame: a wrong shape is dropped silently at best and can
-end the connection at worst.
+arrays).
 
 Our local server (both `_re/server.py` and the C# server) keeps a per-account
-supporter record and sends `tier_cape` on every join plus `shop_grants` once
-per reward, from the same grant list, with the gold `name_styles` style.
-Admin command: `.supporter <player> [tier]`, `.supporter off <player>`,
-`.supporter list` (`That command is admin-only.` for everyone else). Tiers are
-`supporter` (default), `early_days`, `pebble` and `all`. See
+supporter record and sends `supporter_reward` (the gold presentation) plus a
+valid `tier_cape` for the tier capes on every join, with the gold
+`name_styles` style from the roster. Admin command: `.supporter <player>
+[tier]`, `.supporter off <player>`, `.supporter list` (`That command is
+admin-only.` for everyone else). Tiers are `supporter` (default),
+`early_days`, `pebble` and `all`. See
 [`docs/builds/2103/supporter-packets.md`](../builds/2103/supporter-packets.md).
 
 ## Transport
