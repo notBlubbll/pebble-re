@@ -32,6 +32,30 @@ same shapes and keep the diagnostic records:
 
 `platform` is `windows-x64`; the version string is `0.1.0`.
 
+## Seen from a real client (2026-12-22)
+
+A real 2103 client (`3781888a...`) was driven against our own C# and Python
+stacks. Only two of the nine routes were actually called:
+
+| route | observed | notes |
+|---|---|---|
+| `GET /api/latest` | yes, every start (UA `ureq/3.6.0`) | no body |
+| `POST /api/game-login` | yes, 82-byte body `{"username":..., "password":...}` | after it the client sent `hello` and joined the world on both stacks |
+| `POST /api/startup/v1` | **no** | the writer runs only on the updater's resume handoff, not on an ordinary start |
+| `POST /api/game-start` | **no** | `pebble-reports/` was never created |
+| `POST /api/game-crash` | **no** | a real crash wrote `crash.txt` but posted nothing |
+| `POST /api/game-report` | **no** | the `Report` button lives in the private-message inbox |
+| `POST /api/device/start|poll|download` | **no** | the sign-in screen kept the password form even with `PEBBLE_BROWSER_LOGIN=1` |
+
+Two consequences encoded in the servers:
+
+- `/api/startup/v1` must be answered **200**, not 204: the client clears its
+  queue only when the status is `0xc8` (`0x141330290`). The other three
+  telemetry routes take 204.
+- A startup record is only written when the updater's resume marker is present
+  (`0x1411a7b90` compares a `PEBBLE_*` value with `--resume`); a plain launch
+  never queues one. Full evidence: `.opencode-findings/2103/telemetry-live.md`.
+
 ### Answering "nothing newer"
 
 The updater looks the `windows-x64` entry up in `platforms` and does nothing
