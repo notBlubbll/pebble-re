@@ -641,6 +641,24 @@ SYNC_PICKUP = os.environ.get("PEBBLE_SYNC_PICKUP", "1") != "0"
 SYNC_PITCH = os.environ.get("PEBBLE_SYNC_PITCH", "1") != "0"
 SYNC_MOB = os.environ.get("PEBBLE_SYNC_MOB", "1") != "0"
 SYNC_SIM = os.environ.get("PEBBLE_SYNC_SIM", "1") != "0" and SYNC_MOB
+# Pose relay rates in Hz: the server keeps only the latest pose of each player
+# and flushes a batched snapshot at the moving rate while a player moves and at
+# the idle rate otherwise. 0 disables the throttle (every pose relayed, the old
+# 20 Hz behaviour); 20 keeps the old cadence selectable.
+def _pose_rate(name, default):
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ValueError(f"invalid {name}") from None
+    if not math.isfinite(value) or not 0 <= value <= 60:
+        raise ValueError(f"invalid {name}")
+    return value
+
+POSE_MOVING_HZ = _pose_rate("PEBBLE_POSE_MOVING_HZ", 5.0)
+POSE_IDLE_HZ = _pose_rate("PEBBLE_POSE_IDLE_HZ", 1.0)
 DAY_LOCK_DEFAULT = os.environ.get("PEBBLE_DAY_LOCK", "1") != "0"
 DAY_TIME = 1000.0
 DAY_LOCK_INTERVAL = 120.0
@@ -1977,45 +1995,134 @@ def pose_entry(peer):
             "yaw": normalized_yaw(peer.get("yaw", 0.0))}
 
 
+# Batched pose relay: clients send pose_motion at ~20 Hz; keep only the latest
+# pose per player and flush a full snapshot at POSE_MOVING_HZ / POSE_IDLE_HZ.
+# Joins, realm changes, teleports/respawns and the final resting pose go out
+# immediately; the order is never inverted and `motions` stays paired.
+POSE_RELAY = {}  # realm key -> {"pending", "next", "last", "pos": {id: (x,y,z)}}
+POSE_TELEPORT_DISTANCE = 8.0
+POSE_EPSILON = 0.0001
+
+
+def _pose_interval(moving):
+    hz = POSE_MOVING_HZ if moving else POSE_IDLE_HZ
+    return 0.0 if hz <= 0 else 1.0 / hz
+
+
+def _motion_active(motion):
+    if motion is None:
+        return False
+    if isinstance(motion, (int, float)):
+        return motion != 0
+    if isinstance(motion, str):
+        return motion not in ("", "0", "0.0")
+    return True
+
+
+def _send_pose_batch(key):
+    """Send the latest pose snapshot to every peer in the realm (lock held)."""
+    for ident, peer in list(SESSIONS.items()):
+        if not peer.get("joined") or realm_key(peer.get("realm")) != key:
+            continue
+        if ident not in CLIENTS:
+            continue
+        players, motions = [], []
+        for other in SESSIONS.values():
+            if (not other.get("joined")
+                    or realm_key(other.get("realm")) != key
+                    or other.get("pos") is None):
+                continue
+            if not vanish_mod.visible_to(other, peer, PRIVATE_VANISH):
+                continue
+            players.append(pose_entry(other))
+            other_motion = other.get("motion")
+            motions.append(other_motion if other_motion is not None else 0)
+        if not players:
+            continue
+        try:
+            send(CLIENTS[ident], {"type": "poses_moving", "players": players,
+                                  "motions": motions})
+        except (OSError, KeyError):
+            pass
+
+
+def _remember_poses(relay, key):
+    for ident, peer in SESSIONS.items():
+        if (peer.get("joined") and realm_key(peer.get("realm")) == key
+                and isinstance(peer.get("pos"), list)):
+            relay["pos"][ident] = tuple(peer["pos"][:3])
+
+
 def broadcast_pose(state, motion=None):
     with lock:
         if not state.get("joined") or state.get("pos") is None:
             return
         state["motion"] = motion
-        # Official 1207 pose frames always wrap yaw modulo 2*pi and send
-        # `poses_moving` as a batched snapshot of every visible player in the
-        # realm (with parallel `motions`). The stock client expects that
-        # complete shape; per-player packets made the remote model blink.
-        for ident, peer in list(SESSIONS.items()):
-            if not peer.get("joined") or peer.get("realm") != state["realm"]:
-                continue
-            if motion is None:
+        realm = state.get("realm")
+        key = realm_key(realm)
+        relay = POSE_RELAY.setdefault(
+            key, {"pending": False, "next": 0.0, "last": 0.0, "pos": {}})
+        now = time.monotonic()
+        if motion is None:
+            # The final resting pose: relay it right away, as before.
+            for ident, peer in list(SESSIONS.items()):
+                if not peer.get("joined") or realm_key(peer.get("realm")) != key:
+                    continue
                 if ident == state["id"] or not vanish_mod.visible_to(
                         state, peer, PRIVATE_VANISH):
                     continue
-                packet = {"type": "poses", "players": [pose_entry(state)]}
+                try:
+                    send(CLIENTS[ident], {"type": "poses",
+                                          "players": [pose_entry(state)]})
+                except (OSError, KeyError):
+                    pass
+            relay["pending"] = False
+            relay["last"] = now
+            relay["next"] = now + _pose_interval(False)
+            _remember_poses(relay, key)
+        else:
+            last = relay["pos"].get(state["id"])
+            pos = state["pos"][:3]
+            changed = (last is None
+                       or any(abs(last[i] - pos[i]) > POSE_EPSILON for i in range(3)))
+            jump = (last is not None
+                    and sum((last[i] - pos[i]) ** 2 for i in range(3))
+                    > POSE_TELEPORT_DISTANCE ** 2)
+            interval = _pose_interval(changed or _motion_active(motion))
+            if interval <= 0 or jump or relay["last"] == 0 or now >= relay["next"]:
+                _send_pose_batch(key)
+                _remember_poses(relay, key)
+                relay["pending"] = False
+                relay["last"] = now
+                relay["next"] = now + interval
             else:
-                players, motions = [], []
-                for other in SESSIONS.values():
-                    if (not other.get("joined")
-                            or other.get("realm") != state["realm"]
-                            or other.get("pos") is None):
-                        continue
-                    if not vanish_mod.visible_to(other, peer, PRIVATE_VANISH):
-                        continue
-                    players.append(pose_entry(other))
-                    other_motion = other.get("motion")
-                    motions.append(other_motion if other_motion is not None else 0)
-                if not players:
-                    continue
-                packet = {"type": "poses_moving", "players": players,
-                          "motions": motions}
-            try:
-                send(CLIENTS[ident], packet)
-            except (OSError, KeyError):
-                pass
-        if state.get("realm") is not None:
-            push_watched_poses(state["realm"])
+                relay["pending"] = True
+                relay["next"] = min(relay["next"], now + interval)
+        if realm is not None:
+            push_watched_poses(realm)
+
+
+def pose_relay_tick(now=None):
+    """Flush the trailing edge of a movement burst (lock held per realm)."""
+    now = time.monotonic() if now is None else now
+    with lock:
+        for key, relay in list(POSE_RELAY.items()):
+            if not relay["pending"] or now < relay["next"]:
+                continue
+            _send_pose_batch(key)
+            _remember_poses(relay, key)
+            relay["pending"] = False
+            relay["last"] = now
+            relay["next"] = now + _pose_interval(False)
+
+
+def pose_relay_loop():
+    while True:
+        try:
+            pose_relay_tick()
+        except Exception as exc:  # the loop must survive a bad frame
+            log(f"pose relay loop error: {exc!r}")
+        time.sleep(0.02)
 
 
 def normalize_watch_realms(realms, state):
@@ -2483,10 +2590,10 @@ def send_clock(c, state, target_time=None, *, snap=True):
 
 
 def day_lock_active(state):
-    """Automatic day lock is off in the Hall and on elsewhere when enabled."""
+    """Automatic day lock is off in the Hub and on elsewhere when enabled."""
     if not state.get("day_lock", DAY_LOCK_DEFAULT):
         return False
-    return (state.get("realm") or {}).get("kind") != "hall"
+    return not is_hub(state.get("realm"))
 
 
 def maybe_send_day_clock(c, state, force=False):
@@ -5063,6 +5170,26 @@ def refresh_sim(realm, prefer=None):
         sim = SIM_REALMS.setdefault(key, {"leader": None, "clock": None})
         peers = [ident for ident, peer in SESSIONS.items()
                  if peer.get("joined") and realm_key(peer.get("realm")) == key and ident in CLIENTS]
+        peers.sort()
+        if is_hub(realm):
+            # The Hub has no client authority: the server owns its shared state
+            # (clock, potlings, snowman), so mob_roles never names a player and
+            # every Hub client is an equal follower.
+            sim["leader"] = None
+            hub_clock = hub_clock_snapshot(key)
+            for ident in peers:
+                peer_realm = SESSIONS[ident].get("realm") or realm
+                if realm_key(peer_realm) != key:
+                    peer_realm = realm
+                try:
+                    send(CLIENTS[ident], {"type": "mob_roles", "realm": peer_realm,
+                                          "authority": HUB_NO_AUTHORITY, "peers": peers})
+                    send(CLIENTS[ident], {"type": "clock", "realm": peer_realm,
+                                          "lead": False, "clock": dict(hub_clock), "snap": True})
+                except (OSError, KeyError):
+                    pass
+            hub_potling_join(key)
+            return
         previous = sim["leader"]
         # Spectator clients do not simulate mobs; prefer a non-spectator peer
         # as authority (earliest-connected wins among equals). `prefer` lets a
@@ -5119,6 +5246,71 @@ def promote_sim_authority(state):
     refresh_sim(realm, prefer=state["id"])
 
 
+# ---------------------------------------------------------------------------
+# Server-authored Hub clock (C# parity: Features/HubClock.cs).
+#
+# The Hub used to follow one player's client simulation. With no client
+# authority the server runs the clock itself. Evidence: the dev log's Hall
+# clock keeps `time` 18000.0 (fixed midnight, daylight speed 0), cycles `sky`
+# 0/1/2 and counts `left`/`spell_left` down. The client's exact weather state
+# machine is not reverse-engineered, so the phase lengths are modelled (a
+# 300 s sky phase and a 140 s spell inside a 300 s cycle) to stay
+# deterministic and identical on every client.
+# ---------------------------------------------------------------------------
+HUB_NO_AUTHORITY = ""
+HUB_CLOCK = {}  # realm key -> elapsed seconds since the server clock epoch
+HUB_CLOCK_TIME = 18000.0
+HUB_CLOCK_SKY_PHASE = 300.0
+HUB_CLOCK_SKY_COUNT = 3
+HUB_CLOCK_SPELL_CYCLE = 300.0
+HUB_CLOCK_SPELL_ON = 140.0
+
+
+def hub_clock_snapshot(key, advance=0.0):
+    elapsed = HUB_CLOCK.get(key, 0.0) + max(0.0, advance)
+    HUB_CLOCK[key] = elapsed
+    left = HUB_CLOCK_SKY_PHASE - elapsed % HUB_CLOCK_SKY_PHASE
+    if left <= 1e-9 or left >= HUB_CLOCK_SKY_PHASE:
+        left = HUB_CLOCK_SKY_PHASE
+    sky = int(elapsed // HUB_CLOCK_SKY_PHASE) % HUB_CLOCK_SKY_COUNT
+    spell_phase = elapsed % HUB_CLOCK_SPELL_CYCLE
+    spell = spell_phase < HUB_CLOCK_SPELL_ON
+    return {"time": HUB_CLOCK_TIME, "sky": sky, "left": round(left, 3),
+            "spell": spell,
+            "spell_left": round(HUB_CLOCK_SPELL_ON - spell_phase if spell else 0.0, 3)}
+
+
+def hub_clock_tick(seconds):
+    """Advance the Hub clock and push it to every Hub client (no authority)."""
+    with lock:
+        groups = {}
+        for ident, peer in SESSIONS.items():
+            if peer.get("joined") and is_hub(peer.get("realm")) and ident in CLIENTS:
+                groups.setdefault(realm_key(peer.get("realm")), []).append(
+                    (ident, peer.get("realm")))
+        for key, members in groups.items():
+            snapshot = hub_clock_snapshot(key, max(0.0, seconds))
+            for ident, realm in members:
+                try:
+                    send(CLIENTS[ident], {"type": "clock", "realm": realm,
+                                          "lead": False, "clock": dict(snapshot),
+                                          "snap": False})
+                except (OSError, KeyError):
+                    pass
+
+
+def hub_clock_loop():
+    last = time.monotonic()
+    while True:
+        now = time.monotonic()
+        try:
+            hub_clock_tick(now - last)
+        except Exception as exc:  # the loop must survive a bad frame
+            log(f"hub clock loop error: {exc!r}")
+        last = now
+        time.sleep(2.0)
+
+
 def finite_number(value):
     if type(value) not in (int, float):
         return False
@@ -5156,6 +5348,11 @@ def flatten_mob_notes(raw_notes):
 def relay_sim(state, msg):
     realm = state.get("realm")
     if not SYNC_SIM or not state.get("joined") or not realm:
+        return
+    # The Hub has no client authority: the server authors its clock and owns
+    # its creatures, so a Hub client's clock/mob_frame is never relayed.
+    # living_mobs still goes through store_living_mobs (the one-per-world rule).
+    if is_hub(realm):
         return
     with lock:
         sim = SIM_REALMS.get(realm_key(realm))
@@ -5291,12 +5488,11 @@ def hub_potling_join(key):
 
 
 def hub_potling_tick(now=None):
-    """Send the current cycle to the Hub's mob authority only.
+    """Send the current cycle to EVERY ready Hub client.
 
-    The authority is the realm's SIM_REALMS leader (shared by the Hall alias
-    and the hidden dimension). No authority -> no potlings. A handover or a
-    join resends the current cycle so every client's deterministic potling ids
-    stay matchable.
+    The Hub has no mob authority any more: the cycle is idempotent and every
+    client derives the same deterministic potling ids, so all of them run it.
+    A join resends the current cycle so the ids stay matchable.
     """
     if not HUB_POTLINGS_ENABLED:
         return
@@ -5313,12 +5509,17 @@ def hub_potling_tick(now=None):
                 realms.pop(key, None)
         HUB_POTLING["immediate"] &= set(groups)
         for key, idents in groups.items():
-            leader = SIM_REALMS.get(key, {}).get("leader")
-            authority = [i for i in idents
-                         if i == leader and SESSIONS[i].get("pos") is not None]
-            if not authority:
+            # Hub creatures are server-owned and identical on every client: the
+            # cycle marker goes to EVERY ready non-spectator client (the cycle
+            # is idempotent and every client derives the same deterministic
+            # ids), not to one authority. The spawner only paces the ticker.
+            ready = [i for i in idents
+                     if SESSIONS[i].get("client_info")
+                     and SESSIONS[i].get("pos") is not None
+                     and player_mode(SESSIONS[i]) != "spectator"]
+            if not ready:
                 continue
-            spawner = authority[0]
+            spawner = ready[0]
             entry = realms.get(key)
             immediate = key in HUB_POTLING["immediate"]
             if entry is None:
@@ -5332,12 +5533,15 @@ def hub_potling_tick(now=None):
                 continue
             HUB_POTLING["immediate"].discard(key)
             cycle = HUB_POTLING["cycle"]
-            try:
-                send(CLIENTS[spawner], {"type": "error",
-                                        "message": hub_potling_cycle_message(cycle)})
-            except (OSError, KeyError):
-                pass
-            log(f"hub potling cycle {cycle} sent to authority {spawner} in {key}")
+            message = hub_potling_cycle_message(cycle)
+            sent = 0
+            for ident in ready:
+                try:
+                    send(CLIENTS[ident], {"type": "error", "message": message})
+                    sent += 1
+                except (OSError, KeyError):
+                    pass
+            log(f"hub potling cycle {cycle} broadcast to {sent} client(s) in {key}")
 
 
 def hub_potling_loop():
@@ -6686,12 +6890,18 @@ def handle(c, addr):
             elif t == "mob_roles":
                 if SYNC_SIM:
                     refresh_sim(realm)
+                elif is_hub(realm):
+                    send(c, {"type": "mob_roles", "realm": realm,
+                             "authority": HUB_NO_AUTHORITY, "peers": [state["id"]]})
                 else:
                     send(c, {"type": "mob_roles", "realm": realm, "authority": state["id"],
                              "peers": [state["id"]]})
             elif t == "clock":
                 if SYNC_SIM:
                     relay_sim(state, msg)
+                elif is_hub(realm):
+                    send(c, {"type": "clock", "realm": realm, "lead": False,
+                             "clock": hub_clock_snapshot(realm_key(realm)), "snap": True})
                 elif day_lock_active(state):
                     send_clock(c, state, state.get("day_lock_target_time", DAY_TIME), snap=True)
                 else:
@@ -8348,6 +8558,9 @@ if HUB_PORTALS_ENABLED:
     threading.Thread(target=hub_portal_loop, daemon=True).start()
 if HUB_POTLINGS_ENABLED:
     threading.Thread(target=hub_potling_loop, daemon=True).start()
+if SYNC_SIM:
+    threading.Thread(target=hub_clock_loop, daemon=True).start()
+threading.Thread(target=pose_relay_loop, daemon=True).start()
 if HUB_SNOWMAN_SEED:
     try:
         HUB_SNOWMAN["seed"] = int(HUB_SNOWMAN_SEED, 0) & hub_snowman_mod.MASK64
