@@ -291,6 +291,21 @@ client peeks it instead of the built-in Hall. Client-side state:
   (`peek_realm {"kind":"home","owner":...}`), never `zhub`, so the page-size
   probe stays unproven (the preview appears to peek the exit side, which a
   `.hubportal` stand does not open: `exit_open_both:false`).
+- Fourth pass (2026-12-22, detail in
+  `.opencode-findings/2103/portal4-drawn-binding.md`): a drawn portal relayed
+  to the client with the drawn default lead
+  (`{"realm":{"kind":"hall"},"open_both":false,"exit_open_both":true}`) is
+  re-announced under the receiver's local id (`2^60+1`) and CLOSED 4 ms
+  later, so an unbound drawn portal cannot survive in the client. The same
+  drawn shape with an exit-bearing lead (`exit` stand `[64,65,64]`,
+  `open_both:true`) is kept and previewed
+  (`watch_realms [{"kind":"hall"}]`, no `peek_realm` - the client never peeks
+  Hall from Home). `hub_portal.preview_hall` (0x1404835B1) does not change
+  that; the other two `cmp dword [reg],0x6c6c6168` sites in
+  `sub_1404825e0` are 0x140483A4F and 0x140483B17. An owner-side echo of a
+  changed `portal_lead` is NOT adopted: the client drops the connection and
+  enters the reconnect loop, so binding the lead server-side cannot fix the
+  owner's own portal.
 
 ## In-game status
 
