@@ -212,6 +212,17 @@ client peeks it instead of the built-in Hall. Client-side state:
   `hall`, so the resumed length store still writes 4 and only the displaced
   store is skipped. Other realms replay the original instructions.
   Differential checks: `_re/native_checks/hub_portal.py`.
+  In a live 2103 run (2026-12-22, `--native-mods all`) a freshly DRAWN Home
+  portal still announced `portal_lead id 1 {"realm":{"kind":"hall"},
+  "open_both":false,"exit_open_both":true}` and was neither previewed nor
+  enterable as a Hub. Static follow-up: both sites live in
+  `sub_1402f3e60` (0x1402F3E60-0x1402FD89A), which resolves realms and updates
+  portal records (`client+0xd8c0`, stride 0x128, id at `+0xf0`) and only
+  READS the destination caches (`client+0x6a48`, `+0xe780`); they do not own
+  the drawn portal's default lead. The client also deliberately skips a Hall
+  destination: `sub_1404825e0` builds no preview image and sends no join when
+  the resolved key is `hall` (at the preview call 0x140485FC0 and the entry
+  call 0x140488690, both compared as `len == 4 && key == "hall"`).
 - The dimension key is `zhub`, not `hub`: the realm-key normaliser
   `0x1402CF5F0` folds a key of exactly `hub` into `hall` (`0x1402CF70B`), and
   the official client treats `hub` as a Hall alias in several places
