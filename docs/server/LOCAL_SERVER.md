@@ -117,6 +117,19 @@ changed at runtime through `GET`/`POST /v1/hub/peek_page` on the admin API.
 `GET /v1/admin/list` and `POST /v1/admin/grant`/`revoke` manage in-memory
 operator grants (lost on restart).
 
+A server-pushed realm switch of the SAME realm kind (Home -> another player's
+Home, e.g. `.go <player>`) does not make the 2103 client rebuild its world: it
+keeps its generated terrain and applies the destination's snapshot on top
+(live, 2026-12-22: a visitor stood inside solid blocks at the owner's water and
+its client synced its own terrain into the owner's Home as `edit_blocks`). The
+server therefore reconnects the client on such a switch - the same
+`pending_realm` mechanism the Creative Home slot swap uses - so the client's
+own `join` re-enters the world; the first pose in the visited Home is then moved next to the owner with a normal `teleported`. A pushed realm is not confirmed until the
+client asks for it with a `join`; `.tp <player>` refuses while unconfirmed
+(`Your client is still loading this world; ...`) and lands at the target's
+pose, never beside it. `grave_owned` is sent once per change of the owned grave
+set, not once per retried edit batch.
+
 The client's Hall world is 128x128x127: Hall snapshot cells must stay within
 x/z `0..127` and y `1..127`, sorted by x/y/z, and avoid block id 9 (bedrock)
 and block ids >= 304, which reset the client connection. The server decodes

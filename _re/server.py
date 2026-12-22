@@ -1414,7 +1414,10 @@ def owned_grave_cells(r, key, ident, cells=None):
     return out
 
 
-def send_grave_owned(ident, r, key):
+GRAVE_OWNED_SENT = {}
+
+
+def send_grave_owned(ident, r, key, cells=None, force=False):
     if not ident:
         return
     with lock:
@@ -1423,9 +1426,17 @@ def send_grave_owned(ident, r, key):
         if (not peer or not peer_sock or not peer.get("joined")
                 or peer.get("realm") != r):
             return
+        if cells is None:
+            cells = owned_grave_cells(r, key, ident)
+        # One frame per CHANGE: the client retries its edit batch until it is
+        # acknowledged, and every retry used to resend the same cell list.
+        sent_key = ident + "|" + key
+        signature = repr(cells)
+        if not force and GRAVE_OWNED_SENT.get(sent_key) == signature:
+            return
+        GRAVE_OWNED_SENT[sent_key] = signature
         try:
-            send(peer_sock, {"type": "grave_owned", "realm": r,
-                             "cells": owned_grave_cells(r, key, ident)})
+            send(peer_sock, {"type": "grave_owned", "realm": r, "cells": cells})
         except OSError:
             pass
 
@@ -4424,14 +4435,20 @@ def teleport_to_player(c, state, arg_text):
     if realm_key(here) != realm_key(there):
         command_notice(c, state, f"{target['name']} is not in this world.")
         return
+    if not state.get("client_join_confirmed"):
+        # The server moved us here but the client has not rebuilt the world
+        # yet; teleporting now lands inside the OLD world's blocks.
+        command_notice(c, state, "Your client is still loading this world; wait a moment and try again.")
+        return
     pos = target.get("pos")
     if not (isinstance(pos, list) and len(pos) == 3
             and all(isinstance(v, (int, float)) and not isinstance(v, bool)
                     and math.isfinite(v) for v in pos)):
         command_notice(c, state, "Their position is not available yet.")
         return
-    # One block to the side: outside the target's collision box, never inside.
-    dest = [float(pos[0]) + 1.0, float(pos[1]), float(pos[2])]
+    # Land exactly where the target stands: that cell is walkable by
+    # definition, while an offset cell can be inside a wall or over a hole.
+    dest = [float(pos[0]), float(pos[1]), float(pos[2])]
     state["pos"] = dest
     send(c, {"type": "teleported", "target": dest})
     broadcast_pose(state)
@@ -4522,7 +4539,7 @@ def flat_command(c, state, arg_text):
     # before the join so it selects the flat/void generator instead of a default.
     send(c, {"type": "dimension_added",
              "dimension": dimension_info(realm, state.get("id"))})
-    join_realm(c, state, realm)
+    join_realm(c, state, realm, server_push=True)
     command_notice(c, state, f"Joining {label}")
 
 
@@ -4787,14 +4804,14 @@ def dot_command(c, state, text):
                 command_notice(c, state, "No realms in the realm list yet.")
             else:
                 entry = random.choice(candidates)
-                join_realm(c, state, {"kind": "dimension", "key": entry["key"]})
+                join_realm(c, state, {"kind": "dimension", "key": entry["key"]}, server_push=True)
                 command_notice(c, state, f"Joining {entry.get('title') or entry['key']}")
         else:
             target, label, kind = resolve_local_realm(state, arg_text)
             if target is None:
                 command_notice(c, state, f"Unknown realm: {arg_text}")
             else:
-                join_realm(c, state, target)
+                join_realm(c, state, target, server_push=True)
                 suffix = "'s realm" if kind == "player" else ""
                 command_notice(c, state, f"Joining {label}{suffix}")
     elif head == ".realms":
@@ -4809,13 +4826,13 @@ def dot_command(c, state, text):
             if target is None:
                 command_notice(c, state, f"Unknown realm: {arg_text}")
             else:
-                join_realm(c, state, target)
+                join_realm(c, state, target, server_push=True)
                 suffix = "'s realm" if kind == "player" else ""
                 command_notice(c, state, f"Joining {label}{suffix}")
     elif head == ".where":
         where_command(c, state, arg_text)
     elif head == ".home" and len(parts) == 1:
-        join_realm(c, state, {"kind": "home", "owner": state["id"]})
+        join_realm(c, state, {"kind": "home", "owner": state["id"]}, server_push=True)
         command_notice(c, state, "Joining Home")
     elif head == ".visit":
         if not arg_text:
@@ -4837,7 +4854,7 @@ def dot_command(c, state, text):
             elif target["id"] == state["id"]:
                 command_notice(c, state, "That is your own Home.")
             else:
-                join_realm(c, state, {"kind": "home", "owner": target["id"]})
+                join_realm(c, state, {"kind": "home", "owner": target["id"]}, server_push=True)
                 command_notice(c, state, f"Joining {target['name']}'s home")
     elif head == ".flat":
         flat_command(c, state, arg_text)
@@ -4849,7 +4866,7 @@ def dot_command(c, state, text):
             command_notice(c, state, "No realms in the realm list yet.")
         else:
             entry = random.choice(candidates)
-            join_realm(c, state, {"kind": "dimension", "key": entry["key"]})
+            join_realm(c, state, {"kind": "dimension", "key": entry["key"]}, server_push=True)
             command_notice(c, state, f"Joining {entry.get('title') or entry['key']}")
     elif head in (".global", ".world", ".friends"):
         if not arg_text:
@@ -4867,7 +4884,7 @@ def dot_command(c, state, text):
         if is_hub(state.get("realm")) and not state.get("hub_editable"):
             command_notice(c, state, "Already in the Hub.")
         else:
-            join_realm(c, state, {"kind": "hall"}, hub_editable=False)
+            join_realm(c, state, {"kind": "hall"}, hub_editable=False, server_push=True)
             command_notice(c, state, "Joining the Hub")
     elif head == ".hubportal":
         hubportal_command(c, state, arg_text)
@@ -4875,10 +4892,10 @@ def dot_command(c, state, text):
         if not is_admin(state):
             command_notice(c, state, "Hub editing is admin-only.")
         else:
-            join_realm(c, state, {"kind": "hall"}, hub_editable=True)
+            join_realm(c, state, {"kind": "hall"}, hub_editable=True, server_push=True)
             command_notice(c, state, "Joining the Hub in edit mode")
     elif head == ".hall" and len(parts) == 1:
-        join_realm(c, state, REAL_HALL)
+        join_realm(c, state, REAL_HALL, server_push=True)
         command_notice(c, state, "Joining the real Hall")
     elif head == ".hall":
         command_notice(c, state, "Use /hall")
@@ -5854,6 +5871,7 @@ def handle(c, addr):
                         announce_connection(state, True)
             elif t == "join":
                 target = msg.get("realm") or realm
+                state["client_join_confirmed"] = True
                 # Inside the Home portal the client announces the entry with a
                 # join; keep home_portal_opened in front of it. Joins from
                 # anywhere else stay accepted (/home, other portals).
@@ -5969,6 +5987,14 @@ def handle(c, addr):
                 if isinstance(pos, list) and len(pos) == 3:
                     state["pos"] = pos
                     state["yaw"] = msg.get("yaw", 0.0)
+                    arrival = state.pop("pending_arrival", None)
+                    if (isinstance(arrival, list) and len(arrival) == 3):
+                        # First pose after a redirected Home visit: the client
+                        # is loaded, so a normal teleport lands it next to the
+                        # owner.
+                        state["pos"] = arrival
+                        send(c, {"type": "teleported", "target": arrival})
+                        pos = arrival
                     if is_hub(state.get("realm")):
                         hub_potling_join(realm_key(state.get("realm")))
                     if state.get("awaiting_pose"):
@@ -6114,8 +6140,9 @@ def handle(c, addr):
                 with lock:
                     data = load_chest_data(key)
                     cells = data["cells"]
-                    send(c, {"type": "grave_owned", "realm": r,
-                             "cells": owned_grave_cells(r, key, state["id"], cells)})
+                    owned = owned_grave_cells(r, key, state["id"], cells)
+                    GRAVE_OWNED_SENT[state["id"] + "|" + key] = repr(owned)
+                    send(c, {"type": "grave_owned", "realm": r, "cells": owned})
                     send(c, {"type": "chests", "realm": r,
                              "entries": chest_entries_wire(cells, viewer_id=state["id"]),
                              "next": None})
@@ -6920,10 +6947,10 @@ def handle(c, addr):
                     elif cmd == "op":
                         send(c, {"type": "operator", "op": is_admin(state)})
                     elif cmd == "hall":
-                        join_realm(c, state, REAL_HALL)
+                        join_realm(c, state, REAL_HALL, server_push=True)
                         command_notice(c, state, "Joining the real Hall")
                     elif cmd == "home":
-                        join_realm(c, state, {"kind": "home", "owner": state["id"]})
+                        join_realm(c, state, {"kind": "home", "owner": state["id"]}, server_push=True)
                     elif cmd == "flat":
                         flat_command(c, state,
                                      text[1:].split(None, 1)[1] if len(parts) > 1 else "")
@@ -6942,7 +6969,7 @@ def handle(c, addr):
                         elif target_id == state["id"]:
                             send(c, {"type": "error", "message": "That is your own Home."})
                         else:
-                            join_realm(c, state, {"kind": "home", "owner": target_id})
+                            join_realm(c, state, {"kind": "home", "owner": target_id}, server_push=True)
                     continue
                 if text.strip():
                     if UNTAGGED_CHAT_MODE == "error":
@@ -8131,7 +8158,7 @@ def reply_command(c, state, text):
     deliver_private_message(c, state, target, text)
 
 
-def join_realm(c, state, r, hub_editable=None, force=False):
+def join_realm(c, state, r, hub_editable=None, server_push=False, force=False):
     with lock:
         portal_entry = is_hub_dimension(r)
         if portal_entry and HUB_PORTAL_ENTRY_JOINS_HALL:
@@ -8147,8 +8174,10 @@ def join_realm(c, state, r, hub_editable=None, force=False):
         was_creative = (isinstance(previous, dict)
                         and is_creative_home_key(previous.get("key")))
         now_creative = is_creative_home_key((r or {}).get("key"))
+        redirected = False
         pending = state.get("pending_realm")
         if isinstance(pending, dict):
+            redirected = True
             # The reconnect that swapped the progress slot asked for a realm;
             # the client's own join (from the loaded save location) is only a
             # hint, so redirect the first join to the remembered destination.
@@ -8159,6 +8188,22 @@ def join_realm(c, state, r, hub_editable=None, force=False):
             player = load_player(state["id"])
             if player.pop("pending_realm", None) is not None:
                 save_player(state["id"], player)
+        if redirected and isinstance(r, dict) and r.get("kind") == "home":
+            # The client restores its own last position, which belongs to the
+            # old world. Move it next to the owner on its first pose in the new
+            # one instead of dropping it into unknown terrain.
+            state["pending_arrival"] = None
+            for ident, peer in list(SESSIONS.items()):
+                if ident == state.get("id") or not peer.get("joined"):
+                    continue
+                if realm_key(peer.get("realm")) != realm_key(r):
+                    continue
+                pos = peer.get("pos")
+                if (isinstance(pos, list) and len(pos) == 3
+                        and all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                                and math.isfinite(v) for v in pos)):
+                    state["pending_arrival"] = [float(v) for v in pos]
+                    break
         if is_hub_dimension(r):
             if HUB_PORTAL_ENTRY_JOINS_HALL:
                 r = {"kind": "hall"}
@@ -8181,10 +8226,30 @@ def join_realm(c, state, r, hub_editable=None, force=False):
             # not replay the join payload (roster, joined, portals, clock).
             log(f"duplicate join ignored: {state.get('name')} already in {realm_key(r)}")
             return
+        # The 2103 client keys its world rebuild on the realm KIND it is in: a
+        # server-pushed joined that only changes the key of the SAME kind
+        # (Home -> another Home) is applied to the OLD generated terrain. The
+        # client does rebuild on a join IT sends, so route the switch through a
+        # reconnect and redirect that join with pending_realm.
+        if (server_push and previous is not None and previous != r
+                and isinstance(previous, dict) and isinstance(r, dict)
+                and previous.get("kind") == "home" and r.get("kind") == "home"):
+            if state.get("id"):
+                player = load_player(state["id"])
+                player["pending_realm"] = r
+                save_player(state["id"], player)
+            state["pending_realm"] = r
+            log(f"realm switch {realm_key(previous)} -> {realm_key(r)} "
+                f"for {state.get('name')}: reconnect so the client rebuilds")
+            reconnect_client(c, state, f"realm switch to {realm_key(r)}")
+            return
         started = time.perf_counter()
         state["joined"] = True
         state["realm"] = r
         remember_last_realm(state.get("id"), r)
+        # A join the client sent is confirmed by definition; a pushed one is not
+        # until the client asks for the realm itself.
+        state["client_join_confirmed"] = (not server_push) or redirected
         # Entering the Hall always starts disarmed: the arrival point may be the
         # Home portal exit itself, and only leaving the volume re-arms it.
         if isinstance(r, dict) and r.get("kind") == "hall":
