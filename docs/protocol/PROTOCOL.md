@@ -191,6 +191,27 @@ A join is the client's loading screen: while it runs, the client stops sending
   in-memory realm catalog. Reading each dimension's state per request made it
   the slowest frame in the session (5-7 s for 65 books on the live server).
 
+### Ping and pong
+
+`ping`/`pong` is the only pre-login traffic and also the record-version
+exchange after login. The nonce is an 8-byte big-endian word: an ASCII record
+name (e.g. `PBSTATS`, `PBCHES`, `PBMOBS`) followed by a version, e.g.
+`0x5042535441545301` = `PBSTATS\x01`. The server answers an **odd** nonce with
+`nonce + 1` (the next version) and echoes an **even** one; the keepalive set
+(`PBHEAR\x00\x01`, `PBPCLK\x00\x01`, `PBTEST\x00\x03`, `PBMUSE\x00\x01`) is
+echoed too. `Pong` has one element, `nonce` (`Pong with 1 element`,
+`0x142ef09b3`), so it never carries data:
+
+```
+C>S: {"type":"ping","nonce":5783276493070139395}   # PBSTOP\x00\x03
+S>C: {"type":"pong","nonce":5783276493070139396}   # PBSTOP\x00\x04
+```
+
+The 2103 client also opens a short-lived probe connection before `hello`,
+sends only `PBSTATS\x01` and closes after the pong. The full record list,
+the probe log and the "no status/MOTD/player-count frame" evidence are in
+[`SERVER_LIST.md`](SERVER_LIST.md).
+
 ## Recorded progress and realm switching (build 2026121206)
 
 The transparent capture `_re/captures/session-20261213-041729.jsonl` recorded
