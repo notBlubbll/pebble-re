@@ -2105,15 +2105,15 @@ class ServerProtocol(unittest.TestCase):
                 self.assertNotEqual(msg.get("type"), "mob_roles")
                 if msg.get("type") == "pong" and msg.get("nonce") == 88:
                     break
-            # Hub frames keep the authority's mob list and full flag; only the
-            # shopkeeper folk/shops state stays local. Noises still relay.
+            # Hub frames keep the authority's mob list; the full flag and the
+            # shopkeeper folk/shops state stay local. Noises still relay.
             frame = {"t": 7, "full": True, "town": True, "mobs": "pig",
                      "folk": "Rk9MSw==", "folk_gone": ["x"], "shops": [],
                      "noises": [{"n": "slime_squish"}]}
             self.wire.send({"type": "mob_frame", "frame": frame})
             relayed = other.until("mob_frame")
             self.assertEqual(relayed["frame"],
-                             {"t": 7, "town": True, "full": True, "mobs": "pig",
+                             {"t": 7, "town": True, "mobs": "pig",
                               "noises": [{"n": "slime_squish"}]})
             # Outside the Hub the authority handoff still happens.
             self.join(HOME)
