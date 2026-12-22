@@ -270,6 +270,31 @@ validation, world state, and damage it chooses to send.
   name `+0x40`/`+0x48`, id `+0x20`/`+0x28`), remote render entry
   `client+0x1180` (count `+0x1188`).
 
+### `.look <yaw> [pitch]` / `.look at <x> <y> <z>` (`look` native mod, 2103)
+
+**Mod:** `look` (native hook `look.command`, opt-in with `--native-mods look.command`)
+
+A debug aim command: writes the local player's camera angles directly instead of
+turning with the mouse (a background-driven client cannot turn the camera).
+Angles are degrees on the command line and radians in the client fields: yaw
+`client+0x19D60`, pitch `client+0x19D64`. The client convention (measured:
+`docs/server/PROXY.md`, and the local server's view ray) is
+`forward = (-sin yaw, sin pitch, -cos yaw)` scaled by `cos pitch`, so positive
+pitch looks up and yaw +90 faces -X. `.look at` aims from the player position
+`client+0x19D3C` (eye height +1.6) at the target's centre. Both reply
+`Looking <yaw>, <pitch>.` in radians; invalid arguments print a usage line.
+
+The hook is the local-command scan's miss exit (`0x143246C9B`, the 5-byte `jmp`
+to the miss router) rather than a table row: all seven rows are taken and the
+0x130-byte `.rdata` cave that holds them is full (7 rows + the helper data block
++ a helper code piece), so extending the table would mean moving another mod's
+data. A line no row claimed arrives at the miss exit with the row handler's
+contract (text in rsi/rdi, client in the scan's client slot); `.look` is claimed
+there and every other line replays the displaced `jmp`.
+
+Proven in game on 2103: `.look 90` turned the view, `.look 0 -90` looked down and
+`.look 0 90` up (pitch sign confirmed), `.look at` reported the computed angles.
+
 ### `/summon` and `.s` (1602 mobs + proxy item mirror)
 
 **Default 1602 behaviour:** `slash-prefix` rewrites `/summon <...>` to
@@ -341,8 +366,8 @@ They behave exactly like the Python stubs; the main `/` rewrite stays Python.
 | `/gold <n>` | Parse a non-negative decimal amount, write the client coins field `client+0x12F68`, and print `Gold set.`. Local only. |
 | `/spawn` | In the Hall (`client+0x8570 == 1`) copy the Hall spawn into the canonical spawn `client+0x1474C`/`0x14754` and the respawn copy `0x14404`/`0x1440C`; otherwise use the canonical spawn. Reset position/previous/velocity state and print `Respawned.`. |
 | `/setspawn`, `/spawnpoint` | Copy the current position to the canonical spawn `0x1474C`/`0x14754`, the respawn copy `0x14404`/`0x1440C` and the Hall spawn data, then forward `.setspawn`/`.spawnpoint` so the local server persists it and confirms in chat. |
-| `/hub` | Arm a bounded Hall-spawn snap (2-byte counter, 600 ticks) and rewrite to `.hub`; the proxy or local server joins OUR Hub, and the per-tick helper drains the counter and snaps position to the Hall spawn once. On the snap tick it also restores the `/hub` facing once (yaw `+pi/2`, i.e. 180 degrees around from the client's native Hall spawn yaw `-pi/2`, pitch 0); later ticks never touch the look direction. Typed again while already in OUR Hub (`/hub` or `.hub`) it is swallowed with `Already in the Hub.` - no join, no reload, no snap. `/hall` marks the real Hall, arms the same snap and becomes `.hall` (the real official Hall, read-only); `/hub` there joins OUR Hub. On 2103 the Hub is also a DIMENSION (key `zhub`): the native tick recognises it (realm kind 2 + key `zhub`) and sets the same Hub flag but performs no snap (the server places the player), and the guard accepts realm 1 or 2 while the flag is 1, so `/hub` in the Hub dimension also answers `Already in the Hub.` and `/hall` + `/hub` back keep working. (`zhub`, not `hub`: the client folds a realm key of exactly `hub` into `hall`.) |
-| `/edit` | Join the EDITABLE view of the Hub (server command, admin only): the same Hub world record as `/hub` but with `editable:true`, so `/hub` (joined `editable:false`) shows what `/edit` changes. No client patch is involved - the client renders whatever the `joined` frame declares; a block edited in `/edit` appears in a second account's `/hub` after the revision bump re-pages its preview. |
+| `/hub` | Arm a bounded Hall-spawn snap (2-byte counter, 600 ticks) and rewrite to `.hub`; the proxy or local server joins OUR Hub, and the per-tick helper drains the counter and snaps position to the Hall spawn once. On the snap tick it also restores the `/hub` facing once (yaw `+pi/2`, i.e. 180 degrees around from the client's native Hall spawn yaw `-pi/2`, pitch 0); later ticks never touch the look direction. Typed again while already in OUR Hub (`/hub` or `.hub`) it is swallowed with `Already in the Hub.` - no join, no reload, no snap. `/hall` marks the real Hall, arms the same snap and becomes `.hall` (the real official Hall, read-only); `/hub` there joins OUR Hub. On 2103 the Hub is also a DIMENSION (key `zhub`): the native tick recognises it (realm kind 2 + key `zhub`), sets the same Hub flag and, when a snap is armed, snaps once and drains it - the server also places the player on a `/hub` join, so the snap is idempotent. A `.edit`/`/edit` entry arms the same counter (see the `/edit` row), so an edit join lands at the Hub spawn instead of keeping the previous world's coordinates. The guard accepts realm 1 or 2 while the flag is 1, so `/hub` in the Hub dimension also answers `Already in the Hub.` and `/hall` + `/hub` back keep working. (`zhub`, not `hub`: the client folds a realm key of exactly `hub` into `hall`.) |
+| `/edit` | Join the EDITABLE view of the Hub (server command, admin only): the same Hub world record as `/hub` but with `editable:true`, so `/hub` (joined `editable:false`) shows what `/edit` changes. No client patch is involved - the client renders whatever the `joined` frame declares; a block edited in `/edit` appears in a second account's `/hub` after the revision bump re-pages its preview. On 2103 the client also arms the bounded arrival snap for `.edit` and `/edit` (the line is still handled by the server - only the arm is client-side), so an edit join from another world lands at the Hub spawn instead of standing at the old coordinates. |
 | `/clearchat` | Left as stock `/clearchat`; the stock client clears the chat window. |
 | `/cc`, `/cls` | Exact aliases (no arguments) that call the stock slash dispatcher with `/clearchat` directly. |
 

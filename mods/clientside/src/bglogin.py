@@ -382,6 +382,20 @@ def mouse_move(hwnd, dx, dy=0, steps=20, interval=0.01):
              "--dy", str(dy), "--steps", str(steps), "--interval", _numbers(interval)])
 
 
+def click(hwnd, x=None, y=None):
+    """Post a left click at the window centre (or at client ``x``/``y``).
+
+    Uses posted ``WM_LBUTTONDOWN``/``WM_LBUTTONUP`` messages: the window is
+    never focused and the pointer never moves.
+    """
+    argv = ["click", "--json", "--hwnd", str(hwnd)]
+    if x is not None:
+        argv += ["--x", str(x)]
+    if y is not None:
+        argv += ["--y", str(y)]
+    _events(argv)
+
+
 def screenshot(hwnd, path):
     """Save a PrintWindow capture of `hwnd` to `path` (works without focus)."""
     try:

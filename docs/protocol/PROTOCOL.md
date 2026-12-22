@@ -841,8 +841,10 @@ C>S {"type":"peek_realm","request":9,"realm":{"kind":"home","owner":"..."},"afte
 `peek_realm` for `{"kind":"dimension","key":"zhub"}` pages OUR merged Hub map
 (base cells + stored edits) instead of a generated world:
 
-- The order is nearest-first around the arrival point (`STATE/hall/spawn.json`,
-  default the Hub spawn `(70.7053, 65.0, 64.4698)`), ties by x/y/z.
+- The order is nearest-first around the arrival point - the lead's `exit`
+  stand when the peek request carries one, else `STATE/hall/spawn.json`
+  (default the Hub spawn `(70.7053, 65.0, 64.4698)`) - ties by x/y/z. The 2103
+  client does not send the exit in `peek_realm` today, so the spawn is used.
 - `page.seed` is `0` (the Hub has no terrain seed) and `page.terrain` is the
   configured terrain; `page.revision` is the shared Hub edit revision.
 - `edits` is a page of the ordered cells; `next` is an OPAQUE cursor
@@ -867,28 +869,42 @@ props, portals, ground, vehicles), one simulation authority and one revision.
 The dimension is omitted from `realms` / `dimension_directory` and from the
 `.realm` / `.go` / `.random` resolvers, but is joinable by name.
 
-- `/hub` (`.hub`) joins the dimension with `editable:false` and sends NO
-  `teleported`: an unsolicited bare-target teleport makes the 2103 client close
-  the connection (the real Hall documented the same). Landing is client-side
-  (the native `/hub` snap). The official handshake
-  (`prepare_teleport`/`teleport_request`/`teleport_landing`) is not proven from
-  the captures, so it is not implemented.
+- `/hub` (`.hub`) joins the Hub **Hall** (`joined {"kind":"hall"}`,
+  `seed:null`, `editable:false`), the same type as the official Hall, so the
+  client renders its built-in Hall base under our overlay instead of generated
+  terrain. No `teleported` is sent: an unsolicited bare-target teleport makes
+  the 2103 client close the connection (the real Hall documented the same).
+  Landing is client-side (the native `/hub` snap). Reply: `Joining the Hub`.
 - `/edit` (`.edit`) is admin-only (`Hub editing is admin-only.` otherwise) and
-  joins the same record with `editable:true`. A block or sign edit made there
-  is stored once and broadcast to every client in BOTH refs, with each packet's
-  `realm` field rewritten to the receiver's own joined shape. In `/hub` edits
-  are acknowledged and reverted with `by:""` plus `The Hub is read-only here;
-  use /edit.` (the real Hall answers `The real Hall is read-only.`).
-- `join {"kind":"hall"}` is an alias: the same record with the old Hall
-  `joined` shape (`seed:null`, `editable:true`), so existing portals keep
-  working and show `/edit` changes.
+  joins the SAME Hall-kind realm with `editable:true`; reply `Joining the Hub in
+  edit mode`. A block or sign edit made there is stored once and broadcast to
+  every client in BOTH refs, with each packet's `realm` field rewritten to the
+  receiver's own joined shape. In a read-only Hub join edits are acknowledged
+  and reverted with `by:""` plus `The Hub is read-only here; use /edit.` (the
+  real Hall answers `The real Hall is read-only.`).
+- `join {"kind":"hall"}` is an alias and behaves exactly like `/hub`
+  (read-only): the same record, the same Hall `joined` shape. Existing portals
+  keep working and show `/edit` changes.
+- `join {"kind":"dimension","key":"zhub"}` (a portal that names the dimension)
+  is the read-only dimension join (`seed:0`, `terrain`, `editable:false`). With
+  the experimental `hub.portalEntryJoinsHall` / `PEBBLE_HUB_PORTAL_ENTRY_JOINS_HALL`
+  flag (default false) the server answers it with the Hall-kind `joined`
+  instead, so portal arrivals get the Hall look too; this stays unproven until
+  a real client accepts a Hall `joined` in reply to a dimension join.
 - `/hubportal [x y z]` (`.hubportal`, admin debug) opens a stand portal in the
-  current realm whose `lead.realm` is the Hub dimension. Without coordinates it
-  uses the cell 4 blocks ahead of the pose along its yaw, snapped to the floor
+  current realm whose `lead` is `{"realm":{"kind":"dimension","key":"zhub"},
+  "exit":{"kind":"stand","stands":[[64,65,64]],"axis":1},"open_both":true,
+  "exit_open_both":false}` - the exit stand is the Hall's Home portal stand
+  (official capture `session-20261213-004531.log:9854` carries the same exit for
+  a Hall portal, and line 9852 shows a dimension lead with an exit too), so the
+  exit-side preview peeks OUR cells around it. Without coordinates it uses the
+  cell 4 blocks ahead of the pose along its yaw, snapped to the floor
   (`forward = (-sin yaw, -cos yaw)`). The caller receives its own
   `portal_opened` + `portal_lead` and the lead is relayed to the other clients
   in the realm; the reply is `Hub portal opened at x, y, z.` (non-admins:
-  `That command is admin-only.`).
+  `That command is admin-only.`). Arriving through a portal needs no
+  `teleported`: the captures show no teleport frame after a portal `join`, the
+  client places the player at the exit stand itself.
 
 
 
@@ -921,7 +937,7 @@ included). The real Hall itself is only reachable through the explicit `.hall`
 command; explicit commands (`/hub`, `.home`, `.go ...`) are not redirected, and
 every peek/join still gets a terminating reply. New portals created after the
 client patch name the hidden Hub dimension `zhub` instead, whose peek is the
-paged nearest-first sequence described above; `/hub` also joins that dimension
+paged nearest-first sequence described above; `/hub` joins the Hub Hall
 (read-only, without a teleport).
 
 ### Hall portal rotation

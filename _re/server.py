@@ -2943,6 +2943,11 @@ def hubportal_command(c, state, arg_text):
         portal = {"id": pid, "tint": [150, 150, 162],
                   "shape": {"kind": "stand", "stands": [list(pos)], "axis": 0}}
         lead = {"realm": {"kind": "dimension", "key": HUB_KEY},
+                # The exit stand is where a visitor arrives and what the
+                # preview peeks (the Hall's Home portal stand). Official shape:
+                # {"realm":...,"exit":{"kind":"stand","stands":[[64,65,64]],
+                #  "axis":1},"open_both":true,"exit_open_both":false}
+                "exit": {"kind": "stand", "stands": [[64, 65, 64]], "axis": 1},
                 "open_both": True, "exit_open_both": False}
         entry = find_portal(entries, state["id"], pid)
         if entry is None:
@@ -4821,7 +4826,7 @@ def dot_command(c, state, text):
                                     "friends": head == ".friends"},
                          discord_explicit=head == ".global")
     elif head == ".hub" and len(parts) == 1:
-        join_realm(c, state, {"kind": "dimension", "key": HUB_KEY}, hub_editable=False)
+        join_realm(c, state, {"kind": "hall"}, hub_editable=False)
         command_notice(c, state, "Joining the Hub")
     elif head == ".hubportal":
         hubportal_command(c, state, arg_text)
@@ -4829,7 +4834,7 @@ def dot_command(c, state, text):
         if not is_admin(state):
             command_notice(c, state, "Hub editing is admin-only.")
         else:
-            join_realm(c, state, {"kind": "dimension", "key": HUB_KEY}, hub_editable=True)
+            join_realm(c, state, {"kind": "hall"}, hub_editable=True)
             command_notice(c, state, "Joining the Hub in edit mode")
     elif head == ".hall" and len(parts) == 1:
         join_realm(c, state, REAL_HALL)
@@ -5960,7 +5965,7 @@ def handle(c, addr):
                 r = msg.get("realm") if isinstance(msg.get("realm"), dict) else realm
                 if r != state.get("realm"):
                     r = realm
-                if is_real_hall(r) or (is_hub_dimension(r) and not state.get("hub_editable")):
+                if is_real_hall(r) or (is_hub(r) and not state.get("hub_editable")):
                     command_notice(c, state, "The real Hall is read-only."
                                    if is_real_hall(r)
                                    else "The Hub is read-only here; use /edit.")
@@ -6954,7 +6959,7 @@ def handle(c, addr):
                 key = realm_key(r)
                 edits = msg.get("edits")
                 read_only = is_real_hall(state.get("realm")) or (
-                    is_hub_dimension(state.get("realm")) and not state.get("hub_editable"))
+                    is_hub(state.get("realm")) and not state.get("hub_editable"))
                 if read_only and isinstance(edits, list) and edits:
                     try:
                         for edit in edits:
@@ -7266,6 +7271,9 @@ HUB_POTLINGS_ENABLED = os.environ.get("PEBBLE_HUB_POTLINGS", "0") != "0"
 # by default; the Python emulator keeps it off unless a test asks for it).
 HUB_SNOWMAN_ENABLED = os.environ.get("PEBBLE_HUB_SNOWMAN", "0") != "0"
 HUB_SNOWMAN_SEED = os.environ.get("PEBBLE_HUB_SNOWMAN_SEED")
+# Experimental: answer a join naming the zhub dimension with the Hall-kind
+# joined shape (the client then renders its Hall base). Off by default.
+HUB_PORTAL_ENTRY_JOINS_HALL = os.environ.get("PEBBLE_HUB_PORTAL_ENTRY_JOINS_HALL", "0") != "0"
 
 
 class HallRealm(dict):
@@ -7343,22 +7351,35 @@ def send_hub_peek(c, state, msg):
 HUB_PEEK_ORDER = {}
 
 
-def _hub_peek_order(revision):
-    """Nearest-first merged Hub cells around the arrival point, per revision."""
+def _hub_peek_order(revision, centre):
+    """Nearest-first merged Hub cells around the arrival/exit point, per revision."""
+    centre = tuple(centre)
     cached = HUB_PEEK_ORDER.get("entry")
-    if cached is not None and cached[0] == revision:
-        return cached[1]
-    spawn = tuple(load_realm_spawn("hall") or DEFAULT_HALL_SPAWN)
+    if cached is not None and cached[0] == revision and cached[1] == centre:
+        return cached[2]
     edits = snapshot_edits({"kind": "dimension", "key": HUB_KEY})
 
     def sort_key(edit):
         x, y, z = edit["position"]
-        return ((x - spawn[0]) ** 2 + (y - spawn[1]) ** 2 + (z - spawn[2]) ** 2,
+        return ((x - centre[0]) ** 2 + (y - centre[1]) ** 2 + (z - centre[2]) ** 2,
                 x, y, z)
 
     order = sorted(edits, key=sort_key)
-    HUB_PEEK_ORDER["entry"] = (revision, order)
+    HUB_PEEK_ORDER["entry"] = (revision, centre, order)
     return order
+
+
+def hub_peek_centre(msg):
+    """The lead's exit stand when the request carries one, else the Hub spawn."""
+    exit_shape = msg.get("exit")
+    if isinstance(exit_shape, dict):
+        stands = exit_shape.get("stands")
+        if (isinstance(stands, list) and stands
+                and isinstance(stands[0], list) and len(stands[0]) == 3
+                and all(type(v) is int for v in stands[0])):
+            return stands[0]
+    spawn = load_realm_spawn("hall")
+    return list(spawn) if isinstance(spawn, list) and len(spawn) == 3 else list(DEFAULT_HALL_SPAWN)
 
 
 def send_hub_dimension_peek(c, state, msg):
@@ -7381,7 +7402,7 @@ def send_hub_dimension_peek(c, state, msg):
         edits = []
         next_pos = None
         if not unchanged:
-            order = _hub_peek_order(revision)
+            order = _hub_peek_order(revision, hub_peek_centre(msg))
             offset = 0
             if (isinstance(after, list) and len(after) == 3
                     and all(type(v) is int for v in after)):
@@ -7879,10 +7900,15 @@ def maybe_enter_hall_home_portal(c, state, pos):
 
 def join_realm(c, state, r, hub_editable=None):
     with lock:
+        portal_entry = is_hub_dimension(r)
+        if portal_entry and HUB_PORTAL_ENTRY_JOINS_HALL:
+            r = {"kind": "hall"}
         previous = state.get("realm") if state.get("joined") else None
         previous_hub_editable = state.get("hub_editable", False)
-        if is_hub_dimension(r):
+        if hub_editable is not None and is_hub(r):
             state["hub_editable"] = bool(hub_editable)
+        elif portal_entry:
+            state["hub_editable"] = False
         elif not is_hub(r):
             state["hub_editable"] = False
         was_creative = (isinstance(previous, dict)
@@ -7900,6 +7926,10 @@ def join_realm(c, state, r, hub_editable=None):
             player = load_player(state["id"])
             if player.pop("pending_realm", None) is not None:
                 save_player(state["id"], player)
+        if is_hub_dimension(r):
+            if HUB_PORTAL_ENTRY_JOINS_HALL:
+                r = {"kind": "hall"}
+            state["hub_editable"] = False
         slot = state.get("inventory_slot", "normal")
         if now_creative and slot != "creative":
             request_slot_swap(c, state, "creative", r,
@@ -7910,7 +7940,7 @@ def join_realm(c, state, r, hub_editable=None):
                               "Leaving your Creative Home - reconnecting to restore inventory.")
             return
         if (state.get("joined") and previous is not None and previous == r
-                and not (is_hub_dimension(r)
+                and not (is_hub(r)
                          and previous_hub_editable != state.get("hub_editable"))):
             # The 1602 client repeats its join right after a realm transition.
             # The official server answers the duplicate with nothing, so do
@@ -7955,11 +7985,13 @@ def join_realm(c, state, r, hub_editable=None):
         elif r.get("kind") == "hall":
             real = is_real_hall(r)
             send(c, {"type": "joined", "realm": r, "seed": None,
-                     "revision": ent["revision"], "editable": not real, **home_size})
+                     "revision": ent["revision"],
+                     "editable": (not real) and bool(state.get("hub_editable")),
+                     **home_size})
         else:
             send(c, {"type": "joined", "realm": r, "seed": ent["seed"],
                      "terrain": wire_terrain(ent["terrain"], state), "revision": ent["revision"],
-                     "editable": True, **home_size})
+                     "editable": not is_hub_dimension(r), **home_size})
         if r.get("kind") == "hall" or is_hub_dimension(r):
             # The 1602 client does not send get_signs in the Hall, so push the
             # current sign snapshot proactively (Home/Dimension still request it).

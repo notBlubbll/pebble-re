@@ -200,8 +200,10 @@ table). Details in `docs/tooling/NATIVE_MODS.md`.
 
 ## Hub as a dimension - client status
 
-The server's Hub is a normal DIMENSION (key `zhub`), so a Home portal can name it
-and the client peeks it instead of the built-in Hall. Client-side state:
+The server keeps the Hub as ONE world record with two realm references: the
+Hall type (`{"kind":"hall"}`, what `/hub`, `/edit` and old portals join) and the
+hidden DIMENSION `zhub` that portals name, so a Home portal can name it and the
+client peeks it instead of the built-in Hall. Client-side state:
 
 - `hub_portal.record_a` / `.record_b` (native, opt-in,
   `manifest/hub_portal.json`): while the current realm is a Home world
@@ -215,6 +217,31 @@ and the client peeks it instead of the built-in Hall. Client-side state:
   the official client treats `hub` as a Hall alias in several places
   (`0x1401F28D0`, `0x140307020`). No client patch is needed for the fold with
   `zhub`.
+- `/hub` and `/edit` join the Hall type, so the client renders its built-in
+  Hall base under our overlay instead of generated terrain around the deck.
+  `/hub` is `editable:false`, `/edit` (admin) is `editable:true`; neither gets
+  a `teleported`.
+- `slash_prefix.tick` (native, default) sets the Hub flag for the Hub realm
+  and, when the `/hub` arm is pending, snaps ONCE to the Hub arrival point
+  (70.7053, 65.0, 64.4698; yaw +pi/2, pitch 0 - the same pose as the Hall snap)
+  and drains the arm. The server does not teleport (its `teleported` frame
+  disconnected the client). The `/hub` guard accepts realm 1 or 2 while that
+  flag is 1.
+- The `zhub` peek is unchanged and still pages OUR cells. No evidenced
+  seed/terrain makes its GENERATED base empty: a Creative Home is void only
+  because its `DimensionInfo.custom` pack is `{"kind":"void",...}` (see
+  `docs/server/CREATIVE_HOME.md`), and `realm_peek` pages carry no `custom`
+  field - only `seed`/`terrain` (a terrain version, not a world type). So no
+  `hub.peekSeed`/`hub.peekTerrain` knob was added; suppressing the base needs a
+  client-side generator or a preview route that carries the pack.
+- Portal entries: the experimental `hub.portalEntryJoinsHall` server flag
+  answers a `zhub` join with the Hall-kind `joined`; unproven until a real
+  client accepts a Hall `joined` in reply to a dimension join.
+- `.hubportal` leads now carry the Hall exit stand
+  (`{"exit":{"kind":"stand","stands":[[64,65,64]],"axis":1},"open_both":true,
+  "exit_open_both":false}`), so the exit-side preview peeks around (64,65,64)
+  instead of never peeking `zhub`. Arriving through a portal needs no
+  `teleported` (the captures show none after a portal `join`).
 - `slash_prefix.tick` (native, default) sets the Hub flag in the Hub dimension
   (realm kind 2 + key `zhub`) and, when the `/hub` arm is pending, snaps ONCE to
   the Hub arrival point (70.7053, 65.0, 64.4698; yaw +pi/2, pitch 0 - the same
@@ -223,9 +250,20 @@ and the client peeks it instead of the built-in Hall. Client-side state:
   realm 1 or 2 while that flag is 1, so `/hub` inside the Hub dimension answers
   `Already in the Hub.` with no snap, and `/hall` + `/hub` back still snaps
   once.
-- NOT yet exercised in game: the server Hub dimension was not deployed on the
-  dev server during this work (no `hub-dimension` commit on znw main), so the
-  portal preview / lead frames and the page-size probe still need a live run.
+- `.edit` and `/edit` arm the same arrival snap (the 2103 helper and the bare-dot
+  trampoline treat `edit` like `hub`; the line itself is still sent to the
+  server and handled there). Without it an edit join kept the previous world's
+  coordinates (the Hub map is 0..127) and the player stood in the void.
+- `look.command` (native, opt-in, `manifest/look.json`): `.look <yaw> [pitch]` /
+  `.look at <x> <y> <z>` aims the local camera; proven in game (see
+  `docs/mods/MOD_COMMANDS.md`).
+- Exercised in game on 2026-12-22: `.edit` joined
+  `{"kind":"dimension","key":"zhub"}` (`editable:true`) and `.hub` inside it
+  answered `Already in the Hub.`. After a `.hubportal` stand portal 4 blocks
+  ahead, the client still peeked its own Home
+  (`peek_realm {"kind":"home","owner":...}`), never `zhub`, so the page-size
+  probe stays unproven (the preview appears to peek the exit side, which a
+  `.hubportal` stand does not open: `exit_open_both:false`).
 
 ## In-game status
 
