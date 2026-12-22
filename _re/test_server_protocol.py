@@ -2567,7 +2567,7 @@ class ServerProtocol(unittest.TestCase):
             self.wire.send({"type": "channel_chat", "text": ".tp TpPeer",
                             "global": True, "look": 0})
             moved = self.wire.until("teleported")
-            self.assertEqual(moved["target"], [11.0, 20.0, 30.0])
+            self.assertEqual(moved["target"], [10.0, 20.0, 30.0])
             notice(self.wire, "Teleported to TpPeer.")
             self.assertNotIn("teleport_request", collect(peer, 44))
 
@@ -2592,7 +2592,7 @@ class ServerProtocol(unittest.TestCase):
             self.wire.send({"type": "channel_chat", "text": "/tp TpPeer",
                             "global": True, "look": 0})
             moved = self.wire.until("teleported")
-            self.assertEqual(moved["target"], [11.0, 20.0, 30.0])
+            self.assertEqual(moved["target"], [10.0, 20.0, 30.0])
             notice(self.wire, "Teleported to TpPeer.")
 
             # Coordinates keep their old meaning.
@@ -2605,6 +2605,43 @@ class ServerProtocol(unittest.TestCase):
         finally:
             peer.close()
             stranger.close()
+
+    def test_home_to_home_switch_reconnects_and_redirects(self):
+        # A pushed Home -> Home join does not make the 2103 client rebuild its
+        # world, so the server reconnects and redirects the client's own join.
+        self.join(HOME)
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "HomeSwitchB"})
+            other_id = other.until("welcome")["player"]["id"]
+            other_home = {"kind": "home", "owner": other_id}
+            other.send({"type": "join", "realm": other_home})
+            seed_b = other.until("joined")["seed"]
+            self.wire.send({"type": "channel_chat", "text": ".go HomeSwitchB",
+                            "global": True, "look": 0})
+            # The server drops this connection instead of pushing joined.
+            with self.assertRaises((EOFError, ConnectionResetError, OSError)):
+                while True:
+                    self.wire.recv()
+            self.wire.close()
+            self.wire = Wire(self.port)
+            self.wire.send({"type": "hello", "version": 4, "name": "Test"})
+            self.wire.until("welcome")
+            # The client joins the realm it remembers; pending_realm redirects.
+            self.wire.send({"type": "join", "realm": HOME})
+            redirected = self.wire.until("joined")
+            self.assertEqual(redirected["realm"], other_home)
+            self.assertEqual(redirected["seed"], seed_b)
+            # The redirected join confirms the realm: .tp works and lands on the
+            # target pose.
+            other.send({"type": "pose", "position": [40.0, 70.0, 40.0], "yaw": 0.0})
+            self.wire.send({"type": "ping", "nonce": 7})
+            self.wire.wait_pong(7)
+            self.wire.send({"type": "channel_chat", "text": ".tp HomeSwitchB",
+                            "global": True, "look": 0})
+            self.assertEqual(self.wire.until("teleported")["target"], [40.0, 70.0, 40.0])
+        finally:
+            other.close()
 
     def test_progress_switch_and_edits_survive_restart(self):
 
@@ -3113,7 +3150,13 @@ class ServerProtocol(unittest.TestCase):
             self.assertEqual(denied["edits"], [{"position": top, "state": 0}])
             self.assertEqual(self.wire.until("blocks_changed")["edits"],
                              [{"position": top, "state": grave_state}])
-            self.assertEqual(self.wire.until("grave_owned")["cells"], [top])
+            # The owned grave set did not change, so grave_owned is not resent.
+            self.wire.sock.settimeout(0.5)
+            try:
+                with self.assertRaises(socket.timeout):
+                    self.wire.until("grave_owned")
+            finally:
+                self.wire.sock.settimeout(3)
             # Breaking the gravestone (data 15 has shape bits) must not be
             # mistaken for placing a full block on a halfblock.
             self.wire.send({"type": "edit_blocks", "realm": HOME, "edits": [
