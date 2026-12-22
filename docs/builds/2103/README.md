@@ -229,6 +229,28 @@ client peeks it instead of the built-in Hall. Client-side state:
   "exit_open_both":false}`), so the exit-side preview peeks around (64,65,64)
   instead of never peeking `zhub`. Arriving through a portal needs no
   `teleported` (the captures show none after a portal `join`).
+- `slash_prefix.tick` (native, default) sets the Hub flag in the Hub dimension
+  (realm kind 2 + key `zhub`) and, when the `/hub` arm is pending, snaps ONCE to
+  the Hub arrival point (70.7053, 65.0, 64.4698; yaw +pi/2, pitch 0 - the same
+  pose as the Hall snap) and drains the arm. The server no longer teleports
+  (its `teleported` frame disconnected the client). The `/hub` guard accepts
+  realm 1 or 2 while that flag is 1, so `/hub` inside the Hub dimension answers
+  `Already in the Hub.` with no snap, and `/hall` + `/hub` back still snaps
+  once.
+- `.edit` and `/edit` arm the same arrival snap (the 2103 helper and the bare-dot
+  trampoline treat `edit` like `hub`; the line itself is still sent to the
+  server and handled there). Without it an edit join kept the previous world's
+  coordinates (the Hub map is 0..127) and the player stood in the void.
+- `look.command` (native, opt-in, `manifest/look.json`): `.look <yaw> [pitch]` /
+  `.look at <x> <y> <z>` aims the local camera; proven in game (see
+  `docs/mods/MOD_COMMANDS.md`).
+- Exercised in game on 2026-12-22: `.edit` joined
+  `{"kind":"dimension","key":"zhub"}` (`editable:true`) and `.hub` inside it
+  answered `Already in the Hub.`. After a `.hubportal` stand portal 4 blocks
+  ahead, the client still peeked its own Home
+  (`peek_realm {"kind":"home","owner":...}`), never `zhub`, so the page-size
+  probe stays unproven (the preview appears to peek the exit side, which a
+  `.hubportal` stand does not open: `exit_open_both:false`).
 
 ## In-game status
 
