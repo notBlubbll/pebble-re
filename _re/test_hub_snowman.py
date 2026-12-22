@@ -148,9 +148,9 @@ class MarkerFormat(unittest.TestCase):
         self.assertEqual(snow.message(0x13, 0x5E0A0001, (70.5, 65.0, 64.5), 0),
                          "\u0001\u00135e0a0001000011a000001040000010200000")
 
-    def test_move_bytes_are_signed(self):
-        self.assertEqual(snow.message(0x14, 0x5E0A0001, (-1.0, 65.0, 64.5), math.pi),
-                         "\u0001\u00145e0a0001ffffffc000001040000010208000")
+    def test_waypoint_bytes_have_no_yaw(self):
+        self.assertEqual(snow.message(0x14, 0x5E0A0001, (-1.0, 65.0, 64.5)),
+                         "\u0001\u00145e0a0001ffffffc00000104000001020")
 
     def test_remove_bytes(self):
         self.assertEqual(snow.message(0x15, 7), "\u0001\u001500000007")
@@ -177,19 +177,62 @@ class Deck(unittest.TestCase):
         sim.configure(self.walkable, start)
         trace = snow.walk_trace(sim, 300)
         self.assertEqual(sim.cycles, 5)
+        # The waypoint stream (tick:cell): the pacing is the point - the next
+        # waypoint only after the estimated arrival (plus the 0.8 s idempotent
+        # repeats), never a per-tick position stream.
+        sent = " ".join(f"{index + 1}:{cell[0]},{cell[1]}"
+                        for index, (_x, _z, _yaw, _phase, cell) in enumerate(trace)
+                        if cell is not None)
+        self.assertEqual(sent,
+                         "20:68,64 28:68,64 30:68,61 38:68,61 47:68,61 62:68,56 71:68,56 "
+                         "80:68,56 89:68,56 91:68,54 100:68,54 104:67,54 124:67,59 133:67,59 "
+                         "142:67,59 151:67,59 153:67,64 162:67,64 170:67,64 178:67,64 185:67,66 "
+                         "193:67,66 197:68,66 216:69,66 220:69,63 228:69,63 236:69,63 251:74,63 "
+                         "259:74,63 267:74,63 275:74,63 280:74,62 288:75,62 296:75,61")
         golden = {
+            24: (67.3, 64.5, math.pi / 2),
             49: (68.5, 61.7, math.pi),
-            99: (68.5, 55.74, math.pi),
-            149: (67.5, 58.18, 0.0),
-            199: (67.5, 66.18, 0.0),
+            74: (68.5, 59.42, math.pi),
+            99: (68.5, 55.42, math.pi),
+            124: (67.5, 54.66, 0.0),
+            149: (67.5, 58.66, 0.0),
+            174: (67.5, 62.66, 0.0),
+            199: (67.66, 66.5, math.pi / 2),
+            224: (69.5, 66.06, math.pi),
             249: (69.5, 63.5, math.pi),
-            299: (75.06, 62.5, math.pi / 2),
+            274: (73.34, 63.5, math.pi / 2),
+            299: (75.5, 61.66, math.pi),
         }
         for index, (x, z, yaw) in golden.items():
             sample = trace[index]
             self.assertAlmostEqual(sample[0], x, places=4)
             self.assertAlmostEqual(sample[1], z, places=4)
             self.assertAlmostEqual(sample[2], yaw, places=4)
+        self.assertTrue(any(t[3] == "pausing" for t in trace),
+                        "the walk pauses at the destination")
+
+    def test_a_nearby_player_holds_the_next_waypoint(self):
+        start = snow.start_cell(self.walkable, SPAWN)
+        sim = snow.HubSnowmanSim(0x5EED5EED5EED5EED)
+        sim.configure(self.walkable, start)
+        for _ in range(25):
+            sim.tick()
+        sim.take_waypoint()
+        close = [(sim.x + 1.0, sim.z)]
+        held = (sim.x, sim.z)
+        during = 0
+        for _ in range(20):                       # 2 s next to the player
+            sim.tick(players=close)
+            during += sim.take_waypoint() is not None
+        self.assertEqual(sim.phase, "holding")
+        self.assertEqual(during, 0, "no waypoint while a player is within 3 blocks")
+        self.assertEqual((sim.x, sim.z), held, "the held snowman does not drift")
+        sim.tick()                               # the player is gone
+        self.assertNotEqual(sim.phase, "holding",
+                            "the hold ends 2 s after the player leaves")
+        for _ in range(80):                      # 8 s next to the player
+            sim.tick(players=close)
+            self.assertLessEqual(sim.hold_spent, snow.HOLD_MAX)
 
     def test_paths_stay_on_the_component(self):
         start = snow.nearest(self.walkable, SPAWN[0], SPAWN[2])
@@ -232,20 +275,20 @@ class WireTest(unittest.TestCase):
                 found.append(msg["message"])
         return found
 
-    def test_hub_client_gets_spawn_then_moves(self):
+    def test_hub_client_gets_spawn_then_waypoints(self):
         self.wire.send({"type": "join", "realm": HALL})
         self.assertIsNotNone(self.wire.until("joined", 5))
         messages = self.markers(4.0)
         spawns = [m for m in messages if m[1] == "\u0013"]
-        moves = [m for m in messages if m[1] == "\u0014"]
+        walks = [m for m in messages if m[1] == "\u0014"]
         self.assertTrue(spawns, "the joining client gets S")
-        self.assertGreaterEqual(len(moves), 5, "M markers stream once the snowman walks")
-        for text in messages:
-            self.assertEqual(text[0], "\u0001")
+        self.assertTrue(walks, "the snowman gets waypoints once it walks")
+        self.assertLess(len(walks), len(messages),
+                        "waypoints are paced, not a 10 Hz position stream")
+        for text in walks:
             body = text[2:]
             self.assertEqual(int(body[:8], 16), snow.ACTOR_ID)
-            if text[1] == "\u0013":
-                continue
+            self.assertEqual(len(body), 32, "a waypoint carries no yaw")
             x = int(body[8:16], 16)
             y = int(body[16:24], 16)
             z = int(body[24:32], 16)

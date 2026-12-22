@@ -515,24 +515,30 @@ The server-steered snowman (the "mixed, server-steered" prototype) uses three
 markers with an ASCII hex payload after the marker byte:
 
 ```text
-0x13 S <8 hex id><8 hex x><8 hex y><8 hex z><4 hex yaw>   spawn / resync
-0x14 M <8 hex id><8 hex x><8 hex y><8 hex z><4 hex yaw>   move
+0x13 S <8 hex id><8 hex x><8 hex y><8 hex z><4 hex yaw>   spawn
+0x14 W <8 hex id><8 hex x><8 hex y><8 hex z>              waypoint
 0x15 R <8 hex id>                                       remove
 ```
 
 `id` is the server-chosen actor handle (`client actor +0x2D8`), `x/y/z` signed
-i32 in 1/64 block units and `yaw` a u16 turn fraction (`2*pi/65536`). The
-server simulates ONE snowman on OUR Hub deck (pause 2 s initially and 1.1 s
-after every arrival, a random standable target 2.5..16 blocks away, 1.6
-blocks/s along a BFS cell path), sends `S` to a joining client (repeated every
-2 s, idempotent by id) and `M` to every Hub client every 100 ms while it
-moves; `R` frees the id. The client handler spawns the actor on `S`, teleports
-it through the game's own placement helper on `M` and marks it dead on `R`.
-The snowman's look-at is client-local and unconditional for alive, non-speaking
-actors, so turning its head toward nearby players needs no server field.
+i32 in 1/64 block units and the spawn `yaw` a u16 turn fraction
+(`2*pi/65536`); a waypoint never carries a yaw. The server simulates ONE
+snowman on OUR Hub deck (pause 2 s initially and 1.1 s after every arrival, a
+random standable target 2.5..16 blocks away, BFS cell path, sent as straight
+waypoint runs of at most 5 cells, the next only after the estimated arrival at
+1.6 blocks/s; a nearby player holds the next waypoint for 2..5 s). It sends `S`
+to a joining client (repeated every 2 s, idempotent by id) and `W` to every Hub
+client when a waypoint is due; `R` frees the id. The client handler spawns the
+actor on `S`, writes the walk target and state on `W` (the game's own snowfolk
+AI turns, steps and animates the actor - the server never sends a position or a
+yaw while walking) and marks it dead on `R`. The snowman's look-at is
+client-local and unconditional for alive, non-speaking actors, so turning its
+head toward nearby players needs no server field.
 Only the 2103 client has the handler: older builds leave the marker slots at
 the shared `ret` stub and keep the legacy `0x10` snowman when the server sends
-it (`hubSnowmanSteer: false`).
+it (`hubSnowmanSteer: false`). An old client ignores `W` (its handler needs the
+longer S/M payload), so a new server never moves an old client's snowman by
+teleport.
 
 Hub creatures follow the mob authority: the `0x11` potling cycle is sent ONLY
 to OUR Hub's current mob authority (the client that just received the `clock`
