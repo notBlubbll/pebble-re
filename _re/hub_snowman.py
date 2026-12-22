@@ -1,15 +1,17 @@
 """Server-steered Hub snowman: the deterministic walk (mixed prototype).
 
 The server-side half of the ``hub_snowman`` clientside mod.  One snowman actor
-is walked by the server over the standable cells of OUR Hub and every client
-applies the walk to its own copy through the chat-notice extension markers
+is walked over the standable cells of OUR Hub and every client applies the walk
+to its own copy through the chat-notice extension markers
 
-    0x13 S <8 hex id><8 hex x><8 hex y><8 hex z><4 hex yaw>   spawn / resync
-    0x14 M <8 hex id><8 hex x><8 hex y><8 hex z><4 hex yaw>   move
-    0x15 R <8 hex id>                                       remove
+    0x13 S <8 hex id><8 hex x><8 hex y><8 hex z><4 hex yaw>   spawn
+    0x14 W <8 hex id><8 hex x><8 hex y><8 hex z>              waypoint
+    0x15 R <8 hex id>                                        remove
 
-(signed i32 positions in 1/64 block units, yaw a u16 turn fraction of
-``2*pi``).  The C# server implements the same algorithm
+(signed i32 positions in 1/64 block units; the spawn yaw is a u16 turn
+fraction of ``2*pi``).  The client's own snowfolk AI does the turning, the
+stepping and the hop animation; the server only paces the next waypoint.
+The C# server implements the same algorithm
 (``ZnwPbServer.Core/Features/HubSnowman.cs``); the shared xorshift64* stream,
 candidate ordering and BFS neighbour order make one seed produce one walk in
 both, checked by the golden sequence in ``test_hub_snowman.py``.
@@ -23,12 +25,19 @@ import struct
 ACTOR_ID = 0x5E0A0001
 FLOOR_Y = 65.0
 SPEED = 1.6                     # blocks/s (the client's own wander speed)
-TICK = 0.1                      # 10 Hz marker cadence
+TICK = 0.1                      # the loop cadence
 PAUSE_INITIAL = 2.0
-PAUSE_ARRIVAL = 1.1
+PAUSE_ARRIVAL = 1.1              # the native "at destination" pause
 MIN_TARGET = 2.5
 MAX_TARGET = 16.0
-RESEND = 2.0                    # S repeat (the client swallows markers while loading)
+TURN_SECONDS = 0.35             # a direction change turns first
+CHAIN_MARGIN = 0.25             # send the next waypoint just before arrival
+RESEND = 0.8                    # repeat the current waypoint while walking
+RESEND_SPAWN = 2.0              # S repeat (the client swallows markers while loading)
+PROXIMITY = 3.0                 # blocks: a player this close holds the walk
+HOLD_MIN = 2.0
+HOLD_MAX = 5.0
+WAYPOINT_CELLS = 5
 DEFAULT_SEED = 0x5EED5EED5EED5EED
 STEPS = ((0, 1), (1, 0), (0, -1), (-1, 0))
 # The snowman starts 4 blocks in front of the Hub spawn: after the /hub snap the
@@ -43,12 +52,13 @@ def round_away(value):
 
 
 def message(marker, actor, position=None, yaw=None):
-    """One S/M/R steering marker as the error-message text."""
+    """One S/W/R steering marker as the error-message text."""
     text = "\u0001" + chr(marker) + "%08x" % (int(actor) & 0xFFFFFFFF)
     if marker in (0x13, 0x14):
         for value in position:
             text += "%08x" % (round_away(value * 64.0) & 0xFFFFFFFF)
-        text += "%04x" % (round_away(yaw / (2 * math.pi / 65536)) & 0xFFFF)
+        if marker == 0x13:
+            text += "%04x" % (round_away(yaw / (2 * math.pi / 65536)) & 0xFFFF)
     return text
 
 
@@ -109,31 +119,55 @@ def reachable(walkable, start):
 
 
 class HubSnowmanSim:
-    """The deterministic walk: pause -> pick -> BFS path -> move at 1.6 b/s."""
+    """The deterministic walk: pause -> pick -> BFS path -> waypoints.
+
+    It keeps the walk graph of the first prototype but emits WAYPOINTS: a
+    straight run of at most ``WAYPOINT_CELLS`` path cells, the next one only
+    after the estimated arrival of the previous one (``turn + length/SPEED``).
+    ``players`` (x, z) within ``PROXIMITY`` blocks hold the next waypoint for
+    2..5 s - the snowman waits next to a player like the normal AI does.
+    """
 
     def __init__(self, seed=DEFAULT_SEED):
         self.cells = set()
-        self.x = self.z = self.yaw = 0.0
-        self.pause = PAUSE_INITIAL
+        self.reset(0.5, 0.5)
+        self.seed = seed
+
+    def reset(self, x, z):
+        self.x, self.z, self.yaw = x, z, 0.0
         self.path = []
-        self.index = 0
+        self.index = 0             # the estimate's cell along the path
+        self.waypoint_index = 0    # the next path cell to turn into a waypoint
+        self.current = None        # the waypoint the client walks to
+        self.last_direction = (0.0, 0.0)
+        self.due = False           # ``current`` must be sent now
+        self.pause_until = PAUSE_INITIAL
+        self.next_at = 0.0
+        self.resend_at = 0.0
+        self.clock = 0.0
+        self.holding = False
+        self.hold_spent = 0.0
         self.cycles = 0
         self.distance = 0.0
-        self.seed = seed
 
     @property
     def moving(self):
-        return self.index < len(self.path)
+        return self.current is not None
+
+    @property
+    def phase(self):
+        """"pausing", "walking" or "holding" (a player is close)."""
+        return "holding" if self.holding else ("walking" if self.current is not None
+                                              else "pausing")
+
+    @property
+    def pause(self):
+        return max(0.0, self.pause_until - self.clock)
 
     def configure(self, walkable, start=None):
         start = start or nearest(walkable, 0.0, 0.0)
         self.cells = reachable(walkable, start)
-        self.x, self.z = start[0] + 0.5, start[1] + 0.5
-        self.yaw = 0.0
-        self.path, self.index = [], 0
-        self.pause = PAUSE_INITIAL
-        self.cycles = 0
-        self.distance = 0.0
+        self.reset(start[0] + 0.5, start[1] + 0.5)
         return bool(self.cells)
 
     def random(self):
@@ -144,18 +178,43 @@ class HubSnowmanSim:
         self.seed = state & MASK64
         return (self.seed * 0x2545F4914F6CDD1D) & MASK64
 
-    def tick(self, dt=TICK):
+    def tick(self, dt=TICK, players=None):
         if not self.cells or dt <= 0:
             return
-        if self.moving:
+        self.clock += dt
+        self.update_hold(dt, players)
+        if not self.holding:
             self.advance(dt)
-            if not self.moving:
-                self.pause = PAUSE_ARRIVAL
+        if self.holding:
             return
-        self.pause -= dt
-        if self.pause > 0:
+        if self.current is None:
+            if self.clock < self.pause_until:
+                return
+            if self.waypoint_index >= len(self.path):
+                self.pick()
+            self.schedule()
             return
-        self.pick()
+        if self.clock >= self.next_at:
+            self.schedule()
+        elif self.clock >= self.resend_at:
+            self.due = True
+            self.resend_at = self.clock + RESEND
+
+    def update_hold(self, dt, players):
+        near = False
+        if players:
+            near = any((px - self.x) ** 2 + (pz - self.z) ** 2 <= PROXIMITY ** 2
+                       for px, pz in players)
+        if near and not self.holding:
+            self.holding = True
+            self.hold_spent = 0.0
+        if not self.holding:
+            return
+        self.hold_spent += dt
+        # Released 2 s after the player leaves, and never held longer than 5 s.
+        if self.hold_spent >= HOLD_MAX or (not near and self.hold_spent >= HOLD_MIN):
+            self.holding = False
+            self.hold_spent = 0.0
 
     def advance(self, dt):
         remaining = SPEED * dt
@@ -179,6 +238,44 @@ class HubSnowmanSim:
                 self.distance += remaining
                 remaining = 0
 
+    def take_waypoint(self):
+        """The waypoint to send now, or None."""
+        if not self.due or self.current is None:
+            return None
+        self.due = False
+        return self.current
+
+    def schedule(self):
+        if self.waypoint_index >= len(self.path):
+            self.current = None
+            self.pause_until = self.clock + PAUSE_ARRIVAL
+            return
+        start = self.path[self.waypoint_index - 1]
+        last = self.path[self.waypoint_index]
+        taken = 1
+        while taken < WAYPOINT_CELLS and self.waypoint_index + taken < len(self.path):
+            nxt = self.path[self.waypoint_index + taken]
+            # straight line only: the client AI walks a direct line to it
+            straight = ((nxt[0] == start[0] and last[0] == start[0])
+                        or (nxt[1] == start[1] and last[1] == start[1]))
+            if not straight:
+                break
+            last = nxt
+            taken += 1
+        self.waypoint_index += taken
+        self.current = last
+        self.due = True
+        dx, dz = last[0] + 0.5 - self.x, last[1] + 0.5 - self.z
+        distance = math.sqrt(dx * dx + dz * dz)
+        turn = 0.0
+        if distance > 0:
+            dot = (self.last_direction[0] * dx + self.last_direction[1] * dz) / distance
+            if self.last_direction != (0.0, 0.0) and dot < 0.99:
+                turn = TURN_SECONDS
+            self.last_direction = (dx / distance, dz / distance)
+        self.next_at = self.clock + distance / SPEED + turn - CHAIN_MARGIN
+        self.resend_at = self.clock + RESEND
+
     def pick(self):
         self.cycles += 1
         current = (math.floor(self.x), math.floor(self.z))
@@ -191,13 +288,15 @@ class HubSnowmanSim:
                 candidates.append(cell)
         candidates.sort()
         if not candidates:
-            self.pause = PAUSE_ARRIVAL
+            self.pause_until = self.clock + PAUSE_ARRIVAL
             return
         target = candidates[self.random() % len(candidates)]
         self.path = self.find_path(current, target)
         self.index = 1 if self.path else 0
+        self.waypoint_index = self.index
+        self.last_direction = (0.0, 0.0)
         if not self.path:
-            self.pause = PAUSE_ARRIVAL
+            self.pause_until = self.clock + PAUSE_ARRIVAL
 
     def find_path(self, start, goal):
         if start == goal:
@@ -226,10 +325,11 @@ class HubSnowmanSim:
         return path
 
 
-def walk_trace(sim, ticks):
-    """(x, z, yaw) after each tick - the golden sequence shared with C#."""
+def walk_trace(sim, ticks, players=None):
+    """(x, z, yaw, phase, waypoint) after each tick - the golden sequence."""
     trace = []
     for _ in range(ticks):
-        sim.tick()
-        trace.append((round(sim.x, 6), round(sim.z, 6), round(sim.yaw, 6)))
+        sim.tick(players=players)
+        trace.append((round(sim.x, 6), round(sim.z, 6), round(sim.yaw, 6),
+                      sim.phase, sim.take_waypoint()))
     return trace

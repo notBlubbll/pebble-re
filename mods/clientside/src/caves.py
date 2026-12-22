@@ -370,9 +370,9 @@ CAVES = {
             note="0x187 zero run (2001 run is 0x187 too)"),
         "xdata_padding": Cave(
             "xdata_padding", 0x143432868, 0x4AC, ".xdata", status="proposed",
-            slots=_slots(("hub-snowman", "steer-handler", 0x198, 0x211)),
+            slots=_slots(("hub-snowman", "steer-handler", 0x198, 0x2A5)),
             note=".xdata VA + VirtualSize; 0x198 file-backed + mapped tail; "
-                 "hub-snowman's 0x205-byte S/M/R handler sits in the free tail "
+                 "hub-snowman's 0x2A5-byte S/W/R handler sits in the free tail "
                  "after slash-prefix's router/chat-route/helper-1 slots"),
         "bss_head": Cave(
             "bss_head", 0x143433A40, 0x5C0, ".bss", status="proposed",

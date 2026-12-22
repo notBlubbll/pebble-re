@@ -5298,7 +5298,7 @@ HUB_SNOWMAN_RESEND = hub_snowman_mod.RESEND
 
 
 def hub_snowman_tick(now=None, dt=HUB_SNOWMAN_TICK):
-    """Tick the Hub snowman and send S/M markers to every client in OUR Hub."""
+    """Tick the Hub snowman and send S/W markers to every client in OUR Hub."""
     if not HUB_SNOWMAN_ENABLED:
         return
     now = time.monotonic() if now is None else now
@@ -5318,7 +5318,9 @@ def hub_snowman_tick(now=None, dt=HUB_SNOWMAN_TICK):
             walkable = hub_snowman_mod.walkable_cells(_hall_raw(HALL_CELLS)[0])
             spawn = load_realm_spawn("hall") or DEFAULT_HALL_SPAWN
             sim.configure(walkable, hub_snowman_mod.start_cell(walkable, spawn))
-        sim.tick(dt)
+        players = [(peer["pos"][0], peer["pos"][2]) for _ident, peer in clients
+                   if isinstance(peer.get("pos"), list) and len(peer["pos"]) >= 3]
+        sim.tick(dt, players)
         spawn = hub_snowman_mod.message(0x13, HUB_SNOWMAN_ACTOR,
                                         (sim.x, HUB_SNOWMAN_FLOOR, sim.z), sim.yaw)
         for ident, peer in clients:
@@ -5331,13 +5333,15 @@ def hub_snowman_tick(now=None, dt=HUB_SNOWMAN_TICK):
                     continue
                 peer["hub_snowman_key"] = key
                 peer["hub_snowman_at"] = now
-        if not sim.moving:
+        waypoint = sim.take_waypoint()
+        if waypoint is None:
             return
-        move = hub_snowman_mod.message(0x14, HUB_SNOWMAN_ACTOR,
-                                       (sim.x, HUB_SNOWMAN_FLOOR, sim.z), sim.yaw)
+        walk = hub_snowman_mod.message(0x14, HUB_SNOWMAN_ACTOR,
+                                       (waypoint[0] + 0.5, HUB_SNOWMAN_FLOOR,
+                                        waypoint[1] + 0.5))
         for ident, _peer in clients:
             try:
-                send(CLIENTS[ident], {"type": "error", "message": move})
+                send(CLIENTS[ident], {"type": "error", "message": walk})
             except OSError:
                 pass
 
