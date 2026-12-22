@@ -886,11 +886,11 @@ Verified on this machine (2026-12-21, build 2103 `native-slash-2103`):
   `0x40000000`: router 168 cases (84 x 2), tick 98 cases (49 x 2); the 1602
   checks are unchanged (84 + 49).
 * **No caves for the snap on 2103**: the tick supersedes `tick-hook` plus the
-  helper pieces `spawn-helper-5..7` - exactly the pieces placed after the tick
-  entry (`.pdata +0xC6` 0x26, `.rsrc +0x5F` 0x20, `.text +0x00` 0x6B, the last shared
-  with hub-online-list-style). `spawn-helper-4` stays: the `/edit` arrival arm shares
-  that `.idata` piece with the tick entry (the arm code sits before the entry, so the
-  piece is no longer tick-only). The instruction stream up to the tick entry (dispatch, `/hub`, `/hall`, `/fly`,
+  helper pieces `spawn-helper-4..7` - the pieces from the tick entry onward
+  (`.idata +0xC0`, `.pdata +0xC6` 0x26, `.rsrc +0x5F` 0x20, `.text +0x00` 0x6B, the last shared
+  with hub-online-list-style). `spawn-helper-4` was kept while the `/edit` arrival arm shared
+  that `.idata` piece with the tick entry; the guard now forwards in-Hub lines without
+  arming, so the arm code sits before the piece and it is tick-only again. The instruction stream up to the tick entry (dispatch, `/hub`, `/hall`, `/fly`,
   `/spawn`, the arm and the guard) still goes into `.reloc`, `.xdata`, `.data`
   and `.rdata`, and every page-permission patch stays because other stubs need
   those sections. The tick's arm counter and Hub flag byte still live in the
