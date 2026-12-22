@@ -76,6 +76,27 @@ pub const RESUME_B: usize = 0x1402FA108;
 pub const SKIP_B: usize = RESUME_B;
 pub const LEN_SLOT_B: usize = 0xF0;
 
+// ------------------------------------------------------------------------- //
+// Site C: portal preview skips a Hall destination
+// ------------------------------------------------------------------------- //
+
+/// `cmp dword ptr [rcx], 0x6c6c6168` in `sub_1404825e0` (portal use/preview).
+///
+/// The client never peeks the built-in Hall from Home (0 `home -> hall` peeks
+/// across all captures): for `len == 4 && key == "hall"` it takes the
+/// no-image branch, so the aperture shows its own Hall template.  Our server
+/// already answers `peek_realm {"kind":"hall"}` with OUR Hub page
+/// (`docs/protocol/PROTOCOL.md`, "Real Hall peek"), which is how older builds
+/// showed our map.  This hook keeps the key `hall` but falls through to the
+/// normal preview path, so the client sends the peek and the aperture shows
+/// our deck.  The Home's own Hall exit is unaffected (it is the same world).
+pub const HOOK_C: usize = 0x1404835B1;
+pub const RESUME_C: usize = 0x1404835B7;
+/// The fall-through the `je` skips to: the ordinary (non-Hall) preview path.
+pub const SKIP_C: usize = 0x1404835BD;
+/// The displaced `cmp dword ptr [rcx], 0x6c6c6168`.
+pub const ORIGINAL_C: &[u8] = &[0x81, 0x39, 0x68, 0x61, 0x6c, 0x6c];
+
 #[inline]
 unsafe fn realm_kind(client: *mut u8) -> u32 {
     core::ptr::read_unaligned(client.add(REALM_OFFSET).cast::<u32>())
@@ -149,6 +170,39 @@ pub unsafe extern "C" fn pebble_handler_hub_portal_record_b(
     _client: *mut u8,
 ) -> u32 {
     record_handler(ctx)
+}
+
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_HUB_PORTAL_PREVIEW: AtomicU64 = AtomicU64::new(0);
+#[no_mangle]
+pub static PEBBLE_SKIP_HUB_PORTAL_PREVIEW: AtomicU64 = AtomicU64::new(0);
+
+/// Whether the preview site must treat `key` as an ordinary destination.
+///
+/// The caller already tested `len == 4`; a `hall` key is the one the original
+/// branch skips.  Keeping the key unchanged lets the server answer the peek
+/// with our Hub page for the Hall alias.
+///
+/// # Safety
+/// `key` must be null or point to 4 readable bytes.
+pub unsafe fn preview_should_fall_through(key: *const u8) -> bool {
+    !key.is_null() && core::ptr::read_unaligned(key.cast::<u32>()) == HALL_KEY
+}
+
+/// Mid-function handler at [`HOOK_C`].
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_hub_portal_preview(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    if ctx.is_null() {
+        return ACTION_CONTINUE;
+    }
+    if preview_should_fall_through((*ctx).rcx as *const u8) {
+        ACTION_SKIP
+    } else {
+        ACTION_CONTINUE
+    }
 }
 
 // ------------------------------------------------------------------------- //
@@ -232,6 +286,26 @@ pub unsafe extern "C" fn pebble_test_hub_portal_dest(
     out.action
 }
 
+/// Differential seam for the preview site: report the action for one key.
+///
+/// `out` receives 0 (continue: replay the compare, the `je` runs) or 1 (skip:
+/// fall through as a non-Hall destination).  Returns the same value.
+///
+/// # Safety
+/// `key` must be null or point to 4 readable bytes, `out` to a writable u32.
+#[no_mangle]
+pub unsafe extern "C" fn pebble_test_hub_portal_preview(
+    key: *const u8,
+    out: *mut u32,
+) -> u32 {
+    if out.is_null() {
+        return 0;
+    }
+    let action = if preview_should_fall_through(key) { 1 } else { 0 };
+    *out = action;
+    action
+}
+
 // ------------------------------------------------------------------------- //
 // Registration
 // ------------------------------------------------------------------------- //
@@ -239,6 +313,7 @@ pub unsafe extern "C" fn pebble_test_hub_portal_dest(
 extern "C" {
     fn pebble_tramp_hub_portal_record_a();
     fn pebble_tramp_hub_portal_record_b();
+    fn pebble_tramp_hub_portal_preview();
 }
 
 #[no_mangle]
@@ -262,6 +337,17 @@ crate::pebble_jmp_trampoline!(
     PEBBLE_SKIP_HUB_PORTAL_RECORD_B
 );
 
+#[no_mangle]
+pub static PEBBLE_TRAMP_HUB_PORTAL_PREVIEW: unsafe extern "C" fn() =
+    pebble_tramp_hub_portal_preview;
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_hub_portal_preview,
+    pebble_handler_hub_portal_preview,
+    PEBBLE_ORIGINAL_HUB_PORTAL_PREVIEW,
+    PEBBLE_SKIP_HUB_PORTAL_PREVIEW
+);
+
 pub fn registry() -> Vec<Hook> {
     vec![
         Hook {
@@ -280,6 +366,15 @@ pub fn registry() -> Vec<Hook> {
             original: ORIGINAL,
             entry: Entry::Jmp { resume: RESUME_B, skip: SKIP_B },
             trampoline_export: "PEBBLE_TRAMP_HUB_PORTAL_RECORD_B",
+            exclude_patches: &[],
+        },
+        Hook {
+            id: "hub_portal.preview_hall",
+            mod_name: MOD_NAME,
+            hook_va: HOOK_C,
+            original: ORIGINAL_C,
+            entry: Entry::Jmp { resume: RESUME_C, skip: SKIP_C },
+            trampoline_export: "PEBBLE_TRAMP_HUB_PORTAL_PREVIEW",
             exclude_patches: &[],
         },
     ]
@@ -361,18 +456,47 @@ mod tests {
     }
 
     #[test]
-    fn registry_describes_two_hooks() {
+    fn registry_describes_three_hooks() {
         let hooks = registry();
-        assert_eq!(hooks.len(), 2);
+        assert_eq!(hooks.len(), 3);
         assert_eq!(hooks[0].id, "hub_portal.record_a");
         assert_eq!(hooks[0].entry,
                    Entry::Jmp { resume: RESUME_A, skip: SKIP_A });
         assert_eq!(hooks[1].id, "hub_portal.record_b");
         assert_eq!(hooks[1].entry,
                    Entry::Jmp { resume: RESUME_B, skip: SKIP_B });
-        for hook in hooks {
+        assert_eq!(hooks[2].id, "hub_portal.preview_hall");
+        assert_eq!(hooks[2].entry,
+                   Entry::Jmp { resume: RESUME_C, skip: SKIP_C });
+        for hook in &hooks[..2] {
             assert_eq!(hook.original, ORIGINAL);
+        }
+        for hook in hooks {
             assert!(hook.exclude_patches.is_empty());
         }
+    }
+
+    #[test]
+    fn preview_falls_through_only_for_the_hall_key() {
+        assert!(unsafe { preview_should_fall_through(b"hall".as_ptr()) });
+        assert!(!unsafe { preview_should_fall_through(b"zhub".as_ptr()) });
+        assert!(!unsafe { preview_should_fall_through(b"book".as_ptr()) });
+        assert!(!unsafe { preview_should_fall_through(core::ptr::null()) });
+        // The seam reports the same decision as the action.
+        let mut out = 0u32;
+        assert_eq!(unsafe { pebble_test_hub_portal_preview(b"hall".as_ptr(), &mut out) }, 1);
+        assert_eq!(out, 1);
+        assert_eq!(unsafe { pebble_test_hub_portal_preview(b"zhub".as_ptr(), &mut out) }, 0);
+        assert_eq!(out, 0);
+    }
+
+    #[test]
+    fn preview_site_displaces_the_hall_compare() {
+        use crate::game::rva;
+        assert_eq!(rva(HOOK_C), 0x4835B1);
+        assert_eq!(HOOK_C + ORIGINAL_C.len(), RESUME_C);
+        assert_eq!(ORIGINAL_C, &[0x81, 0x39, 0x68, 0x61, 0x6c, 0x6c]);
+        // The skip target is the fall-through after the `je`.
+        assert_eq!(SKIP_C, 0x1404835BD);
     }
 }

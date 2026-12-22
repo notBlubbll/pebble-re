@@ -28,5 +28,20 @@
     "exclude_patches": [],
     "builds": ["2103"],
     "description": "2103 mid-function hook at 0x1402FA102 (the second new-record default in the portal-block resolution; client at [rsp+0x40], length word [rsp+0xf0]). Same rewrite as hub_portal.record_a: in a Home world the default Hall key becomes 'zhub' (4 bytes, so the resumed length store runs) and the displaced 'hall' store is skipped; otherwise it is replayed."
+  },
+  {
+    "id": "hub_portal.preview_hall",
+    "mod": "hub_portal",
+    "hook_va": "0x1404835B1",
+    "original": "813968616c6c",
+    "entry": "jmp",
+    "resume_va": "0x1404835B7",
+    "skip_va": "0x1404835BD",
+    "original_export": "PEBBLE_ORIGINAL_HUB_PORTAL_PREVIEW",
+    "skip_export": "PEBBLE_SKIP_HUB_PORTAL_PREVIEW",
+    "trampoline_export": "PEBBLE_TRAMP_HUB_PORTAL_PREVIEW",
+    "exclude_patches": [],
+    "builds": ["2103"],
+    "description": "2103 portal-preview hook at 0x1404835B1 (cmp dword [rcx],'hall' in sub_1404825e0, after the destination resolver call 0x140483599). The client never peeks a Hall destination from Home, so the aperture shows its built-in Hall template. When the resolved 4-byte key is 'hall' this hook skips the following je (0x1404835B7) to its fall-through 0x1404835BD, leaving the key unchanged: the ordinary preview path then sends peek_realm {'kind':'hall'}, which our server answers with OUR Hub page. Any other key replays the compare and the je runs as before."
   }
 ]

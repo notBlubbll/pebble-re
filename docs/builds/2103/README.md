@@ -191,7 +191,12 @@ in-game run, eleven hooks are `"default": true` on this build (proven in game:
 `chat_notice.dispatch`, `hub_night_vision.hall_effect`,
 `hub_online_list_style.self_name`, `hub_snowman.hall_gate`). Still opt-in:
 `hub_snowman.rightclick` (installed and survived, but no background
-right-click hit the actor) and `hub_speed.chat`/`.stat` (they share one stub;
+right-click hit the actor), `hub_portal.preview_hall` (installed and survives;
+it makes the portal preview fall through for a `hall` destination instead of
+taking the client's no-image branch, so the server can answer the peek with OUR
+Hub page - its in-game effect is unproven because the owner client does not
+send `peek_realm` for its own portal in the driven test) and
+`hub_speed.chat`/`.stat` (they share one stub;
 `.speed 3` passed through to the non-admin dev account, the stat field read the
 Hall factor, but the `Speed set.` branch was never reachable). Not available on
 2103: `hub_snowman.immune` (1602 only), `hub_potlings.*` / `hub_preview.*`
