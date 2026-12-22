@@ -5773,9 +5773,27 @@ def handle(c, addr):
                     break
                 ident = player_id(name)
                 with lock:
-                    if (state["id"] is not None and state["id"] != ident) or (ident in CLIENTS and CLIENTS[ident] is not c):
+                    if state["id"] is not None and state["id"] != ident:
                         send(c, {"type": "error", "message": "Guest name already in use."})
                         break
+                    if ident in CLIENTS and CLIENTS[ident] is not c:
+                        # A reconnect takes the account over from its stale
+                        # connection (the client opens several attempts at once
+                        # after a server close and otherwise loops on the
+                        # duplicate-name error). A hello without a reconnect
+                        # token is still rejected.
+                        if not msg.get("reconnect"):
+                            send(c, {"type": "error", "message": "Guest name already in use."})
+                            break
+                        stale = SESSIONS.pop(ident, None)
+                        if stale is not None and stale.get("joined"):
+                            clear_vehicle_rider(stale.get("realm"), ident)
+                        old = CLIENTS.pop(ident, None)
+                        if old is not None and old is not c:
+                            try:
+                                old.close()
+                            except OSError:
+                                pass
                     if ACCOUNT_DB:
                         try:
                             name, reconnect = accounts.exchange(ACCOUNT_DB, name, msg.get("invite"), msg.get("reconnect"))
@@ -7260,7 +7278,9 @@ def handle(c, addr):
                 else:
                     log(f"  (unhandled {t})")
     except _RejoinKick:
-        pass
+        # Match the C# reconnect (AbortWithReset): the client resumes on a
+        # reset socket, not a graceful FIN.
+        state["abort_conn"] = True
     except Exception as e:
         if not state.get("hub_refresh"):
             log(f"err {e!r}")
@@ -7281,6 +7301,11 @@ def handle(c, addr):
                 remember_last_realm(state.get("id"), state.get("realm"))
                 schedule_leave(state)
                 refresh_sim(state.get("realm"))
+        if state.pop("abort_conn", False):
+            try:
+                c.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            except OSError:
+                pass
         log("close")
         c.close()
 

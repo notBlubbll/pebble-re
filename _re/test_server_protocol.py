@@ -3563,7 +3563,7 @@ class ServerProtocol(unittest.TestCase):
         self.wire.send({"type": "died", "cause": "test_fall"})
         self.wire.send({"type": "channel_chat", "text": ".rejoin", "global": True})
         self.assertEqual(self.reply(), "Rejoining Hub")
-        with self.assertRaises(EOFError):
+        with self.assertRaises((EOFError, ConnectionResetError)):
             self.wire.recv()
         self.wire.close()
         # What the client's own reconnect does: a new connection with the same
@@ -3576,7 +3576,7 @@ class ServerProtocol(unittest.TestCase):
         # Repeatable, and the slash router forwards /rejoin to the same command.
         self.wire.send({"type": "chat", "text": "/rejoin"})
         self.assertEqual(self.reply(), "Rejoining Hub")
-        with self.assertRaises(EOFError):
+        with self.assertRaises((EOFError, ConnectionResetError)):
             self.wire.recv()
         self.wire.close()
         # Home is remembered across the kick too.
@@ -3586,7 +3586,7 @@ class ServerProtocol(unittest.TestCase):
         self.join(HOME)
         self.wire.send({"type": "channel_chat", "text": ".rejoin", "global": True})
         self.assertEqual(self.reply(), "Rejoining Home")
-        with self.assertRaises(EOFError):
+        with self.assertRaises((EOFError, ConnectionResetError)):
             self.wire.recv()
 
     def test_msg_reaches_only_the_two_sessions_and_r_replies(self):
@@ -3643,6 +3643,30 @@ class ServerProtocol(unittest.TestCase):
         finally:
             other.close()
             third.close()
+
+    def test_reconnect_token_replaces_a_stale_connection(self):
+        # After a server close the client opens several reconnect attempts at
+        # once; a hello carrying its reconnect token must take the account over
+        # instead of looping on the duplicate-name error.
+        first = Wire(self.port)
+        first.send({"type": "hello", "version": 4, "name": "ReconnectGuest"})
+        first.until("welcome")
+        second = Wire(self.port)
+        try:
+            second.send({"type": "hello", "version": 4, "name": "ReconnectGuest",
+                         "reconnect": "token"})
+            self.assertEqual(second.until("welcome")["player"]["name"], "ReconnectGuest")
+            closed = False
+            for _ in range(50):
+                try:
+                    first.recv()
+                except EOFError:
+                    closed = True
+                    break
+            self.assertTrue(closed)
+        finally:
+            second.close()
+            first.close()
 
     def test_last_realm_is_reported_and_restored(self):
         self.join(DIM)
