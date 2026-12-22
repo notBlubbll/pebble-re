@@ -185,7 +185,7 @@ CAVES = {
                    ("chat-notice", "helper", 0x577, 0x65),
                    ("hub-snowman", "rightclick-stub", 0x5DD, 0x3C),
                    ("hub-snowman", "snowman-handler", 0x637, 0xCA),
-                   ("hub-snowman", "immune-stub", 0x707, 0x23)),
+                   ("hub-snowman", "immune-stub", 0x707, 0x25)),
             note="largest .rdata zero run (1602: 0x757); keep the 1602 relative "
                  "slot offsets so every stub keeps its neighbours"),
         "rdata_markers": Cave(
@@ -328,7 +328,7 @@ CAVES = {
             "rdata_block", 0x142EC3A11, 0x787, ".rdata", status="proposed",
             slots=_slots(("hub-snowman", "rightclick-stub", 0x5DD, 0x3C),
                          ("hub-snowman", "snowman-handler", 0x637, 0xCA),
-                         ("hub-snowman", "immune-stub", 0x707, 0x23)),
+                         ("hub-snowman", "immune-stub", 0x707, 0x25)),
             note="largest .rdata zero run (same 0x787 as 2001); keep the 2001 "
                  "relative slot offsets"),
         "rdata_markers": Cave(
