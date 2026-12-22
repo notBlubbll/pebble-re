@@ -125,6 +125,27 @@ def _cases():
             for realm in (HOME, HALL, DIMENSION, 0x101)]
 
 
+def _preview_expected(key):
+    # The original code takes the Hall branch (`je`) on the Hall key; the hook
+    # falls through to the ordinary preview path instead, and never touches any
+    # other key.
+    return {"action": 1 if key == b"hall" else 0}
+
+
+def _preview_native(dll):
+    lib = ctypes.WinDLL(str(dll))
+    entry = lib.pebble_test_hub_portal_preview
+    entry.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+    entry.restype = ctypes.c_uint32
+
+    def run(key):
+        buf = ctypes.create_string_buffer(bytes(key), 4)
+        out = ctypes.c_uint32(0)
+        entry(ctypes.cast(buf, ctypes.c_void_p), ctypes.byref(out))
+        return {"action": int(out.value)}
+    return run
+
+
 HOOKS = {
     "hub_portal.record_a": {
         "cases": _cases(), "assembly": _assembly(0),
@@ -133,5 +154,11 @@ HOOKS = {
     "hub_portal.record_b": {
         "cases": _cases(), "assembly": _assembly(1),
         "native": _native(1), "compare": ("realm", "len", "action"),
+    },
+    "hub_portal.preview_hall": {
+        "cases": [("key hall", b"hall"), ("key zhub", b"zhub"),
+                  ("key other", b"zzzz")],
+        "expected": _preview_expected, "native": _preview_native,
+        "compare": ("action",),
     },
 }
