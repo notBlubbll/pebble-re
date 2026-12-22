@@ -8070,11 +8070,12 @@ def rejoin_command(c, state):
     if not state.get("joined") or not isinstance(r, dict):
         command_notice(c, state, "Join a realm first.")
         return
+    was_dead = bool(state.get("dead"))
     state["dead"] = False
     state.pop("last_attacker", None)
     command_notice(c, state, f"Rejoining {realm_label(state, r)}")
     remember_last_realm(state.get("id"), r)
-    if state.get("dead"):
+    if was_dead:
         raise _RejoinKick()
     join_realm(c, state, r, force=True)
 
