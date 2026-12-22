@@ -202,6 +202,9 @@ def main(argv=None):
     parser.add_argument("--reset-gpu", action="store_true",
                         help="2001 only: set PEBBLE_RESET_GPU=1 so a stuck gpu.lock / "
                              "gpu-attempts.txt retry state is cleared on this launch")
+    parser.add_argument("--browser-login", action="store_true",
+                        help="set PEBBLE_BROWSER_LOGIN=1: the client uses the browser "
+                             "device-code sign-in instead of the password form")
     args = parser.parse_args(argv)
     if args.game is None or args.assets is None:
         target = builds.by_id(args.build) if args.build else builds.by_id(builds.DEFAULT_ID)
@@ -322,7 +325,7 @@ def main(argv=None):
     env = dict(os.environ)
     env["PEBBLE_ASSETS"] = str(args.assets)
     env["PEBBLE_HANDED_OFF"] = "1"  # keep the updater from handing off to the installed build
-    env["PEBBLE_BROWSER_LOGIN"] = "0"
+    env["PEBBLE_BROWSER_LOGIN"] = "1" if args.browser_login else "0"
     if args.no_telemetry:
         env["PEBBLE_NO_DIAGNOSTICS"] = "1"
     elif args.local and target_build.id != "2001":

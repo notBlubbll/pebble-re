@@ -93,8 +93,13 @@ class LocalAuthTests(unittest.TestCase):
             try:
                 conn.request("POST", path, "{}", {"Content-Type": "application/json"})
                 response = conn.getresponse()
-                self.assertEqual(response.status, 204)
-                self.assertEqual(response.read(), b"")
+                if path == "/api/startup/v1":
+                    # Only 200 clears the client's startup queue.
+                    self.assertEqual(response.status, 200)
+                    response.read()
+                else:
+                    self.assertEqual(response.status, 204)
+                    self.assertEqual(response.read(), b"")
             finally:
                 conn.close()
 

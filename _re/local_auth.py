@@ -342,7 +342,11 @@ class GuestLogin(BaseHTTPRequestHandler):
         if route == "/api/device/download":
             return self.reply(200, {"username": getattr(self.server, "default_username", "test"),
                                     "ticket": "pb_" + secrets.token_hex(32)})
-        # /api/startup/v1, /api/game-start, /api/game-crash, /api/game-report
+        if route == "/api/startup/v1":
+            # The client clears its startup queue only on HTTP 200 (0x141330290
+            # compares the status with 0xc8); a 204 leaves it queued forever.
+            return self.reply(200, {})
+        # /api/game-start, /api/game-crash, /api/game-report
         return self.reply(204, {})
 
     def latest(self):
