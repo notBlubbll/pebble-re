@@ -124,7 +124,7 @@ keeps its generated terrain and applies the destination's snapshot on top
 its client synced its own terrain into the owner's Home as `edit_blocks`). The
 server therefore reconnects the client on such a switch - the same
 `pending_realm` mechanism the Creative Home slot swap uses - so the client's
-own `join` re-enters the world. A pushed realm is not confirmed until the
+own `join` re-enters the world; the first pose in the visited Home is then moved next to the owner with a normal `teleported`. A pushed realm is not confirmed until the
 client asks for it with a `join`; `.tp <player>` refuses while unconfirmed
 (`Your client is still loading this world; ...`) and lands at the target's
 pose, never beside it. `grave_owned` is sent once per change of the owned grave

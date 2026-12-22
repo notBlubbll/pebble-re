@@ -2617,6 +2617,9 @@ class ServerProtocol(unittest.TestCase):
             other_home = {"kind": "home", "owner": other_id}
             other.send({"type": "join", "realm": other_home})
             seed_b = other.until("joined")["seed"]
+            other.send({"type": "pose", "position": [40.0, 70.0, 40.0], "yaw": 0.0})
+            other.send({"type": "ping", "nonce": 6})
+            other.wait_pong(6)
             self.wire.send({"type": "channel_chat", "text": ".go HomeSwitchB",
                             "global": True, "look": 0})
             # The server drops this connection instead of pushing joined.
@@ -2632,9 +2635,11 @@ class ServerProtocol(unittest.TestCase):
             redirected = self.wire.until("joined")
             self.assertEqual(redirected["realm"], other_home)
             self.assertEqual(redirected["seed"], seed_b)
+            # The first pose in the visited Home is moved next to the owner.
+            self.wire.send({"type": "pose", "position": [39.0, 70.0, 40.0], "yaw": 0.0})
+            self.assertEqual(self.wire.until("teleported")["target"], [40.0, 70.0, 40.0])
             # The redirected join confirms the realm: .tp works and lands on the
             # target pose.
-            other.send({"type": "pose", "position": [40.0, 70.0, 40.0], "yaw": 0.0})
             self.wire.send({"type": "ping", "nonce": 7})
             self.wire.wait_pong(7)
             self.wire.send({"type": "channel_chat", "text": ".tp HomeSwitchB",

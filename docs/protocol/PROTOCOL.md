@@ -131,7 +131,7 @@ A join is the client's loading screen: while it runs, the client stops sending
   visitor stood inside solid blocks at the owner's water and its client synced
   its own terrain into the owner's Home as `edit_blocks`). Both servers
   therefore route a same-kind pushed switch through a reconnect and redirect
-  the client's next `join` to the destination (`pending_realm`).
+  the client's next `join` to the destination (`pending_realm`) and, on the first pose in the new world, move the player next to the owner with a normal `teleported`.
 - A realm the server pushed is not *confirmed* until the client asks for it
   with its own `join` (or the join is redirected from `pending_realm`);
   `.tp <player>` refuses to move a player whose client has not confirmed the

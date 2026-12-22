@@ -75,7 +75,16 @@ znw_pb-server and the Python parity server (`_re/server.py`):
    or a hole.
 4. `grave_owned` is only resent when the owned grave set changes. The client
    retries its edit batch until acknowledged, and every retry called
-   `SendGraveOwned` again (77 identical frames in one minute in the dev log).
+   `SendGraveOwned` again (92 identical frames for cell [123,59,176] in the dev
+   log; the visitor's client alternated state 15173/3392 while the server hid
+   the grave from it as air, a fight loop that only ends when the visitor is in
+   the right world).
+5. On the redirected join, the first pose in the visited Home is answered with
+   a normal `teleported` to the owner's pose: the client restores its own last
+   position, which belongs to the old world, and would otherwise land in
+   unknown terrain. Waiting for the pose (not sending right after `joined`)
+   keeps the 2103 client's "unsolicited bare teleport" hazard out of the
+   loading path.
 
 The Home edit stream itself is normal client behavior: a client inside a Home
 syncs its generated world to the server as edits (the owner's Home is at

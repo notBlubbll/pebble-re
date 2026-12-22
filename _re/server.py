@@ -5934,6 +5934,14 @@ def handle(c, addr):
                 if isinstance(pos, list) and len(pos) == 3:
                     state["pos"] = pos
                     state["yaw"] = msg.get("yaw", 0.0)
+                    arrival = state.pop("pending_arrival", None)
+                    if (isinstance(arrival, list) and len(arrival) == 3):
+                        # First pose after a redirected Home visit: the client
+                        # is loaded, so a normal teleport lands it next to the
+                        # owner.
+                        state["pos"] = arrival
+                        send(c, {"type": "teleported", "target": arrival})
+                        pos = arrival
                     if is_hub(state.get("realm")):
                         hub_potling_join(realm_key(state.get("realm")))
                     if state.get("awaiting_pose"):
@@ -7967,6 +7975,22 @@ def join_realm(c, state, r, hub_editable=None, server_push=False):
             player = load_player(state["id"])
             if player.pop("pending_realm", None) is not None:
                 save_player(state["id"], player)
+        if redirected and isinstance(r, dict) and r.get("kind") == "home":
+            # The client restores its own last position, which belongs to the
+            # old world. Move it next to the owner on its first pose in the new
+            # one instead of dropping it into unknown terrain.
+            state["pending_arrival"] = None
+            for ident, peer in list(SESSIONS.items()):
+                if ident == state.get("id") or not peer.get("joined"):
+                    continue
+                if realm_key(peer.get("realm")) != realm_key(r):
+                    continue
+                pos = peer.get("pos")
+                if (isinstance(pos, list) and len(pos) == 3
+                        and all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                                and math.isfinite(v) for v in pos)):
+                    state["pending_arrival"] = [float(v) for v in pos]
+                    break
         if is_hub_dimension(r):
             if HUB_PORTAL_ENTRY_JOINS_HALL:
                 r = {"kind": "hall"}
