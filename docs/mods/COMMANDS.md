@@ -147,6 +147,10 @@ are all `/new`, `/loot`, `/create`, `/dim`, `/worldrules`, `/mats`,
 `/say` and `/shop` commands. Their functions in the local stack come from the
 clientside/proxy mods and the local server's dot commands; `/creative` is
 likewise a proxy-injected local game-mode command, not a stock 1602 arm.
+The server's supporter command (`.supporter <player> [tier]`,
+`.supporter off <player>`, `.supporter list`, admin only) is documented in
+[`MOD_COMMANDS.md`](MOD_COMMANDS.md); it sends the client's own
+`tier_cape`/`shop_grants` frames, it is not a stock command.
 
 ## Built-in help table (1207; absent in 1602)
 

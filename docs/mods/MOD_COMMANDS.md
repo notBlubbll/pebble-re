@@ -191,6 +191,30 @@ validation, world state, and damage it chooses to send.
   `0x140300760` (stub enters `0x140300766`); `void` cause string
   `0x142702975`, kind `31`.
 
+### `.supporter <player> [tier]` / `.supporter off <player>` / `.supporter list` (server command, admin only)
+
+**Server:** `_re/server.py` and znw `GameServer.Supporter.cs` - no client patch.
+
+```text
+.supporter test              # grant the default tier ("supporter")
+.supporter test all          # grant a named tier: supporter, early_days, pebble, all
+.supporter off test          # revoke
+.supporter list              # every stored supporter
+```
+
+- Grants are stored per account (`supporters.json` in the local server state,
+  the account's player JSON in the C# server) and survive restarts.
+- On grant (and on every later join) the server sends the frames the official
+  server uses for supporter content: `tier_cape` with the tier's cape, and a
+  one-time `shop_grants` with the reward items (`cape:gold`,
+  `item:supporter_pouch`, `item:golden_pickaxe`, `item:trophy_gold` for the
+  `supporter` tier). The client applies them itself (gold cape, gold name in
+  the `name_styles` roster, rewards in the inventory and its save flags).
+- Non-admins get `That command is admin-only.`; unknown tiers list the valid
+  ones; an offline or unknown player is refused.
+- What is proven and what is not: see
+  [`docs/builds/2103/supporter-packets.md`](../builds/2103/supporter-packets.md).
+
 ### `.speed <1-5>` (server-owned mod)
 
 **Mod:** `hub_speed` in [`znw_pb-server/mods/hub_speed`](https://github.com/notBlubbll/znw_pb-server/tree/main/mods/hub_speed) - loaded as an extra mod (see "Extra mods").

@@ -1331,6 +1331,50 @@ class ServerProtocol(unittest.TestCase):
         finally:
             other.close()
 
+    def test_supporter_admin_grant_sends_frames_and_persists(self):
+        self.join(HALL)
+        self.wire.send({"type": "chat", "text": ".supporter Test supporter"})
+        frames = []
+        while True:
+            frame = self.wire.recv()
+            if frame["type"] == "error":
+                self.assertIn("Gave supporter supporter to Test", frame["message"])
+                break
+            frames.append(frame)
+        self.assertTrue(any(f["type"] == "tier_cape" and f.get("cape") == "gold"
+                            for f in frames), frames)
+        grants = [f for f in frames if f["type"] == "shop_grants"]
+        self.assertTrue(grants and {"item:trophy_gold"} <= {g["item"]
+                        for g in grants[0]["grants"]}, frames)
+        stored = json.loads((Path(self.tmp.name) / "supporters.json").read_text(encoding="utf-8"))
+        self.assertEqual(stored[PLAYER]["tier"], "supporter")
+
+        # A reconnect replays the cape (presentation) but never the items.
+        self.wire.send({"type": "join", "realm": HALL})
+        self.wire.send({"type": "ping", "nonce": 0x53555050})
+        frames = []
+        while True:
+            frame = self.wire.recv()
+            if frame["type"] == "pong" and frame.get("nonce") == 0x53555050:
+                break
+            frames.append(frame)
+        self.assertTrue(any(f["type"] == "tier_cape" for f in frames), frames)
+        self.assertFalse(any(f["type"] == "shop_grants" for f in frames), frames)
+
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+            other.until("welcome")
+            other.send({"type": "chat", "text": ".supporter Test all"})
+            self.assertIn("admin-only", other.until("error")["message"])
+        finally:
+            other.close()
+
+        self.wire.send({"type": "chat", "text": ".supporter off Test"})
+        self.assertIn("Supporter off for Test", self.reply())
+        stored = json.loads((Path(self.tmp.name) / "supporters.json").read_text(encoding="utf-8"))
+        self.assertNotIn(PLAYER, stored)
+
     def test_pebble_style_does_not_grant_operator(self):
         self.stop_server()
         self.extra_env = {"PEBBLE_PEBBLE_STYLE_USERS": "regularguest"}

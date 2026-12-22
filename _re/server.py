@@ -822,6 +822,126 @@ def save_player(ident, p):
         json.dump(p, f)
     os.replace(tmp, player_path(ident))
 
+# ---- supporter ("premium" / Ko-fi) ----------------------------------------
+# The 2103 client gets supporter content as ordinary server messages:
+# `tier_cape` (one field, cape) selects the tier cape, `shop_grants` (one
+# field, grants) hands the account its items exactly like a shop purchase.
+# The client owns the presentation and the one-shot save flags
+# (kofi_reward_received, kofi_trophy_received, tier_capes_received,
+# shop_received); the server records what it already granted so a reconnect
+# does not hand the same reward out twice.
+SUPPORTERS_PATH = os.path.join(STATE, "supporters.json")
+SUPPORTER_TIERS = {
+    "supporter": ("gold", ["cape:gold", "item:supporter_pouch",
+                           "item:golden_pickaxe", "item:trophy_gold"]),
+    "early_days": ("early_days", ["cape:early_days"]),
+    "pebble": ("pebble", ["cape:pebble"]),
+    "all": ("gold", ["cape:gold", "item:supporter_pouch", "item:golden_pickaxe",
+                     "item:trophy_gold", "cape:early_days", "cape:pebble"]),
+}
+
+def load_supporters():
+    try:
+        with open(SUPPORTERS_PATH, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+def save_supporters(d):
+    tmp = SUPPORTERS_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f)
+    os.replace(tmp, SUPPORTERS_PATH)
+
+def persist_supporter(ident, record):
+    with lock:
+        all_records = load_supporters()
+        if record is None:
+            all_records.pop(ident, None)
+        else:
+            all_records[ident] = record
+        save_supporters(all_records)
+
+def send_supporter_frames(c, state, grants=True):
+    """The frames the official server sends for a supporter account.
+
+    `grants` sends only rewards not delivered yet; the tier cape is re-sent
+    on every join because it is presentation, not a grant.
+    """
+    record = state.get("supporter")
+    if not isinstance(record, dict):
+        return
+    send(c, {"type": "tier_cape", "cape": record.get("cape") or "gold"})
+    if not grants or not state.get("id"):
+        return
+    _cape, catalog = SUPPORTER_TIERS.get(record.get("tier"), SUPPORTER_TIERS["supporter"])
+    granted = record.setdefault("granted", [])
+    fresh = [g for g in catalog if g not in granted]
+    if not fresh:
+        return
+    send(c, {"type": "shop_grants", "grants": [{"item": g, "n": 1} for g in fresh]})
+    granted.extend(fresh)
+    persist_supporter(state["id"], record)
+
+def grant_supporter(c, state, tier):
+    if tier not in SUPPORTER_TIERS:
+        tier = "supporter"
+    cape, catalog = SUPPORTER_TIERS[tier]
+    previous = state.get("supporter") if isinstance(state.get("supporter"), dict) else {}
+    record = {"tier": tier, "cape": cape,
+              "since": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+              "granted": [g for g in previous.get("granted", []) if g in catalog]}
+    state["supporter"] = record
+    send_supporter_frames(c, state, grants=True)
+    broadcast_roster()
+
+def revoke_supporter(state):
+    state["supporter"] = None
+    broadcast_roster()
+
+def supporter_command(c, state, parts, arg_text):
+    if not is_admin(state):
+        command_notice(c, state, "That command is admin-only.")
+        return
+    if len(parts) == 1 or (len(parts) >= 2 and parts[1] in ("list", "ls")):
+        lines = []
+        with lock:
+            peers = {s.get("id"): s for s in SESSIONS.values()}
+        for ident, record in sorted(load_supporters().items()):
+            if not isinstance(record, dict):
+                continue
+            name = (peers.get(ident) or {}).get("name") or ident
+            lines.append(f"{name}: {record.get('tier')} since {str(record.get('since'))[:10]} "
+                         f"({len(record.get('granted') or [])} granted)")
+        command_notice(c, state, "\n".join(lines) if lines else "No supporters.")
+        return
+    revoke = parts[1] in ("off", "remove", "revoke") or (
+        len(parts) >= 3 and parts[2] in ("off", "remove", "revoke"))
+    if revoke:
+        target_name = parts[2] if parts[1] in ("off", "remove", "revoke") else parts[1]
+    else:
+        target_name = parts[1]
+    with lock:
+        target = next((s for s in SESSIONS.values()
+                       if str(s.get("name", "")).casefold() == target_name.casefold()), None)
+    if target is None:
+        command_notice(c, state, f"No player named {target_name}.")
+        return
+    if revoke:
+        revoke_supporter(target)
+        persist_supporter(target["id"], None)
+        command_notice(c, state, f"Supporter off for {target['name']}.")
+        return
+    tier = parts[2] if len(parts) >= 3 else "supporter"
+    if tier not in SUPPORTER_TIERS:
+        command_notice(c, state, f"Unknown tier '{tier}'. Tiers: {', '.join(SUPPORTER_TIERS)}.")
+        return
+    grant_supporter(c, target, tier)
+    persist_supporter(target["id"], target["supporter"])
+    command_notice(c, state, f"Gave {tier} supporter to {target['name']}.")
+
+
 def valid_look(value):
     return type(value) is int and 0 <= value < 2**32
 
@@ -1855,7 +1975,8 @@ def broadcast_roster():
                         "realm": s.get("realm") or {"kind": "hall"}}
                        for s in SESSIONS.values() if vanish_mod.visible_to(s, viewer, PRIVATE_VANISH)]
             styles = [{"id": p["id"],
-                       "style": "pebble" if p["id"] == ident else "gold"}
+                       "style": "pebble" if p["id"] == ident and not SESSIONS[p["id"]].get("supporter")
+                       else "gold"}
                       for p in players]
             try:
                 send(CLIENTS[ident], {"type": "roster", "players": players})
@@ -4892,6 +5013,8 @@ def dot_command(c, state, text):
         send_notice_tests(c, state, reset=True)
     elif head in (".g", ".dupe"):
         command_notice(c, state, "inventory grants need the proxy; the local server can .d")
+    elif head == ".supporter":
+        supporter_command(c, state, parts, arg_text)
     elif head == ".lock":
         chest_lock_command(c, state, parts)
     else:
@@ -5793,6 +5916,7 @@ def handle(c, addr):
                         pending_realm = record.get("pending_realm")
                         state["pending_realm"] = pending_realm if isinstance(pending_realm, dict) else None
                         state["mode_before_creative"] = record.get("mode_before_creative")
+                        state["supporter"] = load_supporters().get(ident)
                         state["save_in_flight"] = False
                     CLIENTS[ident], SESSIONS[ident] = c, state
                     # Complete registration and the announcement atomically so
@@ -5814,6 +5938,7 @@ def handle(c, addr):
                     send(c, {"type": "poses", "players": []})
                     send_outfit_snapshot(c, state)
                     send(c, {"type": "operator", "op": is_admin(state)})
+                    send_supporter_frames(c, state, grants=False)
                     if first_hello and not pending:
                         announce_connection(state, True)
             elif t == "join":
@@ -8101,6 +8226,7 @@ def join_realm(c, state, r, hub_editable=None, server_push=False):
         if previous != r:
             send_portal_snapshot(c, r, state["id"])
         send(c, {"type": "operator", "op": is_admin(state)})
+        send_supporter_frames(c, state, grants=True)
         # Joining an ordinary world must not enforce a game mode; a Creative
         # Home switches to creative on entry and restores the previous mode on
         # leave (the client keeps its own mode otherwise).

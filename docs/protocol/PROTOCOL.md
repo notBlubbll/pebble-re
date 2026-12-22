@@ -40,6 +40,38 @@ unchanged (`Snapshot` 24, `PlayerSave` 43, `Inventory` 22, `Dim` 27,
 `Location` 4, `Book` 21). A 2103 client is therefore served exactly like a 2001
 client. Full evidence: [`docs/builds/2103/protocol-formats-saves.md`](../builds/2103/protocol-formats-saves.md).
 
+### Supporter accounts
+
+Supporter ("premium" / Ko-fi) state is ordinary server state, not a hello flag:
+the official server sends it as messages after the join. The 2103
+`ServerMessage` table has `supporter_chat` (89), `supporter_direct_chat` (93),
+`supporter_reward` (94), `shop_grants` (95), `player_card` (96), `shop_state`
+(97), `gold_bag` (98) and `tier_cape` (102), plus the `name_styles`/`wearing`
+presentation messages. Field evidence (2103, Binary Ninja):
+
+| frame | fields | meaning |
+|---|---|---|
+| `tier_cape` | `cape` | the tier cape to wear (`early_days` is the only enum variant named) |
+| `shop_grants` | `grants` | item grants, the same shape the shop uses for a purchase |
+| `supporter_chat` | `from`, `text` | the supporters chat line (a malformed one is fatal to the connection) |
+| `supporter_direct_chat` | `from`, `to`, `text`, `to_supporter` | direct message to/from a supporter |
+| `name_styles` | `players` (`[{id, style}]`) | name colour, `pebble` or `gold` |
+
+The client applies the reward in `src/kofi_reward.rs` and `src/tier_capes.rs`
+and records the result in its progress Snapshot (`kofi_reward_received`,
+`kofi_trophy_received` booleans; `shop_received`, `tier_capes_received`
+arrays). The `supporter_reward` field list was not recovered, so our server
+does not send that frame: a wrong shape is dropped silently at best and can
+end the connection at worst.
+
+Our local server (both `_re/server.py` and the C# server) keeps a per-account
+supporter record and sends `tier_cape` on every join plus `shop_grants` once
+per reward, from the same grant list, with the gold `name_styles` style.
+Admin command: `.supporter <player> [tier]`, `.supporter off <player>`,
+`.supporter list` (`That command is admin-only.` for everyone else). Tiers are
+`supporter` (default), `early_days`, `pebble` and `all`. See
+[`docs/builds/2103/supporter-packets.md`](../builds/2103/supporter-packets.md).
+
 ## Transport
 
 - TCP. TLS is used when the server address carries a `tls://` scheme; TLS stack is
