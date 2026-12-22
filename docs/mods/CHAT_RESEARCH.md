@@ -239,6 +239,34 @@ self ID known referred to that self ID, including 22,229 entries after the
 client sent its own outfit. This is a limited observation, not proof for other
 connections or a demonstration that self-outfit packets affect portraits.
 
+## 2103 palette notes (2026122103)
+
+The same design re-linked for 2103, and what was wrong with the first port:
+
+- Style hook `0x140D504AE` (`mov dword [rsp+0x68],0` -> 8-byte store plus a
+  `movzx` of `[rsp+0x1F0]` into the selector) in the name-style function
+  `0x140D4FF50`. `[rsp+0x1F0]` is the function's 7th stack argument: the very
+  byte the client itself tests (`0` plain, `1` gold, anything else gradient),
+  so reading it is correct.
+- Gradient colour hook `0x1406B2276` in `0x1406B21A0`, the per-glyph colour
+  function the shaper `0x1406411F0` calls for every character (two call sites
+  `0x140641207` first glyph / `0x140641300` the rest). `t` is
+  `glyph index / (glyph count - 1)`; the index only advances for
+  non-whitespace glyphs, so two glyphs around a space share `t`.
+- Palette stub at `0x143021440`, selector at `0x14343A1FF` (last byte of the
+  `.tls` padding), table at `0x143021640`. The 2103 renderer mixes the stops
+  in `0x140E95C90`, which the hook precedes, so the stub packs the
+  `0xBBGGRR` return itself and jumps to the epilogue `0x1406B22F4`.
+- `roundf` (`0x142644528`, IAT `0x143435A28`) is a normal CRT callee: it may
+  clobber every volatile register and spill register arguments into
+  `[rsp..rsp+0x20)` of its caller. The first stub kept the palette cursor in
+  `r8` and `t` in `xmm2` across the three `roundf` calls, so only the red
+  channel (computed before the first call) was exact; green and blue read
+  whatever the CRT left behind. In game that was a flat dark-red greeting
+  line whose colour changed between frames. The stub now spills `t`
+  (`[rsp+0x28]`), the cursor (`[rsp+0x40]`) and the rounded channels
+  (`[rsp+0x30..0x38]`) above the shadow space and reloads them before use.
+
 Native `join_leave` recipient and display rules are not established. The
 local server instead sends a plain `styled_chat` notice with an empty sender
 name; a targeted notice was reported visible, while multi-client join/leave

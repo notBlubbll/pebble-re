@@ -781,6 +781,22 @@ epilogue `0x1406B22F4`; `roundf` thunk `0x142644528`); selector
 `0x1426443D0`, printer `0x14032BDB0`) with its trampoline at
 `0x142E5F07A`.
 
+The 2103 palette stub is hand-assembled for `0x143021440` and keeps every
+value it needs across its three `roundf` calls ABOVE the Win64 shadow space
+(`t` at `[rsp+0x28]`, the palette cursor at `[rsp+0x40]`, the rounded channels
+at `[rsp+0x30/+0x34/+0x38]`). Every register except `rbx/rbp/rsi/rdi/r12-r15`
+is volatile, and a callee owns `[rsp..rsp+0x20)` of its caller on entry, so
+neither registers nor the low shadow-space slots survive a call. The first
+2103 stub kept the cursor in `r8` and `t` in `xmm2`; the real 2103 CRT
+`roundf` clobbered both, so only the red channel (computed before the first
+call) was exact and green/blue read whatever the callee left behind - the
+greeting rendered as a flat dark-red line that changed colour between frames.
+`_verify_palette_stub_2103` re-checks every rel32 field of the blob (table,
+`1.0f`/`255.0f`, selector, the three `roundf` calls, the epilogue jump)
+against the cave layout so a cave move or a careless edit fails loudly. The
+1602/2001 base stub keeps its verified bytes; its CRT `roundf` did not clobber
+the same registers in game.
+
 Native 2103: `styled_chat_format.format` (`Entry::Call` at `0x14038EB06`, the
 entry-copy call whose resume is the Python hook `0x14038EB0B`;
 `manifest/styled_chat_format-2103.json`) performs the copy and the same entry

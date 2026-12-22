@@ -240,16 +240,21 @@ following server-side mechanisms:
 - **Custom server greeting:** enabled by default (`PEBBLE_SERVER_GREETING=0`
   disables). On a player's first realm join the server queues `Enjoy your time
   here :)` as a native `styled_chat` with `style: "pebble"`, empty `text` and
-  the greeting as `from.name`, so the client draws its real cyan→violet pebble
+  the greeting as `from.name`, so the client draws its real per-character
   gradient across the whole line (the `styled-chat-format` mod renders an
   empty-text pebble entry as a clean gradient line without the channel icon or
-  `>>`). `PEBBLE_GREETING_STYLE` / `greetingStyle` (default `pebble`) selects
-  another style: `plain`, `gold`, `pebble`, `blue_cyan`, `sunset`, `emerald`
-  or `red_gold`. The extra gradient palettes use the native `"pebble"` wire
+  `>>`). `PEBBLE_GREETING_STYLE` / `greetingStyle` selects the palette:
+  `plain`, `gold`, `pebble`, `blue_cyan`, `sunset`, `emerald` or `red_gold`.
+  The default is `blue_cyan` (the blue→cyan ramp the user asked for) in both
+  the C# profiles (`profiles/dev.json`, `profiles/prod.json`) and the Python
+  parity server. The extra gradient palettes use the native `"pebble"` wire
   style with a `"\ue000<id>"` sentinel on `from.name`; the 0.3.0
   `styled-chat-format` mod selects palette 3 blue→cyan, 4 sunset, 5 emerald or
   6 red→gold and renders it through the client's real gradient path (no `§`
-  approximation). First-time players also receive `Welcome to our server!` through the
+  approximation). The greeting is sent at most once per account per 30 minutes
+  (`greetingRepeatSeconds` / `PEBBLE_GREETING_REPEAT_SECONDS`, default 1800):
+  a reconnect inside that window gets none, an account offline for longer is
+  greeted again. First-time players also receive `Welcome to our server!` through the
   znw `chat_notice` marker (`\x01\x02` + color code, default `1`
   darkblue; override with `PEBBLE_GREETING_COLOR`). New-player detection checks
   for existing player, progress or home-edit files before the welcome writes
