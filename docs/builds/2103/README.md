@@ -133,6 +133,12 @@ the world); its `--build` value only selects those UI steps.
 | snowman (actor kind 0) | `hub_snowman` (znw) | **server-steered on 2103**: the server walks one snowman over the standable Hub cells and sends `S`/`M`/`R` markers (`0x13`/`0x14`/`0x15`); the handler at `0x143432A00` spawns, teleports through `0x140247DB0` and marks dead. The legacy `0x10` marker still spawns a standing snowman (`hubSnowmanSteer: false`). Look-at toward nearby players is the client's own AI (`mob-ai-snowfolk.md` section 5) - no server field. |
 | potlings (mob kind 15) | `hub_potlings` (znw) | server-driven cycle `0x11` (cycle ids) + `0x12` kill list, run by the mob authority; the Hub relay drops hits on their ids. |
 
+Measured in game (2026-12-22, throwaway 2103 client): `client+0x6D00` is `0`
+in Home, `2` in OUR Hub dimension and `1` in the real Hall.  The legacy Hall
+gate compares it with `1`, so it never spawns the `0x10` snowman in OUR Hub on
+2103; the server-steered handler accepts `2`.  (The potling stub has the same
+`== 1` comparison - worth checking.)
+
 The command-family stubs are all rel32/rip-relative (the local-command row
 handlers are row-relative), so they work under ASLR; the emulation tests run
 each 2103 stub at the preferred base and at a relocated base. The local-command
