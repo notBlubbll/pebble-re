@@ -1599,6 +1599,7 @@ def reset_profile(ident):
         PROPS_META.pop(home, None)
         HEADS.pop(home, None)
         HEADS_META.pop(home, None)
+        LAST_REALM_CACHE.pop(ident, None)
         for path in (player_path(ident), progress_path(ident),
                      progress_path(ident, "creative"), clipboard_path(ident),
                      edits_path(home), legacy_edits_path(home),
