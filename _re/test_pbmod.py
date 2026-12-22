@@ -280,6 +280,30 @@ class PackagesAgainstInstalledBuild(unittest.TestCase):
         with self.assertRaisesRegex(pbmod.ModError, "overlaps"):
             pbmod.apply_mods(self.source, [first, second])
 
+    def _tail_mod(self, va, size=16):
+        return {"name": "tail-demo", "version": "0",
+                "target_build": 2026121602,
+                "target_sha256": hashlib.sha256(self.source).hexdigest(),
+                "patches": [{"name": "mapped", "va": va, "original": bytes(size),
+                             "patch": b"\x90" * size, "mapped": True}]}
+
+    def test_mapped_tail_patch_is_memory_only(self):
+        # 0x142B8E900 is in .reloc's mapped zero tail (raw ends at 0x142B8E800).
+        mod = self._tail_mod(0x142B8E900)
+        patched, report = pbmod.apply_mods(self.source, [mod], allow_mapped=True)
+        self.assertEqual(patched, self.source)      # no file bytes are touched
+        self.assertEqual([name for _, name, _ in report], ["mapped"])
+        with self.assertRaisesRegex(pbmod.ModError, "memory mode"):
+            pbmod.apply_mods(self.source, [mod])
+        plan = memory_patch.memory_patch_plan(self.source, [mod])
+        self.assertEqual(plan[0][0], 0x142B8E900 - 0x140000000)
+        self.assertEqual(plan[0][1], bytes(16))
+
+    def test_mapped_flag_outside_a_tail_is_refused(self):
+        with self.assertRaisesRegex(pbmod.ModError, "mapped zero tail"):
+            pbmod.apply_mods(self.source, [self._tail_mod(0x140001000)],
+                             allow_mapped=True)
+
     def test_tampered_source_is_refused_at_the_site(self):
         mod = pbmod.load(self._packaged())
         broken = bytearray(self.source)

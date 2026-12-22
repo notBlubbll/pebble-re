@@ -113,6 +113,11 @@ def load(path):
         seen.add((va is not None, key))
         entry = {"name": str(item.get("name") or index),
                  "original": original, "patch": patch}
+        if item.get("mapped"):
+            # A mapped zero tail has no file bytes: memory mode writes it.
+            if va is None:
+                raise ModError(f"{label}: mapped needs a va")
+            entry["mapped"] = True
         if va is not None:
             entry["va"] = va
         else:
@@ -132,7 +137,8 @@ def write(path, mod):
                 "patches": [dict({"name": p["name"],
                                   "original": p["original"].hex(),
                                   "patch": p["patch"].hex()},
-                                 **({"va": f"{p['va']:#x}"} if "va" in p else {"offset": p["offset"]}))
+                                 **({"va": f"{p['va']:#x}"} if "va" in p else {"offset": p["offset"]}),
+                                 **({"mapped": True} if p.get("mapped") else {}))
                             for p in mod["patches"]]}
     with Path(path).open("xb") as raw, zipfile.ZipFile(raw, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr(MANIFEST, json.dumps(manifest, indent=1))
@@ -146,15 +152,15 @@ def _patch_offset(pe, base, rva):
     zero-filled at runtime; a VA in that mapped zero tail is addressed by its
     would-be file offset so apply_mods can extend its result for --copy.
     """
+    for section in pe.sections:
+        start = section.VirtualAddress
+        raw_end = start + section.SizeOfRawData
+        aligned_end = (raw_end + 0xFFF) & ~0xFFF
+        if raw_end <= rva < aligned_end:
+            return section.PointerToRawData + (rva - start), True
     try:
         return pe.get_offset_from_rva(rva), False
     except pefile.PEFormatError:
-        for section in pe.sections:
-            start = section.VirtualAddress
-            raw_end = start + section.SizeOfRawData
-            aligned_end = (raw_end + 0xFFF) & ~0xFFF
-            if raw_end <= rva < aligned_end:
-                return section.PointerToRawData + (rva - start), True
         raise ModError(f"address RVA {rva:#x} is outside the file and mapped section tails") from None
 
 
@@ -172,8 +178,15 @@ def _absolute_image_pointer(data, image_base, image_size):
     return None
 
 
-def apply_mods(source, mods):
-    """Return (patched_bytes, report). Never mutates `source`."""
+def apply_mods(source, mods, allow_mapped=False):
+    """Return (patched_bytes, report). Never mutates `source`.
+
+    ``allow_mapped`` accepts patches flagged ``mapped`` whose VA lies in a
+    section's mapped zero tail (past its raw data).  Such a patch has no file
+    bytes: memory mode writes it into the suspended process, where the tail is
+    zero, and --copy mode refuses it (the file offset would belong to another
+    section's raw data).  The caller is the one that knows the launch mode.
+    """
     digest = hashlib.sha256(source).hexdigest()
     for mod in mods:
         if mod["target_sha256"] != digest:
@@ -182,7 +195,7 @@ def apply_mods(source, mods):
     pe = pefile.PE(data=bytes(source), fast_load=True)
     base = pe.OPTIONAL_HEADER.ImageBase
     result = bytearray(source)
-    used, report = [], []
+    used, used_virtual, report = [], [], []
     for mod in mods:
         for patch in mod["patches"]:
             virtual_tail = False
@@ -204,6 +217,23 @@ def apply_mods(source, mods):
                         f"absolute image pointer {hit[1]:#x} at +{hit[0]:#x}; the "
                         f"loader does not relocate patch data (declare the patch "
                         f"relocated only if a runtime rewrite handles it)")
+            if patch.get("mapped"):
+                if not allow_mapped:
+                    raise ModError(
+                        f"{mod['name']}/{patch['name']}: a mapped-tail patch needs "
+                        f"memory mode (it has no file bytes at {patch['va']:#x})")
+                if not virtual_tail:
+                    raise ModError(
+                        f"{mod['name']}/{patch['name']}: mapped is only valid in a "
+                        f"section's mapped zero tail ({patch['va']:#x} has file bytes)")
+                va_end = patch["va"] + len(patch["patch"])
+                for start, stop, owner in used_virtual:
+                    if patch["va"] < stop and start < va_end:
+                        raise ModError(f"{mod['name']}/{patch['name']}: overlaps {owner} "
+                                       f"at {patch['va']:#x}")
+                used_virtual.append((patch["va"], va_end, f"{mod['name']}/{patch['name']}"))
+                report.append((mod["name"], patch["name"], patch["va"]))
+                continue
             end = offset + len(patch["original"])
             if end > len(result):
                 if not virtual_tail:
@@ -217,6 +247,11 @@ def apply_mods(source, mods):
                 if offset < stop and start < end:
                     raise ModError(f"{mod['name']}/{patch['name']}: overlaps {owner} "
                                    f"at {patch.get('va', patch.get('offset')):#x}")
+            if "va" in patch:
+                for start, stop, owner in used_virtual:
+                    if patch["va"] < stop and start < patch["va"] + len(patch["patch"]):
+                        raise ModError(f"{mod['name']}/{patch['name']}: overlaps {owner} "
+                                       f"at {patch['va']:#x}")
             current = bytes(result[offset:end])
             if current != patch["original"]:
                 raise ModError(f"{mod['name']}/{patch['name']}: bytes at "

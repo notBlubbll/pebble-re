@@ -272,7 +272,7 @@ def main(argv=None):
     if args.dry_run:
         if source is None:
             raise SystemExit(f"Game executable not found: {args.game}")
-        _patched, report = pbmod.apply_mods(source, mods)
+        _patched, report = pbmod.apply_mods(source, mods, allow_mapped=not args.copy)
         line = f"Verified {len(report)} patches from {len(mods)} mod(s)"
         if skipped:
             line += f", skipped {len(skipped)}"
@@ -349,7 +349,7 @@ def main(argv=None):
             raise SystemExit("memory patching is Windows-only; use --copy")
         if source is None:
             raise SystemExit(f"Game executable not found: {args.game}")
-        _patched, report = pbmod.apply_mods(source, mods)
+        _patched, report = pbmod.apply_mods(source, mods, allow_mapped=True)
         plan = native_mods.prepare(native_hooks) if native_hooks else None
         game = memory_patch.launch_patched(
             args.game, mods, env, cwd=args.game.parent, startupinfo=startup,

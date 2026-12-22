@@ -161,7 +161,7 @@ def memory_patch_plan(game_bytes: bytes, mods):
     """Validate mods and return `(rva, original, patch, label)` entries."""
     # Reuse the file patcher's target-hash, length, overlap and original-byte
     # checks as the single source of truth.
-    pbmod.apply_mods(game_bytes, mods)
+    pbmod.apply_mods(game_bytes, mods, allow_mapped=True)
     pe = pefile.PE(data=bytes(game_bytes), fast_load=True)
     base = pe.OPTIONAL_HEADER.ImageBase
     plan = []

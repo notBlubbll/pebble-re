@@ -334,6 +334,9 @@ CAVES = {
         "rdata_markers": Cave(
             "rdata_markers", 0x142E3C5D8, 0x140, ".rdata", status="proposed",
             slots=_slots(("hub-snowman", "marker-10", 0x0, 0x8),
+                         ("hub-snowman", "marker-13", 0x18, 0x8),
+                         ("hub-snowman", "marker-14", 0x20, 0x8),
+                         ("hub-snowman", "marker-15", 0x28, 0x8),
                          ("hub-snowman", "snowman-gate", 0x88, 0x40)),
             note="0x140 zero run; table +0, shared ret +0x80, Hall gate +0x88"),
         "rdata_gradient": Cave(
@@ -363,10 +366,14 @@ CAVES = {
             note=".pdata VA + VirtualSize; 0x1C0 file-backed to raw end"),
         "rdata_padding": Cave(
             "rdata_padding", 0x142EC53AC, 0x130, ".rdata", status="proposed",
+            slots=_slots(("hub-snowman", "steer-handler", 0, 0x130)),
             note="0x187 zero run (2001 run is 0x187 too)"),
         "xdata_padding": Cave(
             "xdata_padding", 0x143432868, 0x4AC, ".xdata", status="proposed",
-            note=".xdata VA + VirtualSize; 0x198 file-backed + mapped tail"),
+            slots=_slots(("hub-snowman", "steer-handler", 0x198, 0x20A)),
+            note=".xdata VA + VirtualSize; 0x198 file-backed + mapped tail; "
+                 "hub-snowman's 0x205-byte S/M/R handler sits in the free tail "
+                 "after slash-prefix's router/chat-route/helper-1 slots"),
         "bss_head": Cave(
             "bss_head", 0x143433A40, 0x5C0, ".bss", status="proposed",
             note="mapped zero tail of the .bss page (last 0x5C0 before page end)"),
