@@ -96,7 +96,10 @@ the server stores it on every realm join (and on `leaving`/disconnect) and
 reports it on the next sign-in, falling back to the Hub when there is none or
 it no longer resolves. The Hub itself is always reported read-only (a Hall
 realm, never the `/edit` flag). The client is expected to answer with a `join`
-for the reported realm.
+for the reported realm. A `/rejoin` command replies `Rejoining <realm>` and
+then closes the connection without a kick frame; the client reconnects with its
+token and follows this same welcome path, which is how a stuck death screen is
+cleared (a fresh `joined` on the same connection does not clear it).
 
 then `friends`, `roster`, `poses`; the client answers with `list_realms`,
 `get_progress`, `get_paintings`, `client_info`, `join`:

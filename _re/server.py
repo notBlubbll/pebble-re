@@ -7259,6 +7259,8 @@ def handle(c, addr):
                     log(f"  2103 {t} {json.dumps(msg, separators=(',', ':'))[:200]}")
                 else:
                     log(f"  (unhandled {t})")
+    except _RejoinKick:
+        pass
     except Exception as e:
         if not state.get("hub_refresh"):
             log(f"err {e!r}")
@@ -8027,8 +8029,18 @@ def realm_label(state, r):
     return "dimension " + key
 
 
+class _RejoinKick(Exception):
+    """Close the connection so the client reconnects and re-joins its realm."""
+
+
 def rejoin_command(c, state):
-    """Re-enter the current realm with a fresh `joined` (works while dead)."""
+    """Kick the connection; the client reconnects into its remembered realm.
+
+    The 2103 client's death screen and stuck state are client-side: a fresh
+    `joined` on the same connection does not clear the death screen (verified
+    in game), and chat cannot be sent while dead. The client reconnects by
+    itself after a server close - the same shape reset_profile uses.
+    """
     r = state.get("realm")
     if not state.get("joined") or not isinstance(r, dict):
         command_notice(c, state, "Join a realm first.")
@@ -8036,7 +8048,8 @@ def rejoin_command(c, state):
     state["dead"] = False
     state.pop("last_attacker", None)
     command_notice(c, state, f"Rejoining {realm_label(state, r)}")
-    join_realm(c, state, r, force=True)
+    remember_last_realm(state.get("id"), r)
+    raise _RejoinKick()
 
 
 def deliver_private_message(c, state, target, text):
@@ -8090,7 +8103,7 @@ def reply_command(c, state, text):
     deliver_private_message(c, state, target, text)
 
 
-def join_realm(c, state, r, hub_editable=None, force=False):
+def join_realm(c, state, r, hub_editable=None):
     with lock:
         portal_entry = is_hub_dimension(r)
         if portal_entry and HUB_PORTAL_ENTRY_JOINS_HALL:
@@ -8131,9 +8144,7 @@ def join_realm(c, state, r, hub_editable=None, force=False):
             request_slot_swap(c, state, "normal", r,
                               "Leaving your Creative Home - reconnecting to restore inventory.")
             return
-        # force is /rejoin: re-entering the SAME realm on purpose (dead or
-        # stuck), so the duplicate-join suppression must not swallow it.
-        if (not force and state.get("joined") and previous is not None and previous == r
+        if (state.get("joined") and previous is not None and previous == r
                 and not (is_hub(r)
                          and previous_hub_editable != state.get("hub_editable"))):
             # The 1602 client repeats its join right after a realm transition.
@@ -8149,7 +8160,7 @@ def join_realm(c, state, r, hub_editable=None, force=False):
         # Home portal exit itself, and only leaving the volume re-arms it.
         if isinstance(r, dict) and r.get("kind") == "hall":
             state["home_portal_armed"] = False
-        if force or previous != r:
+        if previous != r:
             state["pos"] = None
             # Portal claims are per realm; a rejoin re-announces them.
             state["claimed_portals"] = set()
@@ -8208,7 +8219,7 @@ def join_realm(c, state, r, hub_editable=None, force=False):
         # Only on an actual realm entry: the client sends a redundant `join`
         # right after walking through a portal, and the official server does
         # not replay twice for one entry.
-        if force or previous != r:
+        if previous != r:
             send_portal_snapshot(c, r, state["id"])
         send(c, {"type": "operator", "op": is_admin(state)})
         # Joining an ordinary world must not enforce a game mode; a Creative

@@ -3555,25 +3555,39 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(self.wire.until("error"),
                          {"type": "error", "message": "\x01\x027Joining the Hub"})
 
-    def test_rejoin_reenters_the_current_realm(self):
+    def test_rejoin_kicks_and_rejoins_the_remembered_realm(self):
+        # A fresh `joined` on the same connection does not clear the 2103 death
+        # screen in game, and the death screen blocks chat, so /rejoin closes
+        # the connection and the client reconnects into its remembered realm.
         self.join(HALL)
         self.wire.send({"type": "died", "cause": "test_fall"})
         self.wire.send({"type": "channel_chat", "text": ".rejoin", "global": True})
         self.assertEqual(self.reply(), "Rejoining Hub")
+        with self.assertRaises(EOFError):
+            self.wire.recv()
+        self.wire.close()
+        # What the client's own reconnect does: a new connection with the same
+        # account. welcome reports the remembered realm.
+        self.wire = Wire(self.port)
+        self.wire.send({"type": "hello", "version": 4, "name": "Test"})
+        self.assertEqual(self.wire.until("welcome")["player"]["realm"], HALL)
+        self.wire.send({"type": "join", "realm": HALL})
         self.assertEqual(self.wire.until("joined")["realm"], HALL)
-        # Idempotent: a second /rejoin is another clean join, not an error.
-        self.wire.send({"type": "channel_chat", "text": ".rejoin", "global": True})
-        self.assertEqual(self.reply(), "Rejoining Hub")
-        self.assertEqual(self.wire.until("joined")["realm"], HALL)
-        # The slash router forwards /rejoin to the same command.
+        # Repeatable, and the slash router forwards /rejoin to the same command.
         self.wire.send({"type": "chat", "text": "/rejoin"})
         self.assertEqual(self.reply(), "Rejoining Hub")
-        self.assertEqual(self.wire.until("joined")["realm"], HALL)
-        # Outside the Hub the notice names the realm.
+        with self.assertRaises(EOFError):
+            self.wire.recv()
+        self.wire.close()
+        # Home is remembered across the kick too.
+        self.wire = Wire(self.port)
+        self.wire.send({"type": "hello", "version": 4, "name": "Test"})
+        self.wire.until("welcome")
         self.join(HOME)
         self.wire.send({"type": "channel_chat", "text": ".rejoin", "global": True})
         self.assertEqual(self.reply(), "Rejoining Home")
-        self.assertEqual(self.wire.until("joined")["realm"], HOME)
+        with self.assertRaises(EOFError):
+            self.wire.recv()
 
     def test_msg_reaches_only_the_two_sessions_and_r_replies(self):
         def notice(wire):
