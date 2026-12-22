@@ -149,7 +149,13 @@ python _re\test_rust_panic_map.py
 
 The target defaults to the 1602 build and is hash-pinned; `--exe` and
 `--allow-mismatch` handle other builds. Output is deterministic (sorted keys, no
-timestamps).
+timestamps). For the installed 2103 build:
+
+```powershell
+python _re\rust_panic_map.py --exe "$env:TEMP\opencode\Pebble-2103\Pebble\Pebble.exe" `
+    --allow-mismatch --out <map.json> --md-out <map.md>
+# 12969 Location statics, 54170 .pdata functions, 10811 statics with code refs
+```
 
 ## Apply names in Binary Ninja
 
