@@ -190,10 +190,13 @@ def god_mode(source, build=None):
     bridge = builds.mod_table(module, target.id)
     if bridge is None:
         return None
+    import pefile
+    pe = pefile.PE(data=bytes(source), fast_load=True)
     stub = bridge.make_stub(bridge.STUB_ADDRESS)
     patches = [
         {"name": "stub", "va": bridge.STUB_ADDRESS,
-         "original": bytes(len(stub)), "patch": stub},
+         "original": bytes(len(stub)), "patch": stub,
+         **({"mapped": True} if target.id == "2301" and _mapped_tail(pe, bridge.STUB_ADDRESS) else {})},
         {"name": "chat-hook", "va": bridge.CHAT_HOOK,
          "original": bridge.CHAT_ORIGINAL,
          "patch": bridge.make_chat_jump(bridge.STUB_ADDRESS)},

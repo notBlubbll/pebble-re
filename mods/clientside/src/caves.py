@@ -494,10 +494,6 @@ CAVES = {
             "rdata_chat_notice", 0x142ED5E78, 0x140, ".rdata", status="proposed",
             note="0x140 run; the 2103 run at 0x142E86FD0 carries a base "
                  "relocation in 2301 and is unusable"),
-        "rdata_god_stub": Cave(
-            "rdata_god_stub", 0x142E68755, 0x1F3, ".rdata", status="proposed",
-            note="0x1F3 zero run; hosts god-mode's stub because the .reloc "
-                 "mapped tail is only 0x400 in 2301"),
     },
 }
 
@@ -522,6 +518,16 @@ CAVES = {
 # process creation through sign-in, the first realm, .hub and .home.  Every
 # family read zero at every sample; bss_nv_state was used by the client at
 # .bss+0x5C0 (d0 07 00 02) and was relocated to .bss+0xA00 (re-audited free).
+#
+# 2026-12-23, build 2301, one vanilla client (0 patches, throwaway account and
+# saves root), ASLR-relocated image (caves read as PEB base + RVA), sampled
+# every 0.5 s from the first frame through password-form sign-in, Home and
+# .hub.  23 of the 24 families read zero at every sample with RW/R/RX
+# protection.  rdata_god_stub (0x142E68755) was NOT free: a DIR64 base
+# relocation at 0x142E68750 covers its first bytes (the file is zero there,
+# the loaded image is not).  god-mode's stub moved to text_padding+0x380
+# (0x142626CD0, a mapped zero tail of the audited text_padding family) and is
+# a memory-mode patch; its new site awaits the one-family audit.
 # --------------------------------------------------------------------------- #
 RUNTIME_VERIFIED = {
     "2001": frozenset({
@@ -534,6 +540,15 @@ RUNTIME_VERIFIED = {
         "reloc_padding", "reloc_tail", "rdata_chat_notice",
     }),
     "2103": frozenset({
+        "header_slack", "text_padding", "data_padding", "rdata_block",
+        "rdata_markers", "rdata_gradient",
+        "rdata_tp_player_stub", "rdata_potlings", "rdata_back_stub",
+        "rdata_back_data", "rdata_tp_player_data", "rdata_summon_table",
+        "pdata_padding", "rdata_padding", "xdata_padding", "bss_head",
+        "bss_nv_state", "idata_padding", "tls_padding", "rsrc_padding",
+        "reloc_padding", "reloc_tail", "rdata_chat_notice",
+    }),
+    "2301": frozenset({
         "header_slack", "text_padding", "data_padding", "rdata_block",
         "rdata_markers", "rdata_gradient",
         "rdata_tp_player_stub", "rdata_potlings", "rdata_back_stub",
