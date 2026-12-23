@@ -411,6 +411,9 @@ from .slash_prefix_1207 import SHARED_ROUTER_ADDRESS as _SHARED_ROUTER  # noqa: 
 #: 2103's handler return router (.xdata + 0x80). 0x143463D98 is slash-prefix's
 #: T-chat routing stub on 2103, not the router.
 _SHARED_ROUTER_2103 = _SLASH_H2103["SHARED_ROUTER_ADDRESS"]
+#: 2301's handler return router: xdata_padding 0x143419EB8 + 0x80
+#: (docs/builds/2301/pins.md "local-command-router").
+_SHARED_ROUTER_2301 = 0x143419F38
 
 _B2001 = {
     "SOURCE_SHA256": "25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816",
@@ -738,6 +741,75 @@ def _make_hook_jump_2103():
             + b"\x90" * (len(_B2103["CHAT_ORIGINAL"]) - 5))
 
 
+# --------------------------------------------------------------------------- #
+# build 2301
+#
+# Same chat chain shape, shifted +0x580 (hook 0x140078F1F, resume
+# 0x140078F27, epilogue 0x140079368).  The death record and the realm key
+# were re-derived from the 2301 damage function (0x140306950):
+#   DeathOrigin record 0x197A0 (position +0, realm len +0x10, realm ptr +0x18)
+#   current realm Option 0x29E0 (tag), key pointer 0x2A00, key length 0x2A08
+#   player block 0x19EF4/0x19F00/0x19F0C (position/previous/velocity),
+#   health 0x19F48, hurt cooldown 0x19F50, dead 0x19FB0, fly 0x1A541/0x1A542.
+# The "void" death cause is still index 31 of the same &str table.
+# --------------------------------------------------------------------------- #
+_2301_SHA256 = "ec7ed14379ee84d9fa2684b31b2817c207dcaa89b9f1ca7c01dda2d5c5a119d9"
+
+_B2301 = {
+    "SOURCE_SHA256": _2301_SHA256,
+    # chat chain
+    "CHAT_HOOK": 0x140078F1F,
+    "CHAT_ORIGINAL": bytes.fromhex("84c00f8541040000"),   # test al,al ; jne epilogue
+    "CHAT_RESUME": 0x140078F27,
+    "EPILOGUE": 0x140079368,
+    "PRINTER": 0x14032B0A0,
+    # damage/death
+    "DAMAGE_ENTRY": 0x140306950,
+    "DAMAGE_RESUME": 0x140306956,
+    # client fields
+    "DEATH_POS": 0x197A0,
+    "DEATH_REALM_LEN": 0x197B0,
+    "DEATH_REALM_PTR": 0x197B8,
+    "REALM_TAG": 0x29E0,
+    "REALM_LEN": 0x2A08,
+    "REALM_PTR": 0x2A00,
+    "POSITION": 0x19EF4,
+    "PREVIOUS": 0x19F00,
+    "VELOCITY": 0x19F0C,
+    "HEALTH": 0x19F48,
+    "HURT_COOLDOWN": 0x19F50,
+    "DEAD": 0x19FB0,
+    "FLY_CAPABILITY": 0x1A541,
+    "FLY_TOGGLE": 0x1A542,
+    "STUB_ADDRESS": 0x143127703,       # .rdata zero run (0x303)
+    "STUB_LIMIT": 0x303,
+    "DATA_ADDRESS": 0x143007700,       # 16-aligned: the 2001 data offsets hold
+    "DATA_LIMIT": 0xC0,
+    "CAUSE": 0x142DEEF0D,              # "void", index 31 of the table at 0x142DEEF60
+    "CAUSE_INDEX": 31,
+}
+_LABELS2301 = {}
+#: The data block is address-independent and its base is 16-aligned on 2301,
+#: so the 2001 offsets (and bytes) are reused verbatim.
+_DATA2301, _DATA2301_OFFSETS = _DATA2001, _DATA2001_OFFSETS
+
+
+def _make_stub_2301(address):
+    code, data, labels = _make_stub(address, _B2301, _DATA2301, _DATA2301_OFFSETS,
+                                    _SHARED_ROUTER_2301)   # shared handler router
+    _LABELS2301.update(labels)
+    return code, data
+
+
+_make_stub_2301(_B2301["STUB_ADDRESS"])
+_B2301["TABLE_ENTRY"] = _B2301["STUB_ADDRESS"] + _LABELS2301["table_entry"]
+
+
+def _make_hook_jump_2301():
+    return (relative(b"\xe9", _B2301["CHAT_HOOK"], _B2301["STUB_ADDRESS"])
+            + b"\x90" * (len(_B2301["CHAT_ORIGINAL"]) - 5))
+
+
 BUILDS = {
     "2001": {
         "SOURCE_SHA256": _B2001["SOURCE_SHA256"],
@@ -811,5 +883,40 @@ BUILDS = {
         "make_stub": _make_stub_2103,
         "make_data": _make_data_2001,
         "make_hook_jump": _make_hook_jump_2103,
+    },
+    "2301": {
+        "SOURCE_SHA256": _B2301["SOURCE_SHA256"],
+        "CHAT_HOOK": _B2301["CHAT_HOOK"],
+        "CHAT_ORIGINAL": _B2301["CHAT_ORIGINAL"],
+        "CHAT_RESUME": _B2301["CHAT_RESUME"],
+        "EPILOGUE": _B2301["EPILOGUE"],
+        "PRINTER": _B2301["PRINTER"],
+        "DAMAGE_RESUME": _B2301["DAMAGE_RESUME"],
+        "DEATH_POS": _B2301["DEATH_POS"],
+        "DEATH_REALM_LEN": _B2301["DEATH_REALM_LEN"],
+        "DEATH_REALM_PTR": _B2301["DEATH_REALM_PTR"],
+        "REALM_TAG": _B2301["REALM_TAG"],
+        "REALM_LEN": _B2301["REALM_LEN"],
+        "REALM_PTR": _B2301["REALM_PTR"],
+        "POSITION": _B2301["POSITION"],
+        "PREVIOUS": _B2301["PREVIOUS"],
+        "VELOCITY": _B2301["VELOCITY"],
+        "HEALTH": _B2301["HEALTH"],
+        "HURT_COOLDOWN": _B2301["HURT_COOLDOWN"],
+        "DEAD": _B2301["DEAD"],
+        "FLY_CAPABILITY": _B2301["FLY_CAPABILITY"],
+        "FLY_TOGGLE": _B2301["FLY_TOGGLE"],
+        "STUB_ADDRESS": _B2301["STUB_ADDRESS"],
+        "STUB_LIMIT": _B2301["STUB_LIMIT"],
+        "DATA_ADDRESS": _B2301["DATA_ADDRESS"],
+        "DATA_LIMIT": _B2301["DATA_LIMIT"],
+        "TABLE_ENTRY": _B2301["TABLE_ENTRY"],
+        "LOCAL_ROWS": (
+            (_SLASH_LOCAL_ROWS["back"], b"back", _B2301["TABLE_ENTRY"], 0x142E392B4),
+            (_SLASH_LOCAL_ROWS["kill"], b"kill", _B2301["TABLE_ENTRY"], 0x142E392B4),
+        ),
+        "make_stub": _make_stub_2301,
+        "make_data": _make_data_2001,
+        "make_hook_jump": _make_hook_jump_2301,
     },
 }

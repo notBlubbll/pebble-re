@@ -263,7 +263,11 @@ class BackCommand2001Tests(unittest.TestCase):
                               (h["DAMAGE_RESUME"] + shift & ~0xFFF, 0x2000)):
             page = address & ~0xFFF
             pages[page] = max(pages.get(page, 0), size)
-        for page, size in pages.items():
+        for page in sorted(pages):
+            size = pages[page]
+            higher = [p for p in pages if p > page]
+            if higher:                       # never overlap the next mapped page
+                size = min(size, min(higher) - page)
             machine.mem_map(page, size)
         code, data = self.MAKE_STUB(h["STUB_ADDRESS"])
         machine.mem_write(stub, code)
@@ -482,6 +486,61 @@ class BackCommand2103Tests(BackCommand2001Tests):
     def test_2103_relocated_base(self):
         # The loader relocates code, not patch data: every stub reference is
         # rel32/row-relative, so the same bytes must work at any base.
+        self.SHIFT = 0x7FF700000000 - 0x140000000
+        result = self.run_stub(b".back", death_tag=0xFFFFFFFFFFFFFFFF)
+        self.assertEqual([msg for _c, msg in result["prints"]], [bridge.MSG_OK])
+        self.assertEqual(result["position"], (10.0, 20.5, 30.0))
+        killed = self.run_stub(b".kill", health=7, fly=(1, 1))
+        self.assertEqual(len(killed["calls"]), 1)
+        self.assertEqual(killed["calls"][0]["cause"], b"void")
+        self.assertEqual(killed["fly"], (1, 1))
+        plain = self.run_stub(b"hello")
+        self.assertEqual(plain["end"], "resume")
+
+
+@unittest.skipIf(Uc is None, "unicorn package not installed")
+class BackCommand2301Tests(BackCommand2001Tests):
+    """The 2301 table: hook 0x140078F1F, damage 0x140306956, new client layout."""
+
+    T = bridge._B2301
+    MAKE_STUB = staticmethod(bridge._make_stub_2301)
+    MAKE_HOOK = staticmethod(bridge._make_hook_jump_2301)
+    # slash-prefix's 2301 handler return router; modelled as site 0 here
+    # because the real router is not ported in this worktree.
+    ROUTER_ADDRESS = 0x143419F38
+    SLOT_ADDRESS = None
+    CAUSE = 0x142DEE000
+    CAUSE_OFFSET = 0xF0D
+    SHIFT = 0
+
+    def _router_bytes(self):
+        return (b"\xe9" + struct.pack(
+            "<i", self.T["EPILOGUE"] - (self.ROUTER_ADDRESS + 5)))
+
+    def test_2001_layout_and_hook(self):     # overrides the 2001-specific asserts
+        h = self.T
+        self.assertEqual(h["DEATH_POS"], 0x197A0)
+        self.assertEqual(h["DEATH_REALM_LEN"], 0x197B0)
+        self.assertEqual(h["DEATH_REALM_PTR"], 0x197B8)
+        self.assertEqual(h["REALM_TAG"], 0x29E0)
+        self.assertEqual(h["REALM_PTR"], 0x2A00)
+        self.assertEqual(h["REALM_LEN"], 0x2A08)
+        self.assertEqual(h["POSITION"], 0x19EF4)
+        self.assertEqual(h["HEALTH"], 0x19F48)
+        self.assertEqual(h["DEAD"], 0x19FB0)
+        self.assertEqual(h["FLY_CAPABILITY"], 0x1A541)
+        self.assertEqual(h["DAMAGE_RESUME"], 0x140306956)
+        self.assertEqual(h["CHAT_HOOK"], 0x140078F1F)
+        hook = self.MAKE_HOOK()
+        self.assertEqual(len(hook), len(h["CHAT_ORIGINAL"]))
+        self.assertEqual(hook[0], 0xE9)
+        self.assertEqual(h["CHAT_HOOK"] + 5 + struct.unpack("<i", hook[1:5])[0],
+                         h["STUB_ADDRESS"])
+        code, data = self.MAKE_STUB(h["STUB_ADDRESS"])
+        self.assertLessEqual(len(code), h["STUB_LIMIT"])
+        self.assertLessEqual(len(data), h["DATA_LIMIT"])
+
+    def test_2301_relocated_base(self):
         self.SHIFT = 0x7FF700000000 - 0x140000000
         result = self.run_stub(b".back", death_tag=0xFFFFFFFFFFFFFFFF)
         self.assertEqual([msg for _c, msg in result["prints"]], [bridge.MSG_OK])
