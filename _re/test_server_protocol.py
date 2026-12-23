@@ -1472,6 +1472,52 @@ class ServerProtocol(unittest.TestCase):
                                 "global": True})
                 self.assertEqual(self.wire.until("game_mode")["mode"], expected)
 
+    def test_game_mode_numbers_and_names_agree(self):
+        """The client's own numbering: 0 survival, 1 creative, 2 spectator."""
+        self.join(HALL)
+        for command, expected in (
+                ("/gamemode 0", "survival"), ("/gamemode survival", "survival"),
+                ("/gamemode 1", "creative"), ("/gamemode creative", "creative"),
+                ("/gamemode 2", "spectator"), ("/gamemode spectator", "spectator"),
+                (".gamemode 0", "survival"), (".gamemode 1", "creative"),
+                (".gamemode 2", "spectator"), (".gm 0", "survival"),
+                (".gm 1", "creative"), (".gm 2", "spectator")):
+            with self.subTest(command=command):
+                if command.startswith("."):
+                    self.wire.send({"type": "channel_chat", "text": command,
+                                    "global": True})
+                else:
+                    self.wire.send({"type": "chat", "text": command})
+                self.assertEqual(self.wire.until("game_mode")["mode"], expected)
+
+    def test_gamemode_name_and_number_frames_are_identical(self):
+        self.join(HALL)
+        frames = {}
+        for command, kind in (("/gamemode 1", "chat"),
+                              (".gamemode creative", "channel_chat"),
+                              ("/gamemode 0", "chat"),
+                              (".gamemode survival", "channel_chat"),
+                              ("/gamemode 2", "chat"),
+                              (".gamemode spectator", "channel_chat")):
+            payload = {"type": kind, "text": command}
+            if kind == "channel_chat":
+                payload["global"] = True
+            self.wire.send(payload)
+            frames[command] = self.wire.until("game_mode")
+        for pair in (("/gamemode 1", ".gamemode creative"),
+                     ("/gamemode 0", ".gamemode survival"),
+                     ("/gamemode 2", ".gamemode spectator")):
+            self.assertEqual(frames[pair[0]], frames[pair[1]], pair)
+
+    def test_set_game_mode_accepts_numbers_and_names(self):
+        self.join(HALL)
+        for value, expected in ((0, "survival"), ("survival", "survival"),
+                                (1, "creative"), ("creative", "creative"),
+                                (2, "spectator"), ("spectator", "spectator")):
+            with self.subTest(value=value):
+                self.wire.send({"type": "set_game_mode", "mode": value})
+                self.assertEqual(self.wire.until("game_mode")["mode"], expected)
+
     def test_non_admin_mode_change_persists_only_for_self(self):
         self.join(HALL)
         original = json.loads((Path(self.tmp.name) / "player.json")
