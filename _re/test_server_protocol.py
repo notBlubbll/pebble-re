@@ -466,6 +466,37 @@ class ServerProtocol(unittest.TestCase):
         finally:
             probe.close()
 
+    def test_record_dimensions_is_the_directory_and_breaks_are_not_recounted(self):
+        # `dimensions` is the dimension directory the client is shown, not a
+        # count of every realm ever created; blocks_mined counts breaks (a cell
+        # becoming air). The client repeats its edits after a reconnect, and
+        # air sent again for a cell that is already air is not another break.
+        probe = Wire(self.port)
+        try:
+            probe.send({"type": "ping", "nonce": 0x5042535441545301})
+            record = probe.recv()
+        finally:
+            probe.close()
+        self.wire.send({"type": "list_realms"})
+        listed = self.wire.until("realms")["dimensions"]
+        # The directory plus this client's private Creative Home.
+        self.assertEqual(record["dimensions"], len(listed) - 1)
+
+        def blocks():
+            status = Path(self.tmp.name) / "server-status.json"
+            return json.loads(status.read_text(encoding="utf-8"))["blocks_mined"]
+
+        self.join(HOME)
+        before = blocks()
+        edit = {"position": [321, 70, 65], "state": 0}
+        self.wire.send({"type": "edit_blocks", "realm": HOME, "edits": [edit]})
+        self.wire.until("blocks_changed")
+        after = blocks()
+        self.assertEqual(after - before, 1)
+        self.wire.send({"type": "edit_blocks", "realm": HOME, "edits": [edit]})
+        self.wire.until("blocks_changed")
+        self.assertEqual(blocks(), after)
+
     def test_v4_record_ping_nonces_advance_one_version(self):
         self.join(HALL)
         for ping, pong in (
