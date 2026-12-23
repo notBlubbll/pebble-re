@@ -407,6 +407,98 @@ CAVES = {
             "rdata_chat_notice", 0x142E5F010, 0x140, ".rdata", status="proposed",
             note="0x140 zero run (the .reloc padding stays too small)"),
     },
+    # ------------------------------------------------------------------ #
+    # 2301 - re-derived from the 2301 exe: every family keeps its section
+    # and the position inside its zero run; section-tail families use the
+    # 2301 section ends (see docs/builds/2301/caves.md).  Sizes that shrank
+    # (.xdata 0x4AC -> 0x148, .reloc tail 0x600 -> 0x400) are the real
+    # mapped spare of this build.  Every entry is `proposed` until the
+    # runtime audit (RUNTIME_VERIFIED).
+    # ------------------------------------------------------------------ #
+    "2301": {
+        "header_slack": Cave(
+            "header_slack", 0x140000318, 0xE8, ".headers", status="proposed",
+            note="SizeOfHeaders is still 0x400 and 0x318..0x400 is zero"),
+        "text_padding": Cave(
+            "text_padding", 0x142626950, 0x6B0, ".text", status="proposed",
+            note=".text VA + VirtualSize, 0x6B0 file-backed to the raw end "
+                 "(2301: raw end is page-aligned)"),
+        "data_padding": Cave(
+            "data_padding", 0x1426BF940, 0xC0, ".data", status="proposed",
+            note=".data VA + VirtualSize, exactly to raw end (raw - vsize = 0xC0)"),
+        "rdata_block": Cave(
+            "rdata_block", 0x142ED5319, 0x787, ".rdata", status="proposed",
+            note="largest .rdata zero run (0x7B7); keep the 2103 relative slot "
+                 "offsets"),
+        "rdata_markers": Cave(
+            "rdata_markers", 0x142718818, 0x140, ".rdata", status="proposed",
+            note="0x140 run bracketed by the same neighbours as 2103 "
+                 "(preceded by TSEUGBP at -7, followed by test-guest.json)"),
+        "rdata_gradient": Cave(
+            "rdata_gradient", 0x14300743F, 0x2B9, ".rdata", status="proposed",
+            note="head of the 0x501 run shared with tp-player-stub and back-data"),
+        "rdata_tp_player_stub": Cave(
+            "rdata_tp_player_stub", 0x1430077C0, 0x180, ".rdata", status="proposed",
+            note="0x501 run +0x381; ends where rdata_back_data starts"),
+        "rdata_potlings": Cave(
+            "rdata_potlings", 0x143127A08, 0x3CC, ".rdata", status="proposed",
+            note="0x3CC run starting 2 bytes after the back-stub run ends"),
+        "rdata_back_stub": Cave(
+            "rdata_back_stub", 0x143127703, 0x303, ".rdata", status="proposed",
+            note="0x303 run ending 2 bytes before the potlings run"),
+        "rdata_back_data": Cave(
+            "rdata_back_data", 0x143007700, 0xC0, ".rdata", status="proposed",
+            note="0x501 run +0x2C1, right before the tp-player stub"),
+        "rdata_tp_player_data": Cave(
+            "rdata_tp_player_data", 0x14318C810, 0x130, ".rdata", status="proposed",
+            note="last .rdata run +0x1B (0x20B run, starts at VirtualSize - 0x1B)"),
+        "rdata_summon_table": Cave(
+            "rdata_summon_table", 0x142E39690, 0x1F4, ".rdata", status="proposed",
+            note="0x212 zero run; the name table starts at +0xB"),
+        "pdata_padding": Cave(
+            "pdata_padding", 0x14322C390, 0xC70, ".pdata", status="proposed",
+            note=".pdata zero run (0x70 file-backed to raw end) + mapped tail; "
+                 "2301 VirtualSize ends 0x10 into non-zero bytes"),
+        "rdata_padding": Cave(
+            "rdata_padding", 0x142E392B4, 0x130, ".rdata", status="proposed",
+            note="0x187 zero run (2103 run was 0x187 too)"),
+        "xdata_padding": Cave(
+            "xdata_padding", 0x143419EB8, 0x148, ".xdata", status="proposed",
+            note=".xdata VA + VirtualSize, 0x148 file-backed to raw end; no "
+                 "mapped tail in 2301 (.bss starts at the next page)"),
+        "bss_head": Cave(
+            "bss_head", 0x14341AA40, 0x5C0, ".bss", status="proposed",
+            note="mapped zero tail of the .bss page (page end - 0x5C0)"),
+        "bss_nv_state": Cave(
+            "bss_nv_state", 0x14341AA00, 0x40, ".bss", status="proposed",
+            note="page end - 0x600; the client used .bss+0x5C0 on 2103/2001, so "
+                 "the +0xA00 slot is kept until the 2301 audit"),
+        "idata_padding": Cave(
+            "idata_padding", 0x1434202FC, 0xCE8, ".idata", status="proposed",
+            note=".idata VA + VirtualSize; 0x104 file-backed + tail to page end"),
+        "tls_padding": Cave(
+            "tls_padding", 0x143421010, 0x1F0, ".tls", status="proposed",
+            note="after the 0x10-byte TLS directory, to raw end"),
+        "rsrc_padding": Cave(
+            "rsrc_padding", 0x143430580, 0x80, ".rsrc", status="proposed",
+            note=".rsrc VA + VirtualSize, exactly to raw end"),
+        "reloc_padding": Cave(
+            "reloc_padding", 0x14344AAEE, 0x112, ".reloc", status="proposed",
+            note="last 0x112 zero bytes before .reloc raw end; the 0x20 family "
+                 "keeps the 2103 size"),
+        "reloc_tail": Cave(
+            "reloc_tail", 0x14344AC00, 0x400, ".reloc", status="proposed",
+            note="mapped zero tail .reloc raw end .. page end; 0x200 smaller "
+                 "than 2103, so slots had to move"),
+        "rdata_chat_notice": Cave(
+            "rdata_chat_notice", 0x142ED5E78, 0x140, ".rdata", status="proposed",
+            note="0x140 run; the 2103 run at 0x142E86FD0 carries a base "
+                 "relocation in 2301 and is unusable"),
+        "rdata_god_stub": Cave(
+            "rdata_god_stub", 0x142E68755, 0x1F3, ".rdata", status="proposed",
+            note="0x1F3 zero run; hosts god-mode's stub because the .reloc "
+                 "mapped tail is only 0x400 in 2301"),
+    },
 }
 
 

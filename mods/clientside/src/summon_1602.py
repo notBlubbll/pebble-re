@@ -463,7 +463,59 @@ def _values_2103():
 _STUB_2001 = _build_handler(_2001_STUB, _values_2001())
 _STUB_2103 = _build_handler(_2103_STUB, _values_2103())
 
+# --------------------------------------------------------------------------- #
+# Build 2301 - the same local-command handler, re-linked.  Rows and routers come
+# from slash-prefix's 2301 table (the chain port owns them).
+# --------------------------------------------------------------------------- #
+_2301_SHA256 = "ec7ed14379ee84d9fa2684b31b2817c207dcaa89b9f1ca7c01dda2d5c5a119d9"
+_2301_STUB = 0x142ED5570          # rdata_block + 0x257
+_2301_TABLE = 0x142E3969B         # rdata_summon_table + 0xB
+_2301_SPAWN = 0x140AEB110         # src/world.rs (identical prologue to 2103)
+_2301_SEND = 0x14079E380
+_2301_CONTAINER = 0x4C0
+_2301_REGISTRY = 0x3A80           # `lea rdx,[rbx+0x3A80]` at the spawn/drop callsite
+_2301_POSITION = 0x19EF4          # player block +0x1B8
+_2301_CONNECTION = 0xB258         # `lea rax,[rdx+0xB258]` in the creative inventory
+_2301_PING = 0x69                # inherited; the 2301 ClientMessage enum is the
+                                 # protocol port's pin (not re-derived here)
+
+
+def _values_2301():
+    from . import builds
+    from . import slash_prefix_1207 as slash
+
+    table = builds.mod_table(slash, "2301", "slash-prefix")
+    if table is None:
+        raise ValueError("slash-prefix has no 2301 table")
+    return {"STUB": _2301_STUB, "TABLE": _2301_TABLE, "SPAWN": _2301_SPAWN,
+            "SEND": _2301_SEND, "CONTAINER": _2301_CONTAINER,
+            "REGISTRY": _2301_REGISTRY, "POSITION": _2301_POSITION,
+            "CONNECTION": _2301_CONNECTION, "PING": _2301_PING,
+            "CRITTER_SPAWN": 0x140AB6BC0, "CRITTER_MANAGER": 0x18910,
+            "SHARED_ROUTER": table.SHARED_ROUTER_ADDRESS,
+            "MISS_ROUTER": table.MISS_ROUTER_ADDRESS}
+
+
+_STUB_2301 = _build_handler(_2301_STUB, _values_2301())
+
 BUILDS = {
+    "2301": {
+        "SOURCE_SHA256": _2301_SHA256,
+        "STUB_ADDRESS": _2301_STUB,
+        "STUB": _STUB_2301,
+        "TABLE_ADDRESS": _2301_TABLE,
+        "SPAWN": _2301_SPAWN,
+        "SEND": _2301_SEND,
+        "CONTAINER_OFFSET": _2301_CONTAINER,
+        "REGISTRY_OFFSET": _2301_REGISTRY,
+        "POSITION_OFFSET": _2301_POSITION,
+        "CONNECTION_OFFSET": _2301_CONNECTION,
+        "PING_VARIANT": _2301_PING,
+        "LOCAL_ROWS": (
+            (_SLASH_LOCAL_ROWS["summon"], b"summon", _2301_STUB),
+            (_SLASH_LOCAL_ROWS["s"], b"s", _2301_STUB),
+        ),
+    },
     "2103": {
         "SOURCE_SHA256": _2103_SHA256,
         "STUB_ADDRESS": _2103_STUB,

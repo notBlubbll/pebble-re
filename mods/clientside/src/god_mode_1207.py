@@ -201,6 +201,47 @@ _H2103 = {
 }
 
 
+_2301_SHA256 = "ec7ed14379ee84d9fa2684b31b2817c207dcaa89b9f1ca7c01dda2d5c5a119d9"
+
+#: 2301 addresses, client fields and hook sites (see
+#: .opencode-findings/2301/god-back.md).  Every entry was re-derived from the
+#: 2301 bytes/disassembly, never copied from 2103.
+_H2301 = {
+    "SOURCE_SHA256": _2301_SHA256,
+    # chat hook: the plain-chat display path of chat-submit 0x140078E70,
+    # right before the 8-byte `lea rax,[rsp+0x190]` (0x140078FC6) that ends
+    # exactly at slash-prefix's declined-dot mark hook (0x140078FCE).
+    "CHAT_HOOK": 0x140078FC6,
+    "CHAT_ORIGINAL": bytes.fromhex("488d842490010000"),   # lea rax,[rsp+0x190]
+    "CHAT_NEXT": 0x140078FCE,                              # mov [rsp+0x3c0],rax
+    # damage hook: the player damage/death function, prologue push r15/r14/r13,
+    # rcx = client at entry (0x140306950).
+    "DAMAGE_HOOK": 0x140306950,
+    "DAMAGE_ORIGINAL": bytes.fromhex("415741564155"),
+    "DAMAGE_RESUME": 0x140306956,
+    "STUB_ADDRESS": 0x142E68755,            # reloc_tail 0x14344AC00 + 0x110 (docs/builds/2301/pins.md)
+    "DAMAGE_OFFSET": 0x13C,
+    "FLAG_OFFSET": 0x19B,
+    # realm discriminant: the Option tag the damage function compares with -1
+    # (0x140309675) and whose key/ptr/len sit at +0x10/+0x18/+0x20; 2103 0x6D00.
+    "REALM_OFFSET": 0xB510,
+    # player health: `sub dword [rsi+0x19f48], ebp` at 0x140308DF7.
+    "HEALTH_OFFSET": 0x19F48,
+    # max-health getter: the 2301 twin of 2103's 0x1400E94F0 (identical prologue).
+    "MAX_HEALTH": 0x1400E93F0,
+    "PRINTER": 0x14032B0A0,                  # 2103 0x14032BDB0, same display call
+    "EPILOGUE": 0x140079368,                 # `je/jne` target of both chat hooks
+    # shared handler return router: xdata_padding 0x143419EB8 + 0x80
+    # (docs/builds/2301/pins.md "local-command-router").
+    "SHARED_ROUTER": 0x143419F38,
+    "LOCAL_ROWS": (
+        (_SLASH_LOCAL_ROWS["godmode"], b"godmode", 0x142E68755, 0x142E392B4),
+        (_SLASH_LOCAL_ROWS["god"], b"god", 0x142E68755, 0x142E392B4),
+        (_SLASH_LOCAL_ROWS["heal"], b"heal", 0x142E68755, 0x142E392B4),
+    ),
+}
+
+
 _MSG_ENABLED = b"\xc2\xa7aGod mode enabled."
 _MSG_DISABLED = b"\xc2\xa7cGod mode disabled."
 _MSG_HEALED = b"\xc2\xa7aHealed."
@@ -323,6 +364,7 @@ def _build_stub(h, shared_router):
 
 _STUB_2001 = _build_stub(_H2001, _SHARED_ROUTER)
 _STUB_2103 = _build_stub(_H2103, _H2103["SHARED_ROUTER"])
+_STUB_2301 = _build_stub(_H2301, _H2301["SHARED_ROUTER"])
 
 
 def make_stub_2001(address=_H2001["STUB_ADDRESS"]):
@@ -360,6 +402,20 @@ def make_chat_jump_2103(address=_H2103["STUB_ADDRESS"]):
 
 def make_damage_jump_2103(address=_H2103["STUB_ADDRESS"]):
     return _make_damage_jump(_H2103)
+
+
+def make_stub_2301(address=_H2301["STUB_ADDRESS"]):
+    if address != _H2301["STUB_ADDRESS"]:
+        raise ValueError("2301 god-mode stub is assembled for the fixed .reloc tail address")
+    return _STUB_2301
+
+
+def make_chat_jump_2301(address=_H2301["STUB_ADDRESS"]):
+    return _make_chat_jump(_H2301)
+
+
+def make_damage_jump_2301(address=_H2301["STUB_ADDRESS"]):
+    return _make_damage_jump(_H2301)
 
 
 from .slash_prefix_1207 import LOCAL_ROWS as _SLASH_LOCAL_ROWS
@@ -416,6 +472,27 @@ BUILDS = {
         "make_stub": make_stub_2103,
         "make_chat_jump": make_chat_jump_2103,
         "make_damage_jump": make_damage_jump_2103,
+    },
+    "2301": {
+        "SOURCE_SHA256": _H2301["SOURCE_SHA256"],
+        "CHAT_HOOK": _H2301["CHAT_HOOK"],
+        "CHAT_ORIGINAL": _H2301["CHAT_ORIGINAL"],
+        "CHAT_NEXT": _H2301["CHAT_NEXT"],
+        "DAMAGE_HOOK": _H2301["DAMAGE_HOOK"],
+        "DAMAGE_ORIGINAL": _H2301["DAMAGE_ORIGINAL"],
+        "DAMAGE_RESUME": _H2301["DAMAGE_RESUME"],
+        "STUB_ADDRESS": _H2301["STUB_ADDRESS"],
+        "DAMAGE_OFFSET": _H2301["DAMAGE_OFFSET"],
+        "FLAG_OFFSET": _H2301["FLAG_OFFSET"],
+        "REALM_OFFSET": _H2301["REALM_OFFSET"],
+        "HEALTH_OFFSET": _H2301["HEALTH_OFFSET"],
+        "MAX_HEALTH": _H2301["MAX_HEALTH"],
+        "PRINTER": _H2301["PRINTER"],
+        "EPILOGUE": _H2301["EPILOGUE"],
+        "LOCAL_ROWS": _H2301["LOCAL_ROWS"],
+        "make_stub": make_stub_2301,
+        "make_chat_jump": make_chat_jump_2301,
+        "make_damage_jump": make_damage_jump_2301,
     },
 }
 

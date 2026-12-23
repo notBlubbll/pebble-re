@@ -75,6 +75,18 @@ BUILDS = {
         "SPLASH_STYLE_HIDDEN": 0x80800000,
         "SPLASH_STYLE_PATCH": bytes.fromhex("41b900008080"),
     },
+    # Build 2301: the same startup dialog; the style immediate
+    # `41 B9 00 00 80 90` sits at 0x140CCD936 in a function whose surrounding
+    # bytes are identical to the 2103 site (drift: moved, delta -0xB71D0).
+    "2301": {
+        "SOURCE_SHA256": "ec7ed14379ee84d9fa2684b31b2817c207dcaa89b9f1ca7c01dda2d5c5a119d9",
+        "TARGET_BUILD": 2026122301,
+        "SPLASH_STYLE_VA": 0x140CCD936,
+        "SPLASH_STYLE_ORIGINAL": bytes.fromhex("41b900008090"),
+        "SPLASH_STYLE_VISIBLE": 0x90800000,
+        "SPLASH_STYLE_HIDDEN": 0x80800000,
+        "SPLASH_STYLE_PATCH": bytes.fromhex("41b900008080"),
+    },
 }
 
 

@@ -238,7 +238,11 @@ class GodMode2001CodeTests(unittest.TestCase):
                               (0x60000000, 0x1000)):
             page = address & ~0xfff
             pages[page] = max(pages.get(page, 0), size)
-        for address, size in pages.items():
+        for address in sorted(pages):
+            size = pages[address]
+            higher = [page for page in pages if page > address]
+            if higher:                       # never overlap the next mapped page
+                size = min(size, min(higher) - address)
             machine.mem_map(address, size)
         machine.mem_write(self.stub_address + shift,
                           self.t.make_stub(self.stub_address))
@@ -403,3 +407,30 @@ class GodMode2103CodeTests(GodMode2001CodeTests):
         damage = self._run_damage(0, realm=0)
         self.assertEqual(damage["end"], self.t.DAMAGE_RESUME)
         self.assertEqual(damage["rsp"], 0x40001000 - 24)
+
+
+@unittest.skipIf(Uc is None, "unicorn package not installed")
+class GodMode2301CodeTests(GodMode2001CodeTests):
+    """The 2301 table: chat hook 0x140078FC6, damage hook 0x140306950."""
+
+    BUILD = "2301"
+    # slash-prefix's 2301 handler return router (xdata_padding + 0x80).  The
+    # real router is not ported in this worktree, so the test uses a model of
+    # site 0 that returns to the chat epilogue.
+    ROUTER_ADDRESS = 0x143419F38
+    SLOT_ADDRESS = None
+
+    def _router_bytes(self):
+        return (b"\xe9" + struct.pack(
+            "<i", self.t.EPILOGUE - (self.ROUTER_ADDRESS + 5)))
+
+    def test_2301_layout(self):
+        t = self.t
+        self.assertEqual(t.CHAT_HOOK, 0x140078FC6)
+        self.assertEqual(t.CHAT_NEXT, 0x140078FCE)
+        self.assertEqual(t.DAMAGE_HOOK, 0x140306950)
+        self.assertEqual(t.DAMAGE_RESUME, 0x140306956)
+        self.assertEqual(t.REALM_OFFSET, 0xB510)
+        self.assertEqual(t.HEALTH_OFFSET, 0x19F48)
+        self.assertEqual(t.MAX_HEALTH, 0x1400E93F0)
+        self.assertLessEqual(len(t.make_stub(t.STUB_ADDRESS)), 0x1F0)

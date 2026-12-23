@@ -141,6 +141,19 @@ _TP2103 = {
 }
 _TP2103_STUB = _make_stub(_TP2103)
 
+# 2301: the same chat-submit chain shifted +0x580 (hook 0x140078F02, fall
+# 0x140078F0B, epilogue 0x140079368); the teleport routine is 0x14007BBC0
+# (identical prologue) and the stub starts the .reloc mapped tail.
+_TP2301 = {
+    "HOOK": 0x140078F02,
+    "ORIGINAL": bytes.fromhex("4885d20f845d040000"),   # test rdx,rdx ; je 0x140079368
+    "STUB_ADDRESS": 0x14344AC00,                      # .reloc mapped tail + 0
+    "TELEPORT": 0x14007BBC0,
+    "EPILOGUE": 0x140079368,
+    "FALL": 0x140078F0B,
+}
+_TP2301_STUB = _make_stub(_TP2301)
+
 BUILDS = {
     "2001": {
         "SOURCE_SHA256": "25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816",
@@ -156,6 +169,13 @@ BUILDS = {
         "STUB_ADDRESS": _TP2103["STUB_ADDRESS"],
         "STUB": _TP2103_STUB,
     },
+    "2301": {
+        "SOURCE_SHA256": "ec7ed14379ee84d9fa2684b31b2817c207dcaa89b9f1ca7c01dda2d5c5a119d9",
+        "HOOK": _TP2301["HOOK"],
+        "ORIGINAL": _TP2301["ORIGINAL"],
+        "STUB_ADDRESS": _TP2301["STUB_ADDRESS"],
+        "STUB": _TP2301_STUB,
+    },
 }
 
 
@@ -164,6 +184,8 @@ def make_stub(address=STUB_ADDRESS):
         return _TP2001_STUB
     if address == _TP2103["STUB_ADDRESS"]:
         return _TP2103_STUB
+    if address == _TP2301["STUB_ADDRESS"]:
+        return _TP2301_STUB
     if address != STUB_ADDRESS:
         raise ValueError("tp-command stub is assembled for the fixed .reloc tail address")
     return STUB

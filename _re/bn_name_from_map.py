@@ -69,10 +69,23 @@ def main(argv=None):
     ap.add_argument("--exe", default=None,
                     help="PE or saved .bndb to open (default: Pebble.exe in the repo root)")
     ap.add_argument("--map", default=DEFAULT_MAP, help=f"map JSON (default: {DEFAULT_MAP})")
+    ap.add_argument("--build", default=None,
+                    help="registry build id (e.g. 2301): uses the build's exe "
+                         "and _re/rust_source_map_<id>.json")
     ap.add_argument("--limit", type=int, default=None, help="rename at most N functions")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--save", default=None, help="save the database to this .bndb path")
     args = ap.parse_args(argv)
+    if args.build:
+        import os
+        repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        if repo not in sys.path:
+            sys.path.insert(0, repo)
+        from mods.clientside.src import builds
+        build = builds.by_id(args.build)
+        args.exe = args.exe or (str(build.find_exe()) if build.find_exe() else None)
+        if args.map == DEFAULT_MAP:
+            args.map = os.path.join("_re", f"rust_source_map_{build.id}.json")
 
     exe = args.exe or os.path.join(os.getcwd(), "Pebble.exe")
     if not os.path.isfile(exe):

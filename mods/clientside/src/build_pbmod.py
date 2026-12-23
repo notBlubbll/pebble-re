@@ -218,6 +218,17 @@ def god_mode(source, build=None):
 
 
 
+def _mapped_tail(pe, va):
+    """True when a VA lies in a section's mapped zero tail (past its raw data)."""
+    rva = va - pe.OPTIONAL_HEADER.ImageBase
+    for section in pe.sections:
+        mapped = max(section.SizeOfRawData,
+                     (section.Misc_VirtualSize + 0xFFF) & ~0xFFF)
+        if section.VirtualAddress <= rva < section.VirtualAddress + mapped:
+            return rva >= section.VirtualAddress + section.SizeOfRawData
+    return False
+
+
 def slash_prefix(source, worldedit_routing="local", build=None):
     """Package the `/` custom-command prefix hook, `/spawn` and Hall spawn helper."""
     import pefile
@@ -251,7 +262,8 @@ def slash_prefix(source, worldedit_routing="local", build=None):
     if isinstance(helper, (list, tuple)):
         helper_patches = [
             {"name": f"spawn-helper-{index}", "va": va,
-             "original": bytes(len(blob)), "patch": blob}
+             "original": bytes(len(blob)), "patch": blob,
+             **({"mapped": True} if target.id == "2301" and _mapped_tail(pe, va) else {})}
             for index, (va, blob) in enumerate(helper)]
     elif len(helper) != bridge.HELPER_SIZE:
         raise ValueError("unexpected spawn helper size")
@@ -277,14 +289,20 @@ def slash_prefix(source, worldedit_routing="local", build=None):
             + len(spawn_stub) != bridge.GOLD_STUB_ADDRESS):
         raise ValueError("unexpected gold stub address")
     extra_patches = []
-    if target.id in ("2001", "2103"):
+    if target.id in ("2001", "2103", "2301"):
         scan = bridge.LOCAL_SCAN
-        scan_offset = pe.get_offset_from_rva(bridge.LOCAL_SCAN_ADDRESS - bridge.IMAGE_BASE)
+        # A slot in a section's mapped zero tail has no file bytes: pbmod only
+        # accepts it in memory mode when the patch is flagged `mapped` (2301's
+        # .pdata spare is 0x70 file-backed, the rest is the mapped page tail).
+        scan_mapped = _mapped_tail(pe, bridge.LOCAL_SCAN_ADDRESS)
+        miss_mapped = _mapped_tail(pe, bridge.MISS_ROUTER_ADDRESS)
+        if not scan_mapped:
+            scan_offset = pe.get_offset_from_rva(bridge.LOCAL_SCAN_ADDRESS - bridge.IMAGE_BASE)
+            if source[scan_offset:scan_offset + len(scan)] != bytes(len(scan)):
+                raise ValueError("expected empty .pdata padding is unavailable "
+                                 "for the local-command scan")
         table_offset = pe.get_offset_from_rva(bridge.LOCAL_TABLE_ADDRESS - bridge.IMAGE_BASE)
         table_size = bridge.LOCAL_ROW_SIZE * bridge.LOCAL_TABLE_ROWS
-        if source[scan_offset:scan_offset + len(scan)] != bytes(len(scan)):
-            raise ValueError("expected empty .pdata padding is unavailable "
-                             "for the local-command scan")
         if source[table_offset:table_offset + table_size] != bytes(table_size):
             raise ValueError("expected empty .rdata padding is unavailable "
                              "for the local-command table")
@@ -293,9 +311,11 @@ def slash_prefix(source, worldedit_routing="local", build=None):
              "original": struct.pack("<I", pdata.Characteristics),
              "patch": struct.pack("<I", pdata.Characteristics | 0x20000000)},
             {"name": "local-command-scan", "va": bridge.LOCAL_SCAN_ADDRESS,
-             "original": bytes(len(scan)), "patch": scan},
+             "original": bytes(len(scan)), "patch": scan,
+             **({"mapped": True} if target.id == "2301" and scan_mapped else {})},
             {"name": "local-miss-router", "va": bridge.MISS_ROUTER_ADDRESS,
-             "original": bytes(len(bridge.MISS_ROUTER)), "patch": bridge.MISS_ROUTER},
+             "original": bytes(len(bridge.MISS_ROUTER)), "patch": bridge.MISS_ROUTER,
+             **({"mapped": True} if target.id == "2301" and miss_mapped else {})},
             {"name": "local-command-router", "va": bridge.SHARED_ROUTER_ADDRESS,
              "original": bytes(len(bridge.SHARED_ROUTER)), "patch": bridge.SHARED_ROUTER},
             {"name": "chat-route-stub", "va": bridge.ROUTE_STUB_ADDRESS,
@@ -689,7 +709,7 @@ def summon_1602(source, build=None):
         {"name": "name-table", "va": bridge.TABLE_ADDRESS,
          "original": bytes(len(table)), "patch": table},
     ]
-    if target.id in ("2001", "2103"):
+    if target.id in ("2001", "2103", "2301"):
         # No hook patch: slash-prefix's local-command table owns the entry and
         # this mod claims its rows (see local_rows).
         patches += local_rows(bridge, target)

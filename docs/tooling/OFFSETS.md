@@ -384,6 +384,112 @@ home +0x218/+0x220, state +0x2EC. The 1602/2001 position +0x194 and yaw +0x1A0
 are the 2103 anchor / look fields instead, and +0x190 is a constructor-zeroed
 dword the 2103 AI does not read.
 
+## Build 2301 offsets
+
+> Derived from the 2301 exe SHA-256 `ec7ed143...`, 2026-12-23.
+
+Build `2026122301`: `Pebble.exe` 54,808,064 bytes, image base `0x140000000`,
+`SizeOfImage = 0x344B000`, PE timestamp 1798014926 (2026-12-23 08:35:26 UTC).
+The cave map is [`docs/builds/2301/caves.md`](../builds/2301/caves.md) and the
+port table [`docs/builds/2301/pins.md`](../builds/2301/pins.md).
+
+### PE layout (2301)
+
+| Section | VA | VirtualSize | RawSize | RawPtr |
+|---|---|---|---:|---:|---:|
+| .text | 0x140001000 | 0x2625950 | 0x2625A00 | 0x400 |
+| .data | 0x142627000 | 0x98940 | 0x98A00 | 0x2625E00 |
+| .rdata | 0x1426C0000 | 0xACC810 | 0xACCA00 | 0x26BE800 |
+| .pdata | 0x14318D000 | 0x9F390 | 0x9F400 | 0x318B200 |
+| .xdata | 0x14322D000 | 0x1ECEB8 | 0x1ED000 | 0x322A600 |
+| .bss | 0x14341A000 | 0x5E0 | 0 | 0 |
+| .idata | 0x14341B000 | 0x52FC | 0x5400 | 0x3417600 |
+| .tls | 0x143421000 | 0x10 | 0x200 | 0x341CA00 |
+| .rsrc | 0x143422000 | 0xE580 | 0xE600 | 0x341CC00 |
+| .reloc | 0x143431000 | 0x19AF0 | 0x19C00 | 0x342B200 |
+
+### Relocated anchors (2301)
+
+| name | 2103 | 2301 | how |
+|---|---:|---:|---|
+| `chat.submit` | 0x1400788F0 | **0x140078E70** | normalized match (+0x580) |
+| `chat.main_hook` / resume | 0x14007896D / 0x140078972 | **0x140078EED / 0x140078EF2** | call target at the hook |
+| `chat.epilogue` | 0x140078DE8 | **0x140079368** | je target at the hook |
+| `chat.trimmer` | 0x1414DC850 | **0x140B96480** | call target at the hook |
+| `chat.printer` | 0x14032BDB0 | **0x14032B0A0** | identical prologue |
+| `dispatcher.entry` | 0x1404000B0 | **0x1403FF380** | unique normalized match |
+| `slash.mode_apply` | 0x14038EC40 | **0x14038DE80** | identical prologue |
+| `tchat.slash_test` | 0x14004CE90 | **0x14004D230** | normalized match (+0x3A0) |
+| `tchat.chain_call` | 0x14004CEA3 | **0x14004D243** | normalized match |
+| `tchat.plain_chat` | 0x14004D371 | **0x14004D711** | +0x3A0 |
+| `tchat.cleanup` | 0x14004F45F | **0x14004F7FF** | +0x3A0 |
+| `chat.send_site` | 0x14004F083 | **0x14004F423** | +0x3A0 |
+| `speed.stat_hook` / tick | 0x1403434DD / 0x1403434EF | **0x14034280D / 0x14034281F** | anchored instruction sequence |
+| `slash.clearchat_string` | 0x142710E39 | **0x1426F2339** | string anchor |
+| `tp.teleport_routine` | 0x14007B640 | **0x14007BBC0** | identical prologue |
+| `summon.spawn` | 0x140B8D950 | **0x140AEB110** | identical prologue |
+| `summon.send` | 0x1407A1AF0 | **0x14079E380** | identical prologue |
+
+### Client field shifts (2103 -> 2301)
+
+The struct grew again and its blocks moved by different amounts. Each row was
+proven at its own instruction; never carry one delta to another block.
+
+| field | 2103 | 2301 | evidence |
+|---|---:|---:|---|
+| player block (position) | 0x19D3C | **0x19EF4** | +0x1B8; `movss xmm7,[rcx+0x19EFC]` in the pose builder, hub tick sequence |
+| previous position | 0x19D48 | **0x19F00** | +0x1B8 (same block) |
+| velocity | 0x19D54 | **0x19F0C** | +0x1B8 (same block) |
+| yaw | 0x19D60 | **0x19F18** | `movss xmm8,[rcx+0x19F18]` |
+| pitch | 0x19D64 | **0x19F1C** | +0x1B8 (same block) |
+| speed stat pair | 0x19DD8 / 0x19DDC | **0x19F90 / 0x19F94** | `movss [r15+0x19F90],xmm0` / `xmm1` after the speed helper |
+| health | 0x19D90 | **0x19F48** | `sub dword [rsi+0x19F48],ebp` @ 0x140308DF7 |
+| hurt cooldown | 0x19D98 | **0x19F50** | `movss xmm0,[rsi+0x19F50]` @ 0x1403069C1 |
+| dead | 0x19DF8 | **0x19FB0** | `cmp byte [rcx+0x19FB0],0` @ 0x1403069B4 |
+| DeathOrigin position | 0x195E8 | **0x197A0** | `lea rdi,[rbx+0x197A0]` @ 0x140309A51 |
+| DeathOrigin realm len / ptr | 0x195F8 / 0x19600 | **0x197B0 / 0x197B8** | `mov rdx,[rbx+0x197B0]`, `movups [rbx+0x197B8],xmm0` |
+| current realm Option tag | 0xE780 | **0x29E0** | `cmp qword [rsi+0x29E0],-1` @ 0x1403099DE |
+| current realm key ptr / len | 0xE7A0 / 0xE7A8 | **0x2A00 / 0x2A08** | `mov rax,[rcx+0x2A00]` @ 0x140043A4A |
+| chat Vec cap / ptr / len | 0x19108 / 0x19110 / 0x19118 | **0x192C0 / 0x192C8 / 0x192D0** | `add rcx,[r14+0x192C8]` @ 0x14038DD34 |
+| fly capability / toggle | 0x1A389 / 0x1A38A | **0x1A541 / 0x1A542** | `cmp byte [rsi+0x1A541],0` @ 0x1403069F9 |
+| mirror capability (`.tpa`, /visit, friends) | 0x6CF8 | **0xB508** | +0x4810; `cmp byte [rbx+0xB508],0` @ 0x140400136, unique masked hits |
+| home mirror state / realm discriminant | 0x6D00 | **0xB510** | `cmp dword [rbx+0xB510],1` @ 0x140401014 |
+| test owner byte / ptr / latch | 0x6730 / 0x6728 / 0x6735 | **0xAF40 / 0xAF38 / 0xAF45** | `cmp byte [rcx+0xAF40],1` @ 0x1401A2969 |
+| creative/operator mode | 0xB294 | **0xFB9C** | +0x4908; `movzx eax,[rbx+0xFB9C]` @ 0x1403FF936 |
+| creative latch | 0xB295 | **0xFB9D** | `cmp byte [rdx+0xFB9D],1` |
+| operator flag | 0xB297 | **0xFB9F** | `cmp byte [rbx+0xFB9F],0` @ 0x1403FF941 |
+| creative extra | 0xB298 | **0xFBA0** | `cmp byte [rdx+0xFBA0],0` |
+| time permission | 0x6852 | **0xB062** | `cmp byte [rbx+0xB062],1` @ 0x1403FFF2B |
+| connection object | 0x6A48 | **0xB258** | `lea rax,[rdx+0xB258]` @ 0x14046C7E2 |
+| creative gate 4 field | 0xBFA8 | **0x108E0** | `cmp byte [rdx+0x108E0],0` |
+| creative gate 5 field | 0x6F28 | **0xB768** | `mov rax,[rdx+0xB768]` |
+| creative gate 6 field | 0x6EE8 | **0xB728** | `mov rax,[rdx+0xB728]` |
+| creative gate 7 field | 0x6F08 | **0xB748** | `mov rax,[rdx+0xB748]` |
+| creative gate 14 field | 0x6EE0 | **0xB720** | `cmp byte [rdx+0xB720],1` |
+| creative gate 15 field | 0x4AF8 | **0x92D8** | `cmp byte [rdx+0x92D8],0` |
+| pose-motion latch | 0xC69A | **0x10FD2** | `cmp byte [rcx+0x10FD2],0` in the pose builder (+0x4938) |
+| chat-channel latch | 0xC969 | **0x112A2** | `cmp byte [rdi+0x112A2],0` @ 0x14004F423 (+0x4938) |
+| spawn point / z | 0x19E44 / 0x19E4C | **0x19FFC / 0x1A004** | +0x1B8 (player block) |
+| respawn point / z | 0x19C4C / 0x19C54 | **0x19E04 / 0x19E0C** | +0x1B8 (player block) |
+| fly toggle byte | 0x19DF7 | **0x19FAF** | +0x1B8 (player block) |
+| coins | 0xD6F8 | **0x1958** | same 0xD6F0-block shift +0x4260 |
+| realm key ptr / len | 0x6D10 / 0x6D18 | **0xB520 / 0xB528** | `cmp dword [rsi+0xB510],-1; lea rcx,[rsi+0xB510] ... [rsi+0xB520]` |
+| mob container / ptr / len | 0x4C0 / 0x4D8 / 0x4E0 | **0x4C0 / 0x4D8 / 0x4E0** | unchanged at the mob spawner/drop callsite |
+| mob registry | 0xF820 | **0x3A80** | `lea rdx,[rbx+0x3A80]` passed to the spawner and to 0x1419256B0 (2103 0xF820 / 0x141A4DA10); below the container, re-check when summon is exercised |
+| critter collection | 0x186E8 | **0x18910** | `cmp byte [r9+0x1A541],0; jne; lea rcx,[r9+0x18910]` (2103 `[r9+0x186E8]`) |
+
+Open (not yet proven): the 2301 ClientMessage `Ping` discriminant (inherited
+0x69) and the `hub-speed`/`hub-night-vision` state words in `.bss` (cave, pending
+the runtime audit).
+
+### Hub-mod fields (2103 -> 2301)
+
+| field | 2103 | 2301 | evidence |
+|---|---:|---:|---|
+| mob container / ptr / len | 0x4C0 / 0x4D8 / 0x4E0 | OPEN | pending the hub-mod port |
+| mob registry | 0xF820 | OPEN | pending the hub-mod port |
+| NPC actor vector | 0x18868/70/78 | OPEN | not read by the current mod roster |
+
 ## Quick start after an update
 
 ```powershell

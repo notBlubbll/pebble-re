@@ -1276,5 +1276,382 @@ class SlashPrefix2103Tests(unittest.TestCase):
             self.ZERO_PIECES = ()
 
 
+class SlashPrefix2301Tests(unittest.TestCase):
+    """Emulate the 2301 chain (build 2301 table) with stubbed client calls."""
+
+    H = bridge._H2301
+    CLIENT, TEXT, STACK = 0x30000000, 0x50000000, 0x40001000
+    #: Helper-piece indices emulated as unpatched zeros (the native tick
+    #: supersedes some of them; see the exclusion test).
+    ZERO_PIECES = ()
+
+    def _machine(self, routing="local"):
+        machine = Uc(UC_ARCH_X86, UC_MODE_64)
+        pages = set()
+        addresses = [self.H["STUB_ADDRESS"], self.H["SHARED_ROUTER_ADDRESS"],
+                     self.H["ROUTE_STUB_ADDRESS"], self.H["CLEAR_STUB_ADDRESS"],
+                     self.H["REPLACE_STUB_ADDRESS"], self.H["TRAMPOLINE_ADDRESS"],
+                     self.H["DECLINE_MARK_STUB_ADDRESS"], self.H["DECLINE_CALL_STUB_ADDRESS"],
+                     self.H["DECLINE_CLIENT_ADDRESS"], self.H["DECLINE_FLAG_ADDRESS"],
+                     self.H["DECLINE_LEN_ADDRESS"], self.H["SPAWN_STUB_ADDRESS"],
+                     self.H["WE_STUB_ADDRESS"], self.H["LOCAL_SCAN_ADDRESS"],
+                     self.H["MISS_ROUTER_ADDRESS"], self.H["LOCAL_TABLE_ADDRESS"],
+                     self.H["HELPER_DATA_ADDRESS"], self.H["SLOT_CLIENT"],
+                     self.H["SLOT_SITE"], self.H["SLOT_CONT"],
+                     self.H["DISPATCH_STUB_ADDRESS"]] + [a for a, _d in bridge._HELPER_2301_PIECES]
+        for address in addresses:
+            pages.add(address & ~0xFFF)
+        for address in (self.H["TRIM"], self.H["PRINTER"], self.H["MODE_APPLY"],
+                        self.H["DISPATCHER"], self.H["RESUME"], self.H["EPILOGUE"],
+                        self.H["TICK_RESUME"], self.H["ROUTE_CHAT"],
+                        self.H["ROUTE_COMMAND"], self.H["DECLINE_CLEANUP"],
+                        self.H["CLEARCHAT_STR"]):
+            pages.add(address & ~0xFFF)
+        for page in sorted(pages):
+            machine.mem_map(page, 0x1000)
+        machine.mem_map(self.CLIENT, 0x20000)
+        machine.mem_map(self.TEXT, 0x4000)
+        machine.mem_map(0x40000000, 0x4000)
+        for index, (address, blob) in enumerate(bridge._HELPER_2301_PIECES):
+            machine.mem_write(address, bytes(len(blob))
+                              if index in self.ZERO_PIECES else blob)
+        machine.mem_write(self.H["HELPER_DATA_ADDRESS"], bytes(bridge._HELPER_2301_DATA_BLOCK))
+        machine.mem_write(self.H["STUB_ADDRESS"], bridge._make_main_stub_2301(routing))
+        machine.mem_write(self.H["LOCAL_SCAN_ADDRESS"], bridge._LOCAL_SCAN_2301)
+        machine.mem_write(self.H["MISS_ROUTER_ADDRESS"], bridge._MISS_ROUTER_2301)
+        machine.mem_write(self.H["SEND_REPLAY_ADDRESS"], bridge._SEND_REPLAY_2301)
+        machine.mem_write(self.H["SHARED_ROUTER_ADDRESS"], bridge._SHARED_ROUTER_2301)
+        machine.mem_write(self.H["SPAWN_STUB_ADDRESS"], bridge._make_spawn_stub_2301())
+        machine.mem_write(self.H["SPAWN_STUB_ADDRESS"] + len(bridge._make_spawn_stub_2301()),
+                          bridge._make_gold_jump_2301())
+        machine.mem_write(self.H["WE_STUB_ADDRESS"], bridge._make_we_stub_2301())
+        machine.mem_write(self.H["CLEAR_STUB_ADDRESS"], bridge._make_clear_stub_2301())
+        machine.mem_write(self.H["REPLACE_STUB_ADDRESS"], bridge._make_router_2301(routing))
+        machine.mem_write(self.H["TRAMPOLINE_ADDRESS"], bridge._make_trampoline_2301())
+        machine.mem_write(self.H["CLEARCHAT_STR"], b"/clearchat\0")
+        return machine
+
+    def _run_chat(self, text, realm=0, flag=0, fly_cap=1, position=(1.0, 2.0, 3.0),
+                  spawn=(12.5, 65.0, 34.5), hub_flag=None):
+        machine = self._machine()
+        client, input_ptr, stack = self.CLIENT, self.TEXT, self.STACK
+        machine.mem_write(input_ptr, text + b"\0" * 4)
+        machine.mem_write(client + self.H["SPAWN"], struct.pack("<fff", *spawn))
+        machine.mem_write(client + self.H["RESPAWN"], struct.pack("<fff", *spawn))
+        machine.mem_write(client + self.H["POSITION"], struct.pack("<fff", *position))
+        machine.mem_write(client + self.H["PREVIOUS"], struct.pack("<fff", 4.0, 5.0, 6.0))
+        machine.mem_write(client + self.H["VELOCITY"], struct.pack("<fff", 7.0, 8.0, 9.0))
+        machine.mem_write(client + self.H["YAW"], struct.pack("<f", 0.25))
+        machine.mem_write(client + self.H["PITCH"], struct.pack("<f", 0.5))
+        machine.mem_write(client + self.H["REALM"], struct.pack("<i", realm))
+        machine.mem_write(client + self.H["COINS"], struct.pack("<I", 7))
+        machine.mem_write(client + self.H["FLY_CAP"], bytes([fly_cap]))
+        machine.mem_write(client + self.H["FLY_TOGGLE"], b"\x00")
+        data = self.H["HELPER_DATA_ADDRESS"]
+        machine.mem_write(data + bridge._H2301_DATA["hub_flag"],
+                          bytes([flag if hub_flag is None else hub_flag]))
+        machine.mem_write(stack + 0x70, struct.pack("<Q", client))
+        observed = {"prints": [], "modes": [], "dispatches": [], "end": None}
+
+        def fake_ret(uc):
+            rsp = uc.reg_read(UC_X86_REG_RSP)
+            target = struct.unpack("<Q", bytes(uc.mem_read(rsp, 8)))[0]
+            uc.reg_write(UC_X86_REG_RSP, rsp + 8)
+            uc.reg_write(UC_X86_REG_RIP, target)
+
+        def on_instruction(uc, address, size, userdata):
+            if address == self.H["RESUME"]:
+                observed["end"] = "resume"
+                uc.emu_stop()
+            elif address == self.H["EPILOGUE"]:
+                observed["end"] = "epilogue"
+                uc.emu_stop()
+            elif address == self.H["TRIM"]:
+                uc.reg_write(UC_X86_REG_RAX, uc.reg_read(UC_X86_REG_RCX))
+                fake_ret(uc)
+            elif address == self.H["PRINTER"]:
+                rdx = uc.reg_read(UC_X86_REG_RDX)
+                length = uc.reg_read(UC_X86_REG_R8)
+                observed["prints"].append(bytes(uc.mem_read(rdx, length)))
+                fake_ret(uc)
+            elif address == self.H["MODE_APPLY"]:
+                observed["modes"].append((uc.reg_read(UC_X86_REG_RCX),
+                                          uc.reg_read(UC_X86_REG_RDX),
+                                          uc.reg_read(UC_X86_REG_R8)))
+                fake_ret(uc)
+            elif address == self.H["DISPATCHER"]:
+                rdx = uc.reg_read(UC_X86_REG_RDX)
+                r8 = uc.reg_read(UC_X86_REG_R8)
+                observed["dispatches"].append(bytes(uc.mem_read(rdx, r8)))
+                uc.reg_write(UC_X86_REG_RAX, 0)
+                fake_ret(uc)
+
+        machine.hook_add(UC_HOOK_CODE, on_instruction)
+        machine.reg_write(UC_X86_REG_RCX, input_ptr)
+        machine.reg_write(UC_X86_REG_RDX, len(text))
+        machine.reg_write(UC_X86_REG_RBX, client)
+        machine.reg_write(UC_X86_REG_RSP, stack)
+        machine.emu_start(self.H["STUB_ADDRESS"], 0, count=20000)
+        observed["text"] = bytes(machine.mem_read(input_ptr, len(text) + 4))
+        observed["position"] = struct.unpack(
+            "<fff", bytes(machine.mem_read(client + self.H["POSITION"], 12)))
+        observed["spawn"] = struct.unpack(
+            "<fff", bytes(machine.mem_read(client + self.H["SPAWN"], 12)))
+        observed["respawn"] = struct.unpack(
+            "<fff", bytes(machine.mem_read(client + self.H["RESPAWN"], 12)))
+        observed["coins"] = struct.unpack(
+            "<I", bytes(machine.mem_read(client + self.H["COINS"], 4)))[0]
+        observed["fly_toggle"] = bytes(machine.mem_read(client + self.H["FLY_TOGGLE"], 1))[0]
+        observed["hub_flag"] = bytes(machine.mem_read(
+            data + bridge._H2301_DATA["hub_flag"], 1))[0]
+        observed["pending"] = struct.unpack("<H", bytes(machine.mem_read(
+            data + bridge._H2301_DATA["pending"], 2)))[0]
+        return observed
+
+    def test_2301_table_is_declared_and_fits(self):
+        table = bridge.BUILDS["2301"]["slash-prefix"]
+        self.assertEqual(table["SOURCE_SHA256"],
+                         "ec7ed14379ee84d9fa2684b31b2817c207dcaa89b9f1ca7c01dda2d5c5a119d9")
+        self.assertLessEqual(len(bridge._make_main_stub_2301()), 0xAC)
+        self.assertLessEqual(len(bridge._make_we_stub_2301()), 0x80)
+        self.assertLessEqual(len(bridge._make_clear_stub_2301()),
+                             bridge._H2301["REPLACE_STUB_ADDRESS"]
+                             - bridge._H2301["CLEAR_STUB_ADDRESS"])
+        self.assertLessEqual(len(bridge._make_router_2301()),
+                             bridge._H2301["TRAMPOLINE_ADDRESS"]
+                             - bridge._H2301["REPLACE_STUB_ADDRESS"])
+        self.assertLessEqual(len(bridge._make_trampoline_2301()),
+                             0x14344B000 - bridge._H2301["TRAMPOLINE_ADDRESS"])
+        self.assertEqual(len(bridge._make_tick_jump_2301()), 7)
+        self.assertEqual(len(bridge._make_replace_jump_2301()), 6)
+        self.assertEqual(sum(len(d) for _a, d in bridge._HELPER_2301_PIECES)
+                         + len(bridge._HELPER_2301_DATA_BLOCK), table["HELPER_SIZE"])
+
+    def test_2301_single_slash_becomes_dot(self):
+        for text, expected in ((b"/foo", b".foo"), (b"/tp 1 2 3", b".tp 1 2 3"),
+                               (b"/home", b".home"), (b"/", b".")):
+            with self.subTest(text=text):
+                got = self._run_chat(text)
+                self.assertEqual(got["end"], "resume")
+                self.assertEqual(got["text"][:len(expected)], expected)
+
+    def test_2301_double_slash_strips_one(self):
+        for text, expected in ((b"//foo", b"/foo"), (b"//tp 1 2 3", b"/tp 1 2 3"),
+                               (b"//pos1", b".pos1"), (b"//set stone", b".set stone"),
+                               (b"//undo 2", b".undo 2")):
+            with self.subTest(text=text):
+                got = self._run_chat(text)
+                self.assertEqual(got["end"], "resume")
+                self.assertEqual(got["text"][:len(expected)], expected)
+
+    def test_2301_plain_text_is_untouched(self):
+        for text in (b"", b"hello", b".tp 1 2 3"):
+            with self.subTest(text=text):
+                got = self._run_chat(text)
+                self.assertEqual(got["end"], "resume")
+                self.assertEqual(got["text"][:len(text)], text)
+
+    def test_2301_hub_and_hall_arm_the_snap(self):
+        got = self._run_chat(b"/hub")
+        self.assertEqual(got["end"], "resume")
+        self.assertEqual(got["text"][:4], b".hub")
+        self.assertEqual(got["pending"], bridge._ARM_TICKS)
+        got = self._run_chat(b".hub")
+        self.assertEqual(got["pending"], bridge._ARM_TICKS)
+        got = self._run_chat(b"/hall")
+        self.assertEqual(got["text"][:5], b".hall")
+        self.assertEqual(got["hub_flag"], 2)
+        self.assertEqual(got["pending"], bridge._ARM_TICKS)
+
+    def test_2301_edit_arms_outside_the_hub_and_forwards_inside(self):
+        # /edit and .edit keep the line and arm the arrival snap outside the
+        # Hub (a Home -> edit join lands on the Hub spawn).
+        for text in (b".edit", b"/edit"):
+            with self.subTest(text=text):
+                got = self._run_chat(text)
+                self.assertEqual(got["end"], "resume")
+                self.assertEqual(got["pending"], bridge._ARM_TICKS)
+                self.assertEqual(got["prints"], [])
+        # Inside OUR Hub the line is still forwarded to the server (it may
+        # re-open edit mode) but no snap is armed: the player stays put.
+        got = self._run_chat(b".edit", realm=2, flag=1)
+        self.assertEqual(got["end"], "resume")
+        self.assertEqual(got["pending"], 0)
+        self.assertEqual(got["prints"], [])
+        got = self._run_chat(b".hub", realm=1, flag=1)
+        self.assertEqual(got["end"], "resume")
+        self.assertEqual(got["text"][:4], b".hub")
+        self.assertEqual(got["prints"], [])
+        self.assertEqual(got["pending"], 0)
+
+    def test_2301_hub_in_our_hub_is_forwarded_without_a_snap(self):
+        # The server owns the reply: /hub in the read-only Hub answers
+        # "Already in the Hub." and /hub in /edit reloads the Hub read-only.
+        for text in (b"/hub", b".hub"):
+            with self.subTest(text=text):
+                got = self._run_chat(text, realm=1, flag=1)
+                self.assertEqual(got["end"], "resume")
+                self.assertEqual(got["text"][:4], b".hub")
+                self.assertEqual(got["prints"], [])
+                self.assertEqual(got["pending"], 0)
+
+    def test_2301_hub_dimension_counts_as_our_hub(self):
+        # The native tick sets the same Hub flag in the Hub DIMENSION (realm
+        # 2, key "hub"), so there too the line is forwarded without a snap.
+        for text in (b"/hub", b".hub"):
+            with self.subTest(text=text):
+                got = self._run_chat(text, realm=2, flag=1)
+                self.assertEqual(got["end"], "resume")
+                self.assertEqual(got["text"][:4], b".hub")
+                self.assertEqual(got["prints"], [])
+                self.assertEqual(got["pending"], 0)
+        # Another dimension (flag 0) arms the snap like any other realm.
+        got = self._run_chat(b"/hub", realm=2, flag=0)
+        self.assertEqual(got["pending"], bridge._ARM_TICKS)
+        # The real Hall (flag 2) still arms: /hub must leave it.
+        got = self._run_chat(b"/hub", realm=1, flag=2)
+        self.assertEqual(got["pending"], bridge._ARM_TICKS)
+
+    def test_2301_spawn_uses_the_stored_spawn(self):
+        got = self._run_chat(b"/spawn")
+        self.assertEqual(got["end"], "epilogue")
+        self.assertEqual(got["position"], (12.5, 65.0, 34.5))
+        self.assertEqual(got["prints"], [b"\xc2\xa7aRespawned."])
+
+    def test_2301_fly_and_gold_and_modes(self):
+        got = self._run_chat(b"/fly")
+        self.assertEqual(got["end"], "epilogue")
+        self.assertEqual(got["fly_toggle"], 1)
+        self.assertEqual(got["prints"], [b"\xc2\xa7aFlying."])
+        got = self._run_chat(b"/fly", fly_cap=0)
+        self.assertEqual(got["prints"], [b"\xc2\xa7cYou can't fly here."])
+        got = self._run_chat(b"/gold 123")
+        self.assertEqual(got["coins"], 123)
+        self.assertEqual(got["prints"], [b"\xc2\xa7aGold set."])
+        self.assertEqual(self._run_chat(b"/c")["modes"], [(self.CLIENT, 1, 0)])
+        self.assertEqual(self._run_chat(b"/s")["modes"], [(self.CLIENT, 0, 0)])
+
+    def test_2301_summon_and_clearchat_aliases(self):
+        got = self._run_chat(b"/summon pig")
+        self.assertEqual(got["text"][:6], b".s pig")
+        got = self._run_chat(b"/clearchat")
+        self.assertEqual(got["end"], "resume")
+        self.assertEqual(got["dispatches"], [])
+        for text in (b"/cc", b"/cls"):
+            with self.subTest(text=text):
+                got = self._run_chat(text)
+                self.assertEqual(got["end"], "epilogue")
+                self.assertEqual(got["dispatches"], [b"/clearchat"])
+
+    def test_2301_router_routes_replace_copy_paste(self):
+        for text, expected in ((b"/replace stone", b".replace stone"),
+                               (b"/copy", b".copy"), (b"/paste -a", b".paste -a"),
+                               (b"/REPLACE", b".REPLACE")):
+            with self.subTest(text=text):
+                machine = Uc(UC_ARCH_X86, UC_MODE_64)
+                for address, size in ((bridge._H2301["REPLACE_STUB_ADDRESS"] & ~0xFFF, 0x2000),
+                                      (0x40000000, 0x4000), (self.TEXT, 0x4000),
+                                      (bridge._H2301["CHAT_PATH"] & ~0xFFF, 0x2000)):
+                    machine.mem_map(address, size)
+                machine.mem_write(bridge._H2301["REPLACE_STUB_ADDRESS"],
+                                  bridge._make_router_2301())
+                machine.mem_write(self.TEXT, text + b"\0")
+                machine.reg_write(UC_X86_REG_RSP, 0x40001000)
+                machine.reg_write(UC_X86_REG_RAX, self.TEXT)
+                machine.reg_write(UC_X86_REG_RDX, len(text))
+                ends = []
+
+                def hook(uc, address, size, userdata):
+                    if address in (bridge._H2301["CHAT_PATH"], bridge._H2301["REPLACE_RESUME"]):
+                        ends.append(address)
+                        uc.emu_stop()
+
+                machine.hook_add(UC_HOOK_CODE, hook)
+                machine.emu_start(bridge._H2301["REPLACE_STUB_ADDRESS"], 0, count=500)
+                self.assertEqual(ends, [bridge._H2301["CHAT_PATH"]])
+                self.assertEqual(bytes(machine.mem_read(self.TEXT, len(expected))), expected)
+
+    def test_2301_tick_snaps_to_the_hall_spawn_once(self):
+        machine = self._machine()
+        client, data = self.CLIENT, self.H["HELPER_DATA_ADDRESS"]
+        machine.mem_write(data + bridge._H2301_DATA["hub_flag"], b"\x00")
+        machine.mem_write(data + bridge._H2301_DATA["pending"], struct.pack("<H", 5))
+        machine.mem_write(client + self.H["REALM"], struct.pack("<i", 1))
+        machine.mem_write(client + self.H["POSITION"], struct.pack("<fff", 1.0, 2.0, 3.0))
+        machine.mem_write(client + self.H["YAW"], struct.pack("<f", 0.25))
+        machine.mem_write(client + self.H["PITCH"], struct.pack("<f", 0.5))
+        machine.reg_write(UC_X86_REG_R15, client)
+        machine.reg_write(UC_X86_REG_RSP, self.STACK)
+        ends = []
+
+        def hook(uc, address, size, userdata):
+            if address == self.H["TICK_RESUME"]:
+                ends.append(address)
+                uc.emu_stop()
+
+        machine.hook_add(UC_HOOK_CODE, hook)
+        machine.emu_start(bridge._h2301_at("tick"), 0, count=2000)
+        self.assertEqual(ends, [self.H["TICK_RESUME"]])
+        spawn = bridge.DEFAULT_HALL_SPAWN
+        position = struct.unpack("<fff", bytes(machine.mem_read(client + self.H["POSITION"], 12)))
+        for a, b in zip(position, spawn):
+            self.assertAlmostEqual(a, b, places=3)
+        self.assertAlmostEqual(
+            struct.unpack("<f", bytes(machine.mem_read(client + self.H["YAW"], 4)))[0],
+            bridge.HALL_SPAWN_YAW, places=6)
+        self.assertEqual(struct.unpack("<H", bytes(machine.mem_read(
+            data + bridge._H2301_DATA["pending"], 2)))[0], 0)
+
+    def test_2301_client_fields_are_pinned(self):
+        """Every 2301 client field, ported from its own instruction."""
+        h = bridge._H2301
+        self.assertEqual(h["POSITION"], 0x19EF4)
+        self.assertEqual(h["PREVIOUS"], 0x19F00)
+        self.assertEqual(h["VELOCITY"], 0x19F0C)
+        self.assertEqual(h["YAW"], 0x19F18)
+        self.assertEqual(h["PITCH"], 0x19F1C)
+        self.assertEqual(h["SPAWN"], 0x19FFC)       # drive 0x14010f38d / 0x1402ab992
+        self.assertEqual(h["SPAWN_Z"], 0x1A004)
+        self.assertEqual(h["RESPAWN"], 0x19E04)     # drive 0x14003f8ea
+        self.assertEqual(h["REALM"], 0xB510)         # 0x1400eedec
+        self.assertEqual(h["REALM_KEY_PTR"], 0xB520)  # 0x1400eee1b
+        self.assertEqual(h["REALM_KEY_LEN"], 0xB528)  # 0x1400eee11
+        self.assertEqual(h["COINS"], 0x1958)         # 0x1400462d2
+        self.assertEqual(h["FLY_CAP"], 0x1A541)      # 0x140047de9
+        self.assertEqual(h["FLY_TOGGLE"], 0x19FAF)
+
+    def test_2301_helper_pieces_sit_in_their_caves(self):
+        caves = [address for address, _capacity in self.H["HELPER_CAVES"]]
+        spans = []
+        for address, blob in bridge._HELPER_2301_PIECES:
+            self.assertIn(address, caves)
+            capacity = dict(self.H["HELPER_CAVES"])[address]
+            self.assertLessEqual(len(blob), capacity)
+            spans.append((address, address + len(blob)))
+        spans.sort()
+        for (start, stop), (next_start, _next_stop) in zip(spans, spans[1:]):
+            self.assertLessEqual(stop, next_start)
+
+    def test_2301_stubs_fit_their_slots(self):
+        h = bridge._H2301
+        self.assertLessEqual(len(bridge._make_main_stub_2301()), 0x80)
+        self.assertLessEqual(len(bridge._make_shared_router_2301()), 0x1A)
+        self.assertLessEqual(len(bridge._make_route_stub_2301()), 0x12)
+        self.assertLessEqual(len(bridge._make_clear_stub_2301()),
+                             h["REPLACE_STUB_ADDRESS"] - h["CLEAR_STUB_ADDRESS"])
+        self.assertLessEqual(len(bridge._make_router_2301()),
+                             h["TRAMPOLINE_ADDRESS"] - h["REPLACE_STUB_ADDRESS"])
+        self.assertLessEqual(len(bridge._make_trampoline_2301()),
+                             0x39)
+        self.assertLessEqual(len(bridge._make_decline_mark_stub_2301()), 0x38)
+        self.assertLessEqual(len(bridge._make_decline_call_stub_2301()), 0x38)
+        self.assertLessEqual(len(bridge._make_dispatch_stub_2301()), 0x13)
+        self.assertLessEqual(len(bridge._make_spawn_stub_2301()), 0xB7)
+        self.assertLessEqual(len(bridge._make_gold_jump_2301()), 5)
+        self.assertLessEqual(len(bridge._LOCAL_SCAN_2301), 0x74)
+        self.assertLessEqual(len(bridge._MISS_ROUTER_2301), 0x6)
+        self.assertEqual(len(bridge._make_tick_jump_2301()), 7)
+        self.assertEqual(len(bridge._make_replace_jump_2301()), 6)
+
 if __name__ == "__main__":
     unittest.main()
