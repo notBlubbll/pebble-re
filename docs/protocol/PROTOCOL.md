@@ -1146,9 +1146,9 @@ and registers a book dimension named by a `portal_lead` (the throw's binding).
 A signed book's save record (`book.lost.list[]`) points at an existing
 `book.list[]` dimension, and `book_destinations[book.id]` repeats that key.
 
-**Validity rule - never serve an untagged book destination.** A registry entry
-is eligible only when all of these hold; anything else is logged and skipped,
-never turned into a frame:
+**Validity rule - a shared book must be a destination the client can expect.**
+A registry entry is eligible only when all of these hold; anything else is
+logged and skipped, never turned into a frame:
 
 - the key is `book-<16 hex>` and `(seed >> 40) == 0xb3e62f` (the tag above);
 - the stored seed equals the key's seed (and the destination's `seed` too);
@@ -1157,10 +1157,28 @@ never turned into a frame:
 
 Registration paths (uploaded progress, portal leads naming a `book-…` realm, a
 join into a book realm) apply the same tag check and drop the key otherwise.
-Reason: on 2026-12-23 the dev server served `book-00000000000000aa` (seed 170,
-terrain 39, no tag) and both the real 2103 client and a test client closed the
-connection within 100 ms. The C# `BookDimensions.EntryDefect` and the Python
+The C# `BookDimensions.EntryDefect` and the Python
 `_re/book_dimensions.py:entry_defect` implement this one rule for both servers.
+
+**The tag is necessary but not sufficient - sharing is off by default.**
+`get_shared_books` is answered only when the server enables it (C# profile
+`sharedBooks: true`, Python `PEBBLE_SHARED_BOOKS=1`); otherwise the poll is
+silently ignored. When enabled, the destination is announced with
+`dimension_added` before its first `shared_book`.
+
+Evidence: on 2026-12-23 the dev server first served `book-00000000000000aa`
+(seed 170, no tag) and dropped both the real 2103 client and a test client
+within 100 ms; after the tag fix it served the tagged
+`book-b3e62f00000000aa` (seed = key, terrain 39) and dropped the real client
+again (14:20:16 and 14:20:42). The one known-good delivery of a never-seen
+destination (`book-b3e62f00000000ff`, isolated copy, 12:22) had been preceded
+by `dimension_added` for it, and the client was standing in its Home, so the
+client code proves neither the tag nor the announcement alone; the remaining
+difference (unknown destination and/or Hall context) is not established.
+Binary Ninja on the 2103 client locates the `SharedBook` model
+(`{seal,destination,author,pages}`) and `DimensionInfo`
+(`{key,title,seed,terrain,custom,shown}`) but not the exact drop condition, so
+sharing stays off until a client-side capture proves it.
 
 Guest-mirror injection (`PEBBLE_GUEST_MIRROR`, enabled by default; disable with
 `PEBBLE_GUEST_MIRROR=0`) adds a Magic Mirror (item ID 500) to an empty

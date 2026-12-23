@@ -1,4 +1,9 @@
-# Shared-book incident, 2026-12-23: an untagged book destination dropped both clients
+# Shared-book incidents, 2026-12-23: a served book the client did not expect dropped it
+
+> **Corrected after the second incident (see the end of this file).** The
+> `0xb3e62f` tag is necessary but NOT sufficient: a tagged, seed-consistent
+> destination the client was never told about dropped the real client again.
+> `get_shared_books` is now off by default (`sharedBooks` / `PEBBLE_SHARED_BOOKS`).
 
 The dev server answered `get_shared_books` with a `shared_book` whose destination was
 `book-00000000000000aa` (seed 170, terrain 39, no `0xb3e62f` tag). Both the user's real
@@ -122,3 +127,53 @@ The suite loads `profiles/dev.json` (T-SQL `dev` on `tcp:dev,1433`, password fro
 It hardcodes the dev connection string (`tcp:dev,1433`, database `dev`, password from
 `ZNW_SQL_PASSWORD`); edit `$cs` for another database. The server also skips invalid
 entries at serve time, so the script only tidies stored data.
+
+## Second incident, 14:20-14:27: a VALID book dropped the client too
+
+The tag filter from `1ffbafb` was deployed to dev at 14:19:45 and the real client
+dropped again. Wire log `runtime/logs/server-20261223-141959-219.log`:
+
+| time | frame |
+|---|---|
+| 14:20:16.443 | `C>S get_shared_books` |
+| 14:20:16.450-459 | `book book-00000000000000aa not served: seed ... is not tagged b3e62f` (also `book-0123456789abcdef`, `book-072dd4ae57f7b2b2`, `book-096b0bc395be96c2`, `book-4f515af9da5360f0`, `book-556068309554ac72`) |
+| 14:20:16.499 | `S>C 269: {"type":"shared_book","book":{"seal":[80,152,...],"destination":{"key":"book-b3e62f00000000aa","title":"book-b3e62f00000000aa","seed":12963100254479057066,"terrain":39},"author":"Pebble","pages":["book-b3e62f00000000aa"]}}` |
+| 14:20:16.540 | `close` (41 ms after the frame) |
+| 14:20:42.135 | `C>S get_shared_books` (after reconnect + Hall join) |
+| 14:20:42.186 | the same `shared_book` |
+| 14:20:42.234 | `close` |
+
+Contrast (given): an isolated copy at 12:22:30 delivered the same frame shape for
+`book-b3e62f00000000ff` to a real 2103 client standing in its Home, with a
+`dimension_added` for that key at 12:22:06 first, and the client stayed connected.
+
+### What the client code establishes (Binary Ninja, Pebble-2103)
+
+- `SharedBook` is `{seal, destination, author, pages}` - serde field table at
+  `0x142e2c4f8` (`seal,destination,author,pages`); `DimensionInfo` is
+  `{key,title,seed,terrain,custom,shown}` (field table `0x142e2c480`).
+- The `ServerMessage` tag table is 190 `(ptr,len)` entries at `0x142e2da98`
+  (`shared_book` = entry 12 at `0x142e2db58`); the tag resolver is `0x14121f550`
+  (`sub_14192ea90(..., &data_142e2da98, 0xbe)` fallback).
+- The online-books module function `0x140102960` (`src/multiplayer/online_books.rs:391`)
+  swaps the received book list into the client state (elements of 120 bytes) and
+  updates the book display; it does not look up the destination dimension.
+- **Not established**: the exact condition that closes the socket. The two drops
+  differ from the known-good delivery in two variables at once - the destination
+  was never announced, and the client was in the Hall - and no code path was
+  proven to require either. The handler is deeply inlined; no `?`/`unwrap` on a
+  dimension lookup could be attributed with confidence.
+
+### Mitigation
+
+- `get_shared_books` is now opt-in and OFF by default: C# profile `sharedBooks`,
+  Python `PEBBLE_SHARED_BOOKS=1`. With it off the poll is not answered.
+- When ON, the server announces the destination with `dimension_added` before its
+  first `shared_book` (the only sequence ever observed to be accepted) and keeps
+  the tag/seed/terrain filter.
+- Dev runs with it off until a client-side capture proves a shared book is safe.
+
+Note: `book-b3e62f00000000aa` was a leftover from an earlier test run (the suite's
+fixed key); the shared dev registry was re-polluted by concurrent runs of the old
+suite, which is why the entry survived the first cleanup.
+
