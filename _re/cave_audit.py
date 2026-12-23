@@ -44,6 +44,21 @@ PAGE_NOACCESS = 0x01
 k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 psapi = ctypes.WinDLL("psapi", use_last_error=True)
 
+# 64-bit handles do not fit ctypes' default C int: without these signatures the
+# first call raises "OverflowError: int too long to convert".
+k32.OpenProcess.restype = wintypes.HANDLE
+k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+k32.ReadProcessMemory.restype = wintypes.BOOL
+k32.ReadProcessMemory.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p,
+                                  ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
+k32.VirtualQueryEx.restype = ctypes.c_size_t
+k32.VirtualQueryEx.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
+k32.CloseHandle.argtypes = [wintypes.HANDLE]
+psapi.EnumProcessModules.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD,
+                                     ctypes.POINTER(wintypes.DWORD)]
+psapi.GetModuleBaseNameW.argtypes = [wintypes.HANDLE, wintypes.HMODULE,
+                                     wintypes.LPWSTR, wintypes.DWORD]
+
 
 class MEMORY_BASIC_INFORMATION(ctypes.Structure):
     _fields_ = [
