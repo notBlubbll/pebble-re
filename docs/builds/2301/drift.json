@@ -1,0 +1,2862 @@
+{
+ "target": {
+  "path": "C:\\Users\\User\\AppData\\Local\\Temp\\opencode\\Pebble-2301\\Pebble\\Pebble.exe",
+  "sha256": "ec7ed14379ee84d9fa2684b31b2817c207dcaa89b9f1ca7c01dda2d5c5a119d9",
+  "size": 54808064,
+  "build": "2301",
+  "pe_timestamp": 1798014926,
+  "pe_timestamp_utc": "2026-12-23 08:35:26 UTC",
+  "image_base": 5368709120
+ },
+ "plan": {
+  "path": "C:\\Users\\User\\AppData\\Local\\Temp\\opencode\\Pebble-2103\\Pebble\\Pebble.exe",
+  "sha256": "3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada",
+  "size": 54910976,
+  "build": "2103",
+  "pe_timestamp": 1797845317,
+  "pe_timestamp_utc": "2026-12-21 09:28:37 UTC",
+  "image_base": 5368709120
+ },
+ "extra_mods": true,
+ "routing": "server",
+ "mods": [
+  {
+   "name": "creative-unlocker",
+   "version": "1.3.0",
+   "origin": "",
+   "patches": 25
+  },
+  {
+   "name": "test-realm",
+   "version": "0.1.0",
+   "origin": "",
+   "patches": 1
+  },
+  {
+   "name": "tp-command",
+   "version": "0.3.0",
+   "origin": "",
+   "patches": 4
+  },
+  {
+   "name": "god-mode",
+   "version": "0.4.0",
+   "origin": "",
+   "patches": 6
+  },
+  {
+   "name": "slash-prefix",
+   "version": "0.6.9",
+   "origin": "",
+   "patches": 37
+  },
+  {
+   "name": "pose-motion",
+   "version": "0.1.0",
+   "origin": "",
+   "patches": 1
+  },
+  {
+   "name": "tpa-unlocker",
+   "version": "1.2.0",
+   "origin": "",
+   "patches": 6
+  },
+  {
+   "name": "chat-channels",
+   "version": "0.1.0",
+   "origin": "",
+   "patches": 1
+  },
+  {
+   "name": "styled-chat-format",
+   "version": "0.3.0",
+   "origin": "",
+   "patches": 11
+  },
+  {
+   "name": "summon-1602",
+   "version": "0.3.0",
+   "origin": "",
+   "patches": 4
+  },
+  {
+   "name": "back-command",
+   "version": "0.1.0",
+   "origin": "",
+   "patches": 5
+  },
+  {
+   "name": "no-splash",
+   "version": "0.1.0",
+   "origin": "",
+   "patches": 1
+  },
+  {
+   "name": "chat-notice",
+   "version": "0.3.0",
+   "origin": "PEBBLE_EXTRA_MODS",
+   "patches": 15
+  },
+  {
+   "name": "hub-night-vision",
+   "version": "1.1.0",
+   "origin": "PEBBLE_EXTRA_MODS",
+   "patches": 5
+  },
+  {
+   "name": "hub-online-list-style",
+   "version": "0.2.0",
+   "origin": "PEBBLE_EXTRA_MODS",
+   "patches": 5
+  },
+  {
+   "name": "hub-potlings",
+   "version": "1.3.0",
+   "origin": "PEBBLE_EXTRA_MODS",
+   "patches": 5
+  },
+  {
+   "name": "hub-signs",
+   "version": "1.1.0",
+   "origin": "PEBBLE_EXTRA_MODS",
+   "patches": 2
+  },
+  {
+   "name": "hub-snowman",
+   "version": "1.0.0",
+   "origin": "PEBBLE_EXTRA_MODS",
+   "patches": 11
+  },
+  {
+   "name": "hub-speed",
+   "version": "1.1.0",
+   "origin": "PEBBLE_EXTRA_MODS",
+   "patches": 5
+  }
+ ],
+ "native_hooks": [
+  "back_command.chat",
+  "god_mode.damage",
+  "god_mode.chat",
+  "hub_portal.record_a",
+  "hub_portal.record_b",
+  "hub_portal.preview_hall",
+  "look.command",
+  "slash_prefix.router",
+  "slash_prefix.tick",
+  "styled_chat_format.format",
+  "summon_1602.dot_s",
+  "tp_command.chat",
+  "v_trigger.vanish",
+  "chat_notice.dispatch",
+  "hub_night_vision.hall_effect",
+  "hub_online_list_style.self_name",
+  "hub_snowman.hall_gate",
+  "hub_snowman.rightclick",
+  "hub_speed.chat",
+  "hub_speed.stat"
+ ],
+ "rows": [
+  {
+   "kind": "patch",
+   "mod": "creative-unlocker",
+   "name": "operator-block-creative",
+   "status": "moved",
+   "old_va": "0x14040066f",
+   "offset": null,
+   "size": 2,
+   "original": "7548",
+   "candidates": [
+    "0x1403ff93f"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 10/10 placed it here",
+   "delta": "-0xd30"
+  },
+  {
+   "kind": "patch",
+   "mod": "creative-unlocker",
+   "name": "operator-block-flag",
+   "status": "moved",
+   "old_va": "0x140400678",
+   "offset": null,
+   "size": 2,
+   "original": "743f",
+   "candidates": [
+    "0x1403ff948"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 10/10 placed it here",
+   "delta": "-0xd30"
+  },
+  {
+   "kind": "patch",
+   "mod": "creative-unlocker",
+   "name": "day-night-creative",
+   "status": "moved",
+   "old_va": "0x140400c2b",
+   "offset": null,
+   "size": 2,
+   "original": "742e",
+   "candidates": [
+    "0x1403ffefb"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 7/10 placed it here",
+   "delta": "-0xd30"
+  },
+  {
+   "kind": "patch",
+   "mod": "creative-unlocker",
+   "name": "time-weather-mode",
+   "status": "moved",
+   "old_va": "0x140400c59",
+   "offset": null,
+   "size": 2,
+   "original": "742d",
+   "candidates": [
+    "0x1403fff29"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 8/10 placed it here",
+   "delta": "-0xd30"
+  },
+  {
+   "kind": "patch",
+   "mod": "creative-unlocker",
+   "name": "time-weather-permission",
+   "status": "moved",
+   "old_va": "0x140400c62",
+   "offset": null,
+   "size": 2,
+   "original": "7524",
+   "candidates": [
+    "0x1403fff32"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 7/10 placed it here",
+   "delta": "-0xd30"
+  },
+  {
+   "kind": "patch",
+   "mod": "creative-unlocker",
+   "name": "visit-mirror",
+   "status": "moved",
+   "old_va": "0x140400e6d",
+   "offset": null,
+   "size": 6,
+   "original": "0f842c1f0000",
+   "candidates": [
+    "0x14040013d"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 10/10 placed it here",
+   "delta": "-0xd30"
+  },
+  {
+   "kind": "patch",
+   "mod": "creative-unlocker",
+   "name": "local-dispatch-in-test-realm",
+   "status": "moved",
+   "old_va": "0x140400c82",
+   "offset": null,
+   "size": 6,
+   "original": "0f84d8000000",
+   "candidates": [
+    "0x1403fff52"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 7/10 placed it here",
+   "delta": "-0xd30"
+  },
+  {
+   "kind": "patch",
+   "mod": "creative-unlocker",
+   "name": "creative-inventory-gate-1",
+   "status": "moved",
+   "old_va": "0x14046d93e",
+   "offset": null,
+   "size": 6,
+   "original": "0f85d1000000",
+   "candidates": [
+    "0x14046c76e"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 2/10 placed it here",
+   "delta": "-0x11d0"
+  },
+  {
+   "kind": "patch",
+   "mod": "creative-unlocker",
+   "name": "creative-inventory-gate-2",
+   "status": "moved",
+   "old_va": "0x14046d94b",
+   "offset": null,
+   "size": 6,
+   "original": "0f84c4000000",
+   "candidates": [
+    "0x14046c77b"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 2/10 placed it here",
+   "delta": "-0x11d0"
+  },
+  {
+   "kind": "patch",
+   "mod": "creative-unlocker",
+   "name": "creative-inventory-gate-3",
+   "status": "moved",
+   "old_va": "0x14046d958",
+   "offset": null,
+   "size": 6,
+   "original": "0f85b7000000",
+   "candidates": [
+    "0x14046c788"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 4/10 placed it here",
+   "delta": "-0x11d0"
+  },
+  {
+   "kind": "patch",
+   "mod": "creative-unlocker",
+   "name": "creative-inventory-gate-4",
+   "status": "moved",
+   "old_va": "0x14046d965",
+   "offset": null,
+   "size": 6,
+   "original": "0f85aa000000",
+   "candidates": [
+    "0x14046c795"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 3/10 placed it here",
+   "delta": "-0x11d0"
+  },
+  {
+   "kind": "patch",
+   "mod": "creative-unlocker",
+   "name": "creative-inventory-gate-5",
+   "status": "moved",
+   "old_va": "0x14046d975",
+   "offset": null,
+   "size": 6,
+   "original": "0f859a000000",
+   "candidates": [
+    "0x14046c7a5"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 4/10 placed it here",
+   "delta": "-0x11d0"
+  },
+  {
+   "kind": "patch",
+   "mod": "creative-unlocker",
+   "name": "creative-inventory-gate-6",
+   "status": "moved",
+   "old_va": "0x14046d985",
+   "offset": null,
+   "size": 6,
+   "original": "0f858a000000",
+   "candidates": [
+    "0x14046c7b5"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 3/10 placed it here",
+   "delta": "-0x11d0"
+  },
+  {
+   "kind": "patch",
+   "mod": "creative-unlocker",
+   "name": "creative-inventory-gate-7",
+   "status": "moved",
+   "old_va": "0x14046d995",
+   "offset": null,
+   "size": 2,
+   "original": "757e",
+   "candidates": [
+    "0x14046c7c5"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 4/10 placed it here",
+   "delta": "-0x11d0"
+  },
+  {
+   "kind": "patch",
+   "mod": "creative-unlocker",
+   "name": "creative-inventory-gate-8",
+   "status": "moved",
+   "old_va": "0x14046d99e",
+   "offset": null,
+   "size": 2,
+   "original": "7575",
+   "candidates": [
+    "0x14046c7ce"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 4/10 placed it here",
+   "delta": "-0x11d0"
+  },
+  {
+   "kind": "patch",
+   "mod": "creative-unlocker",
+   "name": "creative-inventory-gate-9",
+   "status": "moved",
+   "old_va": "0x14046d9a7",
+   "offset": null,
+   "size": 2,
+   "original": "756c",
+   "candidates": [
+    "0x14046c7d7"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 5/10 placed it here",
+   "delta": "-0x11d0"
+  },
+  {
+   "kind": "patch",
+   "mod": "creative-unlocker",
+   "name": "creative-inventory-gate-10",
+   "status": "moved",
+   "old_va": "0x14046d9bc",
+   "offset": null,
+   "size": 2,
+   "original": "7457",
+   "candidates": [
+    "0x14046c7ec"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 6/10 placed it here",
+   "delta": "-0x11d0"
+  },
+  {
+   "kind": "patch",
+   "mod": "creative-unlocker",
+   "name": "creative-inventory-gate-11",
+   "status": "moved",
+   "old_va": "0x14046d9cb",
+   "offset": null,
+   "size": 2,
+   "original": "7448",
+   "candidates": [
+    "0x14046c7fb"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 6/10 placed it here",
+   "delta": "-0x11d0"
+  },
+  {
+   "kind": "patch",
+   "mod": "creative-unlocker",
+   "name": "creative-inventory-gate-12",
+   "status": "moved",
+   "old_va": "0x14046d9da",
+   "offset": null,
+   "size": 2,
+   "original": "750b",
+   "candidates": [
+    "0x14046c80a"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 5/10 placed it here",
+   "delta": "-0x11d0"
+  },
+  {
+   "kind": "patch",
+   "mod": "creative-unlocker",
+   "name": "creative-inventory-gate-13",
+   "status": "moved",
+   "old_va": "0x14046d9e5",
+   "offset": null,
+   "size": 2,
+   "original": "742e",
+   "candidates": [
+    "0x14046c815"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 5/10 placed it here",
+   "delta": "-0x11d0"
+  },
+  {
+   "kind": "patch",
+   "mod": "creative-unlocker",
+   "name": "creative-inventory-gate-14",
+   "status": "moved",
+   "old_va": "0x14046d9ee",
+   "offset": null,
+   "size": 2,
+   "original": "7525",
+   "candidates": [
+    "0x14046c81e"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 5/10 placed it here",
+   "delta": "-0x11d0"
+  },
+  {
+   "kind": "patch",
+   "mod": "creative-unlocker",
+   "name": "creative-inventory-gate-15",
+   "status": "ambiguous",
+   "old_va": "0x14046d9f7",
+   "offset": null,
+   "size": 2,
+   "original": "741c",
+   "candidates": [
+    "0x1400014ec",
+    "0x1400014d4",
+    "0x1400014cb",
+    "0x1400013da",
+    "0x140001333",
+    "0x140001305",
+    "0x1400010f0",
+    "0x1400010ab"
+   ],
+   "evidence": "8 normalized matches, no anchor disambiguated them; mod delta -0x11d0 is not a candidate",
+   "delta": "-0x46c94c"
+  },
+  {
+   "kind": "patch",
+   "mod": "creative-unlocker",
+   "name": "creative-inventory-gate-16",
+   "status": "moved",
+   "old_va": "0x14046da00",
+   "offset": null,
+   "size": 2,
+   "original": "7413",
+   "candidates": [
+    "0x14046c830"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 5/10 placed it here",
+   "delta": "-0x11d0"
+  },
+  {
+   "kind": "patch",
+   "mod": "creative-unlocker",
+   "name": "creative-inventory-hard-deny-1",
+   "status": "moved",
+   "old_va": "0x14046da6c",
+   "offset": null,
+   "size": 2,
+   "original": "74a7",
+   "candidates": [
+    "0x14046c89c"
+   ],
+   "evidence": "unique normalized match with \u00b116-byte context",
+   "delta": "-0x11d0"
+  },
+  {
+   "kind": "patch",
+   "mod": "creative-unlocker",
+   "name": "creative-inventory-hard-deny-2",
+   "status": "moved",
+   "old_va": "0x14046da55",
+   "offset": null,
+   "size": 10,
+   "original": "48ba0100580182000000",
+   "candidates": [
+    "0x14046c885"
+   ],
+   "evidence": "unique normalized match with \u00b116-byte context",
+   "delta": "-0x11d0"
+  },
+  {
+   "kind": "patch",
+   "mod": "test-realm",
+   "name": "test-realm-owner-gate",
+   "status": "ambiguous",
+   "old_va": "0x1401a3430",
+   "offset": null,
+   "size": 2,
+   "original": "7514",
+   "candidates": [
+    "0x140001067",
+    "0x1400011db",
+    "0x1400011ea",
+    "0x140001200",
+    "0x140001357",
+    "0x140001427",
+    "0x1400014dc",
+    "0x140001501"
+   ],
+   "evidence": "8 normalized matches, no anchor disambiguated them",
+   "delta": "-0x1a23c9"
+  },
+  {
+   "kind": "patch",
+   "mod": "tp-command",
+   "name": "stub",
+   "status": "cave",
+   "old_va": "0x143463a00",
+   "offset": null,
+   "size": 236,
+   "original": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x143463f80"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address is not mapped",
+   "delta": "+0x580"
+  },
+  {
+   "kind": "patch",
+   "mod": "tp-command",
+   "name": "player-stub",
+   "status": "cave",
+   "old_va": "0x143021780",
+   "offset": null,
+   "size": 174,
+   "original": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x143021d00"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x143021d00 is not zero",
+   "delta": "+0x580"
+  },
+  {
+   "kind": "patch",
+   "mod": "tp-command",
+   "name": "player-data",
+   "status": "cave",
+   "old_va": "0x1431a7890",
+   "offset": null,
+   "size": 41,
+   "original": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x1431a7e10"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x1431a7e10 is not zero",
+   "delta": "+0x580"
+  },
+  {
+   "kind": "patch",
+   "mod": "tp-command",
+   "name": "hook",
+   "status": "moved",
+   "old_va": "0x140078982",
+   "offset": null,
+   "size": 9,
+   "original": "4885d20f845d040000",
+   "candidates": [
+    "0x140078f02"
+   ],
+   "evidence": "unique normalized match with \u00b116-byte context",
+   "delta": "+0x580"
+  },
+  {
+   "kind": "patch",
+   "mod": "god-mode",
+   "name": "stub",
+   "status": "cave",
+   "old_va": "0x143463b10",
+   "offset": null,
+   "size": 417,
+   "original": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x143464090"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address is not mapped",
+   "delta": "+0x580"
+  },
+  {
+   "kind": "patch",
+   "mod": "god-mode",
+   "name": "chat-hook",
+   "status": "moved",
+   "old_va": "0x140078a46",
+   "offset": null,
+   "size": 8,
+   "original": "488d842490010000",
+   "candidates": [
+    "0x140078fc6"
+   ],
+   "evidence": "unique normalized match with \u00b116-byte context",
+   "delta": "+0x580"
+  },
+  {
+   "kind": "patch",
+   "mod": "god-mode",
+   "name": "damage-hook",
+   "status": "moved",
+   "old_va": "0x1403079b0",
+   "offset": null,
+   "size": 6,
+   "original": "415741564155",
+   "candidates": [
+    "0x140306950"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 7/10 placed it here",
+   "delta": "-0x1060"
+  },
+  {
+   "kind": "patch",
+   "mod": "god-mode",
+   "name": "local-row-godmode",
+   "status": "cave",
+   "old_va": "0x142ec53ac",
+   "offset": null,
+   "size": 16,
+   "original": "00000000000000000000000000000000",
+   "candidates": [
+    "0x142ec592c"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142ec592c is not zero",
+   "delta": "+0x580"
+  },
+  {
+   "kind": "patch",
+   "mod": "god-mode",
+   "name": "local-row-god",
+   "status": "cave",
+   "old_va": "0x142ec53bc",
+   "offset": null,
+   "size": 16,
+   "original": "00000000000000000000000000000000",
+   "candidates": [
+    "0x142ec593c"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142ec593c is not zero",
+   "delta": "+0x580"
+  },
+  {
+   "kind": "patch",
+   "mod": "god-mode",
+   "name": "local-row-heal",
+   "status": "cave",
+   "old_va": "0x142ec53cc",
+   "offset": null,
+   "size": 16,
+   "original": "00000000000000000000000000000000",
+   "candidates": [
+    "0x142ec594c"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142ec594c is not zero",
+   "delta": "+0x580"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "map-xdata-padding",
+   "status": "not_found",
+   "old_va": "0x140000230",
+   "offset": 560,
+   "size": 4,
+   "original": "68b81e00",
+   "candidates": [],
+   "evidence": "no normalized match in the new image (bytes changed)",
+   "delta": null
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "xdata-executable",
+   "status": "unchanged",
+   "old_va": "0x14000024c",
+   "offset": 588,
+   "size": 4,
+   "original": "40000040",
+   "candidates": [],
+   "evidence": "original bytes at the recorded VA",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "stub",
+   "status": "cave",
+   "old_va": "0x143432868",
+   "offset": 54724712,
+   "size": 102,
+   "original": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x143432868"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x143432868 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "map-idata-padding",
+   "status": "ambiguous",
+   "old_va": "0x140000280",
+   "offset": 640,
+   "size": 4,
+   "original": "18530000",
+   "candidates": [
+    "0x1402d5ff3",
+    "0x14323f666"
+   ],
+   "evidence": "2 normalized matches, no anchor disambiguated them; mod delta +0x0 is not a candidate",
+   "delta": "+0x323f3e6"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "idata-executable",
+   "status": "unchanged",
+   "old_va": "0x14000029c",
+   "offset": 668,
+   "size": 4,
+   "original": "40000040",
+   "candidates": [],
+   "evidence": "original bytes at the recorded VA",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "spawn-stub",
+   "status": "cave",
+   "old_va": "0x143439318",
+   "offset": 54746392,
+   "size": 96,
+   "original": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x143439318"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x143439318 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "gold-stub",
+   "status": "cave",
+   "old_va": "0x143439378",
+   "offset": 54746488,
+   "size": 5,
+   "original": "0000000000",
+   "candidates": [
+    "0x143439378"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x143439378 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "map-rsrc-padding",
+   "status": "unchanged",
+   "old_va": "0x1400002d0",
+   "offset": 720,
+   "size": 4,
+   "original": "80e50000",
+   "candidates": [],
+   "evidence": "original bytes at the recorded VA",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "rsrc-executable",
+   "status": "unchanged",
+   "old_va": "0x1400002ec",
+   "offset": 748,
+   "size": 4,
+   "original": "40000040",
+   "candidates": [],
+   "evidence": "original bytes at the recorded VA",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "pdata-executable",
+   "status": "unchanged",
+   "old_va": "0x140000224",
+   "offset": 548,
+   "size": 4,
+   "original": "40000040",
+   "candidates": [],
+   "evidence": "original bytes at the recorded VA",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "local-command-scan",
+   "status": "cave",
+   "old_va": "0x143246c40",
+   "offset": null,
+   "size": 116,
+   "original": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x143246c40"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x143246c40 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "local-miss-router",
+   "status": "cave",
+   "old_va": "0x143246d00",
+   "offset": null,
+   "size": 6,
+   "original": "000000000000",
+   "candidates": [
+    "0x143246d00"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x143246d00 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "local-command-router",
+   "status": "cave",
+   "old_va": "0x1434328e8",
+   "offset": null,
+   "size": 26,
+   "original": "0000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x1434328e8"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x1434328e8 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "chat-route-stub",
+   "status": "cave",
+   "old_va": "0x143432902",
+   "offset": null,
+   "size": 18,
+   "original": "000000000000000000000000000000000000",
+   "candidates": [
+    "0x143432902"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x143432902 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "chat-route-hook",
+   "status": "moved",
+   "old_va": "0x14004ce90",
+   "offset": null,
+   "size": 10,
+   "original": "41803e2f0f85d7040000",
+   "candidates": [
+    "0x14004d230"
+   ],
+   "evidence": "unique normalized match with \u00b116-byte context",
+   "delta": "+0x3a0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "decline-mark-stub",
+   "status": "cave",
+   "old_va": "0x143463e60",
+   "offset": null,
+   "size": 56,
+   "original": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x143463e60"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address is not mapped",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "decline-mark-hook",
+   "status": "moved",
+   "old_va": "0x140078a4e",
+   "offset": null,
+   "size": 8,
+   "original": "48898424c0030000",
+   "candidates": [
+    "0x140078fce"
+   ],
+   "evidence": "unique normalized match with \u00b116-byte context",
+   "delta": "+0x580"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "decline-call-stub",
+   "status": "cave",
+   "old_va": "0x143463e98",
+   "offset": null,
+   "size": 56,
+   "original": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x143463e98"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address is not mapped",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "decline-call-hook",
+   "status": "moved",
+   "old_va": "0x14004cea3",
+   "offset": null,
+   "size": 5,
+   "original": "e848ba0200",
+   "candidates": [
+    "0x14004d243"
+   ],
+   "evidence": "unique normalized match with \u00b116-byte context",
+   "delta": "+0x3a0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "dispatch-decline-stub",
+   "status": "cave",
+   "old_va": "0x14343a1d0",
+   "offset": null,
+   "size": 19,
+   "original": "00000000000000000000000000000000000000",
+   "candidates": [
+    "0x14343a1d0"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x14343a1d0 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "dispatch-decline-hook",
+   "status": "moved",
+   "old_va": "0x1404000b0",
+   "offset": null,
+   "size": 6,
+   "original": "415741564155",
+   "candidates": [
+    "0x1403ff380"
+   ],
+   "evidence": "unique normalized match with \u00b116-byte context",
+   "delta": "-0xd30"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "worldedit-stub",
+   "status": "cave",
+   "old_va": "0x143449580",
+   "offset": 54805888,
+   "size": 95,
+   "original": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x143449580"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x143449580 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "slash-we-replace",
+   "status": "cave",
+   "old_va": "0x143463d98",
+   "offset": null,
+   "size": 11,
+   "original": "0000000000000000000000",
+   "candidates": [
+    "0x143463d98"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address is not mapped",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "slash-we-replace-hook",
+   "status": "moved",
+   "old_va": "0x14007898b",
+   "offset": null,
+   "size": 6,
+   "original": "4889c64889d7",
+   "candidates": [
+    "0x140078f0b"
+   ],
+   "evidence": "unique normalized match with \u00b116-byte context",
+   "delta": "+0x580"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "hub-trampoline",
+   "status": "cave",
+   "old_va": "0x143463e27",
+   "offset": null,
+   "size": 48,
+   "original": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x143463e27"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address is not mapped",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "clear-stub",
+   "status": "cave",
+   "old_va": "0x143463d00",
+   "offset": null,
+   "size": 135,
+   "original": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x143463d00"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address is not mapped",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "spawn-helper-0",
+   "status": "cave",
+   "old_va": "0x143463ee8",
+   "offset": null,
+   "size": 279,
+   "original": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x143463ee8"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address is not mapped",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "spawn-helper-1",
+   "status": "cave",
+   "old_va": "0x143432918",
+   "offset": null,
+   "size": 227,
+   "original": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x143432918"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x143432918 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "spawn-helper-2",
+   "status": "cave",
+   "old_va": "0x1426de940",
+   "offset": null,
+   "size": 192,
+   "original": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x1426de940"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x1426de940 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "spawn-helper-3",
+   "status": "cave",
+   "old_va": "0x142ec548c",
+   "offset": null,
+   "size": 77,
+   "original": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x142ec548c"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142ec548c is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "spawn-helper-4",
+   "status": "cave",
+   "old_va": "0x1434393d8",
+   "offset": null,
+   "size": 40,
+   "original": "00000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x1434393d8"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x1434393d8 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "spawn-helper-5",
+   "status": "cave",
+   "old_va": "0x143246d06",
+   "offset": null,
+   "size": 38,
+   "original": "0000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x143246d06"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x143246d06 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "spawn-helper-6",
+   "status": "cave",
+   "old_va": "0x1434495df",
+   "offset": null,
+   "size": 29,
+   "original": "0000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x1434495df"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x1434495df is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "spawn-helper-7",
+   "status": "unchanged",
+   "old_va": "0x142645970",
+   "offset": null,
+   "size": 94,
+   "original": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [],
+   "evidence": "zero-fill cave: still mapped and still zero (weak: bytes carry no identity)",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "spawn-helper-8",
+   "status": "cave",
+   "old_va": "0x142ec541c",
+   "offset": null,
+   "size": 112,
+   "original": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x142ec541c"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142ec541c is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "tick-hook",
+   "status": "not_found",
+   "old_va": "0x1403434ef",
+   "offset": null,
+   "size": 7,
+   "original": "498b8ff0d60000",
+   "candidates": [],
+   "evidence": "no normalized match in the new image (bytes changed)",
+   "delta": null
+  },
+  {
+   "kind": "patch",
+   "mod": "slash-prefix",
+   "name": "hook",
+   "status": "moved",
+   "old_va": "0x14007896d",
+   "offset": null,
+   "size": 5,
+   "original": "e8de3e4601",
+   "candidates": [
+    "0x140078eed"
+   ],
+   "evidence": "unique normalized match with \u00b116-byte context",
+   "delta": "+0x580"
+  },
+  {
+   "kind": "patch",
+   "mod": "pose-motion",
+   "name": "pose-motion-branch",
+   "status": "moved",
+   "old_va": "0x1403ffea4",
+   "offset": null,
+   "size": 2,
+   "original": "742a",
+   "candidates": [
+    "0x1403ff174"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 5/10 placed it here",
+   "delta": "-0xd30"
+  },
+  {
+   "kind": "patch",
+   "mod": "tpa-unlocker",
+   "name": "tpa-mirror-gate",
+   "status": "moved",
+   "old_va": "0x140104f3e",
+   "offset": null,
+   "size": 2,
+   "original": "740a",
+   "candidates": [
+    "0x1401053ce"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 7/10 placed it here",
+   "delta": "+0x490"
+  },
+  {
+   "kind": "patch",
+   "mod": "tpa-unlocker",
+   "name": "tpa-send-helper-mirror-gate",
+   "status": "moved",
+   "old_va": "0x140105452",
+   "offset": null,
+   "size": 2,
+   "original": "7518",
+   "candidates": [
+    "0x1401058e2"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 5/10 placed it here",
+   "delta": "+0x490"
+  },
+  {
+   "kind": "patch",
+   "mod": "tpa-unlocker",
+   "name": "visit-helper-mirror-gate",
+   "status": "not_found",
+   "old_va": "0x1401055fd",
+   "offset": null,
+   "size": 9,
+   "original": "80b9f86c0000017522",
+   "candidates": [],
+   "evidence": "no normalized match in the new image (bytes changed)",
+   "delta": null
+  },
+  {
+   "kind": "patch",
+   "mod": "tpa-unlocker",
+   "name": "home-mirror-gate",
+   "status": "moved",
+   "old_va": "0x140401d4b",
+   "offset": null,
+   "size": 2,
+   "original": "7418",
+   "candidates": [
+    "0x14040101b"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 8/10 placed it here",
+   "delta": "-0xd30"
+  },
+  {
+   "kind": "patch",
+   "mod": "tpa-unlocker",
+   "name": "friends-panel-mirror-flag",
+   "status": "not_found",
+   "old_va": "0x14040f92c",
+   "offset": null,
+   "size": 8,
+   "original": "440fb6b8f86c0000",
+   "candidates": [],
+   "evidence": "no normalized match in the new image (bytes changed)",
+   "delta": null
+  },
+  {
+   "kind": "patch",
+   "mod": "tpa-unlocker",
+   "name": "friends-panel-mirror-gate",
+   "status": "not_found",
+   "old_va": "0x140412ecb",
+   "offset": null,
+   "size": 7,
+   "original": "80b8f86c000000",
+   "candidates": [],
+   "evidence": "no normalized match in the new image (bytes changed)",
+   "delta": null
+  },
+  {
+   "kind": "patch",
+   "mod": "chat-channels",
+   "name": "channel-chat-send-branch",
+   "status": "moved",
+   "old_va": "0x14004f08a",
+   "offset": null,
+   "size": 6,
+   "original": "0f8451220000",
+   "candidates": [
+    "0x14004f42a"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 8/10 placed it here",
+   "delta": "+0x3a0"
+  },
+  {
+   "kind": "patch",
+   "mod": "styled-chat-format",
+   "name": "rdata-executable",
+   "status": "unchanged",
+   "old_va": "0x1400001fc",
+   "offset": 508,
+   "size": 4,
+   "original": "40000040",
+   "candidates": [],
+   "evidence": "original bytes at the recorded VA",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "styled-chat-format",
+   "name": "stub",
+   "status": "cave",
+   "old_va": "0x142ec3a48",
+   "offset": 49029704,
+   "size": 544,
+   "original": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x142ec3a48"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142ec3a48 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "styled-chat-format",
+   "name": "stub-extra",
+   "status": "cave",
+   "old_va": "0x142ec3e38",
+   "offset": null,
+   "size": 258,
+   "original": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x142ec3e38"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142ec3e38 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "styled-chat-format",
+   "name": "hook",
+   "status": "moved",
+   "old_va": "0x14038eb0b",
+   "offset": null,
+   "size": 5,
+   "original": "498d542401",
+   "candidates": [
+    "0x14038dd4b"
+   ],
+   "evidence": "unique normalized match (0 relocating field(s)); disambiguated by string anchor",
+   "delta": "-0xdc0"
+  },
+  {
+   "kind": "patch",
+   "mod": "styled-chat-format",
+   "name": "color-parse",
+   "status": "moved",
+   "old_va": "0x140ee1618",
+   "offset": null,
+   "size": 2,
+   "original": "7416",
+   "candidates": [
+    "0x140d2c2e8"
+   ],
+   "evidence": "unique normalized match with \u00b116-byte context",
+   "delta": "-0x1b5330"
+  },
+  {
+   "kind": "patch",
+   "mod": "styled-chat-format",
+   "name": "gradient-style-hook",
+   "status": "moved",
+   "old_va": "0x140d504ae",
+   "offset": null,
+   "size": 8,
+   "original": "c744246800000000",
+   "candidates": [
+    "0x140c8d2fe"
+   ],
+   "evidence": "unique normalized match with \u00b116-byte context",
+   "delta": "-0xc31b0"
+  },
+  {
+   "kind": "patch",
+   "mod": "styled-chat-format",
+   "name": "gradient-color-hook",
+   "status": "moved",
+   "old_va": "0x1406b2276",
+   "offset": null,
+   "size": 5,
+   "original": "c644242eff",
+   "candidates": [
+    "0x1406b7ee6"
+   ],
+   "evidence": "unique normalized match with \u00b116-byte context",
+   "delta": "+0x5c70"
+  },
+  {
+   "kind": "patch",
+   "mod": "styled-chat-format",
+   "name": "gradient-selector",
+   "status": "cave",
+   "old_va": "0x14343a1ff",
+   "offset": null,
+   "size": 1,
+   "original": "00",
+   "candidates": [
+    "0x14343a1ff"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x14343a1ff is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "styled-chat-format",
+   "name": "gradient-code",
+   "status": "cave",
+   "old_va": "0x1430213ff",
+   "offset": null,
+   "size": 697,
+   "original": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x1430213ff"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x1430213ff is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "styled-chat-format",
+   "name": "printer-plain-style",
+   "status": "moved",
+   "old_va": "0x14032bfbf",
+   "offset": null,
+   "size": 5,
+   "original": "e80c843102",
+   "candidates": [
+    "0x14032b2af"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 5/10 placed it here",
+   "delta": "-0xd10"
+  },
+  {
+   "kind": "patch",
+   "mod": "styled-chat-format",
+   "name": "printer-trampoline",
+   "status": "cave",
+   "old_va": "0x142e5f07a",
+   "offset": null,
+   "size": 29,
+   "original": "0000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x142e5f07a"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142e5f07a is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "summon-1602",
+   "name": "stub",
+   "status": "cave",
+   "old_va": "0x142ec3c68",
+   "offset": null,
+   "size": 460,
+   "original": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta",
+   "delta": null
+  },
+  {
+   "kind": "patch",
+   "mod": "summon-1602",
+   "name": "name-table",
+   "status": "cave",
+   "old_va": "0x142ec5793",
+   "offset": null,
+   "size": 373,
+   "original": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta",
+   "delta": null
+  },
+  {
+   "kind": "patch",
+   "mod": "summon-1602",
+   "name": "local-row-summon",
+   "status": "cave",
+   "old_va": "0x142ec53fc",
+   "offset": null,
+   "size": 16,
+   "original": "00000000000000000000000000000000",
+   "candidates": [],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta",
+   "delta": null
+  },
+  {
+   "kind": "patch",
+   "mod": "summon-1602",
+   "name": "local-row-s",
+   "status": "cave",
+   "old_va": "0x142ec540c",
+   "offset": null,
+   "size": 16,
+   "original": "00000000000000000000000000000000",
+   "candidates": [],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta",
+   "delta": null
+  },
+  {
+   "kind": "patch",
+   "mod": "back-command",
+   "name": "stub",
+   "status": "cave",
+   "old_va": "0x14313fd33",
+   "offset": null,
+   "size": 707,
+   "original": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x1431402b3"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x1431402b3 is not zero",
+   "delta": "+0x580"
+  },
+  {
+   "kind": "patch",
+   "mod": "back-command",
+   "name": "data",
+   "status": "cave",
+   "old_va": "0x1430216c0",
+   "offset": null,
+   "size": 182,
+   "original": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x143021c40"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x143021c40 is not zero",
+   "delta": "+0x580"
+  },
+  {
+   "kind": "patch",
+   "mod": "back-command",
+   "name": "chat-hook",
+   "status": "moved",
+   "old_va": "0x14007899f",
+   "offset": null,
+   "size": 8,
+   "original": "84c00f8541040000",
+   "candidates": [
+    "0x140078f1f"
+   ],
+   "evidence": "unique normalized match with \u00b116-byte context",
+   "delta": "+0x580"
+  },
+  {
+   "kind": "patch",
+   "mod": "back-command",
+   "name": "local-row-back",
+   "status": "cave",
+   "old_va": "0x142ec53dc",
+   "offset": null,
+   "size": 16,
+   "original": "00000000000000000000000000000000",
+   "candidates": [
+    "0x142ec595c"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142ec595c is not zero",
+   "delta": "+0x580"
+  },
+  {
+   "kind": "patch",
+   "mod": "back-command",
+   "name": "local-row-kill",
+   "status": "cave",
+   "old_va": "0x142ec53ec",
+   "offset": null,
+   "size": 16,
+   "original": "00000000000000000000000000000000",
+   "candidates": [
+    "0x142ec596c"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142ec596c is not zero",
+   "delta": "+0x580"
+  },
+  {
+   "kind": "patch",
+   "mod": "no-splash",
+   "name": "hide-splash-window",
+   "status": "moved",
+   "old_va": "0x140d84b06",
+   "offset": null,
+   "size": 6,
+   "original": "41b900008090",
+   "candidates": [
+    "0x140ccd936"
+   ],
+   "evidence": "unique normalized match with \u00b116-byte context",
+   "delta": "-0xb71d0"
+  },
+  {
+   "kind": "patch",
+   "mod": "chat-notice",
+   "name": "map-reloc-padding",
+   "status": "ambiguous",
+   "old_va": "0x1400002f8",
+   "offset": 760,
+   "size": 4,
+   "original": "90990100",
+   "candidates": [
+    "0x1400c5fd2",
+    "0x1400c6079",
+    "0x1401a3ebb",
+    "0x141ba1146",
+    "0x141ba1168",
+    "0x141ba118b",
+    "0x141ba11ad"
+   ],
+   "evidence": "7 normalized matches, no anchor disambiguated them; mod delta +0x0 is not a candidate",
+   "delta": "+0x1ba0eb5"
+  },
+  {
+   "kind": "patch",
+   "mod": "chat-notice",
+   "name": "reloc-executable",
+   "status": "unchanged",
+   "old_va": "0x140000314",
+   "offset": 788,
+   "size": 4,
+   "original": "40000042",
+   "candidates": [],
+   "evidence": "original bytes at the recorded VA",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "chat-notice",
+   "name": "stub",
+   "status": "cave",
+   "old_va": "0x142e5f010",
+   "offset": 48617488,
+   "size": 119,
+   "original": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x142e5f010"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142e5f010 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "chat-notice",
+   "name": "helper",
+   "status": "cave",
+   "old_va": "0x142ec3f88",
+   "offset": null,
+   "size": 101,
+   "original": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x142ec3f88"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142ec3f88 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "chat-notice",
+   "name": "marker-ret-stub",
+   "status": "unchanged",
+   "old_va": "0x142e3c658",
+   "offset": null,
+   "size": 1,
+   "original": "00",
+   "candidates": [],
+   "evidence": "zero-fill cave: still mapped and still zero (weak: bytes carry no identity)",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "chat-notice",
+   "name": "marker-table-17",
+   "status": "cave",
+   "old_va": "0x142e3c610",
+   "offset": null,
+   "size": 8,
+   "original": "0000000000000000",
+   "candidates": [
+    "0x142e3c610"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142e3c610 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "chat-notice",
+   "name": "marker-table-18",
+   "status": "cave",
+   "old_va": "0x142e3c618",
+   "offset": null,
+   "size": 8,
+   "original": "0000000000000000",
+   "candidates": [
+    "0x142e3c618"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142e3c618 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "chat-notice",
+   "name": "marker-table-19",
+   "status": "cave",
+   "old_va": "0x142e3c620",
+   "offset": null,
+   "size": 8,
+   "original": "0000000000000000",
+   "candidates": [
+    "0x142e3c620"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142e3c620 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "chat-notice",
+   "name": "marker-table-1a",
+   "status": "cave",
+   "old_va": "0x142e3c628",
+   "offset": null,
+   "size": 8,
+   "original": "0000000000000000",
+   "candidates": [
+    "0x142e3c628"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142e3c628 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "chat-notice",
+   "name": "marker-table-1b",
+   "status": "cave",
+   "old_va": "0x142e3c630",
+   "offset": null,
+   "size": 8,
+   "original": "0000000000000000",
+   "candidates": [
+    "0x142e3c630"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142e3c630 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "chat-notice",
+   "name": "marker-table-1c",
+   "status": "cave",
+   "old_va": "0x142e3c638",
+   "offset": null,
+   "size": 8,
+   "original": "0000000000000000",
+   "candidates": [
+    "0x142e3c638"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142e3c638 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "chat-notice",
+   "name": "marker-table-1d",
+   "status": "cave",
+   "old_va": "0x142e3c640",
+   "offset": null,
+   "size": 8,
+   "original": "0000000000000000",
+   "candidates": [
+    "0x142e3c640"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142e3c640 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "chat-notice",
+   "name": "marker-table-1e",
+   "status": "cave",
+   "old_va": "0x142e3c648",
+   "offset": null,
+   "size": 8,
+   "original": "0000000000000000",
+   "candidates": [
+    "0x142e3c648"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142e3c648 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "chat-notice",
+   "name": "marker-table-1f",
+   "status": "cave",
+   "old_va": "0x142e3c650",
+   "offset": null,
+   "size": 8,
+   "original": "0000000000000000",
+   "candidates": [
+    "0x142e3c650"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142e3c650 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "chat-notice",
+   "name": "hook",
+   "status": "ambiguous",
+   "old_va": "0x1403d4c51",
+   "offset": null,
+   "size": 8,
+   "original": "4c8bac24d8000000",
+   "candidates": [
+    "0x141b333ef",
+    "0x141baa09c",
+    "0x141d4f2e0",
+    "0x141d525de",
+    "0x141e79210",
+    "0x142196cbf",
+    "0x1421ebd23",
+    "0x142460a65"
+   ],
+   "evidence": "8 normalized matches, no anchor disambiguated them; mod delta +0x0 is not a candidate",
+   "delta": "+0x208be14"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-night-vision",
+   "name": "data-executable",
+   "status": "unchanged",
+   "old_va": "0x1400001d4",
+   "offset": 468,
+   "size": 4,
+   "original": "400000c0",
+   "candidates": [],
+   "evidence": "original bytes at the recorded VA",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-night-vision",
+   "name": "bss-state-space",
+   "status": "unchanged",
+   "old_va": "0x140000258",
+   "offset": 600,
+   "size": 4,
+   "original": "e0050000",
+   "candidates": [],
+   "evidence": "original bytes at the recorded VA",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-night-vision",
+   "name": "max-effect-duration",
+   "status": "moved",
+   "old_va": "0x1426ebf38",
+   "offset": null,
+   "size": 4,
+   "original": "00000041",
+   "candidates": [
+    "0x1426cd028"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 6/10 placed it here",
+   "delta": "-0x1ef10"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-night-vision",
+   "name": "stub",
+   "status": "cave",
+   "old_va": "0x142e5f0a0",
+   "offset": null,
+   "size": 61,
+   "original": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x142e5f0a0"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142e5f0a0 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-night-vision",
+   "name": "hook",
+   "status": "not_found",
+   "old_va": "0x1403434e6",
+   "offset": null,
+   "size": 9,
+   "original": "f3410f118fdc9d0100",
+   "candidates": [],
+   "evidence": "no normalized match in the new image (bytes changed)",
+   "delta": null
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-online-list-style",
+   "name": "wrapper",
+   "status": "cave",
+   "old_va": "0x142ec5908",
+   "offset": null,
+   "size": 98,
+   "original": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x142e02758"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142e02758 is not zero",
+   "delta": "-0xc31b0"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-online-list-style",
+   "name": "call-hook",
+   "status": "moved",
+   "old_va": "0x1400b9b29",
+   "offset": null,
+   "size": 5,
+   "original": "e82264c900",
+   "candidates": [
+    "0x1400b99c9"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 3/10 placed it here",
+   "delta": "-0x160"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-online-list-style",
+   "name": "main-color",
+   "status": "moved",
+   "old_va": "0x140d50397",
+   "offset": null,
+   "size": 7,
+   "original": "418d9fffffff00",
+   "candidates": [
+    "0x140c8d1e7"
+   ],
+   "evidence": "unique normalized match with \u00b116-byte context",
+   "delta": "-0xc31b0"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-online-list-style",
+   "name": "shadow-color",
+   "status": "moved",
+   "old_va": "0x140d5040c",
+   "offset": null,
+   "size": 7,
+   "original": "4181cf3f3f3f00",
+   "candidates": [
+    "0x140c8d25c"
+   ],
+   "evidence": "unique normalized match with \u00b116-byte context",
+   "delta": "-0xc31b0"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-online-list-style",
+   "name": "color-globals",
+   "status": "cave",
+   "old_va": "0x14343a1e8",
+   "offset": null,
+   "size": 8,
+   "original": "0000000000000000",
+   "candidates": [
+    "0x143377038"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x143377038 is not zero",
+   "delta": "-0xc31b0"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-potlings",
+   "name": "stub",
+   "status": "cave",
+   "old_va": "0x143140038",
+   "offset": null,
+   "size": 922,
+   "original": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x143140038"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x143140038 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-potlings",
+   "name": "marker-11",
+   "status": "cave",
+   "old_va": "0x142e3c5e0",
+   "offset": null,
+   "size": 8,
+   "original": "0000000000000000",
+   "candidates": [
+    "0x142e3c5e0"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142e3c5e0 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-potlings",
+   "name": "marker-12",
+   "status": "unchanged",
+   "old_va": "0x142e3c5e8",
+   "offset": null,
+   "size": 8,
+   "original": "0000000000000000",
+   "candidates": [],
+   "evidence": "zero-fill cave: still mapped and still zero (weak: bytes carry no identity)",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-potlings",
+   "name": "marker-16",
+   "status": "cave",
+   "old_va": "0x142e3c608",
+   "offset": null,
+   "size": 8,
+   "original": "0000000000000000",
+   "candidates": [
+    "0x142e3c608"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142e3c608 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-potlings",
+   "name": "spawn-stub",
+   "status": "cave",
+   "old_va": "0x143439400",
+   "offset": null,
+   "size": 277,
+   "original": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x143439400"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x143439400 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-signs",
+   "name": "hall-signs-realm",
+   "status": "moved",
+   "old_va": "0x140e37686",
+   "offset": null,
+   "size": 8,
+   "original": "48c74610ffffffff",
+   "candidates": [
+    "0x140c79466"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 7/10 placed it here",
+   "delta": "-0x1be220"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-signs",
+   "name": "hall-signs-request",
+   "status": "moved",
+   "old_va": "0x140e3768e",
+   "offset": null,
+   "size": 7,
+   "original": "c7463002000000",
+   "candidates": [
+    "0x140c7946e"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 8/10 placed it here",
+   "delta": "-0x1be220"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-snowman",
+   "name": "marker-10",
+   "status": "unchanged",
+   "old_va": "0x142e3c5d8",
+   "offset": null,
+   "size": 8,
+   "original": "0000000000000000",
+   "candidates": [],
+   "evidence": "zero-fill cave: still mapped and still zero (weak: bytes carry no identity)",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-snowman",
+   "name": "snowman-gate",
+   "status": "cave",
+   "old_va": "0x142e3c660",
+   "offset": null,
+   "size": 64,
+   "original": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x142e3b890"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142e3b890 is not zero",
+   "delta": "-0xdd0"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-snowman",
+   "name": "snowman-handler",
+   "status": "cave",
+   "old_va": "0x142ec4048",
+   "offset": null,
+   "size": 150,
+   "original": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x142ec3278"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142ec3278 is not zero",
+   "delta": "-0xdd0"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-snowman",
+   "name": "marker-13",
+   "status": "cave",
+   "old_va": "0x142e3c5f0",
+   "offset": null,
+   "size": 8,
+   "original": "0000000000000000",
+   "candidates": [
+    "0x142e3b820"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142e3b820 is not zero",
+   "delta": "-0xdd0"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-snowman",
+   "name": "marker-14",
+   "status": "cave",
+   "old_va": "0x142e3c5f8",
+   "offset": null,
+   "size": 8,
+   "original": "0000000000000000",
+   "candidates": [
+    "0x142e3b828"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142e3b828 is not zero",
+   "delta": "-0xdd0"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-snowman",
+   "name": "marker-15",
+   "status": "cave",
+   "old_va": "0x142e3c600",
+   "offset": null,
+   "size": 8,
+   "original": "0000000000000000",
+   "candidates": [
+    "0x142e3b830"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142e3b830 is not zero",
+   "delta": "-0xdd0"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-snowman",
+   "name": "steer-handler",
+   "status": "cave",
+   "old_va": "0x143432a00",
+   "offset": null,
+   "size": 677,
+   "original": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x143431c30"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x143431c30 is not zero",
+   "delta": "-0xdd0"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-snowman",
+   "name": "immune-stub",
+   "status": "cave",
+   "old_va": "0x142ec4118",
+   "offset": null,
+   "size": 37,
+   "original": "00000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x142ec3348"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142ec3348 is not zero",
+   "delta": "-0xdd0"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-snowman",
+   "name": "snowman-immune",
+   "status": "moved",
+   "old_va": "0x14038c352",
+   "offset": null,
+   "size": 5,
+   "original": "e8d90c3f00",
+   "candidates": [
+    "0x14038b582"
+   ],
+   "evidence": "unique normalized match with \u00b116-byte context",
+   "delta": "-0xdd0"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-snowman",
+   "name": "rightclick-stub",
+   "status": "cave",
+   "old_va": "0x142ec3fee",
+   "offset": null,
+   "size": 60,
+   "original": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x142ec321e"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142ec321e is not zero",
+   "delta": "-0xdd0"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-snowman",
+   "name": "snowman-rightclick-nop",
+   "status": "moved",
+   "old_va": "0x14038cb42",
+   "offset": null,
+   "size": 5,
+   "original": "e8e9a84000",
+   "candidates": [
+    "0x14038bd72"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 4/10 placed it here",
+   "delta": "-0xdd0"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-speed",
+   "name": "map-tls-padding",
+   "status": "unchanged",
+   "old_va": "0x1400002a8",
+   "offset": 680,
+   "size": 4,
+   "original": "10000000",
+   "candidates": [],
+   "evidence": "original bytes at the recorded VA",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-speed",
+   "name": "tls-executable",
+   "status": "unchanged",
+   "old_va": "0x1400002c4",
+   "offset": 708,
+   "size": 4,
+   "original": "400000c0",
+   "candidates": [],
+   "evidence": "original bytes at the recorded VA",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-speed",
+   "name": "stub",
+   "status": "cave",
+   "old_va": "0x14343a010",
+   "offset": 54746640,
+   "size": 409,
+   "original": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [
+    "0x14343a010"
+   ],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x14343a010 is not zero",
+   "delta": "+0x0"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-speed",
+   "name": "chat-hook",
+   "status": "moved",
+   "old_va": "0x14007899a",
+   "offset": null,
+   "size": 5,
+   "original": "e811773800",
+   "candidates": [
+    "0x140078f1a"
+   ],
+   "evidence": "unique normalized match with \u00b116-byte context",
+   "delta": "+0x580"
+  },
+  {
+   "kind": "patch",
+   "mod": "hub-speed",
+   "name": "stat-hook",
+   "status": "not_found",
+   "old_va": "0x1403434dd",
+   "offset": null,
+   "size": 9,
+   "original": "f3410f1187d89d0100",
+   "candidates": [],
+   "evidence": "no normalized match in the new image (bytes changed)",
+   "delta": null
+  }
+ ],
+ "native": [
+  {
+   "kind": "native",
+   "mod": "back-command",
+   "name": "back_command.chat",
+   "status": "moved",
+   "old_va": "0x14007899f",
+   "offset": null,
+   "size": 8,
+   "original": "84c00f8541040000",
+   "candidates": [
+    "0x140078f1f"
+   ],
+   "evidence": "unique normalized match with \u00b116-byte context",
+   "delta": "+0x580"
+  },
+  {
+   "kind": "native",
+   "mod": "god-mode",
+   "name": "god_mode.damage",
+   "status": "moved",
+   "old_va": "0x1403079b0",
+   "offset": null,
+   "size": 6,
+   "original": "415741564155",
+   "candidates": [
+    "0x140306950"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 7/10 placed it here",
+   "delta": "-0x1060"
+  },
+  {
+   "kind": "native",
+   "mod": "god-mode",
+   "name": "god_mode.chat",
+   "status": "moved",
+   "old_va": "0x140078a46",
+   "offset": null,
+   "size": 8,
+   "original": "488d842490010000",
+   "candidates": [
+    "0x140078fc6"
+   ],
+   "evidence": "unique normalized match with \u00b116-byte context",
+   "delta": "+0x580"
+  },
+  {
+   "kind": "native",
+   "mod": "hub_portal",
+   "name": "hub_portal.record_a",
+   "status": "ambiguous",
+   "old_va": "0x1402fc922",
+   "offset": null,
+   "size": 6,
+   "original": "c70068616c6c",
+   "candidates": [
+    "0x140db35c6",
+    "0x140d79be4",
+    "0x14075c6dc",
+    "0x14046059d",
+    "0x1404601f9",
+    "0x1401de6c7",
+    "0x140226b32",
+    "0x1403bd31f"
+   ],
+   "evidence": "8 normalized matches, no anchor disambiguated them",
+   "delta": "+0xab6ca4"
+  },
+  {
+   "kind": "native",
+   "mod": "hub_portal",
+   "name": "hub_portal.record_b",
+   "status": "moved",
+   "old_va": "0x1402fa102",
+   "offset": null,
+   "size": 6,
+   "original": "c70068616c6c",
+   "candidates": [
+    "0x1402f8ee2"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 3/10 placed it here",
+   "delta": "-0x1220"
+  },
+  {
+   "kind": "native",
+   "mod": "hub_portal",
+   "name": "hub_portal.preview_hall",
+   "status": "ambiguous",
+   "old_va": "0x1404835b1",
+   "offset": null,
+   "size": 6,
+   "original": "813968616c6c",
+   "candidates": [
+    "0x141994cd1",
+    "0x141993b7c",
+    "0x141992d34",
+    "0x14189428b",
+    "0x14010a00f",
+    "0x1402290e1",
+    "0x14031426d",
+    "0x140377b8a"
+   ],
+   "evidence": "8 normalized matches, no anchor disambiguated them",
+   "delta": "+0x1511720"
+  },
+  {
+   "kind": "native",
+   "mod": "look",
+   "name": "look.command",
+   "status": "ambiguous",
+   "old_va": "0x143246c9b",
+   "offset": null,
+   "size": 5,
+   "original": "e960000000",
+   "candidates": [
+    "0x140001012",
+    "0x14000110e",
+    "0x140001135",
+    "0x14000126c",
+    "0x140001372",
+    "0x1400013b3",
+    "0x1400013c2",
+    "0x1400013d3"
+   ],
+   "evidence": "8 normalized matches, no anchor disambiguated them",
+   "delta": "-0x3245c89"
+  },
+  {
+   "kind": "native",
+   "mod": "slash-prefix",
+   "name": "slash_prefix.router",
+   "status": "moved",
+   "old_va": "0x14007898b",
+   "offset": null,
+   "size": 6,
+   "original": "4889c64889d7",
+   "candidates": [
+    "0x140078f0b"
+   ],
+   "evidence": "unique normalized match with \u00b116-byte context",
+   "delta": "+0x580"
+  },
+  {
+   "kind": "native",
+   "mod": "slash-prefix",
+   "name": "slash_prefix.tick",
+   "status": "not_found",
+   "old_va": "0x1403434ef",
+   "offset": null,
+   "size": 7,
+   "original": "498b8ff0d60000",
+   "candidates": [],
+   "evidence": "no normalized match in the new image (bytes changed)",
+   "delta": null
+  },
+  {
+   "kind": "native",
+   "mod": "styled-chat-format",
+   "name": "styled_chat_format.format",
+   "status": "moved",
+   "old_va": "0x14038eb06",
+   "offset": null,
+   "size": 5,
+   "original": "e8c5582b02",
+   "candidates": [
+    "0x14038dd46"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 5/10 placed it here",
+   "delta": "-0xdc0"
+  },
+  {
+   "kind": "native",
+   "mod": "summon-1602",
+   "name": "summon_1602.dot_s",
+   "status": "moved",
+   "old_va": "0x14003fb7c",
+   "offset": null,
+   "size": 6,
+   "original": "4c89f94889fa",
+   "candidates": [
+    "0x14003fc1c"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 10/10 placed it here",
+   "delta": "+0xa0"
+  },
+  {
+   "kind": "native",
+   "mod": "tp-command",
+   "name": "tp_command.chat",
+   "status": "moved",
+   "old_va": "0x140078982",
+   "offset": null,
+   "size": 9,
+   "original": "4885d20f845d040000",
+   "candidates": [
+    "0x140078f02"
+   ],
+   "evidence": "unique normalized match with \u00b116-byte context",
+   "delta": "+0x580"
+  },
+  {
+   "kind": "native",
+   "mod": "v-trigger",
+   "name": "v_trigger.vanish",
+   "status": "not_found",
+   "old_va": "0x14006cf7c",
+   "offset": null,
+   "size": 15,
+   "original": "4183bc2428830000ff0f84ad120000",
+   "candidates": [],
+   "evidence": "no normalized match in the new image (bytes changed)",
+   "delta": null
+  },
+  {
+   "kind": "native",
+   "mod": "chat-notice",
+   "name": "chat_notice.dispatch",
+   "status": "ambiguous",
+   "old_va": "0x1403d4c51",
+   "offset": null,
+   "size": 8,
+   "original": "4c8bac24d8000000",
+   "candidates": [
+    "0x142460a65",
+    "0x1421ebd23",
+    "0x142196cbf",
+    "0x141e79210",
+    "0x141d525de",
+    "0x141d4f2e0",
+    "0x141baa09c",
+    "0x141b333ef"
+   ],
+   "evidence": "8 normalized matches, no anchor disambiguated them",
+   "delta": "+0x208be14"
+  },
+  {
+   "kind": "native",
+   "mod": "hub-night-vision",
+   "name": "hub_night_vision.hall_effect",
+   "status": "not_found",
+   "old_va": "0x1403434e6",
+   "offset": null,
+   "size": 9,
+   "original": "f3410f118fdc9d0100",
+   "candidates": [],
+   "evidence": "no normalized match in the new image (bytes changed)",
+   "delta": null
+  },
+  {
+   "kind": "native",
+   "mod": "hub-online-list-style",
+   "name": "hub_online_list_style.self_name",
+   "status": "moved",
+   "old_va": "0x1400b9b29",
+   "offset": null,
+   "size": 5,
+   "original": "e82264c900",
+   "candidates": [
+    "0x1400b99c9"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 3/10 placed it here",
+   "delta": "-0x160"
+  },
+  {
+   "kind": "native",
+   "mod": "hub-snowman",
+   "name": "hub_snowman.hall_gate",
+   "status": "cave",
+   "old_va": "0x142e3c660",
+   "offset": null,
+   "size": 64,
+   "original": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "candidates": [],
+   "evidence": "zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta",
+   "delta": null
+  },
+  {
+   "kind": "native",
+   "mod": "hub-snowman",
+   "name": "hub_snowman.rightclick",
+   "status": "moved",
+   "old_va": "0x14038cb42",
+   "offset": null,
+   "size": 5,
+   "original": "e8e9a84000",
+   "candidates": [
+    "0x14038bd72"
+   ],
+   "evidence": "8 normalized matches; context k-mer vote 4/10 placed it here",
+   "delta": "-0xdd0"
+  },
+  {
+   "kind": "native",
+   "mod": "hub-speed",
+   "name": "hub_speed.chat",
+   "status": "moved",
+   "old_va": "0x14007899a",
+   "offset": null,
+   "size": 5,
+   "original": "e811773800",
+   "candidates": [
+    "0x140078f1a"
+   ],
+   "evidence": "unique normalized match with \u00b116-byte context",
+   "delta": "+0x580"
+  },
+  {
+   "kind": "native",
+   "mod": "hub-speed",
+   "name": "hub_speed.stat",
+   "status": "not_found",
+   "old_va": "0x1403434dd",
+   "offset": null,
+   "size": 9,
+   "original": "f3410f1187d89d0100",
+   "candidates": [],
+   "evidence": "no normalized match in the new image (bytes changed)",
+   "delta": null
+  }
+ ],
+ "data": [
+  {
+   "kind": "data",
+   "mod": "chat_notice",
+   "name": "EXT_MARKER_TABLE",
+   "status": "ambiguous",
+   "old_va": "0x14262e818",
+   "offset": null,
+   "size": 128,
+   "original": "4d29c74531c9eb21758e49ffc14d39f94c89c8ba00000000480f44c24c0f45ca4d89cc4d01ec4989c14d89c54d89e84d89e54939df0f8575ffffff4d39c64d0f47c64889f24c29c24885db0f84ab0000004189db4183e3034883fb044c8b65004c8b6df80f83a60000004531c031c0e9e90000004989f04983e0fc4531c931c0",
+   "candidates": [
+    "0x14262c175",
+    "0x14262bf61",
+    "0x14262bed9",
+    "0x14262aaf9",
+    "0x14262aa19"
+   ],
+   "evidence": "zero runs exist but none at the delta-shifted address 0x14262e818 (nearest 0x14262c175)",
+   "delta": null
+  },
+  {
+   "kind": "data",
+   "mod": "chat_notice",
+   "name": "EXT_MARKER_RET",
+   "status": "ambiguous",
+   "old_va": "0x14262e898",
+   "offset": null,
+   "size": 1,
+   "original": "4c",
+   "candidates": [
+    "0x14262c175",
+    "0x14262bf61",
+    "0x14262bed9",
+    "0x14262aaf9",
+    "0x14262aa19"
+   ],
+   "evidence": "zero runs exist but none at the delta-shifted address 0x14262e898 (nearest 0x14262c175)",
+   "delta": null
+  },
+  {
+   "kind": "data",
+   "mod": "hub_snowman",
+   "name": "HALL_GATE",
+   "status": "ambiguous",
+   "old_va": "0x14262e8a0",
+   "offset": null,
+   "size": 15,
+   "original": "470fb61c0a430fb65c0a014c0fabd8",
+   "candidates": [
+    "0x14262c175",
+    "0x14262bf61",
+    "0x14262bed9",
+    "0x14262aaf9",
+    "0x14262aa19"
+   ],
+   "evidence": "zero runs exist but none at the delta-shifted address 0x14262e8a0 (nearest 0x14262c175)",
+   "delta": null
+  }
+ ],
+ "summary": {
+  "moved": 65,
+  "ambiguous": 12,
+  "cave": 70,
+  "not_found": 11,
+  "unchanged": 15
+ },
+ "protocol": {
+  "old_pool": {
+   "va": "0x14237db47",
+   "length": 1
+  },
+  "new_pool": null,
+  "pool_segments": [],
+  "panic_segments": [],
+  "panic_variants": [],
+  "build_numbers": {
+   "1602": [
+    {
+     "text": "2026122103",
+     "va": "0x142e3c84e"
+    },
+    {
+     "text": "2026122103",
+     "va": "0x142fa2fc9"
+    }
+   ],
+   "new": [
+    {
+     "text": "2026122301",
+     "va": "0x142e6502e"
+    }
+   ]
+  },
+  "vocabulary": {}
+ },
+ "strings": {
+  "common": 106402,
+  "old_only": 3179,
+  "new_only": 3165,
+  "old_only_sample": [
+   "                                                                                                                                /deps/registry/src/index.crates.io-1949cf8c6b5b557f/smol_str-0.2.2/src/lib.rs",
+   "                                manually configured proxy/deps/registry/src/index.crates.io-1949cf8c6b5b557f/ureq-3.6.0/src/unversioned/transport/mod.rs",
+   "                (e",
+   "                /deps/registry/src/index.crates.io-1949cf8c6b5b557f/rustls-pki-types-1.16.0/src/pem.rs",
+   "                0",
+   "                Rv",
+   "                yb1",
+   "        .     ...  .+.   .+... ...   ... .....    .     .    ....  ...   ",
+   "     +  .     .  . .     .               .  +   0",
+   "     xx       xo     xxxo     xooo   xxxooo   xooooo   xxxxxo  ",
+   "    ..        ..  .. .   ..+   .. .           ..",
+   "    x      xooox    xo#oox  xoo##ox  xoo#oox   xxxxx   xxoxoxx  xxxxxxx @",
+   "   ...      ..    ..           ....       .     X",
+   "   ....      ..    .              .      .....  ",
+   "   xxxx    xo##ox  xo#  #ox xo    ox",
+   "  /deps/registry/src/index.crates.io-1949cf8c6b5b557f/ureq-proto-0.7.2/src/util.rs",
+   "  gzip header field too longincomplete deflate streamcorrupt deflate streameventssrc/multiplayer/launch.rs",
+   " !\"#$%&'()*+-./01",
+   " !\"#$%/deps/registry/src/index.crates.io-1949cf8c6b5b557f/symphonia-codec-aac-0.5.5/src/adts.rs",
+   " A/deps/registry/src/index.crates.io-1949cf8c6b5b557f/rodio-0.23.0/src/buffer.rs",
+   " B33s?",
+   " H;\\$@",
+   " HcL$tH1",
+   " L9d$ tSC",
+   " L;l$@u"
+  ],
+  "new_only_sample": [
+   "                                                                                                                                /cargo-target/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/smol_str-0.2.2/src/lib.rs",
+   "                                manually configured proxy/cargo-target/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ureq-3.6.0/src/unversioned/transport/mod.rs",
+   "                /cargo-target/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rustls-pki-types-1.16.0/src/pem.rs",
+   "                R$",
+   "                fwC",
+   "        .     ...  .+.   .+... ...   ... .....    .     .    ....  ...  ",
+   "     +  .     .  . .     .               .  +   ",
+   "    ..        ..  .. .   ..+   .. .           ..8sqB",
+   "    output.len()%A",
+   "   ...      ..    ..           ....       .     ",
+   "   ....      ..    .              .      .....  XtqB",
+   "  /cargo-target/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ureq-proto-0.7.2/src/util.rs",
+   "  gzip header field too longa scoped thread panickedsrc/signs/appearance.rs",
+   " !\"#$%&'()*+-./01src/dims/deck.rs",
+   " !\"#$%/cargo-target/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/symphonia-codec-aac-0.5.5/src/adts.rs",
+   " 9D$0tmffff.",
+   " Aassertion failed: self.filled >= old_filled/cargo-target/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/png-0.18.1/src/decoder/unfiltering_buffer.rs",
+   " H9l$Xt-f",
+   " H;\\$X",
+   " H;l$`",
+   " HcL$hH1",
+   " L9d$ tHC",
+   " L9d$Hu",
+   " L;L$X",
+   " L;l$0u"
+  ]
+ }
+}

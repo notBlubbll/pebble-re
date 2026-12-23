@@ -110,6 +110,12 @@ REGISTRY = {
     "2103": Build("2103", 2026122103,
                   "3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada",
                   1797845317, 54910976),
+    # 2301 (2026-12-23, from Pebble-Windows-x64_2026122301.zip): registered
+    # first, ports follow - mods without a 2301 table are skipped, not built
+    # from another build's constants.
+    "2301": Build("2301", 2026122301,
+                  "ec7ed14379ee84d9fa2684b31b2817c207dcaa89b9f1ca7c01dda2d5c5a119d9",
+                  1798014926, 54808064),
 }
 
 
