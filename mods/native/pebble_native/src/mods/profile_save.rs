@@ -43,7 +43,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::game;
-use crate::{Context, Entry, Hook, JmpContext, ACTION_CALL_ORIGINAL, ACTION_RETURN};
+use crate::{Entry, Hook, JmpContext, ACTION_CONTINUE, ACTION_RETURN};
 
 pub const MOD_NAME: &str = "profile-save";
 
@@ -375,25 +375,32 @@ pub unsafe extern "C" fn pebble_handler_profile_save_capture(
     crate::ACTION_CONTINUE
 }
 
-/// Send hook: entry of the `ClientMessage` serializer. `rcx` is the message
-/// pointer, `rdx` the serde writer.
+/// Send hook: entry of the `ClientMessage` serializer (an `Entry::Jmp` hook).
+/// The jmp trampoline passes the full register state: `rcx` at the hook site
+/// (the message pointer) is `ctx.rcx`, the serde writer is `ctx.rdx`; the
+/// handler's second parameter is the hook site's `rsi`, which this hook does
+/// not use.
 #[no_mangle]
 pub unsafe extern "C" fn pebble_handler_profile_save_send(
-    ctx: *mut Context,
-    message: *mut u8,
+    ctx: *mut JmpContext,
+    _rsi: *mut u8,
 ) -> u32 {
-    if ctx.is_null() || message.is_null() {
-        return ACTION_CALL_ORIGINAL;
+    if ctx.is_null() {
+        return ACTION_CONTINUE;
+    }
+    let state = &mut *ctx;
+    let message = state.rcx as *const u8;
+    if message.is_null() {
+        return ACTION_CONTINUE;
     }
     let tag = core::ptr::read_unaligned(message as *const u64);
     if tag != POSE_MOTION_TAG_2103 {
-        return ACTION_CALL_ORIGINAL;
+        return ACTION_CONTINUE;
     }
     if IN_HOOK.swap(true, Ordering::SeqCst) {
         // A nested serialization (our own page): let it run normally.
-        return ACTION_CALL_ORIGINAL;
+        return ACTION_CONTINUE;
     }
-    let state = &mut *ctx;
     let sent = upload_one_page(state.rdx);
     IN_HOOK.store(false, Ordering::SeqCst);
     if sent {
@@ -401,7 +408,7 @@ pub unsafe extern "C" fn pebble_handler_profile_save_send(
         state.rax = 0;
         ACTION_RETURN
     } else {
-        ACTION_CALL_ORIGINAL
+        ACTION_CONTINUE
     }
 }
 
