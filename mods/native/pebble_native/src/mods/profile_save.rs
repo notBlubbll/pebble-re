@@ -372,9 +372,13 @@ macro_rules! probe {
     };
 }
 
-/// Prologue shared by every probed function (`push r15..rdi`, 12 bytes).
+/// Prologue shared by every probed function: the complete callee-saved
+/// register save (`push r15; r14; r13; r12; rsi; rdi; rbp; rbx`, 12 bytes).
+/// It must be the *whole* save: the epilogue (`0x14024BB15` for
+/// `0x14024B360`) pops all eight, so a shorter displaced prefix would leave
+/// the stack 16 bytes short.
 pub const PROBE_PUSHES_2103: &[u8] =
-    &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57];
+    &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53];
 
 probe!(
     PEBBLE_PROFILE_SAVE_PROBE_CHECKPOINT_WORKER,
@@ -855,6 +859,28 @@ mod tests {
     fn the_send_prologue_is_position_independent() {
         // push r15 / push r14 / push r12: no RIP-relative operand, no branch.
         assert_eq!(SEND_ORIGINAL_2103, &[0x41, 0x57, 0x41, 0x56, 0x41, 0x54]);
+    }
+
+    #[test]
+    fn the_probe_prefix_is_the_whole_register_save() {
+        // push r15, r12, r13, r12, rsi, rdi, rbp, rbx: the 0x14024B360
+        // epilogue (0x14024BB15) pops all eight.
+        assert_eq!(PROBE_PUSHES_2103,
+                   &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
+                     0x56, 0x57, 0x55, 0x53]);
+        for hook in registry() {
+            if hook.id.starts_with("profile_save.probe.") {
+                match hook.entry {
+                    Entry::Function { resume } => assert_eq!(
+                        resume,
+                        hook.hook_va + PROBE_PUSHES_2103.len(),
+                        "{}",
+                        hook.id
+                    ),
+                    _ => panic!("{} is not a function entry", hook.id),
+                }
+            }
+        }
     }
 
     #[test]
