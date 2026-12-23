@@ -4035,12 +4035,17 @@ def harvest_book_dimensions(pages):
         announce_book_dimension(dim_key)
 
 
-def realm_catalog():
-    """Return the dimension entries the local server exposes to the client."""
-    keys = list(dict.fromkeys(FEATURED_DIMENSIONS +
+def dimension_directory_keys():
+    """The public dimension keys the client is shown (featured + known ones)."""
+    return list(dict.fromkeys(FEATURED_DIMENSIONS +
                 [key[10:] for key in REALMS if key.startswith("dimension:")
                  and not is_creative_home_key(key[10:])]))[:64]
-    return [dimension_info({"kind": "dimension", "key": key}) for key in keys]
+
+
+def realm_catalog():
+    """Return the dimension entries the local server exposes to the client."""
+    return [dimension_info({"kind": "dimension", "key": key})
+            for key in dimension_directory_keys()]
 
 
 def send_realm_list(c, state=None):
@@ -6608,8 +6613,9 @@ def accept_teleport(c, state, requester_id):
 # one ping whose nonce is "PBSTATS\x01". The real server answers with a
 # ServerStatus record - {"players_7d":N,"dimensions":N,"blocks_mined":N}, no
 # type field - and closes. This server keeps the numbers in its own state dir
-# (there is no SQL here): players last seen in 7 days, realms created, and a
-# cumulative counter of removed blocks.
+# (there is no SQL here): accounts last seen in 7 days, the size of the
+# dimension directory (what list_realms lists), and a cumulative counter of
+# block breaks (cells that become air).
 SERVER_STATUS_PROBE_NONCE = 0x5042535441545301
 SERVER_STATUS_CACHE_SECONDS = 10.0
 SERVER_STATUS_STATE_PATH = os.path.join(STATE, "server-status.json")
@@ -6680,7 +6686,7 @@ def _server_status_blocks(record):
 
 
 def add_blocks_mined(count):
-    """Count accepted state-0 edit_blocks entries (the removed-block counter)."""
+    """Count block breaks: edit_blocks cells that became air in one frame."""
     if type(count) is not int or count <= 0:
         return
     with lock:
@@ -6699,18 +6705,9 @@ def _server_status_override(field):
         return None
 
 
-def _count_realms():
-    names = set()
-    try:
-        for name in os.listdir(STATE):
-            if (name == "hall" or name.startswith("home_") or name.startswith("realm_")) \
-                    and os.path.isdir(os.path.join(STATE, name)):
-                names.add(name)
-    except OSError:
-        pass
-    for key in REALMS:
-        names.add(realm_dir_name(key))
-    return len(names)
+def _count_dimensions():
+    """The size of the dimension directory the client is shown (list_realms)."""
+    return len(dimension_directory_keys())
 
 
 def server_status_record():
@@ -6735,7 +6732,7 @@ def server_status_record():
                            else sum(1 for seen in players.values()
                                     if isinstance(seen, (int, float)) and seen >= cutoff)),
             "dimensions": (overrides["DIMENSIONS"] if overrides["DIMENSIONS"] is not None
-                           else _count_realms()),
+                           else _count_dimensions()),
             "blocks_mined": (overrides["BLOCKS_MINED"] if overrides["BLOCKS_MINED"] is not None
                              else blocks),
         }
@@ -8249,7 +8246,10 @@ def handle(c, addr):
                                         corrected.append(above_edit)
                                         continue
                             corrected.append(edit)
-                            if edit["state"] == 0:
+                            # A break is a cell becoming air. The client repeats
+                            # its edits after a reconnect; air sent again for a
+                            # cell that is already air is not another break.
+                            if edit["state"] == 0 and prev != 0:
                                 mined += 1
                         if stale_previous:
                             log(f"{stale_previous} edit(s) carried a stale 'o' "
