@@ -228,6 +228,7 @@ class DefaultAndBuildTests(unittest.TestCase):
              "builds": ["1602"], "exclude_patches": []},
             {"id": "new.hook", "mod": "other", "entry": "function", "default": True,
              "builds": ["2001"], "resume_va": "0x140000006",
+             "original": "415741564155",
              "original_export": "PEBBLE_ORIGINAL_NEW", "exclude_patches": []},
         ]}
 
@@ -501,6 +502,77 @@ class JmpTrampolineTests(unittest.TestCase):
         result = self.emulate(0, patch=(bytes.fromhex("4883c408"),
                                         bytes.fromhex("4883c400")))
         self.assertEqual(result["handler_rsp_mod16"], 8, result)
+
+
+class PositionIndependenceTests(unittest.TestCase):
+    """check_displaced: a displaced stream must be replayable from the sled."""
+
+    def test_rip_relative_stream_is_rejected(self):
+        # The old profile_save.send hook: `jmp qword [rip+0xdf25a2]`, the send
+        # import thunk.  Replayed at the sled it jumped into invalid memory.
+        with self.assertRaisesRegex(native_mods.NativeModError, "rip-relative"):
+            native_mods.check_displaced("profile_save.send", "ff25a225df00")
+
+    def test_short_branch_is_rejected(self):
+        with self.assertRaisesRegex(native_mods.NativeModError, "short branch"):
+            native_mods.check_displaced("short.hook", "eb0590909090")
+
+    def test_truncated_stream_is_rejected(self):
+        with self.assertRaisesRegex(native_mods.NativeModError, "whole instructions"):
+            native_mods.check_displaced("short.hook", "488b")
+
+    def test_unknown_opcode_fails_closed_in_the_fallback(self):
+        # 0x62 is an EVEX prefix the minimal decoder does not implement.
+        with self.assertRaises(native_mods.NativeModError):
+            native_mods._decode_minimal(bytes.fromhex("62f17c48"))
+
+    def test_rel32_branch_is_allowed_and_relocated(self):
+        hook, target, sled = 0x14007899F, 0x140078DE5, 0x142B00000
+        original = bytes.fromhex("84c0") + b"\x0f\x85" + struct.pack("<i", target - (hook + 8))
+        native_mods.check_displaced("back_command.chat", original.hex())
+        continuation = native_mods.make_continuation(
+            original, hook + len(original), sled, source_va=hook)
+        delta = struct.unpack_from("<i", continuation, 4)[0]
+        self.assertEqual(sled + 8 + delta, target)
+
+    def test_branch_into_the_displaced_stream_is_refused(self):
+        hook, sled = 0x140000000, 0x142B00000
+        original = b"\x90\xe9" + struct.pack("<i", -6)  # jmp hook+1
+        with self.assertRaisesRegex(native_mods.NativeModError, "displaced stream"):
+            native_mods.make_continuation(original, hook + 7, sled, source_va=hook)
+
+    def _displaced_hooks(self):
+        for hook in native_mods.load_manifest(build="2103")["hooks"]:
+            if hook.get("entry", "call") in ("jmp", "function"):
+                if native_mods.hook_applies(hook, "2103"):
+                    yield hook
+
+    def test_every_merged_2103_hook_passes_the_position_check(self):
+        hooks = list(self._displaced_hooks())
+        self.assertTrue(hooks, "no displaced hooks in the merged manifest")
+        for hook in hooks:
+            with self.subTest(hook=hook["id"]):
+                native_mods.check_displaced(hook["id"], hook["original"])
+
+    def test_fallback_decoder_agrees_with_capstone_on_the_merged_manifest(self):
+        try:
+            import capstone
+        except ImportError:
+            self.skipTest("capstone not installed")
+        for hook in self._displaced_hooks():
+            with self.subTest(hook=hook["id"]):
+                data = bytes.fromhex(hook["original"])
+                self.assertEqual(native_mods._decode_minimal(data),
+                                 native_mods._decode_capstone(data, capstone))
+
+    def test_hook_entry_rejects_the_old_thunk(self):
+        hook = {"id": "profile_save.send", "entry": "jmp", "mod": "profile-save",
+                "original": "ff25a225df00", "hook_va": "0x141211DD0",
+                "resume_va": "0x141211DD6", "skip_va": "0x141211DD6",
+                "trampoline_export": "PEBBLE_TRAMP_X",
+                "original_export": "A", "skip_export": "B"}
+        with self.assertRaisesRegex(native_mods.NativeModError, "profile_save.send"):
+            native_mods.select(["profile_save.send"], {"hooks": [hook]}, build="2103")
 
 
 if __name__ == "__main__":

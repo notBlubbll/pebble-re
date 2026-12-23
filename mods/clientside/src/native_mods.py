@@ -99,6 +99,11 @@ def hook_entry(hook):
     Entry kinds: ``call`` (default), ``function`` (function entry) and ``jmp``
     (mid-function, dynamically aligned trampoline).  Raising here means the
     launcher fails before starting a game, not after.
+
+    For ``jmp`` and ``function`` entries the displaced bytes are checked for
+    position independence when the hook is selected (:func:`select`): they are
+    replayed from the continuation sled, which lives at a different address
+    than the hook site.
     """
     kind = hook.get("entry", "call")
     if kind not in ENTRY_FIELDS:
@@ -110,6 +115,230 @@ def hook_entry(hook):
         raise NativeModError(
             f"{hook.get('id', '?')}: entry {kind!r} needs {', '.join(missing)}")
     return kind
+
+
+# ---------------------------------------------------------------------------
+# Position independence of the displaced instruction stream
+# ---------------------------------------------------------------------------
+#
+# A `jmp` or `function` hook's displaced instructions are replayed by the
+# continuation sled, which the launcher builds at a *different* address.  A
+# rip-relative operand or a rel8 branch copied verbatim would therefore refer to
+# the wrong place and jump into invalid memory (the 2103 `profile_save.send`
+# startup crash hooked the `jmp qword [rip+...]` send thunk this way).
+# rel32 branches are re-encoded by `make_continuation` for the sled address, so
+# they are allowed; everything else is rejected here, before a game starts.
+
+
+def _branch_kind(data, offset, size, has_immediate):
+    """``"rel8"``, ``"rel32"``, ``"other"`` or ``None`` for one instruction."""
+    if not has_immediate:
+        return None  # indirect branch: no address baked into the bytes
+    opcode = data[offset]
+    if opcode in (0xEB, 0xE0, 0xE1, 0xE2, 0xE3) or 0x70 <= opcode <= 0x7F:
+        return "rel8"
+    if opcode in (0xE8, 0xE9):
+        return "rel32"
+    if opcode == 0x0F and offset + 1 < len(data) and 0x80 <= data[offset + 1] <= 0x8F:
+        return "rel32"
+    return "other"
+
+
+def decode_stream(data):
+    """Decode ``data`` into ``[(offset, size, rip_relative, branch)]``.
+
+    ``branch`` is ``None`` for non-branch instructions, ``"rel8"``/``"rel32"``
+    for a direct branch/call and ``"other"`` for a direct branch form this
+    check does not know.  Raises :class:`NativeModError` when the bytes do not
+    decode to whole instructions covering exactly ``len(data)``.
+    """
+    data = bytes(data)
+    if not data:
+        raise NativeModError("empty instruction stream")
+    try:
+        import capstone
+    except ImportError:
+        capstone = None
+    if capstone is not None:
+        return _decode_capstone(data, capstone)
+    return _decode_minimal(data)
+
+
+def _decode_capstone(data, capstone):
+    x86 = capstone.x86
+    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+    md.detail = True
+    out = []
+    for ins in md.disasm(data, 0):
+        rip = any(op.type == x86.X86_OP_MEM and op.mem.base == x86.X86_REG_RIP
+                  for op in ins.operands)
+        is_branch = ins.group(capstone.CS_GRP_JUMP) or ins.group(capstone.CS_GRP_CALL)
+        has_immediate = any(op.type == x86.X86_OP_IMM for op in ins.operands)
+        branch = _branch_kind(data, ins.address, ins.size, is_branch and has_immediate)
+        out.append((ins.address, ins.size, rip, branch))
+    if not out or sum(size for _, size, _, _ in out) != len(data):
+        raise NativeModError(
+            f"does not decode to whole instructions ({len(data)} bytes)")
+    return out
+
+
+def _modrm(data, offset):
+    """Advance past a ModRM (and SIB/disp); return ``(offset, rip_relative)``."""
+    if offset >= len(data):
+        raise NativeModError("truncated ModRM")
+    modrm = data[offset]
+    offset += 1
+    mod, rm = modrm >> 6, modrm & 7
+    rip = False
+    if mod == 3:
+        return offset, False
+    if rm == 4:  # SIB
+        if offset >= len(data):
+            raise NativeModError("truncated SIB")
+        base = data[offset] & 7
+        offset += 1
+        if mod == 0 and base == 5:
+            offset += 4
+        elif mod == 1:
+            offset += 1
+        elif mod == 2:
+            offset += 4
+    elif mod == 0 and rm == 5:
+        rip = True
+        offset += 4
+    elif mod == 1:
+        offset += 1
+    elif mod == 2:
+        offset += 4
+    if offset > len(data):
+        raise NativeModError("truncated displacement")
+    return offset, rip
+
+
+# One-byte opcodes with a ModRM and no immediate.
+_MODRM_ONLY = frozenset((
+    0x01, 0x03, 0x09, 0x0B, 0x11, 0x13, 0x19, 0x1B, 0x21, 0x23, 0x29, 0x2B,
+    0x31, 0x33, 0x39, 0x3B, 0x63, 0x84, 0x85, 0x87, 0x88, 0x89, 0x8A, 0x8B,
+    0x8D, 0xD1, 0xD3, 0xFE, 0xFF,
+))
+# One-byte opcodes with a ModRM and a 4-byte immediate.
+_MODRM_IMM32 = frozenset((0x69, 0x81, 0xC7))
+# One-byte opcodes with a ModRM and a 1-byte immediate.
+_MODRM_IMM8 = frozenset((0x83, 0xC1, 0xC6))
+
+
+def _decode_minimal(data):
+    """Conservative length/ModRM decoder used when capstone is unavailable.
+
+    It understands the instruction forms a displaced hook stream uses
+    (pushes/pops, plain ``mov``/``lea``/arithmetic with ModRM, immediates and
+    direct branches).  Anything else raises, i.e. it fails closed.
+    """
+    out = []
+    offset = 0
+    n = len(data)
+    while offset < n:
+        start = offset
+        rex = 0
+        while offset < n:
+            byte = data[offset]
+            if byte in (0x66, 0x67, 0xF0, 0xF2, 0xF3, 0x2E, 0x36, 0x3E, 0x26, 0x64, 0x65):
+                offset += 1
+            elif 0x40 <= byte <= 0x4F:
+                rex = byte
+                offset += 1
+            else:
+                break
+        if offset >= n:
+            raise NativeModError("truncated instruction")
+        opcode = data[offset]
+        offset += 1
+        rip = False
+        branch = None
+        if opcode == 0x0F:
+            if offset >= n:
+                raise NativeModError("truncated two-byte opcode")
+            second = data[offset]
+            offset += 1
+            if 0x80 <= second <= 0x8F:
+                branch = "rel32"
+                offset += 4
+            elif second in (0x1F, 0x10, 0x11, 0x28, 0x29, 0x54, 0x57, 0x6F,
+                            0x7F, 0xB6, 0xB7, 0xBE, 0xBF, 0xC2, 0xC6, 0xEF):
+                offset, rip = _modrm(data, offset)
+            else:
+                raise NativeModError(f"unsupported opcode 0f {second:02x}")
+        elif opcode in (0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x57,
+                        0x58, 0x59, 0x5A, 0x5B, 0x5C, 0x5D, 0x5E, 0x5F,
+                        0x90, 0xC3, 0xCC, 0x98, 0x99, 0xF8, 0xFC, 0xFD):
+            pass
+        elif opcode in (0xE8, 0xE9):
+            branch = "rel32"
+            offset += 4
+        elif opcode == 0xEB or 0x70 <= opcode <= 0x7F or 0xE0 <= opcode <= 0xE3:
+            branch = "rel8"
+            offset += 1
+        elif opcode == 0x68:
+            offset += 4
+        elif opcode == 0x6A or opcode == 0xA8:
+            offset += 1
+        elif opcode == 0xA9:
+            offset += 4
+        elif 0xB0 <= opcode <= 0xB7:
+            offset += 1
+        elif 0xB8 <= opcode <= 0xBF:
+            offset += 8 if rex & 0x08 else 4
+        elif opcode in _MODRM_ONLY:
+            offset, rip = _modrm(data, offset)
+        elif opcode in _MODRM_IMM32:
+            offset, rip = _modrm(data, offset)
+            offset += 4
+        elif opcode in _MODRM_IMM8:
+            offset, rip = _modrm(data, offset)
+            offset += 1
+        else:
+            raise NativeModError(f"unsupported opcode {opcode:02x}")
+        if offset > n:
+            raise NativeModError("truncated instruction")
+        out.append((start, offset - start, rip, branch))
+    return out
+
+
+def check_displaced(hook_id, original):
+    """Reject a displaced stream that cannot be replayed from the sled.
+
+    ``original`` is the manifest hex string.  Rejected: a rip-relative operand,
+    a rel8 branch or short jump, an unknown direct branch form, and a stream
+    that does not decode to whole instructions covering exactly its length.
+    A rel32 branch/call is allowed because :func:`make_continuation`
+    re-encodes it for the sled address.
+    """
+    if not isinstance(original, str) or not original:
+        raise NativeModError(f"{hook_id}: missing original bytes")
+    try:
+        data = bytes.fromhex(original)
+    except ValueError:
+        raise NativeModError(f"{hook_id}: original bytes are not hex") from None
+    try:
+        instructions = decode_stream(data)
+    except NativeModError as exc:
+        raise NativeModError(f"{hook_id}: displaced stream {exc}") from None
+    for offset, size, rip, branch in instructions:
+        if rip:
+            raise NativeModError(
+                f"{hook_id}: displaced instruction at +{offset:#x} "
+                f"({data[offset:offset + size].hex()}) is rip-relative; it cannot "
+                f"be replayed from the continuation sled - move the hook after it")
+        if branch == "rel8":
+            raise NativeModError(
+                f"{hook_id}: displaced instruction at +{offset:#x} "
+                f"({data[offset:offset + size].hex()}) is a short branch; it cannot "
+                f"be replayed from the continuation sled - move the hook after it")
+        if branch == "other":
+            raise NativeModError(
+                f"{hook_id}: displaced instruction at +{offset:#x} "
+                f"({data[offset:offset + size].hex()}) is an unsupported branch")
+    return instructions
 
 
 def hook_slots(hook):
@@ -362,7 +591,8 @@ def select(ids, manifest=None, build=None):
                 f"known: {', '.join(sorted(known)) or 'none'}")
         chosen = [known[hook_id] for hook_id in ids]
     for hook in chosen:
-        hook_entry(hook)
+        if hook_entry(hook) in ("jmp", "function"):
+            check_displaced(hook["id"], hook.get("original"))
     return chosen
 
 
@@ -426,31 +656,38 @@ def make_continuation(original, resume_va, sled_va, source_va=None):
     continue action replays the displaced instructions and resumes exactly
     like the assembly stub.  ``original`` must be position-independent
     (pushes, register moves, ``sub rsp, imm``, plain arithmetic); a
-    rip-relative instruction cannot be copied verbatim - move the hook after
-    it.
+    rip-relative instruction cannot be copied verbatim - ``check_displaced``
+    (run by ``hook_entry``) rejects it at plan time.
 
-    One relative form is relocated instead of refused: when the displaced
-    stream starts with a ``call rel32`` (``E8``) or ``jmp rel32`` (``E9``), the
-    instruction is re-encoded for its new address from ``source_va`` (the hook
-    site) so it still reaches the same target.  Without ``source_va`` such a
-    stream is an error, because the copied bytes would silently branch into
-    whatever lies ``target - hook + sled`` away from the sled.
+    Every ``rel32`` branch/call is re-encoded for the sled address from
+    ``source_va`` (the hook site) so it still reaches the same target; without
+    ``source_va`` such a stream is an error.  A branch into the displaced
+    stream itself is refused: the sled holds a copy at a different address, so
+    the original target no longer means the same instruction.
     """
     original = bytes(original)
     if len(original) < 5:
         raise NativeModError("a native hook needs at least 5 original bytes")
-    if original[0] in (0xE8, 0xE9):
+    patched = bytearray(original)
+    for offset, size, _rip, branch in decode_stream(original):
+        if branch != "rel32":
+            continue
         if source_va is None:
             raise NativeModError(
                 "a displaced rel32 branch needs source_va to be relocated")
-        target = source_va + 5 + struct.unpack_from("<i", original, 1)[0]
-        delta = target - (sled_va + 5)
+        target = source_va + offset + size + struct.unpack_from(
+            "<i", patched, offset + size - 4)[0]
+        if source_va <= target < source_va + len(original):
+            raise NativeModError(
+                f"displaced branch at +{offset:#x} targets the displaced stream "
+                f"itself ({target:#x}); move the hook")
+        delta = target - (sled_va + offset + size)
         if not -2**31 <= delta < 2**31:
             raise NativeModError(
                 f"relocated branch target {target:#x} is out of rel32 range "
                 f"of the sled {sled_va:#x}")
-        original = original[:1] + struct.pack("<i", delta) + original[5:]
-    return original + make_jump(sled_va + len(original), resume_va)
+        struct.pack_into("<i", patched, offset + size - 4, delta)
+    return bytes(patched) + make_jump(sled_va + len(original), resume_va)
 
 
 def export_rvas(dll=DLL):

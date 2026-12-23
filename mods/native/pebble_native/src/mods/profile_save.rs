@@ -4,13 +4,13 @@
 //! ## Why
 //!
 //! The 2103 client has the `save_progress` arm in its `ClientMessage`
-//! serializer (dispatch `0x141211dd0`, jump table `0x142e25030`, arm
-//! `0x14121560f`, table index 63 = tag 66) and the local checkpoint path
-//! serializes the whole progress JSON (`0x14133a210`, called from the tick's
-//! save worker `0x14024d8d4`), but a live 45-minute session never put a
+//! serializer (dispatch `0x141211DD0`, jump table `0x142E25030`, arm
+//! `0x14121560F`, table index 63 = tag 66) and the local checkpoint path
+//! serializes the whole progress JSON (`0x14133A210`, called from the tick's
+//! save worker `0x14024D8D4`), but a live 45-minute session never put a
 //! `save_progress` frame on the wire (see `.opencode-findings/2103/
-//! profile-save.md`). The uploader slot `client+0x69f0` is an `Option` that the
-//! save path only uses when it is `Some` (`0x14024d9eb`); the stock client
+//! profile-save.md`). The uploader slot `client+0x69F0` is an `Option` that the
+//! save path only uses when it is `Some` (`0x14024D9EB`); the stock client
 //! leaves it `None` for this flow, so the profile only reaches the local edit
 //! journal.
 //!
@@ -24,13 +24,15 @@
 //!   base64-encodes it and splits it into 7500-character pages - exactly the
 //!   page shape the older builds sent (`{"type":"save_progress","index",
 //!   "total","data"}`).
-//! * [`SEND_HOOK_2103`] sits on the `send` import thunk. Every whole frame is
-//!   inspected: the first `pose_motion` frame identifies the game socket, and
-//!   the pending save is written on that socket, one page per frame, at most
-//!   once per [`COOLDOWN_MS`], and immediately when a `leaving` frame is about
-//!   to go out. The frames go out through the real `send` pointer from the
-//!   IAT, on the same thread that was already writing the socket, so the byte
-//!   stream is never interleaved with another writer.
+//! * [`SEND_HOOK_2103`] is the `ClientMessage` serializer entry itself
+//!   (`0x141211DD0`), a function entry whose displaced prologue is three
+//!   `push`es - position independent. Every outgoing message of every
+//!   transport passes through it. When the message is a `pose_motion`
+//!   (tag 96) and a save is pending, the handler serializes one save page
+//!   through the client's own dispatch (a nested call with the same writer)
+//!   and returns to the caller instead of the pose. Half of the pose frames
+//!   are left alone, so poses keep flowing at the rate the server keeps
+//!   anyway.
 //!
 //! The page bytes are the client's serializer output, so what the server
 //! stores is exactly the profile an older build would have uploaded (modulo
@@ -41,7 +43,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::game;
-use crate::{Entry, Hook, JmpContext, ACTION_CONTINUE};
+use crate::{Entry, Hook, JmpContext, ACTION_CONTINUE, ACTION_SKIP};
 
 pub const MOD_NAME: &str = "profile-save";
 
@@ -52,7 +54,7 @@ pub const SEND_HOOK_ID: &str = "profile_save.send";
 // 2103 constants
 // ------------------------------------------------------------------------- //
 
-/// `mov rbx, qword [rsp+0xbe0]` right after `call 0x14133a210` (the progress
+/// `mov rbx, qword [rsp+0xbe0]` right after `call 0x14133A210` (the progress
 /// JSON serializer) in the checkpoint path.
 pub const CAPTURE_HOOK_2103: usize = 0x14024D8D9;
 pub const CAPTURE_ORIGINAL_2103: &[u8] =
@@ -64,15 +66,50 @@ pub const PROGRESS_STRING_OFFSET_2103: usize = 0xBE0;
 pub const PROGRESS_PTR_OFFSET_2103: usize = 0xBE8;
 pub const PROGRESS_LEN_OFFSET_2103: usize = 0xBF0;
 
-/// `send` import thunk: `jmp qword ptr [rip+0xdf25a2]`.
-pub const SEND_HOOK_2103: usize = 0x142643958;
-pub const SEND_ORIGINAL_2103: &[u8] = &[0xFF, 0x25, 0xA2, 0x25, 0xDF, 0x00];
-pub const SEND_RESUME_2103: usize = 0x14264395E;
-/// IAT slot holding the resolved `ws2_32!send`.
-pub const SEND_IAT_2103: usize = 0x143435F00;
+/// Entry of the `ClientMessage` JSON serializer (`mov rax,[rcx]; sub rax,3;
+/// jmp [0x142E25030 + rax*4]`).
+pub const SEND_HOOK_2103: usize = 0x141211DD0;
+/// `push r15; push r14; push r12` - the displaced prologue (position
+/// independent: no RIP-relative operand, no branch).
+pub const SEND_ORIGINAL_2103: &[u8] = &[0x41, 0x57, 0x41, 0x56, 0x41, 0x54];
+pub const SEND_RESUME_2103: usize = 0x141211DD6;
+/// The epilogue's bare `retn` (`0x141216D2E` does `xor eax,eax; add rsp,0x40;
+/// pop ...; retn`). `ACTION_SKIP` jumps here after a page was written: the
+/// prologue was never replayed, so `rsp` already points at the caller's return
+/// address and the `retn` returns exactly like the serializer would.
+pub const SEND_SKIP_2103: usize = 0x141216D3E;
+
+/// Return addresses of every `call 0x141211DD0` site in the image
+/// (`_re.xrefs_rip`). The handler only reads the message pointer when the
+/// return address is one of these.
+///
+/// | call | return | caller | evidence |
+/// |---|---|---|---|
+/// | `0x14002FC4E` | `0x14002FC53` | `0x14002FC00` | encoder wrapper; its caller `0x1401A70D0` reads a "creative-test:" realm token (private test connection) |
+/// | `0x14003B086` | `0x14003B08B` | `0x14003AEE0` | builds `drop_ground_item` (tag 141, arm `0x141213FD2`) - a real game message encoder |
+/// | `0x1411E0F6E` | `0x1411E0F73` | `0x1411E0F20` | generic encode-to-Vec helper, no direct caller (indirect/vtable) |
+/// | `0x14120B417` | `0x14120B41C` | `0x14120B3C0` | voice encoder (`src/multiplayer/voice.rs` panic location) |
+/// | `0x14120B5B7` | `0x14120B5BC` | `0x14120B560` | voice encoder (`src/multiplayer/voice.rs` panic location) |
+/// | `0x14120B7D7` | `0x14120B7DC` | `0x14120B780` | one-shot connection sender; the crash dump shows it serializing the static `PBSTATS` ping (tag 105 at `0x142E5F000`) |
+///
+/// No site is statically proven to be the `pose_motion` writer: the pose
+/// send is not a direct caller of the serializer (the client reaches the
+/// socket through indirection), so the allow-list is the complete call-site set
+/// and the `pose_motion` tag is the functional filter. The diagnostics tell a
+/// live run which site hits it.
+pub const ALLOWED_RETURNS_2103: &[usize] = &[
+    0x14002FC53,
+    0x14003B08B,
+    0x1411E0F73,
+    0x14120B41C,
+    0x14120B5BC,
+    0x14120B7DC,
+];
 
 /// `ClientMessage::PoseMotion` discriminant (dispatch table index 93 = tag 96).
 pub const POSE_MOTION_TAG_2103: u64 = 96;
+/// `ClientMessage::SaveProgress` discriminant (table index 63 = tag 66).
+pub const SAVE_PROGRESS_TAG_2103: u64 = 66;
 
 // ------------------------------------------------------------------------- //
 // page format
@@ -86,8 +123,10 @@ pub const PAGE_CHARS: usize = 7500;
 pub const MAX_PAGES: usize = 1000;
 /// Bound on the captured JSON: 4 MiB stores as <= ~750 pages.
 pub const MAX_JSON: usize = 4 * 1024 * 1024;
-/// Minimum time between two uploads of different saves.
+/// Minimum time between the starts of two uploads.
 pub const COOLDOWN_MS: u64 = 60_000;
+/// One in `POSE_STRIDE` pose frames carries a save page; the rest still pose.
+pub const POSE_STRIDE: u64 = 2;
 
 const BASE64: &[u8; 64] =
     b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -183,9 +222,9 @@ pub fn frame(index: usize, total: usize, page: &[u8]) -> Vec<u8> {
     out
 }
 
-/// All `save_progress` frames for one progress JSON, or `None` when it is too
-/// large to fit the page budget.
-pub fn frames_for_progress(json: &[u8]) -> Option<Vec<Vec<u8>>> {
+/// The base64 pages of one progress JSON, or `None` when it is too large to
+/// fit the page budget.
+pub fn pages_for_progress(json: &[u8]) -> Option<Vec<Vec<u8>>> {
     if json.is_empty() || json.len() > MAX_JSON {
         return None;
     }
@@ -194,13 +233,22 @@ pub fn frames_for_progress(json: &[u8]) -> Option<Vec<Vec<u8>>> {
     if total == 0 || total > MAX_PAGES {
         return None;
     }
-    let mut frames = Vec::with_capacity(total);
+    let mut pages = Vec::with_capacity(total);
     for index in 0..total {
         let start = index * PAGE_CHARS;
         let end = (start + PAGE_CHARS).min(encoded.len());
-        frames.push(frame(index, total, &encoded[start..end]));
+        pages.push(encoded[start..end].to_vec());
     }
-    Some(frames)
+    Some(pages)
+}
+
+/// All `save_progress` frames for one progress JSON (test seam / wire shape).
+pub fn frames_for_progress(json: &[u8]) -> Option<Vec<Vec<u8>>> {
+    let pages = pages_for_progress(json)?;
+    let total = pages.len();
+    Some(pages.iter().enumerate()
+        .map(|(index, page)| frame(index, total, page))
+        .collect())
 }
 
 fn fnv1a(data: &[u8]) -> u64 {
@@ -212,29 +260,79 @@ fn fnv1a(data: &[u8]) -> u64 {
     hash
 }
 
-fn contains(haystack: &[u8], needle: &[u8]) -> bool {
-    if needle.is_empty() || haystack.len() < needle.len() {
-        return false;
-    }
-    haystack.windows(needle.len()).any(|window| window == needle)
-}
-
 // ------------------------------------------------------------------------- //
 // shared state (capture runs on the game thread, send on the network thread)
 // ------------------------------------------------------------------------- //
 
 struct Save {
     generation: u64,
-    frames: Vec<Vec<u8>>,
+    pages: Arc<Vec<Vec<u8>>>,
 }
 
-static SAVE: Mutex<Option<Arc<Save>>> = Mutex::new(None);
+struct Upload {
+    generation: u64,
+    pages: Arc<Vec<Vec<u8>>>,
+    next: usize,
+}
+
+#[derive(Default)]
+struct State {
+    pending: Option<Save>,
+    upload: Option<Upload>,
+}
+
+static STATE: Mutex<State> = Mutex::new(State { pending: None, upload: None });
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 static SENT_GENERATION: AtomicU64 = AtomicU64::new(0);
 static LAST_SENT_MS: AtomicU64 = AtomicU64::new(0);
-static GAME_SOCKET: AtomicU64 = AtomicU64::new(0);
 static LAST_HASH: AtomicU64 = AtomicU64::new(0);
 static HAS_LAST_HASH: AtomicBool = AtomicBool::new(false);
+static IN_HOOK: AtomicBool = AtomicBool::new(false);
+static POSE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+// ------------------------------------------------------------------------- //
+// live diagnostics (read with cdb: `dq pebble_native!PEBBLE_PROFILE_SAVE_DBG_*`)
+// ------------------------------------------------------------------------- //
+
+/// Every capture-hook invocation.
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_CAPTURE_CALLS: AtomicU64 = AtomicU64::new(0);
+/// Captures that produced a pending save.
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_CAPTURE_ACCEPTED: AtomicU64 = AtomicU64::new(0);
+/// Captures rejected (Err sentinel, too large, unchanged hash or page budget).
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_CAPTURE_REJECTED: AtomicU64 = AtomicU64::new(0);
+/// `cap` of the last captured String (`usize::MAX` is the serializer's Err).
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_CAPTURE_LAST_CAP: AtomicU64 = AtomicU64::new(0);
+/// `len` of the last captured String.
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_CAPTURE_LAST_LEN: AtomicU64 = AtomicU64::new(0);
+/// Latest accepted save generation.
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_GENERATION: AtomicU64 = AtomicU64::new(0);
+/// Every send-hook invocation.
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_SEND_CALLS: AtomicU64 = AtomicU64::new(0);
+/// Send-hook calls whose return address is in the allow-list.
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_SEND_ALLOWED: AtomicU64 = AtomicU64::new(0);
+/// Send-hook calls whose message tag is `pose_motion`.
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_SEND_TAG_HITS: AtomicU64 = AtomicU64::new(0);
+/// `save_progress` pages actually written.
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_PAGES_SENT: AtomicU64 = AtomicU64::new(0);
+/// `rcx` (message pointer) of the last send-hook call.
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_LAST_RCX: AtomicU64 = AtomicU64::new(0);
+/// Return address of the last send-hook call.
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_LAST_RET: AtomicU64 = AtomicU64::new(0);
+/// Tag read from the last allow-listed message.
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_LAST_TAG: AtomicU64 = AtomicU64::new(0);
 
 #[link(name = "kernel32")]
 extern "system" {
@@ -245,58 +343,105 @@ fn now_ms() -> u64 {
     unsafe { GetTickCount64() }
 }
 
+/// Whether `ret` is one of the allow-listed serializer call sites.
+fn return_allowed(module_base: usize, ret: usize) -> bool {
+    if module_base == 0 {
+        return false;
+    }
+    let rva = ret.wrapping_sub(module_base);
+    ALLOWED_RETURNS_2103.iter().any(|&va| va - game::IMAGE_BASE == rva)
+}
+
+/// Cheap pointer sanity for the message and writer pointers.
+fn pointer_ok(ptr: u64) -> bool {
+    ptr >= 0x10000 && ptr & 7 == 0
+}
+
 /// Copy one serialized progress JSON into the pending save.
 fn capture(json: &[u8]) {
+    PEBBLE_PROFILE_SAVE_DBG_CAPTURE_CALLS.fetch_add(1, Ordering::Relaxed);
     let hash = fnv1a(json);
     if HAS_LAST_HASH.load(Ordering::Relaxed) && LAST_HASH.load(Ordering::Relaxed) == hash {
+        PEBBLE_PROFILE_SAVE_DBG_CAPTURE_REJECTED.fetch_add(1, Ordering::Relaxed);
         return;
     }
-    let Some(frames) = frames_for_progress(json) else { return };
+    let Some(pages) = pages_for_progress(json) else {
+        PEBBLE_PROFILE_SAVE_DBG_CAPTURE_REJECTED.fetch_add(1, Ordering::Relaxed);
+        return
+    };
     let generation = GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
-    if let Ok(mut slot) = SAVE.lock() {
-        *slot = Some(Arc::new(Save { generation, frames }));
+    if let Ok(mut state) = STATE.lock() {
+        state.pending = Some(Save { generation, pages: Arc::new(pages) });
     }
     LAST_HASH.store(hash, Ordering::Relaxed);
     HAS_LAST_HASH.store(true, Ordering::Relaxed);
+    PEBBLE_PROFILE_SAVE_DBG_CAPTURE_ACCEPTED.fetch_add(1, Ordering::Relaxed);
+    PEBBLE_PROFILE_SAVE_DBG_GENERATION.store(generation, Ordering::Relaxed);
 }
 
-type SendFn = unsafe extern "system" fn(usize, *const u8, i32, i32) -> i32;
+/// Serialize one `save_progress` page with the client's own dispatch. The
+/// message is a stack-built `ClientMessage::SaveProgress`:
+/// `{tag u64, String {cap, ptr, len}, index u16, total u16}` - `cap` is 0 so a
+/// drop would never free the page buffer.
+unsafe fn serialize_page(writer: u64, page: &[u8], index: u16, total: u16) -> bool {
+    let mut scratch = [0u8; 0x30];
+    let base = scratch.as_mut_ptr();
+    (base as *mut u64).write(SAVE_PROGRESS_TAG_2103);
+    (base.add(0x08) as *mut usize).write(0);
+    (base.add(0x10) as *mut usize).write(page.as_ptr() as usize);
+    (base.add(0x18) as *mut usize).write(page.len());
+    (base.add(0x20) as *mut u16).write(index);
+    (base.add(0x22) as *mut u16).write(total);
+    let dispatch: unsafe extern "C" fn(*const u8, u64) -> usize =
+        core::mem::transmute(game::va(SEND_HOOK_2103));
+    dispatch(base, writer) == 0
+}
 
-/// Write `data` on `socket` through the real `ws2_32!send`.
-unsafe fn send_all(socket: usize, data: &[u8]) -> bool {
-    let slot = game::va(SEND_IAT_2103) as *const usize;
-    if slot.is_null() || *slot == 0 {
+/// Pick the next page to send, if any, and serialize it. Returns true when a
+/// page replaced the message.
+unsafe fn upload_one_page(writer: u64) -> bool {
+    if POSE_COUNTER.fetch_add(1, Ordering::Relaxed) % POSE_STRIDE != 0 {
         return false;
     }
-    let send: SendFn = core::mem::transmute(*slot);
-    let mut rest = data;
-    while !rest.is_empty() {
-        let written = send(socket, rest.as_ptr(), rest.len() as i32, 0);
-        if written <= 0 {
+    let mut page = [0u8; PAGE_CHARS];
+    let (len, index, total) = {
+        let Ok(mut state) = STATE.lock() else { return false };
+        if state.upload.is_none() {
+            let now = now_ms();
+            if now.wrapping_sub(LAST_SENT_MS.load(Ordering::Relaxed)) < COOLDOWN_MS {
+                return false;
+            }
+            let Some(pending) = state.pending.take() else { return false };
+            if pending.generation == SENT_GENERATION.load(Ordering::Relaxed) {
+                return false;
+            }
+            state.upload = Some(Upload {
+                generation: pending.generation,
+                pages: pending.pages,
+                next: 0,
+            });
+        }
+        let upload = state.upload.as_mut().expect("upload was just installed");
+        let total = upload.pages.len();
+        if upload.next >= total {
+            SENT_GENERATION.store(upload.generation, Ordering::Relaxed);
+            LAST_SENT_MS.store(now_ms(), Ordering::Relaxed);
+            state.upload = None;
             return false;
         }
-        rest = &rest[written as usize..];
-    }
-    true
-}
-
-/// Upload the pending save, if it is still the one we were asked for.
-unsafe fn flush(socket: usize, generation: u64) {
-    let save = match SAVE.lock() {
-        Ok(slot) => match &*slot {
-            Some(save) if save.generation == generation => Arc::clone(save),
-            _ => return,
-        },
-        Err(_) => return,
-    };
-    for frame in &save.frames {
-        if !send_all(socket, frame) {
+        let index = upload.next;
+        let src = &upload.pages[index];
+        let len = src.len().min(PAGE_CHARS);
+        page[..len].copy_from_slice(&src[..len]);
+        upload.next += 1;
+        if upload.next == total {
+            SENT_GENERATION.store(upload.generation, Ordering::Relaxed);
             LAST_SENT_MS.store(now_ms(), Ordering::Relaxed);
-            return;
+            state.upload = None;
         }
-    }
-    SENT_GENERATION.store(generation, Ordering::Relaxed);
-    LAST_SENT_MS.store(now_ms(), Ordering::Relaxed);
+        (len, index as u16, total as u16)
+    };
+    serialize_page(writer, &page[..len], index, total)
 }
 
 // ------------------------------------------------------------------------- //
@@ -310,82 +455,84 @@ pub unsafe extern "C" fn pebble_handler_profile_save_capture(
     _client: *mut u8,
 ) -> u32 {
     if ctx.is_null() {
-        return ACTION_CONTINUE;
+        return crate::ACTION_CONTINUE;
     }
     let state = &*ctx;
     let rsp = state.rsp as usize;
     if rsp == 0 {
-        return ACTION_CONTINUE;
+        return crate::ACTION_CONTINUE;
     }
     let cap = *((rsp + PROGRESS_STRING_OFFSET_2103) as *const usize);
     let ptr = *((rsp + PROGRESS_PTR_OFFSET_2103) as *const usize);
     let len = *((rsp + PROGRESS_LEN_OFFSET_2103) as *const usize);
+    PEBBLE_PROFILE_SAVE_DBG_CAPTURE_LAST_CAP.store(cap as u64, Ordering::Relaxed);
+    PEBBLE_PROFILE_SAVE_DBG_CAPTURE_LAST_LEN.store(len as u64, Ordering::Relaxed);
     // cap == usize::MAX is the serializer's Err sentinel.
     if cap != usize::MAX && ptr != 0 && len > 0 && len <= MAX_JSON {
         capture(core::slice::from_raw_parts(ptr as *const u8, len));
+    } else {
+        PEBBLE_PROFILE_SAVE_DBG_CAPTURE_REJECTED.fetch_add(1, Ordering::Relaxed);
     }
-    ACTION_CONTINUE
+    crate::ACTION_CONTINUE
 }
 
-/// Walk a buffer that holds zero or more length-prefixed frames, calling
-/// `visit` with each complete payload. Returns `(saw_pose_motion, saw_leaving)`.
-fn scan_frames(bytes: &[u8], mut visit: impl FnMut(&[u8])) -> (bool, bool) {
-    let (mut pose, mut leaving) = (false, false);
-    let mut pos = 0;
-    while pos + 4 <= bytes.len() {
-        let declared = u32::from_be_bytes([
-            bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3],
-        ]) as usize;
-        let start = pos + 4;
-        let end = start + declared;
-        if end > bytes.len() {
-            break; // partial frame at the tail
-        }
-        let payload = &bytes[start..end];
-        if payload.first() == Some(&b'{') {
-            pose |= contains(payload, b"\"type\":\"pose_motion\"");
-            leaving |= contains(payload, b"\"type\":\"leaving\"");
-            visit(payload);
-        }
-        pos = end;
-    }
-    (pose, leaving)
-}
-
-/// Send hook: the `ws2_32!send` thunk (`socket, buf, len, flags`).
+/// Send hook: entry of the `ClientMessage` serializer (`Entry::Jmp`). The
+/// jmp trampoline passes the full register state: `rcx` is the message
+/// pointer, `rdx` the serde writer, and `[rsp]` the caller's return address
+/// (this is a function entry reached by `call`).
+///
+/// Safety rule: the message pointer is only read when the return address is
+/// one of [`ALLOWED_RETURNS_2103`] (the complete set of call sites of the
+/// serializer, see the constant) and both pointers pass a cheap sanity check.
+/// When a page is written, `ACTION_SKIP` jumps to the epilogue's `retn`, so the
+/// original message is replaced, not serialized twice.
 #[no_mangle]
 pub unsafe extern "C" fn pebble_handler_profile_save_send(
     ctx: *mut JmpContext,
-    _client: *mut u8,
+    _rsi: *mut u8,
 ) -> u32 {
     if ctx.is_null() {
         return ACTION_CONTINUE;
     }
-    let state = &*ctx;
-    let socket = state.rcx as usize;
-    let buf = state.rdx as *const u8;
-    let len = state.r8 as usize;
-    if buf.is_null() || len < 5 {
+    let state = &mut *ctx;
+    PEBBLE_PROFILE_SAVE_DBG_SEND_CALLS.fetch_add(1, Ordering::Relaxed);
+    PEBBLE_PROFILE_SAVE_DBG_LAST_RCX.store(state.rcx, Ordering::Relaxed);
+    let base = game::module_base();
+    if base == 0 || state.rsp == 0 {
         return ACTION_CONTINUE;
     }
-    let bytes = core::slice::from_raw_parts(buf, len);
-    let (pose, leaving) = scan_frames(bytes, |_| {});
-    if pose {
-        GAME_SOCKET.store(socket as u64, Ordering::Relaxed);
-    }
-    if GAME_SOCKET.load(Ordering::Relaxed) != socket as u64 {
+    let ret = *((state.rsp as usize) as *const usize);
+    PEBBLE_PROFILE_SAVE_DBG_LAST_RET.store(ret as u64, Ordering::Relaxed);
+    if !return_allowed(base, ret) {
         return ACTION_CONTINUE;
     }
-    let generation = GENERATION.load(Ordering::Relaxed);
-    if generation == 0 || generation == SENT_GENERATION.load(Ordering::Relaxed) {
+    PEBBLE_PROFILE_SAVE_DBG_SEND_ALLOWED.fetch_add(1, Ordering::Relaxed);
+    let message = state.rcx;
+    let writer = state.rdx;
+    // Cheap pointer sanity: page zero is never a ClientMessage or a writer.
+    if !pointer_ok(message) || !pointer_ok(writer) {
         return ACTION_CONTINUE;
     }
-    let now = now_ms();
-    if !leaving && now.wrapping_sub(LAST_SENT_MS.load(Ordering::Relaxed)) < COOLDOWN_MS {
+    let tag = core::ptr::read_unaligned(message as *const u64);
+    PEBBLE_PROFILE_SAVE_DBG_LAST_TAG.store(tag, Ordering::Relaxed);
+    if tag != POSE_MOTION_TAG_2103 {
         return ACTION_CONTINUE;
     }
-    flush(socket, generation);
-    ACTION_CONTINUE
+    PEBBLE_PROFILE_SAVE_DBG_SEND_TAG_HITS.fetch_add(1, Ordering::Relaxed);
+    if IN_HOOK.swap(true, Ordering::SeqCst) {
+        // A nested serialization (our own page): let it run normally.
+        return ACTION_CONTINUE;
+    }
+    let sent = upload_one_page(writer);
+    IN_HOOK.store(false, Ordering::SeqCst);
+    if sent {
+        PEBBLE_PROFILE_SAVE_DBG_PAGES_SENT.fetch_add(1, Ordering::Relaxed);
+        // The caller expects the serializer's success value.
+        state.rax = 0;
+        ACTION_SKIP
+    } else {
+        ACTION_CONTINUE
+    }
 }
 
 // ------------------------------------------------------------------------- //
@@ -401,26 +548,26 @@ pub static PEBBLE_ORIGINAL_PROFILE_SAVE_SEND_2103: AtomicU64 = AtomicU64::new(0)
 #[no_mangle]
 pub static PEBBLE_SKIP_PROFILE_SAVE_SEND_2103: AtomicU64 = AtomicU64::new(0);
 
-  // The exported trampoline slots the launcher looks up (`trampoline_export` in the
-  // manifest): each holds the address of the generated trampoline for its hook.
-  extern "C" {
-      fn pebble_tramp_profile_save_capture_2103();
-      fn pebble_tramp_profile_save_send_2103();
-  }
+extern "C" {
+    fn pebble_tramp_profile_save_capture_2103();
+    fn pebble_tramp_profile_save_send_2103();
+}
 
-  #[no_mangle]
-  pub static PEBBLE_TRAMP_PROFILE_SAVE_CAPTURE_2103: unsafe extern "C" fn() =
-      pebble_tramp_profile_save_capture_2103;
-  #[no_mangle]
-  pub static PEBBLE_TRAMP_PROFILE_SAVE_SEND_2103: unsafe extern "C" fn() =
-      pebble_tramp_profile_save_send_2103;
+/// Export read by the launcher: holds the capture trampoline address.
+#[no_mangle]
+pub static PEBBLE_TRAMP_PROFILE_SAVE_CAPTURE_2103: unsafe extern "C" fn() =
+    pebble_tramp_profile_save_capture_2103;
+/// Export read by the launcher: holds the send trampoline address.
+#[no_mangle]
+pub static PEBBLE_TRAMP_PROFILE_SAVE_SEND_2103: unsafe extern "C" fn() =
+    pebble_tramp_profile_save_send_2103;
 
-  crate::pebble_jmp_trampoline!(
-      pebble_tramp_profile_save_capture_2103,
-      pebble_handler_profile_save_capture,
-      PEBBLE_ORIGINAL_PROFILE_SAVE_CAPTURE_2103,
-      PEBBLE_SKIP_PROFILE_SAVE_CAPTURE_2103
-  );
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_profile_save_capture_2103,
+    pebble_handler_profile_save_capture,
+    PEBBLE_ORIGINAL_PROFILE_SAVE_CAPTURE_2103,
+    PEBBLE_SKIP_PROFILE_SAVE_CAPTURE_2103
+);
 
 crate::pebble_jmp_trampoline!(
     pebble_tramp_profile_save_send_2103,
@@ -450,7 +597,7 @@ pub fn registry() -> Vec<Hook> {
             original: SEND_ORIGINAL_2103,
             entry: Entry::Jmp {
                 resume: SEND_RESUME_2103,
-                skip: SEND_RESUME_2103,
+                skip: SEND_SKIP_2103,
             },
             trampoline_export: "PEBBLE_TRAMP_PROFILE_SAVE_SEND_2103",
             exclude_patches: &[],
@@ -555,9 +702,21 @@ mod tests {
     }
 
     #[test]
+    fn pages_are_7500_chars_except_the_last() {
+        let json = vec![b'y'; 40_000];
+        let pages = pages_for_progress(&json).expect("fits");
+        assert!(pages.len() > 1);
+        for page in &pages[..pages.len() - 1] {
+            assert_eq!(page.len(), PAGE_CHARS);
+        }
+        assert!(!pages[pages.len() - 1].is_empty());
+        assert!(pages[pages.len() - 1].len() <= PAGE_CHARS);
+    }
+
+    #[test]
     fn empty_and_oversized_progress_are_rejected() {
-        assert!(frames_for_progress(b"").is_none());
-        assert!(frames_for_progress(&vec![0u8; MAX_JSON + 1]).is_none());
+        assert!(pages_for_progress(b"").is_none());
+        assert!(pages_for_progress(&vec![0u8; MAX_JSON + 1]).is_none());
     }
 
     #[test]
@@ -567,31 +726,44 @@ mod tests {
     }
 
     #[test]
-    fn contains_finds_the_wire_type_strings() {
-        let frame = b"{\"type\":\"leaving\",\"why\":\"title\"}";
-        assert!(contains(frame, b"\"type\":\"leaving\""));
-        assert!(!contains(frame, b"\"type\":\"pose_motion\""));
-    }
-
-    #[test]
-    fn scan_frames_walks_batched_frames_and_ignores_a_partial_tail() {
-        let mut batch = Vec::new();
-        batch.extend_from_slice(&frame(0, 1, b"AAAA"));
-        batch.extend_from_slice(&frame(0, 1, b"BBBB"));
-        let leaving = b"{\"type\":\"leaving\",\"why\":\"title\"}";
-        batch.extend_from_slice(&(leaving.len() as u32).to_be_bytes());
-        batch.extend_from_slice(leaving);
-        // A partial frame tail must not be read as a frame.
-        batch.extend_from_slice(&[0x00, 0x00, 0x10]);
-        let (pose, saw_leaving) = scan_frames(&batch, |_| {});
-        assert!(!pose);
-        assert!(saw_leaving);
-    }
-
-    #[test]
     fn hook_constants_sit_where_the_manifests_say() {
         assert_eq!(CAPTURE_RESUME_2103, CAPTURE_HOOK_2103 + CAPTURE_ORIGINAL_2103.len());
         assert_eq!(SEND_RESUME_2103, SEND_HOOK_2103 + SEND_ORIGINAL_2103.len());
-        assert_eq!(SEND_IAT_2103, SEND_HOOK_2103 + 6 + 0xDF_25A2);
+    }
+
+    #[test]
+    fn the_send_prologue_is_position_independent() {
+        // push r15 / push r14 / push r12: no RIP-relative operand, no branch.
+        assert_eq!(SEND_ORIGINAL_2103, &[0x41, 0x57, 0x41, 0x56, 0x41, 0x54]);
+    }
+
+    #[test]
+    fn the_allow_list_is_image_relative() {
+        let base = 0x7FF6_0000_0000usize;
+        for &va in ALLOWED_RETURNS_2103 {
+            assert!(return_allowed(base, base + (va - game::IMAGE_BASE)), "{va:#x}");
+            assert!(!return_allowed(base, base + (va - game::IMAGE_BASE) + 1), "{va:#x}");
+        }
+        assert!(!return_allowed(0, 0x14003B08B));
+        // The probe site must be allowed (it passes the static PBSTATS ping,
+        // tag 105, so the tag filter - not the allow-list - drops it).
+        assert!(ALLOWED_RETURNS_2103.contains(&0x14120B7DC));
+    }
+
+    #[test]
+    fn pointer_sanity_rejects_page_zero() {
+        assert!(!pointer_ok(0));
+        assert!(!pointer_ok(0x40));
+        assert!(!pointer_ok(0x10001));
+        assert!(pointer_ok(0x10000));
+        assert!(pointer_ok(0x142E5F000));
+    }
+
+    #[test]
+    fn the_skip_lands_on_the_bare_ret() {
+        // 0x141216D2E is `xor eax,eax; add rsp,0x40; pops; retn`; skipping the
+        // prologue means the stack already holds the return address, so the
+        // skip target is the retn itself.
+        assert_eq!(SEND_SKIP_2103, 0x141216D3E);
     }
 }

@@ -504,6 +504,11 @@ GUEST_MIRROR = os.environ.get("PEBBLE_GUEST_MIRROR", "1") == "1"
 # welcome.mirror is advertised for protocol compatibility, but it does not set
 # the client's /tpa capability byte.
 SERVER_MIRROR = os.environ.get("PEBBLE_SERVER_MIRROR", "1") == "1"
+# Answer get_shared_books with shared_book frames. OFF by default: a
+# destination the 2103 client was not told about (or does not expect where it
+# is) makes it drop the connection (2026-12-23). When ON the destination is
+# announced with dimension_added before its first shared_book.
+SHARED_BOOKS_ENABLED = os.environ.get("PEBBLE_SHARED_BOOKS", "0") == "1"
 # Wire terrain version. The official server sends 33 for every realm in the
 # Dec-18/Dec-20 captures (older captures used 8, 9, 2, 4, 5 and 6); 33 is the
 # current version, so newly created Homes and dimensions use it. A world keeps
@@ -7729,18 +7734,31 @@ def handle(c, addr):
                     log(f"leaderboard unavailable: {exc!r}")
                     send(c, {"type": "error", "message": "Leaderboard is unavailable locally."})
             elif t == "get_shared_books":
-                # The official server answers each poll with ONE shared_book
-                # (captured 2026-12-13: a different book every 8 s); the client
-                # polls every few seconds. Serve the known book dimensions
-                # round-robin, falling back to the reference capture's books
-                # when the registry is empty.
-                books = [shared_book_record(k) for k in servable_book_keys()]
-                if not books:
-                    books = list(SHARED_BOOKS.values())
-                if books:
-                    offset = state.get("book_offset", 0)
-                    send(c, {"type": "shared_book", "book": books[offset % len(books)]})
-                    state["book_offset"] = offset + 1
+                # OFF by default (PEBBLE_SHARED_BOOKS=1 enables): a shared_book
+                # for a destination the client was not told about - or does not
+                # expect where it is - drops the 2103 connection (2026-12-23).
+                # When ON, serve the known book dimensions round-robin
+                # (falling back to the reference capture's books when the
+                # registry is empty) and announce each destination with
+                # dimension_added before its first shared_book.
+                if SHARED_BOOKS_ENABLED:
+                    books = [shared_book_record(k) for k in servable_book_keys()]
+                    if not books:
+                        books = [b for k, b in SHARED_BOOKS.items()
+                                 if not book_dimensions.entry_defect(
+                                     k, {"seed": (b.get("destination") or {}).get("seed")},
+                                     b.get("destination"))]
+                    if books:
+                        offset = state.get("book_offset", 0)
+                        book = books[offset % len(books)]
+                        state["book_offset"] = offset + 1
+                        dim_key = (book.get("destination") or {}).get("key")
+                        announced = state.setdefault("announced_book_dims", set())
+                        if isinstance(dim_key, str) and dim_key not in announced:
+                            announced.add(dim_key)
+                            send(c, {"type": "dimension_added",
+                                     "dimension": dimension_info({"kind": "dimension", "key": dim_key})})
+                        send(c, {"type": "shared_book", "book": book})
             elif t == "about_dimension":
                 info = dimension_info({"kind": "dimension", "key": msg.get("key", "")})
                 record = book_record(info["key"]) or {}
