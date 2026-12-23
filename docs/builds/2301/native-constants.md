@@ -46,8 +46,9 @@ constant, or the address assertion that compares it with the Python table.
 | `HOOK_VA_2301` (styled) | `styled_chat.rs:89` | 0x14038DD46 | `_2301["HOOK"] - 5` | `styled_chat_format.format@2301` asserts it |
 | `ORIGINAL_2301` | `styled_chat.rs:91` | `e855762902` | - (call target 0x1426253A0) | same |
 | `RESUME_VA_2301` | `styled_chat.rs:93` | 0x14038DD4B | `_2301["HOOK"]` | same |
-| `ALLOC_2301` | `styled_chat.rs:95` | 0x141AE8C60 | **Python `_2301["ALLOC"]` is 0x141AE8C80** - see below | binary evidence only |
-| `DEALLOC_2301` | `styled_chat.rs:97` | 0x141AE8C70 | `_2301["DEALLOC"]` | binary evidence only |
+| `ALLOC_2301` | `styled_chat.rs:95` | 0x141AE8C60 | `_2301["ALLOC"]` (fixed, see below) | `styled_chat_format.addresses@2301` |
+| `DEALLOC_2301` | `styled_chat.rs:97` | 0x141AE8C70 | `_2301["DEALLOC"]` | `styled_chat_format.addresses@2301` |
+| `REALLOC_2301` | `styled_chat.rs:99` | 0x141AE8C80 | documented HeapReAlloc thunk | `styled_chat_format.addresses@2301` |
 | `HOOK_VA_2301` (tp) | `tp_command.rs:113` | 0x140078F02 | `_TP2301["HOOK"]` | `tp_command.chat@2301` (hook_va/original compared) |
 | `ORIGINAL_2301` | `tp_command.rs:115` | `4885d20f845d040000` | `_TP2301["ORIGINAL"]` | same |
 | `RESUME_VA_2301` | `tp_command.rs:118` | 0x140078F0B | `_TP2301["FALL"]` | pass cases |
@@ -90,7 +91,7 @@ is a manifest `slots` entry.  The slots were checked against the mod's Python
 | `PEBBLE_CHAT_NOTICE_MOB_LEN` | 0x4E0 | `MOB_VEC_LEN_OFFSET` | killall case |
 | `PEBBLE_CHAT_NOTICE_TABLE` | 0x142718818 | `EXT_MARKER_TABLE` (`rdata_markers`) | claim cases |
 | `PEBBLE_CHAT_NOTICE_PRINTER` | 0x14032B0A0 | `PRINTER` | print cases |
-| `PEBBLE_CHAT_NOTICE_DEALLOC` | 0x141AE8C70 | **Python `DEALLOC` is 0x141AE8C80** - see below | binary evidence only |
+| `PEBBLE_CHAT_NOTICE_DEALLOC` | 0x141AE8C70 | `DEALLOC` (fixed, see below) | `chat_notice.dispatch` compare fields `dealloc`/`printer`/`table` |
 | `PEBBLE_CHAT_NOTICE_SKIP_R13_SLOT` | 0xd8 | `ARM_SLOT` | every case (hook loads r13 from it) |
 
 ## Cave-dependent constants and the two Python-table findings
@@ -106,11 +107,21 @@ is a manifest `slots` entry.  The slots were checked against the mod's Python
    slot are cave-placed absolute values; `hub_snowman` now compares `hook_va`
    against the Python `build_table` (which derives from `caves.py`), and the
    chat-notice table slot is the same `rdata_markers` base the oracle uses.
-4. **Python table bug - allocator thunks.** `styled_chat_1207._2301["ALLOC"]`
-   (0x141AE8C80) and `chat_notice_1602`'s 2301 `DEALLOC` (0x141AE8C80) both
-   point at the **realloc** thunk: `0x14259D330` moves `r9 -> rsi` and jumps to
-   0x142624508, whereas alloc is `0x14259D290` (thunk 0x141AE8C60) and dealloc
-   is `0x14259D300` (thunk 0x141AE8C70, the value the native manifests use).
-   The 2103 tables used the alloc/dealloc thunks. The native handlers are
-   right; the Python stubs (which the native hooks supersede) would misbehave
-   on a non-native 2301 launch. Left for the owning agents.
+4. **Allocator thunks (found here, fixed 2026-12-23).** The 2301 allocator
+   family is:
+   - `0x141AE8C60 -> 0x14259D290`: `GetProcessHeap` + `HeapAlloc` (alloc)
+   - `0x141AE8C70 -> 0x14259D300`: `GetProcessHeap` + `HeapFree` (dealloc)
+   - `0x141AE8C80 -> 0x14259D330`: `GetProcessHeap` + `HeapReAlloc` (realloc)
+
+   the same order as 2103's `0x141AE7E30/E40/E50` (traced to HeapAlloc /
+   HeapFree / HeapReAlloc). `styled_chat_1207._2301["ALLOC"]` and
+   `chat_notice_1602`'s 2301 `DEALLOC` both held `0x141AE8C80`, so a
+   Python-only launch passed alloc/dealloc arguments to HeapReAlloc. Both
+   tables now hold `0x141AE8C60` / `0x141AE8C70`; the baked 2301 stub and helper
+   hex of chat_notice were re-linked to the dealloc thunk as well (the table
+   alone did not change the baked bytes). New guards:
+   `styled_chat_format.addresses@2301` compares the DLL's exported
+   ALLOC/DEALLOC/REALLOC with the table, `chat_notice.dispatch` compares the
+   manifest `dealloc`/`printer`/`table` with the Python table, and the unit
+   tests assert the stub/helper call targets equal `DEALLOC` and that the
+   allocator triple is three distinct, 0x10-spaced entries.

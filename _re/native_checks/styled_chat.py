@@ -281,11 +281,9 @@ def _assembly_2301(line, style, fail_at=None, relocated=False):
     delta = RELOC_DELTA if relocated else 0
     stub = 0x142ED5350 + delta
     extra = 0x142ED5740 + delta
-    # The 2301 Python stub calls the realloc thunk (0x141AE8C80) where the
-    # 2103 stub called the alloc thunk; the oracle treats it as the alloc the
-    # stub intends (the audit reports the table bug separately).  The native
-    # handler uses the real alloc/dealloc thunks (0x141AE8C60/0x141AE8C70).
-    alloc = 0x141AE8C80 + delta
+    # The stub's allocator triple (see styled_chat_1207): C60 HeapAlloc,
+    # C70 HeapFree, C80 HeapReAlloc.
+    alloc = 0x141AE8C60 + delta
     dealloc = 0x141AE8C70 + delta
     resume = 0x14038DD50 + delta
     text_bytes = line.encode()
@@ -299,6 +297,7 @@ def _assembly_2301(line, style, fail_at=None, relocated=False):
     machine.mem_write(alloc, b"\xc3")
     machine.mem_write(dealloc, b"\xc3")
     machine.mem_write(resume, b"\xc3")
+
     client = 0x50000000
     chat = 0x30001000
     machine.mem_write(client + 0x192C8, struct.pack("<Q", chat))
@@ -359,6 +358,28 @@ def _cases_2301():
     return prepared
 
 
+def _addresses_assembly():
+    """The 2301 allocator triple from the Python table (+ the documented realloc)."""
+    from mods.clientside.src import styled_chat_1207 as table
+    return {"alloc": table._2301["ALLOC"],
+            "dealloc": table._2301["DEALLOC"],
+            "realloc": 0x141AE8C80}
+
+
+def _addresses_native(dll):
+    lib = ctypes.WinDLL(str(dll))
+
+    def read(name):
+        return ctypes.cast(getattr(lib, name),
+                           ctypes.POINTER(ctypes.c_uint64))[0]
+
+    def run():
+        return {"alloc": read("PEBBLE_STYLED_ALLOC_VA_2301"),
+                "dealloc": read("PEBBLE_STYLED_DEALLOC_VA_2301"),
+                "realloc": read("PEBBLE_STYLED_REALLOC_VA_2301")}
+    return run
+
+
 HOOKS = {
     HOOK_ID: {
         "manifest_id": HOOK_ID,
@@ -378,5 +399,11 @@ HOOKS = {
         "assembly": _assembly_2301,
         "native": _native_2301,
         "compare": ("name", "text", "selector", "allocs"),
+    },
+    "styled_chat_format.addresses@2301": {
+        "cases": [("allocator triple",)],
+        "assembly": lambda: _addresses_assembly(),
+        "native": _addresses_native,
+        "compare": ("alloc", "dealloc", "realloc"),
     },
 }

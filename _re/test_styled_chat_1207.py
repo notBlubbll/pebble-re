@@ -69,6 +69,23 @@ class StyledChatStubTests(unittest.TestCase):
     def table(self, build):
         return builds.mod_table(bridge, build)
 
+    def test_allocator_thunks_are_alloc_dealloc_realloc(self):
+        # Traced in the 2301 exe: 0x141AE8C60 -> GetProcessHeap + HeapAlloc,
+        # 0x141AE8C70 -> GetProcessHeap + HeapFree, 0x141AE8C80 ->
+        # GetProcessHeap + HeapReAlloc.  The 2103 triple is 0x141AE7E30/E40/E50
+        # (same order).  The stub allocates and frees - it must never call the
+        # realloc entry with (size, align) / (ptr, size, align).
+        table = self.table("2301")
+        self.assertEqual(table.ALLOC, 0x141AE8C60)
+        self.assertEqual(table.DEALLOC, 0x141AE8C70)
+        # Three distinct thunks, 0x10 apart, alloc < dealloc < realloc.
+        triple = (table.ALLOC, table.DEALLOC, 0x141AE8C80)
+        self.assertEqual(len(set(triple)), 3)
+        self.assertEqual(triple[1] - triple[0], 0x10)
+        self.assertEqual(triple[2] - triple[1], 0x10)
+        table_2103 = self.table("2103")
+        self.assertEqual(table_2103.DEALLOC - table_2103.ALLOC, 0x10)
+
     def test_stub_fits_rdata_cave(self):
         for build, cfg in CFG.items():
             with self.subTest(build=build):

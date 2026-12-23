@@ -95,6 +95,9 @@ pub const RESUME_VA_2301: usize = 0x14038DD4B;
 pub const ALLOC_2301: usize = 0x141AE8C60;
 /// 2301 client deallocator entry.
 pub const DEALLOC_2301: usize = 0x141AE8C70;
+/// 2301 client reallocator entry (not used by this handler; documented and
+/// exported so the address check can prove the three thunks are distinct).
+pub const REALLOC_2301: usize = 0x141AE8C80;
 
 // Chat entry fields (Rust `String` = `Vec<u8>`: {cap, ptr, len}).
 pub const TEXT_CAP: usize = 0x00;
@@ -417,6 +420,15 @@ pub static PEBBLE_ORIGINAL_STYLED_CHAT_FORMAT_2301: AtomicU64 = AtomicU64::new(0
 #[no_mangle]
 pub static PEBBLE_TRAMP_STYLED_CHAT_FORMAT_2301: unsafe extern "C" fn() =
     pebble_tramp_styled_chat_format_2301;
+
+/// Address check exports (`styled_chat_format.addresses@2301`): the allocator
+/// triple this build's handler and stub use.
+#[no_mangle]
+pub static PEBBLE_STYLED_ALLOC_VA_2301: AtomicU64 = AtomicU64::new(ALLOC_2301 as u64);
+#[no_mangle]
+pub static PEBBLE_STYLED_DEALLOC_VA_2301: AtomicU64 = AtomicU64::new(DEALLOC_2301 as u64);
+#[no_mangle]
+pub static PEBBLE_STYLED_REALLOC_VA_2301: AtomicU64 = AtomicU64::new(REALLOC_2301 as u64);
 
 crate::pebble_trampoline!(
     pebble_tramp_styled_chat_format_2301,
