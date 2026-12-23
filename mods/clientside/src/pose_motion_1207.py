@@ -42,6 +42,14 @@ BUILDS = {
         "POSE_MOTION_BRANCH_VA": 0x1403FFEA4,
         "POSE_MOTION_BRANCH_ORIGINAL": bytes.fromhex("742a"),   # je 0x1403FFED0
     },
+    # Build 2301: pose builder at 0x1403FF0B0; the latch is client+0x10FD2 and
+    # the branch at 0x1403FF174 reads `je 0x1403FF1A0`, the same `74 2a` shape
+    # with the surrounding instructions identical to the 2103 site.
+    "2301": {
+        "SOURCE_SHA256": "ec7ed14379ee84d9fa2684b31b2817c207dcaa89b9f1ca7c01dda2d5c5a119d9",
+        "POSE_MOTION_BRANCH_VA": 0x1403FF174,
+        "POSE_MOTION_BRANCH_ORIGINAL": bytes.fromhex("742a"),   # je 0x1403FF1A0
+    },
 }
 
 

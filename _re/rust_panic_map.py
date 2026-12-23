@@ -504,6 +504,9 @@ def render_markdown(result: dict, top: int = 40) -> str:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--exe", default=None, help=f"target PE (default: {DEFAULT_EXE})")
+    ap.add_argument("--build", default=None,
+                    help="registry build id (e.g. 2301): sets --exe and the "
+                         "build-suffixed default output paths")
     ap.add_argument("--allow-mismatch", action="store_true")
     ap.add_argument("--out", default=MAP_JSON)
     ap.add_argument("--md-out", default=MAP_MD)
@@ -515,6 +518,26 @@ def main(argv=None) -> int:
     ap.add_argument("--top", type=int, default=40)
     ap.add_argument("--pretty", action="store_true", help="indented JSON (larger)")
     args = ap.parse_args(argv)
+
+    if args.build:
+        repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        if repo not in sys.path:
+            sys.path.insert(0, repo)
+        from mods.clientside.src import builds
+        build = builds.by_id(args.build)
+        if args.exe is None:
+            exe = build.find_exe()
+            if exe is None:
+                print(f"[rust_panic_map] ERROR: build {build.id} exe not found",
+                      file=sys.stderr)
+                return 2
+            args.exe = str(exe)
+        if args.out == MAP_JSON:
+            args.out = os.path.join("_re", f"rust_source_map_{build.id}.json")
+        if args.md_out == MAP_MD:
+            args.md_out = os.path.join("_re", f"rust_source_map_{build.id}.md")
+        # another build's exe never matches the pinned hash by design
+        args.allow_mismatch = True
 
     try:
         path = resolve_binary(args.exe)
