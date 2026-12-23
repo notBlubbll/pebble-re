@@ -431,6 +431,23 @@ probe!(
     PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_JOURNAL_LIVE
 );
 
+// The two functions that serialize the edit-journal `Pending` record
+// (`0x141343C20` callers): one of them writes account-*.edits-*.json.
+probe!(
+    PEBBLE_PROFILE_SAVE_PROBE_JOURNAL_FILE_A,
+    pebble_handler_profile_save_probe_journal_file_a,
+    pebble_tramp_profile_save_probe_journal_file_a,
+    PEBBLE_TRAMP_PROFILE_SAVE_PROBE_JOURNAL_FILE_A,
+    PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_JOURNAL_FILE_A
+);
+probe!(
+    PEBBLE_PROFILE_SAVE_PROBE_JOURNAL_FILE_B,
+    pebble_handler_profile_save_probe_journal_file_b,
+    pebble_tramp_profile_save_probe_journal_file_b,
+    PEBBLE_TRAMP_PROFILE_SAVE_PROBE_JOURNAL_FILE_B,
+    PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_JOURNAL_FILE_B
+);
+
 /// `cmp qword [rsp+0x520], -1` - the branch that decides whether the profile
 /// serializer at `0x14024D8D4` runs (`[rsp+0x520]` holds the journal result as
 /// an `Option`: `Some` when `0x141343B70` returned anything but -2).
@@ -820,6 +837,18 @@ pub fn registry() -> Vec<Hook> {
             0x141343B70,
             "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_JOURNAL_LIVE",
             JOURNAL_LIVE_PUSHES_2103,
+        ),
+        probe_hook(
+            "profile_save.probe.journal_file_a",
+            0x141346A80,
+            "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_JOURNAL_FILE_A",
+            PROBE_PUSHES_2103,
+        ),
+        probe_hook(
+            "profile_save.probe.journal_file_b",
+            0x141344880,
+            "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_JOURNAL_FILE_B",
+            PROBE_PUSHES_2103,
         ),
         Hook {
             id: "profile_save.probe.guard",
