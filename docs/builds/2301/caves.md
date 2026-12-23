@@ -43,7 +43,7 @@ exe.
 | family | 2301 VA | size | section | zero run | relocs | hosts |
 |---|---:|---:|---|---:|---:|---|
 | `header_slack` | 0x140000318 | 0xE8 | .headers | 0xE8 | 0 | v-trigger |
-| `text_padding` | 0x142626950 | 0x6B0 | .text | 0xB0 + tail | 0 | hub-online wrapper +0, hub-snowman steer-handler +0xB0, slash helper +0x360 |
+| `text_padding` | 0x142626950 | 0x6B0 | .text | 0xB0 + tail | 0 | hub-online wrapper +0, hub-snowman steer-handler +0xB0, slash helper +0x360, god-mode stub +0x380 |
 | `data_padding` | 0x1426BF940 | 0xC0 | .data | 0xC0 | 0 | online colour globals, night-vision stub, gradient selector |
 | `rdata_block` | 0x142ED5319 | 0x787 | .rdata | 0x7B7 | 0 | styled-chat, summon, chat-notice helper, hub-snowman |
 | `rdata_markers` | 0x142718818 | 0x140 | .rdata | 0x140 | 0 | chat-notice table, hub-potlings/snowman markers |
@@ -65,7 +65,6 @@ exe.
 | `reloc_padding` | 0x14344AAEE | 0x112 | .reloc | 0x112 | 0 | slash decline stubs |
 | `reloc_tail` | 0x14344AC00 | 0x400 | .reloc | 0x400 | 0 | tp, god, slash clear/replace/trampoline |
 | `rdata_chat_notice` | 0x142ED5E78 | 0x140 | .rdata | 0x140 | 0 | chat-notice stub +0x90, styled printer trampoline +0x6A |
-| `rdata_god_stub` | 0x142E68755 | 0x1F3 | .rdata | 0x1F3 | 0 | god-mode stub (the .reloc tail is too small) |
 
 ## Where the 2103 map had to change
 
@@ -81,8 +80,11 @@ exe.
   slash local-command scan and miss router live in the mapped tail
   (`0x14322C400` / `0x14322C474`, patches flagged `mapped`: memory mode only).
 * **`.reloc` tail is too small for god-mode's 0x1A1 stub next to slash's clear
-  stub** (`0x14344AEB0`): god-mode's stub moves to a `.rdata` zero run
-  (`rdata_god_stub`, `0x142E68755`).
+  stub** (`0x14344AEB0`): god-mode's stub first moved to a `.rdata` zero run,
+  which the runtime audit proved occupied (a DIR64 relocation at
+  `0x142E68750` covers its first bytes), so it now lives in
+  `text_padding + 0x380` (`0x142626CD0`, mapped zero tail of the audited
+  `text_padding` family) as a memory-mode patch.
 * **`rdata_chat_notice` moved** from 0x142E86FD0 to 0x142ED5E78: the 2103 run
   carries a base relocation in 2301 (`0x142E87000`), so it is not cave-safe.
 * **`rdata_markers` moved far** (2103 0x142E3C5D8 -> 0x142718818): the run is
@@ -95,16 +97,33 @@ exe.
 
 ## Runtime audit
 
-Not run yet.  Command (one vanilla 2301 client, launch lock held, throwaway
-saves and account):
+Run 2026-12-23 (report: [`cave-audit.md`](cave-audit.md)): one vanilla 2301
+client, zero patches, throwaway account `audit2301a` and a fresh saves root,
+ASLR-relocated image (ranges read as PEB base + RVA), sampled every 0.5 s from
+the first frame through password-form sign-in, the first realm (Home) and
+`.hub`.
 
-```powershell
-& 'C:\Users\User\AppData\Local\Python\pythoncore-3.14-64\python.exe' _re\cave_audit.py `
-    --build 2301 --pid <pid> --saves <throwaway saves root> `
-    --interval 0.5 --out docs\builds\2301\cave-audit.md
-```
+| result | count | families |
+|---|---:|---|
+| `zero` at every sample | **23** | header_slack, text_padding, data_padding, rdata_block, rdata_markers, rdata_gradient, rdata_tp_player_stub, rdata_potlings, rdata_back_stub, rdata_back_data, rdata_tp_player_data, rdata_summon_table, pdata_padding, rdata_padding, xdata_padding, bss_head, bss_nv_state, idata_padding, tls_padding, rsrc_padding, reloc_padding, reloc_tail, rdata_chat_notice |
+| occupied | **1** | `rdata_god_stub` (0x142E68755) - first non-zero `7f 00 ...` from the first sample |
 
-Start it right after launch and let it run through sign-in, Home and the Hub
-(Ctrl-C to stop).  Only the families it reports `zero` at every sample may be
-added to `caves.RUNTIME_VERIFIED`; `non-zero` families are relocated and
-re-audited.  Families awaiting the audit: **all 24**.
+`rdata_god_stub` was not free: the pristine file is zero there, but a DIR64 base
+relocation at `0x142E68750` covers its first bytes, so the loaded image holds a
+relocated pointer.  god-mode's stub moved into `text_padding + 0x380`, whose
+whole range was covered by the audit, so no new family needs auditing.
+
+The 23 verified families are in `caves.RUNTIME_VERIFIED["2301"]`; the launcher
+prints `caves 2301: 23 runtime-verified, 0 proposed`.
+
+### Observation (not a cave issue)
+
+Two audit attempts that ran `bglogin find --pid <pid> --title Pebble --wait 120/300`
+immediately after the vanilla launch stalled at startup.txt `[0.01s] saves:` for
+the whole wait (no window, no "assets loaded"), while attempts without the early
+`find` reached "window presentation submitted" at 4.1 s.  `bglogin join` waits
+for the first frame before its `wait_window`, which is why normal drives never
+saw it.  Whether `find_windows`/`proc::descendants` can actually block a
+starting client is not established - recorded here as an observation for the
+runbook.  The cave audit runs did not use an early `find`, so their samples are
+unaffected.

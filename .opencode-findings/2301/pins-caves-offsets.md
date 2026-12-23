@@ -12,8 +12,13 @@
   byte patches.
 - Ported roster: every default mod and every znw Python mod has a 2301 table
   except `v-trigger` (skipped on 2103 too).
-- Cave map (`docs/builds/2301/caves.md`): 24 families re-derived and statically
-  validated; **0 runtime-verified** (the live audit is pending), 24 proposed.
+- Cave map (`docs/builds/2301/caves.md`): 23 families runtime-verified in the
+  2301 live audit (2026-12-23, one vanilla client through sign-in, Home and
+  `.hub`), 0 proposed.  `rdata_god_stub` (0x142E68755) was NOT free - a DIR64
+  relocation at 0x142E68750 covers its first bytes - so god-mode's stub moved
+  to `text_padding + 0x380` (0x142626CD0, inside the audited text_padding
+  range) as a memory-mode patch.  Audit report:
+  `docs/builds/2301/cave-audit.md`.
 - Client fields: see `docs/tooling/OFFSETS.md` "Client field shifts
   (2103 -> 2301)". The struct grew and its blocks moved by different amounts
   (+0x1B8 player block, +0x4810 mirror block, +0x4908 creative block, +0x4938
@@ -24,8 +29,8 @@
 
 - 2301 dry-run: `Verified 153 patches from 19 mod(s), skipped 1` (v-trigger);
   with `--native-mods all` `Verified 148 patches from 19 mod(s), skipped 1`.
-- 2301 cave line: `caves 2301: 0 runtime-verified, 23 proposed (...)` (24
-  families after `rdata_god_stub`).
+- 2301 cave line: `caves 2301: 23 runtime-verified, 0 proposed` (the live audit
+  of 2026-12-23, `docs/builds/2301/cave-audit.md`).
 - 2103 dry-run: `Verified 122 patches from 19 mod(s), skipped 1`;
   `caves 2103: 23 runtime-verified, 0 proposed`.
 - Unit tests of the touched mods: 248 tests OK (skipped 7) across
@@ -33,7 +38,9 @@
   `test_styled_chat_1207`, `test_slash_prefix_1207`,
   `test_clientside_unlock_1207`, `test_tp_bridge_1207`, `test_tp_player_1207`,
   `test_summon_1602`, `test_no_splash`; the znw suites (chat_notice 20,
-  hub_potlings 26, hub_snowman 89) were run by the hub-mod port.
+  hub_potlings 26, hub_snowman 89) were run by the hub-mod port.  After the
+  god-stub move the subset `test_builds + test_god_mode_1207 +
+  test_slash_prefix_1207 + test_back_command_1207` is 170 tests OK.
 
 ## Cave audit (to run)
 
