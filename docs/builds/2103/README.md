@@ -38,6 +38,7 @@ pristine 2103 image's bytes and disassembly.
 | `blocks.md` | block registry/lookup/constructor, state decode, copy list |
 | `loot-tables.md` | loot roller and tables, chest filter, server impact |
 | `hub-as-dimension-research.md` | making the Hub a dimension so Home portals preview OUR map: realm/portal model, peek paging, join, directory visibility, doors, plan and risks |
+| `reconnect-crash.md` | the 2026-12-22/23 reconnect crash at `Pebble+0x3EE176`: the chat-notice 2103 skip exit dropped the displaced `mov r13,[rsp+0xd8]`, and the fix |
 
 Cross-check notes live in `docs/tooling/UPDATING.md` (the "2103 in porting"
 paragraph) and `docs/tooling/RETOOLS.md` (Ghidra/Binary Ninja setup).
