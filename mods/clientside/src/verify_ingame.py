@@ -237,6 +237,11 @@ def main(argv=None):
                         help="relay the connection and suppress these server frame "
                              "types (comma list); a diagnostic for a client that drops "
                              "on one frame, not needed for a normal run")
+    parser.add_argument("--relay-marker", action="append", default=[], metavar="TEXT",
+                        help="relay the connection and inject this error-frame marker "
+                             "once after the Hall join (repeatable; Python escapes are "
+                             "decoded, e.g. '\\u0001\\u0011CA#00000000' = the Hub potling "
+                             "cycle, '\\u0001\\u0010snowman' = the snowman)")
     parser.add_argument("--keep", action="store_true", help="leave the test client running")
     parser.add_argument("--json", action="store_true", help="print a JSON summary")
     args = parser.parse_args(argv)
@@ -261,7 +266,7 @@ def main(argv=None):
     relay = None
     relay_log = None
     server = args.server
-    if args.inject_marker or args.relay_drop:
+    if args.inject_marker or args.relay_drop or args.relay_marker:
         # The shared dev server sends the marker only to the first Hall client,
         # so relay this client's connection and inject it after its Hall join.
         port = free_port()
@@ -274,6 +279,8 @@ def main(argv=None):
                       "--log", str(relay_log)]
         if args.relay_drop:
             relay_argv += ["--drop", args.relay_drop]
+        for marker in args.relay_marker:
+            relay_argv += ["--extra-marker", marker]
         if not args.inject_marker:
             relay_argv.append("--no-marker")
         relay = subprocess.Popen(
