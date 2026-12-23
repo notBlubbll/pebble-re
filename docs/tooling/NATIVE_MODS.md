@@ -268,6 +268,43 @@ values for the same exports, so the handler never hard-codes one build's
 addresses. The Rust side reads the slots at hook time and fails closed while
 any of them is still zero.
 
+### 3.7.1 Build 2301
+
+Build 2301 (`2026122301`) carries the same eighteen hooks as per-build override
+files (`manifest/<mod>-2301.json`, `_2301` constants in the Rust sources; the
+port table is `docs/builds/2301/pins.md`). `--native-mods all` on 2301 gives
+`native: 18 hooks from 12 mods; byte patches: 122`.
+
+The first patched 2301 client ran on 2026-12-23 (throwaway account, parked
+window, server wire log and the game's own F2 screenshots as evidence):
+
+| hook | 2301 site | live evidence |
+|---|---|---|
+| `god_mode.damage` | `function` @ `0x140306950`, resume `0x140306956` | **proven**: a 10-block fall with god on ran the hook once and returned early (`PEBBLE_GOD_MODE_DAMAGE_CALLS 1`, `..._ABORTS 1`, `..._FLAG_LAST 1`, `..._REALM_LAST 0`) and all ten hearts stayed; the same fall with god off cost four hearts (`CALLS 2`, `ABORTS 1`, flag 0); `.heal` restored ten. |
+| `god_mode.chat` | `jmp` @ `0x140078FC6` | `God mode enabled.` / `God mode disabled.` and the flag byte `0x142626E6B` 0 -> 1 -> 0. The game dispatches `.god` to the Python stub through its local-command rows, so the stub toggles the byte; the native hook is the path when those rows are absent. |
+| `tp_command.chat` | `jmp` @ `0x140078F02` | `Teleported to 1189 76 1239.` and the pose at y=76, then the fall. |
+| `back_command.chat` | `jmp` @ `0x140078F1F` | `No death to go back to.` in Home and in the Hub (the reply after a death is not exercised). |
+| `slash_prefix.router` | `jmp` @ `0x140078F0B` | `/gamemode 1`, `/gamemode 0` reach the server as `.gamemode 1` / `.gamemode 0`; the server's `game_mode` frames switch the HUD (creative: no hearts; survival: hearts). |
+| `styled_chat_format.format` | `call` @ `0x14038DD46` | `<Players>` chat label, the own echo and styled server replies render. |
+| `look.command` | `0x14322C45B` | `.look 90` prints `Looking 1.571, 0.000.` and turns the view (pose yaw 1.5708). |
+| `hub_portal.preview_hall` | `0x140481D83` | the Home portal's preview sphere and the other portals' previews draw in the Hub. |
+| `hub_speed.chat` | `jmp` @ `0x140078F1A` | `.speed 3` passes through to the server (`Speed is admin-only.` on a non-operator account). |
+| `hub_speed.stat`, `hub_night_vision.hall_effect`, `slash_prefix.tick` | `0x14034280D`, `0x140342816`, `0x14034281F` | ran for minutes in the Hub without a crash; their visible effects are not judged from a parked window. |
+| `hub_online_list_style.self_name`, `chat_notice.dispatch`, `hub_portal.record_a`, `hub_portal.record_b`, `hub_snowman.hall_gate`, `hub_snowman.rightclick` | - | installed, no crash; **not yet exercised** on 2301 (posted input cannot hold Tab; the snowman marker needs `verify_ingame --inject-marker`; no join notice, portal-destination rewrite or right-click happened in the run). |
+
+**Cave-placed state is shared state.** The Rust hooks read bytes that Python
+stubs own: the god flag lives at `STUB_ADDRESS + FLAG_OFFSET` of
+`god_mode_1207`. The 2026-12-23 runtime cave audit moved that stub out of
+`.rdata` (it held a relocated pointer); the Python table followed, the Rust
+constant did not, and god mode silently stopped working on 2301 (`God mode
+enabled.` printed, a fall still cost four hearts). `_re/native_checks/god_mode.py`
+now has a `god_mode.flag-address` check that compares, per build, the address
+the DLL exports with the Python table, and 2301 differential cases for both
+god-mode hooks (`god_mode.damage@2301`, `god_mode.chat@2301`). After moving a
+cave, or changing any address a hook shares with a stub, run
+`python -m _re.native_check --all`. Differential checks for the other sixteen
+hooks exist for 1602 and 2103 only; their 2301 seams are still to be written.
+
 ### 3.8 Displaced bytes must be position independent
 
 The continuation sled replays a hook's `original` bytes at a *different*

@@ -12,6 +12,6 @@
       ["god-mode", "damage-hook"]
     ],
     "builds": ["2301"],
-    "description": "2301 local damage/death immunity: at the entry of 0x140306950 (identical prologue push r15/r14/r13 and 0x3E8 frame to 2103), return to the caller while the god flag (0x142E68755+0x19B) is set or the realm (client+0xB510) is the Hall; otherwise replay the displaced prologue and continue at 0x140306956. Supersedes only god-mode/damage-hook; the chat stub that owns the flag stays."
+    "description": "2301 local damage/death immunity: at the entry of 0x140306950 (identical prologue push r15/r14/r13 and 0x3E8 frame to 2103), return to the caller while the god flag (the god-mode stub's byte, 0x142626CD0+0x19B in text_padding) is set or the realm (client+0xB510) is the Hall; otherwise replay the displaced prologue and continue at 0x140306956. Supersedes only god-mode/damage-hook; the chat stub that owns the flag stays."
   }
 ]
