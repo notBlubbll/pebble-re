@@ -8,6 +8,13 @@ logs of real sessions against the official server (`_re/captures/session-*.log`,
 stacks (`_re/captures/server-*.log`). Wider telemetry evidence is in
 `.opencode-findings/2103/telemetry-live.md`; the full evidence trail for this
 document is in `.opencode-findings/2103/real-server-emulation.md`.
+> **Corrected on 2026-12-23.** That evening the pre-login probe itself was captured
+against the real server (section 3): it is answered with a `ServerStatus` record, not a
+pong, and that record is what makes the `Servers` screen show `N ms` and three columns.
+Sections 3, 6, 7, 8 and 10 were rewritten. Earlier notes that call `ServerStatus` "not a
+wire message" and a pong the probe's answer are superseded. The relay excerpt, the
+listener experiments and the decompile evidence are in
+`.opencode-findings/2103/server-list-probe-capture.md`.
 
 ## 1. `shared-server.json` holds ONE server, not a list
 
@@ -49,8 +56,11 @@ What the entry shows and where each element comes from:
 |---|---|---|
 | server name / address / website | `shared-server.json` or the three env overrides | section 1 |
 | picture | local asset `assets/textures/ui/server_pebble.png` (shipped; `package-manifest.json` lists it with SHA-256 `d2019442b66e9bd113bcb97928a025240d807b3bfe985bbf5cbfb7403a9f3bb0`); the client's string pool holds `ui/server_pebble` right before ` ms` and `-- ms` | manifest entry; string pool at `0x142deaf4b` |
-| ping | `N ms`, placeholder `-- ms`, measured client-side on the probe connection (section 3) | string pool ` ms` / `-- ms`; probe captures |
-| players | `Online ({arg1})` (`0x142715c00`) formatted at `0x1400b94fc` from a dword at `[client+0xb678]`; in the image that dword is the length of a 0x50-byte-entry name registry (ptr `+0xb670`) whose only writes are constants (0 at `0x1401a3f87`, `0x1401a5a62`; 4 at `0x140403dab`) | `field_xrefs.py 0xb678`; HLIL of `0x1404036e0` (world.rs) |
+| ping | `N ms`, placeholder `-- ms`, measured client-side on the probe connection (section 3) | string pool ` ms` / `-- ms`; probe captures (drawn by the entry function `0x140e67e20`; details in the two rows below) |
+| ping text | the literal `-- ms` in colour `0xff6070e8` while the probe state at `entry+0x10` is odd; `N ms` once the probe succeeded, formatted from the value at `entry+0x14` | `0x140e67e20`; the `<n> ms` template at `0x142deaf58` is loaded at `0x140e68454`, next to the literal `-- ms` |
+| latency bars | 5 bars under 150 ms, 4 under 300, 3 under 600, 2 under 1000, 1 above - from the same round trip | `0x140e67e20`: four compares on the value at `entry+0x14` (150, 300, 600, 1000) |
+| Active players / Dimensions / Blocks mined | the three integers of the `ServerStatus` record the server answers to the probe (section 3), rendered with `K`/`M` suffixes (screenshots show `5.5K`, `2.6M`; the image's suffix table `KMBTQQi` sits at `0x142deaf63`) | capture of 2026-12-23; the three labels are drawn by `0x140e67e20` from the string pool |
+| players | `Online ({arg1})` (`0x142715c00`) formatted at `0x1400b94fc` from a dword at `[client+0xb678]`; in the image that dword is the length of a 0x50-byte-entry name registry (ptr `+0xb670`) whose only writes are constants (0 at `0x1401a3f87`, `0x1401a5a62`; 4 at `0x140403dab`) | `field_xrefs.py 0xb678`; HLIL of `0x1404036e0` (world.rs) (that label belongs to the account panel; the server entry's count is the record's `players_7d` - row above) |
 
 The picture is never downloaded: the client's nine web routes are JSON API
 calls only (section 9), so an operator changes the listing picture by
@@ -98,29 +108,68 @@ beyond the nonce: no player count, no MOTD, no icon, no version text.
 
 ### Pre-login probe
 
-The 2103 client probes before it logs in. Against our C# stack it opens a
-short-lived connection, sends the fixed stats probe, reads the pong and
-closes, once every ~5 s while the server is selected
-(`server-20261222-115103-115940.log`, one line per event):
+**Corrected on 2026-12-23 with a capture against the real server.** A 2103 client
+on its `Servers` screen, pointed at the real server through a recording relay
+(plain TCP in, TLS out, anonymous probe only, no sign-in), does this every ~5 s:
 
 ```
-11:52:38.634 accept
-11:52:38.635 C>S 46: {"type":"ping","nonce":5783276492835541761}
-11:52:38.635 S>C 43: {"type":"pong","nonce":5783276492835541762}
-11:52:38.636 close
-11:52:43.663 accept
-11:52:43.664 C>S 46: {"type":"ping","nonce":5783276492835541761}
-11:52:43.664 S>C 43: {"type":"pong","nonce":5783276492835541762}
-11:52:43.665 close
+C>S 43: {"type":"ping","nonce":5783276492835541761}            # PBSTATS\x01
+S>C 59: {"players_7d":160,"dimensions":5513,"blocks_mined":2565111}
+close (the server closes; one such connection every ~5 s while the screen is shown)
 ```
 
-The probe is always `PBSTATS\x01`, and the answer is always `PBSTATS\x02`.
-The listing shows this round trip as `N ms` (the ` ms` / `-- ms` labels that
-sit next to `ui/server_pebble` in the string pool) and `-- ms` until the first
-answer: the number is the client's own timer over the probe, never a value
-from the server. The older official-session captures (build 2026121207
-clients) go straight from TLS to `hello`; their first ping comes after login
-(section 5).
+The reply is a `ServerStatus` record: a JSON object with no `type` field and
+exactly three integers, `players_7d` (players active in the last seven days),
+`dimensions`, `blocks_mined` (the latter two increased live between probes).
+The server closes right after it; the client closes its side on receipt.
+
+What the client does with it (decompile of the probe `0x1414a6420`, its wrapper
+`0x140e6a3a0` and the entry draw `0x140e67e20`, build 2103):
+
+1. Trim the address (`0x1414dc850`) and parse it (`0x1414cd660`: tag 0 plain,
+   1 `tls://`, 2 unusable). A plain address is resolved (`0x1413ba740`) and
+   connected as TCP; a `tls://` address goes through `0x1414a5c00`. Both paths
+   set a 3 s read and write timeout (`0x1425bd530`, `0x1425bd610`) and take a
+   timestamp (`0x1425bccc0`).
+2. Write the constant ping: the static at `0x142e5f000` holds the qword `0x69`
+   followed by the eight nonce bytes `PBSTATS\x01` (at `+8`); the probe loads
+   it at `0x1414a65e6` and `0x1414a6752`. On the wire it is the 43-byte body of
+   the frame above.
+3. Read one frame (`0x14120a560`; `0x14120a2c0` on the TLS path) and
+   deserialize its body **as the `ServerStatus` struct itself**: the reader
+   calls `0x1417bc710`, which calls the visitor `0x1418cb880`; that function
+   compares each key with `players_7d` (length 10), `dimensions` (10) and
+   `blocks_mined` (12), hands an unknown key and the `FIELDS` array at
+   `0x142e2c1f0` to serde's unknown-field error, and names
+   `struct ServerStatus with 3 elements` as what it expected. **That is why a
+   pong fails:** `{"type":"pong",...}` has none of the three fields, so the
+   parse errors. The reader returns tag 1 (parsed), tag 2 (I/O, framing or
+   parse error) or tag 0 (end of stream); the probe accepts only tag 1 with
+   fewer than 3 s elapsed (`0x1414a6420`: `r14_2 == 2` fails, then
+   `(r14_2 & (elapsed < 3)) == 0` fails).
+4. `0x140e6a3a0` (list tick) and `0x1411ec2e0` (thread body) turn the elapsed
+   time into whole milliseconds, `secs * 1000 + nanos / 1,000,000`, at least 1,
+   and mark the result failed when the probe returned `0xffffffff`.
+5. The entry draw `0x140e67e20` reads the probe state at `entry+0x10`: an odd
+   tag draws the literal `-- ms` in colour `0xff6070e8` with no bars; the other
+   branch formats the value at `entry+0x14` with the template at `0x142deaf58`
+   (loaded at `0x140e68454`; it renders `<n> ms`) in colour `0xff88a1b4`, and
+   gives the bar count: 5 below 150 ms, 4 below 300, 3 below 600, 2 below
+   1000, else 1. The labels come from the string pool as `Active players`,
+   `Dimensions`, `Blocks mined`.
+
+**A pong is the wrong answer.** With `{"type":"pong","nonce":5783276492835541762}`
+- what both our servers used to send to every pre-login `ping` - the entry stays
+`-- ms` in orange with grey bars and no columns. Eight server behaviours were
+tried against a parked 2103 client (pong, pong then close, silent close, reset,
+no answer, close on accept, garbage, pong plus a second frame): only the record
+produces the full entry, identically on 2301. Until 2026-12-23 our dev server
+therefore showed every player `-- ms` on this screen.
+
+The older official-session captures (build 2026121207 clients) go straight from
+TLS to `hello`; their first ping comes after login (section 5), which is why the
+probe was missing from them.
+
 
 ## 4. Before login: hello and welcome
 
@@ -212,70 +261,73 @@ Notes for emulation:
 
 ## 6. Status, MOTD and players online: what exists
 
-There is **no** status frame, MOTD frame, player-count frame or server-icon
-frame in the 2103 protocol.
+**Corrected on 2026-12-23:** there *is* a status message - the `ServerStatus`
+record of the pre-login probe (section 3). The struct `ServerStatus
+{ players_7d, dimensions, blocks_mined }` (field-name block `0x142e2c1c0`,
+error text `ServerStatus with 3 elements` at `0x142efea65`) is sent as the bare
+body of the probe reply: no `type` tag, because it is not one of the 190
+`ServerMessage` variants addressed by name; the probe reads it on a connection
+of its own. It never appears in the older captures because they hold no
+pre-login probe.
 
-- The ServerMessage tag table (`0x142e2da98`, 190 entries, dumped in full) has
+There is still **no** MOTD, player-count, server-icon or server-*type* frame:
+
+- The `ServerMessage` tag table (`0x142e2da98`, 190 entries, dumped in full) has
   no `server_status`, `status`, `motd`, `info` or `players` variant.
-- The strings `server_status`, `motd`, `max_players`, `favicon` and
-  `player_count` do not occur in the 2103 image (Binary Ninja string search).
-- `Pong` has one element, `nonce` (`0x142ef09b3`), so the ping cannot carry
-  them either.
+- The strings `server_status`, `motd`, `max_players`, `favicon`,
+  `player_count` and any server-type label do not occur in the 2103 image.
+- `Pong` has one element, `nonce` (`0x142ef09b3`), so a ping can carry none of
+  them.
 - `shared-server.json` has no slot for them (section 1).
 
 What exists instead:
 
 | need | real mechanism | evidence |
 |---|---|---|
+| players / worlds / blocks on the server list | `ServerStatus` reply to the pre-login probe | capture of 2026-12-23 (section 3) |
 | who is online | `roster` (all players with a realm), `join_leave {name,joined,realm?,first?}` notices, `leaderboard` rows with an `online` flag | handshake.log:9; `session-20261212-224756.log`: `{"type":"join_leave","name":"poo","joined":true,"realm":{"kind":"hall"}}`; `session-20261215-124628.log:945` `leaderboard` rows `{"id":...,"name":...,"online":false,"standing":{...},"look":243967645}` |
 | online count for the website | `GET /api/online` (website only, not the client) | `docs/server/API.md` section "Online list" |
-| per-world MOTD | `dimension_about {"key","about","by"}` pushed on entering a dimension, answered to `about_dimension` | `session-20261213-032639.log:569` `{"type":"dimension_about","key":"book-b3e62ffaedc7b04a","about":"Everything is heavy, it is always night and it is made of floating islands!","by":"echoes"}` |
+| per-world MOTD | `dimension_about {"key","about","by"}` pushed on entering a dimension, answered to `about_dimension` | `session-20261213-032639.log:569` |
 | chat / announcements | `styled_chat`, `channel_chat`, `supporter_chat`, `error` | `session-20261212-224756.log` styled_chat entries are player chat |
 
 The UI string `Online: {arg1} · Guests: {arg2} · Bots: {arg3}` exists in the
 localisation table (`0x1427c6a7b`) but the client has no `/api/online` route
 (section 9), so where the three counts come from is **unverified**.
 
-### `ServerStatus` is not a wire message
-
-The struct `ServerStatus { players_7d, dimensions, blocks_mined }` exists in
-the image (field-name block `0x142e2c1c0`, serializer `0x141218300`, field
-identifier deserializer `0x141221b70`, error text `ServerStatus with 3
-elements` `0x142efea65`), but:
-
-- no tag string for it exists (`server_status` is absent from the image), and
-  it is not one of the 190 ServerMessage variants;
-- its serializer `0x141218300` has no code or data reference in the image
-  except its own `.pdata` entry (`xrefs_rip`);
-- `players_7d`, `blocks_mined` and `server_status` occur **zero** times in
-  every capture under `_re/captures` (all `session-*.log` and `server-*.log`).
-
-It is therefore not something the real server ever sends to the client in our
-captures, and there is nothing to emulate. Its exact owner (a save record or a
-web payload) is not established.
 
 ## 7. Server list entries: what a server can set
 
-| thing the UI might show | where it comes from in 2103 | can a server set it? |
+| thing the UI shows | where it comes from in 2103 | can a server set it? |
 |---|---|---|
 | server name / address / website | `shared-server.json` or `PEBBLE_SERVER_NAME` / `PEBBLE_SERVER` / `PEBBLE_WEB_URL` | yes (these three fields) |
+| Active players | `players_7d` of the `ServerStatus` probe reply | **yes** (integer in the record) |
+| Dimensions | `dimensions` of the record | **yes** |
+| Blocks mined | `blocks_mined` of the record (formatted `K`/`M`/`B`/...) | **yes** |
+| latency (`N ms`) and the bars | client-side round trip of the probe; needs the record as the reply | indirectly: answer the probe with the record (section 3) |
 | MOTD | - | **no**: `motd` does not occur in the image |
-| server icon / favicon | - | **no**: `favicon` does not occur; `Pong` has no field for it |
-| online / max players | - | **no**: no `players`/`max_players` field in `Pong`; the only online UI is the social list and the leaderboard `online` flag |
-| latency (ms) | client-side round trip of the ping above | **no** server field, and no UI string for it |
-| `players_7d`, `dimensions`, `blocks_mined` | `ServerStatus` struct | **no**: not a wire message (section 6) |
+| server icon / favicon | - | **no**: `favicon` does not occur; the picture is the local `ui/server_pebble` asset |
+| server type | - | **no such field**: the entry has name, the three numbers and the latency only |
+| max players | - | **no** |
+
 
 ## 8. How to emulate
 
 1. Point the client at the server: edit `assets/shared-server.json`
    (`name`, `address`, `website`, `build`) or set `PEBBLE_SERVER` +
    `PEBBLE_SERVER_NAME` + `PEBBLE_WEB_URL`.
-2. Answer every ping with a pong: echo even nonces, `nonce + 1` for odd
+2. Answer the pre-login **stats probe** with the `ServerStatus` record and close
+   (section 3): a `ping` whose nonce is `PBSTATS\x01` and that is the first frame
+   of its connection gets `{"players_7d":N,"dimensions":N,"blocks_mined":N}`
+   - both our servers do (znw `GameServer.Handle.cs`, pre-login `ping` branch:
+   `ServerStatusProbeNonce` -> `ServerStatusFrame()`; Python `_re/server.py`:
+   `SERVER_STATUS_PROBE_NONCE` -> `server_status_record()`). With a pong the
+   entry stays `-- ms`.
+3. Answer every other ping with a pong: echo even nonces, `nonce + 1` for odd
    `PB`-tagged nonces except the keepalive set (both our servers do this).
-3. Send `welcome` with the seven documented fields, then `friends`, `roster`
+4. Send `welcome` with the seven documented fields, then `friends`, `roster`
    and `poses`; answer `list_realms`, `get_progress` and `get_paintings` as in
    section 5.
-4. There is nothing else to emulate for a MOTD, an icon or an online count:
+5. There is nothing else to emulate for a MOTD, an icon or an online count:
    the protocol carries none. Use `dimension_about` for a per-world blurb.
 
 ## 9. Web API (server list side)
@@ -312,6 +364,10 @@ or `/api/stats` (404 on the real site) are not served by us.
 
 - Where the client's `Online · Guests · Bots` counts come from (the string
   exists, the `/api/online` route does not).
-- Whether the `Servers` screen shows ping latency; the client area cannot be
-  captured on a locked desktop (PrintWindow returns a black client area), and
-  there is no latency label in the string block.
+- Resolved on 2026-12-23: the `Servers` screen does show latency, and it needs
+  the `ServerStatus` record as the probe's answer (section 3). A screenshot of
+  the entry against the real server: `620 ms`, four bars, `Active players 160`,
+  `Dimensions 5.5K`, `Blocks mined 2.6M`.
+- Not looked for: whether the 2001 and 1602 clients probe the same way (they
+  send a pre-login `ping`; both our servers answer `PBSTATS\x01` with the
+  record whatever the build).

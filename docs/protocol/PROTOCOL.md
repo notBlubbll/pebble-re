@@ -211,13 +211,21 @@ C>S: {"type":"ping","nonce":5783276493070139395}   # PBSTOP\x00\x03
 S>C: {"type":"pong","nonce":5783276493070139396}   # PBSTOP\x00\x04
 ```
 
-The 2103 client also opens a short-lived probe connection before `hello`,
-sends only `PBSTATS\x01` and closes after the pong. The Servers screen shows
-that probe's round trip as `N ms` (`-- ms` before the first answer) next to
-the local `ui/server_pebble` picture, and its player label `Online ({arg1})`
-is fed by a client-side field, not by any frame. The full record list,
-the probe log and the "no status/MOTD/player-count frame" evidence are in
-[`SERVER_LIST.md`](SERVER_LIST.md).
+The 2103 client also opens a short-lived probe connection before `hello`
+and sends only `PBSTATS\x01`. **The real server answers with a
+`ServerStatus` record and closes** (captured 2026-12-23):
+
+```
+C>S: {"type":"ping","nonce":5783276492835541761}          # PBSTATS\x01
+S>C: {"players_7d":160,"dimensions":5513,"blocks_mined":2565111}
+```
+
+The `Servers` screen shows that round trip as `N ms` with signal bars and
+the record as `Active players` / `Dimensions` / `Blocks mined`. Answered
+with a pong, the entry stays `-- ms` and shows no columns: the probe reader
+parses the reply as the `ServerStatus` struct itself. Both servers answer
+the pre-login `PBSTATS\x01` ping with the record; see
+[`SERVER_LIST.md`](SERVER_LIST.md) section 3.
 
 ## Recorded progress and realm switching (build 2026121206)
 
@@ -1638,10 +1646,15 @@ generate (see "World version").
 2001 opens the connection and sends `ping` **before** `hello` (live-observed
 against the dev server). A server that answers `{"type":"error","message":
 "Log in first."}` and closes makes the client retry every ~5 s for minutes
-before it finally signs in. Both servers now answer any pre-login `ping` with
-the normal `pong` (`nonce + 1` only for odd `PB`-prefixed record nonces, else
-the nonce echoed) and keep the connection open. Any other frame before `hello`
-still gets "Log in first.".
+before it finally signs in. The ~5 s retry is the server-list probe: the
+client repeats it while the `Servers` screen is shown and expects the
+`ServerStatus` record as the answer (`SERVER_LIST.md` section 3). Both
+servers answer a pre-login `ping` with nonce `PBSTATS\x01` - the stats
+probe - with `{"players_7d":N,"dimensions":N,"blocks_mined":N}` and close,
+as the real server does, and any other pre-login `ping` with the normal
+`pong` (`nonce + 1` only for odd `PB`-prefixed record nonces, else the nonce
+echoed), keeping the connection open. Any other frame before `hello` still
+gets "Log in first.".
 
 ### New client tags
 
