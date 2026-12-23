@@ -1,6 +1,7 @@
 [
   {
     "id": "god_mode.chat",
+    "default": true,
     "mod": "god-mode",
     "hook_va": "0x140078FC6",
     "original": "488d842490010000",
