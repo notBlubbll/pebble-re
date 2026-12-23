@@ -248,7 +248,12 @@ contain account credentials and personal game data; do not publish it.
   not established (`personal_saved {operation, revision}` is the candidate).
   In observed 2103 sessions the client never sent `save_progress`; it polls
   `get_progress` every ten minutes, so a 2103 profile is not persisted through
-  the progress path.
+  the progress path by the stock client. The `profile-save` native mod
+  (`mods/native/pebble_native`, hooks `profile_save.capture` / `.send`) closes
+  that gap: it captures the client's own serialized progress at the checkpoint
+  (`0x14133A210`), gzips/base64s it into 7,500-character pages and writes the
+  `save_progress` frames on the game socket, at most once per minute and
+  immediately before `leaving`.
 - The client sent `join` when switching through its normal UI; the server
   replied with `joined`, and the client then requested a block snapshot. Hall
   has `seed:null`, `editable:false`, and no terrain field. Ordinary edits are

@@ -2898,6 +2898,29 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(self.join(HOME)["revision"], changed["revision"])
         self.assertIn(struct.pack("<HHBH", 123, 456, 65, 2501), self.snapshot(HOME)[1])
 
+    def test_stored_block_progress_upload_is_accepted(self):
+        # The profile-save native mod gzips the client's progress JSON with
+        # stored deflate blocks (no compressor available in the DLL). The
+        # server must accept that stream exactly like a compressed one.
+        import zlib
+        payload = json.dumps({"inventory": {"main": [{"id": 3, "n": 2}]},
+                              "book": {"list": []}}).encode()
+        stream = bytearray(b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03")
+        for start in range(0, len(payload), 65535):
+            chunk = payload[start:start + 65535]
+            last = start + 65535 >= len(payload)
+            stream.append(1 if last else 0)
+            stream += struct.pack("<HH", len(chunk), len(chunk) ^ 0xFFFF)
+            stream += chunk
+        stream += struct.pack("<II", zlib.crc32(payload) & 0xFFFFFFFF,
+                              len(payload) & 0xFFFFFFFF)
+        pages = [bytes(stream[i:i + 7500]) for i in range(0, len(stream), 7500)]
+        for i, page in enumerate(pages):
+            self.wire.send({"type": "save_progress", "index": i, "total": len(pages),
+                            "data": base64.b64encode(page).decode()})
+        self.wire.until("progress_saved")
+        self.assertEqual(self.progress(), payload)
+
     def test_invalid_progress_does_not_replace_previous(self):
         good = gzip.compress(b'{"inventory":{"main":[1]}}')
         self.wire.send({"type": "save_progress", "index": 0, "total": 1,
