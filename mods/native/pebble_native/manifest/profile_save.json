@@ -44,7 +44,7 @@
     "group": "profile_save.probe",
     "mod": "profile-save",
     "hook_va": "0x14024B360",
-    "original": "41574156415541545657",
+    "original": "415741564155415456575553",
     "entry": "function",
     "resume_va": "0x14024b36c",
     "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_CHECKPOINT_WORKER",
@@ -53,7 +53,7 @@
     "builds": [
       "2103"
     ],
-    "description": "2103 function-entry counting probe at 0x14024B360 (the save worker that contains the serializer call at 0x14024D8D4 (round 3: capture hook there never ran)); displaced prologue push r15;r14;r13;r12;rsi;rdi is position independent, the handler only increments an AtomicU64 and continues."
+    "description": "2103 function-entry counting probe at 0x14024B360 (the save worker that contains the serializer call at 0x14024D8D4 (round 3: capture hook there never ran)); displaced prologue push r15;r14;r13;r12;rsi;rdi;rbp;rbx (the whole register save the epilogue pops) is position independent, the handler only increments an AtomicU64 and continues."
   },
   {
     "id": "profile_save.probe.connection_worker",
@@ -62,7 +62,7 @@
     "group": "profile_save.probe",
     "mod": "profile-save",
     "hook_va": "0x1411EFB10",
-    "original": "41574156415541545657",
+    "original": "415741564155415456575553",
     "entry": "function",
     "resume_va": "0x1411efb1c",
     "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_CONNECTION_WORKER",
@@ -71,7 +71,7 @@
     "builds": [
       "2103"
     ],
-    "description": "2103 function-entry counting probe at 0x1411EFB10 (the other caller of the profile serializer (0x1411F05F6), in the multiplayer/connection code); displaced prologue push r15;r14;r13;r12;rsi;rdi is position independent, the handler only increments an AtomicU64 and continues."
+    "description": "2103 function-entry counting probe at 0x1411EFB10 (the other caller of the profile serializer (0x1411F05F6), in the multiplayer/connection code); displaced prologue push r15;r14;r13;r12;rsi;rdi;rbp;rbx (the whole register save the epilogue pops) is position independent, the handler only increments an AtomicU64 and continues."
   },
   {
     "id": "profile_save.probe.checkpoint",
@@ -80,7 +80,7 @@
     "group": "profile_save.probe",
     "mod": "profile-save",
     "hook_va": "0x1402499A0",
-    "original": "41574156415541545657",
+    "original": "415741564155415456575553",
     "entry": "function",
     "resume_va": "0x1402499ac",
     "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_CHECKPOINT",
@@ -89,7 +89,7 @@
     "builds": [
       "2103"
     ],
-    "description": "2103 function-entry counting probe at 0x1402499A0 (the checkpoint path that calls the journal writer at 0x140249FD1); displaced prologue push r15;r14;r13;r12;rsi;rdi is position independent, the handler only increments an AtomicU64 and continues."
+    "description": "2103 function-entry counting probe at 0x1402499A0 (the checkpoint path that calls the journal writer at 0x140249FD1); displaced prologue push r15;r14;r13;r12;rsi;rdi;rbp;rbx (the whole register save the epilogue pops) is position independent, the handler only increments an AtomicU64 and continues."
   },
   {
     "id": "profile_save.probe.journal",
@@ -98,7 +98,7 @@
     "group": "profile_save.probe",
     "mod": "profile-save",
     "hook_va": "0x141341780",
-    "original": "41574156415541545657",
+    "original": "415741564155415456575553",
     "entry": "function",
     "resume_va": "0x14134178c",
     "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_JOURNAL",
@@ -107,7 +107,7 @@
     "builds": [
       "2103"
     ],
-    "description": "2103 function-entry counting probe at 0x141341780 (the edit-journal writer itself (callers 0x140249FD1, 0x140255765, 0x1403D53DC)); displaced prologue push r15;r14;r13;r12;rsi;rdi is position independent, the handler only increments an AtomicU64 and continues."
+    "description": "2103 function-entry counting probe at 0x141341780 (the edit-journal writer itself (callers 0x140249FD1, 0x140255765, 0x1403D53DC)); displaced prologue push r15;r14;r13;r12;rsi;rdi;rbp;rbx (the whole register save the epilogue pops) is position independent, the handler only increments an AtomicU64 and continues."
   },
   {
     "id": "profile_save.probe.save_worker",
@@ -116,7 +116,7 @@
     "group": "profile_save.probe",
     "mod": "profile-save",
     "hook_va": "0x140255360",
-    "original": "41574156415541545657",
+    "original": "415741564155415456575553",
     "entry": "function",
     "resume_va": "0x14025536c",
     "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_SAVE_WORKER",
@@ -125,6 +125,6 @@
     "builds": [
       "2103"
     ],
-    "description": "2103 function-entry counting probe at 0x140255360 (the second journal-writer caller (0x140255765)); displaced prologue push r15;r14;r13;r12;rsi;rdi is position independent, the handler only increments an AtomicU64 and continues."
+    "description": "2103 function-entry counting probe at 0x140255360 (the second journal-writer caller (0x140255765)); displaced prologue push r15;r14;r13;r12;rsi;rdi;rbp;rbx (the whole register save the epilogue pops) is position independent, the handler only increments an AtomicU64 and continues."
   }
 ]

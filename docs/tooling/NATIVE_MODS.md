@@ -290,6 +290,12 @@ itself). `call` entries are not checked - the launcher relocates the call
 itself. A hook that fails the check must be moved to a position-independent
 site; never widen the check.
 
+`hook_entry` also requires `resume_va == hook_va + len(original)` for `jmp`
+and `function` entries: a resume past the displaced bytes skips instructions
+whose stack effects the function's epilogue still undoes (round 4: a 10-byte
+probe prefix resumed at +12, skipped `push rbp; push rbx`, and the worker's
+epilogue popped them anyway).
+
 
 
 What exists for 2001 today (the current build; no hook is on by default there):
@@ -337,7 +343,7 @@ incomplete:
 | `slash_prefix.router` / `.tick` | **default** (router proven: `//copy` delivered as `.copy`; tick proven: the exact Hall spawn pose/yaw and the drained helper counter), `jmp` @ `0x14007898B` / `0x1403434EF`; router supersedes `slash-we-replace`, `slash-we-replace-hook`, tick `tick-hook` + `spawn-helper-5..7` | `manifest/slash_prefix-2103.json` |
 | `look.command` | available, opt-in - `.look <yaw> [pitch]` / `.look at <x> <y> <z>`, proven in game (view turned; pitch sign) | `manifest/look.json` |
 | `profile_save.capture` / `.send` | explicit only (`"explicit_only": true`, never selected by `all`) until the live proof. Capture: `jmp` @ `0x14024D8D9` (after the progress serializer) stores the client's own JSON as pending save pages; the 2026-12-23 live run showed it never runs, so the capture site is under review. Send: `jmp` @ `0x141211DD0` (the `ClientMessage` JSON serializer entry; displaced prologue `push r15; push r14; push r12` is position independent). The handler only reads the message after the return address `[ctx.rsp]` passes the call-site allow-list and both pointers pass a sanity check; for `pose_motion` it writes one `save_progress` page and `ACTION_SKIP`s to the epilogue `retn`, replacing the pose (every second pose is kept). Live counters are exported as `PEBBLE_PROFILE_SAVE_DBG_*` | `manifest/profile_save.json` |
-| `profile_save.probe.*` | explicit only; group `profile_save.probe` selects all five. Counting-only function-entry hooks (`push r15..rdi` prologue) at `0x14024B360`, `0x1411EFB10`, `0x1402499A0`, `0x141341780`, `0x140255360`, exporting `PEBBLE_PROFILE_SAVE_PROBE_*` AtomicU64 counters, to prove which save path runs live | `manifest/profile_save.json` |
+| `profile_save.probe.*` | explicit only; group `profile_save.probe` selects all five. Counting-only function-entry hooks (`push r15;r14;r13;r12;rsi;rdi;rbp;rbx` prologue - the whole register save, so the epilogue's eight pops stay balanced) at `0x14024B360`, `0x1411EFB10`, `0x1402499A0`, `0x141341780`, `0x140255360`, exporting `PEBBLE_PROFILE_SAVE_PROBE_*` AtomicU64 counters, to prove which save path runs live | `manifest/profile_save.json` |
 | `summon_1602.dot_s`, `v_trigger.vanish` | 1602 only (`"builds": ["1602"]`) | pebble-re `mods/native/pebble_native` |
 | `hub_portal.record_a`, `hub_portal.record_b` | available, opt-in - the Home portal default-destination rewrite (Hall -> `zhub`); in-game proof pending | `manifest/hub_portal.json` | pebble-re `mods/native/pebble_native` |
 
