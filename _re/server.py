@@ -5191,6 +5191,8 @@ def dot_command(c, state, text):
         command_notice(c, state, "inventory grants need the proxy; the local server can .d")
     elif head == ".supporter":
         supporter_command(c, state, parts, arg_text)
+    elif head == ".potling":
+        potling_command(c, state, parts, arg_text)
     elif head == ".supporterraw":
         supporter_raw_command(c, state, parts, arg_text)
     elif head == ".lock":
@@ -5643,6 +5645,11 @@ def hub_potling_cycle_message(cycle):
             + "#" + format(abs(cycle) & 0x7FFFF, "08x"))
 
 
+def hub_potling_kill_message(ids):
+    """0x01 0x12 k<8 hex per id>: remove specific local mob record ids."""
+    return "\u0001\u0012k" + "".join(format(int(m) & 0xFFFFFFFF, "08x") for m in ids)
+
+
 def hub_potling_join(key):
     HUB_POTLING["immediate"].add(key)
 
@@ -5708,9 +5715,197 @@ def hub_potling_loop():
     while True:
         try:
             hub_potling_tick()
+            potling_drain_carries()
         except Exception as exc:  # the loop must survive a bad frame
             log(f"hub potling loop error: {exc!r}")
         time.sleep(1.0)
+
+
+# ---- potling travel (C# parity: GameServer.Potlings.cs) -------------------
+# A player leaving OUR Hub through a door carries one potling along: the 2103
+# client only moves mobs between realms on a player portal transit
+# (.opencode-findings/2103/potling-travel-client.md), so the server models the
+# carry.  Each account receives at most one potling per window (default 24 h),
+# persisted in its player JSON.
+POTLING_TRAVEL = {"window": float(os.environ.get("PEBBLE_POTLING_WINDOW_HOURS", "24")),
+                  "carries": [], "grants": {}, "carry_seq": 0}
+POTLING_SPAWN_MARKER = 0x16
+HUB_POTLING_IDS = set()
+
+
+def potling_spawn_message(mob_id, x, y, z):
+    """0x01 0x16 S<id><x><y><z>: spawn one potling (1/64 block fixed point)."""
+    def fixed(value):
+        return format(int(round(float(value) * 64.0)) & 0xFFFFFFFF, "08x")
+    return ("\u0001" + chr(POTLING_SPAWN_MARKER) + "S"
+            + format(int(mob_id) & 0xFFFFFFFF, "08x")
+            + fixed(x) + fixed(y) + fixed(z))
+
+
+def potling_grant_at(ident):
+    if ident in POTLING_TRAVEL["grants"]:
+        return POTLING_TRAVEL["grants"][ident]
+    value = load_player(ident).get("potling_granted_at")
+    at = float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    POTLING_TRAVEL["grants"][ident] = at
+    return at
+
+
+def potling_set_grant(ident, at):
+    POTLING_TRAVEL["grants"][ident] = at
+    player = load_player(ident)
+    if at is None:
+        player.pop("potling_granted_at", None)
+        player.pop("potling_granted_id", None)
+    else:
+        player["potling_granted_at"] = float(at)
+    save_player(ident, player)
+
+
+def potling_kill_born(key, except_id):
+    """Kill the older portal-born potlings of a realm before a new one arrives."""
+    with lock:
+        living = (SIM_REALMS.get(key) or {}).get("living") or []
+        realm = next((peer.get("realm") for ident, peer in SESSIONS.items()
+                      if peer.get("joined") and realm_key(peer.get("realm")) == key
+                      and ident in CLIENTS), None)
+    kills = []
+    for life in living:
+        if not isinstance(life, dict) or life.get("kind") != 15:
+            continue
+        try:
+            ident = int(life.get("id")) & 0xFFFFFFFF
+        except (TypeError, ValueError):
+            continue
+        if ident != except_id and is_hub_potling_id(ident) and ident not in kills:
+            kills.append(ident)
+    if kills and realm:
+        broadcast_realm(realm, {"type": "error", "message": hub_potling_kill_message(kills)})
+
+
+def potling_deliver(key, mob_id, preferred=None):
+    """Grant one potling to one account of a realm, or only notice the others."""
+    now = time.time()
+    window = POTLING_TRAVEL["window"] * 3600.0
+    with lock:
+        receivers = [ident for ident, peer in SESSIONS.items()
+                     if peer.get("joined") and realm_key(peer.get("realm")) == key
+                     and ident in CLIENTS and player_mode(peer) != "spectator"]
+        realm = next((dict(SESSIONS[ident]["realm"]) for ident in receivers), None)
+    if not receivers:
+        log(f"potling {mob_id:08x} arrived in {key}: nobody there")
+        return
+    accounts = [(ident, potling_grant_at(ident)) for ident in receivers]
+    eligible = [ident for ident, at in accounts if at is None or now - at >= window]
+    if preferred in eligible:
+        chosen = preferred
+    elif eligible:
+        chosen = sorted(((at if at is not None else 0.0, ident)
+                         for ident, at in accounts if ident in eligible))[0][1]
+    else:
+        chosen = None
+    if chosen is None:
+        # Nobody may receive it: every account in the realm is inside its
+        # window, so the potling hops back and only the notice is sent.
+        for ident, _ in accounts:
+            peer = SESSIONS.get(ident)
+            if peer and ident in CLIENTS:
+                command_notice(CLIENTS[ident], peer,
+                               "A potling peeked through your portal but hopped back - "
+                               "you already had one today.")
+        log(f"potling {mob_id:08x} arrived in {key}: all receivers in window")
+        return
+    potling_set_grant(chosen, now)
+    # The potling leaves the Hub copies (it travelled).
+    broadcast_realm({"kind": "hall"},
+                    {"type": "error", "message": hub_potling_kill_message([mob_id])})
+    potling_kill_born(key, except_id=mob_id)
+    HUB_POTLING_IDS.add(mob_id)
+    peer = SESSIONS.get(chosen) or {}
+    pos = peer.get("pos")
+    if not (isinstance(pos, list) and len(pos) == 3
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in pos)):
+        pos = [0.0, 65.0, 0.0]
+    if realm is None:
+        realm = {"kind": "dimension", "key": key.split(":", 1)[-1]}
+    broadcast_realm(realm, {"type": "error",
+                            "message": potling_spawn_message(mob_id, pos[0] + 1.5, pos[1], pos[2])})
+    if chosen in CLIENTS:
+        command_notice(CLIENTS[chosen], peer, "A potling hopped through your portal!")
+    log(f"potling {mob_id:08x} travelled from the Hub to {chosen} in {key}")
+
+
+def potling_drain_carries():
+    """Deliver potlings carried by Hub -> world joins (outside the join lock)."""
+    with lock:
+        entries = POTLING_TRAVEL["carries"]
+        POTLING_TRAVEL["carries"] = []
+    for ident, key in entries:
+        with lock:
+            peer = SESSIONS.get(ident)
+            if peer is None or not peer.get("joined") or realm_key(peer.get("realm")) != key:
+                continue  # the player left: drop the carry
+            if peer.get("pos") is None:
+                # The arrival pose has not landed yet: keep it for a later tick.
+                POTLING_TRAVEL["carries"].append((ident, key))
+                continue
+        now = time.time()
+        if potling_grant_at(ident) is not None and now - potling_grant_at(ident) < POTLING_TRAVEL["window"] * 3600.0:
+            command_notice(CLIENTS[ident], peer,
+                           "A potling peeked through your portal but hopped back - "
+                           "you already had one today.")
+            continue
+        cycle = max(HUB_POTLING["cycle"], 1)
+        sequence = POTLING_TRAVEL["carry_seq"]
+        POTLING_TRAVEL["carry_seq"] = sequence + 1
+        mob_id = (HUB_POTLING_ID_TAG | ((cycle & 0x7FFFF) << 9)
+                  | (((sequence // 10) & 1) << 8) | (sequence % 10))
+        potling_deliver(key, mob_id, preferred=ident)
+
+
+def potling_command(c, state, parts, arg_text):
+    """`.potling <id> <portal>` (client report) and the admin list/reset."""
+    if not HUB_POTLINGS_ENABLED:
+        return
+    if len(parts) >= 2 and parts[1] in ("list", "ls", "reset"):
+        if state.get("name", "").casefold() not in ADMIN_NAMES:
+            command_notice(c, state, "That command is admin-only.")
+            return
+        if parts[1] in ("list", "ls"):
+            with lock:
+                known = dict(POTLING_TRAVEL["grants"])
+            lines = [f"{ident}: {time.strftime('%Y-%m-%d %H:%M', time.gmtime(at))} UTC"
+                     for ident, at in known.items() if at is not None]
+            command_notice(c, state, "\n".join(lines) if lines else "No potling grants.")
+            return
+        target_name = parts[2] if len(parts) >= 3 else ""
+        with lock:
+            target = next((ident for ident, peer in SESSIONS.items()
+                           if (peer.get("name") or "").casefold() == target_name.casefold()), None)
+        if target is None:
+            command_notice(c, state, f"No online player named {target_name}.")
+            return
+        had = potling_grant_at(target) is not None
+        potling_set_grant(target, None)
+        command_notice(c, state, f"Potling window reset for {target_name}." if had
+                       else f"{target_name} had no potling window.")
+        return
+    if len(parts) != 3:
+        return
+    try:
+        mob_id = int(parts[1], 16) & 0xFFFFFFFF
+        portal = int(parts[2])
+    except ValueError:
+        return
+    if portal < 0 or portal >= 8 or not is_hub(state.get("realm")):
+        return
+    if not is_hub_potling_id(mob_id):
+        return
+    dims = (HUB_ROTATION or {}).get("dimensions") or []
+    dimension = ((dims[portal] or {}).get("info") or {}).get("key") if portal < len(dims) else None
+    if not dimension:
+        return
+    potling_deliver("dimension:" + dimension, mob_id)
 
 
 # ---------------------------------------------------------------------------
@@ -8638,6 +8833,15 @@ def join_realm(c, state, r, hub_editable=None, server_push=False, force=False):
         state["joined"] = True
         state["realm"] = r
         remember_last_realm(state.get("id"), r)
+        # Leaving OUR Hub through a door carries one potling along (the 2103
+        # client only moves mobs between realms on a player transit).  The
+        # potling loop drains it outside this lock: the grant writes the
+        # account file.
+        if (HUB_POTLINGS_ENABLED and state.get("id") and isinstance(previous, dict)
+                and is_hub(previous) and not is_hub(r)
+                and isinstance(r, dict) and r.get("kind") in ("dimension", "home")):
+            with lock:
+                POTLING_TRAVEL["carries"].append((state["id"], realm_key(r)))
         # A join the client sent is confirmed by definition; a pushed one is not
         # until the client asks for the realm itself.
         state["client_join_confirmed"] = (not server_push) or redirected

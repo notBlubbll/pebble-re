@@ -152,6 +152,10 @@ The server's supporter command (`.supporter <player> [tier]`,
 `.supporter off <player>`, `.supporter list`, admin only) is documented in
 [`MOD_COMMANDS.md`](MOD_COMMANDS.md); it sends the client's own
 `supporter_reward`/`tier_cape` frames, it is not a stock command.
+The potling travel command (`.potling list`, `.potling reset <player>`,
+admin only; `.potling <8 hex id> <portal 0..7>` as a Hub client's crossing
+report) is documented there too; it drives the `0x16` spawn marker of the
+`hub_potlings` mod.
 
 ## Built-in help table (1207; absent in 1602)
 

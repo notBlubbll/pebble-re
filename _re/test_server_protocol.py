@@ -2056,6 +2056,68 @@ class ServerProtocol(unittest.TestCase):
         finally:
             other.close()
 
+    def test_potling_travel_window_notice_and_reset(self):
+        self.stop_server()
+        self.extra_env = {"PEBBLE_SYNC_SIM": "1", "PEBBLE_HUB_POTLINGS": "1"}
+        self.start_server()
+        self.join(HALL)
+
+        def marker(wire, prefix, limit=300):
+            for _ in range(limit):
+                msg = wire.recv()
+                text = msg.get("message") or ""
+                if text.startswith(prefix):
+                    return text
+            self.fail(f"no {prefix!r} marker")
+
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "OfflineTest2"})
+            other.until("welcome")
+            other.send({"type": "join", "realm": HALL})
+            other.until("joined")
+            other.send({"type": "pose", "position": [10.0, 65.0, 10.0], "yaw": 0.0})
+            other.send({"type": "join", "realm": DIM})
+            other.until("joined")
+            other.send({"type": "pose", "position": [10.0, 65.0, 10.0], "yaw": 0.0})
+            # Leaving the Hub carries one potling to the destination.
+            spawn = marker(other, "\x01\x16S")
+            self.assertEqual(len(spawn), 1 + 1 + 1 + 32)
+            # A second transit inside the 24 h window only leaves a notice.
+            other.send({"type": "join", "realm": HALL})
+            other.until("joined")
+            other.send({"type": "join", "realm": DIM})
+            other.until("joined")
+            other.send({"type": "pose", "position": [10.0, 65.0, 10.0], "yaw": 0.0})
+            notice = None
+            for _ in range(300):
+                msg = other.recv()
+                text = msg.get("message") or ""
+                self.assertFalse(text.startswith("\x01\x16S"), "a second potling was spawned")
+                if "already had one today" in text:
+                    notice = text
+                    break
+            self.assertIsNotNone(notice, "the blocked player gets the peek notice")
+            # The admin reset clears the window and the next transit grants again.
+            self.wire.send({"type": "chat", "text": ".potling reset OfflineTest2"})
+            reset = None
+            for _ in range(300):
+                msg = self.wire.recv()
+                text = msg.get("message") or ""
+                if "Potling window reset" in text:
+                    reset = text
+                    break
+            self.assertIsNotNone(reset, "the admin reset is acknowledged")
+            other.send({"type": "join", "realm": HALL})
+            other.until("joined")
+            other.send({"type": "join", "realm": DIM})
+            other.until("joined")
+            other.send({"type": "pose", "position": [10.0, 65.0, 10.0], "yaw": 0.0})
+            self.assertTrue(marker(other, "\x01\x16S").startswith("\x01\x16S"),
+                            "after a reset the potling travels again")
+        finally:
+            other.close()
+
     def test_mob_frame_notes_shots_and_living_relay(self):
         self.stop_server()
         self.extra_env = {"PEBBLE_SYNC_SIM": "1", "PEBBLE_JOIN_NOTICE": "styled"}

@@ -334,9 +334,12 @@ CAVES = {
         "rdata_markers": Cave(
             "rdata_markers", 0x142E3C5D8, 0x140, ".rdata", status="proposed",
             slots=_slots(("hub-snowman", "marker-10", 0x0, 0x8),
+                         ("hub-potlings", "marker-11", 0x8, 0x8),
+                         ("hub-potlings", "marker-12", 0x10, 0x8),
                          ("hub-snowman", "marker-13", 0x18, 0x8),
                          ("hub-snowman", "marker-14", 0x20, 0x8),
                          ("hub-snowman", "marker-15", 0x28, 0x8),
+                         ("hub-potlings", "marker-16", 0x30, 0x8),
                          ("hub-snowman", "snowman-gate", 0x88, 0x40)),
             note="0x140 zero run; table +0, shared ret +0x80, Hall gate +0x88"),
         "rdata_gradient": Cave(
@@ -384,6 +387,7 @@ CAVES = {
                  "read zero throughout.  The state word keeps the 2001 +0x20 slot"),
         "idata_padding": Cave(
             "idata_padding", 0x143439318, 0xCE8, ".idata", status="proposed",
+            slots=_slots(("hub-potlings", "spawn-stub", 0xE8, 0x115)),
             note=".idata VA + VirtualSize; 0xE8 file-backed + tail to page end "
                  "(2001 had 0xD04)"),
         "tls_padding": Cave(
