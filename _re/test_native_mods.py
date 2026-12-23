@@ -47,6 +47,18 @@ class SelectTests(unittest.TestCase):
         self.assertEqual([hook["id"] for hook in native_mods.select(["all"], FIXTURE)],
                          [hook["id"] for hook in FIXTURE["hooks"]])
 
+    def test_explicit_only_hooks_are_left_out_of_all(self):
+        manifest = {"hooks": [
+            dict(FIXTURE["hooks"][0]),
+            {"id": "demo.risky", "mod": "demo-mod", "hook_va": "0x140002000",
+             "original": "e800000000", "entry": "call",
+             "trampoline_export": "PEBBLE_TRAMP_RISKY", "explicit_only": True}]}
+        self.assertEqual([hook["id"] for hook in native_mods.select(["all"], manifest)],
+                         ["demo.hook"])
+        self.assertEqual(
+            [hook["id"] for hook in native_mods.select(["demo.risky"], manifest)],
+            ["demo.risky"])
+
     def test_empty_is_off(self):
         self.assertEqual(native_mods.select([], FIXTURE), [])
 

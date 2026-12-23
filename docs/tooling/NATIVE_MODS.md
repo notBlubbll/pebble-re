@@ -216,6 +216,12 @@ python -m mods.clientside.src.launcher --launch --local          # defaults on
 python -m mods.clientside.src.launcher --launch --local --no-native  # Python stubs
 ```
 
+`"explicit_only": true` keeps a hook out of `--native-mods all`: it is installed
+only when its id is named. That is where a hook stays while its in-game proof is
+missing or its displaced instruction cannot be replayed elsewhere (2026-12-23:
+`profile_save.send` displaced a rip-relative import-thunk `jmp`, the sled jumped
+into invalid memory and the client faulted at startup).
+
 `--no-native` wins over the environment too and is mutually exclusive with
 `--native-mods`. An explicit list always wins over defaults, so
 `--native-mods god_mode.damage` on an otherwise-default roster enables only
@@ -303,7 +309,7 @@ incomplete:
 | `styled_chat_format.format` | **default** (proven: the own-echo yellow name, `>>` and head portrait, plain server reply), `call` @ `0x14038EB06` (the Python hook is at `0x14038EB0B`); supersedes `styled-chat-format/stub`, `stub-extra`, `hook` | `manifest/styled_chat_format-2103.json` |
 | `slash_prefix.router` / `.tick` | **default** (router proven: `//copy` delivered as `.copy`; tick proven: the exact Hall spawn pose/yaw and the drained helper counter), `jmp` @ `0x14007898B` / `0x1403434EF`; router supersedes `slash-we-replace`, `slash-we-replace-hook`, tick `tick-hook` + `spawn-helper-5..7` | `manifest/slash_prefix-2103.json` |
 | `look.command` | available, opt-in - `.look <yaw> [pitch]` / `.look at <x> <y> <z>`, proven in game (view turned; pitch sign) | `manifest/look.json` |
-| `profile_save.capture` / `.send` | available, opt-in - the stock 2103 client never uploads its profile; capture hooks the checkpoint's serialized progress (`jmp` @ `0x14024D8D9`, resume `0x14024D8E1`) and send writes `save_progress` pages on the game socket (`jmp` @ the `ws2_32!send` thunk `0x142643958`, resume `0x14264395E`), at most once per 60 s and before `leaving` | `manifest/profile_save.json` |
+| `profile_save.capture` / `.send` | explicit only (`"explicit_only": true`, never selected by `all`) - the first live run on 2026-12-23 faulted the client at startup because the send hook displaces a rip-relative import thunk; do not enable until the send hook is re-sited and proven - the stock 2103 client never uploads its profile; capture hooks the checkpoint's serialized progress (`jmp` @ `0x14024D8D9`, resume `0x14024D8E1`) and send writes `save_progress` pages on the game socket (`jmp` @ the `ws2_32!send` thunk `0x142643958`, resume `0x14264395E`), at most once per 60 s and before `leaving` | `manifest/profile_save.json` |
 | `summon_1602.dot_s`, `v_trigger.vanish` | 1602 only (`"builds": ["1602"]`) | pebble-re `mods/native/pebble_native` |
 | `hub_portal.record_a`, `hub_portal.record_b` | available, opt-in - the Home portal default-destination rewrite (Hall -> `zhub`); in-game proof pending | `manifest/hub_portal.json` | pebble-re `mods/native/pebble_native` |
 
