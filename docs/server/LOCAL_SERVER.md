@@ -22,7 +22,9 @@ servers must change to serve it:
 1. accept build `2026122001` in any build/version gate;
 2. handle (or explicitly log and ignore) 40 new client messages - `get_homes`,
    `get_market`, `mailbox`, `put_work` and the rest of the work/traveler,
-   `op_*`, fishing and dungeon set;
+   `op_*`, fishing and dungeon set. `put_work` is handled: the chunked work
+   upload is reassembled, validated and stored per account and work id (the
+   reply frame is still unproven, so it is not answered);
 3. answer pre-login `ping` probes instead of `Log in first.` + close;
 4. confirm the `request` echo shape with one live client;
 5. keep the generic PB nonce+1 pong and add the new `PB*` record tags;

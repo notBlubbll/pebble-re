@@ -232,6 +232,19 @@ contain account credentials and personal game data; do not publish it.
   served from the slot the session logged in with, and `save_progress` writes to
   that same slot; changing slots therefore requires a reconnect, because the
   client applies `progress` only at login.
+- `put_work {local, index, total, data}` (build 2026122103) uploads one
+  library work, not the profile: it uses the same chunking as `save_progress`,
+  but the decoded JSON is a work page (`what` in
+  `Painting Photo Map Book Art`, plus `w h px pages signed player_signed title
+  author region res`), keyed by the local work id `local`. `get_progress` only
+  carries the work ids (`arts: {"list":[ids],"next":n}`); the content is
+  fetched with the `fetch_work` family (`work_ready`, `work_content`,
+  `work_unavailable`). The local servers store each reassembled, validated
+  work per account and work id, idempotently. The acknowledgement frame is
+  not established (`personal_saved {operation, revision}` is the candidate).
+  In observed 2103 sessions the client never sent `save_progress`; it polls
+  `get_progress` every ten minutes, so a 2103 profile is not persisted through
+  the progress path.
 - The client sent `join` when switching through its normal UI; the server
   replied with `joined`, and the client then requested a block snapshot. Hall
   has `seed:null`, `editable:false`, and no terrain field. Ordinary edits are
