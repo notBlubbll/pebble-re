@@ -219,7 +219,7 @@ _H2301 = {
     "DAMAGE_HOOK": 0x140306950,
     "DAMAGE_ORIGINAL": bytes.fromhex("415741564155"),
     "DAMAGE_RESUME": 0x140306956,
-    "STUB_ADDRESS": 0x14344AD10,            # reloc_tail 0x14344AC00 + 0x110 (docs/builds/2301/pins.md)
+    "STUB_ADDRESS": 0x142E68755,            # reloc_tail 0x14344AC00 + 0x110 (docs/builds/2301/pins.md)
     "DAMAGE_OFFSET": 0x13C,
     "FLAG_OFFSET": 0x19B,
     # realm discriminant: the Option tag the damage function compares with -1
@@ -235,9 +235,9 @@ _H2301 = {
     # (docs/builds/2301/pins.md "local-command-router").
     "SHARED_ROUTER": 0x143419F38,
     "LOCAL_ROWS": (
-        (_SLASH_LOCAL_ROWS["godmode"], b"godmode", 0x14344AD10, 0x142E392B4),
-        (_SLASH_LOCAL_ROWS["god"], b"god", 0x14344AD10, 0x142E392B4),
-        (_SLASH_LOCAL_ROWS["heal"], b"heal", 0x14344AD10, 0x142E392B4),
+        (_SLASH_LOCAL_ROWS["godmode"], b"godmode", 0x142E68755, 0x142E392B4),
+        (_SLASH_LOCAL_ROWS["god"], b"god", 0x142E68755, 0x142E392B4),
+        (_SLASH_LOCAL_ROWS["heal"], b"heal", 0x142E68755, 0x142E392B4),
     ),
 }
 

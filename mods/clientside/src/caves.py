@@ -456,7 +456,7 @@ CAVES = {
             "rdata_summon_table", 0x142E39690, 0x1F4, ".rdata", status="proposed",
             note="0x212 zero run; the name table starts at +0xB"),
         "pdata_padding": Cave(
-            "pdata_padding", 0x14322C390, 0xF0, ".pdata", status="proposed",
+            "pdata_padding", 0x14322C390, 0xC70, ".pdata", status="proposed",
             note=".pdata zero run (0x70 file-backed to raw end) + mapped tail; "
                  "2301 VirtualSize ends 0x10 into non-zero bytes"),
         "rdata_padding": Cave(
@@ -483,7 +483,7 @@ CAVES = {
             "rsrc_padding", 0x143430580, 0x80, ".rsrc", status="proposed",
             note=".rsrc VA + VirtualSize, exactly to raw end"),
         "reloc_padding": Cave(
-            "reloc_padding", 0x14344AAEE, 0x20, ".reloc", status="proposed",
+            "reloc_padding", 0x14344AAEE, 0x112, ".reloc", status="proposed",
             note="last 0x112 zero bytes before .reloc raw end; the 0x20 family "
                  "keeps the 2103 size"),
         "reloc_tail": Cave(

@@ -443,9 +443,15 @@ proven at its own instruction; never carry one delta to another block.
 | yaw | 0x19D60 | **0x19F18** | `movss xmm8,[rcx+0x19F18]` |
 | pitch | 0x19D64 | **0x19F1C** | +0x1B8 (same block) |
 | speed stat pair | 0x19DD8 / 0x19DDC | **0x19F90 / 0x19F94** | `movss [r15+0x19F90],xmm0` / `xmm1` after the speed helper |
-| health | 0x19D90 | **0x19F48** | `inc dword [r15+0x19F48]` paired with the 2103 `[r15+0x19D90]` |
-| dead | 0x19DF8 | **0x19FB0** | `cmp byte [rax+0x19FB0],0` in the friends gate |
-| fly capability / toggle | 0x1A389 / 0x1A38A | **0x1A541 / 0x1A542** | `cmp byte [rdx+0x1A541/2],0` in the creative inventory |
+| health | 0x19D90 | **0x19F48** | `sub dword [rsi+0x19F48],ebp` @ 0x140308DF7 |
+| hurt cooldown | 0x19D98 | **0x19F50** | `movss xmm0,[rsi+0x19F50]` @ 0x1403069C1 |
+| dead | 0x19DF8 | **0x19FB0** | `cmp byte [rcx+0x19FB0],0` @ 0x1403069B4 |
+| DeathOrigin position | 0x195E8 | **0x197A0** | `lea rdi,[rbx+0x197A0]` @ 0x140309A51 |
+| DeathOrigin realm len / ptr | 0x195F8 / 0x19600 | **0x197B0 / 0x197B8** | `mov rdx,[rbx+0x197B0]`, `movups [rbx+0x197B8],xmm0` |
+| current realm Option tag | 0xE780 | **0x29E0** | `cmp qword [rsi+0x29E0],-1` @ 0x1403099DE |
+| current realm key ptr / len | 0xE7A0 / 0xE7A8 | **0x2A00 / 0x2A08** | `mov rax,[rcx+0x2A00]` @ 0x140043A4A |
+| chat Vec cap / ptr / len | 0x19108 / 0x19110 / 0x19118 | **0x192C0 / 0x192C8 / 0x192D0** | `add rcx,[r14+0x192C8]` @ 0x14038DD34 |
+| fly capability / toggle | 0x1A389 / 0x1A38A | **0x1A541 / 0x1A542** | `cmp byte [rsi+0x1A541],0` @ 0x1403069F9 |
 | mirror capability (`.tpa`, /visit, friends) | 0x6CF8 | **0xB508** | +0x4810; `cmp byte [rbx+0xB508],0` @ 0x140400136, unique masked hits |
 | home mirror state / realm discriminant | 0x6D00 | **0xB510** | `cmp dword [rbx+0xB510],1` @ 0x140401014 |
 | test owner byte / ptr / latch | 0x6730 / 0x6728 / 0x6735 | **0xAF40 / 0xAF38 / 0xAF45** | `cmp byte [rcx+0xAF40],1` @ 0x1401A2969 |
@@ -465,7 +471,7 @@ proven at its own instruction; never carry one delta to another block.
 | chat-channel latch | 0xC969 | **0x112A2** | `cmp byte [rdi+0x112A2],0` @ 0x14004F423 (+0x4938) |
 
 Open (not yet proven): mob container / registry, coins, spawn/respawn points,
-realm key String, and the fields only the summon stub reads.
+and the fields only the summon stub reads.
 
 ### Hub-mod fields (2103 -> 2301)
 

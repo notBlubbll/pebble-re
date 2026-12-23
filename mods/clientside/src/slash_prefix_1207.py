@@ -2755,10 +2755,10 @@ _H2301 = {
     # .rsrc spare (0x143430580, 0x80)
     "WE_STUB_ADDRESS": 0x143430580,
     # .pdata spare (0x14322C390, 0xF0)
-    "LOCAL_SCAN_ADDRESS": 0x14322C390,     # +0x00
-    "SEND_REPLAY_ADDRESS": 0x14322C40A,    # +0x7A
-    "SEND_STUB_ADDRESS": 0x14322C420,      # +0x90
-    "MISS_ROUTER_ADDRESS": 0x14322C450,    # +0xC0
+    "LOCAL_SCAN_ADDRESS": 0x14322C400,     # +0x70
+    "SEND_REPLAY_ADDRESS": 0x14322C990,    # +0x600 (not installed)
+    "SEND_STUB_ADDRESS": 0x14322C9A0,      # +0x610 (not installed)
+    "MISS_ROUTER_ADDRESS": 0x14322C474,    # +0xE4
     # .rdata spare (0x142E392B4, 0x130)
     "LOCAL_TABLE_ADDRESS": 0x142E392B4,    # +0x00, 7 rows
     "HELPER_DATA_ADDRESS": 0x142E39324,    # +0x70, helper data block
@@ -2790,10 +2790,10 @@ _H2301 = {
         (0x143420361, 0x83),               # .idata +0x65 (before potlings)
         (0x1426BF990, 0x70),               # .data padding +0x50
         (0x142E39394, 0x50),               # .rdata padding +0xE0
-        (0x14344AFDA, 0x26),               # .reloc tail +0x3DA (past the
+        (0x14322C480, 0x26),               # .reloc tail +0x3DA (past the
                                           #   trampoline, at the file end)
         (0x1434305DF, 0x21),               # .rsrc +0x5F
-        (0x142626C75, 0x13),               # .text padding +0x325 (13 zero file
+        (0x142626CB0, 0x13),               # .text padding +0x325 (13 zero file
                                           #   bytes, then client data)
         (0x14344ACEC, 0x24),               # .reloc tail gap between tp-command
                                           #   and god-mode stubs

@@ -43,7 +43,7 @@ exe.
 | family | 2301 VA | size | section | zero run | relocs | hosts |
 |---|---:|---:|---|---:|---:|---|
 | `header_slack` | 0x140000318 | 0xE8 | .headers | 0xE8 | 0 | v-trigger |
-| `text_padding` | 0x142626950 | 0x6B0 | .text | 0x6B0 | 0 | hub-online wrapper, hub-snowman steer-handler |
+| `text_padding` | 0x142626950 | 0x6B0 | .text | 0x6B0 | 0 | hub-online wrapper +0, hub-snowman steer-handler +0xB0, slash helper +0x360 |
 | `data_padding` | 0x1426BF940 | 0xC0 | .data | 0xC0 | 0 | online colour globals, night-vision stub, gradient selector |
 | `rdata_block` | 0x142ED5319 | 0x787 | .rdata | 0x7B7 | 0 | styled-chat, summon, chat-notice helper, hub-snowman |
 | `rdata_markers` | 0x142718818 | 0x140 | .rdata | 0x140 | 0 | chat-notice table, hub-potlings/snowman markers |
@@ -64,14 +64,14 @@ exe.
 | `rsrc_padding` | 0x143430580 | 0x80 | .rsrc | 0x80 | 0 | slash worldedit |
 | `reloc_padding` | 0x14344AAEE | 0x20 | .reloc | 0x112 | 0 | slash decline stubs |
 | `reloc_tail` | 0x14344AC00 | 0x400 | .reloc | 0x400 | 0 | tp, god, slash clear/replace/trampoline |
-| `rdata_chat_notice` | 0x142ED5E78 | 0x140 | .rdata | 0x140 | 0 | chat-notice stub, styled printer trampoline |
+| `rdata_chat_notice` | 0x142ED5E78 | 0x140 | .rdata | 0x140 | 0 | chat-notice stub +0x90, styled printer trampoline +0x6A |
 
 ## Where the 2103 map had to change
 
 * **`.xdata` shrank to 0x148** (2103 0x4AC): there is no mapped page tail in
   2301 because `.bss` starts on the next page after `.xdata` raw data.  The
   hub-snowman `steer-handler` (0x2A5) no longer fits and moves to
-  `text_padding + 0x80`.
+  `text_padding + 0xB0`.
 * **`.reloc` tail shrank to 0x400** (2103 0x600, 2001 0x800): the slash
   decline stubs move to `reloc_padding` (0x112 spare) and the spawn helper is
   split across `text_padding`/`data_padding`/`idata_padding`.
