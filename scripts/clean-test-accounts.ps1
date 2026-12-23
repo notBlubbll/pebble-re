@@ -77,7 +77,12 @@ try {
     [void](Run "CREATE TABLE #del_players (player_id varchar(32) NOT NULL PRIMARY KEY);")
     [void](Run "INSERT INTO #del_players (player_id) SELECT player_id FROM dbo.players WHERE name NOT IN ($keepSql) AND ($pattern);")
     [void](Run "CREATE TABLE #del_worlds (realm_key nvarchar(256) NOT NULL PRIMARY KEY);")
-    [void](Run "INSERT INTO #del_worlds (realm_key) SELECT realm_key FROM dbo.worlds WHERE kind = 'home' AND (owner IS NULL OR owner NOT IN (SELECT player_id FROM dbo.players WHERE player_id NOT IN (SELECT player_id FROM #del_players)));")
+    if ($Account) {
+        # Single-account mode touches that account's own home only.
+        [void](Run "INSERT INTO #del_worlds (realm_key) SELECT realm_key FROM dbo.worlds WHERE kind = 'home' AND owner IN (SELECT player_id FROM #del_players);")
+    } else {
+        [void](Run "INSERT INTO #del_worlds (realm_key) SELECT realm_key FROM dbo.worlds WHERE kind = 'home' AND (owner IS NULL OR owner NOT IN (SELECT player_id FROM dbo.players WHERE player_id NOT IN (SELECT player_id FROM #del_players)));")
+    }
 
     $total = Scalar 'SELECT COUNT(*) FROM dbo.players'
     $del = Scalar 'SELECT COUNT(*) FROM #del_players'
@@ -126,8 +131,8 @@ try {
         @('leaderboard', 'p', 'JOIN #del_players d ON d.player_id = p.player_id'),
         @('friend_invites', 'p', 'WHERE p.requester IN (SELECT player_id FROM #del_players) OR p.target IN (SELECT player_id FROM #del_players)'),
         @('friendships', 'p', 'WHERE p.low IN (SELECT player_id FROM #del_players) OR p.high IN (SELECT player_id FROM #del_players)'),
-        @('auction_lots', 'p', 'JOIN #del_players d ON d.seller_id = p.player_id'),
-        @('auction_receipts', 'p', 'JOIN #del_players d ON d.owner_id = p.player_id'),
+        @('auction_lots', 'p', 'JOIN #del_players d ON d.player_id = p.seller_id'),
+        @('auction_receipts', 'p', 'JOIN #del_players d ON d.player_id = p.owner_id'),
         @('worlds', 'p', 'JOIN #del_worlds d ON d.realm_key = p.realm_key'))
     foreach ($c in $children) { $backs += , @($c[0], 'p', 'JOIN #del_worlds d ON d.realm_key = p.realm_key') }
     foreach ($b in $backs) {
