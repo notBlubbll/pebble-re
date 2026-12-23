@@ -1,0 +1,19 @@
+[
+  {
+    "id": "god_mode.chat",
+    "mod": "god-mode",
+    "hook_va": "0x140078FC6",
+    "original": "488d842490010000",
+    "entry": "jmp",
+    "resume_va": "0x140078FCE",
+    "skip_va": "0x140079368",
+    "original_export": "PEBBLE_ORIGINAL_GOD_MODE_CHAT_2301",
+    "skip_export": "PEBBLE_SKIP_GOD_MODE_CHAT_2301",
+    "trampoline_export": "PEBBLE_TRAMP_GOD_MODE_CHAT_2301",
+    "exclude_patches": [
+      ["god-mode", "chat-hook"]
+    ],
+    "builds": ["2301"],
+    "description": "2301 mid-function hook at 0x140078FC6 (lea rax,[rsp+0x190], the plain-chat display path right before slash-prefix's mark hook at 0x140078FCE). .godmode/.god toggle the flag byte 0x142E68755+0x19B shared with god_mode.damage and print the new state; .heal calls the max-health routine 0x1400E93F0, stores client+0x19F48 and prints. Ordinary chat and the empty line replay the displaced lea and resume at 0x140078FCE; a consumed command skips to the chat epilogue 0x140079368. Supersedes only god-mode/chat-hook: the stub patch that owns the flag byte and the local-command rows stays."
+  }
+]

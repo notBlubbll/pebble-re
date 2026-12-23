@@ -1,0 +1,17 @@
+[
+  {
+    "id": "look.command",
+    "mod": "look",
+    "hook_va": "0x14322C45B",
+    "original": "e914000000",
+    "entry": "jmp",
+    "resume_va": "0x14322C460",
+    "skip_va": "0x140079368",
+    "original_export": "PEBBLE_ORIGINAL_LOOK_2301",
+    "skip_export": "PEBBLE_SKIP_LOOK_2301",
+    "trampoline_export": "PEBBLE_TRAMP_LOOK_2301",
+    "exclude_patches": [],
+    "builds": ["2301"],
+    "description": "2301 mid-function hook at 0x14322C45B, the local-scan miss jmp (e9 14 00 00 00 -> the miss router 0x14322C474) in the 2301 .pdata cave. '.look <yaw> [pitch]' writes f32 radians to client+0x19F18/+0x19F1C; '.look at <x> <y> <z>' aims from client+0x19EF4 (eye +1.6) with the measured convention forward=(-sin yaw, sin pitch, -cos yaw). It replies 'Looking <yaw>, <pitch>.' through the 2301 printer 0x14032B0A0 and skips to the chat epilogue 0x140079368 (or the send cleanup 0x140050318 when the scan ran at the plain-chat send site). Any other line replays the displaced jmp through the continuation sled."
+  }
+]

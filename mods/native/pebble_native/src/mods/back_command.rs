@@ -174,6 +174,41 @@ pub const BACK_LAYOUT_2103: BackLayout = BackLayout {
     damage_arg_offset: 0x40,
 };
 
+// Build 2301 client fields (docs/tooling/OFFSETS.md, "Client field shifts
+// (2103 -> 2301)"; the player block moved +0x1B8, the realm block to 0x29E0).
+pub const DEATH_POS_2301: usize = 0x197A0;
+pub const DEATH_REALM_LEN_2301: usize = 0x197B0;
+pub const DEATH_REALM_PTR_2301: usize = 0x197B8;
+pub const REALM_TAG_2301: usize = 0x29E0;
+pub const REALM_LEN_2301: usize = 0x2A08;
+pub const REALM_PTR_2301: usize = 0x2A00;
+pub const POSITION_2301: usize = 0x19EF4;
+pub const PREVIOUS_2301: usize = 0x19F00;
+pub const VELOCITY_2301: usize = 0x19F0C;
+pub const HEALTH_2301: usize = 0x19F48;
+pub const HURT_COOLDOWN_2301: usize = 0x19F50;
+pub const DEAD_2301: usize = 0x19FB0;
+pub const FLY_CAPABILITY_2301: usize = 0x1A541;
+pub const FLY_TOGGLE_2301: usize = 0x1A542;
+
+pub const BACK_LAYOUT_2301: BackLayout = BackLayout {
+    death_pos: DEATH_POS_2301,
+    death_realm_len: DEATH_REALM_LEN_2301,
+    death_realm_ptr: DEATH_REALM_PTR_2301,
+    realm_tag: REALM_TAG_2301,
+    realm_len: REALM_LEN_2301,
+    realm_ptr: REALM_PTR_2301,
+    position: POSITION_2301,
+    previous: PREVIOUS_2301,
+    velocity: VELOCITY_2301,
+    health: HEALTH_2301,
+    hurt_cooldown: HURT_COOLDOWN_2301,
+    dead: DEAD_2301,
+    fly_capability: FLY_CAPABILITY_2301,
+    fly_toggle: FLY_TOGGLE_2301,
+    damage_arg_offset: 0x40,
+};
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Command {
     Back,
@@ -875,6 +910,122 @@ crate::pebble_jmp_trampoline!(
     PEBBLE_SKIP_BACK_COMMAND_2103
 );
 
+// --------------------------------------------------------------------------- //
+// build 2301
+// --------------------------------------------------------------------------- //
+//
+// Same post-dispatcher site as 2103, moved: 0x140078F1F
+// (`test al,al; jne epilogue`), a mid-function entry whose displaced branch is
+// relative, so every path is ACTION_SKIP with its exact target selected.  The
+// stub, its data block and the local-command rows stay Python; only
+// `back-command/chat-hook` is superseded.
+
+pub const HOOK_VA_2301: usize = 0x140078F1F;
+/// `test al,al; jne 0x140079368` - the displaced bytes.
+pub const ORIGINAL_2301: &[u8] =
+    &[0x84, 0xC0, 0x0F, 0x85, 0x41, 0x04, 0x00, 0x00];
+/// Continue of a non-command line (`cmp byte [rsi], 0x2f`).
+pub const RESUME_VA_2301: usize = 0x140078F27;
+/// Chat epilogue of the 2301 chat-submit function.
+pub const EPILOGUE_VA_2301: usize = 0x140079368;
+/// 2301 local chat printer.
+pub const PRINTER_VA_2301: usize = 0x14032B0A0;
+/// 2301 damage function, entered after its three entry pushes (the prologue
+/// and 0x3E8 frame are identical to 2103).
+pub const DAMAGE_RESUME_VA_2301: usize = 0x140306956;
+/// The client pointer at `[rsp+0x70]` (identical 0x540 frame to 2103).
+pub const CLIENT_STACK_OFFSET_2301: usize = 0x70;
+
+/// 2301 continuation sled slot (unused: the displaced branch is never
+/// replayed, but the entry shape requires it).
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_BACK_COMMAND_2301: AtomicU64 = AtomicU64::new(0);
+/// 2301 skip target slot (launcher default, handler-selected per path).
+#[no_mangle]
+pub static PEBBLE_SKIP_BACK_COMMAND_2301: AtomicU64 = AtomicU64::new(0);
+
+fn select_2301(target_va: usize) {
+    let target = game::va(target_va) as u64;
+    if target != 0 {
+        PEBBLE_SKIP_BACK_COMMAND_2301.store(target, Ordering::Relaxed);
+    }
+}
+
+/// The real 2301 game calls behind [`Effects`].
+struct GameEffects2301;
+
+impl Effects for GameEffects2301 {
+    unsafe fn print(&mut self, client: *mut u8, text: &[u8]) {
+        let call: PrintFn = core::mem::transmute(game::va(PRINTER_VA_2301));
+        call(client, text.as_ptr(), text.len())
+    }
+
+    unsafe fn damage(&mut self, client: *mut u8, amount: u32, zero_vec: *const u8,
+                     cause: *const u8, cause_index: u64) {
+        let damage = game::va(DAMAGE_RESUME_VA_2301) as usize;
+        if damage == 0 {
+            return;
+        }
+        kill_call(client, amount, zero_vec, cause, cause_index, damage, 0x40);
+    }
+}
+
+/// 2301 mid-function handler at [`HOOK_VA_2301`].
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_back_command_2301(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    if ctx.is_null() {
+        return ACTION_SKIP;
+    }
+    let state = &*ctx;
+    let client = core::ptr::read_unaligned(
+        (state.rsp as usize + CLIENT_STACK_OFFSET_2301) as *const usize) as *mut u8;
+    let line: &[u8] = if state.rdi == 0 || state.rsi == 0 {
+        &[]
+    } else {
+        core::slice::from_raw_parts(state.rsi as *const u8, state.rdi as usize)
+    };
+    let target = select_target_2301(
+        state.rax as u8,
+        apply_with(client, line, &mut GameEffects2301, &BACK_LAYOUT_2301));
+    select_2301(target);
+    ACTION_SKIP
+}
+
+/// The 2301 continuation: a handled line goes to the chat epilogue, and a
+/// non-command replays the displaced `test al,al; jne epilogue` by choosing
+/// between the epilogue and the resume.
+pub fn select_target_2301(al: u8, action: Action) -> usize {
+    match action {
+        Action::Consumed => EPILOGUE_VA_2301,
+        Action::Formatter => {
+            if al != 0 {
+                EPILOGUE_VA_2301
+            } else {
+                RESUME_VA_2301
+            }
+        }
+    }
+}
+
+extern "C" {
+    fn pebble_tramp_back_command_2301();
+}
+
+/// 2301 trampoline export read by the launcher.
+#[no_mangle]
+pub static PEBBLE_TRAMP_BACK_COMMAND_2301: unsafe extern "C" fn() =
+    pebble_tramp_back_command_2301;
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_back_command_2301,
+    pebble_handler_back_command_2301,
+    PEBBLE_ORIGINAL_BACK_COMMAND_2301,
+    PEBBLE_SKIP_BACK_COMMAND_2301
+);
+
 /// Registry entry: the stub, its data and the chat hook are all superseded.
 pub fn registry() -> Vec<Hook> {
     vec![Hook {
@@ -1148,6 +1299,48 @@ mod tests {
                     read(PREVIOUS_2103, 2)], [10.0, 20.5, 30.0]);
         assert_eq!([read(VELOCITY_2103, 0), read(VELOCITY_2103, 1),
                     read(VELOCITY_2103, 2)], [0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn documented_2301_addresses_and_layout() {
+        use crate::game::{rva, IMAGE_BASE};
+        assert_eq!(rva(HOOK_VA_2301), 0x7899F + 0x580);
+        assert_eq!(rva(RESUME_VA_2301), 0x789A7 + 0x580);
+        assert_eq!(rva(EPILOGUE_VA_2301), 0x78DE8 + 0x580);
+        assert_eq!(rva(PRINTER_VA_2301), 0x32B0A0);
+        assert_eq!(rva(DAMAGE_RESUME_VA_2301), 0x306956);
+        assert_eq!(IMAGE_BASE + 0x78F1F, HOOK_VA_2301);
+        assert_eq!(HOOK_VA_2301 + ORIGINAL_2301.len(), RESUME_VA_2301);
+        // The 2301 layout is a different table, not the 2103 one.
+        assert_ne!(BACK_LAYOUT_2301.position, BACK_LAYOUT_2103.position);
+        assert_ne!(BACK_LAYOUT_2301.realm_tag, BACK_LAYOUT_2103.realm_tag);
+        assert_ne!(BACK_LAYOUT_2301.death_pos, BACK_LAYOUT_2103.death_pos);
+        assert_eq!(BACK_LAYOUT_2301.damage_arg_offset, 0x40);
+    }
+
+    #[test]
+    fn back_outcome_2301_reads_the_2301_layout() {
+        let size = [DEATH_REALM_LEN_2301, DEATH_REALM_PTR_2301, REALM_TAG_2301,
+                    REALM_LEN_2301, REALM_PTR_2301].into_iter().max().unwrap() + 8;
+        let mut client = vec![0u8; size];
+        let write = |client: &mut [u8], offset: usize, value: u64| {
+            client[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+        };
+        write(&mut client, DEATH_REALM_LEN_2301, TAG_NONE);
+        assert_eq!(unsafe { back_outcome_with(client.as_mut_ptr(), &BACK_LAYOUT_2301) },
+                   BackOutcome::NoDeath);
+        write(&mut client, DEATH_REALM_LEN_2301, 0);
+        write(&mut client, REALM_TAG_2301, u64::MAX);
+        assert_eq!(unsafe { back_outcome_with(client.as_mut_ptr(), &BACK_LAYOUT_2301) },
+                   BackOutcome::Snap);
+    }
+
+    #[test]
+    fn the_2301_selection_replays_the_displaced_branch() {
+        assert_eq!(select_target_2301(0, Action::Formatter), RESUME_VA_2301);
+        assert_eq!(select_target_2301(1, Action::Formatter), EPILOGUE_VA_2301);
+        assert_eq!(select_target_2301(0, Action::Consumed), EPILOGUE_VA_2301);
+        assert_eq!(select_target_2301(1, Action::Consumed), EPILOGUE_VA_2301);
     }
 
     #[test]
