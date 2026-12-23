@@ -1104,18 +1104,25 @@ A dimension opened from a signed book is `book-<16 hex>`, and the hex digits
 are the u64 seed (`DimensionInfo.seed` == key suffix; the client save writes
 the same number as `r-<16 hex>`). The top 24 bits are the tag `0xb3e62f`
 (client checks `(id >> 40) == 0xb3e62f` at `0x14074e52b`, `0x14074fdeb`,
-`0x141ac707c`); the low 40 bits vary. The directory
+`0x140f34f00`, `0x141ac707c`; the client also mints seeds with the tag at
+`0x14116d7f0`, `ProcessPrng` then `(r & 0xffffffffff) | 0xb3e62f0000000000`);
+the low 40 bits vary. The directory
 (`dimension_directory`, `realms`, `dimension_entries`, `dimension_added`) is
 server-owned and is where a book dimension's title comes from;
 `dimension_about` answers with the title and the book's author in `by`.
 Entering is `join {realm:{kind:dimension,key:book-...}}` -> `joined` with
 `seed`, `terrain`, `revision`, `editable`; a book is delivered as
 `shared_book {book:{seal,destination,author,pages}}` and requested by seed as
-`tower_book {seed}`. The local server registers book dimensions it sees in
-uploaded progress saves (`STATE/book_dimensions.json`), announces each new one
-with `dimension_added`, titles the directory from them, answers
-`about_dimension` with the author, and answers `tower_book` for a known seed
-with a `shared_book`.
+`tower_book {seed}`. `get_shared_books` is polled every few seconds and the
+official server answers each poll with one `shared_book` (captured 2026-12-13,
+a different book every 8 s); both servers answer from the registry
+round-robin. The local server registers book dimensions it sees in uploaded
+progress saves (`STATE/book_dimensions.json`), announces each new one with
+`dimension_added`, titles the directory from them, answers `about_dimension`
+with the author, answers `tower_book` for a known seed with a `shared_book`,
+and registers a book dimension named by a `portal_lead` (the throw's binding).
+A signed book's save record (`book.lost.list[]`) points at an existing
+`book.list[]` dimension, and `book_destinations[book.id]` repeats that key.
 
 Guest-mirror injection (`PEBBLE_GUEST_MIRROR`, enabled by default; disable with
 `PEBBLE_GUEST_MIRROR=0`) adds a Magic Mirror (item ID 500) to an empty

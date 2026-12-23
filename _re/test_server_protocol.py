@@ -4352,6 +4352,15 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(shared["author"], "Bookwright")
         self.assertEqual(len(shared["seal"]), 16)
 
+        # The client polls get_shared_books every few seconds; each poll is
+        # answered with one shared_book from the registry (captured shape).
+        self.wire.send({"type": "get_shared_books"})
+        polled = self.wire.until("shared_book")["book"]
+        self.assertEqual(polled["destination"]["key"], dim)
+        self.assertEqual(polled["seal"], shared["seal"])
+        self.wire.send({"type": "get_shared_books"})
+        self.assertEqual(self.wire.until("shared_book")["book"]["destination"]["key"], dim)
+
         joined = self.join({"kind": "dimension", "key": dim})
         self.assertEqual(joined["seed"], seed)
         self.assertTrue(joined["editable"])

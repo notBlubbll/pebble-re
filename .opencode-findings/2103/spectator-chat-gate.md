@@ -21,6 +21,12 @@ between 09:34:02 (the second `.gm 2`) and 10:13:09. So the blocking state is a *
 post-death / transition state**, not the `spectator` flag itself. This matches the
 report that `/c` and `/s` change the HUD but not the block, and that a restart clears it.
 
+This is corroborated by `docs/mods/MOD_COMMANDS.md`, which already documents the same
+2103 behaviour on its `.rejoin` row: *"a fresh `joined` on the same connection did not
+clear the 2103 death screen, and the death screen blocks chat"* - `.rejoin` is the
+existing recovery, but it is itself a server command, so it cannot be typed while chat
+is blocked.
+
 **What was changed.** Nothing on the client. Per the repo rule ("evidence for every
 address or leave it unported"), no hook was shipped: the exact stuck flag could not be
 proven statically (see *Ruled out*), and a wrong hook in the chat path would be worse
@@ -57,7 +63,9 @@ The apply arm is at `0x1403E8208`:
 
 ```
 0x1403e8208  movzx esi, byte [rsp+0x691]      ; mode: 0 survival, 1 creative, 2 spectator
+0x1403e8210  test rsi, rsi
 0x1403e8213  setne dl
+0x1403e8216  cmp rsi, 0x2
 0x1403e821a  sete r8b
 0x1403e821e  mov rcx, [rsp+0x40]              ; client
 0x1403e8223  sete byte [rcx+0xb295]
@@ -157,15 +165,15 @@ Serializer (same function family):
 
 ```
 0x1412128C9  lea rdx, [0x142e2b988]   ; "channel_chat"
-0x141212D5  mov r8d, 0xc
-0x141212DE  call 0x141247a00
-0x141212E7  mov rax, [rsi+0x18]
-0x141212F0  lea rdx, [0x142e2b968]    ; "text"
-0x141212FD  mov rcx, rdi
-0x14121300  call 0x1412443e0
-0x1412130A  lea rdx, [0x142e2b994]    ; "global"
-0x14121311  mov r8d, 0x6
-0x1412131A  call 0x141247890
+0x1412128D5  mov r8d, 0xc
+0x1412128DE  call 0x141247a00
+0x1412128E7  mov rax, [rsi+0x18]
+0x1412128F0  lea rdx, [0x142e2b968]    ; "text"
+0x1412128FD  mov rcx, rdi
+0x141212900  call 0x1412443e0
+0x14121290A  lea rdx, [0x142e2b994]    ; "global"
+0x141212911  mov r8d, 0x6
+0x14121291A  call 0x141247890
 ```
 
 Outgoing channel_chat is serialized by `0x141211DD0`, called from `0x14002FC4E` and

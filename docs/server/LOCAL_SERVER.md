@@ -244,11 +244,25 @@ The client save uses the same number with an `r-` prefix (`book.list[].key`,
 
 The top 24 bits of a book seed are the constant tag `0xb3e62f`: the 2103
 client only treats an id as a book dimension while `(id >> 40) == 0xb3e62f`
-(three code checks, `0x14074e52b`, `0x14074fdeb`, `0x141ac707c`, each
-`mov rax,[..+0x140]; shr rax,0x28; cmp eax,0xb3e62f`). Only the low 40 bits
-vary, so a seed is `0xb3e62f << 40 | low40` - the same shape the Hub portal
-rotation already uses. Titles are not derived from the seed (one title can
-appear under several keys), and the server is the only source of a title.
+(four code checks: `0x14074e52b`, `0x14074fdeb`, `0x140f34f00`,
+`0x141ac707c`, each `mov rax,[..+0x140]; shr rax,0x28; cmp eax,0xb3e62f`).
+The client also MINTS seeds with that tag: `0x14116d7f0` is
+`ProcessPrng(&r,8)` then `(r & 0xffffffffff) | 0xb3e62f0000000000` (the same
+sequence inlined at `0x1402f6a4f` in the portal/dimension code, where a new
+seed is retried until it is not already in the dimension registry). Only the
+low 40 bits vary, so a seed is `0xb3e62f << 40 | low40` - the same shape the
+Hub portal rotation already uses. Titles are not derived from the seed (one
+title can appear under several keys), and the server is the only source of a
+title.
+
+A signed book is a `LostBook` record in the client save
+(`book.lost.list[]`: `{id,title,author,pages,seal,dim,dim_name,ink,from,day,art,out}`)
+and `book.book_destinations` maps the book's numeric `id` to the same `r-` key.
+The `seal` is 16 bytes and the `dim` is always a dimension that is already in
+`book.list` (checked on a real save: 535 dimensions, 246 books, every `dim`
+present), so signing binds a book to an existing player dimension rather than
+creating one; the `seal` does not hash the destination or the book text (no
+md5/sha1/sha256/blake2 relation across 94 captured books).
 
 The server owns the dimension directory: `dimension_directory`/`realms` list
 every dimension, `lookup_dimensions {request,names}` is answered with
@@ -263,10 +277,21 @@ is a plain `join {realm:{kind:dimension,key:...}}` answered by
 Books travel as `shared_book {book:{seal,destination,author,pages}}`
 (`destination` is the dimension `DimensionInfo`); the client pulls them with
 `get_shared_books` and asks for a carried book by seed with
-`tower_book {seed}`. `Throw a signed book into a portal` is the Dimensions
+`tower_book {seed}`. In the official captures each `get_shared_books` is
+answered with exactly ONE `shared_book` (a different book every 8 s, the
+client's poll interval), so both servers answer the poll from the book
+registry round-robin. `Throw a signed book into a portal` is the Dimensions
 tab's empty text: the signed book is the written book (item 322) that already
 carries a destination, and a saved portal record has `book` and `dest` fields
-for it.
+for it. The throw itself is `portal_ground_item` (client message; fields
+documented for 1602 as `realm,id,maker,portal,reverse`), which the servers
+log and do not act on; the owner's client binds its portal locally and
+re-announces it with `portal_lead`, which the server stores, relays to the
+realm and now also registers as a book dimension.
+
+The client's `book.list[]` dimensions carry the full generator recipe
+(`kind`, `seed`, `recipe.terrain`, ...), so the dimension (and its seed) is
+created client-side; the server learns it from the save and from portal leads.
 
 ## Existing legacy worlds
 

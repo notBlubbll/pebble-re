@@ -18,13 +18,21 @@ elements (20 in 1602). Full evidence:
 
 The book key is the seed: `book-<16 hex>` on the wire, `r-<16 hex>` in the
 client save, and `DimensionInfo.seed` equals the hex digits (no separate id).
-The top 24 bits keep the constant tag `0xb3e62f` (three client checks
-`(id >> 40) == 0xb3e62f`, `0x14074e52b`, `0x14074fdeb`, `0x141ac707c`); the
-low 40 bits vary. Titles are server data, not a function of the seed: one
+The top 24 bits keep the constant tag `0xb3e62f` (four client checks
+`(id >> 40) == 0xb3e62f`, `0x14074e52b`, `0x14074fdeb`, `0x140f34f00`,
+`0x141ac707c`); the low 40 bits vary. The client mints seeds with the tag
+itself (`0x14116d7f0`: `ProcessPrng` then
+`(r & 0xffffffffff) | 0xb3e62f0000000000`, inlined at `0x1402f6a4f`), so the
+seed and key are created by the client when a dimension is made, not assigned
+by the server. Titles are server data, not a function of the seed: one
 title was seen under several keys and one key under two spellings. A written
 book (item 322) carries the destination; signing is the in-game "Sign book"
 action (`Signing locks this book`), and the Dimensions tab says
-`Throw a signed book into a portal`.
+`Throw a signed book into a portal`. A signed book's save record
+(`book.lost.list[]`, 12 fields on the wire: `id,title,author,pages,seal,dim,
+dim_name,ink,from,day,art,out`) always names a dimension that is already in
+`book.list[]`, and `book.book_destinations[book.id]` repeats the same `r-` key,
+so signing binds a book to an existing dimension.
 
 ## Book titles are free text
 
