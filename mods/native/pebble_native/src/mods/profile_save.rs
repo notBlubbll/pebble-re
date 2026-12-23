@@ -401,12 +401,26 @@ pub static PEBBLE_ORIGINAL_PROFILE_SAVE_SEND_2103: AtomicU64 = AtomicU64::new(0)
 #[no_mangle]
 pub static PEBBLE_SKIP_PROFILE_SAVE_SEND_2103: AtomicU64 = AtomicU64::new(0);
 
-crate::pebble_jmp_trampoline!(
-    pebble_tramp_profile_save_capture_2103,
-    pebble_handler_profile_save_capture,
-    PEBBLE_ORIGINAL_PROFILE_SAVE_CAPTURE_2103,
-    PEBBLE_SKIP_PROFILE_SAVE_CAPTURE_2103
-);
+  // The exported trampoline slots the launcher looks up (`trampoline_export` in the
+  // manifest): each holds the address of the generated trampoline for its hook.
+  extern "C" {
+      fn pebble_tramp_profile_save_capture_2103();
+      fn pebble_tramp_profile_save_send_2103();
+  }
+
+  #[no_mangle]
+  pub static PEBBLE_TRAMP_PROFILE_SAVE_CAPTURE_2103: unsafe extern "C" fn() =
+      pebble_tramp_profile_save_capture_2103;
+  #[no_mangle]
+  pub static PEBBLE_TRAMP_PROFILE_SAVE_SEND_2103: unsafe extern "C" fn() =
+      pebble_tramp_profile_save_send_2103;
+
+  crate::pebble_jmp_trampoline!(
+      pebble_tramp_profile_save_capture_2103,
+      pebble_handler_profile_save_capture,
+      PEBBLE_ORIGINAL_PROFILE_SAVE_CAPTURE_2103,
+      PEBBLE_SKIP_PROFILE_SAVE_CAPTURE_2103
+  );
 
 crate::pebble_jmp_trampoline!(
     pebble_tramp_profile_save_send_2103,
