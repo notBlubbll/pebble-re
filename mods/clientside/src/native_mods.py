@@ -640,6 +640,55 @@ def filter_mods(mods, excluded):
     return result
 
 
+def verify_sites(patched, mods, hooks):
+    """Every hook's ``original`` must be the bytes at its site once the byte
+    patches are applied; returns the number of hooks checked.
+
+    ``patched`` is the image :func:`pbmod.apply_mods` returned (file-backed
+    patches applied); patches flagged ``mapped`` live in a section's mapped zero
+    tail and are overlaid here. A mismatch means the manifest describes another
+    build or a moved function. The launcher runs this on the executable *before*
+    it starts a game: on 2026-12-23 a probe declared ``83 ec`` (``sub rsp, imm8``)
+    where the function begins with ``81 ec`` (``imm32``), and only the comparison
+    inside the suspended process caught it - after the client had been created.
+    """
+    import pefile
+
+    from . import pbmod
+
+    pe = pefile.PE(data=bytes(patched), fast_load=True)
+    base = pe.OPTIONAL_HEADER.ImageBase
+    overlays = [(patch["va"], patch["patch"])
+                for mod in mods for patch in mod["patches"]
+                if patch.get("mapped") and "va" in patch]
+
+    def site(va, length):
+        try:
+            offset, _ = pbmod._patch_offset(pe, base, va - base)
+        except pbmod.ModError:
+            return b""
+        data = bytearray(patched[offset:offset + length].ljust(length, b"\0"))
+        for start, replacement in overlays:
+            lo, hi = max(start, va), min(start + len(replacement), va + length)
+            if lo < hi:
+                data[lo - va:hi - va] = replacement[lo - start:hi - start]
+        return bytes(data)
+
+    problems = []
+    for hook in hooks:
+        va = int(hook["hook_va"], 16) if isinstance(hook["hook_va"], str) else hook["hook_va"]
+        want = (bytes.fromhex(hook["original"]) if isinstance(hook["original"], str)
+                else bytes(hook["original"]))
+        have = site(va, len(want))
+        if have != want:
+            problems.append(f"{hook['id']}: bytes at {va:#x} are {have.hex()}, "
+                            f"expected {want.hex()}")
+    if problems:
+        raise NativeModError("native hook site(s) do not match this build: "
+                             + "; ".join(problems))
+    return len(hooks)
+
+
 def make_thunk(handler_va):
     """Bytes of a register-preserving absolute jump to ``handler_va``."""
     if not isinstance(handler_va, int) or not 0 < handler_va <= 0xFFFFFFFFFFFFFFFF:
