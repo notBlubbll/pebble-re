@@ -606,7 +606,7 @@ the marker line renders as a red error line.
 
 Extension markers `0x01 0x10..0x1F` are server-owned and dispatched by the
 `chat_notice` marker table; the byte registry and handlers live in
-`znw_pb-server/mods` (`0x10` Hub snowman, `0x11`/`0x12` Hub potlings,
+`znw_pb-server/mods` (`0x10` Hub snowman, `0x11`/`0x12`/`0x16` Hub potlings,
 `0x13`/`0x14`/`0x15` server-steered snowman).
 pebble-re documents only `0x01 0x02` and `0x01 0x04` (`/killall`).
 
@@ -657,6 +657,33 @@ creatures), so shopkeepers stay client-placed and no client can re-home them.
 A `mob_hit` on a Hub potling id is dropped (potlings are invulnerable); any
 other Hub `mob_hit` is relayed to the other clients. The `0x12` kill marker goes
 to every Hub client. No authority hand-off logic runs for Hub realms.
+
+Potling travel into worlds: the 2103 client never makes a mob enter a portal
+on its own.  The only mob/realm transfer is the player's transit: mobs flagged
+`+0x352` are drained out of the mob vector, re-inserted after arrival and
+re-registered in the destination realm's track map
+(`docs/builds/2103/mob-frame-schemas.md`,
+`.opencode-findings/2103/potling-travel-client.md`).  The server therefore
+models the carry: on a Hub -> dimension/Home join it removes one Hub potling
+(`0x01 0x12 k...`) and grants it to one account of the destination realm,
+at most once per account per window (profile `potlingWindowHours`, default
+24 h, persisted per account; a blocked account gets only the notice `A potling
+peeked through your portal but hopped back - you already had one today`).  The
+arrival is the marker
+
+```text
+0x16 S <8 hex id><8 hex x><8 hex y><8 hex z>   spawn one potling
+```
+
+with the snowman steer marker's 1/64-block position.  The client handler
+appends one kind-15 record through the game's own mob spawner and names it
+`id`; the marker goes to every client of the destination realm, so the arrival
+never depends on the realm's simulation authority.  Older portal-born potlings
+of the world are killed before it (the one-per-world rule).  A Hub client may
+also report a crossing explicitly with `.potling <8 hex id> <portal 0..7>`
+(the server resolves the portal's rotation destination); `.potling list` and
+`.potling reset <player>` are admin commands.  Only the 2103 client carries the
+`0x16` handler - older builds leave the slot at the shared `ret` stub.
 
 The Hub server drops `mob_hit` frames whose id is a Hub potling id instead of
 relaying them (`0x70000000` tag, ring 0..9), so a potling cannot be hurt
