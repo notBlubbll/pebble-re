@@ -26,7 +26,8 @@ PLAYER = "00000000000000000000000000000002"
 HOME = {"kind": "home", "owner": PLAYER}
 HALL = {"kind": "hall"}
 HUB_DIM = {"kind": "dimension", "key": "zhub"}
-DIM = {"kind": "dimension", "key": "book-0123456789abcdef"}
+DIM = {"kind": "dimension", "key": "book-b3e62f0123456789"}
+DIM_SEED = 0xb3e62f0123456789
 FLAT = "flat-" + PLAYER
 
 
@@ -101,7 +102,7 @@ class ServerProtocol(unittest.TestCase):
         self.home_cells = Path(self.tmp.name) / "home-cells.txt"
         self.hall_cells = Path(self.tmp.name) / "hall-cells.txt"
         self.reference = Path(self.tmp.name) / "reference.jsonl"
-        self.world = {"key": DIM["key"], "title": "Test realm", "seed": 42, "terrain": 9,
+        self.world = {"key": DIM["key"], "title": "Test realm", "seed": DIM_SEED, "terrain": 9,
                       "custom": {"kind": "void", "id": "test"}}
         self.book = {"seal": [1] * 16, "destination": self.world, "author": "Test", "pages": ["Test realm"]}
         self.product = {"id": "wizard_hat", "name": "Wizard Hat", "cost": 150,
@@ -126,9 +127,10 @@ class ServerProtocol(unittest.TestCase):
                     PEBBLE_ADMIN_USERS="Test,OfflineTest2", PEBBLE_UNTAGGED_CHAT="",
                     PEBBLE_PEBBLE_STYLE_USERS="", PEBBLE_ADMIN_API_PORT="",
                     PEBBLE_ADMIN_API_TOKEN_FILE="", PEBBLE_SYNC_SIM="0",
-                    PEBBLE_NOTICE_GRACE_SECONDS="0.1", PEBBLE_JOIN_NOTICE_DELAY="0",
-                    PEBBLE_SERVER_GREETING="0",
-                    PEBBLE_HUB_PORTAL_INTERVAL="0")
+                     PEBBLE_NOTICE_GRACE_SECONDS="0.1", PEBBLE_JOIN_NOTICE_DELAY="0",
+                     PEBBLE_SERVER_GREETING="0",
+                     PEBBLE_SHARED_BOOKS="1",
+                     PEBBLE_HUB_PORTAL_INTERVAL="0")
         env.update(self.fixture_env)
         env.update(getattr(self, "extra_env", {}))
         self.proc = subprocess.Popen([sys.executable, str(ROOT / "server.py")], env=env,
@@ -2885,7 +2887,7 @@ class ServerProtocol(unittest.TestCase):
         self.assertIsNone(hall["seed"])
         self.assertFalse(hall["editable"])
         joined = self.join(DIM)
-        self.assertEqual((joined["seed"], joined["terrain"]), (42, 9))
+        self.assertEqual((joined["seed"], joined["terrain"]), (DIM_SEED, 9))
         self.assertEqual(self.snapshot(DIM)[1], b"")
         self.assertEqual(self.join(HOME)["revision"], changed["revision"])
         self.stop_server()
@@ -3193,11 +3195,11 @@ class ServerProtocol(unittest.TestCase):
         self.wire.until("joined")
         self.reply()
         self.wire.send({"type": "channel_chat", "text": ".seed", "global": True})
-        self.assertEqual(self.reply(), "Seed: 42")
+        self.assertEqual(self.reply(), f"Seed: {DIM_SEED}")
         self.wire.send({"type": "channel_chat", "text": "/seed", "global": True})
-        self.assertEqual(self.reply(), "Seed: 42")
+        self.assertEqual(self.reply(), f"Seed: {DIM_SEED}")
         self.wire.send({"type": "chat", "text": "/seed"})
-        self.assertEqual(self.reply(), "Seed: 42")
+        self.assertEqual(self.reply(), f"Seed: {DIM_SEED}")
         self.wire.send({"type": "channel_chat", "text": ".home", "global": True})
         self.wire.until("joined")
         self.reply()
@@ -4434,10 +4436,36 @@ class ServerProtocol(unittest.TestCase):
                 json.dumps(record).encode()).decode()}) + "\n")
         self.start_server()
         served = []
+        announcements = []
         for _ in range(4):
             self.wire.send({"type": "get_shared_books"})
-            served.append(self.wire.until("shared_book")["book"]["destination"]["key"])
+            while True:
+                msg = self.wire.recv()
+                if msg["type"] == "dimension_added":
+                    announcements.append(msg["dimension"]["key"])
+                elif msg["type"] == "shared_book":
+                    key = msg["book"]["destination"]["key"]
+                    # The client must have been told about the destination
+                    # before the book that points at it.
+                    self.assertIn(key, announcements, (key, announcements))
+                    served.append(key)
+                    break
         self.assertEqual(served, [valid] * 4, served)
+
+    def test_shared_books_are_off_by_default(self):
+        self.stop_server()
+        self.extra_env = {"PEBBLE_SHARED_BOOKS": "0"}
+        self.start_server()
+        self.wire.send({"type": "get_shared_books"})
+        self.wire.send({"type": "ping", "nonce": 7})
+        seen = []
+        while True:
+            msg = self.wire.recv()
+            seen.append(msg["type"])
+            if msg["type"] == "pong":
+                break
+        self.assertNotIn("shared_book", seen)
+        self.assertNotIn("dimension_added", seen)
 
     def test_real_capture_world_and_shop_frames(self):
         capture = ROOT / "captures" / "session-20261213-041729.jsonl"

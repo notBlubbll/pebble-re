@@ -282,7 +282,14 @@ Books travel as `shared_book {book:{seal,destination,author,pages}}`
 `tower_book {seed}`. In the official captures each `get_shared_books` is
 answered with exactly ONE `shared_book` (a different book every 8 s, the
 client's poll interval), so both servers answer the poll from the book
-registry round-robin. `Throw a signed book into a portal` is the Dimensions
+registry round-robin. **Shared books are off by default**: the C# profile
+switch `sharedBooks` and the Python env `PEBBLE_SHARED_BOOKS=1` must enable
+them, because a `shared_book` the client does not expect makes the 2103 client
+drop the connection (2026-12-23; see the incident findings in the Pebble repo).
+With it off, `get_shared_books` is not answered. With it on, an entry is served
+only when its key is a tagged, seed-consistent book key with a known terrain
+version, and its destination is announced with `dimension_added` before the
+first `shared_book`. `Throw a signed book into a portal` is the Dimensions
 tab's empty text: the signed book is the written book (item 322) that already
 carries a destination, and a saved portal record has `book` and `dest` fields
 for it. The throw itself is `portal_ground_item` (client message; fields
