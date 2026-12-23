@@ -334,7 +334,10 @@ def select(ids, manifest=None, build=None):
 
     Hooks restricted with ``"builds"`` are only available for those builds;
     asking for one on another build is an error naming the build, not a
-    silently missing hook.
+    silently missing hook. A hook marked ``"explicit_only": true`` is never
+    selected by ``all``: it must be named (``--native-mods a,b``), which is
+    where unproven or position-dependent hooks stay until they are proven
+    in game.
     """
     hooks = (manifest if manifest is not None
              else load_manifest(build=build))["hooks"]
@@ -343,7 +346,7 @@ def select(ids, manifest=None, build=None):
     build_id = None if build is None else builds.resolve_id(build)
     available = [hook for hook in hooks if hook_applies(hook, build_id)]
     if "all" in ids:
-        chosen = list(available)
+        chosen = [hook for hook in available if hook.get("explicit_only") is not True]
     else:
         known = {hook["id"]: hook for hook in available}
         missing = [hook_id for hook_id in ids if hook_id not in known]

@@ -2,6 +2,7 @@
   {
     "id": "profile_save.capture",
     "default": false,
+    "explicit_only": true,
     "mod": "profile-save",
     "hook_va": "0x14024D8D9",
     "original": "488b9c24e00b0000",
@@ -18,6 +19,7 @@
   {
     "id": "profile_save.send",
     "default": false,
+    "explicit_only": true,
     "mod": "profile-save",
     "hook_va": "0x142643958",
     "original": "ff25a225df00",
