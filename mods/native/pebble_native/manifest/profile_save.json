@@ -164,5 +164,41 @@
       "2103"
     ],
     "description": "2103 mid-function counting probe at 0x14024D5A2 (cmp qword [rsp+0x520],-1, the branch that decides whether the profile serializer at 0x14024D8D4 runs). Counts arrivals, arrivals with the Option None, and arrivals that fall through to the serializer ([rsp+0x520]==-1 and r12b==0); displaced bytes are rsp-relative only."
+  },
+  {
+    "id": "profile_save.probe.journal_file_a",
+    "default": false,
+    "explicit_only": true,
+    "group": "profile_save.probe",
+    "mod": "profile-save",
+    "hook_va": "0x141346A80",
+    "original": "415741564155415456575553",
+    "entry": "function",
+    "resume_va": "0x141346A8C",
+    "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_JOURNAL_FILE_A",
+    "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_JOURNAL_FILE_A",
+    "exclude_patches": [],
+    "builds": [
+      "2103"
+    ],
+    "description": "2103 function-entry counting probe at 0x141346A80, a caller of the Pending journal serializer 0x141343C20 (4 callers: 0x1402533C0, 0x1411EF4C0, 0x141342730, 0x141343600); displaced prologue is the 12-byte register save (eight pushes) the epilogue pops."
+  },
+  {
+    "id": "profile_save.probe.journal_file_b",
+    "default": false,
+    "explicit_only": true,
+    "group": "profile_save.probe",
+    "mod": "profile-save",
+    "hook_va": "0x141344880",
+    "original": "415741564155415456575553",
+    "entry": "function",
+    "resume_va": "0x14134488C",
+    "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_JOURNAL_FILE_B",
+    "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_JOURNAL_FILE_B",
+    "exclude_patches": [],
+    "builds": [
+      "2103"
+    ],
+    "description": "2103 function-entry counting probe at 0x141344880, the journal function that references 'edit journal conflict' (0x142E3D2A2); displaced prologue is the 12-byte register save (eight pushes) the epilogue pops."
   }
 ]
