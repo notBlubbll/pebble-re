@@ -6642,17 +6642,21 @@ def handle(c, addr):
                         state["supporter"] = load_supporters().get(ident)
                         state["save_in_flight"] = False
                     CLIENTS[ident], SESSIONS[ident] = c, state
-                    # A token hello resumes the remembered realm directly; a
-                    # token-less sign-in is welcomed in the Hub and moved to the
-                    # remembered realm right after its first join (the 2103 client
-                    # dropped its connection about a second after a welcome that
-                    # named a Home, 2026-12-22).
-                    wr = welcome_realm(state)
-                    state["auto_realm"] = None
-                    if (first_hello and not isinstance(state.get("pending_realm"), dict)
-                            and msg.get("reconnect") is None and not is_hub(wr)):
-                        state["auto_realm"] = wr
-                        wr = {"kind": "hall"}
+                    # The official server always welcomes in the Hall (235 of
+                    # 235 captured welcome frames, reconnects included): the
+                    # client picks its realm itself in the join it sends. A
+                    # fresh hello is moved to its remembered realm right after
+                    # that first join, unless the join already named it - an
+                    # in-world auto-reconnect joins the realm it stands in,
+                    # which is the remembered one, so it stays where it lands.
+                    # A pending realm from a slot swap is applied by
+                    # join_realm on the first join, never in the welcome.
+                    remembered = (welcome_realm(state)
+                                  if first_hello and not isinstance(state.get("pending_realm"), dict)
+                                  else None)
+                    state["auto_realm"] = (remembered if isinstance(remembered, dict)
+                                           and not is_hub(remembered) else None)
+                    wr = {"kind": "hall"}
                     # Complete registration and the announcement atomically so
                     # a later connection cannot receive an earlier join notice
                     # (or any broadcast before its own welcome).
@@ -6689,12 +6693,14 @@ def handle(c, addr):
                     open_hall_home_portal(c, state, target)
                 else:
                     join_realm(c, state, target)
-                # A token-less sign-in lands in the Hub first and is moved to
-                # its remembered realm right after that first join; a client
-                # that asks for another realm first is left where it asked to be.
+                # A sign-in from the menu/title is moved to its remembered
+                # realm right after its first join. The first join is the
+                # discriminator: an in-world auto-reconnect joins the realm it
+                # stands in, which is the remembered one, so a join that
+                # already named it is left exactly where it lands.
                 auto = state.pop("auto_realm", None)
                 if (isinstance(auto, dict) and state.get("joined")
-                        and is_hub(state.get("realm"))):
+                        and realm_key(state.get("realm")) != realm_key(auto)):
                     join_realm(c, state, auto, server_push=True)
                     command_notice(c, state, f"Joining {realm_label(state, auto)}")
             elif t == "peek_realm":
@@ -8911,6 +8917,10 @@ def resolve_remembered_realm(ident):
 
 
 def welcome_realm(state):
+    """The realm a fresh sign-in is moved to after its first join. Never the
+    realm named in `welcome`: that is always the Hall (the official server's
+    235 of 235 captured welcome frames, reconnects included), and the client
+    chooses its realm itself in the join it sends."""
     pending = state.get("pending_realm")
     if isinstance(pending, dict):
         return pending
