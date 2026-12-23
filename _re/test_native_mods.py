@@ -346,6 +346,37 @@ class ManifestTests(unittest.TestCase):
             native_mods.hook_slots(hook)
 
 
+class ProfileSaveSitesTests(unittest.TestCase):
+    """Every profile_save hook's `original` is the installed 2103 bytes."""
+
+    def test_every_profile_save_hook_matches_the_executable(self):
+        # Round 6: profile_save.probe.journal_live declared `83 ec 80`
+        # (sub rsp, imm8) where 0x141343B70 begins with `81 ec 80 00 00 00`
+        # (imm32), so the launch was refused inside the suspended process.
+        from mods.clientside.src import builds
+        exe = builds.by_id("2103").find_exe()
+        if exe is None:
+            self.skipTest("build 2103 is not installed")
+        try:
+            import pefile
+        except ImportError:
+            self.skipTest("pefile is not installed")
+        pe = pefile.PE(data=exe.read_bytes(), fast_load=True)
+        base = pe.OPTIONAL_HEADER.ImageBase
+        hooks = [hook for hook in native_mods.load_manifest(build="2103")["hooks"]
+                 if hook["id"].startswith("profile_save.")]
+        self.assertGreaterEqual(len(hooks), 9)
+        for hook in hooks:
+            native_mods.hook_entry(hook)
+            va = int(hook["hook_va"], 16)
+            want = bytes.fromhex(hook["original"])
+            have = pe.get_data(va - base, len(want))
+            with self.subTest(hook=hook["id"]):
+                self.assertEqual(have, want,
+                                 f"{hook['id']}: bytes at {va:#x} are {have.hex()}, "
+                                 f"expected {want.hex()}")
+
+
 class SlotTests(unittest.TestCase):
     def test_slots_parse_hex_strings_and_ints(self):
         hook = {"id": "demo.hook", "slots": {"A": "0x8570", "B": 3}}
