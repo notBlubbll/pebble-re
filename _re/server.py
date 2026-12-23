@@ -6603,6 +6603,146 @@ def accept_teleport(c, state, requester_id):
         except (OSError, KeyError):
             send(c, {"type": "error", "message": "Requesting player is unavailable."})
 
+# ---- server list record ----------------------------------------------------
+# The 2103 Servers screen opens a short-lived anonymous connection and sends
+# one ping whose nonce is "PBSTATS\x01". The real server answers with a
+# ServerStatus record - {"players_7d":N,"dimensions":N,"blocks_mined":N}, no
+# type field - and closes. This server keeps the numbers in its own state dir
+# (there is no SQL here): players last seen in 7 days, realms created, and a
+# cumulative counter of removed blocks.
+SERVER_STATUS_PROBE_NONCE = 0x5042535441545301
+SERVER_STATUS_CACHE_SECONDS = 10.0
+SERVER_STATUS_STATE_PATH = os.path.join(STATE, "server-status.json")
+SERVER_STATUS_CACHE = {"at": 0.0, "value": None}
+
+
+def _load_server_status_state():
+    try:
+        with open(SERVER_STATUS_STATE_PATH, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_server_status_state(record):
+    try:
+        os.makedirs(os.path.dirname(SERVER_STATUS_STATE_PATH), exist_ok=True)
+        tmp = SERVER_STATUS_STATE_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(record, f)
+        os.replace(tmp, SERVER_STATUS_STATE_PATH)
+    except OSError as exc:
+        log(f"server status not saved: {exc!r}")
+
+
+def note_player_seen(ident):
+    """Remember when an account last logged in (this server's last_seen)."""
+    if not ident:
+        return
+    with lock:
+        record = _load_server_status_state()
+        players = record.get("players")
+        if not isinstance(players, dict):
+            players = record["players"] = {}
+        players[ident] = time.time()
+        _save_server_status_state(record)
+
+
+def _server_status_seed_blocks():
+    """First-use seed: the state-0 edits already stored in the realm files."""
+    total = 0
+    try:
+        names = os.listdir(STATE)
+    except OSError:
+        return 0
+    for name in names:
+        if not (name == "hall" or name.startswith("home_") or name.startswith("realm_")):
+            continue
+        try:
+            with open(os.path.join(STATE, name, "edits.json"), encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            continue
+        edits = (data.get("edits", {}) if isinstance(data, dict) and "edits" in data
+                 and "revision" in data else data)
+        if isinstance(edits, dict):
+            total += sum(1 for value in edits.values() if edit_state(value) == 0)
+    return total
+
+
+def _server_status_blocks(record):
+    value = record.get("blocks_mined")
+    if type(value) is not int:
+        value = _server_status_seed_blocks()
+        record["blocks_mined"] = value
+    return value
+
+
+def add_blocks_mined(count):
+    """Count accepted state-0 edit_blocks entries (the removed-block counter)."""
+    if type(count) is not int or count <= 0:
+        return
+    with lock:
+        record = _load_server_status_state()
+        record["blocks_mined"] = _server_status_blocks(record) + count
+        _save_server_status_state(record)
+
+
+def _server_status_override(field):
+    raw = os.environ.get("PEBBLE_SERVER_STATUS_" + field)
+    if raw is None or raw == "":
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        return None
+
+
+def _count_realms():
+    names = set()
+    try:
+        for name in os.listdir(STATE):
+            if (name == "hall" or name.startswith("home_") or name.startswith("realm_")) \
+                    and os.path.isdir(os.path.join(STATE, name)):
+                names.add(name)
+    except OSError:
+        pass
+    for key in REALMS:
+        names.add(realm_dir_name(key))
+    return len(names)
+
+
+def server_status_record():
+    """The captured ServerStatus reply, keys in the captured order."""
+    overrides = {field: _server_status_override(field)
+                 for field in ("PLAYERS_7D", "DIMENSIONS", "BLOCKS_MINED")}
+    with lock:
+        now = time.monotonic()
+        cached = SERVER_STATUS_CACHE["value"]
+        if (cached is not None and now - SERVER_STATUS_CACHE["at"] < SERVER_STATUS_CACHE_SECONDS
+                and not any(value is not None for value in overrides.values())):
+            return dict(cached)
+        record = _load_server_status_state()
+        players = record.get("players") if isinstance(record.get("players"), dict) else {}
+        cutoff = time.time() - 7 * 24 * 3600
+        seeded = "blocks_mined" not in record
+        blocks = _server_status_blocks(record)
+        if seeded:
+            _save_server_status_state(record)
+        value = {
+            "players_7d": (overrides["PLAYERS_7D"] if overrides["PLAYERS_7D"] is not None
+                           else sum(1 for seen in players.values()
+                                    if isinstance(seen, (int, float)) and seen >= cutoff)),
+            "dimensions": (overrides["DIMENSIONS"] if overrides["DIMENSIONS"] is not None
+                           else _count_realms()),
+            "blocks_mined": (overrides["BLOCKS_MINED"] if overrides["BLOCKS_MINED"] is not None
+                             else blocks),
+        }
+        SERVER_STATUS_CACHE.update(at=now, value=dict(value))
+        return value
+
+
 def handle(c, addr):
     log(f"accept {addr}")
     state = {"id": None, "name": "Player", "joined": False, "pages": {}, "realm": None,
@@ -6620,6 +6760,16 @@ def handle(c, addr):
                 # connection open. A ping after login keeps its existing
                 # handler (summon sync, vanish).
                 nonce = msg.get("nonce")
+                if nonce == SERVER_STATUS_PROBE_NONCE:
+                    # The 2103 Servers screen wants the server-list record,
+                    # not a pong: exactly one frame, then close like the real
+                    # server (the finally block closes the socket).
+                    record = server_status_record()
+                    log(f"stats probe players_7d={record['players_7d']} "
+                        f"dimensions={record['dimensions']} "
+                        f"blocks_mined={record['blocks_mined']}")
+                    send(c, record)
+                    return
                 send(c, {"type": "pong", "nonce": pong_nonce(nonce)})
                 continue
             if t != "hello" and state["id"] is None:
@@ -6700,6 +6850,7 @@ def handle(c, addr):
                         state["supporter"] = load_supporters().get(ident)
                         state["save_in_flight"] = False
                     CLIENTS[ident], SESSIONS[ident] = c, state
+                    note_player_seen(ident)
                     # The official server always welcomes in the Hall (235 of
                     # 235 captured welcome frames, reconnects included): the
                     # client picks its realm itself in the join it sends. A
@@ -8037,6 +8188,7 @@ def handle(c, addr):
                         broken = []
                         refusals = []
                         stale_previous = 0
+                        mined = 0
                         for edit in edits:
                             pos = list(edit["position"])
                             new_state = edit["state"]
@@ -8097,6 +8249,8 @@ def handle(c, addr):
                                         corrected.append(above_edit)
                                         continue
                             corrected.append(edit)
+                            if edit["state"] == 0:
+                                mined += 1
                         if stale_previous:
                             log(f"{stale_previous} edit(s) carried a stale 'o' "
                                 "(client previous state)")
@@ -8106,6 +8260,7 @@ def handle(c, addr):
                         revision = ent["revision"] + 1
                         save_edits(key, ed, revision)
                         ent["revision"] = revision
+                        add_blocks_mined(mined)
                         broadcast_blocks_changed(r, revision, state["id"], corrected,
                                                   chest_cells, ack_edits=edits)
                         for bpos, bstate in broken:
