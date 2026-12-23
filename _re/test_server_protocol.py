@@ -441,13 +441,28 @@ class ServerProtocol(unittest.TestCase):
     def test_prelogin_probe_is_answered(self):
         # The 2103 client probes a server before login: a short-lived
         # connection that carries only the fixed PBSTATS record request
-        # (captured against our C# stack, server-20261222-115103-115940.log:
-        # ping 0x5042535441545301 -> pong 0x5042535441545302 -> close).
+        # (captured 2026-12-23: ping 0x5042535441545301 ->
+        # {"players_7d":160,"dimensions":5513,"blocks_mined":2565111} ->
+        # close). It is NOT a pong: the record is a JSON object with no type
+        # field and exactly three integers in that order.
         probe = Wire(self.port)
         try:
             probe.send({"type": "ping", "nonce": 0x5042535441545301})
-            self.assertEqual(probe.until("pong")["nonce"], 0x5042535441545302)
-            self.assertEqual(probe.pending, [])
+            record = probe.recv()
+            self.assertEqual(list(record), ["players_7d", "dimensions", "blocks_mined"])
+            self.assertTrue(all(type(value) is int for value in record.values()), record)
+            # The real server closes right after the record.
+            with self.assertRaises(EOFError):
+                probe.exact(4)
+        finally:
+            probe.close()
+
+    def test_prelogin_ping_is_still_a_pong(self):
+        # Any other anonymous ping keeps the normal pong (no "Log in first.").
+        probe = Wire(self.port)
+        try:
+            probe.send({"type": "ping", "nonce": 0x504247524E440003})
+            self.assertEqual(probe.until("pong")["nonce"], 0x504247524E440004)
         finally:
             probe.close()
 
@@ -461,6 +476,7 @@ class ServerProtocol(unittest.TestCase):
                 (0x50424D4F4253000B, 0x50424D4F4253000C),  # PBMOBS
                 (0x5042434853540003, 0x5042434853540004),  # PBCHST
                 (0x50424C5349474E07, 0x50424C5349474E08),  # PBLSIGN
+                (0x5042535441545301, 0x5042535441545302),  # PBSTATS in session is not the probe
                 (0x5042484541520001, 0x5042484541520001),  # PBHEAR echo
                 (0x5042544553540003, 0x5042544553540003),  # PBTEST echo
                 (17, 17)):
