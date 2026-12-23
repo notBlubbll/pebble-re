@@ -581,6 +581,25 @@ class PositionIndependenceTests(unittest.TestCase):
         with self.assertRaises(native_mods.NativeModError):
             native_mods._decode_minimal(bytes.fromhex("62f17c48"))
 
+    def test_fallback_decoder_knows_the_byte_size_alu_forms(self):
+        # A hook placed in a code cave carries the cave's `00` filler as its
+        # displaced stream; without these forms a launcher with no capstone
+        # refused such a hook (hub_snowman.hall_gate).
+        try:
+            import capstone
+        except ImportError:
+            self.skipTest("capstone not installed")
+        streams = (
+            "0000", "41005010", "44005010", "004201", "800805", "80481005",
+            "44005010" "41084110" "42104110" "44184110" "42204110"
+            "44284110" "42304110" "44384110" "3a08" "02c8",
+        )
+        for stream in streams:
+            with self.subTest(stream=stream):
+                data = bytes.fromhex(stream)
+                self.assertEqual(native_mods._decode_minimal(data),
+                                 native_mods._decode_capstone(data, capstone))
+
     def test_rel32_branch_is_allowed_and_relocated(self):
         hook, target, sled = 0x14007899F, 0x140078DE5, 0x142B00000
         original = bytes.fromhex("84c0") + b"\x0f\x85" + struct.pack("<i", target - (hook + 8))
