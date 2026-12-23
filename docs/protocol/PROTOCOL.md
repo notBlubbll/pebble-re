@@ -129,12 +129,16 @@ Server, reply:
  "reconnect":"<64 hex>","home_seed":"<u64>",
  "home_terrain":8,"mirror":false}
 ```
-`player.realm` is the account's remembered last realm, not always the Hall:
-the server stores it on every realm join (and on `leaving`/disconnect) and
-reports it on the next sign-in, falling back to the Hub when there is none or
-it no longer resolves. The Hub itself is always reported read-only (a Hall
-realm, never the `/edit` flag). The client is expected to answer with a `join`
-for the reported realm. A `/rejoin` command replies `Rejoining <realm>` and
+`player.realm` is always the Hall: the official server welcomes every hello -
+ticket, reconnect token or none - in the Hall (235 of 235 captured `welcome`
+frames carry `{"kind":"hall"}`, reconnects included), and the client chooses
+its realm itself in the `join` it sends (an in-world auto-reconnect joins the
+realm it stands in, a fresh sign-in joins the menu's choice). The server
+remembers the account's last realm (`last_realm`, written on every realm join
+and on `leaving`/disconnect) and, after the first `join` of a fresh sign-in,
+moves the player there unless that join already named it - that is how a menu
+sign-in resumes where the player left. The Hub is never pushed as `/edit` (a
+remembered Hub restores read-only as a Hall realm). A `/rejoin` command replies `Rejoining <realm>` and
 then closes the connection without a kick frame; the client reconnects with its
 token and follows this same welcome path, which is how a stuck death screen is
 cleared (a fresh `joined` on the same connection does not clear it).

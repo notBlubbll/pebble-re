@@ -147,12 +147,16 @@ state files. A `join` for the realm the session is already in is a no-op (the
 client repeats it after a transition; a second `joined` makes it reload the
 world), and each real join logs `join <realm> for <name> in <ms> ms`.
 The account's last realm is remembered in its player record (`last_realm`,
-written on every realm join and on `leaving`/disconnect) and reported as
-`welcome.player.realm`, so the next sign-in returns to where the player left
-instead of the Hub. A realm that no longer resolves (a dimension gone from the
-directory, a foreign Home without a record) falls back to the Hub, and the Hub
-always restores read-only (never `/edit`); the first login still starts in the
-Hub. `/rejoin` (`.rejoin`) replies `Rejoining <realm>`, clears the server-side
+written on every realm join and on `leaving`/disconnect). `welcome.player.realm`
+is always the Hall (the official server's 235/235 captured welcome frames,
+reconnects included); the client picks its realm in its own `join`. After the
+first join of a fresh sign-in the server pushes the player to the remembered
+realm (the same push `/home` uses) unless that join already named it - an
+in-world auto-reconnect joins the realm it stands in, so it is left there - and
+that is how the next sign-in returns to where the player left. A realm that no
+longer resolves (a dimension gone from the directory, a foreign Home without a
+record) falls back to the Hub, and the Hub always restores read-only (never
+`/edit`); the first login still starts in the Hub. `/rejoin` (`.rejoin`) replies `Rejoining <realm>`, clears the server-side
 dead state and closes the connection (no kick frame) so the client reconnects
 and re-joins its remembered realm - a fresh `joined` on the same connection did
 not clear the 2103 death screen in game, and the death screen blocks chat;
