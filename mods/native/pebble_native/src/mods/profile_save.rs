@@ -383,7 +383,7 @@ pub const PROBE_PUSHES_2103: &[u8] =
 /// `0x141343B70` prologue: `push rsi; push rdi; push rbx; sub rsp, 0x80`
 /// (7 bytes, position independent).
 pub const JOURNAL_LIVE_PUSHES_2103: &[u8] =
-    &[0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x80];
+    &[0x56, 0x57, 0x53, 0x48, 0x81, 0xEC, 0x80, 0x00, 0x00, 0x00];
 
 probe!(
     PEBBLE_PROFILE_SAVE_PROBE_CHECKPOINT_WORKER,
