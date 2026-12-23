@@ -74,15 +74,19 @@ pub static PEBBLE_SKIP_LOOK_2103: AtomicU64 = AtomicU64::new(0);
 // Build 2301 constants
 // --------------------------------------------------------------------------- //
 
+/// The 2301 local scan stub (slash-prefix `pdata_padding` + 0x70).
+pub const LOCAL_SCAN_VA_2301: usize = 0x1432_2C400;
+/// Offset of the scan's miss `jmp` inside the scan (identical code to 2103).
+pub const SCAN_MISS_OFFSET: usize = 0x5B;
 /// The local scan's miss `jmp` in the 2301 `.pdata` cave, computed from
 /// `slash_prefix_1207._LOCAL_SCAN_2301` (0x14322C400 + 0x5B; the scan code is
 /// identical to 2103, only its placement moved).
-pub const HOOK_VA_2301: usize = 0x1432_2C45B;
+pub const HOOK_VA_2301: usize = LOCAL_SCAN_VA_2301 + SCAN_MISS_OFFSET;
 /// The displaced `jmp rel32` to the 2301 miss router (0x14322C474):
 /// `e9 14 00 00 00`.
 pub const ORIGINAL_2301: &[u8] = &[0xE9, 0x14, 0x00, 0x00, 0x00];
 /// Address after the displaced jmp.
-pub const RESUME_VA_2301: usize = 0x1432_2C460;
+pub const RESUME_VA_2301: usize = HOOK_VA_2301 + 5;
 /// Default skip target: the 2301 chat-submit epilogue.
 pub const EPILOGUE_VA_2301: usize = 0x1400_79368;
 /// Cleanup of a handled line at the plain-chat send site (the 2301 twin of
@@ -93,10 +97,13 @@ pub const YAW_OFFSET_2301: usize = 0x19F18;
 pub const PITCH_OFFSET_2301: usize = 0x19F1C;
 /// `client+0x19EF4`: player position (three f32).
 pub const POSITION_OFFSET_2301: usize = 0x19EF4;
-/// The local scan's client slot (the 2301 stub).
-pub const SLOT_CLIENT_2301: usize = 0x1434_211BA;
-/// The scan site byte: 0 = main chat chain, 1 = plain-chat send.
-pub const SLOT_SITE_2301: usize = 0x1434_211C2;
+/// The 2301 `.tls` padding base the scan's data slots live in
+/// (`docs/builds/2301/caves.md`, `tls_padding`).
+pub const TLS_PADDING_VA_2301: usize = 0x1434_21010;
+/// `_H2301["SLOT_CLIENT"]` = tls + 0x1AA (the scan's client slot).
+pub const SLOT_CLIENT_2301: usize = TLS_PADDING_VA_2301 + 0x1AA;
+/// `_H2301["SLOT_SITE"]` = tls + 0x1B2 (0 = main chat chain, 1 = plain-chat send).
+pub const SLOT_SITE_2301: usize = TLS_PADDING_VA_2301 + 0x1B2;
 /// 2301 local chat printer `(client, text_ptr, len)`.
 pub const PRINTER_VA_2301: usize = 0x1403_2B0A0;
 
@@ -106,6 +113,18 @@ pub static PEBBLE_ORIGINAL_LOOK_2301: AtomicU64 = AtomicU64::new(0);
 /// Skip target slot (manifest `skip_export`): the handler selects the exit.
 #[no_mangle]
 pub static PEBBLE_SKIP_LOOK_2301: AtomicU64 = AtomicU64::new(0);
+
+/// Address check exports (read by `look.address@2301`): the cave-derived
+/// constants this handler uses, so the check can compare them with
+/// `slash_prefix_1207._H2301`.
+#[no_mangle]
+pub static PEBBLE_LOOK_HOOK_2301: AtomicU64 = AtomicU64::new(HOOK_VA_2301 as u64);
+#[no_mangle]
+pub static PEBBLE_LOOK_SLOT_CLIENT_2301: AtomicU64 =
+    AtomicU64::new(SLOT_CLIENT_2301 as u64);
+#[no_mangle]
+pub static PEBBLE_LOOK_SLOT_SITE_2301: AtomicU64 =
+    AtomicU64::new(SLOT_SITE_2301 as u64);
 
 /// The client fields one build's `.look` reads and writes.
 #[derive(Clone, Copy)]
@@ -536,6 +555,45 @@ pub unsafe extern "C" fn pebble_test_look(
     if !client.is_null() {
         out.yaw = core::ptr::read_unaligned(client.add(YAW_OFFSET_2103).cast::<f32>());
         out.pitch = core::ptr::read_unaligned(client.add(PITCH_OFFSET_2103).cast::<f32>());
+    }
+    1
+}
+
+/// 2301 seam: the same decision against the 2301 client layout.
+///
+/// # Safety
+/// `client` must be null or point to at least `PITCH_OFFSET_2301 + 4` bytes;
+/// `text` must point to `len` readable bytes; `out` to a writable outcome.
+#[no_mangle]
+pub unsafe extern "C" fn pebble_test_look_2301(
+    client: *mut u8,
+    text: *const u8,
+    len: usize,
+    out: *mut LookOutcome,
+) -> u32 {
+    if out.is_null() {
+        return 0;
+    }
+    let out = &mut *out;
+    *out = LookOutcome::default();
+    let line: &[u8] = if text.is_null() || len == 0 {
+        &[]
+    } else {
+        core::slice::from_raw_parts(text, len)
+    };
+    match decide_with(client, line, &LOOK_LAYOUT_2301) {
+        Action::Continue => out.action = 0,
+        Action::Handled { reply, written } => {
+            out.action = 1;
+            out.written = u32::from(written);
+            let raw = reply.as_bytes();
+            out.reply[..raw.len()].copy_from_slice(raw);
+            out.reply_len = raw.len() as u32;
+        }
+    }
+    if !client.is_null() {
+        out.yaw = core::ptr::read_unaligned(client.add(YAW_OFFSET_2301).cast::<f32>());
+        out.pitch = core::ptr::read_unaligned(client.add(PITCH_OFFSET_2301).cast::<f32>());
     }
     1
 }

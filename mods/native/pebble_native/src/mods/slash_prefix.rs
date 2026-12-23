@@ -620,6 +620,46 @@ pub unsafe extern "C" fn pebble_test_slash_prefix_router_2103(
     out.path
 }
 
+/// Differential seam for the 2301 router (same shape as the 2103 one).
+///
+/// # Safety
+/// `text` must point to `len` readable bytes, `out` to a writable outcome.
+#[no_mangle]
+pub unsafe extern "C" fn pebble_test_slash_prefix_router_2301(
+    text: *mut u8,
+    len: usize,
+    rsi_in: u64,
+    target: u64,
+    out: *mut RouterOutcome2103,
+) -> u32 {
+    if out.is_null() {
+        return 0;
+    }
+    let out = &mut *out;
+    *out = RouterOutcome2103::default();
+    if text.is_null() {
+        return 0;
+    }
+    PEBBLE_SKIP_SLASH_PREFIX_ROUTER_2301.store(target, Ordering::Relaxed);
+    let mut ctx: JmpContext = core::mem::zeroed();
+    ctx.rax = text as u64;
+    ctx.rdx = len as u64;
+    ctx.rsi = rsi_in;
+    let action = pebble_handler_slash_prefix_router_2301(
+        &mut ctx, core::ptr::null_mut());
+    out.path = u32::from(action == ACTION_SKIP);
+    out.rax = ctx.rax;
+    out.slot = PEBBLE_SKIP_SLASH_PREFIX_ROUTER_2301.load(Ordering::Relaxed);
+    if action == ACTION_SKIP {
+        out.rsi = ctx.rsi;
+        out.rdi = ctx.rdi;
+    } else {
+        out.rsi = ctx.rax;
+        out.rdi = ctx.rdx;
+    }
+    out.path
+}
+
 /// Continuation sled slot (launcher-written, manifest `original_export`).
 #[no_mangle]
 pub static PEBBLE_ORIGINAL_SLASH_PREFIX_TICK_2103: AtomicU64 = AtomicU64::new(0);

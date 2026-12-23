@@ -552,6 +552,41 @@ pub unsafe extern "C" fn pebble_test_tp_command_2103(
     out.path
 }
 
+/// 2301 seam: the same decision against the 2301 chain (the chain logic is
+/// shared; only the hook site and the game calls differ).
+///
+/// Returns 0 = pass, 1 = empty line, 2 = teleport, 3 = reply.
+///
+/// # Safety
+/// As for [`pebble_test_tp_command`].
+#[no_mangle]
+pub unsafe extern "C" fn pebble_test_tp_command_2301(
+    line: *const u8,
+    len: usize,
+    client: *const u8,
+    out: *mut Outcome,
+) -> u32 {
+    if out.is_null() {
+        return 0;
+    }
+    let out = &mut *out;
+    *out = Outcome::zero();
+    if line.is_null() || client.is_null() {
+        return 0;
+    }
+    let text = core::slice::from_raw_parts(line, len);
+    let action = {
+        let mut recorder = Recorder { out };
+        apply_2103(client as *mut u8, text, &mut recorder)
+    };
+    out.path = match action {
+        Action2103::Pass => 0,
+        Action2103::Empty => 1,
+        Action2103::Consumed => if out.msg_len > 0 { 3 } else { 2 },
+    };
+    out.path
+}
+
 /// [`Effects`] that records every call into an [`Outcome`].
 struct Recorder<'a> {
     out: &'a mut Outcome,

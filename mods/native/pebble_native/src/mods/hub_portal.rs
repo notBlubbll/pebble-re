@@ -374,6 +374,51 @@ pub unsafe extern "C" fn pebble_test_hub_portal_dest(
     out.action
 }
 
+/// 2301 differential seam: the record sites with their 2301 length words.
+///
+/// # Safety
+/// As for [`pebble_test_hub_portal_dest`].
+#[no_mangle]
+pub unsafe extern "C" fn pebble_test_hub_portal_dest_2301(
+    client: *mut u8,
+    site: u32,
+    out: *mut DestOutcome,
+) -> u32 {
+    if out.is_null() {
+        return 0;
+    }
+    let out = &mut *out;
+    *out = DestOutcome::default();
+    static mut KEY_BUF: [u8; 4] = [0; 4];
+    static mut FRAME: [u8; 0x800] = [0; 0x800];
+    let buf = core::ptr::addr_of_mut!(KEY_BUF) as *mut u8;
+    let frame = core::ptr::addr_of_mut!(FRAME) as *mut u8;
+    core::ptr::write_bytes(frame, 0, 0x800);
+    core::ptr::write_unaligned((frame as usize + CLIENT_SLOT_2301) as *mut u64,
+                               client as u64);
+    let mut ctx: JmpContext = core::mem::zeroed();
+    ctx.rax = buf as u64;
+    ctx.rsp = frame as u64;
+    let (action, len_slot) = match site {
+        0 => (pebble_handler_hub_portal_record_a_2301(&mut ctx, core::ptr::null_mut()),
+              LEN_SLOT_A_2301),
+        1 => (pebble_handler_hub_portal_record_b_2301(&mut ctx, core::ptr::null_mut()),
+              LEN_SLOT_B_2301),
+        _ => return 0,
+    };
+    if action == ACTION_SKIP {
+        out.action = 1;
+    } else {
+        core::ptr::write_unaligned(buf.cast::<u32>(), HALL_KEY);
+    }
+    core::ptr::write_unaligned((frame as usize + len_slot) as *mut u64, 4);
+    out.len = core::ptr::read_unaligned((frame as usize + len_slot) as *const u64);
+    for index in 0..4 {
+        out.realm[index] = *buf.add(index);
+    }
+    out.action
+}
+
 /// Differential seam for the preview site: report the action for one key.
 ///
 /// `out` receives 0 (continue: replay the compare, the `je` runs) or 1 (skip:

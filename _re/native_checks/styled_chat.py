@@ -268,6 +268,97 @@ def _cases_2103():
     return prepared
 
 
+# --------------------------------------------------------------------------- #
+# Build 2301
+# --------------------------------------------------------------------------- #
+
+def _assembly_2301(line, style, fail_at=None, relocated=False):
+    from unicorn import Uc, UC_ARCH_X86, UC_HOOK_CODE, UC_MODE_64
+    from unicorn.x86_const import (UC_X86_REG_RAX, UC_X86_REG_R12,
+                                  UC_X86_REG_R14, UC_X86_REG_RCX,
+                                  UC_X86_REG_RSP)
+
+    delta = RELOC_DELTA if relocated else 0
+    stub = 0x142ED5350 + delta
+    extra = 0x142ED5740 + delta
+    # The 2301 Python stub calls the realloc thunk (0x141AE8C80) where the
+    # 2103 stub called the alloc thunk; the oracle treats it as the alloc the
+    # stub intends (the audit reports the table bug separately).  The native
+    # handler uses the real alloc/dealloc thunks (0x141AE8C60/0x141AE8C70).
+    alloc = 0x141AE8C80 + delta
+    dealloc = 0x141AE8C70 + delta
+    resume = 0x14038DD50 + delta
+    text_bytes = line.encode()
+    machine = Uc(UC_ARCH_X86, UC_MODE_64)
+    for base, size in ((stub & ~0xFFF, 0x2000), (alloc & ~0xFFF, 0x2000),
+                       (resume & ~0xFFF, 0x2000),
+                       (0x30000000, 0x10000), (0x50000000, 0x20000)):
+        map_memory(machine, base, size)
+    machine.mem_write(stub, bridge._make_stub_2301())
+    machine.mem_write(extra, bridge._make_stub_extra_2301())
+    machine.mem_write(alloc, b"\xc3")
+    machine.mem_write(dealloc, b"\xc3")
+    machine.mem_write(resume, b"\xc3")
+    client = 0x50000000
+    chat = 0x30001000
+    machine.mem_write(client + 0x192C8, struct.pack("<Q", chat))
+    machine.mem_write(client + 0x192C0, struct.pack("<Q", 4))
+    machine.mem_write(client + 0x192D0, struct.pack("<Q", 0))
+    old_text = 0x30002000
+    old_name = 0x30008000
+    machine.mem_write(old_text, text_bytes)
+    machine.mem_write(old_name, b"oldname")
+    machine.mem_write(chat, struct.pack("<QQQ", len(text_bytes), old_text,
+                                        len(text_bytes)))
+    machine.mem_write(chat + 0x18, struct.pack("<QQQ", 7, old_name, 7))
+    machine.mem_write(chat + 0x38, bytes([0, style, 0]))
+    heap = [0x50006000]
+    allocs = []
+
+    def on_code(uc, address, _size, _userdata):
+        if address == alloc:
+            size = uc.reg_read(UC_X86_REG_RCX)
+            allocs.append(size)
+            if fail_at is not None and len(allocs) - 1 == fail_at:
+                uc.reg_write(UC_X86_REG_RAX, 0)
+                return
+            pointer = heap[0]
+            heap[0] += (size + 15) & ~15
+            uc.reg_write(UC_X86_REG_RAX, pointer)
+        elif address == resume:
+            uc.emu_stop()
+
+    machine.hook_add(UC_HOOK_CODE, on_code)
+    stack = 0x50018000
+    machine.reg_write(UC_X86_REG_RSP, stack)
+    machine.reg_write(UC_X86_REG_R14, client)
+    machine.reg_write(UC_X86_REG_R12, 0)
+    machine.emu_start(stub, 0, count=100000)
+    cap, pointer, length = struct.unpack("<QQQ", machine.mem_read(chat, 24))
+    name_cap, name_pointer, name_length = struct.unpack(
+        "<QQQ", machine.mem_read(chat + 0x18, 24))
+    assert cap == length and name_cap == name_length
+    return {
+        "name": bytes(machine.mem_read(name_pointer, name_length)),
+        "text": bytes(machine.mem_read(pointer, length)),
+        "selector": bytes(machine.mem_read(chat + 0x38, 3)),
+        "allocs": allocs,
+    }
+
+
+def _native_2301(dll):
+    return _native_runner(dll, "0x14038DD46", "e855762902", 0x1000,
+                          build="2301")
+
+
+def _cases_2301():
+    prepared = []
+    for label, line, style, fail_at in _cases():
+        prepared.append((f"{label} @base", line, style, fail_at, False))
+        prepared.append((f"{label} @reloc", line, style, fail_at, True))
+    return prepared
+
+
 HOOKS = {
     HOOK_ID: {
         "manifest_id": HOOK_ID,
@@ -280,6 +371,12 @@ HOOKS = {
         "cases": _cases_2103(),
         "assembly": _assembly_2103,
         "native": _native_2103,
+        "compare": ("name", "text", "selector", "allocs"),
+    },
+    "styled_chat_format.format@2301": {
+        "cases": _cases_2301(),
+        "assembly": _assembly_2301,
+        "native": _native_2301,
         "compare": ("name", "text", "selector", "allocs"),
     },
 }
