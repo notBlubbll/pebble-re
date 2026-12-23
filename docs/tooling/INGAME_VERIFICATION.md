@@ -198,6 +198,13 @@ not possible at all. Two additions close that gap on 2103:
 - The relay also logs a sparse pose series (`pose [x,y,z] yaw ...`), the first
   frames after each `joined`, and every chat line, which is the attribution the
   truncated server log cannot give.
+- `--relay-marker TEXT` (repeatable) starts the same relay and injects one more
+  error-frame marker after the Hall join, Python escapes decoded - for the
+  marker paths the server does not send to a test client on demand. On
+  2026-12-23 `--inject-marker --relay-marker '\u0001\u0011CA#00000000'` drove
+  both the snowman and the Hub potling path on 2301 (the potling stub's
+  spawner call had crashed the client; znw `9bd5002`). The relay log names
+  each injected marker.
 
 ## Safety rules
 
