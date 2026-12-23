@@ -15,6 +15,7 @@ pub mod god_mode;
 pub mod god_mode_chat;
 pub mod hub_portal;
 pub mod look;
+pub mod profile_save;
 pub mod slash_prefix;
 pub mod styled_chat;
 pub mod summon;
@@ -28,6 +29,7 @@ pub fn registry(hooks: &mut Vec<crate::Hook>) {
     hooks.extend(god_mode_chat::registry());
     hooks.extend(hub_portal::registry());
     hooks.extend(look::registry());
+    hooks.extend(profile_save::registry());
     hooks.extend(slash_prefix::registry());
     hooks.extend(styled_chat::registry());
     hooks.extend(summon::registry());

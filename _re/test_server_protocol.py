@@ -248,6 +248,10 @@ class ServerProtocol(unittest.TestCase):
             other.send({"type": "hello", "version": 4, "name": ticket["username"],
                         "invite": ticket["ticket"]})
             welcome = other.until("welcome")
+            # A ticket hello (invite, no reconnect) is welcomed in the Hall like
+            # every hello; its remembered-realm push is the token-less branch
+            # covered by test_last_realm_is_reported_and_restored.
+            self.assertEqual(welcome["player"]["realm"], HALL)
             self.assertEqual(welcome["player"]["name"], "FreshGuest")
             self.assertNotEqual(welcome["player"]["id"], PLAYER)
             other.send({"type": "join", "realm": HALL})
@@ -2894,6 +2898,29 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(self.join(HOME)["revision"], changed["revision"])
         self.assertIn(struct.pack("<HHBH", 123, 456, 65, 2501), self.snapshot(HOME)[1])
 
+    def test_stored_block_progress_upload_is_accepted(self):
+        # The profile-save native mod gzips the client's progress JSON with
+        # stored deflate blocks (no compressor available in the DLL). The
+        # server must accept that stream exactly like a compressed one.
+        import zlib
+        payload = json.dumps({"inventory": {"main": [{"id": 3, "n": 2}]},
+                              "book": {"list": []}}).encode()
+        stream = bytearray(b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03")
+        for start in range(0, len(payload), 65535):
+            chunk = payload[start:start + 65535]
+            last = start + 65535 >= len(payload)
+            stream.append(1 if last else 0)
+            stream += struct.pack("<HH", len(chunk), len(chunk) ^ 0xFFFF)
+            stream += chunk
+        stream += struct.pack("<II", zlib.crc32(payload) & 0xFFFFFFFF,
+                              len(payload) & 0xFFFFFFFF)
+        pages = [bytes(stream[i:i + 7500]) for i in range(0, len(stream), 7500)]
+        for i, page in enumerate(pages):
+            self.wire.send({"type": "save_progress", "index": i, "total": len(pages),
+                            "data": base64.b64encode(page).decode()})
+        self.wire.until("progress_saved")
+        self.assertEqual(self.progress(), payload)
+
     def test_invalid_progress_does_not_replace_previous(self):
         good = gzip.compress(b'{"inventory":{"main":[1]}}')
         self.wire.send({"type": "save_progress", "index": 0, "total": 1,
@@ -3945,6 +3972,45 @@ class ServerProtocol(unittest.TestCase):
         self.start_server()
         self.assertEqual(self.welcome["player"]["realm"], HALL)
         self.assertFalse(self.join(HALL)["editable"])
+
+    def test_token_hello_is_welcomed_in_hall_and_joins_its_remembered_realm(self):
+        # The official server always welcomes in the Hall (235/235 captured
+        # welcome frames, reconnects included); the client chooses its realm
+        # in its own join. An in-world auto-reconnect joins the realm it
+        # stands in, which is the remembered one, so it is not moved again.
+        self.join(HOME)
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "Test",
+                        "reconnect": self.welcome["reconnect"]})
+            self.assertEqual(other.until("welcome")["player"]["realm"], HALL)
+            other.send({"type": "join", "realm": HOME})
+            self.assertEqual(other.until("joined")["realm"], HOME)
+            other.send({"type": "ping", "nonce": 0x544F4B31})
+            other.wait_pong(0x544F4B31)
+            self.assertFalse([m for m in other.pending if m.get("type") == "error"
+                              and "Joining" in m.get("message", "")])
+        finally:
+            other.close()
+
+    def test_menu_sign_in_moves_to_the_remembered_realm_after_a_first_join_elsewhere(self):
+        # Remembered dimension, but the menu client's first join is its Home:
+        # the server moves it to the remembered realm exactly once. A ticket
+        # hello (invite, no reconnect) takes this same branch.
+        self.join(DIM)
+        self.stop_server()
+        self.start_server()
+        self.assertEqual(self.welcome["player"]["realm"], HALL)
+        self.wire.send({"type": "join", "realm": HOME})
+        self.assertEqual(self.wire.until("joined")["realm"], HOME)
+        self.assertEqual(self.wire.until("joined")["realm"], DIM)
+        self.assertEqual(self.reply(), "Joining dimension " + DIM["key"])
+        # Exactly once: a later join is not moved again.
+        self.join(HOME)
+        self.wire.send({"type": "ping", "nonce": 0x4F4E4345})
+        self.wire.wait_pong(0x4F4E4345)
+        self.assertFalse([m for m in self.wire.pending if m.get("type") == "error"
+                          and "Joining" in m.get("message", "")])
 
     def test_last_realm_falls_back_when_it_no_longer_resolves(self):
         ident = self.welcome["player"]["id"]
