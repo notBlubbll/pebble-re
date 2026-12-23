@@ -171,9 +171,103 @@ def _cases():
     return prepared
 
 
+# --------------------------------------------------------------------------- #
+# Build 2301: the same scan-miss hook in the 2301 .pdata cave, camera fields
+# in the 2301 player block.
+# --------------------------------------------------------------------------- #
+
+from mods.clientside.src import slash_prefix_1207 as slash
+
+_H2301 = slash._H2301
+HOOK_2301 = _H2301["LOCAL_SCAN_ADDRESS"] + 0x5B
+MISS_2301 = _H2301["MISS_ROUTER_ADDRESS"]
+ORIGINAL_2301 = b"\xe9" + struct.pack("<i", MISS_2301 - (HOOK_2301 + 5))
+YAW_OFFSET_2301 = _H2301["YAW"]
+PITCH_OFFSET_2301 = _H2301["PITCH"]
+POSITION_OFFSET_2301 = _H2301["POSITION"]
+CLIENT_SIZE_2301 = PITCH_OFFSET_2301 + 4
+
+
+def _assembly_2301(text, position, relocated):
+    from unicorn import Uc, UC_ARCH_X86, UC_MODE_64, UC_HOOK_CODE
+
+    delta = RELOC_DELTA if relocated else 0
+    hook = HOOK_2301 + delta
+    miss = MISS_2301 + delta
+    machine = Uc(UC_ARCH_X86, UC_MODE_64)
+    map_memory(machine, hook & ~0xFFF, 0x2000)
+    map_memory(machine, miss & ~0xFFF, 0x2000)
+    map_memory(machine, STACK, 0x2000)
+    machine.mem_write(hook, ORIGINAL_2301)
+    machine.mem_write(miss, b"\xf4")  # hlt: the miss router is reached
+    seen = {}
+
+    def on_code(uc, address, size, userdata):
+        if address == miss:
+            seen["done"] = True
+            uc.emu_stop()
+
+    machine.hook_add(UC_HOOK_CODE, on_code)
+    machine.emu_start(hook, 0, count=10)
+    assert seen.get("done"), f"the displaced jmp did not reach {miss:#x}"
+    return contract(text, position)
+
+
+def _native_2301(dll):
+    lib = ctypes.WinDLL(str(dll))
+    entry = lib.pebble_test_look_2301
+    entry.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t,
+                      ctypes.POINTER(LookOutcome)]
+    entry.restype = ctypes.c_uint32
+
+    def run(text, position, relocated):
+        client = ctypes.create_string_buffer(CLIENT_SIZE_2301)
+        struct.pack_into("<3f", client, POSITION_OFFSET_2301, *position)
+        raw = text.encode()
+        out = LookOutcome()
+        entry(ctypes.cast(client, ctypes.c_void_p), raw, len(raw),
+              ctypes.byref(out))
+        return {"action": out.action, "written": out.written,
+                "yaw": f"{out.yaw:.4f}", "pitch": f"{out.pitch:.4f}",
+                "reply": bytes(out.reply[:out.reply_len]).decode(errors="replace")}
+    return run
+
+
+# The cave-derived constants: the DLL exports the addresses it uses and the
+# check compares them with the 2301 slash-prefix table (the cave map).
+def _address_assembly():
+    return {"hook": HOOK_2301,
+            "client": _H2301["SLOT_CLIENT"],
+            "site": _H2301["SLOT_SITE"]}
+
+
+def _address_native(dll):
+    lib = ctypes.WinDLL(str(dll))
+
+    def read(name):
+        return ctypes.cast(getattr(lib, name),
+                           ctypes.POINTER(ctypes.c_uint64))[0]
+
+    def run():
+        return {"hook": read("PEBBLE_LOOK_HOOK_2301"),
+                "client": read("PEBBLE_LOOK_SLOT_CLIENT_2301"),
+                "site": read("PEBBLE_LOOK_SLOT_SITE_2301")}
+    return run
+
+
 HOOKS = {
     "look.command": {
         "cases": _cases(), "assembly": _assembly, "native": _native,
         "compare": ("action", "written", "yaw", "pitch", "reply"),
+    },
+    "look.command@2301": {
+        "cases": _cases(), "assembly": _assembly_2301, "native": _native_2301,
+        "compare": ("action", "written", "yaw", "pitch", "reply"),
+    },
+    "look.address@2301": {
+        "cases": [("cave addresses",)],
+        "assembly": lambda: _address_assembly(),
+        "native": _address_native,
+        "compare": ("hook", "client", "site"),
     },
 }

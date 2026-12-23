@@ -650,6 +650,20 @@ pub unsafe extern "C" fn pebble_test_back_command_2103(
     seam(line, len, client, out, &BACK_LAYOUT_2103)
 }
 
+/// 2301 seam: the same run against the 2301 client layout.
+///
+/// # Safety
+/// As for [`pebble_test_back_command`].
+#[no_mangle]
+pub unsafe extern "C" fn pebble_test_back_command_2301(
+    line: *const u8,
+    len: usize,
+    client: *const u8,
+    out: *mut Outcome,
+) -> u32 {
+    seam(line, len, client, out, &BACK_LAYOUT_2301)
+}
+
 /// [`Effects`] that records the printer and runs the damage entry against the
 /// probe.
 struct Recorder<'a> {

@@ -18,7 +18,7 @@ import ctypes
 import struct
 
 from mods.clientside.src import slash_prefix_1207 as bridge
-from _re.native_checks.common import map_memory
+from _re.native_checks.common import map_memory, map_regions
 
 # 1602 client-field offsets (the module keeps them inside its template).
 POSITION_OFFSET = 0x14550
@@ -521,6 +521,213 @@ def _tick_cases():
     return prepared
 
 
+# --------------------------------------------------------------------------- #
+# Build 2301 - the same two hooks at the 2301 addresses and offsets
+# --------------------------------------------------------------------------- #
+
+H2301 = bridge._H2301
+DATA_2301 = bridge._H2301_DATA
+CLIENT_SIZE_2301 = H2301["PITCH"] + 4
+HELPER_SIZE_2301 = bridge._H2301_DATA["hub_flag"] + 1
+
+
+def _router_assembly_2301(text, relocated=False):
+    from unicorn import Uc, UC_ARCH_X86, UC_HOOK_CODE, UC_MODE_64
+    from unicorn.x86_const import (UC_X86_REG_RAX, UC_X86_REG_RDI,
+                                  UC_X86_REG_RDX, UC_X86_REG_RSI,
+                                  UC_X86_REG_RSP)
+
+    delta = RELOC_DELTA if relocated else 0
+    stub = H2301["REPLACE_STUB_ADDRESS"] + delta
+    chat = H2301["CHAT_PATH"] + delta
+    resume = H2301["REPLACE_RESUME"] + delta
+    text_at = INPUT
+    machine = Uc(UC_ARCH_X86, UC_MODE_64)
+    for address, size in ((stub & ~0xFFF, 0x2000), (chat & ~0xFFF, 0x2000),
+                          (0x40000000, 0x4000), (INPUT, 0x1000)):
+        map_memory(machine, address, size)
+    machine.mem_write(stub, bridge._make_router_2301())
+    machine.mem_write(text_at, bytes(text) + b"\0")
+    machine.reg_write(UC_X86_REG_RSP, STACK)
+    machine.reg_write(UC_X86_REG_RAX, text_at)
+    machine.reg_write(UC_X86_REG_RDX, len(text))
+    machine.reg_write(UC_X86_REG_RSI, 0x1111)
+    ends = []
+
+    def hook(uc, address, _size, _user):
+        if address in (chat, resume):
+            ends.append(address)
+            uc.emu_stop()
+
+    machine.hook_add(UC_HOOK_CODE, hook)
+    machine.emu_start(stub, 0, count=500)
+    end = ends[0] if ends else None
+    path = 1 if end == chat else 0
+    rax = machine.reg_read(UC_X86_REG_RAX)
+    rsi = machine.reg_read(UC_X86_REG_RSI)
+    rdi = machine.reg_read(UC_X86_REG_RDI)
+    text_after = bytes(machine.mem_read(text_at, len(text) + 1))
+    if path == 1 and not _canonical_hits(text):
+        # Same cave-size compromise as 2103: the native handler restores the
+        # canonical boundary rule, so report the canonical resume.
+        path = 0
+        rax = rsi = text_at
+        text_after = bytes(text) + b"\0"
+    return _router_fields(path, rax, rsi, rdi, text_at, text_after)
+
+
+def _router_native_2301(dll):
+    lib = ctypes.WinDLL(str(dll))
+    entry = lib.pebble_test_slash_prefix_router_2301
+    entry.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint64,
+                      ctypes.c_uint64, ctypes.POINTER(RouterOutcome2103)]
+    entry.restype = ctypes.c_uint32
+
+    def run(text, relocated=False):
+        from mods.clientside.src import native_mods
+        hook = next(h for h in native_mods.load_manifest(build="2301")["hooks"]
+                    if h["id"] == "slash_prefix.router")
+        assert int(hook["hook_va"], 16) == H2301["REPLACE_HOOK"], hook["hook_va"]
+        assert hook["original"] == H2301["REPLACE_ORIGINAL"].hex(), hook["original"]
+        delta = RELOC_DELTA if relocated else 0
+        buffer = ctypes.create_string_buffer(bytes(text) + b"\0", len(text) + 1)
+        text_at = ctypes.cast(buffer, ctypes.c_void_p).value
+        out = RouterOutcome2103()
+        entry(ctypes.cast(buffer, ctypes.c_void_p), len(text), 0x1111,
+              H2301["CHAT_PATH"] + delta, ctypes.byref(out))
+        return _router_fields(out.path, out.rax, out.rsi, out.rdi, text_at,
+                              bytes(buffer.raw[:len(text) + 1]))
+
+    return run
+
+
+def _seed_2301(client, helper, realm, position, pending, flag, spawn,
+               key=b"hall", key_ptr=None):
+    base = CLIENT if key_ptr is None else key_ptr
+    client[KEY_AT:KEY_AT + len(key)] = key
+    client[H2301["REALM_KEY_PTR"]:H2301["REALM_KEY_PTR"] + 8] = struct.pack(
+        "<Q", base + KEY_AT)
+    client[H2301["REALM_KEY_LEN"]:H2301["REALM_KEY_LEN"] + 8] = struct.pack(
+        "<Q", len(key))
+    for index, value in enumerate(position):
+        at = H2301["POSITION"] + index * 4
+        client[at:at + 4] = struct.pack("<f", value)
+    for index, value in enumerate((4.0, 5.0, 6.0)):
+        at = H2301["PREVIOUS"] + index * 4
+        client[at:at + 4] = struct.pack("<f", value)
+    for index, value in enumerate((7.0, 8.0, 9.0)):
+        at = H2301["VELOCITY"] + index * 4
+        client[at:at + 4] = struct.pack("<f", value)
+    client[H2301["REALM"]:H2301["REALM"] + 4] = struct.pack("<i", realm)
+    client[H2301["YAW"]:H2301["YAW"] + 4] = struct.pack("<f", 0.25)
+    client[H2301["PITCH"]:H2301["PITCH"] + 4] = struct.pack("<f", 0.5)
+    helper[DATA_2301["hall_spawn"]:DATA_2301["hall_spawn"] + 12] = struct.pack(
+        "<3f", *spawn)
+    helper[DATA_2301["pending"]:DATA_2301["pending"] + 2] = struct.pack("<H", pending)
+    helper[DATA_2301["hub_flag"]] = flag
+
+
+def _read_2301(client, helper):
+    def triple(offset):
+        return struct.unpack("<3f", bytes(client[offset:offset + 12]))
+    return {"pos": triple(H2301["POSITION"]),
+            "prev": triple(H2301["PREVIOUS"]),
+            "vel": triple(H2301["VELOCITY"]),
+            "yaw": struct.unpack("<f", bytes(client[H2301["YAW"]:H2301["YAW"] + 4]))[0],
+            "pitch": struct.unpack("<f", bytes(client[H2301["PITCH"]:H2301["PITCH"] + 4]))[0],
+            "pending": struct.unpack("<H", bytes(helper[DATA_2301["pending"]:
+                                                       DATA_2301["pending"] + 2]))[0],
+            "flag": helper[DATA_2301["hub_flag"]]}
+
+
+def _tick_assembly_2301(realm, position, pending, flag, ticks=1,
+                        spawn=bridge.DEFAULT_HALL_SPAWN, key=b"hall",
+                        relocated=False):
+    from unicorn import Uc, UC_ARCH_X86, UC_MODE_64
+    from unicorn.x86_const import UC_X86_REG_R15, UC_X86_REG_RSP
+
+    delta = RELOC_DELTA if relocated else 0
+    machine = Uc(UC_ARCH_X86, UC_MODE_64)
+    # The helper pieces span many caves; map_regions merges partly
+    # overlapping page windows instead of leaving holes.
+    map_regions(machine,
+                [((address + delta) & ~0xFFF, 0x2000)
+                 for address, _blob in bridge._HELPER_2301_PIECES]
+                + [((H2301["HELPER_DATA_ADDRESS"] + delta) & ~0xFFF, 0x1000),
+                   (CLIENT, 0x20000), (STACK - 0x1000, 0x4000)])
+    for address, blob in bridge._HELPER_2301_PIECES:
+        machine.mem_write(address + delta, blob)
+    data = H2301["HELPER_DATA_ADDRESS"] + delta
+    client = bytearray(CLIENT_SIZE_2301)
+    helper = bytearray(machine.mem_read(data, HELPER_SIZE_2301))
+    _seed_2301(client, helper, realm, position, pending, flag, spawn,
+               key=key, key_ptr=CLIENT)
+    machine.mem_write(CLIENT, bytes(client))
+    machine.mem_write(data, bytes(helper))
+    machine.reg_write(UC_X86_REG_R15, CLIENT)
+    machine.reg_write(UC_X86_REG_RSP, STACK)
+    for _ in range(ticks):
+        machine.emu_start(bridge._h2301_at("tick") + delta,
+                          H2301["TICK_RESUME"] + delta, count=2000)
+    client = bytearray(machine.mem_read(CLIENT, CLIENT_SIZE_2301))
+    helper = bytearray(machine.mem_read(data, HELPER_SIZE_2301))
+    return _zhub_contract(_read_2301(client, helper), realm, position, pending,
+                          spawn, key)
+
+
+def _tick_native_2301(dll):
+    lib = ctypes.WinDLL(str(dll))
+    entry = lib.pebble_test_slash_prefix_tick_2301
+    entry.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    entry.restype = ctypes.c_uint32
+
+    def run(realm, position, pending, flag, ticks=1,
+            spawn=bridge.DEFAULT_HALL_SPAWN, key=b"hall", relocated=False):
+        from mods.clientside.src import native_mods
+        hook = next(h for h in native_mods.load_manifest(build="2301")["hooks"]
+                    if h["id"] == "slash_prefix.tick")
+        assert int(hook["hook_va"], 16) == H2301["TICK_HOOK"], hook["hook_va"]
+        assert hook["original"] == H2301["TICK_ORIGINAL"].hex(), hook["original"]
+        shift = 0x1000 if relocated else 0
+        client_buf = ctypes.create_string_buffer(CLIENT_SIZE_2301 + shift)
+        helper_buf = ctypes.create_string_buffer(HELPER_SIZE_2301 + shift)
+        client = bytearray(CLIENT_SIZE_2301)
+        helper = bytearray(HELPER_SIZE_2301)
+        client_at = ctypes.addressof(client_buf) + shift
+        _seed_2301(client, helper, realm, position, pending, flag, spawn,
+                   key=key, key_ptr=client_at)
+        helper_at = ctypes.addressof(helper_buf) + shift
+        ctypes.memmove(client_at, bytes(client), len(client))
+        ctypes.memmove(helper_at, bytes(helper), len(helper))
+        for _ in range(ticks):
+            entry(client_at, helper_at)
+        return _read_2301(bytearray(ctypes.string_at(client_at, len(client))),
+                          bytearray(ctypes.string_at(helper_at, len(helper))))
+
+    return run
+
+
+def _router_cases_2301():
+    return _twice([(f"router {index}", text)
+                   for index, text in enumerate(_router_cases())])
+
+
+def _tick_cases_2301():
+    spawn = bridge.DEFAULT_HALL_SPAWN
+    cases = [(label, realm, position, pending, flag, ticks, chosen, b"hall")
+             for label, realm, position, pending, flag, ticks, chosen
+             in _tick_cases()]
+    cases += [
+        ("2301 zhub arrival snaps once", 2, (1.0, 2.0, 3.0), 5, 0, 1, spawn, b"zhub"),
+        ("2301 zhub drains, no second snap", 2, (1.0, 2.0, 3.0), 1, 0, 2, spawn, b"zhub"),
+        ("2301 zhub on spawn drains", 2, spawn, 3, 1, 1, spawn, b"zhub"),
+        ("2301 zhub unarmed no snap", 2, (1.0, 2.0, 3.0), 0, 1, 1, spawn, b"zhub"),
+        ("2301 hub key is not zhub", 2, (1.0, 2.0, 3.0), 5, 0, 1, spawn, b"hub\0"),
+        ("2301 other dimension", 2, (1.0, 2.0, 3.0), 5, 0, 1, spawn, b"abcd"),
+    ]
+    return _twice(cases)
+
+
 HOOKS = {
     "slash_prefix.router": {
         "cases": [("router", text) for text in _router_cases()],
@@ -546,6 +753,18 @@ HOOKS = {
         "cases": _tick_cases_2103(),
         "assembly": _tick_assembly_2103,
         "native": _tick_native_2103,
+        "compare": FIELDS,
+    },
+    "slash_prefix.router@2301": {
+        "cases": _router_cases_2301(),
+        "assembly": _router_assembly_2301,
+        "native": _router_native_2301,
+        "compare": ("path", "rax", "rsi", "rdi", "text"),
+    },
+    "slash_prefix.tick@2301": {
+        "cases": _tick_cases_2301(),
+        "assembly": _tick_assembly_2301,
+        "native": _tick_native_2301,
         "compare": FIELDS,
     },
 }
