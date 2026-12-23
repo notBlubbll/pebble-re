@@ -232,6 +232,42 @@ official capture reference is in `docs/protocol/PROTOCOL.md`.
 
 Wire tests: `python -m unittest _re.test_reset_profile`.
 
+## Book dimensions
+
+A dimension opened from a signed book is named `book-` plus 16 hex digits,
+and those digits ARE the u64 seed: every `DimensionInfo` for one carries the
+same number in `key` and `seed`
+(`{"key":"book-b3e62fe2ab994b32","title":"Mushroom kingdom","seed":12963101228020615986,"terrain":8}`).
+The client save uses the same number with an `r-` prefix (`book.list[].key`,
+`book.book_destinations`, `stand_portals[].book`), so `book-0123...` and
+`r-0123...` are the same dimension.
+
+The top 24 bits of a book seed are the constant tag `0xb3e62f`: the 2103
+client only treats an id as a book dimension while `(id >> 40) == 0xb3e62f`
+(three code checks, `0x14074e52b`, `0x14074fdeb`, `0x141ac707c`, each
+`mov rax,[..+0x140]; shr rax,0x28; cmp eax,0xb3e62f`). Only the low 40 bits
+vary, so a seed is `0xb3e62f << 40 | low40` - the same shape the Hub portal
+rotation already uses. Titles are not derived from the seed (one title can
+appear under several keys), and the server is the only source of a title.
+
+The server owns the dimension directory: `dimension_directory`/`realms` list
+every dimension, `lookup_dimensions {request,names}` is answered with
+`dimension_entries {request,dimensions}`, a newly created dimension is
+broadcast as `dimension_added {dimension}`, and
+`about_dimension {key,traits}` is answered with
+`dimension_about {key,about,by}` (`by` names the book's author). Entering one
+is a plain `join {realm:{kind:dimension,key:...}}` answered by
+`joined {realm,seed,terrain,revision,editable}`; previewing uses
+`peek_realm`/`realm_peek` and `watch_realms`.
+
+Books travel as `shared_book {book:{seal,destination,author,pages}}`
+(`destination` is the dimension `DimensionInfo`); the client pulls them with
+`get_shared_books` and asks for a carried book by seed with
+`tower_book {seed}`. `Throw a signed book into a portal` is the Dimensions
+tab's empty text: the signed book is the written book (item 322) that already
+carries a destination, and a saved portal record has `book` and `dest` fields
+for it.
+
 ## Existing legacy worlds
 
 Older versions used a shared player ID and home seed. Those values are private

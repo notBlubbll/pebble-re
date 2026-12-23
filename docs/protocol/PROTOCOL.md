@@ -1098,6 +1098,25 @@ On a rotation tick, clients currently in the Hall are reconnected so they
 reload progress and see the new portals; clients in Home/dimensions are not
 interrupted and receive the current rotation on their next login/reconnect.
 
+### Book dimensions
+
+A dimension opened from a signed book is `book-<16 hex>`, and the hex digits
+are the u64 seed (`DimensionInfo.seed` == key suffix; the client save writes
+the same number as `r-<16 hex>`). The top 24 bits are the tag `0xb3e62f`
+(client checks `(id >> 40) == 0xb3e62f` at `0x14074e52b`, `0x14074fdeb`,
+`0x141ac707c`); the low 40 bits vary. The directory
+(`dimension_directory`, `realms`, `dimension_entries`, `dimension_added`) is
+server-owned and is where a book dimension's title comes from;
+`dimension_about` answers with the title and the book's author in `by`.
+Entering is `join {realm:{kind:dimension,key:book-...}}` -> `joined` with
+`seed`, `terrain`, `revision`, `editable`; a book is delivered as
+`shared_book {book:{seal,destination,author,pages}}` and requested by seed as
+`tower_book {seed}`. The local server registers book dimensions it sees in
+uploaded progress saves (`STATE/book_dimensions.json`), announces each new one
+with `dimension_added`, titles the directory from them, answers
+`about_dimension` with the author, and answers `tower_book` for a known seed
+with a `shared_book`.
+
 Guest-mirror injection (`PEBBLE_GUEST_MIRROR`, enabled by default; disable with
 `PEBBLE_GUEST_MIRROR=0`) adds a Magic Mirror (item ID 500) to an empty
 main-inventory slot in existing progress sent at login. This is the custom
