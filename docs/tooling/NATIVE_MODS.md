@@ -153,7 +153,8 @@ two exits. Its contract is section 6.4.
 * Each mod owns one `manifest/<mod>.json` (or `native/manifest.json` in znw):
   a JSON array of hook entries with `id`, `mod`, `hook_va`, `original` bytes,
   `entry` (`call`/`jmp` + `resume_va`), `trampoline_export`, `exclude_patches`
-  and a description.
+  and a description. An optional `group` lets one id select several hooks
+  (`--native-mods profile_save.probe` enables the five probe hooks).
 * `build.rs` merges those arrays (pebble-re files sorted, then each extra root
   in precedence order) into the generated `manifest.json`, and generates
   `$OUT_DIR/extra_native_mods.rs` with `#[path = "<absolute mod.rs>"] pub mod
@@ -335,7 +336,8 @@ incomplete:
 | `styled_chat_format.format` | **default** (proven: the own-echo yellow name, `>>` and head portrait, plain server reply), `call` @ `0x14038EB06` (the Python hook is at `0x14038EB0B`); supersedes `styled-chat-format/stub`, `stub-extra`, `hook` | `manifest/styled_chat_format-2103.json` |
 | `slash_prefix.router` / `.tick` | **default** (router proven: `//copy` delivered as `.copy`; tick proven: the exact Hall spawn pose/yaw and the drained helper counter), `jmp` @ `0x14007898B` / `0x1403434EF`; router supersedes `slash-we-replace`, `slash-we-replace-hook`, tick `tick-hook` + `spawn-helper-5..7` | `manifest/slash_prefix-2103.json` |
 | `look.command` | available, opt-in - `.look <yaw> [pitch]` / `.look at <x> <y> <z>`, proven in game (view turned; pitch sign) | `manifest/look.json` |
-| `profile_save.capture` / `.send` | explicit only (`"explicit_only": true`, never selected by `all`) until the live proof. Capture: `jmp` @ `0x14024D8D9` (after the progress serializer) stores the client's own JSON as pending save pages. Send: `jmp` @ `0x141211DD0` (the `ClientMessage` JSON serializer entry; displaced prologue `push r15; push r14; push r12` is position independent). The handler only reads the message after the return address `[ctx.rsp]` passes the call-site allow-list and both pointers pass a sanity check; for `pose_motion` it writes one `save_progress` page and `ACTION_SKIP`s to the epilogue `retn`, replacing the pose (every second pose is kept). Live counters are exported as `PEBBLE_PROFILE_SAVE_DBG_*` | `manifest/profile_save.json` |
+| `profile_save.capture` / `.send` | explicit only (`"explicit_only": true`, never selected by `all`) until the live proof. Capture: `jmp` @ `0x14024D8D9` (after the progress serializer) stores the client's own JSON as pending save pages; the 2026-12-23 live run showed it never runs, so the capture site is under review. Send: `jmp` @ `0x141211DD0` (the `ClientMessage` JSON serializer entry; displaced prologue `push r15; push r14; push r12` is position independent). The handler only reads the message after the return address `[ctx.rsp]` passes the call-site allow-list and both pointers pass a sanity check; for `pose_motion` it writes one `save_progress` page and `ACTION_SKIP`s to the epilogue `retn`, replacing the pose (every second pose is kept). Live counters are exported as `PEBBLE_PROFILE_SAVE_DBG_*` | `manifest/profile_save.json` |
+| `profile_save.probe.*` | explicit only; group `profile_save.probe` selects all five. Counting-only function-entry hooks (`push r15..rdi` prologue) at `0x14024B360`, `0x1411EFB10`, `0x1402499A0`, `0x141341780`, `0x140255360`, exporting `PEBBLE_PROFILE_SAVE_PROBE_*` AtomicU64 counters, to prove which save path runs live | `manifest/profile_save.json` |
 | `summon_1602.dot_s`, `v_trigger.vanish` | 1602 only (`"builds": ["1602"]`) | pebble-re `mods/native/pebble_native` |
 | `hub_portal.record_a`, `hub_portal.record_b` | available, opt-in - the Home portal default-destination rewrite (Hall -> `zhub`); in-game proof pending | `manifest/hub_portal.json` | pebble-re `mods/native/pebble_native` |
 
