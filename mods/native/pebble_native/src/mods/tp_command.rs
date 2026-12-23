@@ -107,6 +107,22 @@ pub const TELEPORT_VA_2103: usize = 0x14007B640;
 /// 2103 local chat printer (the player form is server-side and never prints).
 pub const PRINTER_VA_2103: usize = 0x14032BDB0;
 
+// Build 2301: the same post-return site, moved by +0x580.
+
+/// 2301 hook site.
+pub const HOOK_VA_2301: usize = 0x140078F02;
+/// `test rdx,rdx; je 0x140079368` - the displaced bytes.
+pub const ORIGINAL_2301: &[u8] =
+    &[0x48, 0x85, 0xD2, 0x0F, 0x84, 0x5D, 0x04, 0x00, 0x00];
+/// Continuation of the non-empty line (`mov rsi,rax`).
+pub const RESUME_VA_2301: usize = 0x140078F0B;
+/// Chat epilogue of the 2301 chat-submit function.
+pub const EPILOGUE_VA_2301: usize = 0x140079368;
+/// 2301 coordinate-teleport routine.
+pub const TELEPORT_VA_2301: usize = 0x14007BBC0;
+/// 2301 local chat printer.
+pub const PRINTER_VA_2301: usize = 0x14032B0A0;
+
 pub const MSG_TELEPORTED: &[u8] = b"\xc2\xa7aTeleported to ";
 pub const MSG_NOT_HERE: &[u8] = b" is not in this world.";
 pub const MSG_NO_PLAYER: &[u8] = b"\xc2\xa7cNo player named ";
@@ -732,6 +748,84 @@ crate::pebble_jmp_trampoline!(
     PEBBLE_SKIP_TP_COMMAND_2103
 );
 
+// --------------------------------------------------------------------------- //
+// build 2301
+// --------------------------------------------------------------------------- //
+
+/// The real 2301 game calls behind [`Effects`].
+struct GameEffects2301;
+
+impl Effects for GameEffects2301 {
+    unsafe fn teleport(&mut self, client: *mut u8, line: &[u8], tokens: &[Token]) {
+        let call: TeleportFn = core::mem::transmute(game::va(TELEPORT_VA_2301));
+        let mut slices = [Slice { ptr: core::ptr::null(), len: 0 }; 3];
+        for (slice, token) in slices.iter_mut().zip(tokens) {
+            *slice = Slice { ptr: line.as_ptr().add(token.start), len: token.len };
+        }
+        call(client, slices.as_ptr(), tokens.len() as u32);
+    }
+
+    unsafe fn print(&mut self, client: *mut u8, text: &[u8]) {
+        let call: PrintFn = core::mem::transmute(game::va(PRINTER_VA_2301));
+        call(client, text.as_ptr(), text.len())
+    }
+}
+
+/// 2301 continuation sled slot (unused: the displaced `je` is never replayed).
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_TP_COMMAND_2301: AtomicU64 = AtomicU64::new(0);
+/// 2301 skip target slot (launcher default, handler-selected per path).
+#[no_mangle]
+pub static PEBBLE_SKIP_TP_COMMAND_2301: AtomicU64 = AtomicU64::new(0);
+
+fn select_2301(target_va: usize) {
+    let target = game::va(target_va) as u64;
+    if target != 0 {
+        PEBBLE_SKIP_TP_COMMAND_2301.store(target, Ordering::Relaxed);
+    }
+}
+
+/// 2301 mid-function handler at [`HOOK_VA_2301`] (`rax` = text, `rdx` = length,
+/// `rbx` = client).
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_tp_command_2301(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    if ctx.is_null() {
+        return ACTION_SKIP;
+    }
+    let state = &*ctx;
+    let client = state.rbx as *mut u8;
+    let line: &[u8] = if state.rdx == 0 || state.rax == 0 {
+        &[]
+    } else {
+        core::slice::from_raw_parts(state.rax as *const u8, state.rdx as usize)
+    };
+    let target = match apply_2103(client, line, &mut GameEffects2301) {
+        Action2103::Pass => RESUME_VA_2301,
+        Action2103::Empty | Action2103::Consumed => EPILOGUE_VA_2301,
+    };
+    select_2301(target);
+    ACTION_SKIP
+}
+
+extern "C" {
+    fn pebble_tramp_tp_command_2301();
+}
+
+/// 2301 trampoline export read by the launcher.
+#[no_mangle]
+pub static PEBBLE_TRAMP_TP_COMMAND_2301: unsafe extern "C" fn() =
+    pebble_tramp_tp_command_2301;
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_tp_command_2301,
+    pebble_handler_tp_command_2301,
+    PEBBLE_ORIGINAL_TP_COMMAND_2301,
+    PEBBLE_SKIP_TP_COMMAND_2301
+);
+
 /// Registry entry: the whole tp chain is superseded (hook, coordinate stub,
 /// player stub and its data), because the native handler does all of it.
 pub fn registry() -> Vec<Hook> {
@@ -893,6 +987,18 @@ mod tests {
         assert_eq!(rva(PRINTER_VA), 0x2C37B0);
         assert_eq!(ORIGINAL.len(), 13);
         assert_eq!(CONNECTED_VA - HOOK_VA, ORIGINAL.len());
+    }
+
+    #[test]
+    fn documented_2301_addresses() {
+        use crate::game::{rva, IMAGE_BASE};
+        assert_eq!(rva(HOOK_VA_2301), 0x78F02);
+        assert_eq!(rva(RESUME_VA_2301), 0x78F0B);
+        assert_eq!(rva(EPILOGUE_VA_2301), 0x79368);
+        assert_eq!(rva(TELEPORT_VA_2301), 0x7BBC0);
+        assert_eq!(rva(PRINTER_VA_2301), 0x32B0A0);
+        assert_eq!(IMAGE_BASE + 0x78F02, HOOK_VA_2301);
+        assert_eq!(HOOK_VA_2301 + ORIGINAL_2301.len(), RESUME_VA_2301);
     }
 
     #[test]

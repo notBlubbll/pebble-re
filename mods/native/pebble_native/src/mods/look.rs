@@ -71,6 +71,63 @@ pub static PEBBLE_ORIGINAL_LOOK_2103: AtomicU64 = AtomicU64::new(0);
 pub static PEBBLE_SKIP_LOOK_2103: AtomicU64 = AtomicU64::new(0);
 
 // --------------------------------------------------------------------------- //
+// Build 2301 constants
+// --------------------------------------------------------------------------- //
+
+/// The local scan's miss `jmp` in the 2301 `.pdata` cave, computed from
+/// `slash_prefix_1207._LOCAL_SCAN_2301` (0x14322C400 + 0x5B; the scan code is
+/// identical to 2103, only its placement moved).
+pub const HOOK_VA_2301: usize = 0x1432_2C45B;
+/// The displaced `jmp rel32` to the 2301 miss router (0x14322C474):
+/// `e9 14 00 00 00`.
+pub const ORIGINAL_2301: &[u8] = &[0xE9, 0x14, 0x00, 0x00, 0x00];
+/// Address after the displaced jmp.
+pub const RESUME_VA_2301: usize = 0x1432_2C460;
+/// Default skip target: the 2301 chat-submit epilogue.
+pub const EPILOGUE_VA_2301: usize = 0x1400_79368;
+/// Cleanup of a handled line at the plain-chat send site (the 2301 twin of
+/// 0x14004FF78: identical block modulo its call rel32s).
+pub const SEND_CLEANUP_VA_2301: usize = 0x1400_50318;
+/// `client+0x19F18`/`+0x19F1C`: yaw / pitch (f32 radians).
+pub const YAW_OFFSET_2301: usize = 0x19F18;
+pub const PITCH_OFFSET_2301: usize = 0x19F1C;
+/// `client+0x19EF4`: player position (three f32).
+pub const POSITION_OFFSET_2301: usize = 0x19EF4;
+/// The local scan's client slot (the 2301 stub).
+pub const SLOT_CLIENT_2301: usize = 0x1434_211BA;
+/// The scan site byte: 0 = main chat chain, 1 = plain-chat send.
+pub const SLOT_SITE_2301: usize = 0x1434_211C2;
+/// 2301 local chat printer `(client, text_ptr, len)`.
+pub const PRINTER_VA_2301: usize = 0x1403_2B0A0;
+
+/// Continuation sled slot (manifest `original_export`).
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_LOOK_2301: AtomicU64 = AtomicU64::new(0);
+/// Skip target slot (manifest `skip_export`): the handler selects the exit.
+#[no_mangle]
+pub static PEBBLE_SKIP_LOOK_2301: AtomicU64 = AtomicU64::new(0);
+
+/// The client fields one build's `.look` reads and writes.
+#[derive(Clone, Copy)]
+pub struct LookLayout {
+    pub yaw: usize,
+    pub pitch: usize,
+    pub position: usize,
+}
+
+pub const LOOK_LAYOUT_2103: LookLayout = LookLayout {
+    yaw: YAW_OFFSET_2103,
+    pitch: PITCH_OFFSET_2103,
+    position: POSITION_OFFSET_2103,
+};
+
+pub const LOOK_LAYOUT_2301: LookLayout = LookLayout {
+    yaw: YAW_OFFSET_2301,
+    pitch: PITCH_OFFSET_2301,
+    position: POSITION_OFFSET_2301,
+};
+
+// --------------------------------------------------------------------------- //
 // The decision (pure, unit-testable without the game)
 // --------------------------------------------------------------------------- //
 
@@ -147,8 +204,17 @@ fn look_args(line: &[u8]) -> Option<&str> {
 /// # Safety
 /// `client` must be null or point to at least `PITCH_OFFSET_2103 + 4` bytes.
 unsafe fn write_look(client: *mut u8, yaw: f32, pitch: f32) {
-    core::ptr::write_unaligned(client.add(YAW_OFFSET_2103).cast::<f32>(), yaw);
-    core::ptr::write_unaligned(client.add(PITCH_OFFSET_2103).cast::<f32>(), pitch);
+    write_look_with(client, yaw, pitch, &LOOK_LAYOUT_2103)
+}
+
+/// [`write_look`] with one build's field offsets.
+///
+/// # Safety
+/// `client` must be null or point to at least `layout.pitch + 4` bytes.
+unsafe fn write_look_with(client: *mut u8, yaw: f32, pitch: f32,
+                          layout: &LookLayout) {
+    core::ptr::write_unaligned(client.add(layout.yaw).cast::<f32>(), yaw);
+    core::ptr::write_unaligned(client.add(layout.pitch).cast::<f32>(), pitch);
 }
 
 /// Aim from the player position (eye height +1.6) at a world point.
@@ -161,7 +227,16 @@ unsafe fn write_look(client: *mut u8, yaw: f32, pitch: f32) {
 /// # Safety
 /// `client` must point to the position fields.
 unsafe fn angles_toward(client: *const u8, target: [f32; 3]) -> (f32, f32) {
-    let base = client.add(POSITION_OFFSET_2103).cast::<f32>();
+    angles_toward_with(client, target, &LOOK_LAYOUT_2103)
+}
+
+/// [`angles_toward`] with one build's position offset.
+///
+/// # Safety
+/// `client` must point to the position fields.
+unsafe fn angles_toward_with(client: *const u8, target: [f32; 3],
+                            layout: &LookLayout) -> (f32, f32) {
+    let base = client.add(layout.position).cast::<f32>();
     let px = core::ptr::read_unaligned(base);
     let py = core::ptr::read_unaligned(base.add(1));
     let pz = core::ptr::read_unaligned(base.add(2));
@@ -187,6 +262,15 @@ fn parsed(tokens: &[&str], index: usize) -> Option<f32> {
 /// # Safety
 /// `client` must be null or point to the running client struct.
 pub unsafe fn decide(client: *mut u8, line: &[u8]) -> Action {
+    decide_with(client, line, &LOOK_LAYOUT_2103)
+}
+
+/// [`decide`] with one build's field offsets.
+///
+/// # Safety
+/// `client` must be null or point to the running client struct.
+pub unsafe fn decide_with(client: *mut u8, line: &[u8],
+                          layout: &LookLayout) -> Action {
     let Some(args) = look_args(line) else {
         return Action::Continue;
     };
@@ -204,14 +288,23 @@ pub unsafe fn decide(client: *mut u8, line: &[u8]) -> Action {
         collected[count] = token;
         count += 1;
     }
-    finish(client, &collected[..count], reply)
+    finish_with(client, &collected[..count], reply, layout)
 }
 
 /// Parse the collected tokens and act.
 ///
 /// # Safety
 /// As for [`decide`].
-unsafe fn finish(client: *mut u8, tokens: &[&str], mut reply: Reply) -> Action {
+unsafe fn finish(client: *mut u8, tokens: &[&str], reply: Reply) -> Action {
+    finish_with(client, tokens, reply, &LOOK_LAYOUT_2103)
+}
+
+/// [`finish`] with one build's field offsets.
+///
+/// # Safety
+/// As for [`decide_with`].
+unsafe fn finish_with(client: *mut u8, tokens: &[&str], mut reply: Reply,
+                      layout: &LookLayout) -> Action {
     use core::fmt::Write;
     let (yaw, pitch) = match tokens.first().map(|token| token.to_ascii_lowercase()) {
         Some(first) if first == "at" => {
@@ -225,7 +318,7 @@ unsafe fn finish(client: *mut u8, tokens: &[&str], mut reply: Reply) -> Action {
                 usage(&mut reply);
                 return Action::Handled { reply, written: false };
             }
-            angles_toward(client, [x, y, z])
+            angles_toward_with(client, [x, y, z], layout)
         }
         Some(first) => {
             let Ok(yaw_deg) = first.parse::<f32>() else {
@@ -253,7 +346,7 @@ unsafe fn finish(client: *mut u8, tokens: &[&str], mut reply: Reply) -> Action {
             return Action::Handled { reply, written: false };
         }
     };
-    write_look(client, yaw, pitch);
+    write_look_with(client, yaw, pitch, layout);
     reply.set("");
     let _ = write!(reply, "Looking {:.3}, {:.3}.", yaw, pitch);
     Action::Handled { reply, written: true }
@@ -314,6 +407,57 @@ pub unsafe extern "C" fn pebble_handler_look_2103(
             let live = game::va(target) as u64;
             if live != 0 {
                 PEBBLE_SKIP_LOOK_2103.store(live, Ordering::Relaxed);
+            }
+            ACTION_SKIP
+        }
+    }
+}
+
+unsafe fn print_2301(client: *mut u8, text: &[u8]) {
+    let printer = game::va(PRINTER_VA_2301);
+    if printer.is_null() {
+        return;
+    }
+    let call: PrintFn = core::mem::transmute(printer);
+    call(client, text.as_ptr(), text.len());
+}
+
+/// Mid-function handler at [`HOOK_VA_2301`] (the local scan's miss exit).
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_look_2301(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    if ctx.is_null() {
+        return ACTION_CONTINUE;
+    }
+    let state = &*ctx;
+    let slot = game::va(SLOT_CLIENT_2301) as *const u64;
+    if slot.is_null() {
+        return ACTION_CONTINUE;
+    }
+    let client = core::ptr::read_unaligned(slot) as *mut u8;
+    if client.is_null() {
+        return ACTION_CONTINUE;
+    }
+    let line: &[u8] = if state.rsi == 0 || state.rdi == 0 {
+        &[]
+    } else {
+        core::slice::from_raw_parts(state.rsi as *const u8, state.rdi as usize)
+    };
+    match decide_with(client, line, &LOOK_LAYOUT_2301) {
+        Action::Continue => ACTION_CONTINUE,
+        Action::Handled { reply, .. } => {
+            print_2301(client, reply.as_bytes());
+            let site = game::va(SLOT_SITE_2301) as *const u8;
+            let target = if !site.is_null() && core::ptr::read_unaligned(site) != 0 {
+                SEND_CLEANUP_VA_2301
+            } else {
+                EPILOGUE_VA_2301
+            };
+            let live = game::va(target) as u64;
+            if live != 0 {
+                PEBBLE_SKIP_LOOK_2301.store(live, Ordering::Relaxed);
             }
             ACTION_SKIP
         }
@@ -402,6 +546,7 @@ pub unsafe extern "C" fn pebble_test_look(
 
 extern "C" {
     fn pebble_tramp_look_2103();
+    fn pebble_tramp_look_2301();
 }
 
 /// Export read by the launcher: holds the trampoline address.
@@ -413,6 +558,17 @@ crate::pebble_jmp_trampoline!(
     pebble_handler_look_2103,
     PEBBLE_ORIGINAL_LOOK_2103,
     PEBBLE_SKIP_LOOK_2103
+);
+
+/// Export read by the launcher: holds the trampoline address.
+#[no_mangle]
+pub static PEBBLE_TRAMP_LOOK_2301: unsafe extern "C" fn() = pebble_tramp_look_2301;
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_look_2301,
+    pebble_handler_look_2301,
+    PEBBLE_ORIGINAL_LOOK_2301,
+    PEBBLE_SKIP_LOOK_2301
 );
 
 pub fn registry() -> Vec<Hook> {
@@ -557,6 +713,18 @@ mod tests {
     #[test]
     fn documented_addresses() {
         use crate::game::{rva, IMAGE_BASE};
+        assert_eq!(rva(HOOK_VA_2301), 0x322C45B);
+        assert_eq!(HOOK_VA_2301, IMAGE_BASE + 0x322C45B);
+        assert_eq!(RESUME_VA_2301, HOOK_VA_2301 + ORIGINAL_2301.len());
+        // The displaced jmp really targets the 2301 miss router 0x14322C474.
+        let target_2301 = HOOK_VA_2301 + 5
+            + i32::from_le_bytes(ORIGINAL_2301[1..5].try_into().unwrap()) as usize;
+        assert_eq!(target_2301, 0x14322C474);
+        assert_eq!(rva(EPILOGUE_VA_2301), 0x79368);
+        assert_eq!(rva(SEND_CLEANUP_VA_2301), 0x50318);
+        assert_eq!(rva(PRINTER_VA_2301), 0x32B0A0);
+        assert_eq!(rva(SLOT_CLIENT_2301), 0x34211BA);
+        assert_eq!(rva(SLOT_SITE_2301), 0x34211C2);
         assert_eq!(rva(HOOK_VA_2103), 0x3246C9B);
         assert_eq!(HOOK_VA_2103, IMAGE_BASE + 0x3246C9B);
         assert_eq!(RESUME_VA_2103, HOOK_VA_2103 + ORIGINAL_2103.len());

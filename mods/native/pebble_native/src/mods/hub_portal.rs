@@ -97,6 +97,94 @@ pub const SKIP_C: usize = 0x1404835BD;
 /// The displaced `cmp dword ptr [rcx], 0x6c6c6168`.
 pub const ORIGINAL_C: &[u8] = &[0x81, 0x39, 0x68, 0x61, 0x6c, 0x6c];
 
+// ------------------------------------------------------------------------- //
+// Build 2301 constants
+// ------------------------------------------------------------------------- //
+//
+// The client struct grew: the realm discriminant is 0xB510.  Both record
+// sites stay inside the same portal-block function (the 2103 A/B relation),
+// and their length words are 0x640 (A) / 0x140 (B); the client pointer is
+// still at [rsp+0x40] (proven by `mov rbx,[rsp+0x40]` before the call at
+// 0x1402FB7FD and the loop's `mov rbp,[rsp+0x40]`).
+
+pub const REALM_OFFSET_2301: usize = 0xB510;
+pub const CLIENT_SLOT_2301: usize = 0x40;
+pub const HOOK_A_2301: usize = 0x1402FB77C;
+pub const RESUME_A_2301: usize = 0x1402FB782;
+pub const LEN_SLOT_A_2301: usize = 0x640;
+pub const HOOK_B_2301: usize = 0x1402F8EE2;
+pub const RESUME_B_2301: usize = 0x1402F8EE8;
+pub const LEN_SLOT_B_2301: usize = 0x140;
+pub const HOOK_C_2301: usize = 0x140481D83;
+pub const RESUME_C_2301: usize = 0x140481D89;
+pub const SKIP_C_2301: usize = 0x140481D8F;
+
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_HUB_PORTAL_RECORD_A_2301: AtomicU64 = AtomicU64::new(0);
+#[no_mangle]
+pub static PEBBLE_SKIP_HUB_PORTAL_RECORD_A_2301: AtomicU64 = AtomicU64::new(0);
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_HUB_PORTAL_RECORD_B_2301: AtomicU64 = AtomicU64::new(0);
+#[no_mangle]
+pub static PEBBLE_SKIP_HUB_PORTAL_RECORD_B_2301: AtomicU64 = AtomicU64::new(0);
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_HUB_PORTAL_PREVIEW_2301: AtomicU64 = AtomicU64::new(0);
+#[no_mangle]
+pub static PEBBLE_SKIP_HUB_PORTAL_PREVIEW_2301: AtomicU64 = AtomicU64::new(0);
+
+/// Shared body for the two 2301 record sites: client at `[rsp+0x40]`.
+unsafe fn record_handler_2301(ctx: *mut JmpContext) -> u32 {
+    if ctx.is_null() {
+        return ACTION_CONTINUE;
+    }
+    let state = &mut *ctx;
+    let client = core::ptr::read_unaligned(
+        (state.rsp as usize + CLIENT_SLOT_2301) as *const u64) as *mut u8;
+    let buf = state.rax as *mut u8;
+    if client.is_null() || buf.is_null() {
+        return ACTION_CONTINUE;
+    }
+    if core::ptr::read_unaligned(client.add(REALM_OFFSET_2301).cast::<u32>()) != HOME_REALM {
+        return ACTION_CONTINUE;
+    }
+    write_hub(buf);
+    ACTION_SKIP
+}
+
+/// Mid-function handler at [`HOOK_A_2301`].
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_hub_portal_record_a_2301(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    record_handler_2301(ctx)
+}
+
+/// Mid-function handler at [`HOOK_B_2301`].
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_hub_portal_record_b_2301(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    record_handler_2301(ctx)
+}
+
+/// Mid-function handler at [`HOOK_C_2301`].
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_hub_portal_preview_2301(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    if ctx.is_null() {
+        return ACTION_CONTINUE;
+    }
+    if preview_should_fall_through((*ctx).rcx as *const u8) {
+        ACTION_SKIP
+    } else {
+        ACTION_CONTINUE
+    }
+}
+
 #[inline]
 unsafe fn realm_kind(client: *mut u8) -> u32 {
     core::ptr::read_unaligned(client.add(REALM_OFFSET).cast::<u32>())
@@ -348,6 +436,43 @@ crate::pebble_jmp_trampoline!(
     PEBBLE_SKIP_HUB_PORTAL_PREVIEW
 );
 
+extern "C" {
+    fn pebble_tramp_hub_portal_record_a_2301();
+    fn pebble_tramp_hub_portal_record_b_2301();
+    fn pebble_tramp_hub_portal_preview_2301();
+}
+
+#[no_mangle]
+pub static PEBBLE_TRAMP_HUB_PORTAL_RECORD_A_2301: unsafe extern "C" fn() =
+    pebble_tramp_hub_portal_record_a_2301;
+#[no_mangle]
+pub static PEBBLE_TRAMP_HUB_PORTAL_RECORD_B_2301: unsafe extern "C" fn() =
+    pebble_tramp_hub_portal_record_b_2301;
+#[no_mangle]
+pub static PEBBLE_TRAMP_HUB_PORTAL_PREVIEW_2301: unsafe extern "C" fn() =
+    pebble_tramp_hub_portal_preview_2301;
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_hub_portal_record_a_2301,
+    pebble_handler_hub_portal_record_a_2301,
+    PEBBLE_ORIGINAL_HUB_PORTAL_RECORD_A_2301,
+    PEBBLE_SKIP_HUB_PORTAL_RECORD_A_2301
+);
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_hub_portal_record_b_2301,
+    pebble_handler_hub_portal_record_b_2301,
+    PEBBLE_ORIGINAL_HUB_PORTAL_RECORD_B_2301,
+    PEBBLE_SKIP_HUB_PORTAL_RECORD_B_2301
+);
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_hub_portal_preview_2301,
+    pebble_handler_hub_portal_preview_2301,
+    PEBBLE_ORIGINAL_HUB_PORTAL_PREVIEW_2301,
+    PEBBLE_SKIP_HUB_PORTAL_PREVIEW_2301
+);
+
 pub fn registry() -> Vec<Hook> {
     vec![
         Hook {
@@ -453,6 +578,22 @@ mod tests {
         // The skip target is the length store's own address.
         assert_eq!(SKIP_A, RESUME_A);
         assert_eq!(SKIP_B, RESUME_B);
+    }
+
+    #[test]
+    fn documented_2301_addresses() {
+        use crate::game::{rva, IMAGE_BASE};
+        assert_eq!(rva(HOOK_A_2301), 0x2FB77C);
+        assert_eq!(rva(HOOK_B_2301), 0x2F8EE2);
+        assert_eq!(rva(HOOK_C_2301), 0x481D83);
+        assert_eq!(IMAGE_BASE + 0x2FB77C, HOOK_A_2301);
+        assert_eq!(HOOK_A_2301 + ORIGINAL.len(), RESUME_A_2301);
+        assert_eq!(HOOK_B_2301 + ORIGINAL.len(), RESUME_B_2301);
+        assert_eq!(HOOK_C_2301 + ORIGINAL_C.len(), RESUME_C_2301);
+        // The preview's skip is the `je` fall-through.
+        assert_eq!(SKIP_C_2301, RESUME_C_2301 + 6);
+        assert_eq!(REALM_OFFSET_2301, 0xB510);
+        assert_eq!(CLIENT_SLOT_2301, 0x40);
     }
 
     #[test]

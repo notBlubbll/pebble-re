@@ -86,6 +86,30 @@ pub const FLAG_VA_2103: usize = 0x143463CAB;
 /// The client pointer at `[rsp+0x70]` (same frame layout as 1602).
 pub const CLIENT_STACK_OFFSET_2103: usize = 0x70;
 
+// Build 2301: the chat-submit function moved by +0x580 with an identical
+// prologue and 0x540 frame; `manifest/god_mode_chat-2301.json` overrides the
+// base manifest for that build.
+
+/// 2301 hook site (`lea rax,[rsp+0x190]`).
+pub const HOOK_VA_2301: usize = 0x140078FC6;
+pub const ORIGINAL_2301: &[u8] =
+    &[0x48, 0x8D, 0x84, 0x24, 0x90, 0x01, 0x00, 0x00];
+/// The instruction after the displaced `lea` (the mark hook site).
+pub const RESUME_VA_2301: usize = 0x140078FCE;
+/// Chat epilogue of the 2301 chat-submit function (`jne` target at the hook).
+pub const EPILOGUE_VA_2301: usize = 0x140079368;
+/// 2301 max-health routine: `(client) -> i32` (same prologue and 0x128 frame
+/// as the 2103 twin 0x1400E94F0).
+pub const MAX_HEALTH_VA_2301: usize = 0x1400E93F0;
+/// 2301 local chat printer.
+pub const PRINTER_VA_2301: usize = 0x14032B0A0;
+/// 2301 current/max health field `.heal` writes.
+pub const HEALTH_OFFSET_2301: usize = 0x19F48;
+/// 2301 god flag byte (`god-mode` stub `0x142E68755` + `0x19B`).
+pub const FLAG_VA_2301: usize = 0x142E688F0;
+/// The client pointer at `[rsp+0x70]` (identical 0x540 frame to 2103).
+pub const CLIENT_STACK_OFFSET_2301: usize = 0x70;
+
 pub const MSG_ON: &[u8] = b"\xc2\xa7aGod mode enabled.";
 pub const MSG_OFF: &[u8] = b"\xc2\xa7cGod mode disabled.";
 pub const MSG_HEAL: &[u8] = b"\xc2\xa7aHealed.";
@@ -486,9 +510,58 @@ pub unsafe extern "C" fn pebble_handler_god_mode_chat_2103(
     }
 }
 
+/// 2301 continuation sled slot (the displaced `lea` is replayed).
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_GOD_MODE_CHAT_2301: AtomicU64 = AtomicU64::new(0);
+/// 2301 skip target slot (the chat epilogue on a consumed command).
+#[no_mangle]
+pub static PEBBLE_SKIP_GOD_MODE_CHAT_2301: AtomicU64 = AtomicU64::new(0);
+
+/// 2301 mid-function handler at [`HOOK_VA_2301`].
+///
+/// Ordinary chat and the empty line continue (the sled replays the displaced
+/// `lea rax,[rsp+0x190]`); a consumed `.godmode`/`.god`/`.heal` skips to the
+/// chat epilogue.
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_god_mode_chat_2301(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    if ctx.is_null() {
+        return ACTION_CONTINUE;
+    }
+    let state = &*ctx;
+    // At the 2301 site the chat text is rsi and its length rdi (as on 2103).
+    let line: &[u8] = if state.rdi == 0 {
+        &[]
+    } else if state.rsi == 0 {
+        return ACTION_CONTINUE; // fail closed: unreadable line
+    } else {
+        core::slice::from_raw_parts(state.rsi as *const u8, state.rdi as usize)
+    };
+    if !matches!(decide(line), Decision::Toggle | Decision::Heal) {
+        return ACTION_CONTINUE;
+    }
+    let client = core::ptr::read_unaligned(
+        (state.rsp as usize + CLIENT_STACK_OFFSET_2301) as *const usize) as *mut u8;
+    let flag = game::va(FLAG_VA_2301);
+    if client.is_null() || flag.is_null() {
+        return ACTION_CONTINUE;
+    }
+    match apply_at(client, line, flag, HEALTH_OFFSET_2301,
+                   &mut GameEffects::new(MAX_HEALTH_VA_2301, PRINTER_VA_2301)) {
+        Action::Consumed => {
+            select_in(&PEBBLE_SKIP_GOD_MODE_CHAT_2301, EPILOGUE_VA_2301);
+            ACTION_SKIP
+        }
+        _ => ACTION_CONTINUE,
+    }
+}
+
 extern "C" {
     fn pebble_tramp_god_mode_chat();
     fn pebble_tramp_god_mode_chat_2103();
+    fn pebble_tramp_god_mode_chat_2301();
 }
 
 /// Export read by the launcher: holds the trampoline address.
@@ -512,6 +585,18 @@ crate::pebble_jmp_trampoline!(
     pebble_handler_god_mode_chat_2103,
     PEBBLE_ORIGINAL_GOD_MODE_CHAT_2103,
     PEBBLE_SKIP_GOD_MODE_CHAT_2103
+);
+
+/// 2301 trampoline export read by the launcher.
+#[no_mangle]
+pub static PEBBLE_TRAMP_GOD_MODE_CHAT_2301: unsafe extern "C" fn() =
+    pebble_tramp_god_mode_chat_2301;
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_god_mode_chat_2301,
+    pebble_handler_god_mode_chat_2301,
+    PEBBLE_ORIGINAL_GOD_MODE_CHAT_2301,
+    PEBBLE_SKIP_GOD_MODE_CHAT_2301
 );
 
 /// Registry entry: only `chat-hook` is superseded.  The `stub` patch must stay
@@ -703,6 +788,20 @@ mod tests {
             u32::from_le_bytes(client[HEALTH_OFFSET_2103..HEALTH_OFFSET_2103 + 4]
                                    .try_into().unwrap()),
             28);
+    }
+
+    #[test]
+    fn documented_2301_addresses() {
+        use crate::game::{rva, IMAGE_BASE};
+        assert_eq!(rva(HOOK_VA_2301), 0x78FC6);
+        assert_eq!(rva(RESUME_VA_2301), 0x78FCE);
+        assert_eq!(rva(EPILOGUE_VA_2301), 0x79368);
+        assert_eq!(rva(MAX_HEALTH_VA_2301), 0xE93F0);
+        assert_eq!(rva(PRINTER_VA_2301), 0x32B0A0);
+        assert_eq!(IMAGE_BASE + 0x78FC6, HOOK_VA_2301);
+        assert_eq!(RESUME_VA_2301 - HOOK_VA_2301, ORIGINAL_2301.len());
+        assert_eq!(FLAG_VA_2301, 0x142E68755 + 0x19B);
+        assert_eq!(HEALTH_OFFSET_2301, 0x19F48);
     }
 
     #[test]

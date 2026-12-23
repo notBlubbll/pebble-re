@@ -362,6 +362,14 @@ inside the slash-prefix chain, whose scan/router stubs are still Python - a
 native summon would need a new hook in that chain, not a re-pin of the 1602
 `Entry::Jmp` site.
 
+**2301 (2026-12-23):** all eighteen 2103 native hooks have 2301 manifests and
+`_2301` Rust constants/trampolines; `--native-mods all --build 2301` prints
+`native: 18 hooks from 12 mods`.  No 2301 hook is `"default": true` yet (no
+in-game proof), so a plain 2301 launch keeps the Python stubs.  The hook table,
+ported client fields and evidence are in
+[`docs/builds/2301/native-hooks.md`](../builds/2301/native-hooks.md).
+`profile_save.*` stays explicit-only and pending (2103 repair in progress).
+
 Re-checked in the 2026-12-21 final acceptance run (znw main cf215f9,
 `PEBBLE_EXTRA_MODS` set): the 2001 inventory is unchanged - only
 `chat_notice.dispatch` and `hub_snowman.hall_gate` have 2001 slots, and no hook

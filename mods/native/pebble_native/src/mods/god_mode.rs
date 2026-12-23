@@ -57,6 +57,20 @@ pub const REALM_OFFSET_2103: usize = 0x6D00;
 /// 2103 flag byte: `god-mode` stub `0x143463B10` + `0x19B`.
 pub const FLAG_VA_2103: usize = 0x143463CAB;
 
+// Build 2301: the same damage function moved again; `manifest/god_mode-2301.json`
+// overrides the base manifest for that build.
+
+/// 2301 entry of the local damage/death function.
+pub const HOOK_VA_2301: usize = 0x140306950;
+/// First instruction after the 2301 prologue prefix (`push r15/r14/r13`).
+pub const RESUME_VA_2301: usize = 0x140306956;
+/// 2301 client realm discriminant (`cmp dword [rsi+0xB510],-1` in the damage
+/// function; the Hall test `cmp dword [rsi+0xB510],1` elsewhere).
+pub const REALM_OFFSET_2301: usize = 0xB510;
+/// 2301 flag byte: `god-mode` stub `0x142E68755` (docs/builds/2301/pins.md,
+/// rdata_god_stub) + `0x19B`.
+pub const FLAG_VA_2301: usize = 0x142E688F0;
+
 /// Continuation sled address, written by the launcher into this exported slot
 /// (the manifest's `original_export`).  Zero until the launcher installs it.
 #[no_mangle]
@@ -179,6 +193,35 @@ crate::pebble_trampoline!(
     pebble_tramp_god_mode_damage_2103,
     pebble_handler_god_mode_damage_2103,
     PEBBLE_ORIGINAL_GOD_MODE_DAMAGE_2103
+);
+
+/// 2301 continuation sled slot (manifest `original_export`).
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_GOD_MODE_DAMAGE_2301: AtomicU64 = AtomicU64::new(0);
+
+/// 2301 handler at [`HOOK_VA_2301`].
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_god_mode_damage_2301(
+    ctx: *mut Context,
+    _client: *mut u8,
+) -> u32 {
+    damage_handler(ctx, REALM_OFFSET_2301, FLAG_VA_2301,
+                   &PEBBLE_ORIGINAL_GOD_MODE_DAMAGE_2301)
+}
+
+extern "C" {
+    fn pebble_tramp_god_mode_damage_2301();
+}
+
+/// 2301 trampoline export read by the launcher.
+#[no_mangle]
+pub static PEBBLE_TRAMP_GOD_MODE_DAMAGE_2301: unsafe extern "C" fn() =
+    pebble_tramp_god_mode_damage_2301;
+
+crate::pebble_trampoline!(
+    pebble_tramp_god_mode_damage_2301,
+    pebble_handler_god_mode_damage_2301,
+    PEBBLE_ORIGINAL_GOD_MODE_DAMAGE_2301
 );
 
 /// Test seam for `_re/native_check.py`: the same decision, with the flag
@@ -341,5 +384,27 @@ mod tests {
                    Decision::Abort);
         assert_eq!(unsafe { decide_with(client.as_mut_ptr(), 1, REALM_OFFSET_2103) },
                    Decision::Abort);
+    }
+
+    #[test]
+    fn documented_2301_addresses() {
+        use crate::game::{rva, IMAGE_BASE};
+        assert_eq!(rva(HOOK_VA_2301), 0x306950);
+        assert_eq!(rva(RESUME_VA_2301), 0x306956);
+        assert_eq!(HOOK_VA_2301, IMAGE_BASE + 0x306950);
+        assert_eq!(RESUME_VA_2301 - HOOK_VA_2301, ORIGINAL.len());
+        // The flag is the 2301 stub's tail byte (0x142E68755 + 0x19B).
+        assert_eq!(FLAG_VA_2301, 0x142E688F0);
+        assert_eq!(REALM_OFFSET_2301, 0xB510);
+    }
+
+    #[test]
+    fn decide_with_uses_the_2301_realm_offset() {
+        let mut client = vec![0u8; REALM_OFFSET_2301 + 4];
+        client[REALM_OFFSET_2301..REALM_OFFSET_2301 + 4].copy_from_slice(&1u32.to_le_bytes());
+        assert_eq!(unsafe { decide_with(client.as_mut_ptr(), 0, REALM_OFFSET_2301) },
+                   Decision::Abort);
+        assert_eq!(unsafe { decide_with(client.as_mut_ptr(), 0, REALM_OFFSET_2103) },
+                   Decision::Continue);
     }
 }

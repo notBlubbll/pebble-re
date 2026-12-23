@@ -1,0 +1,47 @@
+[
+  {
+    "id": "hub_portal.record_a",
+    "mod": "hub_portal",
+    "hook_va": "0x1402FB77C",
+    "original": "c70068616c6c",
+    "entry": "jmp",
+    "resume_va": "0x1402FB782",
+    "skip_va": "0x1402FB782",
+    "original_export": "PEBBLE_ORIGINAL_HUB_PORTAL_RECORD_A_2301",
+    "skip_export": "PEBBLE_SKIP_HUB_PORTAL_RECORD_A_2301",
+    "trampoline_export": "PEBBLE_TRAMP_HUB_PORTAL_RECORD_A_2301",
+    "exclude_patches": [],
+    "builds": ["2301"],
+    "description": "2301 mid-function hook at 0x1402FB77C (mov dword [rax],'hall'; client at [rsp+0x40], length word [rsp+0x640]) inside the portal-block resolution, the 2103 site A relation. In a Home world (client+0xB510 == 0) the key buffer is rewritten to 'zhub' and the displaced store is skipped (the resumed length store still writes 4); every other realm replays the original 'hall' store."
+  },
+  {
+    "id": "hub_portal.record_b",
+    "mod": "hub_portal",
+    "hook_va": "0x1402F8EE2",
+    "original": "c70068616c6c",
+    "entry": "jmp",
+    "resume_va": "0x1402F8EE8",
+    "skip_va": "0x1402F8EE8",
+    "original_export": "PEBBLE_ORIGINAL_HUB_PORTAL_RECORD_B_2301",
+    "skip_export": "PEBBLE_SKIP_HUB_PORTAL_RECORD_B_2301",
+    "trampoline_export": "PEBBLE_TRAMP_HUB_PORTAL_RECORD_B_2301",
+    "exclude_patches": [],
+    "builds": ["2301"],
+    "description": "2301 mid-function hook at 0x1402F8EE2 (the second new-record default in the same portal-block function; client at [rsp+0x40], length word [rsp+0x140]). Same rewrite as record_a: in a Home world the default Hall key becomes 'zhub' and the displaced 'hall' store is skipped; otherwise it is replayed."
+  },
+  {
+    "id": "hub_portal.preview_hall",
+    "mod": "hub_portal",
+    "hook_va": "0x140481D83",
+    "original": "813968616c6c",
+    "entry": "jmp",
+    "resume_va": "0x140481D89",
+    "skip_va": "0x140481D8F",
+    "original_export": "PEBBLE_ORIGINAL_HUB_PORTAL_PREVIEW_2301",
+    "skip_export": "PEBBLE_SKIP_HUB_PORTAL_PREVIEW_2301",
+    "trampoline_export": "PEBBLE_TRAMP_HUB_PORTAL_PREVIEW_2301",
+    "exclude_patches": [],
+    "builds": ["2301"],
+    "description": "2301 portal-preview hook at 0x140481D83 (cmp dword [rcx],'hall' right after the destination resolver call 0x1401E83E0; the same resolver call site relation as 2103 0x1404835B1). When the resolved 4-byte key is 'hall' this hook skips the following je (0x140481D89) to its fall-through 0x140481D8F, leaving the key unchanged: the ordinary preview path then sends peek_realm {'kind':'hall'}, which our server answers with OUR Hub page. Any other key replays the compare and the je runs as before."
+  }
+]

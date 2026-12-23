@@ -1,0 +1,19 @@
+[
+  {
+    "id": "back_command.chat",
+    "mod": "back-command",
+    "hook_va": "0x140078F1F",
+    "original": "84c00f8541040000",
+    "entry": "jmp",
+    "resume_va": "0x140078F27",
+    "skip_va": "0x140079368",
+    "original_export": "PEBBLE_ORIGINAL_BACK_COMMAND_2301",
+    "skip_export": "PEBBLE_SKIP_BACK_COMMAND_2301",
+    "trampoline_export": "PEBBLE_TRAMP_BACK_COMMAND_2301",
+    "exclude_patches": [
+      ["back-command", "chat-hook"]
+    ],
+    "builds": ["2301"],
+    "description": "2301 mid-function hook at 0x140078F1F (test al,al; jne epilogue) after the dispatcher call, superseding only back-command/chat-hook. The handler reads the client from [rsp+0x70] and the line from rsi/rdi, snaps to the DeathOrigin point (client+0x197A0 realm at +0x197B0/+0x197B8, current realm at client+0x29E0/+0x2A00/+0x2A08) when the recorded realm matches, prints one of the three replies, and for .kill enters the damage function at 0x140306956 past god-mode's entry guard on a 16-aligned frame with lethal damage and the void cause, restoring the fly flags (client+0x1A541/+0x1A542). The displaced relative jne cannot be replayed: every path is ACTION_SKIP with its exact target (epilogue 0x140079368, else resume 0x140078F27). The stub, its data block and the local back/kill rows stay Python."
+  }
+]
