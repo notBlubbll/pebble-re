@@ -21,16 +21,14 @@
     "default": false,
     "explicit_only": true,
     "mod": "profile-save",
-    "hook_va": "0x142643958",
-    "original": "ff25a225df00",
-    "entry": "jmp",
-    "resume_va": "0x14264395E",
-    "skip_va": "0x14264395E",
+    "hook_va": "0x141211DD0",
+    "original": "415741564154",
+    "entry": "function",
+    "resume_va": "0x141211DD6",
     "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_SEND_2103",
-    "skip_export": "PEBBLE_SKIP_PROFILE_SAVE_SEND_2103",
     "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_SEND_2103",
     "exclude_patches": [],
     "builds": ["2103"],
-    "description": "2103 mid-function hook at 0x142643958 (the ws2_32!send import thunk, jmp [rip+0xdf25a2] -> IAT 0x143435F00). Identifies the game socket from a whole pose_motion frame, then writes the pending save_progress pages on that socket through the real send pointer - one page per frame, at most once per 60 s, and immediately before a leaving frame goes out."
+    "description": "2103 function-entry hook at 0x141211DD0, the ClientMessage JSON serializer (mov rax,[rcx]; sub rax,3; jmp [0x142E25030+rax*4]); displaced prologue push r15; push r14; push r12 is position independent. When the message is pose_motion (tag 96) and a save is pending, serializes one save_progress page through the same dispatch with the same writer and returns to the caller instead of the pose; every other message and every second pose runs the original."
   }
 ]

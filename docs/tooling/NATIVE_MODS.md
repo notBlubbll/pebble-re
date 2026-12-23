@@ -219,8 +219,10 @@ python -m mods.clientside.src.launcher --launch --local --no-native  # Python st
 `"explicit_only": true` keeps a hook out of `--native-mods all`: it is installed
 only when its id is named. That is where a hook stays while its in-game proof is
 missing or its displaced instruction cannot be replayed elsewhere (2026-12-23:
-`profile_save.send` displaced a rip-relative import-thunk `jmp`, the sled jumped
-into invalid memory and the client faulted at startup).
+`profile_save.send` displaced the rip-relative import-thunk `jmp` of
+`ws2_32!send`, the sled jumped into invalid memory and the client faulted at
+startup; it now hooks the `ClientMessage` serializer entry, and the launcher
+rejects such streams at plan time - see 3.8).
 
 `--no-native` wins over the environment too and is mutually exclusive with
 `--native-mods`. An explicit list always wins over defaults, so
@@ -264,6 +266,30 @@ continuation-sled slot. `manifest-<build>.json` then supplies that build's
 values for the same exports, so the handler never hard-codes one build's
 addresses. The Rust side reads the slots at hook time and fails closed while
 any of them is still zero.
+
+### 3.8 Displaced bytes must be position independent
+
+The continuation sled replays a hook's `original` bytes at a *different*
+address than the hook site. `native_mods.check_displaced` (run by
+`native_mods.select`, i.e. at plan/dry-run time) decodes every `jmp` and
+`function` hook's `original` with capstone (or a conservative built-in
+length/ModRM decoder when capstone is absent) and raises `NativeModError`
+naming the hook when
+
+* an instruction has a RIP-relative operand (`jmp qword [rip+...]`,
+  `lea rax, [rip+...]`, ...),
+* there is a short branch (`rel8`), or a direct branch form the check does not
+  know,
+* the bytes do not decode to whole instructions covering exactly
+  `len(original)`.
+
+`rel32` branches/calls are allowed: `make_continuation` re-encodes each of them
+for the sled address (and refuses one that targets the displaced stream
+itself). `call` entries are not checked - the launcher relocates the call
+itself. A hook that fails the check must be moved to a position-independent
+site; never widen the check.
+
+
 
 What exists for 2001 today (the current build; no hook is on by default there):
 
@@ -309,7 +335,7 @@ incomplete:
 | `styled_chat_format.format` | **default** (proven: the own-echo yellow name, `>>` and head portrait, plain server reply), `call` @ `0x14038EB06` (the Python hook is at `0x14038EB0B`); supersedes `styled-chat-format/stub`, `stub-extra`, `hook` | `manifest/styled_chat_format-2103.json` |
 | `slash_prefix.router` / `.tick` | **default** (router proven: `//copy` delivered as `.copy`; tick proven: the exact Hall spawn pose/yaw and the drained helper counter), `jmp` @ `0x14007898B` / `0x1403434EF`; router supersedes `slash-we-replace`, `slash-we-replace-hook`, tick `tick-hook` + `spawn-helper-5..7` | `manifest/slash_prefix-2103.json` |
 | `look.command` | available, opt-in - `.look <yaw> [pitch]` / `.look at <x> <y> <z>`, proven in game (view turned; pitch sign) | `manifest/look.json` |
-| `profile_save.capture` / `.send` | explicit only (`"explicit_only": true`, never selected by `all`) - the first live run on 2026-12-23 faulted the client at startup because the send hook displaces a rip-relative import thunk; do not enable until the send hook is re-sited and proven - the stock 2103 client never uploads its profile; capture hooks the checkpoint's serialized progress (`jmp` @ `0x14024D8D9`, resume `0x14024D8E1`) and send writes `save_progress` pages on the game socket (`jmp` @ the `ws2_32!send` thunk `0x142643958`, resume `0x14264395E`), at most once per 60 s and before `leaving` | `manifest/profile_save.json` |
+| `profile_save.capture` / `.send` | explicit only (`"explicit_only": true`, never selected by `all`) until the live proof. Capture: `jmp` @ `0x14024D8D9` (after the progress serializer) stores the client's own JSON as pending save pages. Send: `function` @ `0x141211DD0` (the `ClientMessage` JSON serializer entry; displaced prologue `push r15; push r14; push r12` is position independent) replaces every second `pose_motion` with one `save_progress` page, at most one upload per 60 s | `manifest/profile_save.json` |
 | `summon_1602.dot_s`, `v_trigger.vanish` | 1602 only (`"builds": ["1602"]`) | pebble-re `mods/native/pebble_native` |
 | `hub_portal.record_a`, `hub_portal.record_b` | available, opt-in - the Home portal default-destination rewrite (Hall -> `zhub`); in-game proof pending | `manifest/hub_portal.json` | pebble-re `mods/native/pebble_native` |
 
