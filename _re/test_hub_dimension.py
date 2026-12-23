@@ -337,40 +337,43 @@ class HubDimension(unittest.TestCase):
                                  json.dumps({"name": "Other"}))[0], 200)
         self.assertNotIn("other", request("GET", "/v1/admin/list")[1]["admins"])
 
-    def test_authority_potling_markers_and_handover(self):
+    def test_potling_cycle_reaches_every_ready_hub_client(self):
+        """The Hub has no mob authority (docs/protocol/PROTOCOL.md): the cycle
+        marker goes to every ready client, a late client gets the current cycle,
+        and leaving hands nothing to the remaining client."""
         other = self.client("Other")
         for wire in (self.wire, other):
             wire.send({"type": "join", "realm": HALL})
             wire.until("joined")
             wire.send({"type": "client_info"})
             wire.send({"type": "pose", "position": [60.5, 65.0, 42.5], "yaw": 0.0})
-        authority = PLAYER
-        auth_wire = self.wire if authority == PLAYER else other
-        follower = other if auth_wire is self.wire else self.wire
-        self.assertIsNotNone(next_cycle(auth_wire, 10),
-                             "the potling cycle goes to the mob authority")
-        follower.pending.clear()
-        time.sleep(2.0)
-        follower.drain()
-        self.assertFalse([m for m in follower.pending
-                          if m["type"] == "error" and (m.get("message") or "").startswith("\x01\x11C")],
-                         "the potling cycle is not sent to followers")
+        first = next_cycle(self.wire, 10)
+        self.assertIsNotNone(first, "a ready Hub client gets the potling cycle")
+        self.assertTrue(first["message"].startswith("\x01\x11CA#"), first["message"])
+        second = next_cycle(other, 10)
+        self.assertEqual(second["message"], first["message"],
+                         "every ready client runs the same cycle")
+        for wire in (self.wire, other):
+            self.assertEqual(wire.until("mob_roles")["authority"], "",
+                             "the Hub has no mob authority")
 
-        frame = {"t": 5, "full": True, "mobs": "abc", "folk": "Rk9MSw==",
-                 "shops": [], "noises": [{"n": "slime_squish"}]}
-        auth_wire.send({"type": "mob_frame", "frame": frame})
-        relayed = follower.until("mob_frame")["frame"]
-        self.assertEqual(relayed,
-                         {"t": 5, "full": True, "mobs": "abc",
-                          "noises": [{"n": "slime_squish"}]})
+        # A client that joins later is sent the current cycle, so its ids match.
+        late = self.client("Late")
+        late.send({"type": "join", "realm": HALL})
+        late.until("joined")
+        late.send({"type": "client_info"})
+        late.send({"type": "pose", "position": [60.5, 65.0, 42.5], "yaw": 0.0})
+        third = next_cycle(late, 10)
+        self.assertIsNotNone(third, "a late client gets the potling cycle")
+        self.assertEqual(third["message"], first["message"],
+                         "a late client gets the current cycle")
 
-        # Handover: the authority leaves, the remaining client gets the lead
-        # clock and the current cycle.
-        auth_wire.send({"type": "join", "realm": {"kind": "home", "owner": PLAYER}})
-        auth_wire.until("joined")
-        self.assertTrue(follower.until("clock")["lead"])
-        self.assertIsNotNone(next_cycle(follower, 10),
-                             "the handover resends the cycle to the new authority")
+        # Leaving hands nothing over: the remaining client still follows the
+        # server-authored clock and is no mob authority.
+        self.wire.send({"type": "join", "realm": {"kind": "home", "owner": PLAYER}})
+        self.wire.until("joined")
+        self.assertFalse(other.until("clock")["lead"])
+        self.assertEqual(other.until("mob_roles")["authority"], "")
 
 
 def next_cycle(wire, timeout):
