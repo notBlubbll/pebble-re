@@ -1,5 +1,12 @@
 # Real-server emulation: ping/pong, handshake, status/MOTD/online, server list
 
+> **Correction, 2026-12-23 22:53.** The pre-login probe was captured against the real
+> server: `ping PBSTATS\x01` is answered with
+> `{"players_7d":160,"dimensions":5513,"blocks_mined":2565111}` and a close - the
+> `ServerStatus` record. Sections 1 and 4 below ("-> pong", "not a wire message",
+> "nothing to emulate") are wrong; `docs/protocol/SERVER_LIST.md` sections 3 and 6 are
+> the current text.
+
 Build 2103 (`3781888a...`, base `0x140000000`). Sources: the 2103 exe (Binary
 Ninja), decrypted official-server captures `_re/captures/session-*.log` and
 `handshake.log`, our stacks' logs `_re/captures/server-*.log`, and the existing
