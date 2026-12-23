@@ -41,11 +41,11 @@ DEFAULT_WEB_URL = "http://127.0.0.1:28081"
 CRASH_DUMP_DIR = Path(os.environ.get("LOCALAPPDATA", "")) / "CrashDumps"
 
 TS = re.compile(r"^(\d{2}):(\d{2}):(\d{2})\.(\d{3}) ")
-    # A live client poses many times per second; a gap this long means it stalled.
-    POSE_GAP_LIMIT = 10.0
-    # Builds whose client signs in through the winit password form; for them the
-    # server log must show a `hello` with exactly the throwaway name.
-    FORM_SIGNIN_BUILDS = ("2001", "2103", "2301")
+# A live client poses many times per second; a gap this long means it stalled.
+POSE_GAP_LIMIT = 10.0
+# Builds whose client signs in through the winit password form; for them the
+# server log must show a `hello` with exactly the throwaway name.
+FORM_SIGNIN_BUILDS = ("2001", "2103", "2301")
 
 
 class LogLine:
@@ -445,9 +445,9 @@ def main(argv=None):
                         if joined:
                             break
                         time.sleep(1.0)
-                      if joined:
+                    if joined:
                           break
-                      if args.build not in FORM_SIGNIN_BUILDS:
+                    if args.build not in FORM_SIGNIN_BUILDS:
                           bglogin.press_enter(session.hwnd)
                 else:
                     break
