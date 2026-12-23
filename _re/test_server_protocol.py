@@ -4405,6 +4405,40 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(joined["seed"], seed)
         self.assertTrue(joined["editable"])
 
+    def test_shared_books_never_serve_invalid_registry_entries(self):
+        """One valid and three invalid entries: only the valid one is served.
+
+        The invalid classes are the ones that dropped the 2103 client on
+        2026-12-23: an untagged key, a registry seed that differs from the key,
+        and a destination with an unknown terrain version.
+        """
+        self.stop_server()
+        valid = "book-b3e62f0000000123"
+        untagged = "book-00000000000000aa"
+        mismatch = "book-b3e62f0000000456"
+        terrain = "book-b3e62f0000000789"
+        registry = {
+            valid: {"key": valid, "seed": 0xb3e62f0000000123, "title": "Valid"},
+            untagged: {"key": untagged, "seed": 170, "title": "Untagged"},
+            mismatch: {"key": mismatch, "seed": 0xb3e62f0000000457, "title": "Mismatch"},
+            terrain: {"key": terrain, "seed": 0xb3e62f0000000789, "title": "Terrain"},
+        }
+        (Path(self.tmp.name) / "book_dimensions.json").write_text(
+            json.dumps(registry), encoding="utf-8")
+        # The reference capture gives the third key a terrain version no
+        # client build knows.
+        record = {"type": "dimension_directory", "dimensions": [
+            {"key": terrain, "title": "Terrain", "seed": 0xb3e62f0000000789, "terrain": 999}]}
+        with self.reference.open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"dir": "S>C", "b64": base64.b64encode(
+                json.dumps(record).encode()).decode()}) + "\n")
+        self.start_server()
+        served = []
+        for _ in range(4):
+            self.wire.send({"type": "get_shared_books"})
+            served.append(self.wire.until("shared_book")["book"]["destination"]["key"])
+        self.assertEqual(served, [valid] * 4, served)
+
     def test_real_capture_world_and_shop_frames(self):
         capture = ROOT / "captures" / "session-20261213-041729.jsonl"
         if not capture.exists():
