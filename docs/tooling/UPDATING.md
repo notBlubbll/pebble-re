@@ -23,6 +23,19 @@ The 2103 roster is complete: every default mod has a 2103 table except
 `_re/ghidra_proj_2103` (`python _re\ghidra.py --build 2103 ...`), the Binary
 Ninja working set under `%TEMP%\opencode\bn-2103\` and the Rust source map.
 
+**2301 status (2026-12-23):** build 2301 (`2026122301`, SHA-256 `ec7ed143...`,
+54,808,064 bytes) is registered in `mods/clientside/src/builds.py` and being
+ported; `DEFAULT_ID` stays **2103** until the in-game verification passes on
+2301.  Per-build material: the drift report
+[`docs/builds/2301/drift.md`](../builds/2301/drift.md), the port table
+[`pins.md`](../builds/2301/pins.md), the cave map
+[`caves.md`](../builds/2301/caves.md), the 2301 Rust source map
+(`_re/rust_source_map_2301.json` / `_re/rust_module_map_2301.json`, regenerated
+with `python _re\rust_panic_map.py --build 2301` and
+`python _re\rust_module_map.py --build 2301`), and the live cave audit tool
+`_re/cave_audit.py --build 2301 --pid <pid>`.  Mods without a 2301 table are
+skipped, not built from another build's constants.
+
 ## 0. Pins you will be touching
 
 | pin | where |

@@ -169,11 +169,31 @@ def print_table(result: dict, top: int = 40) -> None:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--exe", default=None, help="target PE (default: pinned 1602 build)")
+    ap.add_argument("--build", default=None,
+                    help="registry build id (e.g. 2301): sets --exe and the "
+                         "build-suffixed default input/output paths")
     ap.add_argument("--allow-mismatch", action="store_true")
     ap.add_argument("--source-map", default=MAP_JSON)
     ap.add_argument("--out", default=MODULE_MAP_JSON)
     ap.add_argument("--print-table", action="store_true")
     args = ap.parse_args(argv)
+    if args.build:
+        repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        if repo not in sys.path:
+            sys.path.insert(0, repo)
+        from mods.clientside.src import builds
+        build = builds.by_id(args.build)
+        if args.exe is None:
+            exe = build.find_exe()
+            if exe is None:
+                print(f"error: build {build.id} exe not found", file=sys.stderr)
+                return 1
+            args.exe = str(exe)
+        if args.source_map == MAP_JSON:
+            args.source_map = os.path.join("_re", f"rust_source_map_{build.id}.json")
+        if args.out == MODULE_MAP_JSON:
+            args.out = os.path.join("_re", f"rust_module_map_{build.id}.json")
+        args.allow_mismatch = True
     try:
         exe = resolve_binary(args.exe)
         pe = check_binary(exe, args.allow_mismatch)
