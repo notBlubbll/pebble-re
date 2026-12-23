@@ -281,6 +281,10 @@ def main(argv=None):
         if source is None:
             raise SystemExit(f"Game executable not found: {args.game}")
         _patched, report = pbmod.apply_mods(source, mods, allow_mapped=not args.copy)
+        if native_hooks:
+            # Before anything is started: each hook's `original` must be the
+            # bytes at its site in this build (after the byte patches).
+            native_mods.verify_sites(_patched, mods, native_hooks)
         line = f"Verified {len(report)} patches from {len(mods)} mod(s)"
         if skipped:
             line += f", skipped {len(skipped)}"
@@ -367,6 +371,9 @@ def main(argv=None):
         if source is None:
             raise SystemExit(f"Game executable not found: {args.game}")
         _patched, report = pbmod.apply_mods(source, mods, allow_mapped=True)
+        if native_hooks:
+            # Fail here, on the file, rather than inside the suspended process.
+            native_mods.verify_sites(_patched, mods, native_hooks)
         plan = native_mods.prepare(native_hooks) if native_hooks else None
         game = memory_patch.launch_patched(
             args.game, mods, env, cwd=args.game.parent, startupinfo=startup,

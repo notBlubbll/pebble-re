@@ -601,3 +601,37 @@ class PositionIndependenceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class VerifySitesTests(unittest.TestCase):
+    """`verify_sites` against the installed default build (skipped without it)."""
+
+    @classmethod
+    def setUpClass(cls):
+        from mods.clientside.src import build_pbmod, builds, pbmod
+        exe = builds.by_id("2103").find_exe()
+        if exe is None:
+            raise unittest.SkipTest("build 2103 is not installed")
+        try:
+            source = exe.read_bytes()
+            cls.mods = build_pbmod.default_mods(source, "local", extra_mods=True,
+                                                build="2103")
+            cls.hooks = native_mods.select("all", build="2103")
+            # The launcher's order: drop the patches the hooks supersede, then apply.
+            cls.mods = native_mods.filter_mods(cls.mods,
+                                               native_mods.excluded_patches(cls.hooks))
+            cls.patched, _report = pbmod.apply_mods(source, cls.mods, allow_mapped=True)
+        except Exception as error:  # no mod tables on this machine
+            raise unittest.SkipTest(f"default roster unavailable: {error}")
+
+    def test_every_default_hook_matches_the_executable(self):
+        checked = native_mods.verify_sites(self.patched, self.mods, self.hooks)
+        self.assertEqual(checked, len(self.hooks))
+        self.assertGreater(len(self.hooks), 0)
+
+    def test_a_wrong_original_is_named_before_any_launch(self):
+        hook = dict(self.hooks[0])
+        flipped = "00" if not hook["original"].startswith("00") else "ff"
+        hook["original"] = flipped + hook["original"][2:]
+        with self.assertRaisesRegex(native_mods.NativeModError,
+                                    hook["id"].replace(".", "\\.")):
+            native_mods.verify_sites(self.patched, self.mods, [hook])

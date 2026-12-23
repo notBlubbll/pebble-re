@@ -424,6 +424,18 @@ remains 1602-only. In pebble-re's `pebble_native`, the native chain port gives
 `styled_chat_format` and `tp_command` (`manifest/*-2103.json`);
 `summon_1602` and `v_trigger` have no 2103 native manifest.
 
+### 3.8.1 The bytes must also be the ones at the site
+
+`check_displaced` only looks at the manifest. `native_mods.verify_sites` compares
+every selected hook's `original` with the bytes at `hook_va` in the executable,
+after the byte patches are applied (`mapped` stub patches are overlaid), and it
+runs in `--dry-run` and before `--launch` starts anything. Before it existed a
+manifest could name the wrong prologue and only the comparison inside the
+suspended process caught it, after the client had been created: on 2026-12-23
+`profile_save.probe.journal_live` declared `56 57 53 48 83 ec 80` where
+`0x141343B70` begins with `56 57 53 48 81 ec 80 ...` (a `sub rsp, imm32`, so the
+declared seven bytes would have cut an instruction in half).
+
 ### 3.8 Hook shapes: `Entry::Call`, `Entry::Function` and `Entry::Jmp`
 
 | entry | hook site | launcher writes | trampoline | entry `rsp % 16` |
