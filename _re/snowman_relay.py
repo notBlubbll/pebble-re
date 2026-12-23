@@ -22,6 +22,7 @@ socket (docs/protocol/PROTOCOL.md).
     python -m mods.clientside.src.launcher --launch --local --server 127.0.0.1:28544
 """
 import argparse
+import codecs
 import json
 import socket
 import struct
@@ -31,6 +32,11 @@ import time
 MAX_FRAME = 16 * 1024 * 1024
 SNOWMAN_MARKER = "\u0001\u0010snowman"
 OLD_SNOWMAN = "\u0001\u0003snowman"
+
+
+def decode_markers(texts):
+    """Command-line marker texts with Python escapes (``\\u0001``) decoded."""
+    return tuple(codecs.decode(text, "unicode_escape") for text in texts)
 
 
 def log_to(path, message):
@@ -52,8 +58,11 @@ def send_frame(sock, payload, lock=None):
         sock.sendall(data)
 
 
-def pump_frames(source, sink, log_path, state, write_lock, drop=(), inject_marker=True):
-    """Relay server -> client frames, injecting/rewriting the snowman marker."""
+def pump_frames(source, sink, log_path, state, write_lock, drop=(), inject_marker=True,
+                extra_markers=()):
+    """Relay server -> client frames, injecting/rewriting the snowman marker and,
+    once, every text in ``extra_markers`` (extension markers) after the Hall
+    ``joined`` frame."""
     buffer = b""
     while True:
         try:
@@ -86,10 +95,12 @@ def pump_frames(source, sink, log_path, state, write_lock, drop=(), inject_marke
                     message["message"] = SNOWMAN_MARKER + message["message"][len(OLD_SNOWMAN):]
                     payload = json.dumps(message, separators=(",", ":")).encode("utf-8")
                     log_to(log_path, "rewrote old snowman marker to the current one")
-                elif kind == "joined" and inject_marker and (message.get("realm") or {}).get("kind") == "hall":
+                elif (kind == "joined" and (inject_marker or extra_markers)
+                      and (message.get("realm") or {}).get("kind") == "hall"):
                     state["hall_joined"] = True
-                    injected = json.dumps({"type": "error", "message": SNOWMAN_MARKER},
-                                          separators=(",", ":")).encode("utf-8")
+                    if inject_marker:
+                        injected = json.dumps({"type": "error", "message": SNOWMAN_MARKER},
+                                              separators=(",", ":")).encode("utf-8")
                 if kind == "joined":
                     realm_kind = (message.get("realm") or {}).get("kind", "?")
                     state["joined_count"] = state.get("joined_count", 0) + 1
@@ -102,9 +113,18 @@ def pump_frames(source, sink, log_path, state, write_lock, drop=(), inject_marke
                 time.sleep(0.2)
                 send_frame(sink, injected, write_lock)
                 log_to(log_path, "injected snowman marker after joined hall")
+            if state.get("hall_joined") and extra_markers and not state.get("extra_sent"):
+                state["extra_sent"] = True
+                for marker in extra_markers:
+                    time.sleep(0.2)
+                    send_frame(sink, json.dumps({"type": "error", "message": marker},
+                                                separators=(",", ":")).encode("utf-8"),
+                               write_lock)
+                    log_to(log_path, f"injected extra marker {marker!r} after joined hall")
 
 
-def handle(client, upstream_addr, log_path, drop=(), inject_marker=True):
+def handle(client, upstream_addr, log_path, drop=(), inject_marker=True,
+           extra_markers=()):
     try:
         upstream = socket.create_connection(upstream_addr, timeout=10)
         upstream.settimeout(None)
@@ -165,7 +185,8 @@ def handle(client, upstream_addr, log_path, drop=(), inject_marker=True):
                 pass
 
     threading.Thread(target=client_to_server, daemon=True).start()
-    pump_frames(upstream, client, log_path, state, write_lock, drop, inject_marker)
+    pump_frames(upstream, client, log_path, state, write_lock, drop, inject_marker,
+                extra_markers)
     log_to(log_path, f"connection ended; peeks: {state['peeks']}; "
                      f"chats: {state['chats']}")
     for sock in (client, upstream):
@@ -186,9 +207,15 @@ def main(argv=None):
                         help="comma list of server frame types to suppress (e.g. homes)")
     parser.add_argument("--no-marker", action="store_true",
                         help="do not inject the Hall snowman marker")
+    parser.add_argument("--extra-marker", action="append", default=[], metavar="TEXT",
+                        help="another error-frame marker to inject once after the Hall "
+                             "join (repeatable); Python escapes such as \\u0001 are "
+                             "decoded, e.g. --extra-marker '\\u0001\\u0011CA#00000000' "
+                             "(the Hub potling cycle)")
     args = parser.parse_args(argv)
     drop = tuple(part for part in args.drop.split(",") if part)
     inject_marker = not args.no_marker
+    extra_markers = decode_markers(args.extra_marker)
 
     host, _, port = args.listen.rpartition(":")
     upstream_host, _, upstream_port = args.upstream.rpartition(":")
@@ -202,7 +229,8 @@ def main(argv=None):
         client, address = server.accept()
         log_to(args.log, f"relay accept {address[0]}:{address[1]}")
         thread = threading.Thread(target=handle, args=(client, up_addr, args.log, drop,
-                                                       inject_marker), daemon=True)
+                                                       inject_marker, extra_markers),
+                                  daemon=True)
         thread.start()
         if args.once:
             thread.join()
