@@ -4100,6 +4100,42 @@ class ServerProtocol(unittest.TestCase):
         finally:
             other.close()
 
+    def test_book_portal_leads_to_its_dimension(self):
+        """A portal bound to a book dimension: relay, entry, directory, restart."""
+        seed = 0xb3e62f0a1b2c3d4e
+        dim = f"book-{seed:016x}"
+        lead = {"realm": {"kind": "dimension", "key": dim},
+                "exit": {"kind": "stand", "stands": [[64, 65, 64]], "axis": 1},
+                "open_both": True, "exit_open_both": False}
+        self.join(HOME)
+        self.place_portal(lead=lead)
+        other = self.other_in_home()
+        try:
+            self.assertEqual(other.until("portal_lead")["lead"]["realm"],
+                             {"kind": "dimension", "key": dim})
+            # The visitor crosses the portal: the client sends join.
+            other.send({"type": "join", "realm": {"kind": "dimension", "key": dim}})
+            joined = other.until("joined")
+            self.assertEqual(joined["realm"], {"kind": "dimension", "key": dim})
+            self.assertEqual(joined["seed"], seed)
+            self.assertTrue(joined["editable"])
+            # The dimension is in the directory and answers about/tower_book.
+            other.send({"type": "list_realms"})
+            directory = other.until("dimension_directory")["dimensions"]
+            self.assertIn(dim, [d["key"] for d in directory])
+            other.send({"type": "about_dimension", "key": dim, "traits": []})
+            self.assertEqual(other.until("dimension_about")["key"], dim)
+            other.send({"type": "tower_book", "seed": seed})
+            shared = other.until("shared_book")["book"]
+            self.assertEqual(shared["destination"]["key"], dim)
+            self.assertEqual(len(shared["seal"]), 16)
+            # The world row and the portal persist across a server restart.
+            self.stop_server()
+            self.start_server()
+            self.assertEqual(self.join({"kind": "dimension", "key": dim})["seed"], seed)
+        finally:
+            other.close()
+
     def test_placed_portal_survives_server_restart(self):
         self.join(HOME)
         self.place_portal()
@@ -4168,6 +4204,49 @@ class ServerProtocol(unittest.TestCase):
             self.assertEqual(other.until("portal_opened")["player"], PLAYER)
         finally:
             other.close()
+
+    def test_book_dimension_registry(self):
+        """A book dimension from an uploaded save becomes a real realm."""
+        from _re import hub_portals
+        self.join(HALL)
+        seed = 0xb3e62f123456789a
+        dim = f"book-{seed:016x}"
+        progress = {
+            "book": {
+                "list": [{"key": f"r-{seed:016x}", "name": "Ashen Crown", "seed": seed}],
+                "lost": {"list": [{"dim": f"r-{seed:016x}", "author": "Bookwright"}]},
+            }
+        }
+        for page in hub_portals.encode_progress_pages(progress):
+            self.wire.send({"type": "save_progress", "index": page["index"],
+                            "total": page["total"], "data": page["data"]})
+        self.wire.until("progress_saved")
+        added = self.wire.until("dimension_added")["dimension"]
+        self.assertEqual(added["key"], dim)
+        self.assertEqual(added["title"], "Ashen Crown")
+        self.assertEqual(added["seed"], seed)
+
+        self.wire.send({"type": "list_realms"})
+        directory = self.wire.until("dimension_directory")["dimensions"]
+        entry = [d for d in directory if d["key"] == dim]
+        self.assertEqual(len(entry), 1, "book dimension missing from the directory")
+        self.assertEqual(entry[0]["title"], "Ashen Crown")
+
+        self.wire.send({"type": "about_dimension", "key": dim, "traits": []})
+        about = self.wire.until("dimension_about")
+        self.assertEqual(about["key"], dim)
+        self.assertIn("Ashen Crown", about["about"])
+        self.assertEqual(about["by"], "Bookwright")
+
+        self.wire.send({"type": "tower_book", "seed": seed})
+        shared = self.wire.until("shared_book")["book"]
+        self.assertEqual(shared["destination"]["key"], dim)
+        self.assertEqual(shared["author"], "Bookwright")
+        self.assertEqual(len(shared["seal"]), 16)
+
+        joined = self.join({"kind": "dimension", "key": dim})
+        self.assertEqual(joined["seed"], seed)
+        self.assertTrue(joined["editable"])
 
     def test_real_capture_world_and_shop_frames(self):
         capture = ROOT / "captures" / "session-20261213-041729.jsonl"

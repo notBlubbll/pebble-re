@@ -12,6 +12,20 @@ its 3712-title inventory is unchanged. The 2001 binary's Book record has 21
 elements (20 in 1602). Full evidence:
 [`docs/builds/2001/world-dimensions.md`](../../builds/2001/world-dimensions.md).
 
+## Build 2103
+
+> Derived from the 2103 exe `3781888a...`, 2026-12-23.
+
+The book key is the seed: `book-<16 hex>` on the wire, `r-<16 hex>` in the
+client save, and `DimensionInfo.seed` equals the hex digits (no separate id).
+The top 24 bits keep the constant tag `0xb3e62f` (three client checks
+`(id >> 40) == 0xb3e62f`, `0x14074e52b`, `0x14074fdeb`, `0x141ac707c`); the
+low 40 bits vary. Titles are server data, not a function of the seed: one
+title was seen under several keys and one key under two spellings. A written
+book (item 322) carries the destination; signing is the in-game "Sign book"
+action (`Signing locks this book`), and the Dimensions tab says
+`Throw a signed book into a portal`.
+
 ## Book titles are free text
 
 The user-provided example `gjkljlvndfbjklbnsfs` occurs in captured

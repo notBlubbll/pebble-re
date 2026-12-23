@@ -568,7 +568,6 @@ NEW_2001_MESSAGES = {
     "publish_work": "request",
     "fetch_painting": "request",
     "fetch_book": "request",
-    "tower_book": "request",
     "fetch_letter": "request",
     "reset_profile_scoped": "request",
     "get_homes": "request",
@@ -3740,6 +3739,123 @@ def spawn_ground_item(c, state, item_id, count):
     broadcast_realm(realm, {"type": "ground_news", "realm": realm,
                             "items": [wire], "gone": []})
     command_notice(c, state, f"dropped {count} item {item_id} at your feet")
+
+
+# ---- book dimensions -------------------------------------------------
+# A dimension created from a signed book is addressed as book-<16 hex> on the
+# wire and r-<16 hex> in the client save; the 16 hex digits ARE the u64 seed
+# (the client's DimensionInfo shows seed == key suffix). The client only treats
+# such an id as a book dimension while its top 24 bits are the b3e62f tag:
+# three 2103 checks compare (id >> 40) with 0xb3e62f (0x14074e52b,
+# 0x14074fdeb, 0x141ac707c) - the same tag the Hub rotation seeds use
+# (hub_portals.py:219). The server owns the dimension directory, so it also
+# owns the title/author of every book dimension it knows about.
+BOOK_DIMENSIONS = {}
+BOOK_DIMENSIONS_PATH = os.path.join(STATE, "book_dimensions.json")
+
+
+def book_seed(dim_key):
+    """The u64 seed of a book-<hex> dimension key, or None."""
+    if not (isinstance(dim_key, str) and dim_key.startswith("book-") and len(dim_key) == 21):
+        return None
+    try:
+        return int(dim_key[5:], 16)
+    except ValueError:
+        return None
+
+
+def load_book_dimensions():
+    try:
+        with open(BOOK_DIMENSIONS_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return
+    if not isinstance(data, dict):
+        return
+    for key, record in data.items():
+        if book_seed(key) is not None and isinstance(record, dict):
+            BOOK_DIMENSIONS[key] = record
+
+
+def save_book_dimensions():
+    tmp = BOOK_DIMENSIONS_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(BOOK_DIMENSIONS, f, indent=1, sort_keys=True)
+    os.replace(tmp, BOOK_DIMENSIONS_PATH)
+
+
+def register_book_dimension(dim_key, title=None, author=None):
+    """Remember a book dimension (key/seed/title/author); True when it is new."""
+    seed = book_seed(dim_key)
+    if seed is None:
+        return False
+    record = BOOK_DIMENSIONS.get(dim_key)
+    created = record is None
+    if record is None:
+        record = BOOK_DIMENSIONS[dim_key] = {"key": dim_key, "seed": seed,
+                                             "title": None, "author": None}
+    changed = created
+    if title and record.get("title") != title:
+        record["title"] = title
+        changed = True
+    if author and record.get("author") != author:
+        record["author"] = author
+        changed = True
+    if changed:
+        save_book_dimensions()
+    return created
+
+
+def shared_book_record(dim_key):
+    """A shared_book payload for a known book dimension (captured shape)."""
+    record = BOOK_DIMENSIONS.get(dim_key) or {}
+    title = record.get("title") or dim_key
+    digest = hashlib.sha256(("pebble-book:" + dim_key).encode()).digest()
+    return {"seal": list(digest[:16]),
+            "destination": dimension_info({"kind": "dimension", "key": dim_key}),
+            "author": record.get("author") or "Pebble",
+            "pages": [title]}
+
+
+def announce_book_dimension(dim_key):
+    """Tell every connected client about a newly known book dimension."""
+    info = dimension_info({"kind": "dimension", "key": dim_key})
+    with lock:
+        for ident, peer in list(SESSIONS.items()):
+            sock = CLIENTS.get(ident)
+            if sock is not None and peer.get("joined"):
+                send(sock, {"type": "dimension_added", "dimension": info})
+
+
+def harvest_book_dimensions(pages):
+    """Register the book dimensions named in an uploaded progress save.
+
+    book.list entries are `{key: r-<hex>, name: <title>, seed, ...}` and
+    book.lost entries carry `{dim: r-<hex>, author}`; both are client-side
+    records the server never sees anywhere else.
+    """
+    try:
+        progress = hub_portals.decode_progress_pages(list(pages))
+    except (ValueError, TypeError, KeyError, zlib.error):
+        return
+    book = progress.get("book") if isinstance(progress, dict) else None
+    if not isinstance(book, dict):
+        return
+    authors = {}
+    lost = book.get("lost")
+    for entry in (lost.get("list") if isinstance(lost, dict) else None) or []:
+        if isinstance(entry, dict) and isinstance(entry.get("dim"), str):
+            authors[hub_portals.dim_key_for_r_key(entry["dim"])] = entry.get("author")
+    created = []
+    for entry in book.get("list") or []:
+        if not isinstance(entry, dict):
+            continue
+        dim_key = hub_portals.dim_key_for_r_key(entry.get("key"))
+        title = entry.get("name") if isinstance(entry.get("name"), str) else None
+        if register_book_dimension(dim_key, title, authors.get(dim_key)):
+            created.append(dim_key)
+    for dim_key in created:
+        announce_book_dimension(dim_key)
 
 
 def realm_catalog():
@@ -7244,8 +7360,19 @@ def handle(c, addr):
                 state["book_offset"] += min(6, len(books))
             elif t == "about_dimension":
                 info = dimension_info({"kind": "dimension", "key": msg.get("key", "")})
+                record = BOOK_DIMENSIONS.get(info["key"]) or {}
                 send(c, {"type": "dimension_about", "key": info["key"],
-                         "about": "Local dimension: " + info["title"], "by": "Local server"})
+                         "about": "Local dimension: " + info["title"],
+                         "by": record.get("author") or "Local server"})
+            elif t == "tower_book":
+                # The client asks the Book Tower for the record of the book it
+                # carries, by seed, every ~10 s while it holds one. Answer with
+                # the captured shared_book shape when the seed is a dimension
+                # we know; otherwise stay silent (the request is retried).
+                seed = msg.get("seed")
+                key = f"book-{seed:016x}" if type(seed) is int and seed >= 0 else None
+                if key in BOOK_DIMENSIONS:
+                    send(c, {"type": "shared_book", "book": shared_book_record(key)})
             elif t == "channel_chat":
                 chat_text = msg.get("text")
                 double_slash = parse_double_slash_command(chat_text)
@@ -7426,6 +7553,10 @@ def handle(c, addr):
                         send(c, {"type": "error", "message": "Could not save progress"})
                     else:
                         send(c, {"type": "progress_saved"})
+                        try:
+                            harvest_book_dimensions(state["pages"].values())
+                        except (OSError, ValueError, TypeError, KeyError) as exc:
+                            log(f"book dimensions: {exc!r}")
                     finally:
                         state["pages"] = {}
                         state["page_total"] = None
@@ -8001,6 +8132,9 @@ def dimension_info(r, viewer_id=None):
         info.update(HUB_DIMENSIONS[r["key"]])
     info.update({"key": r["key"], "title": info.get("title", r["key"]),
                  "seed": ent["seed"], "terrain": wire_terrain_id(ent["terrain"], viewer_id)})
+    record = BOOK_DIMENSIONS.get(r["key"])
+    if record and record.get("title"):
+        info["title"] = record["title"]
     return info
 
 def edit_state(value):
@@ -8653,6 +8787,8 @@ def join_realm(c, state, r, hub_editable=None, server_push=False, force=False):
                 clear_vehicle_rider(previous, state["id"])
         broadcast_roster()
         ent = realm_entry(r)
+        if isinstance(r, dict) and r.get("kind") == "dimension":
+            register_book_dimension(r.get("key"))
         reset_notice_window(state)
         if not state.get("greeted"):
             # One greeting decision per session; the account window spans
@@ -8734,6 +8870,7 @@ def join_realm(c, state, r, hub_editable=None, server_push=False, force=False):
         log(f"join {realm_key(r)} for {state.get('name')} in {(time.perf_counter() - started) * 1000:.1f} ms")
 
 backfill_graves_from_progress()
+load_book_dimensions()
 open(LOG, "w").close()
 init_hub_portals()
 if HUB_PORTALS_ENABLED:
