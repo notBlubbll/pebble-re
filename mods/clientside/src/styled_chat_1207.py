@@ -366,13 +366,15 @@ _2301 = {
     "RESUME": 0x14038DD50,
     "STUB_ADDRESS": 0x142ED5350,          # rdata_block + 0x37
     "STUB_EXTRA_ADDRESS": 0x142ED5740,    # rdata_block + 0x427
-    # The allocator thunks swapped places in the 2301 re-link: the client
-    # calls 0x141AE8C70 to free (styled_chat 0x14038DDBC, printer 0x14032B2B7
-    # area) exactly where 2103 called DEALLOC 0x141AE7E40, so 0x141AE8C70 is
-    # DEALLOC and its neighbour 0x141AE8C80 (jmp 0x14259D330, the function
-    # that mallocs and copies) is ALLOC.  (The brief listed them the other
-    # way round; the call sites and the callee bodies say otherwise.)
-    "ALLOC": 0x141AE8C80,
+    # The three allocator thunks (traced in the 2301 exe):
+    #   0x141AE8C60 -> 0x14259D290: GetProcessHeap + HeapAlloc   (alloc)
+    #   0x141AE8C70 -> 0x14259D300: GetProcessHeap + HeapFree    (dealloc)
+    #   0x141AE8C80 -> 0x14259D330: GetProcessHeap + HeapReAlloc (realloc)
+    # The 2103 triple is the same order (0x141AE7E30/E40/E50).  The stub calls
+    # alloc where it grows a String and dealloc where it frees the old buffer,
+    # so it must use C60 / C70 - never C80 (realloc takes a pointer and a new
+    # size, not the stub's (size, align) / (ptr, size, align) arguments).
+    "ALLOC": 0x141AE8C60,
     "DEALLOC": 0x141AE8C70,
     # chat Vec is client+0x192C0 cap / +0x192C8 ptr / +0x192D0 len:
     # 0x14038DD34 `add rcx,[r14+0x192C8]` (the entry-append pointer), also
@@ -744,12 +746,12 @@ BUILDS = {
     #     mov [r14+0x192D0],rdx` - HOOK=0x14038DD4B (original 49 8d 54 24 01),
     #     RESUME=0x14038DD50, chat Vec client+0x192C0/0x192C8/0x192D0 (entry
     #     still 0xB8 bytes; the Vec moved +0x1B8 from 2103's 0x19108/10/18).
-    #   * ALLOC/DEALLOC: 0x141AE8C70 `jmp 0x14259D300` (push rbp/rsi; mov
-    #     rsi,rcx; cmp r8,0x11; ... call free-like 0x14253A010) is the
-    #     deallocator the styled_chat function calls at 0x14038DDBC right after
-    #     the hook (2103 called its DEALLOC 0x141AE7E40 there); 0x141AE8C80
-    #     `jmp 0x14259D330` (calls malloc-like 0x1425C93A0, returns the pointer
-    #     in rax and stores the header at ptr-8) is the allocator.
+    #   * ALLOC/DEALLOC: the three thunks are 0x141AE8C60 -> 0x14259D290
+    #     (GetProcessHeap + HeapAlloc), 0x141AE8C70 -> 0x14259D300
+    #     (GetProcessHeap + HeapFree) and 0x141AE8C80 -> 0x14259D330
+    #     (GetProcessHeap + HeapReAlloc) - the same alloc/dealloc/realloc order
+    #     as 2103's 0x141AE7E30/E40/E50.  The stub therefore takes
+    #     ALLOC=0x141AE8C60 and DEALLOC=0x141AE8C70.
     #   * color-parse gate: 0x140D2C2E8 `74 16 je` after `cmp byte
     #     [rsp+0x210],0`, then `cmp r9d,0xa7 / jne` - the same two-test gate.
     #   * gradient style hook: 0x140C8D2FE `c7 44 24 68 00..` in the
