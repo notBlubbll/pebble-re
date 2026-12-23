@@ -114,6 +114,19 @@ def hook_entry(hook):
     if missing:
         raise NativeModError(
             f"{hook.get('id', '?')}: entry {kind!r} needs {', '.join(missing)}")
+    if (kind in ("jmp", "function") and hook.get("hook_va")
+            and hook.get("resume_va") and hook.get("original")):
+        # The continuation must resume exactly after the displaced bytes: a
+        # longer resume skips instructions the function's epilogue still
+        # undoes (round 4: a 10-byte probe prefix resumed at +12, skipping
+        # push rbp/push rbx, and the worker's epilogue popped them anyway).
+        length = len(bytes.fromhex(hook["original"]))
+        expected = int(hook["hook_va"], 16) + length
+        if int(hook["resume_va"], 16) != expected:
+            raise NativeModError(
+                f"{hook.get('id', '?')}: resume_va {hook['resume_va']} is not "
+                f"hook_va + {length} ({expected:#x}); the continuation must "
+                f"resume exactly after the displaced bytes")
     return kind
 
 

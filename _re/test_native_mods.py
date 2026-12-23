@@ -73,6 +73,19 @@ class SelectTests(unittest.TestCase):
         chosen = native_mods.select(["demo.probe"], manifest)
         self.assertEqual([hook["id"] for hook in chosen], ["g.one", "g.two"])
 
+    def test_resume_must_follow_the_displaced_bytes(self):
+        # Round 4: a 10-byte probe prefix with resume_va = hook + 12 skipped
+        # push rbp/push rbx that the worker's epilogue pops anyway.
+        hook = {"id": "probe.hook", "entry": "function",
+                "hook_va": "0x14024B360",
+                "original": "41574156415541545657",  # 10 bytes
+                "resume_va": "0x14024B36C",  # hook + 12
+                "original_export": "PEBBLE_ORIGINAL_PROBE"}
+        with self.assertRaisesRegex(native_mods.NativeModError, "resume_va"):
+            native_mods.hook_entry(hook)
+        hook["resume_va"] = hex(0x14024B360 + 10)
+        self.assertEqual(native_mods.hook_entry(hook), "function")
+
     def test_unknown_hook_is_rejected(self):
         with self.assertRaisesRegex(native_mods.NativeModError, "unknown native mod hook"):
             native_mods.select(["no.such.hook"], FIXTURE)
