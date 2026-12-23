@@ -43,7 +43,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::game;
-use crate::{Entry, Hook, JmpContext, ACTION_CONTINUE, ACTION_RETURN};
+use crate::{Entry, Hook, JmpContext, ACTION_CONTINUE, ACTION_SKIP};
 
 pub const MOD_NAME: &str = "profile-save";
 
@@ -73,6 +73,38 @@ pub const SEND_HOOK_2103: usize = 0x141211DD0;
 /// independent: no RIP-relative operand, no branch).
 pub const SEND_ORIGINAL_2103: &[u8] = &[0x41, 0x57, 0x41, 0x56, 0x41, 0x54];
 pub const SEND_RESUME_2103: usize = 0x141211DD6;
+/// The epilogue's bare `retn` (`0x141216D2E` does `xor eax,eax; add rsp,0x40;
+/// pop ...; retn`). `ACTION_SKIP` jumps here after a page was written: the
+/// prologue was never replayed, so `rsp` already points at the caller's return
+/// address and the `retn` returns exactly like the serializer would.
+pub const SEND_SKIP_2103: usize = 0x141216D3E;
+
+/// Return addresses of every `call 0x141211DD0` site in the image
+/// (`_re.xrefs_rip`). The handler only reads the message pointer when the
+/// return address is one of these.
+///
+/// | call | return | caller | evidence |
+/// |---|---|---|---|
+/// | `0x14002FC4E` | `0x14002FC53` | `0x14002FC00` | encoder wrapper; its caller `0x1401A70D0` reads a "creative-test:" realm token (private test connection) |
+/// | `0x14003B086` | `0x14003B08B` | `0x14003AEE0` | builds `drop_ground_item` (tag 141, arm `0x141213FD2`) - a real game message encoder |
+/// | `0x1411E0F6E` | `0x1411E0F73` | `0x1411E0F20` | generic encode-to-Vec helper, no direct caller (indirect/vtable) |
+/// | `0x14120B417` | `0x14120B41C` | `0x14120B3C0` | voice encoder (`src/multiplayer/voice.rs` panic location) |
+/// | `0x14120B5B7` | `0x14120B5BC` | `0x14120B560` | voice encoder (`src/multiplayer/voice.rs` panic location) |
+/// | `0x14120B7D7` | `0x14120B7DC` | `0x14120B780` | one-shot connection sender; the crash dump shows it serializing the static `PBSTATS` ping (tag 105 at `0x142E5F000`) |
+///
+/// No site is statically proven to be the `pose_motion` writer: the pose
+/// send is not a direct caller of the serializer (the client reaches the
+/// socket through indirection), so the allow-list is the complete call-site set
+/// and the `pose_motion` tag is the functional filter. The diagnostics tell a
+/// live run which site hits it.
+pub const ALLOWED_RETURNS_2103: &[usize] = &[
+    0x14002FC53,
+    0x14003B08B,
+    0x1411E0F73,
+    0x14120B41C,
+    0x14120B5BC,
+    0x14120B7DC,
+];
 
 /// `ClientMessage::PoseMotion` discriminant (dispatch table index 93 = tag 96).
 pub const POSE_MOTION_TAG_2103: u64 = 96;
@@ -258,6 +290,50 @@ static HAS_LAST_HASH: AtomicBool = AtomicBool::new(false);
 static IN_HOOK: AtomicBool = AtomicBool::new(false);
 static POSE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
+// ------------------------------------------------------------------------- //
+// live diagnostics (read with cdb: `dq pebble_native!PEBBLE_PROFILE_SAVE_DBG_*`)
+// ------------------------------------------------------------------------- //
+
+/// Every capture-hook invocation.
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_CAPTURE_CALLS: AtomicU64 = AtomicU64::new(0);
+/// Captures that produced a pending save.
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_CAPTURE_ACCEPTED: AtomicU64 = AtomicU64::new(0);
+/// Captures rejected (Err sentinel, too large, unchanged hash or page budget).
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_CAPTURE_REJECTED: AtomicU64 = AtomicU64::new(0);
+/// `cap` of the last captured String (`usize::MAX` is the serializer's Err).
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_CAPTURE_LAST_CAP: AtomicU64 = AtomicU64::new(0);
+/// `len` of the last captured String.
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_CAPTURE_LAST_LEN: AtomicU64 = AtomicU64::new(0);
+/// Latest accepted save generation.
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_GENERATION: AtomicU64 = AtomicU64::new(0);
+/// Every send-hook invocation.
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_SEND_CALLS: AtomicU64 = AtomicU64::new(0);
+/// Send-hook calls whose return address is in the allow-list.
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_SEND_ALLOWED: AtomicU64 = AtomicU64::new(0);
+/// Send-hook calls whose message tag is `pose_motion`.
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_SEND_TAG_HITS: AtomicU64 = AtomicU64::new(0);
+/// `save_progress` pages actually written.
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_PAGES_SENT: AtomicU64 = AtomicU64::new(0);
+/// `rcx` (message pointer) of the last send-hook call.
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_LAST_RCX: AtomicU64 = AtomicU64::new(0);
+/// Return address of the last send-hook call.
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_LAST_RET: AtomicU64 = AtomicU64::new(0);
+/// Tag read from the last allow-listed message.
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_LAST_TAG: AtomicU64 = AtomicU64::new(0);
+
 #[link(name = "kernel32")]
 extern "system" {
     fn GetTickCount64() -> u64;
@@ -267,19 +343,40 @@ fn now_ms() -> u64 {
     unsafe { GetTickCount64() }
 }
 
+/// Whether `ret` is one of the allow-listed serializer call sites.
+fn return_allowed(module_base: usize, ret: usize) -> bool {
+    if module_base == 0 {
+        return false;
+    }
+    let rva = ret.wrapping_sub(module_base);
+    ALLOWED_RETURNS_2103.iter().any(|&va| va - game::IMAGE_BASE == rva)
+}
+
+/// Cheap pointer sanity for the message and writer pointers.
+fn pointer_ok(ptr: u64) -> bool {
+    ptr >= 0x10000 && ptr & 7 == 0
+}
+
 /// Copy one serialized progress JSON into the pending save.
 fn capture(json: &[u8]) {
+    PEBBLE_PROFILE_SAVE_DBG_CAPTURE_CALLS.fetch_add(1, Ordering::Relaxed);
     let hash = fnv1a(json);
     if HAS_LAST_HASH.load(Ordering::Relaxed) && LAST_HASH.load(Ordering::Relaxed) == hash {
+        PEBBLE_PROFILE_SAVE_DBG_CAPTURE_REJECTED.fetch_add(1, Ordering::Relaxed);
         return;
     }
-    let Some(pages) = pages_for_progress(json) else { return };
+    let Some(pages) = pages_for_progress(json) else {
+        PEBBLE_PROFILE_SAVE_DBG_CAPTURE_REJECTED.fetch_add(1, Ordering::Relaxed);
+        return
+    };
     let generation = GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
     if let Ok(mut state) = STATE.lock() {
         state.pending = Some(Save { generation, pages: Arc::new(pages) });
     }
     LAST_HASH.store(hash, Ordering::Relaxed);
     HAS_LAST_HASH.store(true, Ordering::Relaxed);
+    PEBBLE_PROFILE_SAVE_DBG_CAPTURE_ACCEPTED.fetch_add(1, Ordering::Relaxed);
+    PEBBLE_PROFILE_SAVE_DBG_GENERATION.store(generation, Ordering::Relaxed);
 }
 
 /// Serialize one `save_progress` page with the client's own dispatch. The
@@ -368,18 +465,27 @@ pub unsafe extern "C" fn pebble_handler_profile_save_capture(
     let cap = *((rsp + PROGRESS_STRING_OFFSET_2103) as *const usize);
     let ptr = *((rsp + PROGRESS_PTR_OFFSET_2103) as *const usize);
     let len = *((rsp + PROGRESS_LEN_OFFSET_2103) as *const usize);
+    PEBBLE_PROFILE_SAVE_DBG_CAPTURE_LAST_CAP.store(cap as u64, Ordering::Relaxed);
+    PEBBLE_PROFILE_SAVE_DBG_CAPTURE_LAST_LEN.store(len as u64, Ordering::Relaxed);
     // cap == usize::MAX is the serializer's Err sentinel.
     if cap != usize::MAX && ptr != 0 && len > 0 && len <= MAX_JSON {
         capture(core::slice::from_raw_parts(ptr as *const u8, len));
+    } else {
+        PEBBLE_PROFILE_SAVE_DBG_CAPTURE_REJECTED.fetch_add(1, Ordering::Relaxed);
     }
     crate::ACTION_CONTINUE
 }
 
-/// Send hook: entry of the `ClientMessage` serializer (an `Entry::Jmp` hook).
-/// The jmp trampoline passes the full register state: `rcx` at the hook site
-/// (the message pointer) is `ctx.rcx`, the serde writer is `ctx.rdx`; the
-/// handler's second parameter is the hook site's `rsi`, which this hook does
-/// not use.
+/// Send hook: entry of the `ClientMessage` serializer (`Entry::Jmp`). The
+/// jmp trampoline passes the full register state: `rcx` is the message
+/// pointer, `rdx` the serde writer, and `[rsp]` the caller's return address
+/// (this is a function entry reached by `call`).
+///
+/// Safety rule: the message pointer is only read when the return address is
+/// one of [`ALLOWED_RETURNS_2103`] (the complete set of call sites of the
+/// serializer, see the constant) and both pointers pass a cheap sanity check.
+/// When a page is written, `ACTION_SKIP` jumps to the epilogue's `retn`, so the
+/// original message is replaced, not serialized twice.
 #[no_mangle]
 pub unsafe extern "C" fn pebble_handler_profile_save_send(
     ctx: *mut JmpContext,
@@ -389,24 +495,41 @@ pub unsafe extern "C" fn pebble_handler_profile_save_send(
         return ACTION_CONTINUE;
     }
     let state = &mut *ctx;
-    let message = state.rcx as *const u8;
-    if message.is_null() {
+    PEBBLE_PROFILE_SAVE_DBG_SEND_CALLS.fetch_add(1, Ordering::Relaxed);
+    PEBBLE_PROFILE_SAVE_DBG_LAST_RCX.store(state.rcx, Ordering::Relaxed);
+    let base = game::module_base();
+    if base == 0 || state.rsp == 0 {
+        return ACTION_CONTINUE;
+    }
+    let ret = *((state.rsp as usize) as *const usize);
+    PEBBLE_PROFILE_SAVE_DBG_LAST_RET.store(ret as u64, Ordering::Relaxed);
+    if !return_allowed(base, ret) {
+        return ACTION_CONTINUE;
+    }
+    PEBBLE_PROFILE_SAVE_DBG_SEND_ALLOWED.fetch_add(1, Ordering::Relaxed);
+    let message = state.rcx;
+    let writer = state.rdx;
+    // Cheap pointer sanity: page zero is never a ClientMessage or a writer.
+    if !pointer_ok(message) || !pointer_ok(writer) {
         return ACTION_CONTINUE;
     }
     let tag = core::ptr::read_unaligned(message as *const u64);
+    PEBBLE_PROFILE_SAVE_DBG_LAST_TAG.store(tag, Ordering::Relaxed);
     if tag != POSE_MOTION_TAG_2103 {
         return ACTION_CONTINUE;
     }
+    PEBBLE_PROFILE_SAVE_DBG_SEND_TAG_HITS.fetch_add(1, Ordering::Relaxed);
     if IN_HOOK.swap(true, Ordering::SeqCst) {
         // A nested serialization (our own page): let it run normally.
         return ACTION_CONTINUE;
     }
-    let sent = upload_one_page(state.rdx);
+    let sent = upload_one_page(writer);
     IN_HOOK.store(false, Ordering::SeqCst);
     if sent {
+        PEBBLE_PROFILE_SAVE_DBG_PAGES_SENT.fetch_add(1, Ordering::Relaxed);
         // The caller expects the serializer's success value.
         state.rax = 0;
-        ACTION_RETURN
+        ACTION_SKIP
     } else {
         ACTION_CONTINUE
     }
@@ -422,6 +545,8 @@ pub static PEBBLE_ORIGINAL_PROFILE_SAVE_CAPTURE_2103: AtomicU64 = AtomicU64::new
 pub static PEBBLE_SKIP_PROFILE_SAVE_CAPTURE_2103: AtomicU64 = AtomicU64::new(0);
 #[no_mangle]
 pub static PEBBLE_ORIGINAL_PROFILE_SAVE_SEND_2103: AtomicU64 = AtomicU64::new(0);
+#[no_mangle]
+pub static PEBBLE_SKIP_PROFILE_SAVE_SEND_2103: AtomicU64 = AtomicU64::new(0);
 
 extern "C" {
     fn pebble_tramp_profile_save_capture_2103();
@@ -444,10 +569,11 @@ crate::pebble_jmp_trampoline!(
     PEBBLE_SKIP_PROFILE_SAVE_CAPTURE_2103
 );
 
-crate::pebble_trampoline!(
+crate::pebble_jmp_trampoline!(
     pebble_tramp_profile_save_send_2103,
     pebble_handler_profile_save_send,
-    PEBBLE_ORIGINAL_PROFILE_SAVE_SEND_2103
+    PEBBLE_ORIGINAL_PROFILE_SAVE_SEND_2103,
+    PEBBLE_SKIP_PROFILE_SAVE_SEND_2103
 );
 
 pub fn registry() -> Vec<Hook> {
@@ -469,7 +595,10 @@ pub fn registry() -> Vec<Hook> {
             mod_name: MOD_NAME,
             hook_va: SEND_HOOK_2103,
             original: SEND_ORIGINAL_2103,
-            entry: Entry::Function { resume: SEND_RESUME_2103 },
+            entry: Entry::Jmp {
+                resume: SEND_RESUME_2103,
+                skip: SEND_SKIP_2103,
+            },
             trampoline_export: "PEBBLE_TRAMP_PROFILE_SAVE_SEND_2103",
             exclude_patches: &[],
         },
@@ -606,5 +735,35 @@ mod tests {
     fn the_send_prologue_is_position_independent() {
         // push r15 / push r14 / push r12: no RIP-relative operand, no branch.
         assert_eq!(SEND_ORIGINAL_2103, &[0x41, 0x57, 0x41, 0x56, 0x41, 0x54]);
+    }
+
+    #[test]
+    fn the_allow_list_is_image_relative() {
+        let base = 0x7FF6_0000_0000usize;
+        for &va in ALLOWED_RETURNS_2103 {
+            assert!(return_allowed(base, base + (va - game::IMAGE_BASE)), "{va:#x}");
+            assert!(!return_allowed(base, base + (va - game::IMAGE_BASE) + 1), "{va:#x}");
+        }
+        assert!(!return_allowed(0, 0x14003B08B));
+        // The probe site must be allowed (it passes the static PBSTATS ping,
+        // tag 105, so the tag filter - not the allow-list - drops it).
+        assert!(ALLOWED_RETURNS_2103.contains(&0x14120B7DC));
+    }
+
+    #[test]
+    fn pointer_sanity_rejects_page_zero() {
+        assert!(!pointer_ok(0));
+        assert!(!pointer_ok(0x40));
+        assert!(!pointer_ok(0x10001));
+        assert!(pointer_ok(0x10000));
+        assert!(pointer_ok(0x142E5F000));
+    }
+
+    #[test]
+    fn the_skip_lands_on_the_bare_ret() {
+        // 0x141216D2E is `xor eax,eax; add rsp,0x40; pops; retn`; skipping the
+        // prologue means the stack already holds the return address, so the
+        // skip target is the retn itself.
+        assert_eq!(SEND_SKIP_2103, 0x141216D3E);
     }
 }

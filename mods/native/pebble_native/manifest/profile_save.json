@@ -23,12 +23,14 @@
     "mod": "profile-save",
     "hook_va": "0x141211DD0",
     "original": "415741564154",
-    "entry": "function",
+    "entry": "jmp",
     "resume_va": "0x141211DD6",
+    "skip_va": "0x141216D3E",
     "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_SEND_2103",
+    "skip_export": "PEBBLE_SKIP_PROFILE_SAVE_SEND_2103",
     "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_SEND_2103",
     "exclude_patches": [],
     "builds": ["2103"],
-    "description": "2103 function-entry hook at 0x141211DD0, the ClientMessage JSON serializer (mov rax,[rcx]; sub rax,3; jmp [0x142E25030+rax*4]); displaced prologue push r15; push r14; push r12 is position independent. When the message is pose_motion (tag 96) and a save is pending, serializes one save_progress page through the same dispatch with the same writer and returns to the caller instead of the pose; every other message and every second pose runs the original."
+    "description": "2103 mid-function hook at 0x141211DD0, the ClientMessage JSON serializer entry (mov rax,[rcx]; sub rax,3; jmp [0x142E25030+rax*4]); displaced prologue push r15; push r14; push r12 is position independent. Only when the caller's return address ([rsp]) is one of the six known serializer call sites and the message tag is pose_motion (96) does it serialize one save_progress page through the same dispatch and skip to the epilogue retn (0x141216D3E) instead of the pose; every other call continues the original."
   }
 ]
