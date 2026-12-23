@@ -1,11 +1,12 @@
 # Launching Pebble with mods
 
 All commands below run from the **repository root** on Windows, with Python 3
-and `pefile` installed. The current target is **build 2026122103** (2103 is THE
+and `pefile` installed. The current target is **build 2026122301** (2301 is THE
 build), normally the extracted copy at
-`%TEMP%\opencode\Pebble-2103\Pebble\Pebble.exe`, SHA-256
-`3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada`.
-The previous builds, 2026122001
+`%TEMP%\opencode\Pebble-2301\Pebble\Pebble.exe`, SHA-256
+`ec7ed14379ee84d9fa2684b31b2817c207dcaa89b9f1ca7c01dda2d5c5a119d9`.
+The previous builds, 2026122103 (`3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada`,
+which needs an explicit `--saves` together with `--local`) and 2026122001
 (`25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`) and
 2026121602 (`ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`,
 installed at `%LOCALAPPDATA%\Programs\Pebble\Pebble.exe` on the target machine),

@@ -5,14 +5,17 @@ Working notes for agents in this repo. Project overview is in `README.md`, wire 
 
 ## Current build
 
-**2103 is THE build** (`2026122103`): the launcher, `verify_ingame` and every port
-target it by default. Its exe is
-`C:\Users\User\AppData\Local\Temp\opencode\Pebble-2103\Pebble\Pebble.exe`, 54,910,976
-bytes, SHA-256 `3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada`.
-2001 (`2026122001`, SHA-256 `25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`)
-is the previous build, and 1602 (`2026121602`, SHA-256 `ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`)
-is the one before it: their tables stay because a mod module's own constants are the
-1602 base table, and `--build 2001` / `--build 1602` still run the old sets for tests.
+**2301 is THE build** (`2026122301`): the launcher, `verify_ingame` and every port
+target it by default - since 2026-12-23, when its verification ladder passed
+(`docs/builds/2301/verification.md`). Its exe is
+`C:\Users\User\AppData\Local\Temp\opencode\Pebble-2301\Pebble\Pebble.exe`, 54,808,064
+bytes, SHA-256 `ec7ed14379ee84d9fa2684b31b2817c207dcaa89b9f1ca7c01dda2d5c5a119d9`.
+2103 (`2026122103`, SHA-256 `3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada`,
+`%TEMP%\opencode\Pebble-2103\Pebble\Pebble.exe`) is the previous build, 2001
+(`2026122001`, SHA-256 `25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`) the one before it, and 1602 (`2026121602`,
+SHA-256 `ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`) is the one whose tables every mod module still carries as
+its own constants: `--build 2103` / `--build 2001` / `--build 1602` still run the old
+sets for tests (a non-default build with `--local` needs an explicit `--saves`).
 
 ## Mod ownership
 
@@ -26,9 +29,9 @@ Every clientside mod is pinned to one exact build, and its pins are per-build
 tables: the registry is `mods/clientside/src/builds.py` (SHA-256 -> build id,
 the only identity), the cave map is `mods/clientside/src/caves.py`, and a mod
 module's own constants are its 1602 table with other builds added as a
-`BUILDS` dict of overrides. `DEFAULT_ID` is `2103` (`BASE_ID` stays `1602`). A
+`BUILDS` dict of overrides. `DEFAULT_ID` is `2301` (`BASE_ID` stays `1602`). A
 mod with no table for the target build is skipped
-(`skipped <mod>: no table for build 2103`), never built from another build's
+(`skipped <mod>: no table for build 2301`), never built from another build's
 constants; a declared table with wrong original bytes still hard-fails. See
 `docs/tooling/UPDATING.md#porting-a-mod-to-a-new-build`.
 
@@ -130,6 +133,12 @@ python _re\ghidra.py funcs-like "command"
 Concurrent calls serialise on a lock file inside the project; never run two Ghidra
 analyses at once. Details, rebuild command and the helper scripts
 (`_re/scripts/*.java`) are in `docs/tooling/RETOOLS.md`.
+
+**2301 has no Binary Ninja or Ghidra database yet** (2026-12-23): `bn_open` the 2301 exe
+(analysis takes about a minute), use the `_re\bn.py` one-shots, or answer a
+struct-offset question between two builds with `python -m _re.offset_drift OLD.exe
+NEW.exe` (24,370 aligned function pairs, `docs/builds/2301/offsets.md`). The 2301
+Rust source maps are `_re/rust_source_map_2301.json` / `_re/rust_module_map_2301.json`.
 
 ### Tarnish (third decompiler, Rust-aware)
 

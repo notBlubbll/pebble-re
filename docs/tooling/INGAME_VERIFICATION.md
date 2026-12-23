@@ -57,7 +57,8 @@ python -m mods.clientside.src.verify_ingame --user znwtest1 --duration 90
 
 It launches the modded client through the launcher with a throwaway saves root,
 signs in (guest mode accepts `[A-Za-z0-9_]{3,24}`), joins Home and sends `.hub`,
-then watches for `--duration` seconds. The target build defaults to 2103.
+then watches for `--duration` seconds. The target build defaults to
+`builds.DEFAULT_ID` (2301 since 2026-12-23).
 Useful flags:
 
 | flag | effect |
@@ -83,12 +84,15 @@ Useful flags:
 
 Exit code 0 is PASS, 1 is FAIL; `--json` prints a machine-readable summary.
 
-## Build 2103 (the default) and 2001
+## Build 2301 (the default), 2103 and 2001
 
-Build `2026122103` is THE build: `verify_ingame` and the launcher default to it,
-so `--build 2103` is normally unnecessary; pass `--build 2001` for the previous
-build. Both are driven the same way (posted messages only), and 2103 keeps
-2001's start-up and menu flow:
+Build `2026122301` is THE build: `verify_ingame` and the launcher default to it,
+so `--build 2301` is normally unnecessary; pass `--build 2103` or `--build 2001`
+for the previous builds. All three are driven the same way (posted messages
+only); 2103 and 2301 keep 2001's start-up and menu flow (the password form, T
+opens chat, the world joins right after sign-in - `bglogin drive::modern` lists
+them). Run from a worktree, pass `--server-log-dir` or the tool reads the
+server log next to that worktree and finds no `hello`:
 
 - **No title-menu sign-in.** Play goes to the server list; selecting the server
   opens a winit-drawn sign-in form (no child controls). The form's text fields
