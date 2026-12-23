@@ -105,8 +105,11 @@ pub const MAX_HEALTH_VA_2301: usize = 0x1400E93F0;
 pub const PRINTER_VA_2301: usize = 0x14032B0A0;
 /// 2301 current/max health field `.heal` writes.
 pub const HEALTH_OFFSET_2301: usize = 0x19F48;
-/// 2301 god flag byte (`god-mode` stub `0x142E68755` + `0x19B`).
-pub const FLAG_VA_2301: usize = 0x142E688F0;
+    /// 2301 god flag byte: the `god-mode` stub's
+    /// (`god_mode.damage::FLAG_VA_2301`, `text_padding + 0x380 + 0x19B`). The
+    /// stub moved on 2026-12-23; the stub patch is what keeps that byte
+    /// writable, and `god_mode.damage` reads the same address.
+    pub const FLAG_VA_2301: usize = crate::mods::god_mode::FLAG_VA_2301;
 /// The client pointer at `[rsp+0x70]` (identical 0x540 frame to 2103).
 pub const CLIENT_STACK_OFFSET_2301: usize = 0x70;
 
@@ -336,8 +339,24 @@ pub unsafe extern "C" fn pebble_test_god_mode_chat_2103(
     max_health: i32,
     out: *mut Outcome,
 ) -> u32 {
-    seam(line, len, client, flag, max_health, out, HEALTH_OFFSET_2103)
-}
+        seam(line, len, client, flag, max_health, out, HEALTH_OFFSET_2103)
+    }
+
+    /// 2301 seam: the same run against the 2301 health offset.
+    ///
+    /// # Safety
+    /// As for [`pebble_test_god_mode_chat`].
+    #[no_mangle]
+    pub unsafe extern "C" fn pebble_test_god_mode_chat_2301(
+        line: *const u8,
+        len: usize,
+        client: *const u8,
+        flag: *mut u8,
+        max_health: i32,
+        out: *mut Outcome,
+    ) -> u32 {
+        seam(line, len, client, flag, max_health, out, HEALTH_OFFSET_2301)
+    }
 
 /// [`Effects`] that records every call into an [`Outcome`].
 struct Recorder<'a> {
@@ -800,8 +819,44 @@ mod tests {
         assert_eq!(rva(PRINTER_VA_2301), 0x32B0A0);
         assert_eq!(IMAGE_BASE + 0x78FC6, HOOK_VA_2301);
         assert_eq!(RESUME_VA_2301 - HOOK_VA_2301, ORIGINAL_2301.len());
-        assert_eq!(FLAG_VA_2301, 0x142E68755 + 0x19B);
+        // The flag is the 2301 stub's tail byte; the stub moved to
+        // `text_padding` on 2026-12-23 (it was 0x142E68755).
+        assert_eq!(FLAG_VA_2301, 0x142626CD0 + 0x19B);
+        assert_eq!(FLAG_VA_2301, crate::mods::god_mode::FLAG_VA_2301);
         assert_eq!(HEALTH_OFFSET_2301, 0x19F48);
+    }
+
+    #[test]
+    fn seam_2301_toggles_the_flag_and_heals_at_the_2301_health_offset() {
+        let mut client = vec![0u8; HEALTH_OFFSET_2301 + 4];
+        let mut flag = 0u8;
+        let mut out = Outcome::default();
+        let line = b".god";
+        let path = unsafe {
+            pebble_test_god_mode_chat_2301(line.as_ptr(), line.len(),
+                                           client.as_mut_ptr(), &mut flag, 28,
+                                           &mut out)
+        };
+        assert_eq!((path, flag, out.print), (2, 1, 1));
+        let line = b".heal";
+        let path = unsafe {
+            pebble_test_god_mode_chat_2301(line.as_ptr(), line.len(),
+                                           client.as_mut_ptr(), &mut flag, 28,
+                                           &mut out)
+        };
+        assert_eq!(path, 4);
+        assert_eq!(out.print, 3);
+        assert_eq!(
+            u32::from_le_bytes(client[HEALTH_OFFSET_2301..HEALTH_OFFSET_2301 + 4]
+                                   .try_into().unwrap()),
+            28);
+        let line = b"hello";
+        let path = unsafe {
+            pebble_test_god_mode_chat_2301(line.as_ptr(), line.len(),
+                                           client.as_mut_ptr(), &mut flag, 28,
+                                           &mut out)
+        };
+        assert_eq!(path, 1);
     }
 
     #[test]

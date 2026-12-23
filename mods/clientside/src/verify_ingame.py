@@ -41,8 +41,11 @@ DEFAULT_WEB_URL = "http://127.0.0.1:28081"
 CRASH_DUMP_DIR = Path(os.environ.get("LOCALAPPDATA", "")) / "CrashDumps"
 
 TS = re.compile(r"^(\d{2}):(\d{2}):(\d{2})\.(\d{3}) ")
-# A live client poses many times per second; a gap this long means it stalled.
-POSE_GAP_LIMIT = 10.0
+    # A live client poses many times per second; a gap this long means it stalled.
+    POSE_GAP_LIMIT = 10.0
+    # Builds whose client signs in through the winit password form; for them the
+    # server log must show a `hello` with exactly the throwaway name.
+    FORM_SIGNIN_BUILDS = ("2001", "2103", "2301")
 
 
 class LogLine:
@@ -331,13 +334,14 @@ def main(argv=None):
                                      resume=args.resume, shots=args.screenshots,
                                      build=args.build)
         drive_started = _dt.datetime.now()
-        actual_user = bglogin.account_name(bglogin.account_file(saves)) or username
-        if actual_user != username:
-            print(f"verify: sign-in form produced account {actual_user!r} (requested {username!r})")
-        # 2001 signs in through the form before joining: the hello must carry
-        # the throwaway name, never the client's built-in default account.
-        if args.build == "2001":
-            deadline = time.monotonic() + 20
+        # 2001, 2103 and 2301 sign in through the password form before joining:
+        # the hello must carry the throwaway name - never the client's built-in
+        # default account, and never whatever text happens to reach the empty
+        # username field (on 2026-12-23 a test client signed in as "where" when
+        # chat typed too early landed in that field).
+        if args.build in FORM_SIGNIN_BUILDS and not args.resume:
+            deadline = time.monotonic() + 45
+            names = []
             while time.monotonic() < deadline:
                 names = [payload.get("name") for payload in (line.json() for line in logs())
                          if payload.get("type") == "hello"]
@@ -347,6 +351,13 @@ def main(argv=None):
             else:
                 raise RuntimeError(f"no hello for {username!r} after sign-in "
                                    f"(hello names: {names or 'none'})")
+            signed_in = bglogin.account_name(bglogin.account_file(saves))
+            if signed_in and signed_in != username:
+                raise RuntimeError(f"the sign-in form produced account {signed_in!r}, "
+                                   f"not the throwaway {username!r}")
+        actual_user = bglogin.account_name(bglogin.account_file(saves)) or username
+        if actual_user != username:
+            print(f"verify: sign-in form produced account {actual_user!r} (requested {username!r})")
         player_id, hello, welcome = account_player(logs(), actual_user)
         # The server's log writer may flush a moment after the welcome; retry.
         deadline = time.monotonic() + 20
@@ -392,9 +403,10 @@ def main(argv=None):
                 break
             if not session.alive():
                 break
-            if args.build != "2001":
-                # Enter dismisses transitional screens on 1602; on 2001 it
-                # opens the Game Menu, so only wait there.
+            if args.build not in FORM_SIGNIN_BUILDS:
+                # Enter dismisses transitional screens on 1602; on the form
+                # builds (2001, 2103, 2301) it opens the Game Menu, so there
+                # only wait.
                 bglogin.press_enter(session.hwnd)
             time.sleep(1.0)
             in_world = wait_for_poses(player_id, drive_started, 20)
@@ -433,10 +445,10 @@ def main(argv=None):
                         if joined:
                             break
                         time.sleep(1.0)
-                    if joined:
-                        break
-                    if args.build != "2001":
-                        bglogin.press_enter(session.hwnd)
+                      if joined:
+                          break
+                      if args.build not in FORM_SIGNIN_BUILDS:
+                          bglogin.press_enter(session.hwnd)
                 else:
                     break
             if is_join and not joined:

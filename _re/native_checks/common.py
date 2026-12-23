@@ -17,6 +17,25 @@ def map_memory(machine, address, size):
         pass  # already mapped (overlapping page)
 
 
+def map_regions(machine, regions):
+    """Map several ``(start, size)`` regions, merging the ones that overlap.
+
+    ``map_memory`` ignores a mapping that overlaps a mapped region, which is
+    right for an identical second mapping but leaves a hole when two regions
+    overlap only partly (2301: the chat continuation 0x140078FCE and the chat
+    epilogue 0x140079368 share no 0x2000 window).
+    """
+    spans = sorted((start, start + size) for start, size in regions)
+    merged = []
+    for start, end in spans:
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    for start, end in merged:
+        map_memory(machine, start, end - start)
+
+
 def load_dll(dll):
     """Load the built native mod DLL for ctypes callers."""
     return ctypes.WinDLL(str(dll))

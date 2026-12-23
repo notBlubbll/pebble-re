@@ -41,9 +41,14 @@ pub const REALM_OFFSET: usize = 0x8570;
 /// Realm value of the Hall / our Hub.
 pub const HALL_REALM: u32 = 1;
 
-/// The god-mode flag byte the Python chat stub toggles:
-/// `god_mode_1207.STUB_ADDRESS (0x142B8E910) + FLAG_OFFSET (0x19B)`.
-pub const FLAG_VA: usize = 0x142B8EAAB;
+/// 1602 `god-mode` stub: the mapped zero tail of `.reloc`
+/// (`god_mode_1207.STUB_ADDRESS`).
+pub const STUB_VA: usize = 0x142B8E910;
+/// Offset of the god flag inside the stub (every build).
+pub const FLAG_OFFSET: usize = 0x19B;
+/// The god-mode flag byte the Python stub toggles:
+/// `god_mode_1207.STUB_ADDRESS + FLAG_OFFSET (0x19B)`.
+pub const FLAG_VA: usize = STUB_VA + FLAG_OFFSET;
 
 // Build 2103: the same function and the same stub layout, moved.
 // `manifest/god_mode-2103.json` overrides the base manifest for that build.
@@ -54,8 +59,10 @@ pub const HOOK_VA_2103: usize = 0x1403079B0;
 pub const RESUME_VA_2103: usize = 0x1403079B6;
 /// 2103 client realm discriminant.
 pub const REALM_OFFSET_2103: usize = 0x6D00;
-/// 2103 flag byte: `god-mode` stub `0x143463B10` + `0x19B`.
-pub const FLAG_VA_2103: usize = 0x143463CAB;
+/// 2103 `god-mode` stub (`god_mode_1207._H2103["STUB_ADDRESS"]`).
+pub const STUB_VA_2103: usize = 0x143463B10;
+/// 2103 flag byte: the stub's.
+pub const FLAG_VA_2103: usize = STUB_VA_2103 + FLAG_OFFSET;
 
 // Build 2301: the same damage function moved again; `manifest/god_mode-2301.json`
 // overrides the base manifest for that build.
@@ -67,9 +74,46 @@ pub const RESUME_VA_2301: usize = 0x140306956;
 /// 2301 client realm discriminant (`cmp dword [rsi+0xB510],-1` in the damage
 /// function; the Hall test `cmp dword [rsi+0xB510],1` elsewhere).
 pub const REALM_OFFSET_2301: usize = 0xB510;
-/// 2301 flag byte: `god-mode` stub `0x142E68755` (docs/builds/2301/pins.md,
-/// rdata_god_stub) + `0x19B`.
-pub const FLAG_VA_2301: usize = 0x142E688F0;
+/// 2301 `god-mode` stub: `text_padding + 0x380` (`caves.py`). It started in
+/// the `.rdata` run `0x142E68755`, which the 2026-12-23 runtime cave audit
+/// found occupied by a relocated pointer, and then moved.
+pub const STUB_VA_2301: usize = 0x142626CD0;
+/// 2301 flag byte: the stub's. On every build the game's local-command rows
+/// dispatch `.godmode`/`.god` to the stub, so the stub - not the native chat
+/// hook - toggles this byte; reading any other address silently disables god
+/// mode (seen live on 2301 on 2026-12-23: `God mode enabled.` printed, a fall
+/// still cost four hearts).
+pub const FLAG_VA_2301: usize = STUB_VA_2301 + FLAG_OFFSET;
+
+/// The flag addresses the three builds' damage hooks read, exported for
+/// `_re/native_check.py`, which asserts that each equals the Python mod's
+/// `STUB_ADDRESS + FLAG_OFFSET` for that build
+/// (`mods/clientside/src/god_mode_1207.py`). A cave move changes the Python
+/// table; this check makes it fail until the Rust constant follows.
+#[no_mangle]
+pub static PEBBLE_GOD_MODE_FLAG_VA: AtomicU64 = AtomicU64::new(FLAG_VA as u64);
+/// 2103 flag address (see [`PEBBLE_GOD_MODE_FLAG_VA`]).
+#[no_mangle]
+pub static PEBBLE_GOD_MODE_FLAG_VA_2103: AtomicU64 = AtomicU64::new(FLAG_VA_2103 as u64);
+/// 2301 flag address (see [`PEBBLE_GOD_MODE_FLAG_VA`]).
+#[no_mangle]
+pub static PEBBLE_GOD_MODE_FLAG_VA_2301: AtomicU64 = AtomicU64::new(FLAG_VA_2301 as u64);
+
+/// Live diagnostics, read with a debugger
+/// (`dq pebble_native!PEBBLE_GOD_MODE_DAMAGE_CALLS`): every damage-hook
+/// run, the runs that returned early, and the flag byte and realm dword the
+/// last run saw.
+#[no_mangle]
+pub static PEBBLE_GOD_MODE_DAMAGE_CALLS: AtomicU64 = AtomicU64::new(0);
+/// Damage-hook runs that returned to the caller without running the game's code.
+#[no_mangle]
+pub static PEBBLE_GOD_MODE_DAMAGE_ABORTS: AtomicU64 = AtomicU64::new(0);
+/// God flag byte as the last damage-hook run read it.
+#[no_mangle]
+pub static PEBBLE_GOD_MODE_DAMAGE_FLAG_LAST: AtomicU64 = AtomicU64::new(0);
+/// Realm dword (`client + REALM_OFFSET`) as the last damage-hook run read it.
+#[no_mangle]
+pub static PEBBLE_GOD_MODE_DAMAGE_REALM_LAST: AtomicU64 = AtomicU64::new(0);
 
 /// Continuation sled address, written by the launcher into this exported slot
 /// (the manifest's `original_export`).  Zero until the launcher installs it.
@@ -131,8 +175,17 @@ unsafe fn damage_handler(
         return ACTION_RETURN; // fail closed: never jump to a null sled
     }
     let flag = core::ptr::read_unaligned(flag_ptr);
+    PEBBLE_GOD_MODE_DAMAGE_CALLS.fetch_add(1, Ordering::Relaxed);
+    PEBBLE_GOD_MODE_DAMAGE_FLAG_LAST.store(u64::from(flag), Ordering::Relaxed);
+    if !client.is_null() {
+        let realm = core::ptr::read_unaligned(client.add(realm_offset).cast::<u32>());
+        PEBBLE_GOD_MODE_DAMAGE_REALM_LAST.store(u64::from(realm), Ordering::Relaxed);
+    }
     match decide_with(client, flag, realm_offset) {
-        Decision::Abort => ACTION_RETURN,
+        Decision::Abort => {
+            PEBBLE_GOD_MODE_DAMAGE_ABORTS.fetch_add(1, Ordering::Relaxed);
+            ACTION_RETURN
+        }
         Decision::Continue => {
             if original.load(Ordering::Relaxed) == 0 {
                 // The launcher did not install the continuation sled.
@@ -257,16 +310,35 @@ pub unsafe extern "C" fn pebble_test_god_mode_damage_2103(
     flag: u8,
     original: Option<unsafe extern "C" fn(*mut u8) -> u8>,
 ) -> u8 {
-    match decide_with(client, flag, REALM_OFFSET_2103) {
-        Decision::Abort => 0,
-        Decision::Continue => match original {
-            Some(run) => run(client),
-            None => 0,
-        },
+        match decide_with(client, flag, REALM_OFFSET_2103) {
+            Decision::Abort => 0,
+            Decision::Continue => match original {
+                Some(run) => run(client),
+                None => 0,
+            },
+        }
     }
-}
 
-pub fn registry() -> Vec<Hook> {
+    /// 2301 seam: the same decision against the 2301 realm offset.
+    ///
+    /// # Safety
+    /// As for [`pebble_test_god_mode_damage`].
+    #[no_mangle]
+    pub unsafe extern "C" fn pebble_test_god_mode_damage_2301(
+        client: *mut u8,
+        flag: u8,
+        original: Option<unsafe extern "C" fn(*mut u8) -> u8>,
+    ) -> u8 {
+        match decide_with(client, flag, REALM_OFFSET_2301) {
+            Decision::Abort => 0,
+            Decision::Continue => match original {
+                Some(run) => run(client),
+                None => 0,
+            },
+        }
+    }
+
+    pub fn registry() -> Vec<Hook> {
     vec![Hook {
         id: HOOK_ID,
         mod_name: MOD_NAME,
@@ -393,9 +465,37 @@ mod tests {
         assert_eq!(rva(RESUME_VA_2301), 0x306956);
         assert_eq!(HOOK_VA_2301, IMAGE_BASE + 0x306950);
         assert_eq!(RESUME_VA_2301 - HOOK_VA_2301, ORIGINAL.len());
-        // The flag is the 2301 stub's tail byte (0x142E68755 + 0x19B).
-        assert_eq!(FLAG_VA_2301, 0x142E688F0);
+        // The flag is the 2301 stub's tail byte. The stub lives in
+        // `text_padding` since the 2026-12-23 cave audit (it was 0x142E68755).
+        assert_eq!(rva(STUB_VA_2301), 0x2626CD0);
+        assert_eq!(FLAG_VA_2301, 0x142626CD0 + FLAG_OFFSET);
+        assert_eq!(FLAG_VA_2301, 0x142626E6B);
+        assert_eq!(FLAG_OFFSET, 0x19B);
         assert_eq!(REALM_OFFSET_2301, 0xB510);
+        // The exported addresses are what the hooks read.
+        assert_eq!(PEBBLE_GOD_MODE_FLAG_VA.load(Ordering::Relaxed), FLAG_VA as u64);
+        assert_eq!(PEBBLE_GOD_MODE_FLAG_VA_2103.load(Ordering::Relaxed),
+                   FLAG_VA_2103 as u64);
+        assert_eq!(PEBBLE_GOD_MODE_FLAG_VA_2301.load(Ordering::Relaxed),
+                   FLAG_VA_2301 as u64);
+        // Each build's flag sits inside its own stub at the same offset.
+        assert_eq!(FLAG_VA - STUB_VA, FLAG_OFFSET);
+        assert_eq!(FLAG_VA_2103 - STUB_VA_2103, FLAG_OFFSET);
+        assert_eq!(FLAG_VA, 0x142B8EAAB);
+        assert_eq!(FLAG_VA_2103, 0x143463CAB);
+    }
+
+    #[test]
+    fn damage_counters_track_a_run() {
+        let mut client = vec![0u8; REALM_OFFSET_2301 + 4];
+        client[REALM_OFFSET_2301..REALM_OFFSET_2301 + 4].copy_from_slice(&2u32.to_le_bytes());
+        let before = PEBBLE_GOD_MODE_DAMAGE_CALLS.load(Ordering::Relaxed);
+        let aborts = PEBBLE_GOD_MODE_DAMAGE_ABORTS.load(Ordering::Relaxed);
+        assert_eq!(unsafe { damage_handler(core::ptr::null_mut(), REALM_OFFSET_2301,
+                                           FLAG_VA_2301, &PEBBLE_ORIGINAL_GOD_MODE_DAMAGE_2301) },
+                   ACTION_CALL_ORIGINAL);
+        assert_eq!(PEBBLE_GOD_MODE_DAMAGE_CALLS.load(Ordering::Relaxed), before,
+                   "a null context never reaches the game's flag");
     }
 
     #[test]
