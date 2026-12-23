@@ -218,6 +218,32 @@ validation, world state, and damage it chooses to send.
 - What is proven and what is not: see
   [`docs/builds/2103/supporter-packets.md`](../builds/2103/supporter-packets.md).
 
+### `.potling` (server command + Hub potlings mod)
+
+**Server:** `_re/server.py` `potling_command` and znw `GameServer.Potlings.cs`;
+**Mod:** `hub_potlings` (the `0x16` spawn marker).
+
+```text
+.potling <8 hex id> <portal 0..7>   # a Hub client reports a potling crossing
+.potling list                      # admin: accounts with a potling window
+.potling reset <player>            # admin: clear one account's window
+```
+
+- A player leaving OUR Hub through a door carries one potling into the
+  destination world (the 2103 client only moves mobs between realms on the
+  player's portal transit). Each account receives at most one potling per
+  window - profile `potlingWindowHours`, default 24 h, persisted per account -
+  and a blocked account gets only `A potling peeked through your portal but
+  hopped back - you already had one today`.
+- The arrival is the `0x01 0x16 S<id><x><y><z>` marker (1/64-block position),
+  applied by the `hub_potlings` mod on the 2103 client: it appends one kind-15
+  record through the game's own mob spawner and names it with `id`. It goes to
+  every client of the destination realm, so it does not depend on the realm's
+  simulation authority; older portal-born potlings of the world are killed
+  first (the one-per-world rule).
+- The explicit report resolves the portal's current rotation destination; a
+  client outside OUR Hub or an id outside the Hub potling id space is ignored.
+
 ### `.speed <1-5>` (server-owned mod)
 
 **Mod:** `hub_speed` in [`znw_pb-server/mods/hub_speed`](https://github.com/notBlubbll/znw_pb-server/tree/main/mods/hub_speed) - loaded as an extra mod (see "Extra mods").
