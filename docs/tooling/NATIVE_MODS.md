@@ -303,6 +303,7 @@ incomplete:
 | `styled_chat_format.format` | **default** (proven: the own-echo yellow name, `>>` and head portrait, plain server reply), `call` @ `0x14038EB06` (the Python hook is at `0x14038EB0B`); supersedes `styled-chat-format/stub`, `stub-extra`, `hook` | `manifest/styled_chat_format-2103.json` |
 | `slash_prefix.router` / `.tick` | **default** (router proven: `//copy` delivered as `.copy`; tick proven: the exact Hall spawn pose/yaw and the drained helper counter), `jmp` @ `0x14007898B` / `0x1403434EF`; router supersedes `slash-we-replace`, `slash-we-replace-hook`, tick `tick-hook` + `spawn-helper-5..7` | `manifest/slash_prefix-2103.json` |
 | `look.command` | available, opt-in - `.look <yaw> [pitch]` / `.look at <x> <y> <z>`, proven in game (view turned; pitch sign) | `manifest/look.json` |
+| `profile_save.capture` / `.send` | available, opt-in - the stock 2103 client never uploads its profile; capture hooks the checkpoint's serialized progress (`jmp` @ `0x14024D8D9`, resume `0x14024D8E1`) and send writes `save_progress` pages on the game socket (`jmp` @ the `ws2_32!send` thunk `0x142643958`, resume `0x14264395E`), at most once per 60 s and before `leaving` | `manifest/profile_save.json` |
 | `summon_1602.dot_s`, `v_trigger.vanish` | 1602 only (`"builds": ["1602"]`) | pebble-re `mods/native/pebble_native` |
 | `hub_portal.record_a`, `hub_portal.record_b` | available, opt-in - the Home portal default-destination rewrite (Hall -> `zhub`); in-game proof pending | `manifest/hub_portal.json` | pebble-re `mods/native/pebble_native` |
 
