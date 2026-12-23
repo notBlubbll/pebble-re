@@ -129,12 +129,16 @@ Server, reply:
  "reconnect":"<64 hex>","home_seed":"<u64>",
  "home_terrain":8,"mirror":false}
 ```
-`player.realm` is the account's remembered last realm, not always the Hall:
-the server stores it on every realm join (and on `leaving`/disconnect) and
-reports it on the next sign-in, falling back to the Hub when there is none or
-it no longer resolves. The Hub itself is always reported read-only (a Hall
-realm, never the `/edit` flag). The client is expected to answer with a `join`
-for the reported realm. A `/rejoin` command replies `Rejoining <realm>` and
+`player.realm` is always the Hall: the official server welcomes every hello -
+ticket, reconnect token or none - in the Hall (235 of 235 captured `welcome`
+frames carry `{"kind":"hall"}`, reconnects included), and the client chooses
+its realm itself in the `join` it sends (an in-world auto-reconnect joins the
+realm it stands in, a fresh sign-in joins the menu's choice). The server
+remembers the account's last realm (`last_realm`, written on every realm join
+and on `leaving`/disconnect) and, after the first `join` of a fresh sign-in,
+moves the player there unless that join already named it - that is how a menu
+sign-in resumes where the player left. The Hub is never pushed as `/edit` (a
+remembered Hub restores read-only as a Hall realm). A `/rejoin` command replies `Rejoining <realm>` and
 then closes the connection without a kick frame; the client reconnects with its
 token and follows this same welcome path, which is how a stuck death screen is
 cleared (a fresh `joined` on the same connection does not clear it).
@@ -1141,6 +1145,22 @@ with the author, answers `tower_book` for a known seed with a `shared_book`,
 and registers a book dimension named by a `portal_lead` (the throw's binding).
 A signed book's save record (`book.lost.list[]`) points at an existing
 `book.list[]` dimension, and `book_destinations[book.id]` repeats that key.
+
+**Validity rule - never serve an untagged book destination.** A registry entry
+is eligible only when all of these hold; anything else is logged and skipped,
+never turned into a frame:
+
+- the key is `book-<16 hex>` and `(seed >> 40) == 0xb3e62f` (the tag above);
+- the stored seed equals the key's seed (and the destination's `seed` too);
+- `terrain` is a version the client knows: `1..39` (39 is the 2001+ default,
+  33 the 1602 default, 8/9 and the older 2/4/5/6 are migrated through).
+
+Registration paths (uploaded progress, portal leads naming a `book-…` realm, a
+join into a book realm) apply the same tag check and drop the key otherwise.
+Reason: on 2026-12-23 the dev server served `book-00000000000000aa` (seed 170,
+terrain 39, no tag) and both the real 2103 client and a test client closed the
+connection within 100 ms. The C# `BookDimensions.EntryDefect` and the Python
+`_re/book_dimensions.py:entry_defect` implement this one rule for both servers.
 
 Guest-mirror injection (`PEBBLE_GUEST_MIRROR`, enabled by default; disable with
 `PEBBLE_GUEST_MIRROR=0`) adds a Magic Mirror (item ID 500) to an empty

@@ -10,12 +10,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from mods.private_server.commands import test_realm as test_realm_mod, v as vanish_mod
 
 try:
-    from . import accounts, admin_api, discord_webhook, friends, hub_portals, hub_snowman as hub_snowman_mod, painting_png
+    from . import accounts, admin_api, book_dimensions, discord_webhook, friends, hub_portals, hub_snowman as hub_snowman_mod, painting_png
     from .block_names import RANGES as BLOCK_RANGES, lookup as lookup_block_name
     from .minecraft_import import _MC_BLOCKS
 except ImportError:
     import accounts
     import admin_api
+    import book_dimensions
     import discord_webhook
     import friends
     import hub_portals
@@ -3456,7 +3457,9 @@ def handle_portal_lead(c, state, msg):
     lead_realm = lead.get("realm") if isinstance(lead, dict) else None
     if isinstance(lead_realm, dict) and lead_realm.get("kind") == "dimension":
         dim_key = lead_realm.get("key")
-        if isinstance(dim_key, str) and register_book_dimension(dim_key):
+        if isinstance(dim_key, str) and dim_key.startswith("book-") and not book_dimensions.is_valid_key(dim_key):
+            log(f"  portal lead names invalid book dimension {dim_key}: ignored")
+        elif isinstance(dim_key, str) and register_book_dimension(dim_key):
             announce_book_dimension(dim_key)
 
 
@@ -3875,12 +3878,7 @@ BOOK_DIMENSIONS_PATH = os.path.join(STATE, "book_dimensions.json")
 
 def book_seed(dim_key):
     """The u64 seed of a book-<hex> dimension key, or None."""
-    if not (isinstance(dim_key, str) and dim_key.startswith("book-") and len(dim_key) == 21):
-        return None
-    try:
-        return int(dim_key[5:], 16)
-    except ValueError:
-        return None
+    return book_dimensions.seed_of(dim_key)
 
 
 def load_book_dimensions():
@@ -3892,8 +3890,15 @@ def load_book_dimensions():
     if not isinstance(data, dict):
         return
     for key, record in data.items():
-        if book_seed(key) is not None and isinstance(record, dict):
-            BOOK_DIMENSIONS[key] = record
+        seed = book_seed(key)
+        if seed is None or not book_dimensions.is_tagged(seed) or not isinstance(record, dict):
+            log(f"book registry entry {key} ignored: not a tagged book key")
+            continue
+        if record.get("seed") != seed:
+            log(f"book registry entry {key} ignored: registry seed {record.get('seed')!r} "
+                f"!= key seed {seed:016x}")
+            continue
+        BOOK_DIMENSIONS[key] = record
 
 
 def save_book_dimensions():
@@ -3904,10 +3909,14 @@ def save_book_dimensions():
 
 
 def register_book_dimension(dim_key, title=None, author=None):
-    """Remember a book dimension (key/seed/title/author); True when it is new."""
-    seed = book_seed(dim_key)
-    if seed is None:
+    """Remember a book dimension (key/seed/title/author); True when it is new.
+
+    A key the client would not accept as a book dimension (no b3e62f tag) is
+    never stored: it came from a stale save or a portal lead, not a real book.
+    """
+    if not book_dimensions.is_valid_key(dim_key):
         return False
+    seed = book_seed(dim_key)
     record = BOOK_DIMENSIONS.get(dim_key)
     created = record is None
     if record is None:
@@ -3925,6 +3934,21 @@ def register_book_dimension(dim_key, title=None, author=None):
     return created
 
 
+def book_record(dim_key):
+    """The registry record of dim_key when key and seed are self-consistent.
+
+    Cheap enough for the directory/title paths (no world lookup); the full
+    wire rule including terrain is book_entry_defect().
+    """
+    record = BOOK_DIMENSIONS.get(dim_key)
+    seed = book_seed(dim_key)
+    if record is None or seed is None or not book_dimensions.is_tagged(seed):
+        return None
+    if record.get("seed") != seed:
+        return None
+    return record
+
+
 def shared_book_record(dim_key):
     """A shared_book payload for a known book dimension (captured shape)."""
     record = BOOK_DIMENSIONS.get(dim_key) or {}
@@ -3936,8 +3960,37 @@ def shared_book_record(dim_key):
             "pages": [title]}
 
 
+def book_entry_defect(dim_key):
+    """Why the registry entry for dim_key may not be sent, or None.
+
+    Computes the destination the way dimension_info would (seed/terrain) but
+    through new_realm, so validating a junk entry never adds it to REALMS
+    (and therefore never to the realm directory).
+    """
+    realm = {"kind": "dimension", "key": dim_key}
+    ent = REALMS.get(realm_key(realm)) or new_realm(realm)
+    destination = {"key": dim_key, "seed": ent["seed"], "terrain": ent["terrain"]}
+    return book_dimensions.entry_defect(dim_key, BOOK_DIMENSIONS.get(dim_key), destination)
+
+
+def servable_book_keys():
+    """Registry keys safe to put on the wire, logging every skipped entry."""
+    with lock:
+        keys = sorted(BOOK_DIMENSIONS)
+    servable = []
+    for dim_key in keys:
+        defect = book_entry_defect(dim_key)
+        if defect:
+            log(f"book {dim_key} not served: {defect}")
+        else:
+            servable.append(dim_key)
+    return servable
+
+
 def announce_book_dimension(dim_key):
     """Tell every connected client about a newly known book dimension."""
+    if book_entry_defect(dim_key):
+        return
     info = dimension_info({"kind": "dimension", "key": dim_key})
     with lock:
         for ident, peer in list(SESSIONS.items()):
@@ -6642,17 +6695,21 @@ def handle(c, addr):
                         state["supporter"] = load_supporters().get(ident)
                         state["save_in_flight"] = False
                     CLIENTS[ident], SESSIONS[ident] = c, state
-                    # A token hello resumes the remembered realm directly; a
-                    # token-less sign-in is welcomed in the Hub and moved to the
-                    # remembered realm right after its first join (the 2103 client
-                    # dropped its connection about a second after a welcome that
-                    # named a Home, 2026-12-22).
-                    wr = welcome_realm(state)
-                    state["auto_realm"] = None
-                    if (first_hello and not isinstance(state.get("pending_realm"), dict)
-                            and msg.get("reconnect") is None and not is_hub(wr)):
-                        state["auto_realm"] = wr
-                        wr = {"kind": "hall"}
+                    # The official server always welcomes in the Hall (235 of
+                    # 235 captured welcome frames, reconnects included): the
+                    # client picks its realm itself in the join it sends. A
+                    # fresh hello is moved to its remembered realm right after
+                    # that first join, unless the join already named it - an
+                    # in-world auto-reconnect joins the realm it stands in,
+                    # which is the remembered one, so it stays where it lands.
+                    # A pending realm from a slot swap is applied by
+                    # join_realm on the first join, never in the welcome.
+                    remembered = (welcome_realm(state)
+                                  if first_hello and not isinstance(state.get("pending_realm"), dict)
+                                  else None)
+                    state["auto_realm"] = (remembered if isinstance(remembered, dict)
+                                           and not is_hub(remembered) else None)
+                    wr = {"kind": "hall"}
                     # Complete registration and the announcement atomically so
                     # a later connection cannot receive an earlier join notice
                     # (or any broadcast before its own welcome).
@@ -6689,12 +6746,14 @@ def handle(c, addr):
                     open_hall_home_portal(c, state, target)
                 else:
                     join_realm(c, state, target)
-                # A token-less sign-in lands in the Hub first and is moved to
-                # its remembered realm right after that first join; a client
-                # that asks for another realm first is left where it asked to be.
+                # A sign-in from the menu/title is moved to its remembered
+                # realm right after its first join. The first join is the
+                # discriminator: an in-world auto-reconnect joins the realm it
+                # stands in, which is the remembered one, so a join that
+                # already named it is left exactly where it lands.
                 auto = state.pop("auto_realm", None)
                 if (isinstance(auto, dict) and state.get("joined")
-                        and is_hub(state.get("realm"))):
+                        and realm_key(state.get("realm")) != realm_key(auto)):
                     join_realm(c, state, auto, server_push=True)
                     command_notice(c, state, f"Joining {realm_label(state, auto)}")
             elif t == "peek_realm":
@@ -7675,9 +7734,7 @@ def handle(c, addr):
                 # polls every few seconds. Serve the known book dimensions
                 # round-robin, falling back to the reference capture's books
                 # when the registry is empty.
-                with lock:
-                    keys = sorted(BOOK_DIMENSIONS)
-                books = [shared_book_record(k) for k in keys]
+                books = [shared_book_record(k) for k in servable_book_keys()]
                 if not books:
                     books = list(SHARED_BOOKS.values())
                 if books:
@@ -7686,7 +7743,7 @@ def handle(c, addr):
                     state["book_offset"] = offset + 1
             elif t == "about_dimension":
                 info = dimension_info({"kind": "dimension", "key": msg.get("key", "")})
-                record = BOOK_DIMENSIONS.get(info["key"]) or {}
+                record = book_record(info["key"]) or {}
                 send(c, {"type": "dimension_about", "key": info["key"],
                          "about": "Local dimension: " + info["title"],
                          "by": record.get("author") or "Local server"})
@@ -7697,7 +7754,7 @@ def handle(c, addr):
                 # we know; otherwise stay silent (the request is retried).
                 seed = msg.get("seed")
                 key = f"book-{seed:016x}" if type(seed) is int and seed >= 0 else None
-                if key in BOOK_DIMENSIONS:
+                if key and book_record(key) and not book_entry_defect(key):
                     send(c, {"type": "shared_book", "book": shared_book_record(key)})
             elif t == "channel_chat":
                 chat_text = msg.get("text")
@@ -8458,7 +8515,7 @@ def dimension_info(r, viewer_id=None):
         info.update(HUB_DIMENSIONS[r["key"]])
     info.update({"key": r["key"], "title": info.get("title", r["key"]),
                  "seed": ent["seed"], "terrain": wire_terrain_id(ent["terrain"], viewer_id)})
-    record = BOOK_DIMENSIONS.get(r["key"])
+    record = book_record(r["key"])
     if record and record.get("title"):
         info["title"] = record["title"]
     return info
@@ -8911,6 +8968,10 @@ def resolve_remembered_realm(ident):
 
 
 def welcome_realm(state):
+    """The realm a fresh sign-in is moved to after its first join. Never the
+    realm named in `welcome`: that is always the Hall (the official server's
+    235 of 235 captured welcome frames, reconnects included), and the client
+    chooses its realm itself in the join it sends."""
     pending = state.get("pending_realm")
     if isinstance(pending, dict):
         return pending

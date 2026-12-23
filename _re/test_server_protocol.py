@@ -248,6 +248,10 @@ class ServerProtocol(unittest.TestCase):
             other.send({"type": "hello", "version": 4, "name": ticket["username"],
                         "invite": ticket["ticket"]})
             welcome = other.until("welcome")
+            # A ticket hello (invite, no reconnect) is welcomed in the Hall like
+            # every hello; its remembered-realm push is the token-less branch
+            # covered by test_last_realm_is_reported_and_restored.
+            self.assertEqual(welcome["player"]["realm"], HALL)
             self.assertEqual(welcome["player"]["name"], "FreshGuest")
             self.assertNotEqual(welcome["player"]["id"], PLAYER)
             other.send({"type": "join", "realm": HALL})
@@ -3969,6 +3973,45 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(self.welcome["player"]["realm"], HALL)
         self.assertFalse(self.join(HALL)["editable"])
 
+    def test_token_hello_is_welcomed_in_hall_and_joins_its_remembered_realm(self):
+        # The official server always welcomes in the Hall (235/235 captured
+        # welcome frames, reconnects included); the client chooses its realm
+        # in its own join. An in-world auto-reconnect joins the realm it
+        # stands in, which is the remembered one, so it is not moved again.
+        self.join(HOME)
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "Test",
+                        "reconnect": self.welcome["reconnect"]})
+            self.assertEqual(other.until("welcome")["player"]["realm"], HALL)
+            other.send({"type": "join", "realm": HOME})
+            self.assertEqual(other.until("joined")["realm"], HOME)
+            other.send({"type": "ping", "nonce": 0x544F4B31})
+            other.wait_pong(0x544F4B31)
+            self.assertFalse([m for m in other.pending if m.get("type") == "error"
+                              and "Joining" in m.get("message", "")])
+        finally:
+            other.close()
+
+    def test_menu_sign_in_moves_to_the_remembered_realm_after_a_first_join_elsewhere(self):
+        # Remembered dimension, but the menu client's first join is its Home:
+        # the server moves it to the remembered realm exactly once. A ticket
+        # hello (invite, no reconnect) takes this same branch.
+        self.join(DIM)
+        self.stop_server()
+        self.start_server()
+        self.assertEqual(self.welcome["player"]["realm"], HALL)
+        self.wire.send({"type": "join", "realm": HOME})
+        self.assertEqual(self.wire.until("joined")["realm"], HOME)
+        self.assertEqual(self.wire.until("joined")["realm"], DIM)
+        self.assertEqual(self.reply(), "Joining dimension " + DIM["key"])
+        # Exactly once: a later join is not moved again.
+        self.join(HOME)
+        self.wire.send({"type": "ping", "nonce": 0x4F4E4345})
+        self.wire.wait_pong(0x4F4E4345)
+        self.assertFalse([m for m in self.wire.pending if m.get("type") == "error"
+                          and "Joining" in m.get("message", "")])
+
     def test_last_realm_falls_back_when_it_no_longer_resolves(self):
         ident = self.welcome["player"]["id"]
         self.join(DIM)
@@ -4427,6 +4470,40 @@ class ServerProtocol(unittest.TestCase):
         joined = self.join({"kind": "dimension", "key": dim})
         self.assertEqual(joined["seed"], seed)
         self.assertTrue(joined["editable"])
+
+    def test_shared_books_never_serve_invalid_registry_entries(self):
+        """One valid and three invalid entries: only the valid one is served.
+
+        The invalid classes are the ones that dropped the 2103 client on
+        2026-12-23: an untagged key, a registry seed that differs from the key,
+        and a destination with an unknown terrain version.
+        """
+        self.stop_server()
+        valid = "book-b3e62f0000000123"
+        untagged = "book-00000000000000aa"
+        mismatch = "book-b3e62f0000000456"
+        terrain = "book-b3e62f0000000789"
+        registry = {
+            valid: {"key": valid, "seed": 0xb3e62f0000000123, "title": "Valid"},
+            untagged: {"key": untagged, "seed": 170, "title": "Untagged"},
+            mismatch: {"key": mismatch, "seed": 0xb3e62f0000000457, "title": "Mismatch"},
+            terrain: {"key": terrain, "seed": 0xb3e62f0000000789, "title": "Terrain"},
+        }
+        (Path(self.tmp.name) / "book_dimensions.json").write_text(
+            json.dumps(registry), encoding="utf-8")
+        # The reference capture gives the third key a terrain version no
+        # client build knows.
+        record = {"type": "dimension_directory", "dimensions": [
+            {"key": terrain, "title": "Terrain", "seed": 0xb3e62f0000000789, "terrain": 999}]}
+        with self.reference.open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"dir": "S>C", "b64": base64.b64encode(
+                json.dumps(record).encode()).decode()}) + "\n")
+        self.start_server()
+        served = []
+        for _ in range(4):
+            self.wire.send({"type": "get_shared_books"})
+            served.append(self.wire.until("shared_book")["book"]["destination"]["key"])
+        self.assertEqual(served, [valid] * 4, served)
 
     def test_real_capture_world_and_shop_frames(self):
         capture = ROOT / "captures" / "session-20261213-041729.jsonl"
