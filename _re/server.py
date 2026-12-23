@@ -3339,6 +3339,14 @@ def handle_portal_lead(c, state, msg):
     if relay:
         broadcast_realm(realm, {"type": "portal_lead", "player": owner,
                                 "id": pid, "lead": lead}, exclude=owner)
+    # A portal bound to a book dimension is the first place the server sees
+    # that dimension when the book is thrown in: register it so the directory
+    # lists it for everyone, before anyone has walked through.
+    lead_realm = lead.get("realm") if isinstance(lead, dict) else None
+    if isinstance(lead_realm, dict) and lead_realm.get("kind") == "dimension":
+        dim_key = lead_realm.get("key")
+        if isinstance(dim_key, str) and register_book_dimension(dim_key):
+            announce_book_dimension(dim_key)
 
 
 def handle_portal_closed(c, state, msg):
@@ -7549,10 +7557,20 @@ def handle(c, addr):
                     log(f"leaderboard unavailable: {exc!r}")
                     send(c, {"type": "error", "message": "Leaderboard is unavailable locally."})
             elif t == "get_shared_books":
-                books = list(SHARED_BOOKS.values())
-                for i in range(min(6, len(books))):
-                    send(c, {"type": "shared_book", "book": books[(state["book_offset"] + i) % len(books)]})
-                state["book_offset"] += min(6, len(books))
+                # The official server answers each poll with ONE shared_book
+                # (captured 2026-12-13: a different book every 8 s); the client
+                # polls every few seconds. Serve the known book dimensions
+                # round-robin, falling back to the reference capture's books
+                # when the registry is empty.
+                with lock:
+                    keys = sorted(BOOK_DIMENSIONS)
+                books = [shared_book_record(k) for k in keys]
+                if not books:
+                    books = list(SHARED_BOOKS.values())
+                if books:
+                    offset = state.get("book_offset", 0)
+                    send(c, {"type": "shared_book", "book": books[offset % len(books)]})
+                    state["book_offset"] = offset + 1
             elif t == "about_dimension":
                 info = dimension_info({"kind": "dimension", "key": msg.get("key", "")})
                 record = BOOK_DIMENSIONS.get(info["key"]) or {}
