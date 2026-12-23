@@ -380,6 +380,11 @@ macro_rules! probe {
 pub const PROBE_PUSHES_2103: &[u8] =
     &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53];
 
+/// `0x141343B70` prologue: `push rsi; push rdi; push rbx; sub rsp, 0x80`
+/// (7 bytes, position independent).
+pub const JOURNAL_LIVE_PUSHES_2103: &[u8] =
+    &[0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x80];
+
 probe!(
     PEBBLE_PROFILE_SAVE_PROBE_CHECKPOINT_WORKER,
     pebble_handler_profile_save_probe_checkpoint_worker,
@@ -414,6 +419,80 @@ probe!(
     pebble_tramp_profile_save_probe_save_worker,
     PEBBLE_TRAMP_PROFILE_SAVE_PROBE_SAVE_WORKER,
     PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_SAVE_WORKER
+);
+
+// The live journal writer: 0x141343B70, called once at 0x14024D37F inside the
+// hot worker; its result decides whether the profile serializer is skipped.
+probe!(
+    PEBBLE_PROFILE_SAVE_PROBE_JOURNAL_LIVE,
+    pebble_handler_profile_save_probe_journal_live,
+    pebble_tramp_profile_save_probe_journal_live,
+    PEBBLE_TRAMP_PROFILE_SAVE_PROBE_JOURNAL_LIVE,
+    PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_JOURNAL_LIVE
+);
+
+/// `cmp qword [rsp+0x520], -1` - the branch that decides whether the profile
+/// serializer at `0x14024D8D4` runs (`[rsp+0x520]` holds the journal result as
+/// an `Option`: `Some` when `0x141343B70` returned anything but -2).
+pub const GUARD_HOOK_2103: usize = 0x14024D5A2;
+pub const GUARD_ORIGINAL_2103: &[u8] =
+    &[0x48, 0x83, 0xBC, 0x24, 0x20, 0x05, 0x00, 0x00, 0xFF];
+pub const GUARD_RESUME_2103: usize = 0x14024D5AB;
+/// Stack offset of the `Option` the guard tests.
+pub const GUARD_OPTION_OFFSET_2103: usize = 0x520;
+
+/// Every arrival at the guard.
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_PROBE_GUARD_EVALS: AtomicU64 = AtomicU64::new(0);
+/// Arrivals where `[rsp+0x520]` was `None` (-1).
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_PROBE_GUARD_NONE: AtomicU64 = AtomicU64::new(0);
+/// Arrivals that actually fall through to the profile serializer
+/// (`[rsp+0x520] == -1` and `r12b == 0`).
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_PROBE_GUARD_SERIALIZE: AtomicU64 = AtomicU64::new(0);
+
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_GUARD_2103: AtomicU64 = AtomicU64::new(0);
+#[no_mangle]
+pub static PEBBLE_SKIP_PROFILE_SAVE_PROBE_GUARD_2103: AtomicU64 = AtomicU64::new(0);
+
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_profile_save_probe_guard(
+    ctx: *mut JmpContext,
+    _rsi: *mut u8,
+) -> u32 {
+    if ctx.is_null() {
+        return ACTION_CONTINUE;
+    }
+    let state = &*ctx;
+    PEBBLE_PROFILE_SAVE_PROBE_GUARD_EVALS.fetch_add(1, Ordering::Relaxed);
+    if state.rsp != 0 {
+        let option = *((state.rsp as usize + GUARD_OPTION_OFFSET_2103) as *const u64);
+        if option == u64::MAX {
+            PEBBLE_PROFILE_SAVE_PROBE_GUARD_NONE.fetch_add(1, Ordering::Relaxed);
+            if state.r12 & 0xFF == 0 {
+                PEBBLE_PROFILE_SAVE_PROBE_GUARD_SERIALIZE.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+    ACTION_CONTINUE
+}
+
+extern "C" {
+    fn pebble_tramp_profile_save_probe_guard_2103();
+}
+
+/// Export read by the launcher: holds the guard probe trampoline address.
+#[no_mangle]
+pub static PEBBLE_TRAMP_PROFILE_SAVE_PROBE_GUARD_2103: unsafe extern "C" fn() =
+    pebble_tramp_profile_save_probe_guard_2103;
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_profile_save_probe_guard_2103,
+    pebble_handler_profile_save_probe_guard,
+    PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_GUARD_2103,
+    PEBBLE_SKIP_PROFILE_SAVE_PROBE_GUARD_2103
 );
 
 #[link(name = "kernel32")]
@@ -660,15 +739,20 @@ crate::pebble_jmp_trampoline!(
     PEBBLE_SKIP_PROFILE_SAVE_SEND_2103
 );
 
-/// One counting-only probe hook: function entry, shared PI prologue.
-fn probe_hook(id: &'static str, hook_va: usize, trampoline_export: &'static str) -> Hook {
+/// One counting-only probe hook: function entry, caller-provided prefix.
+fn probe_hook(
+    id: &'static str,
+    hook_va: usize,
+    trampoline_export: &'static str,
+    original: &'static [u8],
+) -> Hook {
     Hook {
         id,
         mod_name: MOD_NAME,
         hook_va,
-        original: PROBE_PUSHES_2103,
+        original,
         entry: Entry::Function {
-            resume: hook_va + PROBE_PUSHES_2103.len(),
+            resume: hook_va + original.len(),
         },
         trampoline_export,
         exclude_patches: &[],
@@ -705,27 +789,50 @@ pub fn registry() -> Vec<Hook> {
             "profile_save.probe.checkpoint_worker",
             0x14024B360,
             "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_CHECKPOINT_WORKER",
+            PROBE_PUSHES_2103,
         ),
         probe_hook(
             "profile_save.probe.connection_worker",
             0x1411EFB10,
             "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_CONNECTION_WORKER",
+            PROBE_PUSHES_2103,
         ),
         probe_hook(
             "profile_save.probe.checkpoint",
             0x1402499A0,
             "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_CHECKPOINT",
+            PROBE_PUSHES_2103,
         ),
         probe_hook(
             "profile_save.probe.journal",
             0x141341780,
             "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_JOURNAL",
+            PROBE_PUSHES_2103,
         ),
         probe_hook(
             "profile_save.probe.save_worker",
             0x140255360,
             "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_SAVE_WORKER",
+            PROBE_PUSHES_2103,
         ),
+        probe_hook(
+            "profile_save.probe.journal_live",
+            0x141343B70,
+            "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_JOURNAL_LIVE",
+            JOURNAL_LIVE_PUSHES_2103,
+        ),
+        Hook {
+            id: "profile_save.probe.guard",
+            mod_name: MOD_NAME,
+            hook_va: GUARD_HOOK_2103,
+            original: GUARD_ORIGINAL_2103,
+            entry: Entry::Jmp {
+                resume: GUARD_RESUME_2103,
+                skip: GUARD_RESUME_2103,
+            },
+            trampoline_export: "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_GUARD_2103",
+            exclude_patches: &[],
+        },
     ]
 }
 
@@ -873,11 +980,15 @@ mod tests {
                 match hook.entry {
                     Entry::Function { resume } => assert_eq!(
                         resume,
-                        hook.hook_va + PROBE_PUSHES_2103.len(),
+                        hook.hook_va + hook.original.len(),
                         "{}",
                         hook.id
                     ),
-                    _ => panic!("{} is not a function entry", hook.id),
+                    Entry::Jmp { resume, skip } => {
+                        assert_eq!(resume, hook.hook_va + hook.original.len(), "{}", hook.id);
+                        assert_eq!(skip, resume, "{}", hook.id);
+                    }
+                    Entry::Call => panic!("{} is a call entry", hook.id),
                 }
             }
         }
