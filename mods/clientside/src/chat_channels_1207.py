@@ -36,6 +36,13 @@ BUILDS = {
         "CHAT_BRANCH_VA": 0x14004F08A,
         "CHAT_BRANCH_ORIGINAL": bytes.fromhex("0f8451220000"),  # je 0x1400512E1
     },
+    # Build 2301: the same send-path branch at 0x14004F42A
+    # (`cmp byte [rdi+0x112a2],0` at 0x14004F423), `je 0x140051681`.
+    "2301": {
+        "SOURCE_SHA256": "ec7ed14379ee84d9fa2684b31b2817c207dcaa89b9f1ca7c01dda2d5c5a119d9",
+        "CHAT_BRANCH_VA": 0x14004F42A,
+        "CHAT_BRANCH_ORIGINAL": bytes.fromhex("0f8451220000"),  # je 0x140051681
+    },
     "2001": {
         "SOURCE_SHA256": _2001_SHA256,
         "CHAT_BRANCH_VA": 0x14004FBBC,
