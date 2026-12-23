@@ -1,15 +1,16 @@
 # Build 2301 (`2026122301`) - verification record
 
-Status on 2026-12-23 21:00: **`DEFAULT_ID` is still `2103`.** Every rung of the
-ladder below has passed on 2301, but a systematic audit of 2301 struct offsets
-against the game code is still running (`offsets.md` when it lands): three stale
-addresses were found by live runs alone today.
+Status on 2026-12-23 21:40: **`DEFAULT_ID` is `2301`.** Every rung of the ladder
+below has passed on 2301 and the systematic audit of 2301 struct offsets against
+the game code is in (`offsets.md`, `_re/offset_drift.py`: 24,370 aligned function
+pairs, no stale offset left). Three stale addresses were found by live runs alone
+today. The final gate - the user in game - is open.
 
 ## Ladder (`docs/tooling/UPDATING.md` section 9)
 
 | rung | result | evidence |
 |---|---|---|
-| 1 dry-run | `Verified 122 patches from 19 mod(s), skipped 1`, `caves 2301: 23 runtime-verified, 0 proposed`, `native: 18 hooks from 12 mods` | `v-trigger` has no 2301 table; `--no-native` applies 153 patches |
+| 1 dry-run | plain: `Verified 129 patches from 19 mod(s), skipped 1`, `native: 11 hooks from 9 mods`; `--native-mods all`: 122 patches, 18 hooks; `caves 2301: 23 runtime-verified, 0 proposed` | `v-trigger` has no 2301 table; `--no-native` applies 153 patches (not run live) |
 | runtime cave audit | 23 of 24 families zero from sign-in through Hub | `cave-audit.md`; `rdata_god_stub` held a relocated pointer and moved to `text_padding` |
 | 2 three menu launches | 3 of 3 alive after 40 s on the title screen (122 patches, 18 hooks), no dump | 20:05-20:08, `cc-verify\menu_launches.ps1` |
 | 3 `verify_ingame --build 2301` | **PASS** | see the runs below |
@@ -24,6 +25,7 @@ addresses were found by live runs alone today.
 | 20:17 | `75838ba` / `9725622` | **FAIL - crash**: `Pebble.exe.3708.dmp`, 18 s after the Hub join |
 | 20:42 | `3858150` / `9bd5002` | **PASS**: 200 poses after the join, max gap 1.0 s, no close, no dump; the server logged two `hub potling cycle 0 broadcast to 1 client(s) in hall` |
 | 20:54 | `fb8943a` / `9bd5002` | **PASS** with `--inject-marker --relay-marker '\u0001\u0011CA#00000000'`: the relay log shows the snowman marker and then the potling cycle injected into this client right after `joined hall`; 188 poses, no dump |
+| 21:21 | default flags (pebble-re `ec68306`, znw `aad21c3`) | **PASS**, plain launch (no `--native-mods`: 129 patches, 11 hooks) with the same two markers injected: 204 poses, max gap 1.03 s, no dump - the configuration a launch without options now selects |
 
 ## The crash and its fix
 

@@ -6,11 +6,13 @@ bytes, native hook manifests (`hook_va` / `original` / `resume_va`), cave and
 data addresses, the Rust source map and the per-module pseudocode. A new build
 invalidates all of it. This runbook is the order to re-derive it in.
 
-The **current build is 2103** - `C:\Users\User\AppData\Local\Temp\opencode\Pebble-2103\Pebble\Pebble.exe`,
-SHA-256 `3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada` -
-and every port targets it. **2001** (`2026122001`, SHA-256
-`25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`) is the
-**previous** build and 1602 is the one before it: their tables stay in the code
+The **current build is 2301** - `C:\Users\User\AppData\Local\Temp\opencode\Pebble-2301\Pebble\Pebble.exe`,
+SHA-256 `ec7ed14379ee84d9fa2684b31b2817c207dcaa89b9f1ca7c01dda2d5c5a119d9`, 54,808,064 bytes -
+and every port targets it (since 2026-12-23; `docs/builds/2301/verification.md`).
+**2103** (`2026122103`, SHA-256 `3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada`) is the
+**previous** build, **2001** (`2026122001`, SHA-256
+`25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`) the one before
+it and 1602 the base: their tables stay in the code
 because each mod's own constants are the 1602 base table, and `--build 2001` /
 `--build 1602` still run the old sets for tests. The 2001 port remains the
 worked example at the end; the 2103 port followed it and its per-mod evidence
@@ -23,10 +25,16 @@ The 2103 roster is complete: every default mod has a 2103 table except
 `_re/ghidra_proj_2103` (`python _re\ghidra.py --build 2103 ...`), the Binary
 Ninja working set under `%TEMP%\opencode\bn-2103\` and the Rust source map.
 
-**2301 status (2026-12-23):** build 2301 (`2026122301`, SHA-256 `ec7ed143...`,
-54,808,064 bytes) is registered in `mods/clientside/src/builds.py` and being
-ported; `DEFAULT_ID` stays **2103** until the in-game verification passes on
-2301.  Per-build material: the drift report
+**2301 (2026-12-23):** the whole ladder passed on it - dry-run (122 patches / 18
+hooks with `--native-mods all`, 129 / 11 on a plain launch), runtime cave audit,
+three menu launches, `verify_ingame` plain and with the snowman marker and the
+Hub potling cycle injected - and `DEFAULT_ID` is **2301**. The live runs found three
+stale addresses that table-level checks cannot see (the god flag, two allocator
+thunks, the potlings registry - the last one crashed the client), so
+`_re/offset_drift.py` now compares every 2301 struct offset with the game code
+(`docs/builds/2301/offsets.md`); re-run it for the next build. Per-build material:
+the verification record
+[`docs/builds/2301/verification.md`](../builds/2301/verification.md), the drift report
 [`docs/builds/2301/drift.md`](../builds/2301/drift.md), the port table
 [`pins.md`](../builds/2301/pins.md), the cave map
 [`caves.md`](../builds/2301/caves.md), the 2301 Rust source map

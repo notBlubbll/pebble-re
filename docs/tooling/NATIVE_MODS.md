@@ -273,7 +273,11 @@ any of them is still zero.
 Build 2301 (`2026122301`) carries the same eighteen hooks as per-build override
 files (`manifest/<mod>-2301.json`, `_2301` constants in the Rust sources; the
 port table is `docs/builds/2301/pins.md`). `--native-mods all` on 2301 gives
-`native: 18 hooks from 12 mods; byte patches: 122`.
+`native: 18 hooks from 12 mods; byte patches: 122`; a plain launch gives
+`native: 11 hooks from 9 mods; byte patches: 129` - the same eleven hooks that
+are default on 2103 (pebble-re `ec68306`, znw `aad21c3`), verified by
+`verify_ingame --build 2301 --inject-marker --relay-marker '\u0001\u0011CA#00000000'`
+(PASS). 2301 is the default build since pebble-re's `2301-default` commit.
 
 The first patched 2301 client ran on 2026-12-23 (throwaway account, parked
 window, server wire log and the game's own F2 screenshots as evidence):
@@ -290,7 +294,9 @@ window, server wire log and the game's own F2 screenshots as evidence):
 | `hub_portal.preview_hall` | `0x140481D83` | the Home portal's preview sphere and the other portals' previews draw in the Hub. |
 | `hub_speed.chat` | `jmp` @ `0x140078F1A` | `.speed 3` passes through to the server (`Speed is admin-only.` on a non-operator account). |
 | `hub_speed.stat`, `hub_night_vision.hall_effect`, `slash_prefix.tick` | `0x14034280D`, `0x140342816`, `0x14034281F` | ran for minutes in the Hub without a crash; their visible effects are not judged from a parked window. |
-| `hub_online_list_style.self_name`, `chat_notice.dispatch`, `hub_portal.record_a`, `hub_portal.record_b`, `hub_snowman.hall_gate`, `hub_snowman.rightclick` | - | installed, no crash; **not yet exercised** on 2301 (posted input cannot hold Tab; the snowman marker needs `verify_ingame --inject-marker`; no join notice, portal-destination rewrite or right-click happened in the run). |
+| `chat_notice.dispatch` | `jmp` @ `0x1403D3E31` | **proven**: the Hub potling cycle marker (injected by the relay) reached the potlings stub through this hook; the first run crashed on the stub's stale registry offset (znw `9bd5002`), the controlled re-run passed. |
+| `hub_snowman.hall_gate` | `0x1427188A0` | **proven**: the snowman marker injected by the relay after the Hub join; no crash, poses continue. |
+| `hub_online_list_style.self_name`, `hub_portal.record_a`, `hub_portal.record_b`, `hub_snowman.rightclick` | - | installed, no crash; **not yet exercised** on 2301 (posted input cannot hold Tab; no portal-destination rewrite or right-click happened in a run). |
 
 **Cave-placed state is shared state.** The Rust hooks read bytes that Python
 stubs own: the god flag lives at `STUB_ADDRESS + FLAG_OFFSET` of
@@ -302,8 +308,11 @@ now has a `god_mode.flag-address` check that compares, per build, the address
 the DLL exports with the Python table, and 2301 differential cases for both
 god-mode hooks (`god_mode.damage@2301`, `god_mode.chat@2301`). After moving a
 cave, or changing any address a hook shares with a stub, run
-`python -m _re.native_check --all`. Differential checks for the other sixteen
-hooks exist for 1602 and 2103 only; their 2301 seams are still to be written.
+`python -m _re.native_check --all`. Differential checks exist for every hook on
+1602, 2103 and 2301 since pebble-re `04707fc` (`python -m _re.native_check --all`).
+They compare the Rust seam with the Python table - which is not evidence that a
+struct offset is right: the potlings registry (below) matched its table and still
+crashed. `_re/offset_drift.py` compares offsets with the game code.
 
 ### 3.8 Displaced bytes must be position independent
 

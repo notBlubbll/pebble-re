@@ -39,8 +39,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ENV = "PEBBLE_BUILD"
-#: The build the launcher, verify_ingame and the docs target: 2103 is THE build.
-DEFAULT_ID = "2103"
+#: The build the launcher, verify_ingame and the docs target: 2301 is THE build
+#: (since 2026-12-23, when its verification ladder passed; 2103 is the previous
+#: build).
+DEFAULT_ID = "2301"
 #: The build a mod module's own constants were written for.  Per-build tables
 #: are overrides on top of it, so it stays 1602 whatever the default is.
 BASE_ID = "1602"
@@ -106,13 +108,13 @@ REGISTRY = {
     "2001": Build("2001", 2026122001,
                   "25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816",
                   1797801406, 54460928),
-    # 2103 is the default build: whole roster ported and verified in-game.
+    # 2103: whole roster ported and verified in-game (the default until 2301).
     "2103": Build("2103", 2026122103,
                   "3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada",
                   1797845317, 54910976),
-    # 2301 (2026-12-23, from Pebble-Windows-x64_2026122301.zip): registered
-    # first, ports follow - mods without a 2301 table are skipped, not built
-    # from another build's constants.
+    # 2301 (2026-12-23, from Pebble-Windows-x64_2026122301.zip) is the default
+    # build: docs/builds/2301/verification.md. Mods without a 2301 table are
+    # skipped, not built from another build's constants.
     "2301": Build("2301", 2026122301,
                   "ec7ed14379ee84d9fa2684b31b2817c207dcaa89b9f1ca7c01dda2d5c5a119d9",
                   1798014926, 54808064),
