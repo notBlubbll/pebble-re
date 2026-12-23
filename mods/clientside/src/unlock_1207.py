@@ -135,6 +135,7 @@ TPA_PATCHES = [
 # 0x142DF8B58, 755 items).
 _2001_SHA256 = "25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816"
 _2103_SHA256 = "3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada"
+_2301_SHA256 = "ec7ed14379ee84d9fa2684b31b2817c207dcaa89b9f1ca7c01dda2d5c5a119d9"
 
 BUILDS = {
     "2001": {
@@ -353,6 +354,123 @@ BUILDS = {
                 # friends panel: cmp byte [rax+0x6CF8],0 -> compare 0xFF
                 ("friends-panel-mirror-gate", 0x140412ECB,
                  b"\x80\xb8\xf8\x6c\x00\x00\x00", b"\x80\xb8\xf8\x6c\x00\x00\xff"),
+            ],
+        },
+    },
+    # ----------------------------------------------------------------------- #
+    # 2301 (2026122301) - same key set as 2103; every site re-identified in the
+    # 2301 code.  The client struct grew again and moved in several blocks:
+    #
+    #   creative_mode     0xB294 -> 0xFB9C   operator_flag    0xB297 -> 0xFB9F
+    #   creative latch    0xB295 -> 0xFB9D   time_permission  0x6852 -> 0xB062
+    #   test_owner        0x6730 -> 0xAF40   mirror_capability 0x6CF8 -> 0xB508
+    #   home mirror state 0x6D00 -> 0xB510
+    #
+    # The command dispatcher gates are byte-identical to 2103's (only the
+    # tested field operands moved), so each was confirmed by disassembling the
+    # branch and reading its `cmp` operand.
+    # ----------------------------------------------------------------------- #
+    "2301": {
+        "creative-unlocker": {
+            "SOURCE_SHA256": _2301_SHA256,
+            "SCALAR_PATCHES": [
+                # --- 2301 command dispatcher --------------------------------
+                # operator block: movzx eax,[rbx+0xFB9C]; cmp al,1; jne
+                ("operator-block-creative", 0x1403FF93F, b"\x75\x48", NOP2),
+                # cmp byte [rbx+0xFB9F],0; je
+                ("operator-block-flag", 0x1403FF948, b"\x74\x3F", NOP2),
+                # /day /night: cmp [rbx+0xFB9C],1; je time-permission check
+                ("day-night-creative", 0x1403FFEFB, b"\x74\x2E", b"\xEB\x2E"),
+                # /time /weather: cmp [rbx+0xFB9C],0; je skip
+                ("time-weather-mode", 0x1403FFF29, b"\x74\x2D", NOP2),
+                # /time /weather: cmp [rbx+0xB062],1; jne skip
+                ("time-weather-permission", 0x1403FFF32, b"\x75\x24", NOP2),
+                # /visit: cmp [rbx+0xB508],0; je dispatcher done
+                ("visit-mirror", 0x14040013D, b"\x0F\x84\x2C\x1F\x00\x00", NOP6),
+                # connected test realm: je 0x140400030 -> jmp 0x140400030
+                ("local-dispatch-in-test-realm", 0x1403FFF52,
+                 b"\x0F\x84\xD8\x00\x00\x00", b"\xE9\xD9\x00\x00\x00\x90"),
+                # --- 2301 creative inventory 0x14046C6F0 --------------------
+                # Gate branches to the silent deny block 0x14046C845, in
+                # order: [0xFB9C]!=1, [0x1A541]==0, [0x1A542]!=0, [0x108E0]!=0,
+                # [0xB768]!=-1, [0xB728]!=-1, [0xB748]!=-1, [0xAF41]!=0,
+                # [0xAF43]!=0, [0xFB9D]==1, test-realm helper false,
+                # [0xB510]==-1 (x2 paths), [0xB720]!=1, [0x92D8]==0,
+                # [0xFBA0]==0.
+                ("creative-inventory-gate-1", 0x14046C76E,
+                 b"\x0F\x85\xD1\x00\x00\x00", NOP6),
+                ("creative-inventory-gate-2", 0x14046C77B,
+                 b"\x0F\x84\xC4\x00\x00\x00", NOP6),
+                ("creative-inventory-gate-3", 0x14046C788,
+                 b"\x0F\x85\xB7\x00\x00\x00", NOP6),
+                ("creative-inventory-gate-4", 0x14046C795,
+                 b"\x0F\x85\xAA\x00\x00\x00", NOP6),
+                ("creative-inventory-gate-5", 0x14046C7A5,
+                 b"\x0F\x85\x9A\x00\x00\x00", NOP6),
+                ("creative-inventory-gate-6", 0x14046C7B5,
+                 b"\x0F\x85\x8A\x00\x00\x00", NOP6),
+                ("creative-inventory-gate-7", 0x14046C7C5, b"\x75\x7E", NOP2),
+                ("creative-inventory-gate-8", 0x14046C7CE, b"\x75\x75", NOP2),
+                ("creative-inventory-gate-9", 0x14046C7D7, b"\x75\x6C", NOP2),
+                ("creative-inventory-gate-10", 0x14046C7EC, b"\x74\x57", NOP2),
+                ("creative-inventory-gate-11", 0x14046C7FB, b"\x74\x48", NOP2),
+                # path A of the home/realm discriminant: jne continue -> jmp
+                ("creative-inventory-gate-12", 0x14046C80A,
+                 b"\x75\x0B", b"\xEB\x0B"),
+                # path B of the same discriminant
+                ("creative-inventory-gate-13", 0x14046C815, b"\x74\x2E", NOP2),
+                ("creative-inventory-gate-14", 0x14046C81E, b"\x75\x25", NOP2),
+                ("creative-inventory-gate-15", 0x14046C827, b"\x74\x1C", NOP2),
+                ("creative-inventory-gate-16", 0x14046C830, b"\x74\x13", NOP2),
+                # MINECART 0x13A
+                ("creative-inventory-hard-deny-1", 0x14046C89C,
+                 b"\x74\xA7", NOP2),
+                # WIZARD_HAT 0x27D: clear bit 0 of the hard-deny bitmap
+                # movabs rdx,0x8201580001 -> 0x8201580000
+                ("creative-inventory-hard-deny-2", 0x14046C885,
+                 b"\x48\xBA\x01\x00\x58\x01\x82\x00\x00\x00",
+                 b"\x48\xBA\x00\x00\x58\x01\x82\x00\x00\x00"),
+            ],
+            "CREATIVE_INVENTORY_FUNCTION": 0x14046C6F0,
+            # The table base the function loads (`lea r8,[rip+...]` at
+            # 0x14046C859 resolves to 0x142E27280; the 2103 constant is the
+            # same lea target there).  755 contiguous 0x60-byte entries.
+            "CREATIVE_INVENTORY_CATALOGUE": 0x142E27280,
+            "CREATIVE_INVENTORY_ITEM_COUNT": 755,
+            "CREATIVE_INVENTORY_GATES": [
+                0x14046C76E, 0x14046C77B, 0x14046C788, 0x14046C795,
+                0x14046C7A5, 0x14046C7B5, 0x14046C7C5, 0x14046C7CE,
+                0x14046C7D7, 0x14046C7EC, 0x14046C7FB, 0x14046C80A,
+                0x14046C815, 0x14046C81E, 0x14046C827, 0x14046C830,
+            ],
+        },
+        "test-realm": {
+            "SOURCE_SHA256": _2301_SHA256,
+            # /test handler 0x1401A2960: cmp byte [rcx+0xAF40],1; jne
+            "TEST_REALM_PATCHES": [
+                ("test-realm-owner-gate", 0x1401A2970, b"\x75\x14", NOP2),
+            ],
+        },
+        "tpa-unlocker": {
+            "SOURCE_SHA256": _2301_SHA256,
+            "TPA_PATCHES": [
+                # /tpa handler: cmp [rcx+0xB508],0; je
+                ("tpa-mirror-gate", 0x1401053CE, b"\x74\x0A", NOP2),
+                # /tpa send helper: cmp [rcx+0xB508],0; jne item check
+                ("tpa-send-helper-mirror-gate", 0x1401058E2,
+                 b"\x75\x18", b"\xEB\x18"),
+                # /visit helper: cmp [rcx+0xB508],1; jne
+                ("visit-helper-mirror-gate", 0x140105A8D,
+                 b"\x80\xB9\x08\xB5\x00\x00\x01\x75\x22", b"\x90" * 9),
+                # /home: cmp dword [rbx+0xB510],1; je
+                ("home-mirror-gate", 0x14040101B, b"\x74\x18", b"\xEB\x18"),
+                # friends panel: movzx r15d,byte [rax+0xB508] -> mov r15d,1
+                ("friends-panel-mirror-flag", 0x14040EC9C,
+                 b"\x44\x0F\xB6\xB8\x08\xB5\x00\x00",
+                 b"\x41\xBF\x01\x00\x00\x00\x90\x90"),
+                # friends panel: cmp byte [rax+0xB508],0 -> compare 0xFF
+                ("friends-panel-mirror-gate", 0x14041223B,
+                 b"\x80\xB8\x08\xB5\x00\x00\x00", b"\x80\xB8\x08\xB5\x00\x00\xFF"),
             ],
         },
     },

@@ -36,7 +36,7 @@ UNLOCK_OVERLAY_MODS = {
 }
 
 OVERLAY_EXES = {}
-for _build_id in ("2001", "2103"):
+for _build_id in ("2001", "2103", "2301"):
     _exe = builds.by_id(_build_id).find_exe()
     if _exe is not None and _exe.is_file() and hashlib.sha256(
             _exe.read_bytes()).hexdigest() == builds.by_id(_build_id).sha256:
@@ -188,6 +188,16 @@ class Build2001Tables(_OverlayTables, unittest.TestCase):
 
 class Build2103Tables(_OverlayTables, unittest.TestCase):
     BUILD_ID = "2103"
+
+
+class Build2301Tables(_OverlayTables, unittest.TestCase):
+    BUILD_ID = "2301"
+
+    def test_2301_table_copies_the_2103_key_set(self):
+        for mod, attr in UNLOCK_OVERLAY_MODS.items():
+            old = [name for name, *_ in getattr(builds.mod_table(unlock, "2103", mod), attr)]
+            new = [name for name, *_ in getattr(builds.mod_table(unlock, "2301", mod), attr)]
+            self.assertEqual(new, old, mod)
 
 
 if __name__ == "__main__":
