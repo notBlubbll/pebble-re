@@ -525,6 +525,46 @@ class ServerProtocol(unittest.TestCase):
         finally:
             other.close()
 
+    def test_put_work_is_reassembled_and_idempotent(self):
+        payload = json.dumps({"what": "Book", "title": "sub-test", "pages": ["hello"]},
+                             separators=(",", ":"))
+        blob = gzip.compress(payload.encode())
+        split = len(blob) // 2
+
+        def send_work(index, total, data):
+            self.wire.send({"type": "put_work", "local": 987654, "index": index,
+                            "total": total, "data": data})
+
+        path = Path(self.tmp.name) / f"works-{PLAYER}.json"
+        send_work(0, 2, base64.b64encode(blob[:split]).decode())
+        send_work(1, 2, base64.b64encode(blob[split:]).decode())
+        for _ in range(100):
+            if path.exists():
+                break
+            time.sleep(.05)
+        record = json.loads(path.read_text(encoding="utf-8"))["works"]["987654"]
+        self.assertEqual(record["payload"], payload)
+        revision = record["revision"]
+        # The client resends the same record until it is acknowledged.
+        send_work(0, 2, base64.b64encode(blob[:split]).decode())
+        send_work(1, 2, base64.b64encode(blob[split:]).decode())
+        time.sleep(.3)
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["works"]["987654"]["revision"],
+                         revision)
+        changed = json.dumps({"what": "Book", "title": "sub-test-2"})
+        send_work(0, 1, base64.b64encode(gzip.compress(changed.encode())).decode())
+        for _ in range(100):
+            record = json.loads(path.read_text(encoding="utf-8"))["works"]["987654"]
+            if record["revision"] == revision + 1:
+                break
+            time.sleep(.05)
+        self.assertEqual(record["payload"], changed)
+        # A malformed frame must not overwrite the stored work.
+        send_work(0, 1, "not base64!!")
+        time.sleep(.3)
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["works"]["987654"]["payload"],
+                         changed)
+
     def test_test_realm_pages_are_rejected_once_without_mutating_progress(self):
         payload = b'{"inventory":{"main":["synthetic stone"]}}'
         self.wire.send({"type": "save_progress", "index": 0, "total": 1,

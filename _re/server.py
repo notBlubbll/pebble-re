@@ -560,7 +560,6 @@ NEW_2001_MESSAGES = {
     "get_market": "request",
     "pantry_stock": "request",
     "fair_clay": "notify",
-    "put_work": "request",
     "fetch_work": "request",
     "open_work": "request",
     "create_traveler": "request",
@@ -1758,6 +1757,117 @@ def save_progress(ident, pages, total, slot="normal"):
     os.replace(tmp, progress_path(ident, slot))
     log(f"profile saved ({len(out)} pages, {len(data)} bytes, slot {slot})")
 
+# ---- personal works (2103 client put_work) ------------------------------
+# The 2103 client uploads its library works with put_work
+# {local, index, total, data}: local is the work id, data is a base64 piece of
+# ONE gzip stream, concatenated in index order (the same chunking save_progress
+# uses). The decoded JSON is a work page (e.g. {"what":"Book","title":...}).
+# The acknowledgement frame is NOT established yet: personal_saved is the
+# candidate ({operation, revision}) but the types of both values are unproven,
+# so nothing is answered (the client retries; storage is idempotent).
+WORK_MAX_CHUNKS = 256
+WORK_MAX_CHUNK_CHARS = 512 * 1024
+WORK_MAX_UPLOAD_CHARS = 4 * 1024 * 1024
+WORK_MAX_DECODED = 8 * 1024 * 1024
+WORK_MAX_PAYLOAD = 2 * 1024 * 1024
+WORK_MAX_PER_PLAYER = 256
+
+
+def works_path(ident):
+    return os.path.join(STATE, f"works-{ident}.json")
+
+
+def load_works(ident):
+    try:
+        with open(works_path(ident), encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict) or not isinstance(data.get("works"), dict):
+            raise ValueError("invalid works file")
+        return data
+    except FileNotFoundError:
+        return {"works": {}}
+
+
+def save_work(ident, work_id, payload):
+    """Store one work; an identical resend keeps the revision."""
+    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    with lock:
+        data = load_works(ident)
+        works = data["works"]
+        key = str(work_id)
+        record = works.get(key)
+        if record is not None and record.get("hash") == digest:
+            return record.get("revision", 0), False
+        if record is None and len(works) >= WORK_MAX_PER_PLAYER:
+            raise ValueError("work limit reached")
+        revision = (record or {}).get("revision", 0) + 1
+        works[key] = {"revision": revision, "hash": digest, "payload": payload}
+        tmp = works_path(ident) + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        os.replace(tmp, works_path(ident))
+        return revision, True
+
+
+def handle_put_work(state, msg):
+    ident = state.get("id")
+    if not ident:
+        return
+    local = msg.get("local")
+    index = msg.get("index")
+    total = msg.get("total")
+    data = msg.get("data")
+    uploads = state.setdefault("work_uploads", {})
+    if (type(local) is not int or local < 0 or type(index) is not int
+            or type(total) is not int or not 0 < total <= WORK_MAX_CHUNKS
+            or not 0 <= index < total or not isinstance(data, str)
+            or len(data) > WORK_MAX_CHUNK_CHARS):
+        if type(local) is int:
+            uploads.pop(local, None)
+        log(f"put_work rejected (malformed frame local={local} index={index} total={total})")
+        return
+    if index == 0:
+        uploads[local] = {"total": total, "parts": {}, "chars": 0}
+    upload = uploads.get(local)
+    if upload is None or upload["total"] != total:
+        uploads.pop(local, None)
+        log(f"put_work rejected (out-of-order chunk work={local})")
+        return
+    if index in upload["parts"]:
+        # The client resends whole records: an identical chunk is a retry,
+        # a conflicting one is corruption.
+        if upload["parts"][index] != data:
+            uploads.pop(local, None)
+            log(f"put_work rejected (conflicting chunk work={local} index={index})")
+        return
+    upload["parts"][index] = data
+    upload["chars"] += len(data)
+    if upload["chars"] > WORK_MAX_UPLOAD_CHARS:
+        uploads.pop(local, None)
+        log(f"put_work rejected (upload too large work={local})")
+        return
+    if len(upload["parts"]) < total:
+        return
+    uploads.pop(local, None)
+    try:
+        blob = b"".join(base64.b64decode(upload["parts"][i], validate=True)
+                        for i in range(total))
+        decoder = zlib.decompressobj(31)
+        raw = decoder.decompress(blob, WORK_MAX_DECODED + 1)
+        if len(raw) > WORK_MAX_DECODED or not decoder.eof or decoder.unused_data:
+            raise ValueError("invalid or oversized work stream")
+        text = raw.decode("utf-8")
+        if len(text) > WORK_MAX_PAYLOAD:
+            raise ValueError("work too large")
+        if not isinstance(json.loads(text), (dict, list)):
+            raise ValueError("work is not a JSON object or array")
+        revision, changed = save_work(ident, local, text)
+        log(f"put_work {'stored' if changed else 'unchanged'} work={local} "
+            f"revision={revision} bytes={len(text)}")
+    except (ValueError, zlib.error, UnicodeDecodeError, binascii.Error) as exc:
+        log(f"put_work rejected (work={local}): {exc!r}")
+
+
 def reset_profile(ident):
     """Wipe one account's game profile; the account and other players survive.
 
@@ -1785,6 +1895,7 @@ def reset_profile(ident):
         LAST_REALM_CACHE.pop(ident, None)
         for path in (player_path(ident), progress_path(ident),
                      progress_path(ident, "creative"), clipboard_path(ident),
+                     works_path(ident),
                      edits_path(home), legacy_edits_path(home),
                      props_path(home), heads_path(home)):
             try:
@@ -6734,6 +6845,8 @@ def handle(c, addr):
                     send(c, {"type": "pong", "nonce": pong_nonce(nonce)})
             elif t == "get_homes":
                 send(c, {"type": "homes", "list": homes_list()})
+            elif t == "put_work":
+                handle_put_work(state, msg)
             elif t in NEW_2001_MESSAGES:
                 log(f"  2001 {NEW_2001_MESSAGES[t]}: {t} "
                     f"{json.dumps(msg, separators=(',', ':'))[:200]}")
