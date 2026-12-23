@@ -444,6 +444,19 @@ They behave exactly like the Python stubs; the main `/` rewrite stays Python.
   `0x14033B87F` (resume `0x14033B886`), player position `0x19D9C`, yaw
   `0x19DC0`, pitch `0x19DC4`. The spectator byte (`0xB551` in 1602) has no
   evidenced 2001 location, so `/c` and `/s` do not clear it on that build.
+- **Build 2103 anchors:** chat-submit `0x1400788F0` (slash-prefix main hook
+  `0x14007896D`, native router `0x14007898B`, stock dispatcher call
+  `0x14007899A`), T-chat route `0x14004CE90`, plain send entry `0x14004D371`,
+  channel-chat send `0x14004F0EE` (tag `0x4C`) / untagged `0x14005130E` (tag
+  `0x49`), channel latch branch `0x14004F08A` (`client+0xC969`), outgoing
+  dispatcher `0x1407A1AF0`, mode apply `0x14038EC40`, fly capability
+  `0x1A389`, fly toggle `0x1A38A`, spectator latch `0xB295`, `0xB296`,
+  camera `0x19D90`. `/c` and `/s` clear `0x1A38A` but not `0xB295`/`0xB296`.
+  Spectator alone does not block chat (a 2103 client sent `channel_chat` while
+  the server had it in spectator); the block follows a death in spectator and
+  survives respawn - the known 2103 death-screen behaviour that `.rejoin`
+  exists for. See `docs/builds/2103/gamemode-spectator-chat.md` and
+  `.opencode-findings/2103/spectator-chat-gate.md`.
 
 ### Creative / gate unlock mods
 
