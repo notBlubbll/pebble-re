@@ -469,9 +469,18 @@ proven at its own instruction; never carry one delta to another block.
 | creative gate 15 field | 0x4AF8 | **0x92D8** | `cmp byte [rdx+0x92D8],0` |
 | pose-motion latch | 0xC69A | **0x10FD2** | `cmp byte [rcx+0x10FD2],0` in the pose builder (+0x4938) |
 | chat-channel latch | 0xC969 | **0x112A2** | `cmp byte [rdi+0x112A2],0` @ 0x14004F423 (+0x4938) |
+| spawn point / z | 0x19E44 / 0x19E4C | **0x19FFC / 0x1A004** | +0x1B8 (player block) |
+| respawn point / z | 0x19C4C / 0x19C54 | **0x19E04 / 0x19E0C** | +0x1B8 (player block) |
+| fly toggle byte | 0x19DF7 | **0x19FAF** | +0x1B8 (player block) |
+| coins | 0xD6F8 | **0x1958** | same 0xD6F0-block shift +0x4260 |
+| realm key ptr / len | 0x6D10 / 0x6D18 | **0xB520 / 0xB528** | `cmp dword [rsi+0xB510],-1; lea rcx,[rsi+0xB510] ... [rsi+0xB520]` |
+| mob container / ptr / len | 0x4C0 / 0x4D8 / 0x4E0 | **0x4C0 / 0x4D8 / 0x4E0** | unchanged at the mob spawner/drop callsite |
+| mob registry | 0xF820 | **0x3A80** | `lea rdx,[rbx+0x3A80]` passed to the spawner and to 0x1419256B0 (2103 0xF820 / 0x141A4DA10); below the container, re-check when summon is exercised |
+| critter collection | 0x186E8 | **0x18910** | `cmp byte [r9+0x1A541],0; jne; lea rcx,[r9+0x18910]` (2103 `[r9+0x186E8]`) |
 
-Open (not yet proven): mob container / registry, coins, spawn/respawn points,
-and the fields only the summon stub reads.
+Open (not yet proven): the 2301 ClientMessage `Ping` discriminant (inherited
+0x69) and the `hub-speed`/`hub-night-vision` state words in `.bss` (cave, pending
+the runtime audit).
 
 ### Hub-mod fields (2103 -> 2301)
 

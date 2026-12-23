@@ -494,6 +494,10 @@ CAVES = {
             "rdata_chat_notice", 0x142ED5E78, 0x140, ".rdata", status="proposed",
             note="0x140 run; the 2103 run at 0x142E86FD0 carries a base "
                  "relocation in 2301 and is unusable"),
+        "rdata_god_stub": Cave(
+            "rdata_god_stub", 0x142E68755, 0x1F3, ".rdata", status="proposed",
+            note="0x1F3 zero run; hosts god-mode's stub because the .reloc "
+                 "mapped tail is only 0x400 in 2301"),
     },
 }
 
