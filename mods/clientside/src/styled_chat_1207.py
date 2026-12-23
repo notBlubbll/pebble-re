@@ -356,6 +356,48 @@ _2103 = {
     "STYLE_WRITE_SLOT": 0x68,
 }
 
+# --------------------------------------------------------------------------- #
+# build 2301 (2026122301, SHA-256 ec7e...19d9) - see the BUILDS entry comment
+# for the evidence of every value.
+# --------------------------------------------------------------------------- #
+_2301 = {
+    "SOURCE_SHA256": "ec7ed14379ee84d9fa2684b31b2817c207dcaa89b9f1ca7c01dda2d5c5a119d9",
+    "HOOK": 0x14038DD4B,
+    "RESUME": 0x14038DD50,
+    "STUB_ADDRESS": 0x142ED5350,          # rdata_block + 0x37
+    "STUB_EXTRA_ADDRESS": 0x142ED5740,    # rdata_block + 0x427
+    # The allocator thunks swapped places in the 2301 re-link: the client
+    # calls 0x141AE8C70 to free (styled_chat 0x14038DDBC, printer 0x14032B2B7
+    # area) exactly where 2103 called DEALLOC 0x141AE7E40, so 0x141AE8C70 is
+    # DEALLOC and its neighbour 0x141AE8C80 (jmp 0x14259D330, the function
+    # that mallocs and copies) is ALLOC.  (The brief listed them the other
+    # way round; the call sites and the callee bodies say otherwise.)
+    "ALLOC": 0x141AE8C80,
+    "DEALLOC": 0x141AE8C70,
+    # chat Vec is client+0x192C0 cap / +0x192C8 ptr / +0x192D0 len:
+    # 0x14038DD34 `add rcx,[r14+0x192C8]` (the entry-append pointer), also
+    # 0x14038DD15/1C/50/66 and the printer 0x14032B27A/81/9D/B7.
+    "CHAT_VEC_PTR": 0x192C8,
+    "COLOR_PARSE_VA": 0x140D2C2E8,
+    "COLOR_PARSE_ORIGINAL": bytes.fromhex("7416"),
+    "COLOR_PARSE_PATCH": b"\x90\x90",
+    "GRADIENT_SELECTOR_ADDRESS": 0x1434211FF,   # last byte of tls_padding
+    "GRADIENT_STYLE_HOOK_VA": 0x140C8D2FE,
+    "GRADIENT_STYLE_HOOK_ORIGINAL": bytes.fromhex("c744246800000000"),
+    "GRADIENT_COLOR_HOOK_VA": 0x1406B7EE6,
+    "GRADIENT_COLOR_HOOK_ORIGINAL": bytes.fromhex("c644242eff"),
+    "GRADIENT_CAVE_ADDRESS": 0x14300743F,
+    "PRINTER_COPY_HOOK": 0x14032B2AF,
+    "PRINTER_COPY_ORIGINAL": bytes.fromhex("e8eca02f02"),
+    "PRINTER_TRAMPOLINE_ADDRESS": 0x142ED5EE2,  # rdata_chat_notice + 0x6A
+    "MEMCPY": 0x1426253A0,
+    "ROUNDF": 0x1426254F0,
+    "STYLE_RESUME": 0x140C8D306,
+    "PALETTE_RESUME": 0x1406B7F64,
+    "STYLE_SLOT": 0x1F0,
+    "STYLE_WRITE_SLOT": 0x68,
+}
+
 # The 2103 palette stub, assembled for GRADIENT_CAVE_ADDRESS + 0x41.  Same
 # logic as the 2001 one, but it returns the renderer's packed colour itself:
 # 2103 0x1406B2276 is followed by a colour-stop struct + call 0x140E95C90, and
@@ -384,26 +426,56 @@ _PALETTE_STUB_2103 = bytes.fromhex(
     "c883c801e98b0d69fd"
 )
 
+# The 2301 palette stub is the 2103 instruction stream re-linked to the 2301
+# cave.  The 2301 site is still the same shape: 0x1406B7EE6 builds a
+# colour-stop struct ([rsp+0x2c]..[rsp+0x34]) and calls 0x140CDFBB0, then
+# `shl eax,8; inc eax` and the epilogue `add rsp,0x68; ret` at 0x1406B7F64 -
+# so the stub still packs b<<24|g<<16|r<<8|1 itself and jumps to the epilogue.
+def _palette_fields(table):
+    """(label, opcode, rip-relative target, occurrence count) of a palette stub."""
+    cave = table["GRADIENT_CAVE_ADDRESS"]
+    return [
+        ("1.0f", bytes.fromhex("f30f1015"), cave + 0x1F, 1),
+        ("255.0f", bytes.fromhex("f30f1025"), cave + 0x23, 3),
+        ("selector", bytes.fromhex("0fb605"), table["GRADIENT_SELECTOR_ADDRESS"], 1),
+        ("table", bytes.fromhex("4c8d05"), cave + 0x241, 1),
+        ("roundf", bytes.fromhex("e8"), table["ROUNDF"], 3),
+        ("resume", bytes.fromhex("e9"), table["PALETTE_RESUME"], 1),
+    ]
 
-def _verify_palette_stub_2103(stub):
-    """Check every rip-relative field of the 2103 palette stub.
+
+def _relink_palette_stub(stub, old_table, new_table):
+    """Re-point every rip-relative field of a palette stub to another build."""
+    old_start = old_table["GRADIENT_CAVE_ADDRESS"] + 0x41
+    new_start = new_table["GRADIENT_CAVE_ADDRESS"] + 0x41
+    out = bytearray(stub)
+    for (label, opcode, old_target, _), (_, _, new_target, _) in zip(
+            _palette_fields(old_table), _palette_fields(new_table)):
+        found, at = 0, out.find(opcode)
+        while at != -1:
+            field = at + len(opcode)
+            if field + 4 <= len(out):
+                disp = struct.unpack_from("<i", out, field)[0]
+                if old_start + field + 4 + disp == old_target:
+                    struct.pack_into("<i", out, field, new_target - (new_start + field + 4))
+                    found += 1
+            at = out.find(opcode, at + 1)
+        if not found:
+            raise ValueError(f"no {label} site in the source palette stub")
+    return bytes(out)
+
+
+_PALETTE_STUB_2301 = _relink_palette_stub(_PALETTE_STUB_2103, _2103, _2301)
+
+
+def _verify_palette_stub(stub, table, build_id):
+    """Check every rip-relative field of a palette stub against its table.
 
     The stub is a hand-assembled blob with fixed rel32 fields; a cave move or a
     careless edit would otherwise only show up as wrong colours in game.
     """
-    cave = _2103["GRADIENT_CAVE_ADDRESS"]
-    start = cave + 0x41
-    # (label, opcode before the rel32, expected target, expected count).  A
-    # count of None means "every occurrence must resolve to the target".
-    fields = [
-        ("1.0f", bytes.fromhex("f30f1015"), cave + 0x1F, 1),
-        ("255.0f", bytes.fromhex("f30f1025"), cave + 0x23, 3),
-        ("selector", bytes.fromhex("0fb605"), _2103["GRADIENT_SELECTOR_ADDRESS"], 1),
-        ("table", bytes.fromhex("4c8d05"), cave + 0x241, 1),
-        ("roundf", bytes.fromhex("e8"), _2103["ROUNDF"], 3),
-        ("resume", bytes.fromhex("e9"), _2103["PALETTE_RESUME"], 1),
-    ]
-    for label, opcode, target, count in fields:
+    start = table["GRADIENT_CAVE_ADDRESS"] + 0x41
+    for label, opcode, target, count in _palette_fields(table):
         found, at = 0, stub.find(opcode)
         while at != -1:
             if at + len(opcode) + 4 <= len(stub):
@@ -412,7 +484,8 @@ def _verify_palette_stub_2103(stub):
                     found += 1
             at = stub.find(opcode, at + 1)
         if found != count:
-            raise ValueError(f"2103 palette stub has {found} {label} site(s), expected {count}")
+            raise ValueError(f"{build_id} palette stub has {found} {label} site(s), "
+                             f"expected {count}")
     for label, pattern, count in (
             ("t spill", bytes.fromhex("f30f11542428"), 1),
             ("t reload", bytes.fromhex("f30f10542428"), 3)):
@@ -421,9 +494,15 @@ def _verify_palette_stub_2103(stub):
             found += 1
             at = stub.find(pattern, at + 1)
         if found != count:
-            raise ValueError(f"2103 palette stub has {found} {label} site(s), expected {count}")
+            raise ValueError(f"{build_id} palette stub has {found} {label} site(s), "
+                             f"expected {count}")
     if len(stub) > 0x200:
-        raise ValueError("2103 palette stub does not fit before the palette table")
+        raise ValueError(f"{build_id} palette stub does not fit before the palette table")
+
+
+def _verify_palette_stub_2103(stub):
+    """The 2103 check, kept as the named entry point used by PATCHES.md."""
+    _verify_palette_stub(stub, _2103, "2103")
 
 
 def _make_stub_2103(address=_2103["STUB_ADDRESS"]):
@@ -491,6 +570,74 @@ def _make_printer_trampoline_2103():
     code += bytes.fromhex("488d542440")                   # lea rdx, [rsp+0x40]
     code += relative(b"\xe8", base + len(code), _2103["MEMCPY"])
     code += relative(b"\xe9", base + len(code), _2103["PRINTER_COPY_HOOK"] + 5)
+    return bytes(code)
+
+
+def _make_stub_2301(address=_2301["STUB_ADDRESS"]):
+    if address != _2301["STUB_ADDRESS"]:
+        raise ValueError("styled-chat 2301 stub is assembled for the fixed .rdata cave")
+    stub = bytearray(STUB)
+    if struct.unpack_from("<I", stub, 3)[0] != 0x13850:
+        raise ValueError("unexpected 1602 chat Vec displacement")
+    struct.pack_into("<I", stub, 3, _2301["CHAT_VEC_PTR"])
+    return _relink(stub, STUB_ADDRESS, address, (
+        (0xAE, ALLOC, _2301["ALLOC"]),
+        (0x119, ALLOC, _2301["ALLOC"]),
+        (0x1B7, DEALLOC, _2301["DEALLOC"]),
+        (0x1D3, DEALLOC, _2301["DEALLOC"]),
+        (0x219, RESUME, _2301["RESUME"]),
+    ))
+
+
+def _make_stub_extra_2301(address=_2301["STUB_EXTRA_ADDRESS"]):
+    if address != _2301["STUB_EXTRA_ADDRESS"]:
+        raise ValueError("styled-chat 2301 extra stub is assembled for the fixed .rdata cave")
+    return _relink(_STUB_EXTRA, STUB_EXTRA_ADDRESS, address, (
+        (0x7E, ALLOC, _2301["ALLOC"]),
+        (0xBE, ALLOC, _2301["ALLOC"]),
+    ))
+
+
+def _make_gradient_code_2301():
+    """Re-link the style hook and append the 2301 palette stub and table."""
+    base = _2301["GRADIENT_CAVE_ADDRESS"]
+    _verify_palette_stub(_PALETTE_STUB_2301, _2301, "2301")
+    style = bytearray(_relink(_STYLE_HOOK, GRADIENT_CAVE_ADDRESS, base, (
+        (0x12, GRADIENT_SELECTOR_ADDRESS, _2301["GRADIENT_SELECTOR_ADDRESS"]),
+        (0x1B, 0x1407F28F3, _2301["STYLE_RESUME"]),
+    )))
+    if style[0:3] != bytes.fromhex("c74424"):
+        raise ValueError("unexpected style hook original")
+    style[3] = _2301["STYLE_WRITE_SLOT"] & 0xFF
+    if style[8:12] != bytes.fromhex("0fb68424"):
+        raise ValueError("unexpected style-byte read in the style hook")
+    struct.pack_into("<I", style, 12, _2301["STYLE_SLOT"])
+    head = bytes(style).ljust(0x41, b"\0")
+    head = head[:0x1F] + struct.pack("<ff", 1.0, 255.0) + head[0x27:]
+    return head + _PALETTE_STUB_2301.ljust(0x200, b"\0") + _GRADIENT_TABLE
+
+
+def _make_gradient_style_patch_2301():
+    return relative(b"\xe9", _2301["GRADIENT_STYLE_HOOK_VA"],
+                    _2301["GRADIENT_CAVE_ADDRESS"]) + b"\x90" * 3
+
+
+def _make_gradient_color_patch_2301():
+    return relative(b"\xe9", _2301["GRADIENT_COLOR_HOOK_VA"],
+                    _2301["GRADIENT_CAVE_ADDRESS"] + 0x41)
+
+
+def _make_hook_jump_2301():
+    return relative(b"\xe9", _2301["HOOK"], _2301["STUB_ADDRESS"])
+
+
+def _make_printer_trampoline_2301():
+    base = _2301["PRINTER_TRAMPOLINE_ADDRESS"]
+    code = bytearray(bytes.fromhex("c74424780000ff00"))   # [rsp+0x78] = 0x00ff0000
+    code += bytes.fromhex("41b8b8000000")                 # mov r8d, 0xb8
+    code += bytes.fromhex("488d542440")                   # lea rdx, [rsp+0x40]
+    code += relative(b"\xe8", base + len(code), _2301["MEMCPY"])
+    code += relative(b"\xe9", base + len(code), _2301["PRINTER_COPY_HOOK"] + 5)
     return bytes(code)
 
 
@@ -586,5 +733,71 @@ BUILDS = {
         "MEMCPY": _2103["MEMCPY"],
         "make_stub": _make_stub_2103,
         "make_hook_jump": _make_hook_jump_2103,
+    },
+    # --------------------------------------------------------------------- #
+    # 2301 (2026122301, SHA-256 ec7ed143...19d9)
+    #
+    # Evidence (pristine 2301 exe):
+    #   * entry append function (inside the 2301 game.rs function
+    #     0x14037E1A0): `imul rcx,r12,0xb8; add rcx,[r14+0x192C8]; lea
+    #     rdx,[rsp+0x40]; mov r8d,0xb8; call 0x1426253A0; lea rdx,[r12+1];
+    #     mov [r14+0x192D0],rdx` - HOOK=0x14038DD4B (original 49 8d 54 24 01),
+    #     RESUME=0x14038DD50, chat Vec client+0x192C0/0x192C8/0x192D0 (entry
+    #     still 0xB8 bytes; the Vec moved +0x1B8 from 2103's 0x19108/10/18).
+    #   * ALLOC/DEALLOC: 0x141AE8C70 `jmp 0x14259D300` (push rbp/rsi; mov
+    #     rsi,rcx; cmp r8,0x11; ... call free-like 0x14253A010) is the
+    #     deallocator the styled_chat function calls at 0x14038DDBC right after
+    #     the hook (2103 called its DEALLOC 0x141AE7E40 there); 0x141AE8C80
+    #     `jmp 0x14259D330` (calls malloc-like 0x1425C93A0, returns the pointer
+    #     in rax and stores the header at ptr-8) is the allocator.
+    #   * color-parse gate: 0x140D2C2E8 `74 16 je` after `cmp byte
+    #     [rsp+0x210],0`, then `cmp r9d,0xa7 / jne` - the same two-test gate.
+    #   * gradient style hook: 0x140C8D2FE `c7 44 24 68 00..` in the
+    #     chat_style.rs function 0x140C8CCB0; the style byte is
+    #     [rsp+0x1F0] (read at 0x140C8CE29, and 0x140C8CE3C jumps to the hook
+    #     when style != 1), the same slots as 2103.  STYLE_RESUME=0x140C8D306.
+    #   * gradient color hook: 0x1406B7EE6 `c6 44 24 2e ff` in the 2301
+    #     gradient interpolator 0x1406B78C0; it builds the colour-stop struct
+    #     at [rsp+0x2c..0x34] and calls 0x140CDFBB0, then the epilogue at
+    #     PALETTE_RESUME=0x1406B7F64 (`add rsp,0x68; ret`).
+    #   * roundf thunk 0x1426254F0: `jmp [0x14341CA18]` (import roundf).
+    #   * printer copy: 0x14032B2AF `call 0x1426253A0` after `lea
+    #     rdx,[rsp+0x40]; mov r8d,0xb8` (the printer is 0x14032B0A0); the
+    #     trampoline's original memcpy target is the same 0x1426253A0.
+    #   * stub / stub-extra / gradient code / selector / trampoline caves:
+    #     zero runs at rdata_block+0x37, rdata_block+0x427,
+    #     rdata_gradient+0, tls_padding+0x1EF and rdata_chat_notice+0x6A.
+    # --------------------------------------------------------------------- #
+    "2301": {
+        "SOURCE_SHA256": _2301["SOURCE_SHA256"],
+        "HOOK": _2301["HOOK"],
+        "RESUME": _2301["RESUME"],
+        "STUB_ADDRESS": _2301["STUB_ADDRESS"],
+        "STUB_EXTRA_ADDRESS": _2301["STUB_EXTRA_ADDRESS"],
+        "ALLOC": _2301["ALLOC"],
+        "DEALLOC": _2301["DEALLOC"],
+        "COLOR_PARSE_VA": _2301["COLOR_PARSE_VA"],
+        "COLOR_PARSE_ORIGINAL": _2301["COLOR_PARSE_ORIGINAL"],
+        "COLOR_PARSE_PATCH": _2301["COLOR_PARSE_PATCH"],
+        "GRADIENT_SELECTOR_ADDRESS": _2301["GRADIENT_SELECTOR_ADDRESS"],
+        "GRADIENT_STYLE_HOOK_VA": _2301["GRADIENT_STYLE_HOOK_VA"],
+        "GRADIENT_STYLE_HOOK_ORIGINAL": _2301["GRADIENT_STYLE_HOOK_ORIGINAL"],
+        "GRADIENT_STYLE_HOOK_PATCH": _make_gradient_style_patch_2301(),
+        "GRADIENT_COLOR_HOOK_VA": _2301["GRADIENT_COLOR_HOOK_VA"],
+        "GRADIENT_COLOR_HOOK_ORIGINAL": _2301["GRADIENT_COLOR_HOOK_ORIGINAL"],
+        "GRADIENT_COLOR_HOOK_PATCH": _make_gradient_color_patch_2301(),
+        "GRADIENT_CAVE_ADDRESS": _2301["GRADIENT_CAVE_ADDRESS"],
+        "STUB": _make_stub_2301(),
+        "_STUB_EXTRA": _make_stub_extra_2301(),
+        "GRADIENT_CODE": _make_gradient_code_2301(),
+        "PRINTER_COPY_HOOK": _2301["PRINTER_COPY_HOOK"],
+        "PRINTER_COPY_ORIGINAL": _2301["PRINTER_COPY_ORIGINAL"],
+        "PRINTER_TRAMPOLINE_ADDRESS": _2301["PRINTER_TRAMPOLINE_ADDRESS"],
+        "PRINTER_COPY_PATCH": relative(b"\xe9", _2301["PRINTER_COPY_HOOK"],
+                                       _2301["PRINTER_TRAMPOLINE_ADDRESS"]),
+        "PRINTER_TRAMPOLINE": _make_printer_trampoline_2301(),
+        "MEMCPY": _2301["MEMCPY"],
+        "make_stub": _make_stub_2301,
+        "make_hook_jump": _make_hook_jump_2301,
     },
 }

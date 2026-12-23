@@ -23,6 +23,8 @@ CFG = {
         "gradient": 0x14278ED7F, "gradient_end": 0x14278F038,
         "vec_cap": 0x13848, "vec_ptr": 0x13850, "vec_len": 0x13858,
         "style_slot": 0x210,
+        "style_resume": 0x1407F28F3,
+        "roundf": 0x1422A2B28, "palette_resume": 0x1404C0D25,
     },
     "2001": {
         "regions": ((0x142600000, 0x200000), (0x140387000, 0x2000),
@@ -32,7 +34,9 @@ CFG = {
         "extra": 0x142710150, "extra_end": 0x142710150 + 258,
         "gradient": 0x142FBC47F, "gradient_end": 0x142FBC47F + 697,
         "vec_cap": 0x19200, "vec_ptr": 0x19208, "vec_len": 0x19210,
-        "style_slot": 0x210, "roundf": 0x1425E0CB0, "palette_resume": 0x1404C0D25,
+        "style_slot": 0x210,
+        "style_resume": 0x140AE5903,
+        "roundf": 0x1425E0CB0, "palette_resume": 0x1406A97C5,
     },
     "2103": {
         "regions": ((0x142EC3000, 0x2000), (0x14038E000, 0x2000),
@@ -42,7 +46,21 @@ CFG = {
         "extra": 0x142EC3E38, "extra_end": 0x142EC3E38 + 258,
         "gradient": 0x1430213FF, "gradient_end": 0x1430213FF + 697,
         "vec_cap": 0x19108, "vec_ptr": 0x19110, "vec_len": 0x19118,
-        "style_slot": 0x1F0, "roundf": 0x142644528, "palette_resume": 0x1406B22F4,
+        "style_slot": 0x1F0,
+        "style_resume": 0x140D504B6,
+        "roundf": 0x142644528, "palette_resume": 0x1406B22F4,
+    },
+    "2301": {
+        "regions": ((0x142ED5000, 0x2000), (0x14038D000, 0x2000),
+                    (0x141AE8000, 0x2000), (0x30000000, 0x10000),
+                    (0x50000000, 0x20000)),
+        "stub": 0x142ED5350, "stub_end": 0x142ED5350 + 544,
+        "extra": 0x142ED5740, "extra_end": 0x142ED5740 + 258,
+        "gradient": 0x14300743F, "gradient_end": 0x14300743F + 697,
+        "vec_cap": 0x192C0, "vec_ptr": 0x192C8, "vec_len": 0x192D0,
+        "style_slot": 0x1F0,
+        "style_resume": 0x140C8D306,
+        "roundf": 0x1426254F0, "palette_resume": 0x1406B7F64,
     },
 }
 
@@ -191,15 +209,16 @@ class StyledChatStubTests(unittest.TestCase):
             with self.subTest(build=build):
                 table = self.table(build)
                 cave = table.GRADIENT_CAVE_ADDRESS
-                resume = table._2001["STYLE_RESUME"] if build == "2001" else 0x1407F28F3
-                if build == "2103":
-                    resume = table._2103["STYLE_RESUME"]
+                resume = cfg["style_resume"]
                 machine = Uc(UC_ARCH_X86, UC_MODE_64)
                 machine.mem_map(cave & ~0xfff, 0x3000)
                 machine.mem_map(table.GRADIENT_SELECTOR_ADDRESS & ~0xfff, 0x1000)
                 machine.mem_map(resume & ~0xfff, 0x1000)
                 machine.mem_write(cave, table.GRADIENT_CODE)
                 machine.mem_write(table.GRADIENT_SELECTOR_ADDRESS, b"\x00")
+                # The resume page is a landing pad only: a `ret` there keeps
+                # the block translatable (a zero page runs off its end).
+                machine.mem_write(resume, b"\xc3")
                 stack = cave + 0x2000
                 machine.reg_write(UC_X86_REG_RSP, stack)
                 machine.mem_write(stack + cfg["style_slot"], b"\x05")
@@ -221,16 +240,14 @@ class StyledChatStubTests(unittest.TestCase):
             with self.subTest(build=build):
                 table = self.table(build)
                 cave = table.GRADIENT_CAVE_ADDRESS
-                roundf = table._2001["ROUNDF"] if build == "2001" else 0x1422A2B28
-                resume = table._2001["PALETTE_RESUME"] if build == "2001" else 0x1404C0D25
-                if build == "2103":
-                    roundf = table._2103["ROUNDF"]
-                    resume = table._2103["PALETTE_RESUME"]
+                roundf = cfg["roundf"]
+                resume = cfg["palette_resume"]
                 machine = Uc(UC_ARCH_X86, UC_MODE_64)
                 machine.mem_map(cave & ~0xfff, 0x3000)
                 machine.mem_map(table.GRADIENT_SELECTOR_ADDRESS & ~0xfff, 0x1000)
                 machine.mem_map(roundf & ~0xfff, 0x1000)
                 machine.mem_map(resume & ~0xfff, 0x1000)
+                machine.mem_write(resume, b"\xc3")   # landing pad, see above
                 machine.mem_write(cave, table.GRADIENT_CODE)
                 machine.mem_write(table.GRADIENT_SELECTOR_ADDRESS, b"\x03")
                 if build == "1602":
@@ -270,7 +287,8 @@ class StyledChatStubTests(unittest.TestCase):
             UC_X86_REG_R8, UC_X86_REG_RCX, UC_X86_REG_RDX, UC_X86_REG_RIP,
         )
         for build, shift in (("2001", 0), ("2001", 0x10000000),
-                             ("2103", 0), ("2103", 0x10000000)):
+                             ("2103", 0), ("2103", 0x10000000),
+                             ("2301", 0), ("2301", 0x10000000)):
             with self.subTest(build=build, shift=hex(shift)):
                 table = self.table(build)
                 tramp = table.PRINTER_TRAMPOLINE_ADDRESS + shift
