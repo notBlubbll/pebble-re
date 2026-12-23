@@ -62,6 +62,17 @@ class SelectTests(unittest.TestCase):
     def test_empty_is_off(self):
         self.assertEqual(native_mods.select([], FIXTURE), [])
 
+    def test_group_id_selects_every_hook_of_the_group(self):
+        manifest = {"hooks": [
+            {"id": "g.one", "mod": "demo", "entry": "call",
+             "group": "demo.probe", "exclude_patches": []},
+            {"id": "g.two", "mod": "demo", "entry": "call",
+             "group": "demo.probe", "exclude_patches": []},
+            {"id": "other", "mod": "demo", "entry": "call", "exclude_patches": []},
+        ]}
+        chosen = native_mods.select(["demo.probe"], manifest)
+        self.assertEqual([hook["id"] for hook in chosen], ["g.one", "g.two"])
+
     def test_unknown_hook_is_rejected(self):
         with self.assertRaisesRegex(native_mods.NativeModError, "unknown native mod hook"):
             native_mods.select(["no.such.hook"], FIXTURE)

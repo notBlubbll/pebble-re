@@ -13,7 +13,9 @@
     "skip_export": "PEBBLE_SKIP_PROFILE_SAVE_CAPTURE_2103",
     "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_CAPTURE_2103",
     "exclude_patches": [],
-    "builds": ["2103"],
+    "builds": [
+      "2103"
+    ],
     "description": "2103 mid-function hook at 0x14024D8D9 (mov rbx,[rsp+0xbe0], right after the progress serializer 0x14133A210 in the checkpoint path). Reads the serialized progress String (cap at rsp+0xbe0, ptr at +0xbe8, len at +0xbf0; cap -1 is Err), and when the JSON changed stores it as a pending save: gzip stored-deflate, base64, 7500-char pages, one length-prefixed save_progress frame per page."
   },
   {
@@ -30,7 +32,99 @@
     "skip_export": "PEBBLE_SKIP_PROFILE_SAVE_SEND_2103",
     "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_SEND_2103",
     "exclude_patches": [],
-    "builds": ["2103"],
+    "builds": [
+      "2103"
+    ],
     "description": "2103 mid-function hook at 0x141211DD0, the ClientMessage JSON serializer entry (mov rax,[rcx]; sub rax,3; jmp [0x142E25030+rax*4]); displaced prologue push r15; push r14; push r12 is position independent. Only when the caller's return address ([rsp]) is one of the six known serializer call sites and the message tag is pose_motion (96) does it serialize one save_progress page through the same dispatch and skip to the epilogue retn (0x141216D3E) instead of the pose; every other call continues the original."
+  },
+  {
+    "id": "profile_save.probe.checkpoint_worker",
+    "default": false,
+    "explicit_only": true,
+    "group": "profile_save.probe",
+    "mod": "profile-save",
+    "hook_va": "0x14024B360",
+    "original": "41574156415541545657",
+    "entry": "function",
+    "resume_va": "0x14024b36c",
+    "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_CHECKPOINT_WORKER",
+    "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_CHECKPOINT_WORKER",
+    "exclude_patches": [],
+    "builds": [
+      "2103"
+    ],
+    "description": "2103 function-entry counting probe at 0x14024B360 (the save worker that contains the serializer call at 0x14024D8D4 (round 3: capture hook there never ran)); displaced prologue push r15;r14;r13;r12;rsi;rdi is position independent, the handler only increments an AtomicU64 and continues."
+  },
+  {
+    "id": "profile_save.probe.connection_worker",
+    "default": false,
+    "explicit_only": true,
+    "group": "profile_save.probe",
+    "mod": "profile-save",
+    "hook_va": "0x1411EFB10",
+    "original": "41574156415541545657",
+    "entry": "function",
+    "resume_va": "0x1411efb1c",
+    "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_CONNECTION_WORKER",
+    "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_CONNECTION_WORKER",
+    "exclude_patches": [],
+    "builds": [
+      "2103"
+    ],
+    "description": "2103 function-entry counting probe at 0x1411EFB10 (the other caller of the profile serializer (0x1411F05F6), in the multiplayer/connection code); displaced prologue push r15;r14;r13;r12;rsi;rdi is position independent, the handler only increments an AtomicU64 and continues."
+  },
+  {
+    "id": "profile_save.probe.checkpoint",
+    "default": false,
+    "explicit_only": true,
+    "group": "profile_save.probe",
+    "mod": "profile-save",
+    "hook_va": "0x1402499A0",
+    "original": "41574156415541545657",
+    "entry": "function",
+    "resume_va": "0x1402499ac",
+    "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_CHECKPOINT",
+    "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_CHECKPOINT",
+    "exclude_patches": [],
+    "builds": [
+      "2103"
+    ],
+    "description": "2103 function-entry counting probe at 0x1402499A0 (the checkpoint path that calls the journal writer at 0x140249FD1); displaced prologue push r15;r14;r13;r12;rsi;rdi is position independent, the handler only increments an AtomicU64 and continues."
+  },
+  {
+    "id": "profile_save.probe.journal",
+    "default": false,
+    "explicit_only": true,
+    "group": "profile_save.probe",
+    "mod": "profile-save",
+    "hook_va": "0x141341780",
+    "original": "41574156415541545657",
+    "entry": "function",
+    "resume_va": "0x14134178c",
+    "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_JOURNAL",
+    "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_JOURNAL",
+    "exclude_patches": [],
+    "builds": [
+      "2103"
+    ],
+    "description": "2103 function-entry counting probe at 0x141341780 (the edit-journal writer itself (callers 0x140249FD1, 0x140255765, 0x1403D53DC)); displaced prologue push r15;r14;r13;r12;rsi;rdi is position independent, the handler only increments an AtomicU64 and continues."
+  },
+  {
+    "id": "profile_save.probe.save_worker",
+    "default": false,
+    "explicit_only": true,
+    "group": "profile_save.probe",
+    "mod": "profile-save",
+    "hook_va": "0x140255360",
+    "original": "41574156415541545657",
+    "entry": "function",
+    "resume_va": "0x14025536c",
+    "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_SAVE_WORKER",
+    "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_SAVE_WORKER",
+    "exclude_patches": [],
+    "builds": [
+      "2103"
+    ],
+    "description": "2103 function-entry counting probe at 0x140255360 (the second journal-writer caller (0x140255765)); displaced prologue push r15;r14;r13;r12;rsi;rdi is position independent, the handler only increments an AtomicU64 and continues."
   }
 ]

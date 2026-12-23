@@ -43,7 +43,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::game;
-use crate::{Entry, Hook, JmpContext, ACTION_CONTINUE, ACTION_SKIP};
+use crate::{Context, Entry, Hook, JmpContext, ACTION_CALL_ORIGINAL, ACTION_CONTINUE, ACTION_SKIP};
 
 pub const MOD_NAME: &str = "profile-save";
 
@@ -333,6 +333,84 @@ pub static PEBBLE_PROFILE_SAVE_DBG_LAST_RET: AtomicU64 = AtomicU64::new(0);
 /// Tag read from the last allow-listed message.
 #[no_mangle]
 pub static PEBBLE_PROFILE_SAVE_DBG_LAST_TAG: AtomicU64 = AtomicU64::new(0);
+/// Module base of the last send-hook call (add to a hook VA to get the live
+/// address; subtract from [`PEBBLE_PROFILE_SAVE_DBG_LAST_RET`] for its RVA).
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_MODULE_BASE: AtomicU64 = AtomicU64::new(0);
+/// Send-hook calls whose return address is NOT in the allow-list.
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_DBG_SEND_NOT_ALLOWED: AtomicU64 = AtomicU64::new(0);
+
+// ------------------------------------------------------------------------- //
+// probes: one opt-in hook per candidate site, counting only
+// ------------------------------------------------------------------------- //
+//
+// Static reasoning about which save path runs live was wrong twice, so these
+// prove it from a live run instead.  Each is a function-entry hook on a
+// position-independent prologue (`push r15; push r14; push r13; push r12;
+// push rsi; push rdi`) returning ACTION_CALL_ORIGINAL: it changes nothing but
+// an AtomicU64.  `"group": "profile_save.probe"` in the manifest lets one id
+// select them all.
+
+macro_rules! probe {
+    ($counter:ident, $handler:ident, $tramp:ident, $tramp_export:ident, $original:ident) => {
+        #[no_mangle]
+        pub static $counter: AtomicU64 = AtomicU64::new(0);
+        #[no_mangle]
+        pub static $original: AtomicU64 = AtomicU64::new(0);
+        #[no_mangle]
+        pub unsafe extern "C" fn $handler(_ctx: *mut Context, _client: *mut u8) -> u32 {
+            $counter.fetch_add(1, Ordering::Relaxed);
+            ACTION_CALL_ORIGINAL
+        }
+        extern "C" {
+            fn $tramp();
+        }
+        #[no_mangle]
+        pub static $tramp_export: unsafe extern "C" fn() = $tramp;
+        crate::pebble_trampoline!($tramp, $handler, $original);
+    };
+}
+
+/// Prologue shared by every probed function (`push r15..rdi`, 12 bytes).
+pub const PROBE_PUSHES_2103: &[u8] =
+    &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57];
+
+probe!(
+    PEBBLE_PROFILE_SAVE_PROBE_CHECKPOINT_WORKER,
+    pebble_handler_profile_save_probe_checkpoint_worker,
+    pebble_tramp_profile_save_probe_checkpoint_worker,
+    PEBBLE_TRAMP_PROFILE_SAVE_PROBE_CHECKPOINT_WORKER,
+    PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_CHECKPOINT_WORKER
+);
+probe!(
+    PEBBLE_PROFILE_SAVE_PROBE_CONNECTION_WORKER,
+    pebble_handler_profile_save_probe_connection_worker,
+    pebble_tramp_profile_save_probe_connection_worker,
+    PEBBLE_TRAMP_PROFILE_SAVE_PROBE_CONNECTION_WORKER,
+    PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_CONNECTION_WORKER
+);
+probe!(
+    PEBBLE_PROFILE_SAVE_PROBE_CHECKPOINT,
+    pebble_handler_profile_save_probe_checkpoint,
+    pebble_tramp_profile_save_probe_checkpoint,
+    PEBBLE_TRAMP_PROFILE_SAVE_PROBE_CHECKPOINT,
+    PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_CHECKPOINT
+);
+probe!(
+    PEBBLE_PROFILE_SAVE_PROBE_JOURNAL,
+    pebble_handler_profile_save_probe_journal,
+    pebble_tramp_profile_save_probe_journal,
+    PEBBLE_TRAMP_PROFILE_SAVE_PROBE_JOURNAL,
+    PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_JOURNAL
+);
+probe!(
+    PEBBLE_PROFILE_SAVE_PROBE_SAVE_WORKER,
+    pebble_handler_profile_save_probe_save_worker,
+    pebble_tramp_profile_save_probe_save_worker,
+    PEBBLE_TRAMP_PROFILE_SAVE_PROBE_SAVE_WORKER,
+    PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_SAVE_WORKER
+);
 
 #[link(name = "kernel32")]
 extern "system" {
@@ -501,9 +579,11 @@ pub unsafe extern "C" fn pebble_handler_profile_save_send(
     if base == 0 || state.rsp == 0 {
         return ACTION_CONTINUE;
     }
+    PEBBLE_PROFILE_SAVE_DBG_MODULE_BASE.store(base as u64, Ordering::Relaxed);
     let ret = *((state.rsp as usize) as *const usize);
     PEBBLE_PROFILE_SAVE_DBG_LAST_RET.store(ret as u64, Ordering::Relaxed);
     if !return_allowed(base, ret) {
+        PEBBLE_PROFILE_SAVE_DBG_SEND_NOT_ALLOWED.fetch_add(1, Ordering::Relaxed);
         return ACTION_CONTINUE;
     }
     PEBBLE_PROFILE_SAVE_DBG_SEND_ALLOWED.fetch_add(1, Ordering::Relaxed);
@@ -576,6 +656,21 @@ crate::pebble_jmp_trampoline!(
     PEBBLE_SKIP_PROFILE_SAVE_SEND_2103
 );
 
+/// One counting-only probe hook: function entry, shared PI prologue.
+fn probe_hook(id: &'static str, hook_va: usize, trampoline_export: &'static str) -> Hook {
+    Hook {
+        id,
+        mod_name: MOD_NAME,
+        hook_va,
+        original: PROBE_PUSHES_2103,
+        entry: Entry::Function {
+            resume: hook_va + PROBE_PUSHES_2103.len(),
+        },
+        trampoline_export,
+        exclude_patches: &[],
+    }
+}
+
 pub fn registry() -> Vec<Hook> {
     vec![
         Hook {
@@ -602,6 +697,31 @@ pub fn registry() -> Vec<Hook> {
             trampoline_export: "PEBBLE_TRAMP_PROFILE_SAVE_SEND_2103",
             exclude_patches: &[],
         },
+        probe_hook(
+            "profile_save.probe.checkpoint_worker",
+            0x14024B360,
+            "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_CHECKPOINT_WORKER",
+        ),
+        probe_hook(
+            "profile_save.probe.connection_worker",
+            0x1411EFB10,
+            "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_CONNECTION_WORKER",
+        ),
+        probe_hook(
+            "profile_save.probe.checkpoint",
+            0x1402499A0,
+            "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_CHECKPOINT",
+        ),
+        probe_hook(
+            "profile_save.probe.journal",
+            0x141341780,
+            "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_JOURNAL",
+        ),
+        probe_hook(
+            "profile_save.probe.save_worker",
+            0x140255360,
+            "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_SAVE_WORKER",
+        ),
     ]
 }
 

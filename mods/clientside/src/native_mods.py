@@ -566,7 +566,8 @@ def select(ids, manifest=None, build=None):
     silently missing hook. A hook marked ``"explicit_only": true`` is never
     selected by ``all``: it must be named (``--native-mods a,b``), which is
     where unproven or position-dependent hooks stay until they are proven
-    in game.
+    in game. An id that is not a hook id but a hook ``group`` selects every
+    hook of that group (the ``profile_save.probe`` counters).
     """
     hooks = (manifest if manifest is not None
              else load_manifest(build=build))["hooks"]
@@ -578,7 +579,13 @@ def select(ids, manifest=None, build=None):
         chosen = [hook for hook in available if hook.get("explicit_only") is not True]
     else:
         known = {hook["id"]: hook for hook in available}
-        missing = [hook_id for hook_id in ids if hook_id not in known]
+        groups = {}
+        for hook in available:
+            group = hook.get("group")
+            if group:
+                groups.setdefault(group, []).append(hook)
+        missing = [hook_id for hook_id in ids
+                   if hook_id not in known and hook_id not in groups]
         if missing:
             elsewhere = [hook_id for hook_id in missing
                          if any(hook["id"] == hook_id for hook in hooks)]
@@ -589,7 +596,12 @@ def select(ids, manifest=None, build=None):
             raise NativeModError(
                 f"unknown native mod hook(s): {', '.join(missing)}; "
                 f"known: {', '.join(sorted(known)) or 'none'}")
-        chosen = [known[hook_id] for hook_id in ids]
+        chosen = []
+        for hook_id in ids:
+            if hook_id in known:
+                chosen.append(known[hook_id])
+            else:
+                chosen.extend(groups[hook_id])
     for hook in chosen:
         if hook_entry(hook) in ("jmp", "function"):
             check_displaced(hook["id"], hook.get("original"))
