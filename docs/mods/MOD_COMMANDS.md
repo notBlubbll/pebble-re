@@ -554,6 +554,12 @@ handler is `0x14019FFA0` and the gate is `0x14019FFB0` (owner byte
 - NOPs the branch at `0x140047CFD` so Global/World/Friends selections are sent
   as `channel_chat` with their `global`/`friends` flags instead of untagged
   `chat`. The per-process latch is `client+0xB982`.
+- The server's chat-channel commands (`/<channel> <text>`, `/join`, `/leave`,
+  `/channel`/`/ch`, `/channels`/`/chlist`) accept `/` or `.` as the prefix:
+  `slash-prefix` rewrites a typed `/x` to `.x` before the line leaves the
+  client, so the dot form is what real clients send. `.join <name>` subscribes
+  to a known channel only when no realm of that name resolves; otherwise it
+  keeps its long-standing meaning as the realm join (see section 4).
 - Build 2001: branch `0x14004FBBC` (`je 0x140051DF1`), latch `client+0xC959`
   (set by the `PBCHST` v4 handler at `0x1403E23C2`), channel flags
   `client+0x18A93`/`0x18A94`; tag `0x4C` is the channel-aware frame and `0x49`
@@ -779,7 +785,7 @@ select the shape; see [`docs/server/LOCAL_SERVER.md`](../server/LOCAL_SERVER.md)
 | `.realm`, `.dimension` | emulator dot command | Report the current realm (Hall, the real Hall, your home, or dimension title + key). In the real Hall it prints `Realm: the real Hall (official snapshot, read-only)`. |
 | `.seed`, `/seed` | emulator dot command | Report the current realm seed: `Seed: <n>` for home/dimension realms, `Seed: none (the Hall has no seed).` for Hall. `/seed` reaches this after slash-prefix rewriting or via the local `/seed` chat path. |
 | `.realm <name\|key>`, `.dimension <name\|key>` | emulator dot command | Join the Hall/home, a dimension by title/key/unique prefix, or an online player's realm. `.realm list` also lists realms; `.realm random` joins a random dimension. |
-| `.go <realm>`, `.goto <realm>`, `.join <realm>` | emulator dot command | Same resolver/join path as `.realm <name\|key>`; `/go`, `/goto`, `/join` reach these after slash-prefix rewriting. |
+| `.go <realm>`, `.goto <realm>`, `.join <realm>` | emulator dot command | Same resolver/join path as `.realm <name\|key>`; `/go`, `/goto`, `/join` reach these after slash-prefix rewriting. A `.join <name>` where `<name>` is a known chat channel (`local`, `global`, `world`, `trade`, `help`, `friends`, `staff`) subscribes to that channel instead, but only when no realm resolves for `<name>`; if a realm matches, `.join` stays the realm join. |
 | `.where [player]` | emulator dot command | Report the world a player is in, resolved like `.go`/`.tpa` (exact id, exact name, unique prefix; ambiguous prefixes list every match). No argument reports your own world. Replies: `You are in ...` / `<name> is in the Hub.` / `<name> is in the Hall.` / `<name> is in the public world <title>.` / `<name> is in a private world.` (a Home - never its owner, seed or coordinates) / `<name> is not online.`. `/where` reaches it after slash-prefix rewriting. |
 | `.home` | emulator dot command | Join your own Home realm and reply `Joining Home`. |
 | `.visit <player>` | emulator dot command | Join an online player's Home realm by exact name or unique prefix; `/visit` reaches this after slash-prefix rewriting. |
@@ -787,6 +793,11 @@ select the shape; see [`docs/server/LOCAL_SERVER.md`](../server/LOCAL_SERVER.md)
 | `.random` | emulator dot command | Join a random generated dimension (excluding the current one when possible). |
 | `.realms [filter]` | emulator dot command | Refresh the client realm list (`realms` + `dimension_directory`) and print one `- ` bullet per realm in chat: Hall, your home, then every generated dimension (title, or title + key when duplicate titles exist). Optional filter shows only matching lines. `/realms` reaches this after slash-prefix rewriting. |
 | `.global <message>`, `.world <message>`, `.friends <message>` | emulator dot command | Send chat explicitly on Global, current-realm World, or Friends-only channel via `channel_chat`; `/global`, `/world`, `/friends` reach these after slash-prefix rewriting. Untagged `chat` defaults to current-realm World (`PEBBLE_UNTAGGED_CHAT=global` broadcasts globally; `error` restores the old rejection). |
+| `.trade <text>`, `.help <text>`, `.staff <text>`, `.local <text>` | emulator dot command | Speak on a chat channel; the `/` forms behave identically (the clientside `slash-prefix` mod rewrites `/x` to `.x` on submit, so `.x` is what real clients send). `[Trade] `, `[Help] ` and `[Staff] ` prefix the line; `.staff` is admin-only (`That channel is admin-only.`). `.global`/`.world`/`.friends` keep their own handling above. |
+| `.channel [<channel>]`, `/channel`, `.ch [<channel>]`, `/ch` | emulator dot command | Set the speaking channel and subscribe to it (`Speaking channel set to <ch>.`); with no argument report the speaking channel and subscriptions. `world` maps to `local`. |
+| `.channels`, `.chlist`, `/channels`, `/chlist` | emulator dot command | List the channels and subscriber counts (`Channels: local N, ...`); `staff` is listed only for admins. |
+| `.join <channel>`, `/join <channel>` | emulator dot command | Subscribe to a known channel (`Joined <ch>.`; `Already in <ch>.` when already subscribed). `.join <name>` subscribes only when `resolve_local_realm` finds no realm for `<name>`; if a realm matches, `.join` stays the realm join above. `/join` always subscribes to a known channel. |
+| `.leave <channel>`, `/leave <channel>` | emulator dot command | Unsubscribe from a known channel (`Left <ch>.`, `Not in <ch>.`). `.leave` with a missing or unknown channel is left to the dot dispatcher (`unknown cheat command: .leave`). |
 | `.msg <player> <message>`, `.message`, `.tell`, `.whisper`, `.w`, `.dm` | emulator dot command | Private message: the recipient is an exact name or unique prefix; the sender sees `you -> <name>: <message>` and the recipient `<sender> -> you: <message>`, and nobody else gets a line. Replies: `<name> is not online`, `Several players match '<x>': a, b.`, `You cannot message yourself.`, `Use /msg <player> <message>`. `/msg ...` reaches it after slash-prefix rewriting (the client's vanilla `/msg` arm needs the direct-message capability latch, so our server gets the text as a chat command). There is no server-side mute list yet. |
 | `.r <message>`, `.reply <message>` | emulator dot command | Reply to the last player who messaged you (per session). `No one to reply to.` when there is none, `Use /r <message>` without text. `/r` reaches it after slash-prefix rewriting. |
 | `.d <item> [count]`, `.drop ...` | emulator dot command | Spawn a ground item (id/count form; emulator item support is limited). |

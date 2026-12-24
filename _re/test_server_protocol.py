@@ -1732,6 +1732,106 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(self.chat_line(self.wire),
                          "§eTest §8>> §fdot friends")
 
+    def test_dot_channel_commands_in_real_wire_form(self):
+        # The clientside slash-prefix mod rewrites `/x` to `.x` on submit, so
+        # real players' commands arrive with a dot in a channel_chat frame.
+        self.join(HALL)
+        wire_form = {"type": "channel_chat", "global": True, "look": 111288641}
+        self.wire.send(dict(wire_form, text=".trade hello"))
+        self.assertEqual(self.chat_line(self.wire),
+                         "§eTest §8>> §f[Trade] hello")
+        self.wire.send(dict(wire_form, text=".help x"))
+        self.assertEqual(self.chat_line(self.wire),
+                         "§eTest §8>> §f[Help] x")
+        self.wire.send(dict(wire_form, text=".leave trade"))
+        self.assertEqual(self.reply(), "Left trade.")
+        self.wire.send(dict(wire_form, text=".join trade"))
+        self.assertEqual(self.reply(), "Joined trade.")
+        self.wire.send(dict(wire_form, text=".leave trade"))
+        self.assertEqual(self.reply(), "Left trade.")
+        self.wire.send(dict(wire_form, text=".join nosuchchannel"))
+        self.assertEqual(self.reply(), "Unknown realm: nosuchchannel")
+        self.wire.send(dict(wire_form, text=".channel local"))
+        self.assertEqual(self.reply(), "Speaking channel set to local.")
+        self.wire.send(dict(wire_form, text=".channels"))
+        channels = self.reply()
+        self.assertTrue(channels.startswith("Channels: "), channels)
+        self.assertIn("trade", channels)
+        self.assertIn("staff", channels)
+        self.wire.send(dict(wire_form, text=".chlist"))
+        self.assertTrue(self.reply().startswith("Channels: "))
+        self.wire.send(dict(wire_form, text=".zzz x"))
+        self.assertEqual(self.reply(), "unknown cheat command: .zzz")
+        self.wire.send(dict(wire_form, text=".home"))
+        self.assertEqual(self.wire.until("joined")["realm"], HOME)
+        self.assertEqual(self.reply(), "Joining Home")
+        self.wire.send(dict(wire_form, text=".hub"))
+        self.assertEqual(self.wire.until("joined")["realm"], HALL)
+        self.assertEqual(self.reply(), "Joining the Hub")
+
+    def test_slash_channel_commands_still_work(self):
+        self.join(HALL)
+        wire_form = {"type": "channel_chat", "global": True, "look": 111288641}
+        self.wire.send(dict(wire_form, text="/trade hello"))
+        self.assertEqual(self.chat_line(self.wire),
+                         "§eTest §8>> §f[Trade] hello")
+        self.wire.send(dict(wire_form, text="/help x"))
+        self.assertEqual(self.chat_line(self.wire),
+                         "§eTest §8>> §f[Help] x")
+        self.wire.send(dict(wire_form, text="/local y"))
+        self.assertEqual(self.chat_line(self.wire),
+                         "§eTest §8>> §fy")
+        self.wire.send(dict(wire_form, text="/staff admin line"))
+        self.assertEqual(self.chat_line(self.wire),
+                         "§eTest §8>> §f[Staff] admin line")
+        self.wire.send(dict(wire_form, text="/leave trade"))
+        self.assertEqual(self.reply(), "Left trade.")
+        self.wire.send(dict(wire_form, text="/join trade"))
+        self.assertEqual(self.reply(), "Joined trade.")
+        self.wire.send(dict(wire_form, text="/channel local"))
+        self.assertEqual(self.reply(), "Speaking channel set to local.")
+        self.wire.send(dict(wire_form, text="/channels"))
+        self.assertTrue(self.reply().startswith("Channels: "))
+        self.wire.send(dict(wire_form, text="/chlist"))
+        self.assertTrue(self.reply().startswith("Channels: "))
+        self.wire.send(dict(wire_form, text="/join nosuchchannel"))
+        self.assertEqual(self.reply(),
+                         "Unknown channel 'nosuchchannel'. Use /channels.")
+
+    def test_staff_command_refused_for_non_admin_in_both_forms(self):
+        self.join(HALL)
+        other = Wire(self.port)
+        try:
+            other.send({"type": "hello", "version": 4, "name": "RegularGuest"})
+            other.until("welcome")
+            other.send({"type": "join", "realm": HALL})
+            other.until("joined")
+            other.send({"type": "ping", "nonce": 311})
+            other.until("pong")
+            for text in (".staff x", "/staff x"):
+                other.send({"type": "channel_chat", "text": text,
+                            "global": True, "look": 111288641})
+                self.assertEqual(self.reply(other), "That channel is admin-only.")
+        finally:
+            other.close()
+
+    def test_untagged_chat_feature_commands_accept_both_forms(self):
+        self.join(HALL)
+        self.wire.send({"type": "chat", "text": ".trade untagged"})
+        self.assertEqual(self.chat_line(self.wire),
+                         "§eTest §8>> §f[Trade] untagged")
+        self.wire.send({"type": "chat", "text": "/trade slashed"})
+        self.assertEqual(self.chat_line(self.wire),
+                         "§eTest §8>> §f[Trade] slashed")
+        self.wire.send({"type": "chat", "text": ".leave trade"})
+        self.assertEqual(self.reply(), "Left trade.")
+        self.wire.send({"type": "chat", "text": "/join trade"})
+        self.assertEqual(self.reply(), "Joined trade.")
+        self.wire.send({"type": "chat", "text": ".join nosuchchannel"})
+        self.assertEqual(self.reply(), "Unknown realm: nosuchchannel")
+        self.wire.send({"type": "chat", "text": ".zzz x"})
+        self.assertEqual(self.reply(), "unknown cheat command: .zzz")
+
     def test_untagged_chat_global_requires_explicit_opt_in(self):
         self.stop_server()
         self.extra_env = {"PEBBLE_UNTAGGED_CHAT": "global", "PEBBLE_JOIN_NOTICE": "styled"}

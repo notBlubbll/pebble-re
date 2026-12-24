@@ -6348,11 +6348,13 @@ def is_valid_channel(name):
 
 def try_channel_command(c, state, text):
     text = (text or "").strip()
-    if not text.startswith("/"):
+    if text.startswith("/"):
+        text = "." + text[1:]
+    if not text.startswith("."):
         return False
     parts = text[1:].split()
     cmd = parts[0].lower() if parts else ""
-    # One-line speak: /<channel> <text>
+    # One-line speak: /<channel> <text> or .<channel> <text>
     if cmd in ("local", "global", "world", "friends", "trade", "help", "staff"):
         channel = canonical_channel(cmd)
         if channel == "staff" and not is_admin(state):
@@ -6433,6 +6435,46 @@ def try_channel_command(c, state, text):
             counts.append(f"{ch} {n}")
         command_notice(c, state, "Channels: " + ", ".join(counts))
         return True
+    return False
+
+def try_feature_command(c, state, text):
+    """Chat-channel commands in the form REAL clients send.
+
+    The client's slash-prefix mod rewrites a typed `/x` to `.x` before the line
+    leaves the client, so the dot form is the one players reach. Both prefixes
+    are accepted so scripts and wire tests can send either. Mirrors the C#
+    TryFeatureCommand; creative-mode commands are not implemented in Python.
+
+    Returns True when the line was one of these commands (a notice counts as
+    handled); False leaves it to the caller (dot_command, the slash handler).
+    """
+    text = (text or "").strip()
+    if len(text) < 2 or text[0] not in (".", "/"):
+        return False
+    body = text[1:]
+    parts = body.split()
+    if not parts:
+        return False
+    cmd = parts[0].lower()
+    rest = body.split(None, 1)
+    arg_text = rest[1].strip() if len(rest) > 1 else ""
+    slashed = "/" + body
+    # One-line speak for the channels the dot dispatcher does not already serve
+    # (.global / .world / .friends keep their existing handling in dot_command).
+    if cmd in ("trade", "help", "staff", "local"):
+        speak_channel(c, state, cmd, arg_text, discord_explicit=False)
+        return True
+    if cmd in ("channel", "channels", "chlist"):
+        return try_channel_command(c, state, slashed)
+    if cmd == "leave":
+        return (len(parts) >= 2 and is_valid_channel(parts[1])
+                and try_channel_command(c, state, slashed))
+    if cmd == "join" and len(parts) >= 2 and is_valid_channel(parts[1]):
+        # `.join <realm>` is the long-standing realm join; a known channel name
+        # subscribes only when no realm of that name exists.
+        realm, _, _ = resolve_local_realm(state, parts[1])
+        if realm is None:
+            return try_channel_command(c, state, slashed)
     return False
 
 def speak_channel(c, state, channel, text, look=None, discord_explicit=False):
@@ -8100,54 +8142,64 @@ def handle(c, addr):
                     send(c, {"type": "shared_book", "book": shared_book_record(key)})
             elif t == "channel_chat":
                 chat_text = msg.get("text")
-                if isinstance(chat_text, str) and try_channel_command(c, state, chat_text.strip()):
-                    continue
+                stripped = chat_text.strip() if isinstance(chat_text, str) else ""
                 double_slash = parse_double_slash_command(chat_text)
                 if double_slash is not None:
                     dot_command(c, state, double_slash)
-                elif isinstance(chat_text, str) and chat_text.strip().startswith("."):
-                    dot_command(c, state, chat_text.strip())
-                elif (isinstance(chat_text, str) and chat_text.strip().lower() == "/seed"):
+                elif stripped.startswith("."):
+                    # Real clients send commands with a dot (their slash-prefix
+                    # mod rewrites `/x` to `.x`); accept both forms.
+                    if not try_feature_command(c, state, stripped):
+                        dot_command(c, state, stripped)
+                elif stripped.lower() == "/seed":
                     command_notice(c, state, current_seed_text(state))
-                elif (isinstance(chat_text, str) and chat_text.strip().startswith("/")):
-                    slash_text = chat_text.strip()
-                    slash_parts = slash_text[1:].split()
-                    slash_cmd = slash_parts[0].lower() if slash_parts else ""
-                    if slash_cmd in ("pos", "coords") and len(slash_parts) == 1:
-                        command_notice(c, state, position_text(state))
-                    elif slash_cmd == "flat":
-                        flat_command(c, state,
-                                     slash_text.split(None, 1)[1] if len(slash_parts) > 1 else "")
-                    elif slash_cmd in ("setspawn", "spawnpoint") and len(slash_parts) == 1:
-                        set_spawn_here(c, state)
-                    elif slash_cmd == "tp":
-                        tp_command(c, state, slash_parts)
-                    elif slash_cmd in ("up", "down"):
-                        teleport_vertical(c, state, slash_parts, 1 if slash_cmd == "up" else -1)
-                    elif slash_cmd in ("tpa", "tpahere", "tpaccept", "tpdeny"):
-                        dot_command(c, state, "." + slash_text[1:])
-                    elif slash_cmd == "killall" and len(slash_parts) == 1:
-                        kill_all_mobs(c, state)
-                    elif slash_cmd in ("undo", "rejoin", "msg", "message", "tell",
-                                        "whisper", "w", "dm", "r", "reply"):
-                        dot_command(c, state, "." + slash_text[1:])
-                    elif parse_time_command("." + slash_text[1:]) is not None:
-                        action, value = parse_time_command("." + slash_text[1:])
-                        handle_time_command(c, state, action, value)
+                elif stripped.startswith("/"):
+                    slash_text = stripped
+                    if (try_feature_command(c, state, slash_text)
+                            or try_channel_command(c, state, slash_text)):
+                        pass
                     else:
-                        channel_chat(c, state, msg, discord_explicit=True)
+                        slash_parts = slash_text[1:].split()
+                        slash_cmd = slash_parts[0].lower() if slash_parts else ""
+                        if slash_cmd in ("pos", "coords") and len(slash_parts) == 1:
+                            command_notice(c, state, position_text(state))
+                        elif slash_cmd == "flat":
+                            flat_command(c, state,
+                                         slash_text.split(None, 1)[1] if len(slash_parts) > 1 else "")
+                        elif slash_cmd in ("setspawn", "spawnpoint") and len(slash_parts) == 1:
+                            set_spawn_here(c, state)
+                        elif slash_cmd == "tp":
+                            tp_command(c, state, slash_parts)
+                        elif slash_cmd in ("up", "down"):
+                            teleport_vertical(c, state, slash_parts, 1 if slash_cmd == "up" else -1)
+                        elif slash_cmd in ("tpa", "tpahere", "tpaccept", "tpdeny"):
+                            dot_command(c, state, "." + slash_text[1:])
+                        elif slash_cmd == "killall" and len(slash_parts) == 1:
+                            kill_all_mobs(c, state)
+                        elif slash_cmd in ("undo", "rejoin", "msg", "message", "tell",
+                                            "whisper", "w", "dm", "r", "reply"):
+                            dot_command(c, state, "." + slash_text[1:])
+                        elif parse_time_command("." + slash_text[1:]) is not None:
+                            action, value = parse_time_command("." + slash_text[1:])
+                            handle_time_command(c, state, action, value)
+                        else:
+                            channel_chat(c, state, msg, discord_explicit=True)
                 else:
                     channel_chat(c, state, msg, discord_explicit=True)
             elif t == "chat":
                 text = msg.get("text") or ""
-                if isinstance(text, str) and try_channel_command(c, state, text.strip()):
-                    continue
                 double_slash = parse_double_slash_command(text)
                 if double_slash is not None:
                     dot_command(c, state, double_slash)
                     continue
-                if text.strip().startswith("."):
-                    dot_command(c, state, text.strip())
+                stripped = text.strip() if isinstance(text, str) else ""
+                if stripped.startswith("."):
+                    if not try_feature_command(c, state, stripped):
+                        dot_command(c, state, stripped)
+                    continue
+                if stripped.startswith("/") and (
+                        try_feature_command(c, state, stripped)
+                        or try_channel_command(c, state, stripped)):
                     continue
                 if text.startswith("/"):
                     parts = text[1:].split()
