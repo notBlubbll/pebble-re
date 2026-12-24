@@ -1768,9 +1768,18 @@ def save_progress(ident, pages, total, slot="normal"):
 # {local, index, total, data}: local is the work id, data is a base64 piece of
 # ONE gzip stream, concatenated in index order (the same chunking save_progress
 # uses). The decoded JSON is a work page (e.g. {"what":"Book","title":...}).
-# The acknowledgement frame is NOT established yet: personal_saved is the
-# candidate ({operation, revision}) but the types of both values are unproven,
-# so nothing is answered (the client retries; storage is idempotent).
+# Every completed upload is acknowledged with the official work_ready frame
+#   {"type":"work_ready","local":<local>,"work":[16 bytes],"hash":[32 bytes]}
+# where hash is the SHA-256 of the decompressed JSON and work is the public id
+# the client knows the work by. Captured on 2026-12-24 through a logging proxy:
+# 81 uploads, 81 replies, each carrying that hash, nothing ever resent. The
+# client keeps unacknowledged works in its upload queue, resends them every few
+# seconds, and its work-upload step reports "pending" - a gate it checks before
+# it builds its private Test world (/test). One acknowledgement is sent per
+# completed record, new or an identical resend; a rejected or over-limit
+# upload is not answered. The public id is derived from the account, the local
+# id and the content hash (mirrors C# WorkPublicId), so a resend yields the
+# same id and new content a new one.
 WORK_MAX_CHUNKS = 256
 WORK_MAX_CHUNK_CHARS = 512 * 1024
 WORK_MAX_UPLOAD_CHARS = 4 * 1024 * 1024
@@ -1795,7 +1804,11 @@ def load_works(ident):
 
 
 def save_work(ident, work_id, payload):
-    """Store one work; an identical resend keeps the revision."""
+    """Store one work; an identical resend keeps the revision.
+
+    Returns (revision, changed, digest), or None when a new work would exceed
+    the per-player limit (C# StoreWork returns null: the upload is dropped and
+    not acknowledged)."""
     digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     with lock:
         data = load_works(ident)
@@ -1803,19 +1816,32 @@ def save_work(ident, work_id, payload):
         key = str(work_id)
         record = works.get(key)
         if record is not None and record.get("hash") == digest:
-            return record.get("revision", 0), False
+            return record.get("revision", 0), False, digest
         if record is None and len(works) >= WORK_MAX_PER_PLAYER:
-            raise ValueError("work limit reached")
+            return None
         revision = (record or {}).get("revision", 0) + 1
         works[key] = {"revision": revision, "hash": digest, "payload": payload}
         tmp = works_path(ident) + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f)
         os.replace(tmp, works_path(ident))
-        return revision, True
+        return revision, True, digest
 
 
-def handle_put_work(state, msg):
+def work_public_id(player_id, work_id, digest):
+    """The 16-byte id the client will know a stored work by (C# WorkPublicId)."""
+    return hashlib.sha256(
+        f"znw-work:{player_id}:{work_id}:{digest}".encode("utf-8")).digest()[:16]
+
+
+def work_ready_frame(player_id, work_id, digest):
+    """The official acknowledgement of one stored work (captured 2026-12-24)."""
+    return {"type": "work_ready", "local": work_id,
+            "work": list(work_public_id(player_id, work_id, digest)),
+            "hash": list(bytes.fromhex(digest))}
+
+
+def handle_put_work(c, state, msg):
     ident = state.get("id")
     if not ident:
         return
@@ -1867,9 +1893,15 @@ def handle_put_work(state, msg):
             raise ValueError("work too large")
         if not isinstance(json.loads(text), (dict, list)):
             raise ValueError("work is not a JSON object or array")
-        revision, changed = save_work(ident, local, text)
+        stored = save_work(ident, local, text)
+        if stored is None:
+            log(f"put_work dropped (work={local}): per-player work limit reached")
+            return
+        revision, changed, digest = stored
         log(f"put_work {'stored' if changed else 'unchanged'} work={local} "
             f"revision={revision} bytes={len(text)}")
+        # One acknowledgement per completed record, new or an identical resend.
+        send(c, work_ready_frame(ident, local, digest))
     except (ValueError, zlib.error, UnicodeDecodeError, binascii.Error) as exc:
         log(f"put_work rejected (work={local}): {exc!r}")
 
@@ -2227,15 +2259,26 @@ def name_style(state):
 PB_ECHO_NONCES = {
     0x5042484541520001,  # PBHEAR\0\x01 keepalive
     0x504250434C4B0001,  # PBPCLK\0\x01
-    0x5042544553540003,  # PBTEST\0\x03
+    0x5042544553540003,  # PBTEST\0\x03 - echoed unless TestRealm is on (see pong_nonce)
     0x50424D5553450001,  # PBMUSE\0\x01
 }
+# PBTEST\0\x03: the client's sign-in question about its private Test world.
+TEST_REALM_PROBE_NONCE = 0x5042544553540003
 # Client `.s`/`/summon` sends this ping nonce after its local summon handler
 # runs, so a follower can take over mob-sim authority with its new mob.
 SUMMON_SYNC_NONCE = 0x53594E43  # "SYNC" ASCII
 
 
 def pong_nonce(nonce):
+    # At sign-in the client asks whether it may use its private Test world with
+    # a ping tagged PBTEST\0\x03. Its owner check is on PBTEST\0\x04 - nonce+1,
+    # the game's "yes" reply - and only that pong sets the byte /test is gated
+    # on. The official server echoes the nonce for ordinary accounts (captured
+    # 2026-12-24: 8 pings, 8 identical pongs), which leaves /test refused. With
+    # TestRealm on every player may use /test, so the probe gets the +1 reply.
+    # Mirrors C# PongNonce; the owner reply is not yet proven live.
+    if TEST_REALM and nonce == TEST_REALM_PROBE_NONCE:
+        return nonce + 1
     if (type(nonce) is int and 0 <= nonce < 2**64 and nonce & 1
             and nonce not in PB_ECHO_NONCES
             and nonce.to_bytes(8, "big").startswith(b"PB")):
@@ -7276,7 +7319,7 @@ def handle(c, addr):
             elif t == "get_homes":
                 send(c, {"type": "homes", "list": homes_list()})
             elif t == "put_work":
-                handle_put_work(state, msg)
+                handle_put_work(c, state, msg)
             elif t in NEW_2001_MESSAGES:
                 log(f"  2001 {NEW_2001_MESSAGES[t]}: {t} "
                     f"{json.dumps(msg, separators=(',', ':'))[:200]}")

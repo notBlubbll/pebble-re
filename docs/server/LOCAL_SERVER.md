@@ -23,8 +23,12 @@ servers must change to serve it:
 2. handle (or explicitly log and ignore) 40 new client messages - `get_homes`,
    `get_market`, `mailbox`, `put_work` and the rest of the work/traveler,
    `op_*`, fishing and dungeon set. `put_work` is handled: the chunked work
-   upload is reassembled, validated and stored per account and work id (the
-   reply frame is still unproven, so it is not answered);
+   upload is reassembled, validated and stored per account and work id, and
+   every completed upload is answered with the official `work_ready` frame
+   (`{"type":"work_ready","local":<id>,"work":[16 bytes],"hash":[32 bytes]}`,
+   captured 2026-12-24: `hash` is the SHA-256 of the decompressed JSON and
+   `work` is derived from account, local id and hash, so an identical resend
+   gets the same id; rejected or over-limit uploads are not answered);
 3. answer pre-login `ping` probes instead of `Log in first.` + close;
 4. confirm the `request` echo shape with one live client;
 5. keep the generic PB nonce+1 pong and add the new `PB*` record tags;
@@ -393,7 +397,10 @@ following server-side mechanisms:
 - `pong_nonce`: **keep**. A live 2026121602 client sent 89 distinct v3 `PB...`
   record requests; odd `PB...` ping nonces must still get `nonce + 1` so the
   client applies the v4 record. The four echo-only tags (`PBHEAR\0\x01`,
-  `PBPCLK\0\x01`, `PBTEST\0\x03`, `PBMUSE\0\x01`) are echoed unchanged.
+  `PBPCLK\0\x01`, `PBTEST\0\x03`, `PBMUSE\0\x01`) are echoed unchanged,
+  except that with `PEBBLE_MOD_TEST_REALM=1` the sign-in probe `PBTEST\0\x03`
+  is answered `nonce + 1` (`PBTEST\0\x04`, the client's `/test` owner signal;
+  mirrors C# `PongNonce`, not yet proven live).
   Without the +1 replies the ground ledger (`PBGRND`), `pose_motion`
   (`PBMOTN`), mob frames (`PBMOBS`), channel chat (`PBCHST`) and mirror
   capability (`PBFRTV`, writes `client+0x8568`) stay disabled.

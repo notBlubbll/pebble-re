@@ -101,7 +101,10 @@ records are plain echoes (keepalive `PBHEAR\x00\x01`, `PBPCLK\x00\x01`,
 `PBTEST\x00\x03`, `PBMUSE\x00\x01`). Our servers implement exactly this
 convention in `pong_nonce` / `PongNonce` (C#: `GameServer.Features.cs`
 `PongNonce`, Python: `_re/server.py` `pong_nonce`), with per-profile switches
-that leave selected record requests unanswered on purpose.
+that leave selected record requests unanswered on purpose. With the TestRealm
+profile flag on, `PBTEST\x00\x03` (the sign-in Test-world probe) is instead
+answered nonce+1 (`PBTEST\x00\x04`), the client's `/test` owner signal
+(unproven live).
 
 There is no other pre-login server message, and the pong carries no data
 beyond the nonce: no player count, no MOTD, no icon, no version text.

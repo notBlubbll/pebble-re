@@ -430,7 +430,9 @@ observed and checked in 1602:
 | `PBFRTV\0\x03` | `\0\x04` | mirror capability (`client+0x8568` at `0x14034C3F0`) |
 
 Echo-only tags (no pong): `PBHEAR\0\x01`, `PBPCLK\0\x01`, `PBTEST\0\x03`,
-`PBMUSE\0\x01`. Even-version and non-PB nonces are echoed unchanged. The 1602
+`PBMUSE\0\x01`. `PBTEST\0\x03` is answered `PBTEST\0\x04` (nonce+1) when the
+server's TestRealm flag is on (the client's `/test` owner signal; unproven
+live). Even-version and non-PB nonces are echoed unchanged. The 1602
 tags are 64-bit immediates, so a plain `PBGRND` string search fails. See
 `docs/protocol/PROTOCOL.md:126-157`.
 

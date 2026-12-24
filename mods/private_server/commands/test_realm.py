@@ -7,7 +7,10 @@ into a realm this server does not implement.
 With `PEBBLE_MOD_TEST_REALM=1` the pages are accepted and a single
 `test_realm_changing` is sent after the last page of a batch. That is what makes
 the client's own local `/test` scenario run: the client builds and owns the
-scenario, this server only stops refusing the switch.
+scenario, this server only stops refusing the switch. The same flag also makes
+`pong_nonce` answer the sign-in `PBTEST\0\x03` ping with nonce+1
+(`PBTEST\0\x04`), the client's `/test` owner signal (mirrors C# `PongNonce`;
+not yet proven live).
 
 It is not a hosted test world. Nothing is stored, no realm is created, and the
 return path relies on the client restoring the realm it saved before the switch.

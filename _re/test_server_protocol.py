@@ -509,11 +509,32 @@ class ServerProtocol(unittest.TestCase):
                 (0x50424C5349474E07, 0x50424C5349474E08),  # PBLSIGN
                 (0x5042535441545301, 0x5042535441545302),  # PBSTATS in session is not the probe
                 (0x5042484541520001, 0x5042484541520001),  # PBHEAR echo
-                (0x5042544553540003, 0x5042544553540003),  # PBTEST echo
+                (0x5042544553540003, 0x5042544553540003),  # PBTEST echo (TestRealm off)
                 (17, 17)):
             with self.subTest(ping=hex(ping)):
                 self.wire.send({"type": "ping", "nonce": ping})
                 self.assertEqual(self.wire.until("pong")["nonce"], pong)
+
+    def test_test_realm_owner_probe_pong_follows_the_test_realm_flag(self):
+        # Unproven live (mirrors C# PongNonce): at sign-in the client asks
+        # about its private Test world with ping PBTEST\0\x03. The official
+        # server echoes it for ordinary accounts (captured 2026-12-24: 8 pings,
+        # 8 identical pongs); with the profile's TestRealm flag on it is
+        # answered nonce+1 (PBTEST\0\x04), the client's /test owner signal.
+        self.stop_server()
+        self.extra_env = {"PEBBLE_MOD_TEST_REALM": "1"}
+        self.start_server()
+        self.join(HALL)
+        self.wire.send({"type": "ping", "nonce": 0x5042544553540003})
+        self.assertEqual(self.wire.until("pong")["nonce"], 0x5042544553540004)
+        # The other echo-only tags stay echoed with the flag on.
+        for ping in (0x5042484541520001, 0x504250434C4B0001, 0x50424D5553450001):
+            with self.subTest(ping=hex(ping)):
+                self.wire.send({"type": "ping", "nonce": ping})
+                self.assertEqual(self.wire.until("pong")["nonce"], ping)
+        # With the flag on, the switch batch is accepted too.
+        self.wire.send({"type": "switch_test_realm", "index": 0, "total": 1, "data": "x"})
+        self.assertEqual(self.wire.until("test_realm_changing"), {"type": "test_realm_changing"})
 
     def test_sync_fix_isolation_toggles_disable_pickup_pitch_and_mob_fixes(self):
         self.stop_server()
@@ -578,45 +599,88 @@ class ServerProtocol(unittest.TestCase):
         finally:
             other.close()
 
-    def test_put_work_is_reassembled_and_idempotent(self):
+    def test_put_work_is_reassembled_idempotent_and_acknowledged(self):
         payload = json.dumps({"what": "Book", "title": "sub-test", "pages": ["hello"]},
                              separators=(",", ":"))
+        digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
         blob = gzip.compress(payload.encode())
         split = len(blob) // 2
+        local = 987654
 
         def send_work(index, total, data):
-            self.wire.send({"type": "put_work", "local": 987654, "index": index,
+            self.wire.send({"type": "put_work", "local": local, "index": index,
                             "total": total, "data": data})
+
+        def public_id(hash_hex):
+            return list(hashlib.sha256(
+                f"znw-work:{PLAYER}:{local}:{hash_hex}".encode("utf-8")).digest()[:16])
 
         path = Path(self.tmp.name) / f"works-{PLAYER}.json"
         send_work(0, 2, base64.b64encode(blob[:split]).decode())
+        # Nothing is answered before the last chunk.
+        self.wire.send({"type": "ping", "nonce": 7001})
+        self.assertEqual(self.wire.until("pong")["nonce"], 7001)
+        self.assertFalse(any(m["type"] == "work_ready" for m in self.wire.pending))
         send_work(1, 2, base64.b64encode(blob[split:]).decode())
-        for _ in range(100):
-            if path.exists():
-                break
-            time.sleep(.05)
-        record = json.loads(path.read_text(encoding="utf-8"))["works"]["987654"]
+        ready = self.wire.until("work_ready")
+        self.assertEqual(list(ready), ["type", "local", "work", "hash"])
+        self.assertEqual(ready, {"type": "work_ready", "local": local,
+                                 "work": public_id(digest),
+                                 "hash": list(bytes.fromhex(digest))})
+        record = json.loads(path.read_text(encoding="utf-8"))["works"][str(local)]
         self.assertEqual(record["payload"], payload)
         revision = record["revision"]
-        # The client resends the same record until it is acknowledged.
+        # The client resends the same record until it is acknowledged; an
+        # identical resend is answered again with the same work id and hash.
         send_work(0, 2, base64.b64encode(blob[:split]).decode())
         send_work(1, 2, base64.b64encode(blob[split:]).decode())
-        time.sleep(.3)
-        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["works"]["987654"]["revision"],
+        self.assertEqual(self.wire.until("work_ready"), ready)
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["works"][str(local)]["revision"],
                          revision)
         changed = json.dumps({"what": "Book", "title": "sub-test-2"})
+        changed_digest = hashlib.sha256(changed.encode("utf-8")).hexdigest()
         send_work(0, 1, base64.b64encode(gzip.compress(changed.encode())).decode())
-        for _ in range(100):
-            record = json.loads(path.read_text(encoding="utf-8"))["works"]["987654"]
-            if record["revision"] == revision + 1:
-                break
-            time.sleep(.05)
+        ready2 = self.wire.until("work_ready")
+        self.assertEqual(ready2["local"], local)
+        self.assertEqual(ready2["hash"], list(bytes.fromhex(changed_digest)))
+        self.assertEqual(ready2["work"], public_id(changed_digest))
+        self.assertNotEqual(ready2["work"], ready["work"])
+        record = json.loads(path.read_text(encoding="utf-8"))["works"][str(local)]
         self.assertEqual(record["payload"], changed)
-        # A malformed frame must not overwrite the stored work.
+        self.assertEqual(record["revision"], revision + 1)
+        # A malformed frame is not answered and must not overwrite the stored work.
         send_work(0, 1, "not base64!!")
-        time.sleep(.3)
-        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["works"]["987654"]["payload"],
+        self.wire.send({"type": "ping", "nonce": 7002})
+        self.assertEqual(self.wire.until("pong")["nonce"], 7002)
+        self.assertFalse(any(m["type"] == "work_ready" for m in self.wire.pending))
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["works"][str(local)]["payload"],
                          changed)
+
+    def test_put_work_dropped_at_limit_is_not_answered(self):
+        payload = "{}"
+        digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        works = {str(i): {"revision": 1, "hash": digest, "payload": payload}
+                 for i in range(1, 257)}
+        self.stop_server()
+        path = Path(self.tmp.name) / f"works-{PLAYER}.json"
+        path.write_text(json.dumps({"works": works}), encoding="utf-8")
+        self.start_server()
+        data = base64.b64encode(gzip.compress(payload.encode())).decode()
+        # A new work over the limit is dropped and not acknowledged.
+        self.wire.send({"type": "put_work", "local": 257, "index": 0, "total": 1,
+                        "data": data})
+        self.wire.send({"type": "ping", "nonce": 7010})
+        self.assertEqual(self.wire.until("pong")["nonce"], 7010)
+        self.assertFalse(any(m["type"] == "work_ready" for m in self.wire.pending))
+        self.assertNotIn("257", json.loads(path.read_text(encoding="utf-8"))["works"])
+        logs = "".join(p.read_text(encoding="utf-8") for p in Path(self.tmp.name).glob("server-*.log"))
+        self.assertIn("put_work dropped (work=257): per-player work limit reached", logs)
+        # An identical resend of an existing work is still answered.
+        self.wire.send({"type": "put_work", "local": 1, "index": 0, "total": 1,
+                        "data": data})
+        ready = self.wire.until("work_ready")
+        self.assertEqual(ready["local"], 1)
+        self.assertEqual(ready["hash"], list(bytes.fromhex(digest)))
 
     def test_test_realm_pages_are_rejected_once_without_mutating_progress(self):
         payload = b'{"inventory":{"main":["synthetic stone"]}}'

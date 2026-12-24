@@ -203,7 +203,11 @@ name (e.g. `PBSTATS`, `PBCHES`, `PBMOBS`) followed by a version, e.g.
 `0x5042535441545301` = `PBSTATS\x01`. The server answers an **odd** nonce with
 `nonce + 1` (the next version) and echoes an **even** one; the keepalive set
 (`PBHEAR\x00\x01`, `PBPCLK\x00\x01`, `PBTEST\x00\x03`, `PBMUSE\x00\x01`) is
-echoed too. `Pong` has one element, `nonce` (`Pong with 1 element`,
+echoed too. `PBTEST\x00\x03` is the client's sign-in question about its private
+Test world: the official server echoes it for ordinary accounts (captured
+2026-12-24: 8 pings, 8 identical pongs), while the local servers with their
+TestRealm flag on answer `PBTEST\x00\x04` (nonce+1), the pong the client's
+`/test` owner check reads (unproven live; see the `/test` note below). `Pong` has one element, `nonce` (`Pong with 1 element`,
 `0x142ef09b3`), so it never carries data:
 
 ```
@@ -252,9 +256,20 @@ contain account credentials and personal game data; do not publish it.
   carries the work ids (`arts: {"list":[ids],"next":n}`); the content is
   fetched with the `fetch_work` family (`work_ready`, `work_content`,
   `work_unavailable`). The local servers store each reassembled, validated
-  work per account and work id, idempotently. The acknowledgement frame is
-  not established (`personal_saved {operation, revision}` is the candidate).
-  In observed 2103 sessions the client never sent `save_progress`; it polls
+  work per account and work id, idempotently, and acknowledge every completed
+  upload with the official `work_ready` frame
+  `{"type":"work_ready","local":<local>,"work":[16 bytes],"hash":[32 bytes]}`
+  (captured 2026-12-24 through a logging proxy: 81 uploads, 81 replies, each
+  carrying the SHA-256 of the decompressed JSON; nothing was ever resent).
+  `local` echoes the client's id, `hash` is that SHA-256 and `work` is a
+  16-byte public id derived from account, local id and hash
+  (`SHA256("znw-work:<account>:<local>:<hash>")[:16]`), so an identical resend
+  gets the same id and new content a new one. Every completed record, new or
+  an identical resend, is answered; a rejected or over-limit upload is not.
+  Without `work_ready` the client keeps works queued and resends them, and its
+  pending upload queue is one of the gates it checks before building the
+  private `/test` world. In observed 2103 sessions the client never sent
+  `save_progress`; it polls
   `get_progress` every ten minutes, so a 2103 profile is not persisted through
   the progress path by the stock client. The `profile-save` native mod
   (`mods/native/pebble_native`, hooks `profile_save.capture` / `.send`) closes
@@ -311,7 +326,10 @@ Examples observed: `PBGRND\0\x03` → `PBGRND\0\x04` (ground ledger ready),
 `PBMOBS\0\x04` (and the 05→06, 07→08, 09→0a, 0b→0c variants; enables shared
 mob frames), `PBCHST\0\x03` → `PBCHST\0\x04` (channel-chat latch).
 Echo-only records observed are `PBHEAR\0\x01`, `PBPCLK\0\x01`,
-`PBTEST\0\x03`, and `PBMUSE\0\x01` (no pong); non-PB and even-version
+`PBTEST\0\x03`, and `PBMUSE\0\x01` (no pong); `PBTEST\0\x03` is the sign-in
+Test-world probe and is echoed by the official server for ordinary accounts,
+while the local servers with TestRealm on answer `PBTEST\0\x04` (nonce+1, the
+client's `/test` owner signal; unproven live). Non-PB and even-version
 nonces are echoed unchanged. Without the +1 replies the client never sends
 `get_ground_items`, never runs ground pickup, and never sends `mob_frame`.
 
@@ -1228,17 +1246,23 @@ owner check. Requests that do reach the server use `creative_stack` with numeric
 `item` and `count` fields. The local server explicitly rejects them until a
 verified item-grant mechanism is implemented; it does not claim to grant items.
 The `/test` owner flag is a separate client state: no username- or GUID-based
-check, or server message to grant that flag, has been verified. Other features
-may have their own independent permissions.
+check has been verified. In the 2301 client the owner byte has one writer, the
+dispatch for a pong tagged `PBTEST\0\x04` (`0x5042544553540004`), i.e. nonce+1
+of the sign-in `PBTEST\0\x03` ping; the official server echoes `PBTEST\0\x03`
+for ordinary accounts. With their TestRealm flag on (`PEBBLE_MOD_TEST_REALM=1`
+in Python) the local servers answer that ping with nonce+1 (unproven live).
+Other features may have their own independent permissions.
 
-The independent local server does not implement private test realms. It responds
-to a `switch_test_realm` page batch with `test_realm_rejected` and does not
-interpret or persist the supplied snapshot. It redacts these page payloads from
-its log. This rejection has only been tested with synthetic wire clients, not
-in-game. In static analysis of build 1207, the `test_realm_changing` message
-dispatch enters a separate pending-transition handler; it is not a directly
-identified grant of the owner flag. Its complete wire shape and successful
-transition/return behavior remain unverified.
+By default the independent local server does not implement private test realms.
+It responds to a `switch_test_realm` page batch with `test_realm_rejected` and
+does not interpret or persist the supplied snapshot. With
+`PEBBLE_MOD_TEST_REALM=1` it accepts a well-formed batch and answers
+`test_realm_changing` after the last page, leaving the scenario to the client.
+It redacts these page payloads from its log. This rejection has only been tested
+with synthetic wire clients, not in-game. In static analysis of build 1207, the
+`test_realm_changing` message dispatch enters a separate pending-transition
+handler; it is not a directly identified grant of the owner flag. Its complete
+wire shape and successful transition/return behavior remain unverified.
 
 ### Real-server proxy
 
@@ -1700,6 +1724,7 @@ Our handling:
 | tag | decision | reply |
 |---|---|---|
 | `get_homes` | implemented | `homes` `{list: <List>}` (see below) |
+| `put_work` | implemented | `work_ready` `{local, work, hash}` (see above) |
 | `switch_home`, `make_home` | logged, no reply yet | none |
 
 `block_motion` and `leaving` are also sent by the live 2001 client although
