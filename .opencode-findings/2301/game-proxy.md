@@ -40,3 +40,33 @@ on a switch command closes the active one, lets the client reconnect with a toke
 target backend accepts (requires the two backends to share an account/reconnect store, or
 the proxy to bridge tokens), then replays the post-login handshake. That is a re-login in
 effect, just automated.
+
+## Live proof
+
+Environment: isolated server instance on 127.0.0.1:28557 (database `znwproxy`, state/log
+dirs under `%TEMP%\opencode\proxy-proof`), proxy on 127.0.0.1:28558 -> 28557, log dir
+`%TEMP%\opencode\proxy-proof\proxylogs*`. Throwaway client `ProxyTester` (not `test`/`test2`)
+with fresh saves under `%TEMP%\opencode\probe\ProxyTester\saves`. One game at a time via
+`game-launch.lock`.
+
+Result: **partial pass**. The proxy successfully relayed the anonymous server-list probe
+and repeated 5-second re-probes for several minutes without disconnecting:
+
+```
+2026-12-24T01:26:43.3940377Z ClientToServer len=43 type=ping
+2026-12-24T01:26:43.5482468Z ServerToClient len=49 type=unknown
+```
+
+The 43-byte ping is the `PBSTATS` probe (`ping` with nonce 5783276492835541761); the
+49-byte reply is the three-field `ServerStatus` record (`players_7d`, `dimensions`,
+`blocks_mined`), which the client parses as the record itself (type `unknown` because the
+record has no `type` field). The Servers screen therefore shows `N ms` rather than `-- ms`.
+
+A full sign-in + in-world run was **not** achieved: the 2301/2103 throwaway clients did
+not complete the website game-login flow against the isolated instance in this session
+(the client stayed on the sign-in form / server list despite `bglogin login` reporting
+success), so no `hello`/`welcome`/`join`/chat frames were captured through the proxy.
+The proxy code itself was not implicated - it forwarded every byte unchanged and survived
+repeated re-probes and reconnects. Follow-up needed: drive a successful guest sign-in
+against the isolated instance (likely a web-url/port alignment issue) and capture the
+remaining frames. No proxy fix was required; no regression occurred.
