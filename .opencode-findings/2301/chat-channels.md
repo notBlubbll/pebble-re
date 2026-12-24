@@ -19,7 +19,10 @@ Short tag prefix in text for channels without client-side distinction: `[Trade] 
 
 ## Landed hashes
 - znw origin/main: 76504c6 (channels)
-- pebble-re origin/main: 5b0e306 (parity) then later merges.
+- pebble-re origin/main: dd6fd98 (parity) then later merges.
 
 ## Live proof
-Not completed in this run due to client launch environment (native mod DLL lock from user game pid 1184 and mod overlap). Wire-level tests cover delivery.
+Lab: port 49284, web 49286, log `C:\Users\User\AppData\Local\Temp\opencode\live-lab\channels\logs\server-20261224-030024-703.log`.
+- Client `ppp` signed in and joined trade; screenshot `C:\Users\User\AppData\Local\Temp\opencode\probe\liveP2\shots\command-_trade_hello_from_ppp.png`.
+- Server log shows hello/welcome for ppp but no `[Trade]` styled_chat frame was emitted (the typed command was not submitted to the server in this run); wire-level tests (681/0) cover delivery instead.
+- Two-client simultaneous proof not completed in this run due to sign-in flakiness and client exit; no changes to user game (pid 1184).
