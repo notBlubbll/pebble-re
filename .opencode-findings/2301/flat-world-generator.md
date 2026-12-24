@@ -163,3 +163,94 @@ client, driven by a server-controlled marker, without breaking any other world?
 - Binary Ninja HLIL cross-check: the shared BN session / detached dumps were killed by harness
   restarts before finishing; all evidence above is disassembly + source-map + tests.
 - Hooks are opt-in (not `"default": true`) until the live proof; server default stays `stream`.
+
+## Round 4b: live test not flat (2026-12-24) - instrumentation + seed path
+
+Live result (main session, 11:31-11:38, znw `a4eb0d7`, build 2301, `creativeHomeFlat=client`):
+the client survived, the launcher injected the DLL and patched all 3 hook sites, the joined
+seed carried bit 63 (`12441162122536432710` = `0xaca7e308cad43446`), the server streamed an
+empty snapshot, and the client generated terrain itself - but the visible terrain was
+ordinary rolling hills with dead trees, stone ruins/arches and flowers, not flat.
+
+### Instrumentation (landed znw `0d25dd2`, branch commit `3b8386c`)
+- `mods/flat_world/native/mod.rs`: when `PEBBLE_FLAT_WORLD_DEBUG` names a file, each hook
+  appends one line per call (Win32 `CreateFileW` with `FILE_APPEND_DATA` + `WriteFile`,
+  `OPEN_ALWAYS`, fixed 512-byte stack buffer, no allocator, safe on worker threads). Without
+  the variable nothing is opened or written. The streaming thread-local now stores the raw
+  entry seed instead of the boolean flag.
+- Line format (hook id = manifest id):
+  - `flat_world.seed_stream|tid=<tid>|seed=<u64>|bit63=<0|1>`
+  - `flat_world.flatten_full|tid=<tid>|seed=<u64>|bit63=<0|1>|world=0x<hex>|size=<i32>|len=<usize>|ptr=0x<hex>|flattened=<n>|sec0=<32 hex>|after=<32 hex>`
+  - `flat_world.flatten_stream|tid=<tid>|seed=<u64>|bit63=<0|1>|world=0x<hex>|size=<i32>|len=<usize>|ptr=0x<hex>|flattened=<n>|sec0=<32 hex>|after=<32 hex>`
+  `seed` = entry `rdx` (`seed_stream` / `flatten_stream`, stored in the thread-local) or the
+  qword at `rsp+0x210` (`flatten_full`); `sec0`/`after` = first 16 bytes of World section 0
+  before/after flattening; `world` = World pointer acted on; `size`/`len`/`ptr` =
+  `[w+0x1844]` / `[w+0xad0]` / `[w+0xac8]`.
+- Tests: `cargo test` 235 passed (3 new debug tests: line format, file append, section0
+  read); `python -m _re.native_check` PASS (4 hooks).
+
+### Seed path for a DIMENSION realm (2301, observed disassembly)
+- Wrapper `0x141731030` (`(out, desc*, u32, u32)`) and the big wrapper `0x14179bb00`
+  (`(world*, pos12*, ...)`; callers `0x1401f28b0`, `0x14030f390` (world.rs:371),
+  `0x14173c010` twice) both read a generator descriptor: `0x141731071 cmp qword ptr [r14], -1`
+  -> seed variant `0x14173109a mov rdx, qword ptr [r14 + 8]` -> `0x1417310bf call 0x1412258c0`;
+  `0x14179c6bf cmp qword ptr [rsp + 0x140], -1` -> `0x14179c6f5 mov rdx, qword ptr
+  [rsp + 0x148]` -> `0x14179c721 call 0x1412258c0`. The seed is passed **verbatim**.
+- `0x14179bb00` builds that descriptor from a world-source block copied from `world + 0x900`
+  (`sub_1426253a0(rsp+0x2c8, rcx+0x900, 0x1c0)`): tag at `+0x920` (`== -1` = legacy seed
+  world), seed at `+0x928`, u32 at `+0x930`, u8 at `+0x934`; a non-`-1` tag is a dims
+  descriptor (copied with `0x1417d63b0`).
+- Async chunk job: `0x14121d4c0` (worker) calls `0x1412258c0(out, arg2=seed, ...)` at
+  `0x14121dd5a` / `0x14121df76`; its only caller `0x1415083b0` loads `arg2 = *(job + 0x28)`;
+  the job is built in `0x14160d2d0` by copying `rsi+0x10..0x40` (tag `+0x20`, seed `+0x28`
+  from the same world-source descriptor).
+- Non-`-1` tag: both wrappers call `0x141203d10` = `src/dims/streaming.rs:83` instead. That
+  dims generator calls `0x140d13000 src_dims_recipe_rs_261` (`src/dims/recipe.rs:261`) and
+  `0x1411fba50 src_dims_custom_rs_55` (`src/dims/custom.rs:55/80`); it never calls
+  `0x141091360` (only two callers exist: `0x14110c370`, `0x1412258c0`) - a separate
+  recipe-driven terrain generator for `custom` dimension-pack realms.
+- No prologue clones: raw scan of `.text` finds the 19-byte prologue of `0x141091360`
+  exactly once, the 16-byte prologue of `0x1412258c0` once, of `0x14110c370` once.
+- Streaming copy re-verified: `0x1412289c4 lea rdx, [rsp+0x2208]; 0x1412289cc mov r8d, 0x1868;
+  0x1412289d2 mov rcx, rsi; 0x1412289d5 call 0x1426253a0` = memcpy(dst=rsp+0x880,
+  src=rsp+0x2208) - `flatten_stream` writes the temp World at `rsp+0x2208` before it is
+  copied into the result at `rsp+0x880`; offset and direction are right.
+- `0x14106fde0` masks the seed with `movabs r8, 0xffffffffffff; and rax, r8` (`0x14106fdfe`);
+  the 48-bit mask immediate occurs 124 times across `.text` (mostly mesher/blocks/terrain
+  helpers) - nothing between the descriptor and the generator masks the seed.
+- `docs/builds/2103/hub-as-dimension-research.md:467` already noted that without a `custom`
+  void pack the generated hills show under our edits; round 4 flipped `custom.kind` from
+  `void` to `overworld` (znw `GameServer.World.cs`), which turns the dims overworld
+  generator on.
+
+### Ranked hypotheses (to be confirmed by the debug log)
+1. **H1 - dims recipe generator (hypothesis b).** The Creative Home carries a `custom`
+   dimension-pack entry (`kind: overworld` since round 4), so the world-source tag is not -1
+   and chunks come from `src/dims/streaming.rs:83` -> `src/dims/recipe.rs` (pattern
+   `Natural`), never reaching `0x1412258c0` / `0x141091360`. Round 3's stream mode used
+   `custom.kind: void` (no base terrain); flipping it to `overworld` is what produced the
+   visible hills/trees/ruins.
+   - Log would show: no `seed_stream` / `flatten_stream` lines for the Creative Home (only
+     lines from other legacy worlds with `bit63=0`), or zero lines at all; no `flatten_full`
+     with `bit63=1`.
+2. **H2 - seed transformed (hypothesis a).** The descriptor/seed built from `joined.seed` is
+   not verbatim (masked to 48 bits, hashed, or another field).
+   - Log would show: `seed_stream` lines with `seed=<u64 != 12441162122536432710>` and
+     `bit63=0` (e.g. low-48 `249626902148166` = `0xe308cad43446`, or bit-63-cleared
+     `3217790085681656902` = `0x2ca7e308cad43446`), `flatten_stream` lines with `bit63=0`,
+     `flattened=0`, `after == sec0`.
+3. **H3 - marker seen but wrong World rendered (hypothesis b2).** Hooks fire with `bit63=1`
+   and flatten the temp World, but the rendered chunks come from another object or path.
+   - Log would show: `seed_stream|...|seed=12441162122536432710|bit63=1` and
+     `flatten_stream|...|bit63=1|world=0x...|size=12|len=1152|ptr=0x...|flattened=1152|sec0=<...>|after=<kind 1 + blocks ptr>`
+     while the screen is still hilly.
+4. **H4 - flatten wrote the wrong thing (hypothesis c).** The World fields/encoding are off.
+   - Log would show: `bit63=1` but `flattened=0` with unexpected `size`/`len`/`ptr` (e.g.
+     `size=0`, `len=0`, `ptr=0x0`), or `after == sec0` despite `flattened>0`, or `after`
+     showing a different layout than kind/state/blocks.
+
+### Fix
+- Pending the debug log; if H1 is confirmed the options are (i) drop `custom` (or set the
+  realm so the world-source tag is -1) and let the existing hooks flatten the legacy seed
+  generator, or (ii) hook the dims generator path (`src/dims/streaming.rs` /
+  `src/dims/recipe.rs`).
