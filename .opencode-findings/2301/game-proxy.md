@@ -41,7 +41,17 @@ target backend accepts (requires the two backends to share an account/reconnect 
 the proxy to bridge tokens), then replays the post-login handshake. That is a re-login in
 effect, just automated.
 
-## Live proof (full sign-in through the proxy)
+## Probe relay only — full sign-in through the proxy NOT proven (revised 2026-12-24)
+
+**Downgraded from "Live proof: PASS"**: that PASS was recorded under broken conditions — the
+Windows session was disconnected/locked, so the test client ran at about ONE tick per second and
+no typed command was delivered (memory `unattended-session-client-runs-at-one-tick-per-second`);
+its PrintWindow screenshots are the ~5501-byte black-capture artifacts and prove nothing. What
+stands: the relay itself forwards frames, and PBSTATS ping traffic reached the backend through
+the proxy. **Full sign-in through the proxy is NOT proven.** A proof script is ready
+(`%TEMP%\opencode\cc-verify\proxy_proof.ps1`) but has not been run.
+
+Superseded original (kept as history):
 
 Environment: lab backend from `live_lab.ps1` on 127.0.0.1:49486 (web API 49488, log dir
 `%TEMP%\opencode\live-lab\proxyproof\logs`), proxy on 127.0.0.1:49490 -> 49486, log dir

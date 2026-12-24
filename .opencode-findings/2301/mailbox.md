@@ -1,5 +1,38 @@
 # Mailbox (Social GUI inbox) — round 6
 
+## Verified state (2026-12-24) — later commits
+
+Everything below (2301 + 2103 tables, View types, both live proofs) stands as written. Added
+since that round:
+
+- **`a789d02`** ("mailbox: accept the recipient field the client sends; /msg reaches the inbox",
+  10:25): Send from the inbox emits the recipient under the key `player`, not `to` (`to` belongs
+  to the S>C frame) — the server had read `to` and dropped every such message; `/msg` (`.w`,
+  `/msg`, `.r`) now also stores into the recipient's inbox.
+- **`f70ea74`** ("mailbox: conversations show both sides; started conversations listed; Block
+  persisted", 10:58).
+- **`e40616a`** ("dev profile: switch the inbox reply on", 12:20) — `MailboxReply` is ON in the
+  dev profile; the flag default remains OFF in code.
+- **UI verification** (memory `inbox-ui-driven-by-mailbox-reply`; real 2301 client, znw `1099102`,
+  `MailboxReply` on, lab `%TEMP%\opencode\live-lab\ui1`, screenshots
+  `%TEMP%\opencode\cc-verify\ui-shots\04-social.png`, `05-messages-tab.png`, `06-alice.png`): the
+  client's Social -> Messages tab (its inbox, `src/multiplayer/inbox.rs`) is driven entirely by
+  the `mailbox` poll — the tab reads "Messages (3)" from `unread`; the Conversations list shows
+  one row per `threads` entry with its unread count; clicking a row sends `mailbox` with
+  `view.name = <partner>` and `view.read = <id of a message to mark read>` and shows `rows` as
+  "<from> <text>" with Report buttons, plus Block / Back / Private message + Send; the bottom
+  "Player name" field + Open requests `view.name` for any player. Pressing E (Social screen)
+  makes the client poll `mailbox`.
+- Real-2103 cross-check (u2103b log, client `h103`, `hello ... "build":2026122103`):
+  `12:00:54.081 S>C {"type":"direct_chat","from":"Alice","to":"h103","text":"hello from Alice"}`
+  and the mailbox page with `threads:[["Bob",1],["Alice",2]]`, `rows` carrying messages from both
+  sides — conversations show both sides on 2103 too.
+
+Quoted verbatim from the memory, still unverified live: "**Still to verify live**: the send round
+trip between two real clients, live arrival on the recipient, the meaning of
+Latest/Older/Previous/Next, Block/Report requests (`view.block` Option<bool>, `view.report`
+Option<u64> - only logged by the server)."
+
 Reply: `{"type":"mailbox","page":{"name":<String>,"before":<u64>,"offset":<u32>,"unread":<u32>,"more":<bool>,"blocked":<bool>,"unavailable":<bool>,"threads":[[<String>,<u32>]],"rows":[[<u64>,<String>,<String>]]}}`
 — nine required keys; `unavailable` is a boolean (a list aborts the client); rows = `[id, from, text]` and threads = `[partner, unreadCount]` deserialize only from JSON arrays.
 The shape is identical on build 2301 and build 2103: **one reply serves both builds** (no per-client `build` dispatch from the `hello` frame is needed).
