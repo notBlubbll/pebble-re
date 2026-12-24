@@ -1,0 +1,20 @@
+# Block-access bounds and horizontal normalization in build 2026121207
+
+Target: installed `Pebble.exe` SHA256 `8ADE0046DB32508823D699E5FDAF936AD945E6850A4A7BE91F7B71146D535610`. Static disassembly and bounded Unicorn emulation with synthetic memory only; no game process, debugger, server, save or capture was accessed. This supplements `world-coordinate-wrap-1207.md` and `world-size-wrap-review-1207.md`.
+
+## Distinct local block paths
+
+- In the normal `/setblock` path, `0x14007508c: call 0x1402df2b0` reads the existing block. At `0x140075363`–`0x140075375`, it loads a position pointer, `Client+0x88f0` as the world, a state value, and calls `0x1407d5c70`.
+- Getter `0x1402df2b0` begins `0x1402df2b7: cmp byte ptr [rcx + 0xc8f], 0`. In the nonzero-flag branch, `0x1402df2c0: mov r10d, dword ptr [rdx + 4]`, `0x1402df2c4: cmp r10d, 0x80`, `0x1402df2cb: jae 0x1402df3cf` reject Y outside the unsigned range 0..127. The zero-flag branch checks the same bound at `0x1402df35e`–`0x1402df36a`, plus X/Z bounds. A negative signed Y is also outside the unsigned 0..127 range; the subsequent getter fallback for negative Y is distinct.
+- Setter `0x1407d5c70` uses the same world flag. In the nonzero branch `0x1407d5c94: mov esi, dword ptr [rdx + 4]`, `0x1407d5c97: cmp esi, 0x7f`, `0x1407d5c9a: jbe 0x1407d5cf5`; other values reach `0x1407d70c1`. In the zero-flag branch, checks at `0x1407d5cc5`–`0x1407d5cef` again require Y in 0..127, and X/Z in bounds. These are path-specific early checks, not a global server or world-format height guarantee. Passing them is not a guarantee that a later access or edit succeeds.
+- Getter nonzero-flag chunk selection at `0x1402df2d1`–`0x1402df31a` takes arithmetic-shifted X and Z chunk coordinates modulo `World+0xc74`, adjusts negative remainders, and combines them. `0x1402df37e`–`0x1402df384` incorporates `Y >> 4`. If the array lookup succeeds, `0x1402df3aa`–`0x1402df3c8` use Y and the low four bits of X/Z to select the cell. For positive S, coordinates differing by `S*16` have the same chunk and local-cell index on this path.
+- Setter nonzero-flag normalization at `0x1407d5d36`–`0x1407d5d86` divides X and Z by `S*16`, fixes negative remainders, and stores normalized X, unchanged Y and normalized Z to `[rsp+0x38..0x40]`; the code converges at `0x1407d5d97`. An earlier optional guard at `0x1407d5cf5`–`0x1407d5d2b` may intervene. The synthetic tests bypass this guard by setting `World+0x908` to -1; they stop before the actual write.
+- These block paths test **nonzero** `World+0xc8f` (including 2 in the fixture), while player-coordinate adjustment independently requires `Client+0x957f == 1`. Do not conflate their flag semantics. The calculation and bounded synthetic tests support equivalent local backing-array addresses, not observed seam continuity, persistence, collision behavior or server synchronization.
+
+## Reproduction
+
+`python -m unittest _re.test_world_block_bounds -v`: five tests passed against the installed pinned client with Unicorn. They cover Y=-1,0,127,128,250 in both accessors for flags 0,1,2; out-of-bounds X/Z with flag 0; normalization at and beyond one or more periods with nonzero flags; size 1 and size 156; and a wrong-build fail-closed check. Read tests stop before dereferencing a block array; write tests stop before performing any write. `python -m unittest _re.test_world_wrap _re.test_world_block_bounds -q` passed 11 tests.
+
+## Correction to command draft
+
+The raw `.opencode-findings/command-1207-setblock.md` generalizes that coordinate floats are truncated. In the normal block-setting path, `0x140074fc8`, `0x140074fd4`, and `0x140074fdf` call the `floorf` import before the conversions at `0x140074fe4`, `0x14007500a`, and `0x14007501c`; this differs from truncation for negative fractional coordinates. Its `break` path is separate and was not independently rechecked here. The report's exact branch/opcode transcription around `0x140075074` is also incomplete: the actual bytes at `0x140075074`–`0x14007507a` are `81 f9 80 00 00 00 0f 83 ...`, `cmp ecx, 0x80; jae 0x14007553b`.
