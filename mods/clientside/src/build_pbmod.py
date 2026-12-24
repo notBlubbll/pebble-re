@@ -89,12 +89,15 @@ def test_realm(source=None, build=None):
         return None
     return {
         "name": "test-realm",
-        "version": "0.1.0",
+        "version": "0.2.0",
         "target_build": target.number,
         "target_sha256": table.SOURCE_SHA256,
         "description": ("Skips the /test owner gate so the client runs its local test "
-                        "scenario. Unverified: the realm switch and its return path have "
-                        "not been exercised in a real client."),
+                        "scenario. On 2301 the server-message dispatch also accepts "
+                        "both PBTEST pong nonces (PBTEST\\x03 echo and PBTEST\\x04 "
+                        "nonce+1) so the Test-world owner byte client+0xAF40 is set. "
+                        "Unverified: the realm switch and its return path have not "
+                        "been exercised in a real client."),
         "patches": [{"name": name, "va": va, "original": original, "patch": replacement}
                     for name, va, original, replacement in table.TEST_REALM_PATCHES],
     }

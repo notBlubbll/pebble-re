@@ -516,7 +516,7 @@ disables it).
 - The `/visit` dispatcher mirror gate is patched by `creative-unlocker`
   (`0x14006D8EF`, 2001: `0x1403F710D`), so it is not repeated here.
 
-**Mod:** `test-realm` (0.1.0, 1 patch, opt-in/unverified)
+**Mod:** `test-realm` (0.2.0, 1 patch on 1602/2001/2103, 2 on 2301, unverified)
 
 Skips the `/test` owner gate (`0x14016B790`, owner byte `client+0x8030`) so
 the client runs its local test-realm scenario instead of printing `The
@@ -524,7 +524,15 @@ private test realm is only available to the server owner.`. The realm switch
 saves/swaps/restores realm state locally; its return path has not been
 exercised in a real client. Use only with a throwaway profile. In 2001 the
 handler is `0x14019FFA0` and the gate is `0x14019FFB0` (owner byte
-`client+0x67F0`).
+`client+0x67F0`); in 2103 the gate is `0x1401A3430` (owner byte
+`client+0x6730`).
+
+On 2301 the mod also adds `test-realm-owner-pong` (`0x1403E645C`): the
+server-message dispatch sets the Test-world owner byte (`client+0xAF40 = 1`)
+when a pong carries the PBTEST tag. The sign-in ping uses `PBTEST\x00\x03`,
+and the server answers either the same nonce (echo) or nonce+1
+(`PBTEST\x00\x04`); the patch masks the version byte of the compare so both
+set the owner byte, while leaving the `PBTIER` compare intact.
 
 ### Experimental `/v`
 
@@ -824,7 +832,7 @@ path; these are local-emulator conveniences, not official-server mods.
 | Mod | Version | Patches | Main purpose / commands |
 |---|---|---:|---|
 | `creative-unlocker` | 1.3.0 | 24 | Removes local command/creative-inventory gates: operator block, `/day`, `/night`, `/time`, `/weather`, `/visit`, test-realm dispatch, `/time set`, 14 creative-inventory gates and 2 hard-denied ids. |
-| `test-realm` | 0.1.0 | 1 | Optional `/test` owner-gate bypass (unverified). |
+| `test-realm` | 0.2.0 | 1 (1602/2001/2103) / 2 (2301) | `/test` owner-gate bypass; 2301 also masks the PBTEST pong version byte so `client+0xAF40` is set for both echo and nonce+1 (unverified). |
 | `v-trigger` | 0.3.0 | 2 | Experimental `/v` proxy/emulator spectator trigger. |
 | `tp-command` | 0.3.0 | 4 | `.tp` / `/tp` coordinate teleport and player-name teleport. |
 | `god-mode` | 0.4.0 | 3 | `.godmode` (alias `.god`) damage immunity and `.heal`. |

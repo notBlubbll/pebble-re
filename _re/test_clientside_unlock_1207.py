@@ -194,10 +194,13 @@ class Build2301Tables(_OverlayTables, unittest.TestCase):
     BUILD_ID = "2301"
 
     def test_2301_table_copies_the_2103_key_set(self):
+        # Every 2103 patch must survive the port; 2301 may add its own patches.
+        # test-realm adds the PBTEST pong version-byte mask (owner byte writer).
+        extra = {"test-realm": ["test-realm-owner-pong"]}
         for mod, attr in UNLOCK_OVERLAY_MODS.items():
             old = [name for name, *_ in getattr(builds.mod_table(unlock, "2103", mod), attr)]
             new = [name for name, *_ in getattr(builds.mod_table(unlock, "2301", mod), attr)]
-            self.assertEqual(new, old, mod)
+            self.assertEqual(new, old + extra.get(mod, []), mod)
 
 
 if __name__ == "__main__":
