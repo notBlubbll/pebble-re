@@ -6332,6 +6332,177 @@ def credit_kill(state):
         except (OSError, KeyError):
             pass
 
+VALID_CHANNELS = {"local", "global", "trade", "help", "friends", "staff"}
+
+def canonical_channel(name):
+    c = (name or "").strip().lower()
+    if c == "world":
+        return "local"
+    return c
+
+def is_valid_channel(name):
+    if not isinstance(name, str) or not name.strip():
+        return False
+    c = name.strip().lower()
+    return c == "world" or c in VALID_CHANNELS
+
+def try_channel_command(c, state, text):
+    text = (text or "").strip()
+    if not text.startswith("/"):
+        return False
+    parts = text[1:].split()
+    cmd = parts[0].lower() if parts else ""
+    # One-line speak: /<channel> <text>
+    if cmd in ("local", "global", "world", "friends", "trade", "help", "staff"):
+        channel = canonical_channel(cmd)
+        if channel == "staff" and not is_admin(state):
+            command_notice(c, state, "That channel is admin-only.")
+            return True
+        if len(parts) < 2:
+            command_notice(c, state, f"Usage: /{cmd} <text>")
+            return True
+        rest = text[1:].split(None, 1)
+        msg_text = rest[1].strip() if len(rest) > 1 else ""
+        state.setdefault("subscribed_channels", {"local", "global", "friends"})
+        state["subscribed_channels"].add(channel)
+        speak_channel(c, state, channel, msg_text, discord_explicit=(cmd == "global"))
+        return True
+    if cmd == "join":
+        if len(parts) < 2:
+            command_notice(c, state, "Usage: /join <channel>")
+            return True
+        if not is_valid_channel(parts[1]):
+            command_notice(c, state, f"Unknown channel '{parts[1]}'. Use /channels.")
+            return True
+        ch = canonical_channel(parts[1])
+        if ch == "staff" and not is_admin(state):
+            command_notice(c, state, "That channel is admin-only.")
+            return True
+        state.setdefault("subscribed_channels", {"local", "global", "friends"})
+        if ch in state["subscribed_channels"]:
+            command_notice(c, state, f"Already in {ch}.")
+            return True
+        state["subscribed_channels"].add(ch)
+        command_notice(c, state, f"Joined {ch}.")
+        return True
+    if cmd == "leave":
+        if len(parts) < 2:
+            command_notice(c, state, "Usage: /leave <channel>")
+            return True
+        if not is_valid_channel(parts[1]):
+            command_notice(c, state, f"Unknown channel '{parts[1]}'. Use /channels.")
+            return True
+        ch = canonical_channel(parts[1])
+        if ch == "staff" and not is_admin(state):
+            command_notice(c, state, "That channel is admin-only.")
+            return True
+        state.setdefault("subscribed_channels", {"local", "global", "friends"})
+        if ch not in state["subscribed_channels"]:
+            command_notice(c, state, f"Not in {ch}.")
+            return True
+        state["subscribed_channels"].discard(ch)
+        if state.get("speaking_channel") == ch:
+            state["speaking_channel"] = "local"
+        command_notice(c, state, f"Left {ch}.")
+        return True
+    if cmd in ("channel", "ch"):
+        if len(parts) < 2:
+            subs = ", ".join(sorted(state.get("subscribed_channels", set())))
+            command_notice(c, state, f"Speaking: {state.get('speaking_channel', 'local')}; subscribed: {subs}.")
+            return True
+        if not is_valid_channel(parts[1]):
+            command_notice(c, state, f"Unknown channel '{parts[1]}'. Use /channels.")
+            return True
+        ch = canonical_channel(parts[1])
+        if ch == "staff" and not is_admin(state):
+            command_notice(c, state, "That channel is admin-only.")
+            return True
+        state.setdefault("subscribed_channels", {"local", "global", "friends"})
+        state["subscribed_channels"].add(ch)
+        state["speaking_channel"] = ch
+        command_notice(c, state, f"Speaking channel set to {ch}.")
+        return True
+    if cmd in ("channels", "chlist"):
+        counts = []
+        for ch in ("local", "global", "trade", "help", "friends", "staff"):
+            if ch == "staff" and not is_admin(state):
+                continue
+            with lock:
+                n = sum(1 for p in SESSIONS.values()
+                        if p.get("joined") and ch in p.get("subscribed_channels", set()))
+            counts.append(f"{ch} {n}")
+        command_notice(c, state, "Channels: " + ", ".join(counts))
+        return True
+    return False
+
+def speak_channel(c, state, channel, text, look=None, discord_explicit=False):
+    channel = canonical_channel(channel)
+    if channel not in VALID_CHANNELS:
+        command_notice(c, state, f"Unknown channel '{channel}'. Use /channels.")
+        return
+    if channel == "staff" and not is_admin(state):
+        command_notice(c, state, "That channel is admin-only.")
+        return
+    if not isinstance(text, str) or not text.strip():
+        command_notice(c, state, f"Usage: /{channel} <text>")
+        return
+    if len(text) > 2000:
+        send(c, {"type": "error", "message": "Invalid chat message."})
+        return
+    state.setdefault("subscribed_channels", {"local", "global", "friends"})
+    state["subscribed_channels"].add(channel)
+    if look is None:
+        look = state.get("look")
+        if look is None:
+            look = state.get("published_head_look")
+        if look is None:
+            look = load_look(state["id"])
+        if look is None:
+            look = load_published_head_look(state["id"])
+    if look is not None:
+        remember_look(state, look)
+    prefix = {"trade": "[Trade] ", "help": "[Help] ", "staff": "[Staff] "}.get(channel, "")
+    styled_text = prefix + text
+    friend_recipients = None
+    if channel == "friends":
+        if state.get("id") is None:
+            command_notice(c, state, "Friends-only chat is unavailable.")
+            return
+        try:
+            friend_recipients = {ident for ident, _ in FRIEND_STORE.friends(state["id"])}
+        except (ValueError, sqlite3.Error, OSError):
+            command_notice(c, state, "Friends-only chat is unavailable.")
+            return
+        friend_recipients.add(state["id"])
+    with lock:
+        for ident, peer in list(SESSIONS.items()):
+            if not peer.get("joined"):
+                continue
+            if channel not in peer.get("subscribed_channels", set()):
+                continue
+            if channel == "local":
+                allowed = peer.get("realm") == state.get("realm")
+            elif channel == "friends":
+                allowed = ident in (friend_recipients or set())
+            else:
+                allowed = True
+            if not allowed:
+                continue
+            style = "pebble" if channel == "staff" else ("gold" if ident == state["id"] else "plain")
+            packet = {"type": "styled_chat", "from": player_info(state),
+                      "text": styled_text, "global": channel != "local",
+                      "style": style}
+            if channel == "friends":
+                packet["friends"] = True
+            if look is not None:
+                packet["look"] = look
+            try:
+                send(CLIENTS[ident], packet)
+            except (OSError, KeyError):
+                pass
+    if discord_explicit and channel == "global" and DISCORD_WEBHOOK:
+        DISCORD_WEBHOOK.submit(state["name"], text)
+
 def channel_chat(c, state, msg, discord_explicit=False):
     """Relay observed channel_chat frames; realm/friend routing is experimental."""
     text, globally, look = msg.get("text"), msg.get("global"), msg.get("look")
@@ -6832,6 +7003,11 @@ def handle(c, addr):
                     if pending:
                         pending[1].cancel()
                     state["id"], state["name"] = ident, name
+                    # Chat channel defaults: local + global on; trade/help off; staff for admins.
+                    state["subscribed_channels"] = {"local", "global", "friends"}
+                    if is_admin(state):
+                        state["subscribed_channels"].add("staff")
+                    state["speaking_channel"] = "global" if UNTAGGED_CHAT_MODE == "global" else "local"
                     build = msg.get("build")
                     state["build"] = build if type(build) is int else None
                     if first_hello:
@@ -7924,6 +8100,8 @@ def handle(c, addr):
                     send(c, {"type": "shared_book", "book": shared_book_record(key)})
             elif t == "channel_chat":
                 chat_text = msg.get("text")
+                if isinstance(chat_text, str) and try_channel_command(c, state, chat_text.strip()):
+                    continue
                 double_slash = parse_double_slash_command(chat_text)
                 if double_slash is not None:
                     dot_command(c, state, double_slash)
@@ -7962,6 +8140,8 @@ def handle(c, addr):
                     channel_chat(c, state, msg, discord_explicit=True)
             elif t == "chat":
                 text = msg.get("text") or ""
+                if isinstance(text, str) and try_channel_command(c, state, text.strip()):
+                    continue
                 double_slash = parse_double_slash_command(text)
                 if double_slash is not None:
                     dot_command(c, state, double_slash)
@@ -8042,8 +8222,8 @@ def handle(c, addr):
                     if UNTAGGED_CHAT_MODE == "error":
                         send(c, {"type": "error", "message": "Chat channel unavailable; message not sent."})
                     else:
-                        channel_chat(c, state, {"text": text,
-                                                "global": UNTAGGED_CHAT_MODE == "global"})
+                        speak_channel(c, state, state.get("speaking_channel", "local"), text,
+                                     discord_explicit=(state.get("speaking_channel") == "global"))
             elif t == "set_game_mode":
                 m = msg.get("mode")
                 if type(m) is int:
