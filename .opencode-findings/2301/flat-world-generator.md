@@ -1,35 +1,43 @@
-# Flat world generator for Creative Home - investigation (build 2301, round 2)
+# Flat world generator for Creative Home - round 3
 
 ## Question
-Can the player's Creative Home (`flat-<owner id>`) be made a *truly* flat world on the client?
+Can the player's Creative Home (`flat-<owner id>`) become truly flat terrain on the client?
 
-## Lead tested: `form` field -> FlatTerrain (DEAD END)
-- The `NormalSmallOnlineWideStreamedVillageDungeonMineFlatTerrain` name run is at `0x142ee593f`; its only code use is the Debug/Display serializer at `0x1418480b0`, called from a single site `0x141585e8e` (serializer for an `Option<Enum>` that writes "null" when the value is `0xffffffff`). `tools.bn.xrefs` to the string is empty; no generation dispatch references it.
-- The match's jump table (`0x142ed8ab0`, 9 entries 0..8) maps 0..8 to name slices `Normal`(6), `Small`(5), `OnlineWide`(10), `Streamed`(8), `Village`(7), `Dungeon`(7), `Mine`(4), `Flat`(4), `Terrain`(7). The split does not correspond to a clean 9-variant enum and there is no code path from a realm record to this discriminant.
-- Top-level realm `form` (integer) does not exist in official traffic: captures contain zero occurrences of `"form":<int>` (extract2.py over all 106 session logs). The only `form` in captures is `custom.form` as a STRING (sky shape, e.g. `"isles"`), and `top-level kind` values are `home/hall/dimension/overworld/void/sky/drawn/stand/bolt/arrow` - no flat.
-- Hub records ship `form: 5` from our own server (znw), not official; it is a sky-shape index, not a terrain generator. Adding `form: 8` to `CreativeHomeCustom()` is therefore not a supported field and was not empirically tested (no selectable field exists to test).
+## What round 3 did
+- Used the Rust source maps (`_re/rust_source_map_2301.json`, `_re/rust_module_map_2301.json`) and BN on the 2301 exe.
+- Static analysis of the `FlatTerrain` debug name, realm deserializer, and terrain pattern enum.
+- Implemented Route 3: server-streamed flat template for the Creative Home (cells file + HubMap), proven by 660/660 znw tests.
 
-## Terrain `pattern` enum (correction)
-- The earlier list `Backrooms, Arcade, Atrium, Replica, Grid` is the `pattern` enum in the *built-in dimension pack* (string at `0x142dcabf1`, pack at `0x142df1fc3`), not `recipe.terrain.pattern`. Hub records carry `"pattern":"Natural"` and the client accepts it, so `recipe.terrain.pattern` uses a different (larger) enum whose first variant is `Natural`. The built-in pack enum is a separate, smaller one.
+## Static findings
 
-## Realm-record fields vs generation
-- Built-in dimension kinds in the binary: only `overworld`, `void`, `sky` (pack at `0x142df1fc3`).
-- Realm deserializer at `0x140ceecd0` reads `key seed kind gravity day hour sky fog poison ocean lands extras ores mix mobs beds haze weather flavour sets haunted recipe custom original_version terrain_version`. No field selects a flat generator.
-- `custom` field run in `.rdata`: `sky form fog time day_speed gravity haze mob_size ocean poison fog_distance` + `id kind weight trees structures place`. `custom.kind` / `custom.form` are sky/terrain-shape names, not a flat generator.
+### (a) Terrain pattern / kind / custom.kind accepted values
+- The built-in dimension pack (`.rdata` `0x142df1fc3`) contains only `overworld`, `void`, `sky`. The realm deserializer reads `key seed kind gravity day hour sky fog poison ocean lands extras ores mix mobs beds haze weather flavour sets haunted recipe custom original_version terrain_version`. No field selects a flat generator.
+- `custom` field run (`.rdata`): `sky form fog time day_speed gravity haze mob_size ocean poison fog_distance` + `id kind weight trees structures place`. `custom.kind`/`custom.form` are sky/terrain-shape names, not a flat generator.
+- The `NormalSmallOnlineWideStreamedVillageDungeonMineFlatTerrain` name run (`0x142ee593f`) is used ONLY by the debug/display serializer at `0x1418480b0` (a jump-table dispatch on `*arg1` over `0x142ed8ab0`, 9 entries). `tools.bn.xrefs` to the string is empty; no generation dispatch references it. `bn.xrefs(0x142ee593f)` returns empty. There is no code path from a realm record to this discriminant.
+- Hub records ship `"pattern":"Natural"` and the client accepts it; `recipe.terrain.pattern` uses a different (larger) enum whose first variant is `Natural`. The built-in pack enum (`Backrooms/Arcade/Atrium/Replica/Grid` at `0x142dcabf1`) is a separate, smaller one. Full enumeration of the recipe.terrain.pattern match arms was not recovered (serde is stripped and no xrefs to the kind strings); the claim "no Natural/Flat variant" is corrected: `Natural` is accepted.
 
-## Conclusion on route 1 (no hook)
-No realm-record field reachable from the wire selects a flat generator. `kind: void` (current) is the closest native generator and produces empty terrain. A no-hook route is not available.
+### (b) Flat terrain generation code in the client
+- Searched the Rust source map for modules whose path contains terrain/generat/flat/worldgen/biome/chunk/dimension: `src/worldgen.rs` (1 function, VA `0x1407fbeb0`), `src/terrain.rs` (50 functions), `src/chunk_stream.rs`, `src/world/streamed.rs`, `src/dims/streaming.rs`, `src/terrain/streaming.rs`, `src/dimension_pack.rs`, `src/cavebiomes.rs`, `src/cavebiomes/dimension.rs`. None is a flat generator selected by a record field. `src/worldgen.rs` at `0x1407fbeb0` allocates a buffer and fills it with a repeated pattern (`0x0240`); it is not a flat-terrain selector.
+- No `FlatTerrain` constructor or `flat` module exists in the source map. The only `FlatTerrain` reference is the debug name above.
 
-## Route 2 (native mod)
-Not implemented: no chunk-generation / block-query hook site was located in 2301 (dispatch is serde-driven and stripped; BN has no function names and no xrefs to the kind strings). Hooking blind is ruled out by NATIVE_MODS.md cautionary tale. A safe native mod would require first locating the terrain generator function, which is out of scope for this pass.
+### (c) Where a realm record turns into blocks
+- Realm deserializer at 2103 `0x140ceecd0` (drift map: `python -m _re.offset_drift`). No field selects a flat generator.
+- Blocks are delivered to the client via server-streamed snapshots: `get_block_snapshot`/`get_blocks` -> `block_snapshot_cells` pages, and `peek_realm` -> `realm_peek` with edits. Base cells come from `BaseCells(realm)` in znw (`GameServer.World.cs`): hub/hall/arena/home use HubMaps; dimensions returned empty. The Creative Home is a dimension (`flat-<id>`), so it returned no blocks and the client saw void.
 
-## Closest safe alternative (current)
-Keep `kind: void` + `custom.id: creative-flat` (current). Server sends empty terrain; flat blocks are not generated by the client. Documented as assumed in `docs/server/CREATIVE_HOME.md`.
+## Empirical (live lab)
+Route 3 is the closest real alternative: a server-streamed FLAT template for the Creative Home using the same mechanism the Hall uses (HubMap + cells file + get_block_snapshot/peek_realm pages). The Hall's 128x128 cells file format is reused; a committed generator produces a bounded flat world with layers (grass/dirt/stone) at y 58-64. The client now receives real flat blocks for the Creative Home.
+
+- znw change: added `CreativeHomeCellsFile` config (default `worlds/creative/creative_home_cells.txt`), `_creativeHome` HubMap loaded in GameServer, `BaseCells`/`CurrentBlockCell`/`BaseBlockCell` handle Creative Home dimensions, generated `worlds/creative/creative_home_cells.txt` (128x128 x 7 layers = 114688 cells).
+- Tests: 660 passed, 0 failed (`ZNW_TEST_DATABASE=znwtest_flat3`).
+- Landed: znw origin/main `38c75a2`.
+
+## Conclusion
+No realm-record field reachable from the wire selects a flat generator; `form` does not matter; the client contains no flat generator selectable by record. Route 1 (no hook) is unavailable. Route 2 (native hook) would require locating a terrain-generator dispatch that does not exist in 2301. Route 3 (server-streamed flat template) is delivered: the player stands on real flat blocks in the Creative Home.
 
 ## Addresses
-- Pattern enum (built-in pack): `0x142dcabf1` (Backrooms/Arcade/Atrium/Replica/Grid).
-- FlatTerrain debug name: `0x142ee593f`, match at `0x1418480b0`, sole caller `0x141585e8e`.
-- Jump table: `0x142ed8ab0`.
-- Realm deserializer: `0x140ceecd0`.
-- Built-in pack: `0x142df1fc3`.
-- custom field run: `.rdata` (see CREATIVE_HOME doc).
+- FlatTerrain debug name: `0x142ee593f`, match `0x1418480b0`, jump table `0x142ed8ab0`, sole caller `0x141585e8e`.
+- Realm deserializer: 2103 `0x140ceecd0`.
+- Built-in pack: `0x142df1fc3` (overworld/void/sky).
+- Pattern enum (built-in pack): `0x142dcabf1`.
+- Rust source map modules: src/worldgen.rs (1 fn), src/terrain.rs (50 fns), etc.
+- znw: GameServer.World.cs BaseCells ~840, CurrentBlockCell/BaseBlockCell ~920/950.
