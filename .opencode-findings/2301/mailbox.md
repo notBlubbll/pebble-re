@@ -1,26 +1,17 @@
-# Mailbox (direct-message inbox) — evidence and server adaptation spec
+# Mailbox (direct-message inbox) — round 2 evidence
 
-## Wire shapes
+## Ground truth frames
+- C>S `mailbox`: `{"type":"mailbox","view":{"before":0,"block":null,"name":"","offset":0,"read":0,"report":null}}` (28 frames in znw logs). `view` is a query object: cursor `before`, paging `offset`, sender filter `name`, read filter `read`, plus `report`/`block` actions.
+- S>C `direct_chat` (official): `{"from":"Prah7ad","text":"...","to":"Blubbll","type":"direct_chat"}` — `from`, `to` are player names plus `text`. No `from_name`.
+- No S>C `mailbox` frame exists in any capture; its deserializer shape is NOT decompiled. The server therefore does not send a guessed `mailbox` reply (a malformed frame can be fatal). Storage + `direct_chat` delivery are the verified pieces.
 
-### Client -> Server
-- `mailbox`: `{"type":"mailbox","view":<string|null>}` — sent right after sign-in and when opening the Social GUI inbox.
-- `direct_chat`: `{"type":"direct_chat","to":<player id or name>,"text":<string>}` — send a direct message to another player.
+## Implementation (znw 05a2c34)
+- `Server/GameServer.Mailbox.cs`: `HandleMailbox` (logs query, no guessed reply), `HandleDirectChat` (stores offline + live delivers `{from,to,text}`), `AdminSendMail`.
+- `sql/schema.sql`: `dbo.mailbox_messages`.
+- Store methods appended to `SqlStateStore.cs`.
+- Admin API: `POST /v1/mail`.
+- Hooks in `GameServer.Handle.cs`: cases `mailbox`, `direct_chat`.
+- Tests: `RunMessageChecksAsync` direct_chat shape assertion + mailbox query tolerance. Full suite 660 passed, 0 failed.
 
-### Server -> Client
-- `mailbox`: `{"type":"mailbox","messages":[{id, from, from_name, text, time, read}]}` — inbox listing.
-- `direct_chat`: `{"type":"direct_chat","from":<id|null>,"from_name":<string>,"text":<string>}` — live delivery to an online recipient.
-
-## Server adaptation (C#)
-- New file `Server/GameServer.Mailbox.cs`: `HandleMailbox`, `HandleDirectChat`, `AdminSendMail`.
-- New SQL table `dbo.mailbox_messages` (see `sql/schema.sql`).
-- Store methods appended to `Storage/SqlStateStore.cs`: `MailboxSend`, `MailboxList`, `MailboxMarkRead`, `MailboxDelete`.
-- Admin API: `POST /v1/mail` with `{player, text, from_name}`.
-- Hook lines in `GameServer.Handle.cs`: cases `mailbox`, `direct_chat`.
-
-## Tests
-- `tests/ZnwPbServer.Tests/Program.cs`: added mailbox assertion in `RunMessageChecksAsync` — "mailbox request is answered", "mailbox lists the delivered message". Result: 660 passed, 0 failed.
-
-## Evidence notes
-- `direct_chat` and `mailbox` are both ServerMessage and ClientMessage tags (protocol diff: mailbox tag 105).
-- C# server previously only logged `mailbox` as an unhandled 2001 request; no reply was sent.
-- Live client capture was not fully completed; wire shapes above are inferred from message names and implemented to satisfy the GUI. Exact official entry field names may differ and require real-client verification.
+## Not done
+- S>C `mailbox` deserializer shape not decompiled; live GUI proof not captured.
