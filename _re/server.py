@@ -1095,6 +1095,7 @@ def valid_outfit(outfit):
             return False
     return True
 
+CREATIVE_MODE = os.environ.get("PEBBLE_CREATIVE_MODE", "1") != "0"
 CREATIVE_HOME_PREFIX = "flat-"
 # Ground top matches the Hall's y=64 walking level; layers are (y, block id).
 CREATIVE_HOME_GROUND = 64
@@ -2474,6 +2475,70 @@ def set_player_mode(c, state, mode, view=None):
             if mode != "spectator":
                 relay_outfit(state)
                 broadcast_pose(state)
+
+def enter_creative_command(c, state):
+    if not CREATIVE_MODE:
+        command_notice(c, state, "Creative mode is disabled on this server.")
+        return
+    ident = state.get("id")
+    if not ident:
+        command_notice(c, state, "Log in first.")
+        return
+    with lock:
+        if state.get("mode_before_creative") is None:
+            state["mode_before_creative"] = state.get("mode")
+        player = load_player(ident)
+        if player.get("mode_before_creative") is None:
+            player["mode_before_creative"] = state.get("mode_before_creative")
+        player["inventory_slot"] = "creative"
+        creative_home = creative_home_key(ident)
+        player["last_realm"] = "dimension:" + creative_home
+        save_player(ident, player)
+    state["pending_realm"] = None
+    set_player_mode(c, state, "creative")
+    with lock:
+        player = load_player(ident)
+        remember_last_realm(ident, {"kind": "dimension", "key": creative_home})
+    reconnect_client(c, state, "enter creative")
+
+
+def leave_creative_command(c, state):
+    if not CREATIVE_MODE:
+        command_notice(c, state, "Creative mode is disabled on this server.")
+        return
+    ident = state.get("id")
+    if not ident:
+        command_notice(c, state, "Log in first.")
+        return
+    restore_mode = state.get("mode_before_creative") or "survival"
+    state["mode_before_creative"] = None
+    with lock:
+        player = load_player(ident)
+        persisted_restore = player.get("mode_before_creative") or restore_mode
+        player.pop("mode_before_creative", None)
+        player["inventory_slot"] = "normal"
+        player["last_realm"] = "hall"
+        save_player(ident, player)
+    state["pending_realm"] = None
+    set_player_mode(c, state, persisted_restore)
+    remember_last_realm(ident, {"kind": "hall"})
+    command_notice(c, state, "Leaving your Creative Home...")
+    reconnect_client(c, state, "leave creative")
+
+
+def is_creative_restricted(state):
+    if not CREATIVE_MODE:
+        return False
+    ident = state.get("id")
+    if not ident:
+        return False
+    try:
+        player = load_player(ident)
+    except Exception:
+        return False
+    mode = player.get("mode") or state.get("mode")
+    return mode == "creative" and player.get("mode_before_creative") is not None
+
 
 def _cancel_notice_timer(state):
     timer = state.get("notice_timer")
@@ -8134,6 +8199,13 @@ def handle(c, addr):
                     elif parse_time_command("." + slash_text[1:]) is not None:
                         action, value = parse_time_command("." + slash_text[1:])
                         handle_time_command(c, state, action, value)
+                    elif (slash_cmd in ("enter-creative", "creative-home")
+                          or (slash_cmd == "creative" and len(slash_parts) == 1)
+                          or slash_cmd in ("leave-creative", "exit-creative", "enter-survival")):
+                        if slash_cmd in ("leave-creative", "exit-creative", "enter-survival"):
+                            leave_creative_command(c, state)
+                        else:
+                            enter_creative_command(c, state)
                     else:
                         channel_chat(c, state, msg, discord_explicit=True)
                 else:
@@ -8180,6 +8252,13 @@ def handle(c, addr):
                     elif cmd in ("undo", "rejoin", "msg", "message", "tell",
                                  "whisper", "w", "dm", "r", "reply"):
                         dot_command(c, state, "." + text[1:].strip())
+                    elif (cmd in ("enter-creative", "creative-home")
+                          or (cmd == "creative" and len(parts) == 1)
+                          or cmd in ("leave-creative", "exit-creative", "enter-survival")):
+                        if cmd in ("leave-creative", "exit-creative", "enter-survival"):
+                            leave_creative_command(c, state)
+                        else:
+                            enter_creative_command(c, state)
                     elif cmd in ("gamemode", "gm", "creative", "survival", "spectator"):
                         choice = cmd if cmd in MODES else (parts[1].lower() if len(parts) > 1 else "")
                         mode = {"0": "survival", "survival": "survival", "1": "creative",
@@ -9473,6 +9552,15 @@ def join_realm(c, state, r, hub_editable=None, server_push=False, force=False):
             if HUB_PORTAL_ENTRY_JOINS_HALL:
                 r = {"kind": "hall"}
             state["hub_editable"] = False
+        # Creative mode restriction: only Hub/Hall and own Creative Home.
+        if CREATIVE_MODE and state.get("id") and is_creative_restricted(state):
+            allowed = (is_hub(r) or is_real_hall(r) or r.get("kind") == "hall"
+                       or (r.get("kind") == "dimension"
+                           and is_creative_home_key(r.get("key"))
+                           and creative_home_owner(r.get("key")) == state.get("id")))
+            if not allowed:
+                command_notice(c, state, "Creative mode only allows the Hub and your Creative Home. Use /leave-creative to leave.")
+                return
         slot = state.get("inventory_slot", "normal")
         if now_creative and slot != "creative":
             request_slot_swap(c, state, "creative", r,
