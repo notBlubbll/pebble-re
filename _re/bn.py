@@ -15,6 +15,25 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bnlib
 
 
+ADDR_COMMANDS = ("hlil", "mlil", "disasm", "xrefs")
+
+
+def parse_addr(cmd, arg):
+    """Parse the first argument as an address only for address commands."""
+    if cmd not in ADDR_COMMANDS:
+        return None
+    if not arg:
+        raise ValueError(f"{cmd} needs an address")
+    return int(arg[0], 0)
+
+
+def parse_dump_args(arg):
+    """Split `dump` arguments into (output directory, address list)."""
+    if not arg:
+        raise ValueError("dump needs an output directory")
+    return arg[0], [int(a, 0) for a in arg[1:]]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["hlil", "mlil", "disasm", "funcs", "xrefs", "strings", "dump", "status"])
@@ -30,7 +49,7 @@ def main():
 
     if not args.target:
         ap.error("target required")
-    addr = int(args.arg[0], 0) if args.arg else None
+    addr = parse_addr(args.cmd, args.arg)
 
     with bnlib.open_session(args.target, update_analysis=not args.no_analysis) as s:
         if args.cmd in ("hlil", "mlil"):
@@ -44,7 +63,7 @@ def main():
         elif args.cmd == "strings":
             print("\n".join(s.strings(args.arg[0])))
         elif args.cmd == "dump":
-            out_dir, addrs = args.arg[0], [int(a, 0) for a in args.arg[1:]]
+            out_dir, addrs = parse_dump_args(args.arg)
             for path in s.dump(out_dir, addrs):
                 print(path)
     return 0

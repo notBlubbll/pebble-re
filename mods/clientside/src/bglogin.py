@@ -155,7 +155,8 @@ def _numbers(value):
 def join_argv(launcher_args, saves, username, password="x", commands=(), game_pid=None,
               hwnd=None, first_frame_timeout=120.0, login_timeout=45.0, world_delay=4.0,
               cwd=None, env=None, window_title="Pebble", park=False, visible=False,
-              visible_wait=0.0, resume=False, shots=None, python=None, build=None):
+              visible_wait=0.0, resume=False, shots=None, python=None, build=None,
+              slow=False):
     """The `bglogin join` argument list for one drive (pure, testable)."""
     argv = ["join", "--json",
             "--saves", str(saves), "--user", username, "--password", password,
@@ -167,6 +168,8 @@ def join_argv(launcher_args, saves, username, password="x", commands=(), game_pi
             "--park" if park else "--no-park"]
     if build:
         argv += ["--build", str(build)]
+    if slow:
+        argv.append("--slow")
     if visible:
         argv += ["--visible", "--visible-wait", _numbers(visible_wait)]
     if resume:
@@ -283,7 +286,8 @@ class Session:
 def join_world(launcher_args, saves, username, password="x", commands=(), game_pid=None,
                hwnd=None, first_frame_timeout=120.0, login_timeout=45.0, world_delay=4.0,
                cwd=None, env=None, window_title="Pebble", park=False, visible=False,
-               visible_wait=0.0, resume=False, shots=None, log=print, build=None):
+               visible_wait=0.0, resume=False, shots=None, log=print, build=None,
+               slow=False):
     """Launch the modded client and drive it into a world, without focus.
 
     Returns a `Session`; the caller owns closing it.
@@ -292,7 +296,8 @@ def join_world(launcher_args, saves, username, password="x", commands=(), game_p
                      game_pid=game_pid, hwnd=hwnd, first_frame_timeout=first_frame_timeout,
                      login_timeout=login_timeout, world_delay=world_delay, cwd=cwd, env=env,
                      window_title=window_title, park=park, visible=visible,
-                     visible_wait=visible_wait, resume=resume, shots=shots, build=build)
+                     visible_wait=visible_wait, resume=resume, shots=shots, build=build,
+                     slow=slow)
     binary = ensure_bglogin()
     events_path = Path(saves) / "bglogin-events.jsonl"
     final = None
@@ -360,7 +365,7 @@ def press_back(hwnd):
     _events(["key", "--json", "--hwnd", str(hwnd), "--back"])
 
 
-def run_command(hwnd, text, settle=1.0, build=None):
+def run_command(hwnd, text, settle=1.0, build=None, slow=False):
     """Open chat, replace any remembered compose text, send `text`.
 
     Build 2001 opens chat with T (Enter is the Game Menu in the world).
@@ -369,6 +374,8 @@ def run_command(hwnd, text, settle=1.0, build=None):
             "--settle", _numbers(settle)]
     if build:
         argv += ["--build", str(build)]
+    if slow:
+        argv.append("--slow")
     _events(argv)
 
 

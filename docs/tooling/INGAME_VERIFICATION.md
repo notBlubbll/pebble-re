@@ -84,6 +84,39 @@ Useful flags:
 
 Exit code 0 is PASS, 1 is FAIL; `--json` prints a machine-readable summary.
 
+## Unattended / locked session (slow mode)
+
+On a disconnected or locked Windows session (`query user` shows the `>` row as
+`Disc`/`Locked`, or `LogonUI.exe` is running) Windows composes no window: a test
+client runs about **one tick per second**, its first pose arrives about 90-95 s
+after the server's `join ... for <player>` line (healthy: 0.1-1.3 s), every
+PrintWindow capture is a black PNG (typically 5501 bytes) and typed input can
+drop keystrokes. `verify_ingame` detects this at start (also via the measured
+join-to-first-pose delay) and prints one line:
+
+```
+environment: session disconnected/locked - the client will run at about one tick per second (expected ~95 s to first pose, no window captures)
+```
+
+In slow mode the waits are scaled (first pose 180 s, login 180 s, default
+`--duration` 120 s, etc.) and the PASS/FAIL line names the mode. Connected
+sessions keep the fast timings unchanged.
+
+- **Sign-in retry.** If the form produces a different account name (a dropped
+  keystroke), the driver closes that client and retries with `name2`, `name3`
+  (at most 3 attempts) instead of raising.
+- **Keystroke pacing.** `bglogin --slow` spaces every typed character 1.5 s
+  apart for chat opening, command text and Enter, as well as the sign-in form.
+- **Delivery verification.** After each chat command `verify_ingame` waits for
+  the client's `channel_chat` frame with the exact command text in the server
+  log, retries up to 3 times, and reports the attempt count and delivery result
+  in the PASS/FAIL evidence; an undelivered command is an explicit FAIL.
+- **Capture honesty.** An all-black PrintWindow result is recorded as
+  `screenshot: BLACK (session not composed)`. The fallback is the game's own
+  screenshot: posting `F2` (`VK 0x71`) makes the client write a real PNG to
+  `<saves>\screenshots\pebble-<epoch-ms>.png`, and the evidence says it came
+  from the game.
+
 ## Build 2301 (the default), 2103 and 2001
 
 Build `2026122301` is THE build: `verify_ingame` and the launcher default to it,
