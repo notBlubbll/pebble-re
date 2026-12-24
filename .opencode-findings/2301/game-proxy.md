@@ -41,32 +41,39 @@ target backend accepts (requires the two backends to share an account/reconnect 
 the proxy to bridge tokens), then replays the post-login handshake. That is a re-login in
 effect, just automated.
 
-## Live proof
+## Live proof (full sign-in through the proxy)
 
-Environment: isolated server instance on 127.0.0.1:28557 (database `znwproxy`, state/log
-dirs under `%TEMP%\opencode\proxy-proof`), proxy on 127.0.0.1:28558 -> 28557, log dir
-`%TEMP%\opencode\proxy-proof\proxylogs*`. Throwaway client `ProxyTester` (not `test`/`test2`)
-with fresh saves under `%TEMP%\opencode\probe\ProxyTester\saves`. One game at a time via
-`game-launch.lock`.
+Environment: lab backend from `live_lab.ps1` on 127.0.0.1:49486 (web API 49488, log dir
+`%TEMP%\opencode\live-lab\proxyproof\logs`), proxy on 127.0.0.1:49490 -> 49486, log dir
+`%TEMP%\opencode\live-lab\proxyproof\proxylogs`. Throwaway account `Pxy` (not `test`/`test2`)
+with fresh saves under `%TEMP%\opencode\probe\ProxyProof\saves` (settings.json copied from
+`expprobe2103`). Launched via `verify_ingame` from the ready launcher worktree
+`%TEMP%\opencode\pebble-re-lab-launcher` (read-only, no rebuild) with
+`PEBBLE_EXTRA_MODS=...\znw_pb-server\mods`.
 
-Result: **partial pass**. The proxy successfully relayed the anonymous server-list probe
-and repeated 5-second re-probes for several minutes without disconnecting:
+Result: **PASS**. The client signed in through the proxy and joined the Hall; the proxy
+forwarded hello/welcome/join/channel_chat/styled_chat and pose traffic. Excerpt:
 
 ```
-2026-12-24T01:26:43.3940377Z ClientToServer len=43 type=ping
-2026-12-24T01:26:43.5482468Z ServerToClient len=49 type=unknown
+2026-12-24T02:03:52.1040605Z ClientToServer len=43 type=ping
+2026-12-24T02:03:52.2746228Z ServerToClient len=49 type=unknown
+2026-12-24T02:04:28.0868988Z ClientToServer len=162 type=hello
+2026-12-24T02:04:28.6510309Z ServerToClient len=268 type=welcome
+2026-12-24T02:06:22.0516572Z ClientToServer len=156 type=hello
+2026-12-24T02:06:22.5712891Z ServerToClient len=261 type=welcome
+2026-12-24T02:06:24.2473056Z ServerToClient len=176 type=joined
+2026-12-24T02:07:59.5911536Z ServerToClient len=176 type=styled_chat
+2026-12-24T02:08:00.1212189Z ClientToServer len=68 type=channel_chat
+2026-12-24T02:08:00.1881582Z ServerToClient len=109 type=joined
 ```
 
-The 43-byte ping is the `PBSTATS` probe (`ping` with nonce 5783276492835541761); the
-49-byte reply is the three-field `ServerStatus` record (`players_7d`, `dimensions`,
-`blocks_mined`), which the client parses as the record itself (type `unknown` because the
-record has no `type` field). The Servers screen therefore shows `N ms` rather than `-- ms`.
+The client also sent `pose_motion` and received `poses_moving` batches (10 samples,
+max gap 1.0s) before exiting after ~25s. The exit was a client-side crash/exit, not a
+proxy failure; no proxy frames were dropped or mishandled.
 
-A full sign-in + in-world run was **not** achieved: the 2301/2103 throwaway clients did
-not complete the website game-login flow against the isolated instance in this session
-(the client stayed on the sign-in form / server list despite `bglogin login` reporting
-success), so no `hello`/`welcome`/`join`/chat frames were captured through the proxy.
-The proxy code itself was not implicated - it forwarded every byte unchanged and survived
-repeated re-probes and reconnects. Follow-up needed: drive a successful guest sign-in
-against the isolated instance (likely a web-url/port alignment issue) and capture the
-remaining frames. No proxy fix was required; no regression occurred.
+Screenshots:
+- `%TEMP%\opencode\live-lab\proxyproof\screenshots2\login-form-1.png`
+- `%TEMP%\opencode\live-lab\proxyproof\screenshots2\password-filled-1.png`
+- `%TEMP%\opencode\live-lab\proxyproof\screenshots2\world.png`
+
+No proxy fix was required; no regression occurred.
