@@ -35,6 +35,18 @@ mod with no table for the target build is skipped
 constants; a declared table with wrong original bytes still hard-fails. See
 `docs/tooling/UPDATING.md#porting-a-mod-to-a-new-build`.
 
+## Live proofs on this machine (2026-12-24)
+
+- One game at a time, under `%TEMP%\opencode\game-launch.lock`; use the isolated
+  lab via `cc-verify\live_lab.ps1`. Evidence is the lab frame log.
+- Never launch a test client from the main checkout while the user's game runs
+  from it (its native DLL is locked). Use a separate worktree with the DLL built.
+- In a disconnected/locked Windows session a test client runs about one tick per
+  second (~92 s to first pose), window captures are black and typed input drops
+  keystrokes. The driver must detect and say so; judge by frames and use long
+  durations (`verify_ingame.py` prints the slow-mode line and scales timeouts).
+- Never treat "two frames followed a server frame" as the client accepting it.
+
 ## Binary Ninja (primary RE tool)
 
 Binary Ninja Personal 5.3.9757 is installed locally and cracked. It is the primary RE
