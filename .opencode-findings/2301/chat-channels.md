@@ -9,13 +9,13 @@ Implemented six chat channels (local, global, trade, help, friends, staff) purel
 - Tests added to `tests/ZnwPbServer.Tests/Program.cs`: 681 passed, 0 failed (ZNW_TEST_DATABASE=znwtest_channels).
 
 ## Python parity (pebble-re)
-- `_re/server.py`: state defaults, `try_channel_command`, `speak_channel`, slash/plain integration. Targeted test passes.
+- `_re/server.py`: state defaults, `try_channel_command`, `try_feature_command`, `speak_channel`, slash/plain integration. Targeted test passes.
 
 ## Visual marker
 Short tag prefix in text for channels without client-side distinction: `[Trade] `, `[Help] `, `[Staff] `. Global/local/friends keep existing `global`/`friends` flags. `look` always included.
 
 ## Commands
-`/<channel> <text>`, `/join`, `/leave`, `/channel` (alias `/ch`), `/channels` (alias `/chlist`). `/world` maps to local.
+`/<channel> <text>`, `/join`, `/leave`, `/channel` (alias `/ch`), `/channels` (alias `/chlist`). Both `/` and `.` prefixes work (the clientside slash-prefix mod sends `.x` for a typed `/x`; `try_feature_command` mirrors C# `TryFeatureCommand`). `.join <name>` subscribes to a known channel only when `resolve_local_realm` finds no realm of that name; otherwise `.join` stays the realm join. `/world` maps to local.
 
 ## Landed hashes
 - znw origin/main: 76504c6 (channels)
