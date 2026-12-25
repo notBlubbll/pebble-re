@@ -132,6 +132,12 @@ of them, but:
 
 ## 4. `shared_book` acceptance rule
 
+> **Corrected 2026-12-25.** The drops this section was written from were not
+> about the destination: from 2001 on the client's `ServerMessage::SharedBook`
+> has two required fields, `book` and `reference` (a 16-byte array), and a
+> frame without `reference` is a decode error that closes the connection.
+> See the decode rule below.
+
 - **Observed (2103, real client + test client):** a `shared_book` whose
   `destination.key` was `book-00000000000000aa` (seed 170, no `0xb3e62f` tag)
   closed the connection within 100 ms
@@ -143,15 +149,30 @@ of them, but:
   0xb3e62f ; jne`), `0x14074F0CB`, `0x140D7A9E0` (`shr rcx,0x28 ; cmp ecx,
   0xb3e62f`), `0x141208DAC`; 2103 equivalents `0x14074E52B`, `0x14074FDEB`,
   `0x140F34F00`, `0x141AC707C`.
-- So a `shared_book` does not drop the connection when the destination is a
-  tagged book key whose seed equals the key seed, whose terrain is a version
-  the client knows (`1..39`), and whose registry record agrees.
+- **Decode rule (2301, proven on a real client 2026-12-25):** the variant
+  decoder `0x140928100` reads exactly `book` and `reference` and fails on a
+  missing or unknown field; `reference` goes through the same 16-element
+  array decoder as `seal` (`0x1409768a0`), `book` through `0x14098df60`
+  (`seal`, `destination`, `author`, `pages` and no other key). The handle
+  switch table `0x1426d9140` sends index 12 to `0x1403d8120`, which calls
+  `0x1400ffbc0(client, &book, &reference)`. With `book` alone the frame never
+  reaches that arm and the connection closes 42-65 ms later; with the
+  reference a real 2301 client dispatched five answers in a row on one
+  connection. 2001 and 2103 carry the same two-field variant.
+- The registry rule (tagged key, key seed == stored seed == destination
+  seed, known terrain `1..39`, `_re/book_dimensions.py` `entry_defect`) stays
+  as registry hygiene, not as the thing that keeps a connection open.
+- `seal` and `reference` are both 16-byte arrays. The server sends
+  `reference` = the seed as 8 big-endian bytes, then the first 8 bytes of the
+  seal digest; the handler looks a book up by it and tests it against zero,
+  so it must be stable and non-zero.
+- A `DimensionInfo` with a Hub `custom` object decodes: the same lab run
+  carried 21 `dimension_added` frames, seven with `custom`, and the client's
+  built-in dimension definitions are the same JSON shape.
 - `seal` is a 16-byte array on the wire (`"seal":[192,28,...]` in the
   incident capture); no seal-length check was located statically.
-- Unverified: whether being in the Hall or a prior `dimension_added` is
-  additionally required. The safe rule is the registry one: only send
-  destinations the client has been told about and that pass
-  `_re/book_dimensions.py` `entry_defect`.
+- Unverified: builds before 2001 (no 1602 client on disk), and what the
+  player sees on opening a tower book (the lab cannot click).
 
 ## 5. Web / HTTP
 
@@ -173,7 +194,7 @@ WEB_API.md` / `_re/local_auth.py`.
 | 1 | znw `ServerMessage` enum + `ClientMessage` enum | none | 190 tags identical; 164 arms identical but `get_market` |
 | 2 | znw `HandleGetMarket` (if any) | drop any required `gallery` field; parse the two positional `u16`s | §2 |
 | 3 | znw `HandleHello` / `WelcomeRealm` | keep `welcome.player.realm = hall` for every hello | §3 |
-| 4 | znw book registry (`BookDimensions`, `HandleGetSharedBooks`, `SendSharedBook`) | keep the `0xb3e62f` tag rule and the `entry_defect` filter | §4 |
+| 4 | znw book registry (`BookDimensions`, `HandleGetSharedBooks`, `SendSharedBook`) | send the 16-byte `reference` from build 2001 (znw `4eb1963`, deployed 2026-12-25); keep the tag rule and the `entry_defect` filter | §4 |
 | 5 | znw `WebApi.cs` | none | §5 |
 | 6 | `_re/server.py` `BUILD_2103` | add `BUILD_2301 = 2026122301` next to `BUILD_2001`/`BUILD_2103` for per-build logging; `wire_terrain`'s `build < 2026122001` clamp is unaffected | §1, build string |
 | 7 | `_re/server.py` `NEW_2001_MESSAGES` (`get_market: "request"`) | unchanged decision; note the frame lost `gallery` | §2 |
@@ -191,6 +212,7 @@ struct counts, the `welcome` field table, the three realm kinds, the build
 string, the web routes.
 
 Open: arm field lists are LEA-derived (a field serialized by a shared helper
-that is only reached through a `call` could be missed); no 2301 runtime exists
-to confirm the `welcome`/`shared_book` drop behaviour; the `get_market`
+that is only reached through a `call` could be missed - it missed
+`shared_book`'s `reference`, see section 4); the `welcome` drop behaviour has
+no 2301 runtime confirmation; the `get_market`
 positional pair is unnamed.

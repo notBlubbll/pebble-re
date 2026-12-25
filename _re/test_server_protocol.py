@@ -4670,6 +4670,26 @@ class ServerProtocol(unittest.TestCase):
         self.assertEqual(shared["destination"]["key"], dim)
         self.assertEqual(shared["author"], "Bookwright")
         self.assertEqual(len(shared["seal"]), 16)
+        # From build 2001 the frame carries the 16-byte `reference` next to
+        # `book` (the seed big-endian, then half the digest): without it the
+        # client's decoder fails and the connection closes (2026-12-23,
+        # 2026-12-25). An older build gets the book alone.
+        for build, wants_reference in ((2026122301, True), (2026121602, False)):
+            wire = Wire(self.port)
+            try:
+                wire.send({"type": "hello", "version": 4, "name": "Twr%d" % (build % 1000),
+                           "build": build})
+                self.assertEqual(wire.until("welcome")["type"], "welcome", build)
+                wire.send({"type": "tower_book", "seed": seed})
+                frame = wire.until("shared_book")
+            finally:
+                wire.close()
+            self.assertEqual(frame["book"]["destination"]["key"], dim, build)
+            self.assertEqual("reference" in frame, wants_reference, build)
+            if wants_reference:
+                digest = hashlib.sha256(("pebble-book:" + dim).encode()).digest()
+                self.assertEqual(frame["reference"],
+                                 list(seed.to_bytes(8, "big")) + list(digest[:8]))
 
         # The client polls get_shared_books every few seconds; each poll is
         # answered with one shared_book from the registry (captured shape).

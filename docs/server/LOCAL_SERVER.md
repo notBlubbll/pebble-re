@@ -284,16 +284,20 @@ is a plain `join {realm:{kind:dimension,key:...}}` answered by
 `joined {realm,seed,terrain,revision,editable}`; previewing uses
 `peek_realm`/`realm_peek` and `watch_realms`.
 
-Books travel as `shared_book {book:{seal,destination,author,pages}}`
-(`destination` is the dimension `DimensionInfo`); the client pulls them with
+Books travel as `shared_book {book:{seal,destination,author,pages},reference}`
+(`destination` is the dimension `DimensionInfo`; `reference` is a 16-byte
+array the builds from 2001 require); the client pulls them with
 `get_shared_books` and asks for a carried book by seed with
 `tower_book {seed}`. In the official captures each `get_shared_books` is
 answered with exactly ONE `shared_book` (a different book every 8 s, the
 client's poll interval), so both servers answer the poll from the book
 registry round-robin. **Shared books are off by default**: the C# profile
 switch `sharedBooks` and the Python env `PEBBLE_SHARED_BOOKS=1` must enable
-them, because a `shared_book` the client does not expect makes the 2103 client
-drop the connection (2026-12-23; see the incident findings in the Pebble repo).
+them. (They were turned off on 2026-12-23 because a `shared_book` dropped the
+2103 client. The real cause, found 2026-12-25, was a missing field: from build
+2001 the client's decoder requires `reference` next to `book` and closes the
+connection otherwise. Both servers send it now; the poll stays off because
+builds before 2001 were not checked. See `docs/protocol/PROTOCOL.md`.)
 With it off, `get_shared_books` is not answered. With it on, an entry is served
 only when its key is a tagged, seed-consistent book key with a known terrain
 version, and its destination is announced with `dimension_added` before the

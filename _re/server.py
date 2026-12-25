@@ -4008,6 +4008,26 @@ def shared_book_record(dim_key):
             "pages": [title]}
 
 
+def with_book_reference(frame, dim_key, state):
+    """The shared_book `frame` as this session's client build decodes it.
+
+    From build 2001 the client's ServerMessage::SharedBook has two required
+    fields, `book` and `reference` (16 bytes); a frame without the reference
+    is a decode error there and the client closes its connection (2026-12-23
+    on a real 2103 client, 2026-12-25 on 2301). The reference is the seed as
+    8 big-endian bytes, then the first 8 bytes of the seal digest - the same
+    bytes as znw's BookDimensions.Reference.
+    """
+    build = (state or {}).get("build")
+    seed = book_seed(dim_key) if type(dim_key) is str else None
+    if type(build) is int and build >= BUILD_2001 and type(seed) is int:
+        digest = hashlib.sha256(("pebble-book:" + dim_key).encode()).digest()
+        frame = dict(frame, reference=list(seed.to_bytes(8, "big")) + list(digest[:8]))
+    return frame
+
+
+
+
 def book_entry_defect(dim_key):
     """Why the registry entry for dim_key may not be sent, or None.
 
@@ -8167,7 +8187,8 @@ def handle(c, addr):
                             announced.add(dim_key)
                             send(c, {"type": "dimension_added",
                                      "dimension": dimension_info({"kind": "dimension", "key": dim_key})})
-                        send(c, {"type": "shared_book", "book": book})
+                        send(c, with_book_reference({"type": "shared_book", "book": book},
+                                                   dim_key, state))
             elif t == "about_dimension":
                 info = dimension_info({"kind": "dimension", "key": msg.get("key", "")})
                 record = book_record(info["key"]) or {}
@@ -8182,7 +8203,8 @@ def handle(c, addr):
                 seed = msg.get("seed")
                 key = f"book-{seed:016x}" if type(seed) is int and seed >= 0 else None
                 if key and book_record(key) and not book_entry_defect(key):
-                    send(c, {"type": "shared_book", "book": shared_book_record(key)})
+                    send(c, with_book_reference({"type": "shared_book",
+                                                "book": shared_book_record(key)}, key, state))
             elif t == "channel_chat":
                 chat_text = msg.get("text")
                 stripped = chat_text.strip() if isinstance(chat_text, str) else ""

@@ -1160,7 +1160,8 @@ server-owned and is where a book dimension's title comes from;
 `dimension_about` answers with the title and the book's author in `by`.
 Entering is `join {realm:{kind:dimension,key:book-...}}` -> `joined` with
 `seed`, `terrain`, `revision`, `editable`; a book is delivered as
-`shared_book {book:{seal,destination,author,pages}}` and requested by seed as
+`shared_book {book:{seal,destination,author,pages},reference}` (the 16-byte
+`reference` next to `book` from build 2001 on) and requested by seed as
 `tower_book {seed}`. `get_shared_books` is polled every few seconds and the
 official server answers each poll with one `shared_book` (captured 2026-12-13,
 a different book every 8 s); both servers answer from the registry
@@ -1186,6 +1187,24 @@ join into a book realm) apply the same tag check and drop the key otherwise.
 The C# `BookDimensions.EntryDefect` and the Python
 `_re/book_dimensions.py:entry_defect` implement this one rule for both servers.
 
+**Decode rule (corrects the drop attribution, 2026-12-25) - a `shared_book`
+carries its `reference`.** From build 2001 (also 2103, 2301) the client's
+`ServerMessage::SharedBook` is a struct variant with two required fields,
+`book` and `reference` (a 16-byte array), and its decoder fails on a missing
+or unknown field; the client's connection task answers by closing the
+connection within 100 ms. A frame with `book` alone therefore drops every
+one of these clients, whatever the book contains - which is what the
+2026-12-23 incidents were (2301: variant decoder `0x140928100`, the
+16-element array decoder `0x1409768a0`, the book decoder `0x14098df60`; a lab
+trace on 2026-12-25 showed the frame never reaching the message dispatch).
+Both servers send `reference` = the seed as 8 big-endian bytes, then the
+first 8 bytes of the seal digest (`BookDimensions.ReferenceBuild` in znw,
+`with_book_reference` in `_re/server.py`); with it a real 2301 client took
+five tower_book answers on one connection. Builds before 2001 were not
+checked (no 1602 client on disk) and still get the book alone. The tag, seed
+and terrain rules above stay as registry hygiene; they are not what keeps a
+connection open.
+
 **The tag is necessary but not sufficient - sharing is off by default.**
 `get_shared_books` is answered only when the server enables it (C# profile
 `sharedBooks: true`, Python `PEBBLE_SHARED_BOOKS=1`); otherwise the poll is
@@ -1203,8 +1222,10 @@ client code proves neither the tag nor the announcement alone; the remaining
 difference (unknown destination and/or Hall context) is not established.
 Binary Ninja on the 2103 client locates the `SharedBook` model
 (`{seal,destination,author,pages}`) and `DimensionInfo`
-(`{key,title,seed,terrain,custom,shown}`) but not the exact drop condition, so
-sharing stays off until a client-side capture proves it.
+(`{key,title,seed,terrain,custom,shown}`) but not the exact drop condition.
+**Resolved 2026-12-25:** the drop was the missing `reference` (Decode rule
+above); sharing stays off by default because builds before 2001 were not
+checked.
 
 Guest-mirror injection (`PEBBLE_GUEST_MIRROR`, enabled by default; disable with
 `PEBBLE_GUEST_MIRROR=0`) adds a Magic Mirror (item ID 500) to an empty
