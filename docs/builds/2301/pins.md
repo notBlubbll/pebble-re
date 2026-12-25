@@ -163,3 +163,14 @@ that contains the 2301 VA (2301 Rust source map).
 - resolved: 96
 - cave rows placed by family mapping: 46
 - still open: 0
+
+## Hand-pinned, 2301-only mods (no 2103 base to drift from)
+
+| mod | patch | 2301 VA | 2301 bytes | function | decision |
+|---|---|---:|---|---|---|
+| superflat_plain | flat-with-features -> plain `flat_world` | 0x1407fd660 | `415741564155` | `flat_world_with_features` (callers: dims generator 0x140d79ea0, preview generator 0x141935e80) | hand pinned 2026-12-25; entry becomes `jmp 0x1407fbeb0; nop` (`e94be8ffff90`) |
+| superflat_plain | no return sign | 0x1417beef6 | `48c7866818000001000000` | 0x1417be8c0 (result builder) | hand pinned 2026-12-25; sign Vec length 1 -> 0 |
+| superflat_plain | park setup hook | 0x1401d3b50 | `415741564155` | "Mechanical Fair" park builder (name check in the creation routine 0x1401a2af0) | native function-entry hook `superflat_plain.park_setup_creative`; lab-proven 2026-12-25 |
+| superflat_plain | wipe camp hook | 0x1417bed3a | `4883bc247017000000` | 0x1417be8c0 | native jmp hook `superflat_plain.wipe_test_world`; not exercised live |
+
+Proven in a lab on 2026-12-25 with znw `bd0b8ce`: `.creative` lands in a flat green `Biome: Superflat` world with no camp, rails or signs.
