@@ -1,0 +1,1203 @@
+﻿INFO  Using log config file: jar:file:/C:/Users/User/scoop/apps/ghidra/12.2-20261016/Ghidra/Framework/Generic/lib/Generic.jar!/generic.log4j.xml (LoggingInitialization)  
+INFO  Using log file: C:\Users\User\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\application.log (LoggingInitialization)  
+INFO  Loading user preferences: C:\Users\User\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\preferences (Preferences)  
+INFO  Loading previous preferences: C:\Users\User\AppData\Roaming\ghidra\ghidra_11.4.3_PUBLIC\preferences (Preferences)  
+INFO  Searching for classes... (ClassSearcher)  
+INFO  Class search complete (2452 ms) (ClassSearcher)  
+INFO  Initializing SSL Context (DefaultSSLContextInitializer)  
+INFO  Initializing Random Number Generator... (SecureRandomFactory)  
+INFO  Random Number Generator initialization complete: SHA1PRNG (SecureRandomFactory)  
+INFO  Loaded 76 trusted CA certificates from the OS trust store. (DefaultTrustManagerFactory)  
+INFO  Loaded 118 trusted CA certificates from the Java default trust store. (DefaultTrustManagerFactory)  
+INFO  Headless startup complete (6086 ms) (AnalyzeHeadless)  
+INFO  Class searcher loaded 60 extension points (19 false positives) (ClassSearcher)  
+INFO  HEADLESS Script Paths:
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\Base\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\FunctionID\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Processors\PIC\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\GnuDemangler\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\WildcardAssembler\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Processors\Atmel\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Debug\Debugger-rmi-trace\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\PyGhidra\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Processors\8051\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\MicrosoftCodeAnalyzer\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\VersionTracking\ghidra_scripts
+    C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\Pebble\_re\scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Processors\DATA\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\Swift\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\PDB\ghidra_scripts
+    C:\Users\User\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Debug\Debugger\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\Decompiler\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\SystemEmulation\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\BSim\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\FileFormats\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Processors\JVM\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\BytePatterns\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\DecompilerDependent\ghidra_scripts (HeadlessAnalyzer)  
+INFO  HEADLESS: execution starts (HeadlessAnalyzer)  
+INFO  Opening existing project: C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\Pebble\_re\ghidra_proj\Pebble (HeadlessAnalyzer)  
+INFO  Opening project: C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\Pebble\_re\ghidra_proj\Pebble (HeadlessProject)  
+INFO  REPORT: Processing project file: /Pebble.exe (HeadlessAnalyzer)  
+INFO  REPORT: Execute script: FindPack.java  (HeadlessAnalyzer)  
+INFO  SCRIPT: C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\Pebble\_re\scripts\FindPack.java (HeadlessAnalyzer)  
+INFO  FindPack.java> candidates 135 (GhidraScript)  
+INFO  FindPack.java> CAND 1416b05e0 shl=13 or=29 movzx=0 and=33 size=758 (GhidraScript)  
+INFO  FindPack.java> 
+ulonglong FUN_1416b05e0(ulonglong param_1,uint param_2,uint param_3)
+
+{
+  ulonglong uVar1;
+  uint uVar2;
+  uint uVar3;
+  uint uVar4;
+  uint uVar5;
+  
+  uVar2 = (uint)param_1;
+  uVar1 = param_1 >> 0x14;
+  uVar5 = (uint)(param_1 >> 0x16);
+  uVar4 = (uint)(param_1 >> 5);
+  uVar3 = (uint)(param_1 >> 0x18);
+  return (ulonglong)(uVar5 & 0x1000000) + (ulonglong)(uVar4 & 0x800000) +
+         (ulonglong)((uint)(param_1 << 0x16) & 0x400000) + (ulonglong)(param_2 & 0x4000) |
+         (ulonglong)(uVar5 & 0x40000) | (ulonglong)((uint)(param_1 >> 0x13) & 0x2000) |
+         (ulonglong)((uint)uVar1 & 0x80000) |
+         uVar1 & 0x68000000000 |
+         param_1 >> 0x15 & 0x3000000000 |
+         (ulonglong)
+         (uVar3 & 0x80000000 |
+         uVar3 & 0x20000000 | (uint)(param_1 >> 4) & 0x8000000 | uVar3 & 0x2000000 |
+         (uint)(param_1 >> 0x12) & 0x40000000) |
+         (ulonglong)(uVar2 & 0x1000000) << 0xe | (ulonglong)(param_2 >> 0x10 & 1) |
+         (ulonglong)((param_2 & 0x200) << 0x11) | (ulonglong)(param_2 >> 0xf & 4) |
+         (ulonglong)((~uVar2 & 0x500) == 0) << 5 | (ulonglong)((~uVar2 & 0x600) == 0) << 6 |
+         (ulonglong)((param_1 & 0xc0000000000) != 0) << 0x14 | (ulonglong)(param_2 >> 8 & 0x80) |
+         ((uVar1 & 0x10000000000 | (ulonglong)(uVar2 & 0x800) << 0x18) +
+          (ulonglong)((uVar2 & 2) << 8) | (ulonglong)((uint)(param_1 >> 0x10) & 0x400) |
+         (ulonglong)((uint)(param_1 >> 0x19) & 0x800)) +
+         (ulonglong)((uint)(param_1 >> 0x15) & 0x10000) + (ulonglong)(uVar5 & 0x200000) |
+         ((ulonglong)(uVar4 & 0x18) | (param_1 << 9 | param_1 >> 0x20) & 0x80000000002) +
+         (ulonglong)(uVar2 & 0x800) * 0x200000 + (param_1 >> 0xe & 0x200000000) +
+         (param_1 << 0x16 & 0x400000000) |
+         (ulonglong)((param_1 & 0xc000000000) != 0) << 0x11 | (ulonglong)(param_3 & 0x1000) |
+         (ulonglong)((param_3 & 0x800000) << 5) | (ulonglong)((param_3 & 0x40) << 9);
+}
+
+ (GhidraScript)  
+INFO  FindPack.java> CAND 1417e0e80 shl=16 or=17 movzx=3 and=16 size=576 (GhidraScript)  
+INFO  FindPack.java> 
+uint FUN_1417e0e80(uint param_1,uint param_2)
+
+{
+  ushort uVar1;
+  uint uVar2;
+  uint uVar3;
+  uint uVar4;
+  float fVar5;
+  uint uVar6;
+  float fVar7;
+  
+  if ((param_1 & 0x7fff) == 0) {
+    fVar7 = (float)(param_1 << 0x10);
+  }
+  else {
+    uVar2 = param_1 & 0x7c00;
+    uVar4 = param_1 & 0x3ff;
+    uVar6 = (param_1 & 0x8000) << 0x10;
+    if (uVar2 == 0x7c00) {
+      if ((param_1 & 0x3ff) == 0) {
+        fVar7 = (float)(uVar6 | 0x7f800000);
+      }
+      else {
+        fVar7 = (float)(uVar6 | uVar4 << 0xd | 0x7fc00000);
+      }
+    }
+    else {
+      if ((short)uVar2 == 0) {
+        uVar1 = 0xf;
+        if ((ushort)uVar4 != 0) {
+          for (; (ushort)((ushort)uVar4 >> uVar1) == 0; uVar1 = uVar1 - 1) {
+          }
+        }
+        uVar2 = uVar4 << ((char)(uVar1 ^ 0xf) + 8U & 0x1f) & 0x7fffff;
+        uVar6 = (uVar6 | 0x3b000000) + (uVar1 ^ 0xf) * -0x800000;
+      }
+      else {
+        uVar2 = uVar4 * 0x2000 + uVar2 * 0x2000 + 0x38000000;
+      }
+      fVar7 = (float)(uVar2 | uVar6);
+    }
+  }
+  if ((param_2 & 0x7fff) == 0) {
+    fVar5 = (float)(param_2 << 0x10);
+  }
+  else {
+    uVar4 = param_2 & 0x7c00;
+    uVar6 = param_2 & 0x3ff;
+    uVar2 = (param_2 & 0x8000) << 0x10;
+    if (uVar4 == 0x7c00) {
+      if ((param_2 & 0x3ff) == 0) {
+        fVar5 = (float)(uVar2 | 0x7f800000);
+      }
+      else {
+        fVar5 = (float)(uVar2 | uVar6 << 0xd | 0x7fc00000);
+      }
+    }
+    else {
+      if ((short)uVar4 == 0) {
+        uVar1 = 0xf;
+        if ((ushort)uVar6 != 0) {
+          for (; (ushort)((ushort)uVar6 >> uVar1) == 0; uVar1 = uVar1 - 1) {
+          }
+        }
+        uVar4 = uVar6 << ((char)(uVar1 ^ 0xf) + 8U & 0x1f) & 0x7fffff;
+        uVar2 = (uVar2 | 0x3b000000) + (uVar1 ^ 0xf) * -0x800000;
+      }
+      else {
+        uVar4 = uVar6 * 0x2000 + uVar4 * 0x2000 + 0x38000000;
+      }
+      fVar5 = (float)(uVar4 | uVar2);
+    }
+  }
+  fVar7 = fVar7 * fVar5;
+  uVar4 = (uint)fVar7 & 0x7f800000;
+  uVar2 = (uint)fVar7 & 0x7fffff;
+  if (uVar4 == 0x7f800000) {
+    return uVar2 >> 0xd | ((uint)fVar7 & 0x80000000) >> 0x10 | (uint)(uVar2 != 0) << 9 | 0x7c00;
+  }
+  uVar6 = ((uint)fVar7 & 0x80000000) >> 0x10;
+  if (uVar4 < 0x47000001) {
+    if (0x387fffff < uVar4) {
+      return (uint)(((uint)fVar7 & 0x2fff) != 0 & (byte)((uint)fVar7 >> 0xc)) +
+             ((uVar4 >> 0xd) + (uVar2 >> 0xd) + 0x4000 | uVar6);
+    }
+    if (0x32ffffff < uVar4) {
+      uVar2 = uVar2 | 0x800000;
+      uVar3 = uVar2 >> (0x7eU - (char)(uVar4 >> 0x17) & 0x1f);
+      uVar4 = 0x1d - (uVar4 >> 0x17) & 0x1f;
+      if ((uVar2 >> uVar4 & 1) != 0) {
+        uVar3 = (uVar3 + 1) - (uint)(((3 << (sbyte)uVar4) - 1U & uVar2) == 0);
+      }
+      return uVar3 | uVar6;
+    }
+  }
+  else {
+    uVar6 = uVar6 | 0x7c00;
+  }
+  return uVar6;
+}
+
+ (GhidraScript)  
+INFO  FindPack.java> CAND 14189e0b0 shl=16 or=17 movzx=3 and=16 size=576 (GhidraScript)  
+INFO  FindPack.java> 
+uint FUN_14189e0b0(uint param_1,uint param_2)
+
+{
+  ushort uVar1;
+  uint uVar2;
+  uint uVar3;
+  uint uVar4;
+  float fVar5;
+  uint uVar6;
+  float fVar7;
+  
+  if ((param_1 & 0x7fff) == 0) {
+    fVar7 = (float)(param_1 << 0x10);
+  }
+  else {
+    uVar2 = param_1 & 0x7c00;
+    uVar4 = param_1 & 0x3ff;
+    uVar6 = (param_1 & 0x8000) << 0x10;
+    if (uVar2 == 0x7c00) {
+      if ((param_1 & 0x3ff) == 0) {
+        fVar7 = (float)(uVar6 | 0x7f800000);
+      }
+      else {
+        fVar7 = (float)(uVar6 | uVar4 << 0xd | 0x7fc00000);
+      }
+    }
+    else {
+      if ((short)uVar2 == 0) {
+        uVar1 = 0xf;
+        if ((ushort)uVar4 != 0) {
+          for (; (ushort)((ushort)uVar4 >> uVar1) == 0; uVar1 = uVar1 - 1) {
+          }
+        }
+        uVar2 = uVar4 << ((char)(uVar1 ^ 0xf) + 8U & 0x1f) & 0x7fffff;
+        uVar6 = (uVar6 | 0x3b000000) + (uVar1 ^ 0xf) * -0x800000;
+      }
+      else {
+        uVar2 = uVar4 * 0x2000 + uVar2 * 0x2000 + 0x38000000;
+      }
+      fVar7 = (float)(uVar2 | uVar6);
+    }
+  }
+  if ((param_2 & 0x7fff) == 0) {
+    fVar5 = (float)(param_2 << 0x10);
+  }
+  else {
+    uVar4 = param_2 & 0x7c00;
+    uVar6 = param_2 & 0x3ff;
+    uVar2 = (param_2 & 0x8000) << 0x10;
+    if (uVar4 == 0x7c00) {
+      if ((param_2 & 0x3ff) == 0) {
+        fVar5 = (float)(uVar2 | 0x7f800000);
+      }
+      else {
+        fVar5 = (float)(uVar2 | uVar6 << 0xd | 0x7fc00000);
+      }
+    }
+    else {
+      if ((short)uVar4 == 0) {
+        uVar1 = 0xf;
+        if ((ushort)uVar6 != 0) {
+          for (; (ushort)((ushort)uVar6 >> uVar1) == 0; uVar1 = uVar1 - 1) {
+          }
+        }
+        uVar4 = uVar6 << ((char)(uVar1 ^ 0xf) + 8U & 0x1f) & 0x7fffff;
+        uVar2 = (uVar2 | 0x3b000000) + (uVar1 ^ 0xf) * -0x800000;
+      }
+      else {
+        uVar4 = uVar6 * 0x2000 + uVar4 * 0x2000 + 0x38000000;
+      }
+      fVar5 = (float)(uVar4 | uVar2);
+    }
+  }
+  fVar7 = fVar7 - fVar5;
+  uVar4 = (uint)fVar7 & 0x7f800000;
+  uVar2 = (uint)fVar7 & 0x7fffff;
+  if (uVar4 == 0x7f800000) {
+    return uVar2 >> 0xd | ((uint)fVar7 & 0x80000000) >> 0x10 | (uint)(uVar2 != 0) << 9 | 0x7c00;
+  }
+  uVar6 = ((uint)fVar7 & 0x80000000) >> 0x10;
+  if (uVar4 < 0x47000001) {
+    if (0x387fffff < uVar4) {
+      return (uint)(((uint)fVar7 & 0x2fff) != 0 & (byte)((uint)fVar7 >> 0xc)) +
+             ((uVar4 >> 0xd) + (uVar2 >> 0xd) + 0x4000 | uVar6);
+    }
+    if (0x32ffffff < uVar4) {
+      uVar2 = uVar2 | 0x800000;
+      uVar3 = uVar2 >> (0x7eU - (char)(uVar4 >> 0x17) & 0x1f);
+      uVar4 = 0x1d - (uVar4 >> 0x17) & 0x1f;
+      if ((uVar2 >> uVar4 & 1) != 0) {
+        uVar3 = (uVar3 + 1) - (uint)(((3 << (sbyte)uVar4) - 1U & uVar2) == 0);
+      }
+      return uVar3 | uVar6;
+    }
+  }
+  else {
+    uVar6 = uVar6 | 0x7c00;
+  }
+  return uVar6;
+}
+
+ (GhidraScript)  
+INFO  FindPack.java> CAND 14189e310 shl=16 or=17 movzx=3 and=16 size=576 (GhidraScript)  
+INFO  FindPack.java> 
+uint FUN_14189e310(uint param_1,uint param_2)
+
+{
+  ushort uVar1;
+  uint uVar2;
+  uint uVar3;
+  uint uVar4;
+  float fVar5;
+  uint uVar6;
+  float fVar7;
+  
+  if ((param_1 & 0x7fff) == 0) {
+    fVar7 = (float)(param_1 << 0x10);
+  }
+  else {
+    uVar2 = param_1 & 0x7c00;
+    uVar4 = param_1 & 0x3ff;
+    uVar6 = (param_1 & 0x8000) << 0x10;
+    if (uVar2 == 0x7c00) {
+      if ((param_1 & 0x3ff) == 0) {
+        fVar7 = (float)(uVar6 | 0x7f800000);
+      }
+      else {
+        fVar7 = (float)(uVar6 | uVar4 << 0xd | 0x7fc00000);
+      }
+    }
+    else {
+      if ((short)uVar2 == 0) {
+        uVar1 = 0xf;
+        if ((ushort)uVar4 != 0) {
+          for (; (ushort)((ushort)uVar4 >> uVar1) == 0; uVar1 = uVar1 - 1) {
+          }
+        }
+        uVar2 = uVar4 << ((char)(uVar1 ^ 0xf) + 8U & 0x1f) & 0x7fffff;
+        uVar6 = (uVar6 | 0x3b000000) + (uVar1 ^ 0xf) * -0x800000;
+      }
+      else {
+        uVar2 = uVar4 * 0x2000 + uVar2 * 0x2000 + 0x38000000;
+      }
+      fVar7 = (float)(uVar2 | uVar6);
+    }
+  }
+  if ((param_2 & 0x7fff) == 0) {
+    fVar5 = (float)(param_2 << 0x10);
+  }
+  else {
+    uVar4 = param_2 & 0x7c00;
+    uVar6 = param_2 & 0x3ff;
+    uVar2 = (param_2 & 0x8000) << 0x10;
+    if (uVar4 == 0x7c00) {
+      if ((param_2 & 0x3ff) == 0) {
+        fVar5 = (float)(uVar2 | 0x7f800000);
+      }
+      else {
+        fVar5 = (float)(uVar2 | uVar6 << 0xd | 0x7fc00000);
+      }
+    }
+    else {
+      if ((short)uVar4 == 0) {
+        uVar1 = 0xf;
+        if ((ushort)uVar6 != 0) {
+          for (; (ushort)((ushort)uVar6 >> uVar1) == 0; uVar1 = uVar1 - 1) {
+          }
+        }
+        uVar4 = uVar6 << ((char)(uVar1 ^ 0xf) + 8U & 0x1f) & 0x7fffff;
+        uVar2 = (uVar2 | 0x3b000000) + (uVar1 ^ 0xf) * -0x800000;
+      }
+      else {
+        uVar4 = uVar6 * 0x2000 + uVar4 * 0x2000 + 0x38000000;
+      }
+      fVar5 = (float)(uVar4 | uVar2);
+    }
+  }
+  fVar7 = fVar7 * fVar5;
+  uVar4 = (uint)fVar7 & 0x7f800000;
+  uVar2 = (uint)fVar7 & 0x7fffff;
+  if (uVar4 == 0x7f800000) {
+    return uVar2 >> 0xd | ((uint)fVar7 & 0x80000000) >> 0x10 | (uint)(uVar2 != 0) << 9 | 0x7c00;
+  }
+  uVar6 = ((uint)fVar7 & 0x80000000) >> 0x10;
+  if (uVar4 < 0x47000001) {
+    if (0x387fffff < uVar4) {
+      return (uint)(((uint)fVar7 & 0x2fff) != 0 & (byte)((uint)fVar7 >> 0xc)) +
+             ((uVar4 >> 0xd) + (uVar2 >> 0xd) + 0x4000 | uVar6);
+    }
+    if (0x32ffffff < uVar4) {
+      uVar2 = uVar2 | 0x800000;
+      uVar3 = uVar2 >> (0x7eU - (char)(uVar4 >> 0x17) & 0x1f);
+      uVar4 = 0x1d - (uVar4 >> 0x17) & 0x1f;
+      if ((uVar2 >> uVar4 & 1) != 0) {
+        uVar3 = (uVar3 + 1) - (uint)(((3 << (sbyte)uVar4) - 1U & uVar2) == 0);
+      }
+      return uVar3 | uVar6;
+    }
+  }
+  else {
+    uVar6 = uVar6 | 0x7c00;
+  }
+  return uVar6;
+}
+
+ (GhidraScript)  
+INFO  FindPack.java> CAND 1418a11e0 shl=16 or=17 movzx=5 and=17 size=666 (GhidraScript)  
+INFO  FindPack.java> 
+undefined8 * FUN_1418a11e0(undefined8 *param_1,short *param_2)
+
+{
+  uint uVar1;
+  ushort uVar2;
+  uint uVar3;
+  uint uVar4;
+  uint uVar5;
+  uint uVar6;
+  ushort uVar7;
+  undefined4 uVar8;
+  undefined8 uVar9;
+  ulonglong uVar10;
+  
+  if (*param_2 == 0) {
+    uVar9 = atan2(*(undefined8 *)(param_2 + 4),*(undefined8 *)(param_2 + 8));
+    *(undefined2 *)(param_1 + 1) = 0;
+    param_1[2] = uVar9;
+  }
+  else {
+    uVar4 = *(uint *)(param_2 + 2);
+    if (*param_2 == 1) {
+      uVar8 = atan2f(uVar4,*(undefined8 *)(param_2 + 4));
+      *(undefined2 *)(param_1 + 1) = 1;
+      *(undefined4 *)((longlong)param_1 + 0xc) = uVar8;
+    }
+    else {
+      uVar2 = param_2[1];
+      if ((uVar2 & 0x7fff) == 0) {
+        uVar5 = (uint)uVar2 << 0x10;
+      }
+      else {
+        uVar5 = (uint)uVar2;
+        uVar1 = uVar5 & 0x7c00;
+        uVar3 = uVar5 & 0x3ff;
+        uVar5 = (uVar5 & 0x8000) << 0x10;
+        if (uVar1 == 0x7c00) {
+          if ((uVar2 & 0x3ff) == 0) {
+            uVar5 = uVar5 | 0x7f800000;
+          }
+          else {
+            uVar5 = uVar5 | uVar3 << 0xd | 0x7fc00000;
+          }
+        }
+        else {
+          if ((short)uVar1 == 0) {
+            uVar2 = 0xf;
+            if ((ushort)uVar3 != 0) {
+              for (; (ushort)((ushort)uVar3 >> uVar2) == 0; uVar2 = uVar2 - 1) {
+              }
+            }
+            uVar1 = uVar3 << ((char)(uVar2 ^ 0xf) + 8U & 0x1f) & 0x7fffff;
+            uVar5 = (uVar5 | 0x3b000000) + (uVar2 ^ 0xf) * -0x800000;
+          }
+          else {
+            uVar1 = uVar3 * 0x2000 + uVar1 * 0x2000 + 0x38000000;
+          }
+          uVar5 = uVar1 | uVar5;
+        }
+      }
+      if ((uVar4 & 0x7fff) == 0) {
+        uVar1 = uVar4 << 0x10;
+      }
+      else {
+        uVar6 = uVar4 & 0x7c00;
+        uVar3 = uVar4 & 0x3ff;
+        uVar1 = (uVar4 & 0x8000) << 0x10;
+        if (uVar6 == 0x7c00) {
+          if ((uVar4 & 0x3ff) == 0) {
+            uVar1 = uVar1 | 0x7f800000;
+          }
+          else {
+            uVar1 = uVar1 | uVar3 << 0xd | 0x7fc00000;
+          }
+        }
+        else {
+          if ((short)uVar6 == 0) {
+            uVar2 = 0xf;
+            if ((uVar4 & 0x3ff) != 0) {
+              for (; ((ushort)uVar4 & 0x3ff) >> uVar2 == 0; uVar2 = uVar2 - 1) {
+              }
+            }
+            uVar4 = uVar3 << ((char)(uVar2 ^ 0xf) + 8U & 0x1f) & 0x7fffff;
+            uVar1 = (uVar1 | 0x3b000000) + (uVar2 ^ 0xf) * -0x800000;
+          }
+          else {
+            uVar4 = uVar3 * 0x2000 + uVar6 * 0x2000 + 0x38000000;
+          }
+          uVar1 = uVar4 | uVar1;
+        }
+      }
+      uVar10 = atan2f(uVar5,uVar1);
+      uVar2 = (ushort)(uVar10 >> 0x10) & 0x8000;
+      uVar5 = (uint)uVar10 & 0x7f800000;
+      uVar4 = (uint)uVar10 & 0x7fffff;
+      if (uVar5 == 0x7f800000) {
+        uVar2 = (ushort)(uVar4 >> 0xd) | uVar2 | (ushort)((uVar10 & 0x7fffff) != 0) << 9 | 0x7c00;
+      }
+      else if (uVar5 < 0x47000001) {
+        if (uVar5 < 0x38800000) {
+          if (0x32ffffff < uVar5) {
+            uVar4 = uVar4 | 0x800000;
+            uVar7 = (ushort)(uVar4 >> (0x7eU - (char)(uVar5 >> 0x17) & 0x1f));
+            uVar5 = 0x1d - (uVar5 >> 0x17) & 0x1f;
+            if ((uVar4 >> uVar5 & 1) != 0) {
+              uVar7 = (uVar7 + 1) - (ushort)(((3 << (sbyte)uVar5) - 1U & uVar4) == 0);
+            }
+            uVar2 = uVar7 | uVar2;
+          }
+        }
+        else {
+          uVar2 = (ushort)((uVar10 & 0x2fff) != 0 & (byte)(uVar10 >> 0xc)) +
+                  ((short)(uVar4 >> 0xd) + (short)(uVar5 >> 0xd) + 0x4000U | uVar2);
+        }
+      }
+      else {
+        uVar2 = uVar2 | 0x7c00;
+      }
+      *(undefined2 *)(param_1 + 1) = 2;
+      *(ushort *)((longlong)param_1 + 10) = uVar2;
+    }
+  }
+  *param_1 = 0xffffffffffffffff;
+  return param_1;
+}
+
+ (GhidraScript)  
+INFO  FindPack.java> CAND 141966ff0 shl=12 or=12 movzx=14 and=0 size=506 (GhidraScript)  
+INFO  FindPack.java> 
+void FUN_141966ff0(undefined2 *param_1,byte *param_2,ulonglong param_3)
+
+{
+  ulonglong uVar1;
+  
+  if (param_3 < 7) {
+    if (param_3 < 4) goto LAB_141967131;
+  }
+  else if ((((byte)(((byte)(*param_2 + 0xbf) < 0x1a) << 5 | *param_2) == 0x68) &&
+           ((byte)(((byte)(param_2[1] + 0xbf) < 0x1a) << 5 | param_2[1]) == 0x74)) &&
+          ((byte)(((byte)(param_2[2] + 0xbf) < 0x1a) << 5 | param_2[2]) == 0x74)) {
+    if ((((byte)(((byte)(param_2[3] + 0xbf) < 0x1a) << 5 | param_2[3]) == 0x70) &&
+        ((byte)(((byte)(param_2[4] + 0xbf) < 0x1a) << 5 | param_2[4]) == 0x3a)) &&
+       (((byte)(((byte)(param_2[5] + 0xbf) < 0x1a) << 5 | param_2[5]) == 0x2f &&
+        ((byte)(((byte)(param_2[6] + 0xbf) < 0x1a) << 5 | param_2[6]) == 0x2f)))) {
+      *param_1 = 1;
+      return;
+    }
+    if (((param_3 != 7) && ((byte)(((byte)(param_2[3] + 0xbf) < 0x1a) << 5 | param_2[3]) == 0x70))
+       && (((byte)(((byte)(param_2[4] + 0xbf) < 0x1a) << 5 | param_2[4]) == 0x73 &&
+           ((((byte)(((byte)(param_2[5] + 0xbf) < 0x1a) << 5 | param_2[5]) == 0x3a &&
+             ((byte)(((byte)(param_2[6] + 0xbf) < 0x1a) << 5 | param_2[6]) == 0x2f)) &&
+            ((byte)(((byte)(param_2[7] + 0xbf) < 0x1a) << 5 | param_2[7]) == 0x2f)))))) {
+      *param_1 = 0x101;
+      return;
+    }
+  }
+  uVar1 = 0;
+  while ((&DAT_142344723)[param_2[uVar1]] != '\0') {
+    if ((&DAT_142344723)[param_2[uVar1]] == ':') {
+      if ((uVar1 + 3 <= param_3) && (*(short *)(param_2 + uVar1 + 1) == 0x2f2f)) {
+        if (uVar1 < 0x41) {
+          *(undefined1 *)param_1 = 2;
+          *(ulonglong *)(param_1 + 4) = uVar1;
+          return;
+        }
+        *param_1 = 0xbff;
+        return;
+      }
+      break;
+    }
+    uVar1 = uVar1 + 1;
+    if (param_3 == uVar1) break;
+  }
+LAB_141967131:
+  *(undefined1 *)param_1 = 0;
+  return;
+}
+
+ (GhidraScript)  
+INFO  FindPack.java> CAND 141d80d00 shl=10 or=14 movzx=8 and=12 size=799 (GhidraScript)  
+INFO  FindPack.java> 
+undefined8 FUN_141d80d00(byte *param_1,longlong param_2)
+
+{
+  byte *pbVar1;
+  byte bVar2;
+  undefined1 auVar3 [16];
+  undefined1 auVar4 [16];
+  code *pcVar5;
+  ushort *puVar6;
+  uint uVar7;
+  uint uVar8;
+  ulonglong uVar9;
+  longlong lVar10;
+  ushort uVar11;
+  byte *pbVar12;
+  byte *pbVar13;
+  longlong lVar14;
+  ulonglong uVar15;
+  undefined8 uVar16;
+  longlong lStack_58;
+  ushort *puStack_50;
+  longlong lStack_48;
+  
+  if (param_2 == 0) {
+    puVar6 = (ushort *)0x2;
+    lVar10 = 0;
+    lVar14 = 0;
+    goto LAB_141d80fb1;
+  }
+  pbVar12 = param_1 + param_2;
+  bVar2 = *param_1;
+  uVar8 = (uint)bVar2;
+  if ((char)bVar2 < '\0') {
+    uVar7 = bVar2 & 0x1f;
+    if (bVar2 < 0xe0) {
+      pbVar13 = param_1 + 2;
+      uVar8 = uVar7 << 6 | param_1[1] & 0x3f;
+    }
+    else {
+      uVar8 = param_1[2] & 0x3f | (param_1[1] & 0x3f) << 6;
+      if (bVar2 < 0xf0) {
+        pbVar13 = param_1 + 3;
+        uVar8 = uVar8 | uVar7 << 0xc;
+      }
+      else {
+        pbVar13 = param_1 + 4;
+        uVar8 = param_1[3] & 0x3f | uVar8 << 6 | (bVar2 & 7) << 0x12;
+      }
+      if (0xffff < uVar8) {
+        uVar11 = (short)(uVar8 >> 10) + 0x3fc0U | 0xd800;
+        uVar8 = uVar8 & 0x3ff | 0xdc00;
+        goto LAB_141d80d9b;
+      }
+    }
+  }
+  else {
+    pbVar13 = param_1 + 1;
+  }
+  uVar11 = (ushort)uVar8;
+  uVar8 = 0;
+LAB_141d80d9b:
+  auVar3._8_8_ = 0;
+  auVar3._0_8_ = (longlong)pbVar12 - (longlong)pbVar13;
+  uVar9 = (((ulonglong)((longlong)pbVar12 - (longlong)pbVar13) / 3 + 1) -
+          (ulonglong)((short)uVar8 == 0)) +
+          (ulonglong)(0x5555555555555555 < SUB168(auVar3 * ZEXT816(0xaaaaaaaaaaaaaaab),0));
+  uVar15 = 3;
+  if (3 < uVar9) {
+    uVar15 = uVar9;
+  }
+  lVar10 = uVar15 * 2 + 2;
+  if (uVar9 < 0x3fffffffffffffff) {
+    FUN_14133abd0();
+    uVar16 = 2;
+    puVar6 = (ushort *)thunk_FUN_141ddd630(lVar10,2);
+    if (puVar6 != (ushort *)0x0) {
+      lStack_58 = uVar15 + 1;
+      *puVar6 = uVar11;
+      lStack_48 = 1;
+      puStack_50 = puVar6;
+      do {
+        lVar10 = lStack_48;
+        if ((short)uVar8 == 0) {
+          if (pbVar13 == pbVar12) goto LAB_141d80fa7;
+          bVar2 = *pbVar13;
+          uVar11 = (ushort)bVar2;
+          if (-1 < (char)bVar2) {
+            pbVar13 = pbVar13 + 1;
+            goto joined_r0x000141d80e6c;
+          }
+          uVar7 = bVar2 & 0x1f;
+          pbVar1 = pbVar13 + 1;
+          if (bVar2 < 0xe0) {
+            pbVar13 = pbVar13 + 2;
+            uVar11 = (ushort)(uVar7 << 6) | (ushort)(*pbVar1 & 0x3f);
+            uVar8 = 0;
+          }
+          else {
+            uVar8 = pbVar13[2] & 0x3f | (*pbVar1 & 0x3f) << 6;
+            if (bVar2 < 0xf0) {
+              pbVar13 = pbVar13 + 3;
+              uVar8 = uVar8 | uVar7 << 0xc;
+            }
+            else {
+              pbVar1 = pbVar13 + 3;
+              pbVar13 = pbVar13 + 4;
+              uVar8 = *pbVar1 & 0x3f | uVar8 << 6 | (bVar2 & 7) << 0x12;
+            }
+            if (uVar8 < 0x10000) goto LAB_141d80e64;
+            uVar11 = (short)(uVar8 >> 10) + 0x3fc0U | 0xd800;
+            uVar8 = uVar8 & 0x3ff | 0xdc00;
+          }
+        }
+        else {
+LAB_141d80e64:
+          uVar11 = (ushort)uVar8;
+joined_r0x000141d80e6c:
+          uVar8 = 0;
+        }
+        if (lStack_48 == lStack_58) {
+          auVar4._8_8_ = 0;
+          auVar4._0_8_ = (longlong)pbVar12 - (longlong)pbVar13;
+          FUN_141d7fc50(&lStack_58,lStack_48,
+                        (((ulonglong)((longlong)pbVar12 - (longlong)pbVar13) / 3 +
+                         (ulonglong)
+                         (0x5555555555555555 < SUB168(auVar4 * ZEXT816(0xaaaaaaaaaaaaaaab),0))) -
+                        (ulonglong)((short)uVar8 == 0)) + 2,2,2);
+          puVar6 = puStack_50;
+        }
+        puVar6[lVar10] = uVar11;
+        lStack_48 = lVar10 + 1;
+      } while( true );
+    }
+  }
+  else {
+    uVar16 = 0;
+  }
+  FUN_141e43ddf(uVar16,lVar10);
+                    /* WARNING: Does not return */
+  pcVar5 = (code *)invalidInstructionException();
+  (*pcVar5)();
+LAB_141d80fa7:
+  puVar6 = puStack_50;
+  lVar14 = lStack_58;
+LAB_141d80fb1:
+  uVar16 = FUN_141d7ff60(puVar6,lVar10);
+  if (lVar14 != 0) {
+    thunk_FUN_141ddd6a0(puVar6,lVar14 * 2,2);
+  }
+  return uVar16;
+}
+
+ (GhidraScript)  
+INFO  FindPack.java> CAND 141e19020 shl=10 or=14 movzx=10 and=12 size=467 (GhidraScript)  
+INFO  FindPack.java> 
+undefined8 FUN_141e19020(longlong *param_1)
+
+{
+  byte bVar1;
+  byte bVar2;
+  byte *pbVar3;
+  uint uVar4;
+  undefined6 uVar6;
+  byte *pbVar5;
+  uint uVar7;
+  
+  pbVar3 = (byte *)*param_1;
+  uVar6 = (undefined6)((ulonglong)pbVar3 >> 0x10);
+  if (pbVar3 != (byte *)0x0) {
+    if ((short)param_1[2] != 0) {
+      *(undefined2 *)(param_1 + 2) = 0;
+      return CONCAT62(uVar6,1);
+    }
+    if (pbVar3 != (byte *)param_1[1]) {
+      *param_1 = (longlong)(pbVar3 + 1);
+      bVar1 = *pbVar3;
+      if ((char)bVar1 < '\0') {
+        *param_1 = (longlong)(pbVar3 + 2);
+        bVar2 = pbVar3[1];
+        if (bVar1 < 0xe0) {
+          return CONCAT62(uVar6,1);
+        }
+        *param_1 = (longlong)(pbVar3 + 3);
+        uVar7 = pbVar3[2] & 0x3f | (bVar2 & 0x3f) << 6;
+        if (bVar1 < 0xf0) {
+          uVar7 = uVar7 | (bVar1 & 0x1f) << 0xc;
+        }
+        else {
+          *param_1 = (longlong)(pbVar3 + 4);
+          uVar7 = pbVar3[3] & 0x3f | uVar7 << 6 | (bVar1 & 7) << 0x12;
+        }
+        if (0xffff < uVar7) {
+          *(ushort *)(param_1 + 2) = (ushort)uVar7 & 0x3ff | 0xdc00;
+          return CONCAT62(uVar6,1);
+        }
+      }
+      return CONCAT62(uVar6,1);
+    }
+    *param_1 = 0;
+  }
+  pbVar3 = (byte *)param_1[3];
+  if (pbVar3 != (byte *)0x0) {
+    if ((short)param_1[5] != 0) {
+      *(undefined2 *)(param_1 + 5) = 0;
+      return CONCAT62(uVar6,1);
+    }
+    if (pbVar3 != (byte *)param_1[4]) {
+      pbVar5 = pbVar3 + 1;
+      param_1[3] = (longlong)pbVar5;
+      bVar1 = *pbVar3;
+      if ((char)bVar1 < '\0') {
+        param_1[3] = (longlong)(pbVar3 + 2);
+        bVar2 = pbVar3[1];
+        if (bVar1 < 0xe0) {
+          return 1;
+        }
+        param_1[3] = (longlong)(pbVar3 + 3);
+        uVar7 = pbVar3[2] & 0x3f | (bVar2 & 0x3f) << 6;
+        if (bVar1 < 0xf0) {
+          uVar4 = (bVar1 & 0x1f) << 0xc;
+          uVar7 = uVar7 | uVar4;
+        }
+        else {
+          param_1[3] = (longlong)(pbVar3 + 4);
+          uVar4 = (bVar1 & 7) << 0x12;
+          uVar7 = pbVar3[3] & 0x3f | uVar7 << 6 | uVar4;
+        }
+        pbVar5 = (byte *)(ulonglong)uVar4;
+        if (0xffff < uVar7) {
+          *(ushort *)(param_1 + 5) = (ushort)uVar7 & 0x3ff | 0xdc00;
+          return CONCAT62((uint6)(ushort)(uVar4 >> 0x10),1);
+        }
+      }
+      return CONCAT62((int6)((ulonglong)pbVar5 >> 0x10),1);
+    }
+  }
+  return 0;
+}
+
+ (GhidraScript)  
+INFO  FindPack.java> CAND 1403e1190 shl=10 or=11 movzx=8 and=12 size=622 (GhidraScript)  
+INFO  FindPack.java> 
+longlong * FUN_1403e1190(longlong *param_1,byte *param_2,byte *param_3)
+
+{
+  byte *pbVar1;
+  ulonglong uVar2;
+  byte bVar3;
+  code *pcVar4;
+  longlong lVar5;
+  uint *puVar6;
+  ulonglong uVar7;
+  uint uVar8;
+  byte *pbVar9;
+  uint uVar10;
+  ulonglong uVar11;
+  undefined8 uVar12;
+  longlong lStack_50;
+  uint *puStack_48;
+  longlong lStack_40;
+  
+  if (param_2 == param_3) {
+    *param_1 = 0;
+    param_1[1] = 4;
+    param_1[2] = 0;
+  }
+  else {
+    bVar3 = *param_2;
+    uVar10 = (uint)bVar3;
+    if ((char)bVar3 < '\0') {
+      uVar8 = bVar3 & 0x1f;
+      if (bVar3 < 0xe0) {
+        pbVar9 = param_2 + 2;
+        uVar10 = uVar8 << 6 | param_2[1] & 0x3f;
+      }
+      else {
+        uVar10 = param_2[2] & 0x3f | (param_2[1] & 0x3f) << 6;
+        if (bVar3 < 0xf0) {
+          pbVar9 = param_2 + 3;
+          uVar10 = uVar10 | uVar8 << 0xc;
+        }
+        else {
+          pbVar9 = param_2 + 4;
+          uVar10 = param_2[3] & 0x3f | uVar10 << 6 | (bVar3 & 7) << 0x12;
+        }
+      }
+    }
+    else {
+      pbVar9 = param_2 + 1;
+    }
+    uVar7 = (((ulonglong)((longlong)param_3 - (longlong)pbVar9) >> 2) + 1) -
+            (ulonglong)(((longlong)param_3 - (longlong)pbVar9 & 3U) == 0);
+    uVar11 = 3;
+    if (3 < uVar7) {
+      uVar11 = uVar7;
+    }
+    uVar2 = uVar11 * 4 + 4;
+    if (0x7ffffffffffffffc < uVar2 || 0x3ffffffffffffffe < uVar7) {
+      uVar12 = 0;
+LAB_1403e1280:
+      FUN_141e43ddf(uVar12,uVar2);
+                    /* WARNING: Does not return */
+      pcVar4 = (code *)invalidInstructionException();
+      (*pcVar4)();
+    }
+    if (uVar2 == 0) {
+      puVar6 = (uint *)&DAT_00000004;
+      lStack_50 = 0;
+    }
+    else {
+      FUN_14133abd0();
+      uVar12 = 4;
+      puVar6 = (uint *)thunk_FUN_141ddd630(uVar2,4);
+      if (puVar6 == (uint *)0x0) goto LAB_1403e1280;
+      lStack_50 = uVar11 + 1;
+    }
+    *puVar6 = uVar10;
+    lStack_40 = 1;
+    puStack_48 = puVar6;
+    if (pbVar9 != param_3) {
+      do {
+        lVar5 = lStack_40;
+        bVar3 = *pbVar9;
+        uVar10 = (uint)bVar3;
+        if ((char)bVar3 < '\0') {
+          pbVar1 = pbVar9 + 1;
+          if (bVar3 < 0xe0) {
+            pbVar9 = pbVar9 + 2;
+            uVar10 = (uVar10 & 0x1f) << 6 | *pbVar1 & 0x3f;
+          }
+          else {
+            uVar8 = pbVar9[2] & 0x3f | (*pbVar1 & 0x3f) << 6;
+            if (bVar3 < 0xf0) {
+              pbVar9 = pbVar9 + 3;
+              uVar10 = uVar8 | (uVar10 & 0x1f) << 0xc;
+            }
+            else {
+              pbVar1 = pbVar9 + 3;
+              pbVar9 = pbVar9 + 4;
+              uVar10 = *pbVar1 & 0x3f | uVar8 << 6 | (uVar10 & 7) << 0x12;
+            }
+          }
+        }
+        else {
+          pbVar9 = pbVar9 + 1;
+        }
+        if (lStack_40 == lStack_50) {
+          FUN_1409628b0(&lStack_50,lStack_40,
+                        (((ulonglong)((longlong)param_3 - (longlong)pbVar9) >> 2) -
+                        (ulonglong)(((longlong)param_3 - (longlong)pbVar9 & 3U) == 0)) + 2,4,4);
+          puVar6 = puStack_48;
+        }
+        puVar6[lVar5] = uVar10;
+        lStack_40 = lVar5 + 1;
+      } while (pbVar9 != param_3);
+    }
+    param_1[2] = lStack_40;
+    *param_1 = lStack_50;
+    param_1[1] = (longlong)puStack_48;
+  }
+  return param_1;
+}
+
+ (GhidraScript)  
+INFO  FindPack.java> CAND 14189ec10 shl=9 or=13 movzx=4 and=9 size=663 (GhidraScript)  
+INFO  FindPack.java> 
+/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */
+
+undefined8 * FUN_14189ec10(undefined8 *param_1,short *param_2)
+
+{
+  uint uVar1;
+  ulonglong uVar2;
+  double dVar3;
+  uint uVar4;
+  ulonglong uVar5;
+  ushort uVar6;
+  ushort uVar7;
+  uint uVar8;
+  undefined4 uVar9;
+  undefined8 uVar10;
+  double dVar11;
+  
+  if (*param_2 == 0) {
+    uVar10 = FUN_1418b31c0(*(undefined8 *)(param_2 + 4));
+    *(undefined2 *)(param_1 + 1) = 0;
+    param_1[2] = uVar10;
+    goto LAB_14189ee97;
+  }
+  if (*param_2 == 1) {
+    uVar9 = FUN_1418b3230();
+    *(undefined2 *)(param_1 + 1) = 1;
+    *(undefined4 *)((longlong)param_1 + 0xc) = uVar9;
+    goto LAB_14189ee97;
+  }
+  uVar6 = param_2[1];
+  if ((uVar6 & 0x7fff) == 0) {
+    dVar3 = (double)((ulonglong)uVar6 << 0x30);
+  }
+  else {
+    uVar4 = uVar6 & 0x7c00;
+    uVar1 = uVar6 & 0x3ff;
+    uVar2 = (ulonglong)uVar1;
+    uVar5 = (ulonglong)(uVar6 & 0x8000) << 0x30;
+    if (uVar4 == 0x7c00) {
+      if (uVar2 != 0) {
+        uVar5 = uVar5 | uVar2 << 0x2a;
+        uVar2 = 0x7ff8000000000000;
+        goto LAB_14189ecbe;
+      }
+      dVar3 = (double)(uVar5 | 0x7ff0000000000000);
+    }
+    else if ((short)uVar4 == 0) {
+      uVar6 = 0xf;
+      uVar7 = (ushort)uVar1;
+      if (uVar7 != 0) {
+        for (; uVar7 >> uVar6 == 0; uVar6 = uVar6 - 1) {
+        }
+      }
+      dVar3 = (double)(uVar2 << ((char)(uVar6 ^ 0xf) + 0x25U & 0x3f) & 0xfffffffffffff |
+                       (ulonglong)(0x3f6 - (uVar6 ^ 0xf)) << 0x34 | uVar5);
+    }
+    else {
+      uVar2 = uVar2 << 0x2a | (ulonglong)((uVar4 >> 10) + 0x3f0) << 0x34;
+LAB_14189ecbe:
+      dVar3 = (double)(uVar2 | uVar5);
+    }
+  }
+  uVar2 = 0x7fffffffffffffff;
+  if (dVar3 <= _DAT_142315f20) {
+    uVar2 = (longlong)dVar3;
+  }
+  uVar5 = 0;
+  if (!NAN(dVar3)) {
+    uVar5 = uVar2;
+  }
+  dVar11 = (double)((ulonglong)(dVar3 - (double)(longlong)uVar5) & _DAT_142315f30);
+  if ((dVar11 != _DAT_142315f40) || (NAN(dVar11) || NAN(_DAT_142315f40))) {
+    uVar2 = round();
+  }
+  else {
+    dVar11 = _DAT_142315f40;
+    if ((uVar5 & 1) == 0) {
+      dVar11 = _DAT_142315f60;
+    }
+    uVar2 = (ulonglong)((double)(_DAT_142315f30 & (ulonglong)dVar3) + dVar11) & _DAT_142315f30 |
+            (ulonglong)dVar3 & _DAT_142315f50;
+  }
+  uVar1 = (uint)(uVar2 >> 0x20);
+  uVar6 = (ushort)(uVar2 >> 0x30) & 0x8000;
+  uVar8 = uVar1 & 0x7ff00000;
+  uVar4 = uVar1 & 0xfffff;
+  if (uVar8 == 0x7ff00000) {
+    uVar7 = 0x200;
+    if ((int)uVar2 == 0) {
+      uVar7 = (ushort)((uVar2 & 0xfffff00000000) != 0) << 9;
+    }
+    uVar6 = (ushort)(uVar4 >> 10) | uVar6 | uVar7 | 0x7c00;
+  }
+  else if (uVar8 < 0x40e00001) {
+    if (uVar8 < 0x3f100000) {
+      if (0x3e4fffff < uVar8) {
+        uVar1 = 0x3fa - (uVar8 >> 0x14);
+        uVar4 = uVar4 | 0x100000;
+        uVar7 = (ushort)(uVar4 >> (0x1bU - (char)(uVar8 >> 0x14) & 0x1f));
+        if ((uVar4 >> (uVar1 & 0x1f) & 1) != 0) {
+          uVar7 = (uVar7 + 1) - (ushort)(((3 << ((byte)uVar1 & 0x1f)) - 1U & uVar4) == 0);
+        }
+        uVar6 = uVar7 | uVar6;
+      }
+    }
+    else {
+      uVar6 = (ushort)((uVar2 & 0x5ff00000000) != 0 & (byte)(uVar1 >> 9)) +
+              ((short)(uVar8 >> 10) + (short)(uVar4 >> 10) + 0x4000U | uVar6);
+    }
+  }
+  else {
+    uVar6 = uVar6 | 0x7c00;
+  }
+  *(undefined2 *)(param_1 + 1) = 2;
+  *(ushort *)((longlong)param_1 + 10) = uVar6;
+LAB_14189ee97:
+  *param_1 = 0xffffffffffffffff;
+  return param_1;
+}
+
+ (GhidraScript)  
+INFO  FindPack.java> CAND 14119ebb0 shl=10 or=10 movzx=12 and=10 size=416 (GhidraScript)  
+INFO  FindPack.java> 
+undefined1 FUN_14119ebb0(byte *param_1,ulonglong param_2,ulonglong param_3)
+
+{
+  byte bVar1;
+  code *pcVar2;
+  byte bVar3;
+  longlong lVar4;
+  uint uVar5;
+  uint uVar6;
+  undefined1 auStack_14 [8];
+  undefined1 uStack_c;
+  
+  if (param_3 != 0) {
+    if (param_3 < param_2) {
+      if ((char)param_1[param_3] < -0x40) {
+LAB_14119ebc8:
+        FUN_141e50170(param_1,param_2,param_3,param_2,&DAT_1421e9728);
+                    /* WARNING: Does not return */
+        pcVar2 = (code *)invalidInstructionException();
+        (*pcVar2)();
+      }
+    }
+    else if (param_3 != param_2) goto LAB_14119ebc8;
+  }
+  if (param_3 == param_2) {
+    FUN_141e50820(&DAT_1421e9740);
+                    /* WARNING: Does not return */
+    pcVar2 = (code *)invalidInstructionException();
+    (*pcVar2)();
+  }
+  bVar1 = param_1[param_3];
+  lVar4 = 1;
+  if ((char)bVar1 < '\0') {
+    uVar5 = bVar1 & 0x1f;
+    if (bVar1 < 0xe0) {
+      uVar6 = uVar5 << 6 | param_1[param_3 + 1] & 0x3f;
+    }
+    else {
+      uVar6 = param_1[param_3 + 2] & 0x3f | (param_1[param_3 + 1] & 0x3f) << 6;
+      if (bVar1 < 0xf0) {
+        uVar6 = uVar5 << 0xc | uVar6;
+      }
+      else {
+        uVar6 = (bVar1 & 7) << 0x12 | param_1[param_3 + 3] & 0x3f | uVar6 << 6;
+      }
+    }
+    if ((0x7f < uVar6) && (lVar4 = 2, 0x7ff < uVar6)) {
+      lVar4 = 4 - (ulonglong)(uVar6 < 0x10000);
+    }
+  }
+  param_3 = lVar4 + param_3;
+  if (param_2 <= param_3) {
+    return 0xff;
+  }
+  if (param_3 == 0) {
+    bVar1 = *param_1;
+  }
+  else {
+    bVar1 = param_1[param_3];
+    if ((char)bVar1 < -0x40) {
+      FUN_141e50170();
+                    /* WARNING: Does not return */
+      pcVar2 = (code *)invalidInstructionException();
+      (*pcVar2)();
+    }
+  }
+  if ((char)bVar1 < '\0') {
+    bVar3 = bVar1 & 0x1f;
+    if (bVar1 < 0xe0) {
+      uVar5 = (uint)bVar3 << 6 | param_1[param_3 + 1] & 0x3f;
+    }
+    else {
+      uVar5 = param_1[param_3 + 2] & 0x3f | (param_1[param_3 + 1] & 0x3f) << 6;
+      if (bVar1 < 0xf0) {
+        uVar5 = (uint)bVar3 << 0xc | uVar5;
+      }
+      else {
+        uVar5 = (bVar3 & 7) << 0x12 | param_1[param_3 + 3] & 0x3f | uVar5 << 6;
+      }
+    }
+  }
+  else {
+    uVar5 = (uint)bVar1;
+  }
+  FUN_141db3790(auStack_14,uVar5);
+  return uStack_c;
+}
+
+ (GhidraScript)  
+INFO  FindPack.java> CAND 141293c90 shl=10 or=10 movzx=10 and=0 size=328 (GhidraScript)  
+INFO  FindPack.java> 
+bool FUN_141293c90(undefined8 param_1,ulonglong param_2)
+
+{
+  byte *pbVar1;
+  byte bVar2;
+  longlong lVar3;
+  
+  pbVar1 = (byte *)FUN_140a23db0();
+  if (param_2 < 0x10) {
+    if (param_2 == 3) {
+      if (((byte)(((byte)(*pbVar1 + 0xbf) < 0x1a) << 5 | *pbVar1) == 0x62) &&
+         ((byte)(((byte)(pbVar1[1] + 0xbf) < 0x1a) << 5 | pbVar1[1]) == 0x65)) {
+        bVar2 = 100;
+        lVar3 = 2;
+        goto LAB_141293dbc;
+      }
+    }
+    else if (param_2 == 5) {
+      if (((((byte)(((byte)(*pbVar1 + 0xbf) < 0x1a) << 5 | *pbVar1) == 0x68) &&
+           ((byte)(((byte)(pbVar1[1] + 0xbf) < 0x1a) << 5 | pbVar1[1]) == 0x6f)) &&
+          ((byte)(((byte)(pbVar1[2] + 0xbf) < 0x1a) << 5 | pbVar1[2]) == 0x75)) &&
+         ((byte)(((byte)(pbVar1[3] + 0xbf) < 0x1a) << 5 | pbVar1[3]) == 0x73)) {
+        bVar2 = 0x65;
+        lVar3 = 4;
+        goto LAB_141293dbc;
+      }
+    }
+    else if (((param_2 == 4) && ((byte)(((byte)(*pbVar1 + 0xbf) < 0x1a) << 5 | *pbVar1) == 0x68)) &&
+            (((byte)(((byte)(pbVar1[1] + 0xbf) < 0x1a) << 5 | pbVar1[1]) == 0x6f &&
+             ((byte)(((byte)(pbVar1[2] + 0xbf) < 0x1a) << 5 | pbVar1[2]) == 0x6d)))) {
+      bVar2 = 0x65;
+      lVar3 = 3;
+LAB_141293dbc:
+      return (byte)(((byte)(pbVar1[lVar3] + 0xbf) < 0x1a) << 5 | pbVar1[lVar3]) == bVar2;
+    }
+  }
+  return false;
+}
+
+ (GhidraScript)  
+INFO  REPORT: Save succeeded for processed file: /Pebble.exe (HeadlessAnalyzer)  

@@ -1,0 +1,116 @@
+﻿INFO  Using log config file: jar:file:/C:/Users/User/scoop/apps/ghidra/12.2-20261016/Ghidra/Framework/Generic/lib/Generic.jar!/generic.log4j.xml (LoggingInitialization)  
+INFO  Using log file: C:\Users\User\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\application.log (LoggingInitialization)  
+INFO  Loading user preferences: C:\Users\User\AppData\Roaming\ghidra\ghidra_12.2_PUBLIC\preferences (Preferences)  
+INFO  Loading previous preferences: C:\Users\User\AppData\Roaming\ghidra\ghidra_11.4.3_PUBLIC\preferences (Preferences)  
+INFO  Searching for classes... (ClassSearcher)  
+INFO  Class search complete (1776 ms) (ClassSearcher)  
+INFO  Initializing SSL Context (DefaultSSLContextInitializer)  
+INFO  Initializing Random Number Generator... (SecureRandomFactory)  
+INFO  Random Number Generator initialization complete: SHA1PRNG (SecureRandomFactory)  
+INFO  Loaded 76 trusted CA certificates from the OS trust store. (DefaultTrustManagerFactory)  
+INFO  Loaded 118 trusted CA certificates from the Java default trust store. (DefaultTrustManagerFactory)  
+INFO  Headless startup complete (4132 ms) (AnalyzeHeadless)  
+INFO  Class searcher loaded 60 extension points (19 false positives) (ClassSearcher)  
+INFO  HEADLESS Script Paths:
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\Base\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\FunctionID\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Processors\PIC\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\GnuDemangler\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\WildcardAssembler\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Processors\Atmel\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Debug\Debugger-rmi-trace\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\PyGhidra\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Processors\8051\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\MicrosoftCodeAnalyzer\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\VersionTracking\ghidra_scripts
+    C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\Pebble\_re\scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Processors\DATA\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\Swift\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\PDB\ghidra_scripts
+    C:\Users\User\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Debug\Debugger\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\Decompiler\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\SystemEmulation\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\BSim\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\FileFormats\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Processors\JVM\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\BytePatterns\ghidra_scripts
+    C:\Users\User\scoop\apps\ghidra\12.2-20261016\Ghidra\Features\DecompilerDependent\ghidra_scripts (HeadlessAnalyzer)  
+INFO  HEADLESS: execution starts (HeadlessAnalyzer)  
+INFO  Opening existing project: C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\Pebble\_re\ghidra_proj\Pebble (HeadlessAnalyzer)  
+INFO  Opening project: C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\Pebble\_re\ghidra_proj\Pebble (HeadlessProject)  
+INFO  REPORT: Processing project file: /Pebble.exe (HeadlessAnalyzer)  
+INFO  REPORT: Execute script: DumpApp.java  (HeadlessAnalyzer)  
+INFO  SCRIPT: C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\Pebble\_re\scripts\DumpApp.java (HeadlessAnalyzer)  
+INFO  DumpApp.java> ### HIT 140d6f260 -> FUNC FUN_140d6f260 @140d6f260 size=365 (GhidraScript)  
+INFO  DumpApp.java> 
+/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */
+
+undefined8 * FUN_140d6f260(undefined8 *param_1,undefined8 param_2,int param_3,longlong param_4)
+
+{
+  char cVar1;
+  uint uVar2;
+  int iVar3;
+  int iVar4;
+  byte bVar5;
+  undefined1 uStack_75;
+  byte bStack_74;
+  byte bStack_73;
+  byte bStack_72;
+  byte bStack_71;
+  byte bStack_70;
+  byte bStack_6f;
+  byte bStack_6e;
+  byte bStack_6d;
+  byte bStack_6c;
+  byte bStack_6b;
+  byte bStack_6a;
+  byte bStack_69;
+  longlong lStack_68;
+  undefined8 uStack_60;
+  undefined8 uStack_58;
+  undefined8 uStack_50;
+  
+  cVar1 = *(char *)(param_4 + 0x14);
+  *(undefined1 *)(param_4 + 0x14) = 0;
+  iVar4 = DAT_141e68360._4_4_;
+  iVar3 = (int)DAT_141e68360;
+  if ((cVar1 == '\0') || (DAT_141e68370 != 0)) {
+    param_1[1] = 0xffffffffffffffff;
+  }
+  else {
+    uVar2 = *(uint *)(param_4 + 0x10);
+    bVar5 = (byte)uVar2;
+    bStack_74 = bVar5 & 3;
+    bStack_73 = bVar5 >> 2 & 3;
+    bStack_72 = bVar5 >> 4 & 3;
+    bStack_71 = (byte)(uVar2 >> 6) & 7;
+    bStack_70 = (byte)(uVar2 >> 9) & 7;
+    bStack_6f = (byte)(uVar2 >> 0xc) & 7;
+    bStack_6e = (byte)(uVar2 >> 0xf) & 7;
+    bStack_6d = (byte)(uVar2 >> 0x12) & 7;
+    bStack_6c = (byte)(uVar2 >> 0x15) & 7;
+    bStack_69 = (byte)(uVar2 >> 0x18);
+    bStack_6b = bStack_69 & 3;
+    bStack_6a = bStack_69 >> 2 & 7;
+    uStack_75 = 0;
+    bStack_69 = bStack_69 >> 5;
+    FUN_140d58430(&lStack_68,&uStack_75);
+    if (lStack_68 == -1) {
+      param_1[1] = 0xffffffffffffffff;
+    }
+    else {
+      param_1[3] = uStack_58;
+      param_1[4] = uStack_50;
+      param_1[1] = lStack_68;
+      param_1[2] = uStack_60;
+      *param_1 = CONCAT44(iVar4 + (param_3 << 3 & _UNK_142154074),
+                          iVar3 + (param_3 << 6 & _DAT_142154070));
+    }
+  }
+  return param_1;
+}
+
+ (GhidraScript)  
+INFO  REPORT: Save succeeded for processed file: /Pebble.exe (HeadlessAnalyzer)  

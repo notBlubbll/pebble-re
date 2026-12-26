@@ -1,0 +1,13 @@
+﻿samples 127
+eye_shape max 2
+ear max 3
+nose max 3
+eye_color max 6
+hair_color max 7
+skin max 7
+hair_type max 7
+shirt max 7
+boot max 5
+brows max 3
+mouth max 4
+beard max 6
