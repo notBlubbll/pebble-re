@@ -124,6 +124,11 @@ Rules:
   with a capstone `disasm` generator: with `detail = True` it retains every instruction
   (18.9 GB private per scan on 2026-12-21, twice) and starves every other process on the
   machine. Indirect calls still need Binary Ninja, or Zword `callers` (below).
+- Which functions touch a client-struct field: `python -m _re.field_funcs <exe>
+  <hex-displacement> [...]` (every `[base+disp32]` use of that displacement, grouped by
+  its `.pdata` function; `--uses N` lines per function). It needs no database and is
+  how the 2301 test-realm state machine (`0xaf38..0xaf46`, `0x92d8`) and the death
+  path (`0x19fb0`) were mapped on 2026-12-26.
 - If the server reports `License is not valid`, run `_re\bn.py status`; a `BNInitUI -> 0`
   means the DLL was replaced by an update - re-apply the crack (see above).
 
@@ -148,6 +153,15 @@ replace Ghidra - do not run Ghidra for new work.
   is the pseudocode, `lines[].source` the address and bytes, `partial_reasons` what is
   missing). `--text` prints pseudocode only (`--text` and `--evidence` cannot be combined);
   `--emit-c` prints C. Save what you cite under `_re/decompiled/zword/<build>/`.
+- `--text` and `lines` stop at 966 lines; a longer function continues through its
+  artifact: `decompile --evidence` gives `decompilation.artifact_id` and
+  `line_count`, then `read-decompilation <id> <addr> <artifact> --store <dir> --offset N
+  --limit 128` pages through the rest (`complete_text` is only a flag). `_re\zd.ps1 -Addr
+  0x1401a2af0 -Name <file name>` does this in one go.
+- A `status: partial` decompile can simply end mid-function: the death function
+  0x140306950 lost the branch behind an obfuscated jump table (`jmp rax` through
+  `0x1426d4770`). When that matters, disassemble the window instead:
+  `python _re\disx_window.py <exe> <va> <byte-count>` (capstone, `detail` off).
 - Callers of a function: `zword.exe callers <exe> 0x1407fbeb0 --store <dir>` (about 3 s).
   Which function an address is in: `zword.exe function-at <exe> 0x1417aa3ba --store <dir>`.
 - Read `status` / `analysis_status` and `decompilation.confidence` before trusting a

@@ -102,6 +102,32 @@ under a second, and a DLL built before a hook was added can never be used
 silently), and fails with an actionable message when `cargo` is absent.
 The DLL is **not committed** (it is a build artifact; `target/` is gitignored).
 
+**This machine has no Windows SDK files (seen 2026-12-26).** `C:\Program
+Files (x86)\Windows Kits\10` has not existed since 2026-12-24 20:21, while the
+SDK is still registered as installed. The launcher still works: Rust's std
+imports the system DLLs with raw-dylib and the CRT comes from the MSVC
+toolset, so the release DLL links without the SDK, and its build-script binary
+predates the deletion. Everything else fails: with no SDK found, rustc emits
+**no library search path at all**, so `cargo test` (a test harness), a build
+script compiled into a fresh target directory, or any change that recompiles
+build.rs cannot link (`could not open 'kernel32.lib'`, then `ucrt.lib`).
+Until the SDK's "Desktop Libs x64" component is installed again, run cargo
+through `_re\cargo_sdkless.ps1`: it gives that one process a private `LIB`
+(the toolset's own folder, then import libraries `_re\make_sdk_libs.ps1`
+synthesizes from the system DLLs) and, by default, a private target directory,
+so the launcher's `target\release` - the DLL a running game has loaded - is
+never touched:
+
+```powershell
+_re\cargo_sdkless.ps1                                   # cargo test
+_re\cargo_sdkless.ps1 -CargoArgs build,--release
+_re\cargo_sdkless.ps1 -ExtraMods "C:\src\other-mods;C:\src\Pebble\mods\znw\mods" -CargoArgs test,arena_keep_inventory
+```
+
+A differential check then takes the private DLL explicitly:
+`python -m _re.native_check --hook <id> --dll <target>\release\pebble_native.dll`
+(left unsaid it would build the launcher's DLL).
+
 ## 3. Architecture
 
 ### 3.1 Hook site and thunk
@@ -828,6 +854,8 @@ in that repo:
 | `hub_preview` | `mods/hub_preview/native/` | Hall portal preview draws OUR Hub (`hub_preview.*`) |
 | `chat_notice` | `mods/chat_notice/native/` | the error-arm marker dispatcher (`chat_notice.dispatch`, every build: chat lines, killall, extension table, dealloc) |
 | `hub_speed` | `mods/hub_speed/native/` | `.speed 1-5` chat parser and the per-tick speed-stat multiplier (`hub_speed.chat`, `hub_speed.stat`, 2103) |
+| `flat_world` | `mods/flat_world/native/` | the flat Creative Home and its 64 x 64 Superflat (`flat_world.*`, 2301) |
+| `arena_keep_inventory` | `mods/arena_keep_inventory/native/` | a death in the PvP arena leaves the inventory alone (`arena_keep_inventory.no_grave`, 2301; branch `arena-keep-inventory` until its live proof) |
 
 Each has its own `README.md` next to the Rust module. The roots are discovered
 by both the Python-mod loader and the DLL build:
