@@ -52,10 +52,11 @@ constants; a declared table with wrong original bytes still hard-fails. See
 Binary Ninja Personal 5.3.9757 is installed locally and cracked. It is the primary RE
 tool for all x86-64 work on `Pebble.exe`; the shared 2001 database lives under
 `C:\Users\User\AppData\Local\Temp\opencode\bn-2001\` (`Pebble-2001.bndb` - copy it
-before use, never commit it). A Ghidra database for build 2001 also exists at
-`_re/ghidra_proj` (gitignored, program `Pebble-2001.exe`) as the independent second
-decompiler - query it headlessly with `_re/ghidra.py` (see
-`docs/tooling/RETOOLS.md`). angr/Oxidizer is the third option (below).
+before use, never commit it). The independent second decompiler is **Zword** (section
+below; it replaced Ghidra on 2026-12-26 at the user's request - do not start Ghidra for new
+work). The old Ghidra database for build 2001 is still at `_re/ghidra_proj` (gitignored,
+program `Pebble-2001.exe`) and is queried with `_re/ghidra.py` only when Zword cannot
+answer (see `docs/tooling/RETOOLS.md`). angr/Oxidizer is the third option (below).
 
 - Install: `C:\Users\User\AppData\Local\Programs\Vector35\BinaryNinja`
 - License: `%APPDATA%\Binary Ninja\license.dat` (self-signed, product `Binary Ninja Personal`)
@@ -122,31 +123,48 @@ Rules:
   references; about 3 s and 600 MB for the client). Never disassemble a whole section
   with a capstone `disasm` generator: with `detail = True` it retains every instruction
   (18.9 GB private per scan on 2026-12-21, twice) and starves every other process on the
-  machine. Indirect calls still need Binary Ninja or Ghidra `xrefs`.
+  machine. Indirect calls still need Binary Ninja, or Zword `callers` (below).
 - If the server reports `License is not valid`, run `_re\bn.py status`; a `BNInitUI -> 0`
   means the DLL was replaced by an update - re-apply the crack (see above).
 
-### Ghidra (second decompiler, build 2001)
+### Zword (second decompiler; replaces Ghidra)
 
-`_re/ghidra_proj` (gitignored) holds the headless Ghidra 12.2 database for build 2001:
-project `Pebble-2001`, program `Pebble-2001.exe`, imported from the 2001 `Pebble.exe`
-(SHA-256 `25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`) with full
-auto-analysis. Use it when Binary Ninja has no database for the build, or as an
-independent cross-check (Binary Ninja stays primary when its database is warm). Query it
-without the GUI (one analyzeHeadless run per query, `-noanalysis`, project reused):
+Zword (https://zword.to, official repo github.com/sai2fast/zword, Apache-2.0) decompiles a
+function in seconds with no project or database and cites the instruction and bytes behind
+every pseudocode line. It is the second decompiler for every build and the first tool for
+the 2301 exe, which has no Binary Ninja database. The user asked on 2026-12-26 that it
+replace Ghidra - do not run Ghidra for new work.
 
-```powershell
-python _re\ghidra.py decompile 0x140462620   # -> _re/decompiled/2001/<name>__<addr>.c
-python _re\ghidra.py xrefs 0x1400793BA
-python _re\ghidra.py xrefs-str "text"
-python _re\ghidra.py funcs-like "command"
-```
+- Install: `C:\Users\User\Desktop\EXPERIMENTS\PEBBLE\tools\zword\zword-v0.2.5-x86_64-pc-windows-msvc\zword.exe`
+  (release v0.2.5; the zip's SHA-256 was verified against the release's `SHA256SUMS`).
+  Not on PATH: call it by full path. Its docs are beside it (`docs\cli-reference.md`,
+  `docs\agent-workflow.md`, `skills\zword\SKILL.md`). `zword-mcp.exe` sits next to it;
+  its `setup` is not registered with OpenCode (the user has not been asked).
+- Store: pass `--store "%TEMP%\opencode\zword\<build>"`. The first call imports and indexes
+  the 2301 exe in about 5 s (52 MB). It needs free disk space: on a full disk it fails with
+  "There is not enough space on the disk" (os error 112) - check that before blaming it.
+- One function, with the instruction and bytes behind each line:
+  `zword.exe decompile <exe> 0x1417aa3a0 --store <dir> --evidence` (JSON: `lines[].text`
+  is the pseudocode, `lines[].source` the address and bytes, `partial_reasons` what is
+  missing). `--text` prints pseudocode only (`--text` and `--evidence` cannot be combined);
+  `--emit-c` prints C. Save what you cite under `_re/decompiled/zword/<build>/`.
+- Callers of a function: `zword.exe callers <exe> 0x1407fbeb0 --store <dir>` (about 3 s).
+  Which function an address is in: `zword.exe function-at <exe> 0x1417aa3ba --store <dir>`.
+- Read `status` / `analysis_status` and `decompilation.confidence` before trusting a
+  function: `partial` names what is unknown, the confidence counts inferred calls and alias
+  assumptions. A stderr note that `C:\Users\User` can be changed by another account is only
+  the store's location warning.
+- Checked against known code on 2026-12-26: `0x1417aa3a0` came out with
+  `sub_1407fbeb0(v1 + 0x20, 0xc, r8)` and the header constant `0xc00000007`, both correct.
 
-Concurrent calls serialise on a lock file inside the project; never run two Ghidra
-analyses at once. Details, rebuild command and the helper scripts
-(`_re/scripts/*.java`) are in `docs/tooling/RETOOLS.md`.
+Legacy: `_re/ghidra_proj` (gitignored) still holds the headless Ghidra 12.2 database for
+build 2001 (project `Pebble-2001`, program `Pebble-2001.exe`), queried with `_re\ghidra.py`
+(`decompile` / `xrefs` / `xrefs-str` / `funcs-like`). It is a fallback for a question Zword
+cannot answer; one analyzeHeadless process at a time. Details are in
+`docs/tooling/RETOOLS.md` section 11.
 
-**2301 has no Binary Ninja or Ghidra database yet** (2026-12-23): `bn_open` the 2301 exe
+**2301 has no Binary Ninja database** (2026-12-23): use Zword (above; it needs no
+database), `bn_open` the 2301 exe
 (analysis takes about a minute), use the `_re\bn.py` one-shots, or answer a
 struct-offset question between two builds with `python -m _re.offset_drift OLD.exe
 NEW.exe` (24,370 aligned function pairs, `docs/builds/2301/offsets.md`). The 2301

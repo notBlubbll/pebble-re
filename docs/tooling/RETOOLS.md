@@ -272,7 +272,11 @@ hand-assembled stub.
 
 ## 11. Ghidra headless databases (builds 2001 and 2103)
 
-Ghidra 12.2 is the independent second decompiler when Binary Ninja has no database
+**Superseded for new work on 2026-12-26**: the user asked that Zword
+(https://zword.to) replace Ghidra as the second decompiler; see the "Zword" section of
+`AGENTS.md`. This section stays for the two databases that already exist.
+
+Ghidra 12.2 was the independent second decompiler when Binary Ninja has no database
 for a build. The BN pack never produced a savable database for build 2001, so
 `_re/ghidra_proj` (gitignored) holds a full headless Ghidra database instead; a
 second project, `_re/ghidra_proj_2103`, holds build 2103 (see below). One
