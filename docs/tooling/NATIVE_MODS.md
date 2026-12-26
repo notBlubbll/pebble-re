@@ -104,13 +104,16 @@ The DLL is **not committed** (it is a build artifact; `target/` is gitignored).
 
 **This machine has no Windows SDK files (seen 2026-12-26).** `C:\Program
 Files (x86)\Windows Kits\10` has not existed since 2026-12-24 20:21, while the
-SDK is still registered as installed. The launcher still works: Rust's std
-imports the system DLLs with raw-dylib and the CRT comes from the MSVC
-toolset, so the release DLL links without the SDK, and its build-script binary
-predates the deletion. Everything else fails: with no SDK found, rustc emits
-**no library search path at all**, so `cargo test` (a test harness), a build
-script compiled into a fresh target directory, or any change that recompiles
-build.rs cannot link (`could not open 'kernel32.lib'`, then `ucrt.lib`).
+SDK is still registered as installed. With no SDK found, rustc emits **no
+library search path at all**, so every link that names `kernel32.lib`,
+`ntdll.lib`, `userenv.lib` or `ucrt.lib` fails: a `cargo test` harness, a build
+script compiled into a fresh target directory - and the release
+`pebble_native.dll` itself (checked 2026-12-26 17:52, the crate alone in a warm
+private target with `LIB` empty: `lld-link: error: could not open
+'kernel32.lib'`). So the launcher cannot build its DLL from a plain shell until
+the SDK is back; the game started on this PC that day was started by a script
+that sets `LIB` to stand-in libraries. (Until 2026-12-26 18:00 this note claimed
+the release DLL still links without the SDK. That was wrong.)
 Until the SDK's "Desktop Libs x64" component is installed again, run cargo
 through `_re\cargo_sdkless.ps1`: it gives that one process a private `LIB`
 (the toolset's own folder, then import libraries `_re\make_sdk_libs.ps1`
@@ -122,6 +125,9 @@ never touched:
 _re\cargo_sdkless.ps1                                   # cargo test
 _re\cargo_sdkless.ps1 -CargoArgs build,--release
 _re\cargo_sdkless.ps1 -ExtraMods "C:\src\other-mods;C:\src\Pebble\mods\znw\mods" -CargoArgs test,arena_keep_inventory
+# only while no game runs (it has that DLL loaded): build into the launcher's own
+# target once, so its next plain-shell `cargo build --release` is a no-op
+_re\cargo_sdkless.ps1 -LauncherTarget -CargoArgs build,--release
 ```
 
 A differential check then takes the private DLL explicitly:

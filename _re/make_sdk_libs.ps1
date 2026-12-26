@@ -2,10 +2,10 @@
 # link needs, from the system DLLs themselves, into one private folder.
 #
 # Why: the Windows SDK files were removed from this machine (C:\Program Files (x86)\
-# Windows Kits\10 has been gone since 2026-12-24 20:21). The release pebble_native.dll
-# still links (Rust's std imports the system DLLs with raw-dylib and the CRT comes
-# from the MSVC toolset), but every ordinary program link - a cargo test harness, a
-# build script compiled into a fresh target dir - asks for kernel32.lib & co.
+# Windows Kits\10 has been gone since 2026-12-24 20:21). Every link that names
+# kernel32.lib & co. fails without them - a cargo test harness, a build script
+# compiled into a fresh target dir, and the release pebble_native.dll itself
+# (checked 2026-12-26 17:52 with LIB empty).
 #
 # This writes NOTHING outside -OutDir and changes no system setting. Use it by
 # setting LIB=<OutDir> for the build process only.

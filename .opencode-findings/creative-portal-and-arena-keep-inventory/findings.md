@@ -125,12 +125,20 @@ head's `+0xB520/+0xB528`) is `pvp-arena`. The game has no keep-inventory rule of
 ## 5. Machine findings
 
 - **The Windows SDK files are gone**: `C:\Program Files (x86)\Windows Kits` was last modified
-  2026-12-24 20:21 and holds only `NETFXSDK` (8 MB); the SDK is still registered. The launcher still
-  links its release DLL (std uses raw-dylib, the build-script binary predates the deletion), but
-  rustc then emits no library search path, so `cargo test` and any fresh build-script compile fail
-  (`kernel32.lib`, `ucrt.lib`). Workaround for agents: `_re\cargo_sdkless.ps1` +
-  `_re\make_sdk_libs.ps1` (a private `LIB` and target dir). Real fix: reinstall the SDK's
-  "Desktop Libs x64" component - the user's call (disk, UAC).
+  2026-12-24 20:21 and holds only `NETFXSDK` (8 MB); the SDK is still registered. With no SDK
+  found, rustc emits no library search path, so every link that names `kernel32.lib`,
+  `ntdll.lib`, `userenv.lib` or `ucrt.lib` fails: `cargo test`, a build script compiled into a
+  fresh target - and the release `pebble_native.dll` too (17:52, the crate alone in a warm
+  private target, `LIB` empty: `lld-link: error: could not open 'kernel32.lib'`).
+  **Correction:** until 18:00 this record said the launcher still links its release DLL. It does
+  not. The launcher's own `target\release` holds no cached build (no `deps`, no `.fingerprint`;
+  its loose files all carry 07:41:35, the second the game was started), so its
+  `cargo build --release` is a build from scratch. The 07:41 game was started by an agent
+  script: `cmd /c set "LIB=%TEMP%\opencode\libs;<MSVC toolset lib>" && python -m
+  mods.clientside.src.launcher --launch --local --autologin --native-mods all ...`.
+  Workaround for agents: `_re\cargo_sdkless.ps1` + `_re\make_sdk_libs.ps1` (a private `LIB`
+  and target dir). Real fix: reinstall the SDK's "Desktop Libs x64" component - the user's
+  call (disk, UAC).
 - `znw-server` suite flake: `get_shared_books` polled a fixed 12 entries of a registry that is
   served round-robin in key order; it failed in 2 of 5 runs on the branch and in 0 of 1 on `main`.
   Fixed with the branch (poll until the registry wraps). Two runs also died of local socket aborts

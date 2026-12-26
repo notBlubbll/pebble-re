@@ -2,11 +2,12 @@
 # (2026-12-26): the Windows SDK files are gone.
 #
 # C:\Program Files (x86)\Windows Kits\10 has not existed since 2026-12-24 20:21
-# (the SDK is still registered as installed). Rust's std imports the system DLLs
-# with raw-dylib, so the release pebble_native.dll keeps linking - that is why
-# the game launcher still builds - but rustc then emits NO library search path,
-# and every other link fails: a cargo test harness, a build script compiled into
-# a fresh target directory, any program that needs kernel32.lib, ucrt.lib, ...
+# (the SDK is still registered as installed). With no SDK found rustc emits NO
+# library search path, and every link that names kernel32.lib, ntdll.lib,
+# userenv.lib or ucrt.lib fails: the release pebble_native.dll itself (checked
+# 2026-12-26 17:52 with LIB empty), a cargo test harness, a build script
+# compiled into a fresh target directory. The game launcher's own
+# `cargo build --release` fails the same way from a plain shell.
 #
 # This wrapper gives one cargo process what it needs and changes nothing else:
 #   * LIB = the MSVC toolset's own lib folder first (libcmt, libvcruntime,
