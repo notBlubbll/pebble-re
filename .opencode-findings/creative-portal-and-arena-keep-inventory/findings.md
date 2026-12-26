@@ -149,3 +149,59 @@ head's `+0xB520/+0xB528`) is `pvp-arena`. The game has no keep-inventory rule of
   `Sort-Object -Unique` is case-insensitive (`_Exit` / `_exit`); under `$ErrorActionPreference='Stop'`
   a native command's redirected stderr is a terminating error (git, cargo and zword all write notes
   there).
+
+## 6. Live proofs and the hook redesign (2026-12-26 evening)
+Lab `arena1` (`live_lab.ps1`, this server code from the main checkout), a real 2301 client driven
+by `cc-verify\arena_proof.ps1` (logs `arena1b.log`, `arena1c.log`, `arena1d.log`, control
+`actrl1.log`; server logs under `%TEMP%\opencode\live-lab\arena1\logs`). The desktop session was
+disconnected throughout (slow mode, captures black).
+**Server (three runs agree):**
+- `.creative` -> joined the Test key; `/leave-creative` -> `S>C {"type":"game_mode","mode":"survival"}`
+  and `joined {"kind":"home"}`; **0** `clock`/`mob_roles` frames naming the creative realm after
+  that join (run 2 counted 12 - all of them `clock` ticks sent while the command was still being
+  typed, before the join at 20:00:43.848).
+- `.hub` then `.enter-creative` (what the left Hub portal runs) -> `/leave-creative` answers
+  `survival` and joins a Home.
+- Not covered: the client's own `/test` handshake - typing `/test` produced no
+  `switch_test_realm` frame (20:14).
+**The first hook was wrong.** `c8fb84a` jumped from the grave placement call (`0x14030A124`) to
+the meeting point `0x14030A6C8`. In the arena that death never completed: no `died` frame, no
+death screen, world-work uploads kept coming, a centre click found no Respawn button
+(`arena1b.log` 20:01-20:08) - while the same build died normally in a Home (`died`, 5 grave frames,
+`respawned` at 20:11:04). The code between the grave call and the meeting point does more than
+move items. Disassembly (`_re/disx_window.py`) of the graveless path gave the fix:
+- `arena_keep_inventory.no_grave` (`0x14030A124`): in the arena write "none" (dword 0) into the
+  placement's answer slot `[rsp+0x190]` (`lea rcx,[rsp+0x190]` at `0x14030a114`) and continue at
+  `0x14030A12F`, the `cmp dword ptr [rsp+0x190], 1` whose `jne` (`0x14030a137`) enters the
+  graveless path at `0x14030a192`.
+- `arena_keep_inventory.no_drain` (`0x14030A192`, `lea rcx,[rsp+0x100]`): in the arena zero the
+  list slot `[rsp+0x100..0x118]` and continue at `0x14030A1A2`, after `call 0x1418aaff0`. The path
+  reads `r14=[rsp+0x108]`, `rbp=[rsp+0x110]` -> `test rbp,rbp; je 0x14030a2df` (no drop loop) ->
+  `mov rdx,[rsp+0x48]; test rdx,rdx; je 0x14030a6c8` (no free) -> the meeting point, where the
+  death-screen state and the `died` report (`call 0x140376e80` at `0x14030a70b`) are the game's own.
+**Proof of the redesign (`arena1d.log`, 21:04-21:14, verdict PASSED 4/4, no crash dump):** `.arena`
+-> joined `pvp-arena`; the client reports finishing the world (`milestone: dimension`) 31 s after
+the join; `/kill` -> `C>S {"type":"died","cause":"void"}` at 21:09:32, `vitals` and
+`milestone_detail` as in a Home death, **0** grave-building frames, **0** `grave_owned` with cells,
+no drop frame, **0** world-work uploads while dead; a click at the centre of the client area ->
+`C>S {"type":"respawned"}` at 21:10:47, process alive. The Home death with this build
+(`arena1c.log` 20:52): `died`, grave built (5 frames), `grave_owned` with cells, `respawned`.
+**A test trap worth keeping:** the control with the arena hooks off (`actrl1.log`) showed the stock
+game's `/kill` doing *nothing* when typed 10-25 s after the arena join - the client is still
+entering the world. Wait for `milestone: dimension` before typing.
+**Still open:** the lab account uploaded no `save_progress` in runs 3-4 (and it is unknown whether
+a fresh account holds items), so the hotbar contents after an arena death were not observed
+directly. On the path taken, the only code that writes the inventory is the drain, which does not
+run; the first arena death in play on an account with items is the remaining test.
+## 7. The Windows SDK, and the Windows Installer cache (2026-12-26)
+- The whole Installer cache is gone since 2026-12-24 20:21: `C:\Windows\Installer` holds one
+  `.msi`, `C:\ProgramData\Package Cache` and the Visual Studio payload cache do not exist; 442 of
+  443 registered products have no cached installer. The SDK was one casualty.
+- Repair was impossible (no source), so `%TEMP%\opencode\sdk-setup\sdk_cleanup.ps1` removed the
+  SDK's dead registrations with a `.reg` backup first (116 products, 3 bundles, 116 upgrade-code
+  and 20,781 component references), and `sdk_install.ps1` ran Microsoft's `winsdksetup.exe`
+  (10.0.26100.4188; the feature names are the older ones: `OptionId.DesktopCPPx64`,
+  `OptionId.DesktopCPPx86`, `OptionId.SigningTools` - `OptionId.WindowsSDKDesktopVCx64` is
+  rejected as "not available"). UAC on this PC is set to "never prompt", so this ran without a
+  dialog. Exit 0 after 112 s; `cargo test` then linked with `LIB` empty (crate 281/281).
+- Left as found: the ADK's dead registrations and every other product's.

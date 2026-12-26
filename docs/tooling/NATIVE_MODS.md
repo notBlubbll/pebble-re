@@ -110,10 +110,24 @@ library search path at all**, so every link that names `kernel32.lib`,
 script compiled into a fresh target directory - and the release
 `pebble_native.dll` itself (checked 2026-12-26 17:52, the crate alone in a warm
 private target with `LIB` empty: `lld-link: error: could not open
-'kernel32.lib'`). So the launcher cannot build its DLL from a plain shell until
-the SDK is back; the game started on this PC that day was started by a script
-that sets `LIB` to stand-in libraries. (Until 2026-12-26 18:00 this note claimed
-the release DLL still links without the SDK. That was wrong.)
+'kernel32.lib'`). So the launcher could not build its DLL from a plain shell
+while the SDK was gone; the game started on this PC that day was started by a
+script that sets `LIB` to stand-in libraries. (Until 2026-12-26 18:00 this
+note claimed the release DLL still links without the SDK. That was wrong.)
+
+**Restored on 2026-12-26 (about 21:00).** The SDK was installed again from
+Microsoft's `winsdksetup.exe` (10.0.26100.4188; features
+`OptionId.DesktopCPPx64`, `OptionId.DesktopCPPx86`, `OptionId.SigningTools`):
+`kernel32.lib`, `ucrt.lib`, the headers and the tools are back under
+`C:\Program Files (x86)\Windows Kits\10\10.0.26100.0`, and cargo links with
+`LIB` empty. A repair had been impossible: on 2026-12-24 20:21
+`C:\Windows\Installer` and `C:\ProgramData\Package Cache` had been emptied
+(442 of 443 registered products lost their cached installer), so
+`%TEMP%\opencode\sdk-setup\sdk_cleanup.ps1` first removed the SDK's dead
+registrations (116 products and 3 bundles; `.reg` backups beside it). **Other
+MSI-based software is still affected**: repairs, updates and uninstalls of
+Visual Studio, the .NET runtimes and the like will fail until their caches
+are restored too.
 Until the SDK's "Desktop Libs x64" component is installed again, run cargo
 through `_re\cargo_sdkless.ps1`: it gives that one process a private `LIB`
 (the toolset's own folder, then import libraries `_re\make_sdk_libs.ps1`
@@ -861,7 +875,7 @@ in that repo:
 | `chat_notice` | `mods/chat_notice/native/` | the error-arm marker dispatcher (`chat_notice.dispatch`, every build: chat lines, killall, extension table, dealloc) |
 | `hub_speed` | `mods/hub_speed/native/` | `.speed 1-5` chat parser and the per-tick speed-stat multiplier (`hub_speed.chat`, `hub_speed.stat`, 2103) |
 | `flat_world` | `mods/flat_world/native/` | the flat Creative Home and its 64 x 64 Superflat (`flat_world.*`, 2301) |
-| `arena_keep_inventory` | `mods/arena_keep_inventory/native/` | a death in the PvP arena leaves the inventory alone (`arena_keep_inventory.no_grave`, 2301; in znw `main` since 79e64c3 on the user's instruction - **no live proof yet**: the first arena death is its test) |
+| `arena_keep_inventory` | `mods/arena_keep_inventory/native/` | a death in the PvP arena leaves the inventory alone (`arena_keep_inventory.no_grave` + `.no_drain`, 2301; znw `main` since f531b53) - proven in the lab on 2026-12-26: `died`, no grave, no drop, respawn, client alive; a Home death is unchanged. Still to be seen: the hotbar contents after an arena death on an account that holds items |
 
 Each has its own `README.md` next to the Rust module. The roots are discovered
 by both the Python-mod loader and the DLL build:

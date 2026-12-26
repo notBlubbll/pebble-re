@@ -1,5 +1,10 @@
-# cargo_sdkless.ps1 - run cargo for pebble_native on this machine as it is now
-# (2026-12-26): the Windows SDK files are gone.
+# cargo_sdkless.ps1 - run cargo for pebble_native on this machine as it was
+# without a Windows SDK (2026-12-24 20:21 to 2026-12-26 21:00).
+#
+# 2026-12-26 21:00: the SDK is installed again (10.0.26100.4188, see
+# docs/tooling/NATIVE_MODS.md), so plain cargo links. The wrapper stays for the
+# day the files vanish again - and because the Windows Installer cache is still
+# gone machine-wide.
 #
 # C:\Program Files (x86)\Windows Kits\10 has not existed since 2026-12-24 20:21
 # (the SDK is still registered as installed). With no SDK found rustc emits NO
