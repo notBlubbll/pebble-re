@@ -855,7 +855,7 @@ in that repo:
 | `chat_notice` | `mods/chat_notice/native/` | the error-arm marker dispatcher (`chat_notice.dispatch`, every build: chat lines, killall, extension table, dealloc) |
 | `hub_speed` | `mods/hub_speed/native/` | `.speed 1-5` chat parser and the per-tick speed-stat multiplier (`hub_speed.chat`, `hub_speed.stat`, 2103) |
 | `flat_world` | `mods/flat_world/native/` | the flat Creative Home and its 64 x 64 Superflat (`flat_world.*`, 2301) |
-| `arena_keep_inventory` | `mods/arena_keep_inventory/native/` | a death in the PvP arena leaves the inventory alone (`arena_keep_inventory.no_grave`, 2301; branch `arena-keep-inventory` until its live proof) |
+| `arena_keep_inventory` | `mods/arena_keep_inventory/native/` | a death in the PvP arena leaves the inventory alone (`arena_keep_inventory.no_grave`, 2301; in znw `main` since 79e64c3 on the user's instruction - **no live proof yet**: the first arena death is its test) |
 
 Each has its own `README.md` next to the Rust module. The roots are discovered
 by both the Python-mod loader and the DLL build:

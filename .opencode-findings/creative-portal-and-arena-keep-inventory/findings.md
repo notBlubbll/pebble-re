@@ -2,9 +2,15 @@
 
 Client: 2301 `Pebble.exe`, SHA-256 `ec7ed14379ee84d9fa2684b31b2817c207dcaa89b9f1ca7c01dda2d5c5a119d9`.
 Decompiled with Zword into `_re/decompiled/zword/2301/` (derived data, not checked in).
-Server: znw_pb-server `main` = `aecd716` (behaviour described as "before"); fixes on branch
-`creative-portal` (`8c6f863`), client mod on branch `arena-keep-inventory` (`c8fb84a`, worktree
-`%TEMP%\opencode\znw-arena-keep`). **Nothing is merged or deployed; no live proof has run.**
+Server: znw_pb-server `main` = `aecd716` (behaviour described as "before"); the fixes are
+`8c6f863` (branch `creative-portal`) and the client mod is `c8fb84a` (branch
+`arena-keep-inventory`).
+
+**Status 2026-12-26 17:31, on the user's instruction ("push & merge all"):** both branches are
+merged into znw `main` = `79e64c3` and pushed, pebble-re pins that commit, and the merged
+branches are deleted. That waived the standing rule that nothing merges before a live lab
+proof. **The live proofs are still owed** (sections 3 and 4), and the dev server still runs
+`aecd716` - nothing was deployed.
 
 ## 1. What the Hub's portals are (server side)
 
