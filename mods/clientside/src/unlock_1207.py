@@ -447,8 +447,20 @@ BUILDS = {
         "test-realm": {
             "SOURCE_SHA256": _2301_SHA256,
             # /test handler 0x1401A2960: cmp byte [rcx+0xAF40],1; jne
+            # 0x1403E645C in the server-message dispatch sets the owner byte
+            # (client+0xAF40 = 1 at 0x1403E9297) when a pong carries the PBTEST
+            # tag.  At sign-in the client pings with PBTEST\x00\x03; the server
+            # answers either that same nonce (echo) or nonce+1 (PBTEST\x00\x04).
+            # Replace the 64-bit compare against PBTEST\x04 with a version-byte
+            # mask so BOTH reach the writer while rax stays intact for the
+            # PBTIER\x04 compare at 0x1403E646F (which reloads rcx anyway):
+            #   mov rcx, 0x5042544553540004; cmp rax, rcx   (48 b9 .. 48 39 c8)
+            #   -> mov rcx, rax; shr rcx, 8; cmp ecx, 0x45535400
             "TEST_REALM_PATCHES": [
                 ("test-realm-owner-gate", 0x1401A2970, b"\x75\x14", NOP2),
+                ("test-realm-owner-pong", 0x1403E645C,
+                 b"\x48\xb9\x04\x00\x54\x53\x45\x54\x42\x50\x48\x39\xc8",
+                 b"\x48\x89\xc1\x48\xc1\xe9\x08\x81\xf9\x00\x54\x53\x45"),
             ],
         },
         "tpa-unlocker": {
