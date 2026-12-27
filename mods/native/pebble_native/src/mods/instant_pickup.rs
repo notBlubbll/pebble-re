@@ -1,0 +1,881 @@
+//! instant_pickup: put a broken block's drop straight into the local
+//! inventory instead of reporting it to the server (build 2301).
+//!
+//! When the player breaks a block, the client creates a local ground-item
+//! entry (`sub_1402ce8b0`, `+0x1e8 == 1`) and waits for `blocks_changed` to
+//! confirm the edit.  Only after confirmation (the edit journal at
+//! `client+0xb510+0x178` no longer holds the cell) does the per-frame
+//! ground-item update `sub_1401aea00` build a `mine_ground_item`
+//! (`ClientMessage` tag `0x94`) and send it at `0x1401b0812`; the drop then
+//! pops out, the player takes it, and the server answers `ground_taken`.
+//!
+//! ## The hook
+//!
+//! [`HOOK_VA`] `0x1401b0808` is the instruction right before that send:
+//!
+//! ```text
+//! 1401b07ea  mov  r8d, 0x150
+//! 1401b07f0  lea  rbx, [rsp + 0x160]      ; the 0x150-byte message copy
+//! 1401b07f8  mov  rcx, rbx
+//! 1401b07fb  lea  rdx, [rsp + 0x380]
+//! 1401b0803  call 0x1426253a0            ; memcpy (message -> rbx)
+//! 1401b0808  lea  rcx, [rsi + 0x53d0]    ; <- the hook (7 bytes)
+//! 1401b080f  mov  rdx, rbx
+//! 1401b0812  call 0x14079e380            ; queue the ClientMessage
+//! 1401b0817  test al, al
+//! 1401b0819  je   0x1401b0a54
+//! ```
+//!
+//! The displaced instruction is `lea rcx, [rsi + 0x53d0]`
+//! (`48 8d 8e d0 53 00 00`, 7 bytes, position independent).  `rsi` is the
+//! client, `rbx` is the message, and `r14` holds the current ground-item index:
+//! the loop at `0x1401af67e` loads `r14 = [r12]`, records `r12 += 8` and never
+//! writes `r14` again up to the hook (it is callee-saved across the calls in
+//! between).  The entry is `*(u64*)(client+0x18930) + r14 * 0x408`, with the
+//! count at `*(u64*)(client+0x18938)`.
+//!
+//! ## What the handler does
+//!
+//! 1. Any tag other than `0x94` (the same site also sends `0x95` and `0x8d`),
+//!    or the mod switched off: `ACTION_CONTINUE`, the continuation sled replays
+//!    the displaced `lea`.
+//! 2. Otherwise copy the 32-byte `ItemStack` at `message+0x60` into a local
+//!    buffer (the add routines mutate the stack they receive) and call the
+//!    game's own pickup wrapper `sub_1402ee0f0(out, client, &copy)` (the
+//!    function the `ground_taken` handler calls: inventory add + `"coin"`
+//!    sound + HUD note).  Leftover count is `u16` at `out+0x16`.
+//! 3. Leftover 0 (everything added): mark the local ground-item entry
+//!    (`entry[0x3fe] = 1`, the flag every ground-item loop tests as "skip"),
+//!    set `rax = 1` and `ACTION_SKIP` to `0x1401b0817` (`test al, al`): the
+//!    send is skipped and the game's post-send bookkeeping runs.
+//! 4. Leftover equal to the original count (inventory full): nothing is
+//!    marked; `ACTION_CONTINUE` sends the message as the game would.
+//! 5. Partial add: the leftover count is written back into the message copy
+//!    at `message+0x76`, then `ACTION_CONTINUE` reports only the remainder
+//!    (no duplicate).
+//!
+//! The entry marking is best-effort and bound-checked (`index < count`,
+//! non-null base, checked multiply); a failed mark is counted and never
+//! writes out of bounds.
+//!
+//! ## UNVERIFIED
+//!
+//! * Whether a marked local entry (`+0x3fe = 1`) is still rendered by the
+//!   renderer (the update loops skip it; the live check settles this).
+//! * The exact server-correction branch of `blocks_changed`
+//!   (`sub_141775760` / `sub_141777f00`): the hook only fires on tag `0x94`,
+//!   which is built only after the gate has cleared (server-confirmed break).
+
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+
+use crate::context::JmpContext;
+use crate::game;
+use crate::{Entry, Hook, ACTION_CONTINUE, ACTION_SKIP};
+
+pub const MOD_NAME: &str = "instant_pickup";
+
+// -- the hook site -------------------------------------------------------- //
+
+pub const HOOK_ID: &str = "instant_pickup.mine_ground_item";
+/// `lea rcx, [rsi + 0x53d0]` in `sub_1401aea00` (per-frame ground-item update).
+pub const HOOK_VA: usize = 0x1401B0808;
+/// The displaced instruction bytes, verified in the 2301 executable.
+pub const ORIGINAL: &[u8] = &[0x48, 0x8D, 0x8E, 0xD0, 0x53, 0x00, 0x00];
+/// `mov rdx, rbx` - first instruction after the displaced `lea`.
+pub const RESUME_VA: usize = 0x1401B080F;
+/// `test al, al` - reached with `rax = 1` to skip the send and take the
+/// success branch of the post-send bookkeeping.
+pub const SKIP_VA: usize = 0x1401B0817;
+/// `call 0x14079e380` - the generic ClientMessage queue call that is skipped.
+pub const QUEUE_CALL_VA: usize = 0x1401B0812;
+/// `sub_1402ee0f0`: the game's own pickup wrapper (inventory add + sound + HUD).
+pub const PICKUP_FN_VA: usize = 0x1402EE0F0;
+
+// -- message and client layout ------------------------------------------- //
+
+/// `ClientMessage` tag of `mine_ground_item`.
+pub const TAG_MINE_GROUND_ITEM: u64 = 0x94;
+/// Message tag at `rbx + 0x00` (`u64`).
+pub const MSG_TAG_OFFSET: usize = 0x00;
+/// `ItemStack` (32 bytes) inside the message at `rbx + 0x60`.
+pub const MSG_STACK_OFFSET: usize = 0x60;
+/// Item id (`u16`) inside the `ItemStack`.
+pub const STACK_ITEM_ID_OFFSET: usize = 0x14;
+/// Count (`u16`) inside the `ItemStack`.
+pub const STACK_COUNT_OFFSET: usize = 0x16;
+/// `cell: [i32; 3]` at `rbx + 0xa0`.
+pub const MSG_CELL_OFFSET: usize = 0xA0;
+/// `state: u16` at `rbx + 0xac`.
+pub const MSG_STATE_OFFSET: usize = 0xAC;
+/// Outgoing channel in the client: `client + 0x53d0` (the displaced `lea`).
+pub const CLIENT_CHANNEL_OFFSET: usize = 0x53D0;
+
+/// Ground-item vector data pointer in the client (`u64`).
+pub const GROUND_ITEMS_PTR: usize = 0x18930;
+/// Ground-item vector length in the client (`u64`).
+pub const GROUND_ITEMS_LEN: usize = 0x18938;
+/// Stride of one ground-item entry (`0x408` bytes).
+pub const GROUND_ENTRY_STRIDE: usize = 0x408;
+/// "Skip this local entry" flag (`u8`), tested by every ground-item loop.
+pub const GROUND_ENTRY_SKIP: usize = 0x3FE;
+/// Entity id of the entry (`u64`), read for live diagnostics.
+pub const GROUND_ENTRY_ENTITY_ID: usize = 0x168;
+
+/// Stack size of an `ItemStack`.
+pub const STACK_SIZE: usize = 32;
+
+// -- the add routine (game code) ----------------------------------------- //
+
+/// `sub_1402ee0f0(out: *mut u8, client: *mut u8, stack: *mut u8) -> *mut u8`.
+/// It plays the pickup sound and updates the HUD; the leftover stack is
+/// written to `out` (leftover count at `out + 0x16`).
+type PickupFn = unsafe extern "system" fn(*mut u8, *mut u8, *mut u8) -> *mut u8;
+
+unsafe extern "system" fn game_pickup(
+    out: *mut u8,
+    client: *mut u8,
+    stack: *mut u8,
+) -> *mut u8 {
+    let base = game::module_base();
+    if base == 0 {
+        return core::ptr::null_mut();
+    }
+    let address = base + game::rva(PICKUP_FN_VA);
+    let pickup: PickupFn = core::mem::transmute(address);
+    pickup(out, client, stack)
+}
+
+// -- slots, switches and counters ---------------------------------------- //
+
+/// Continuation sled slot (manifest `original_export`), filled by the launcher.
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_INSTANT_PICKUP_2301: AtomicU64 = AtomicU64::new(0);
+/// Skip target slot (manifest `skip_export`), filled by the launcher with the
+/// live address of [`SKIP_VA`].
+#[no_mangle]
+pub static PEBBLE_SKIP_INSTANT_PICKUP_2301: AtomicU64 = AtomicU64::new(0);
+
+/// Run-time switch `instant_pickup.enabled`: 1 (the default) lets the hook add
+/// the drop; 0 passes every message through as the game would.
+#[no_mangle]
+pub static PEBBLE_INSTANT_PICKUP_ENABLED: AtomicU64 = AtomicU64::new(1);
+
+/// How often the hook ran.
+#[no_mangle]
+pub static PEBBLE_INSTANT_PICKUP_DBG_HITS: AtomicU64 = AtomicU64::new(0);
+/// Passed through: the message tag was not `0x94`.
+#[no_mangle]
+pub static PEBBLE_INSTANT_PICKUP_DBG_OTHER_TAG: AtomicU64 = AtomicU64::new(0);
+/// Passed through: the mod was switched off (`instant_pickup.enabled = 0`).
+#[no_mangle]
+pub static PEBBLE_INSTANT_PICKUP_DBG_DISABLED: AtomicU64 = AtomicU64::new(0);
+/// Passed through: the inventory was full (leftover == original count).
+#[no_mangle]
+pub static PEBBLE_INSTANT_PICKUP_DBG_FULL: AtomicU64 = AtomicU64::new(0);
+/// Passed through after writing the leftover count back: partial add.
+#[no_mangle]
+pub static PEBBLE_INSTANT_PICKUP_DBG_PARTIAL: AtomicU64 = AtomicU64::new(0);
+/// Drops added completely (the send was skipped).
+#[no_mangle]
+pub static PEBBLE_INSTANT_PICKUP_DBG_ADDED: AtomicU64 = AtomicU64::new(0);
+/// Local ground-item entries marked as skipped (`entry[0x3fe] = 1`).
+#[no_mangle]
+pub static PEBBLE_INSTANT_PICKUP_DBG_MARKED: AtomicU64 = AtomicU64::new(0);
+/// Entry marking failed (out of bounds, null vector/base or overflow).
+#[no_mangle]
+pub static PEBBLE_INSTANT_PICKUP_DBG_MARK_FAILED: AtomicU64 = AtomicU64::new(0);
+/// The pickup wrapper returned null (module base missing): passed through.
+#[no_mangle]
+pub static PEBBLE_INSTANT_PICKUP_DBG_ADD_FAILED: AtomicU64 = AtomicU64::new(0);
+/// Item id of the last `mine_ground_item` the hook inspected.
+#[no_mangle]
+pub static PEBBLE_INSTANT_PICKUP_DBG_LAST_ITEM: AtomicU64 = AtomicU64::new(0);
+/// Original count of the last `mine_ground_item` the hook inspected.
+#[no_mangle]
+pub static PEBBLE_INSTANT_PICKUP_DBG_LAST_COUNT: AtomicU64 = AtomicU64::new(0);
+/// Leftover count the pickup wrapper reported for the last add.
+#[no_mangle]
+pub static PEBBLE_INSTANT_PICKUP_DBG_LAST_LEFTOVER: AtomicU64 = AtomicU64::new(0);
+/// Message tag of the last message the hook inspected.
+#[no_mangle]
+pub static PEBBLE_INSTANT_PICKUP_DBG_LAST_TAG: AtomicU64 = AtomicU64::new(0);
+/// Ground-item index (`r14`) of the last message the hook inspected.
+#[no_mangle]
+pub static PEBBLE_INSTANT_PICKUP_DBG_LAST_INDEX: AtomicU64 = AtomicU64::new(0);
+
+/// Address exports (`instant_pickup.addresses@2301`).
+#[no_mangle]
+pub static PEBBLE_INSTANT_PICKUP_HOOK_VA_2301: AtomicU64 = AtomicU64::new(HOOK_VA as u64);
+#[no_mangle]
+pub static PEBBLE_INSTANT_PICKUP_RESUME_VA_2301: AtomicU64 = AtomicU64::new(RESUME_VA as u64);
+#[no_mangle]
+pub static PEBBLE_INSTANT_PICKUP_SKIP_VA_2301: AtomicU64 = AtomicU64::new(SKIP_VA as u64);
+#[no_mangle]
+pub static PEBBLE_INSTANT_PICKUP_PICKUP_FN_VA_2301: AtomicU64 =
+    AtomicU64::new(PICKUP_FN_VA as u64);
+
+// -- raw memory helpers --------------------------------------------------- //
+
+#[inline]
+unsafe fn read_u8(pointer: *const u8) -> u8 {
+    core::ptr::read_unaligned(pointer)
+}
+
+#[inline]
+unsafe fn read_u16(pointer: *const u8) -> u16 {
+    core::ptr::read_unaligned(pointer.cast::<u16>())
+}
+
+#[inline]
+unsafe fn read_u64(pointer: *const u8) -> u64 {
+    core::ptr::read_unaligned(pointer.cast::<u64>())
+}
+
+#[inline]
+unsafe fn write_u8(pointer: *mut u8, value: u8) {
+    core::ptr::write_unaligned(pointer, value);
+}
+
+#[inline]
+unsafe fn write_u16(pointer: *mut u8, value: u16) {
+    core::ptr::write_unaligned(pointer.cast::<u16>(), value);
+}
+
+// -- pure rules ----------------------------------------------------------- //
+
+/// What to do with a message at the hook site.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Policy {
+    /// Not `mine_ground_item`: let the game send it.
+    OtherTag,
+    /// `instant_pickup.enabled = 0`: let the game send it.
+    Disabled,
+    /// Add the stack locally.
+    Add,
+}
+
+/// Whether the hook handles this message (`mine_ground_item` tag and enabled).
+pub const fn policy_for(tag: u64, enabled: bool) -> Policy {
+    if tag != TAG_MINE_GROUND_ITEM {
+        Policy::OtherTag
+    } else if !enabled {
+        Policy::Disabled
+    } else {
+        Policy::Add
+    }
+}
+
+/// Result of the local inventory add.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AddResult {
+    /// Leftover is 0: the whole stack went in; skip the send.
+    Added,
+    /// Leftover is smaller than the original count: report the remainder.
+    Partial,
+    /// Leftover is at least the original count: nothing went in; send as is.
+    Full,
+}
+
+/// Classify `leftover` (from `out+0x16`) against the `original_count` read
+/// from the message before the add.
+pub const fn classify(original_count: u16, leftover: u16) -> AddResult {
+    if leftover == 0 {
+        AddResult::Added
+    } else if leftover >= original_count {
+        AddResult::Full
+    } else {
+        AddResult::Partial
+    }
+}
+
+/// Mark entry `index` of the client's ground-item vector with the skip flag
+/// (`entry[0x3fe] = 1`).  Best effort: returns false (and writes nothing)
+/// when the index is out of bounds, the base is null or the arithmetic
+/// overflows.
+///
+/// # Safety
+/// `client` must be null or point to the running client struct.
+pub unsafe fn mark_entry(client: *mut u8, index: u64) -> bool {
+    if client.is_null() {
+        return false;
+    }
+    let count = read_u64(client.add(GROUND_ITEMS_LEN));
+    if index >= count {
+        return false;
+    }
+    let base = read_u64(client.add(GROUND_ITEMS_PTR));
+    if base == 0 {
+        return false;
+    }
+    let offset = match (index as usize).checked_mul(GROUND_ENTRY_STRIDE) {
+        Some(offset) => offset,
+        None => return false,
+    };
+    let address = match (base as usize).checked_add(offset) {
+        Some(address) => address,
+        None => return false,
+    };
+    let entry = address as *mut u8;
+    write_u8(entry.add(GROUND_ENTRY_SKIP), 1);
+    true
+}
+
+// -- handler --------------------------------------------------------------- //
+
+/// Mid-function handler for `instant_pickup.mine_ground_item`.
+///
+/// `ctx` holds the hook-site registers: `rsi` = client, `rbx` = the 0x150-byte
+/// `ClientMessage` copy, `r14` = the current ground-item index.  Returns
+/// `ACTION_CONTINUE` (replay `lea rcx, [rsi+0x53d0]` and send) or
+/// `ACTION_SKIP` (with `rax = 1`, jump to `0x1401b0817`: skip the send).
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_instant_pickup_2301(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    run_hook(ctx, game_pickup)
+}
+
+unsafe fn run_hook(ctx: *mut JmpContext, add: PickupFn) -> u32 {
+    if ctx.is_null() {
+        return ACTION_CONTINUE;
+    }
+    let _ = PEBBLE_INSTANT_PICKUP_DBG_HITS.fetch_add(1, Ordering::Relaxed);
+    // `addr_of_mut!`: no reference is ever formed to a raw-pointer deref.
+    let state = ctx;
+    let client = core::ptr::read(core::ptr::addr_of!((*state).rsi)) as *mut u8;
+    let message = core::ptr::read(core::ptr::addr_of!((*state).rbx)) as *mut u8;
+    let index = core::ptr::read(core::ptr::addr_of!((*state).r14));
+    if client.is_null() || message.is_null() {
+        return ACTION_CONTINUE;
+    }
+    let tag = read_u64(message.add(MSG_TAG_OFFSET));
+    PEBBLE_INSTANT_PICKUP_DBG_LAST_TAG.store(tag, Ordering::Relaxed);
+    PEBBLE_INSTANT_PICKUP_DBG_LAST_INDEX.store(index, Ordering::Relaxed);
+    let enabled = PEBBLE_INSTANT_PICKUP_ENABLED.load(Ordering::Relaxed) != 0;
+    match policy_for(tag, enabled) {
+        Policy::OtherTag => {
+            let _ = PEBBLE_INSTANT_PICKUP_DBG_OTHER_TAG.fetch_add(1, Ordering::Relaxed);
+            return ACTION_CONTINUE;
+        }
+        Policy::Disabled => {
+            let _ = PEBBLE_INSTANT_PICKUP_DBG_DISABLED.fetch_add(1, Ordering::Relaxed);
+            return ACTION_CONTINUE;
+        }
+        Policy::Add => {}
+    }
+
+    // Copy the 32-byte ItemStack: the add routines mutate the stack they get.
+    let mut stack = [0u8; STACK_SIZE];
+    core::ptr::copy_nonoverlapping(
+        message.add(MSG_STACK_OFFSET),
+        stack.as_mut_ptr(),
+        STACK_SIZE,
+    );
+    let item_id = read_u16(stack.as_ptr().add(STACK_ITEM_ID_OFFSET));
+    let original_count = read_u16(stack.as_ptr().add(STACK_COUNT_OFFSET));
+
+    let mut out = [0u8; STACK_SIZE];
+    let returned = add(out.as_mut_ptr(), client, stack.as_mut_ptr());
+    if returned.is_null() {
+        let _ = PEBBLE_INSTANT_PICKUP_DBG_ADD_FAILED.fetch_add(1, Ordering::Relaxed);
+        return ACTION_CONTINUE;
+    }
+    let result = if returned as *const u8 == out.as_ptr() {
+        out.as_ptr()
+    } else {
+        returned as *const u8
+    };
+    let leftover = read_u16(result.add(STACK_COUNT_OFFSET));
+
+    PEBBLE_INSTANT_PICKUP_DBG_LAST_ITEM.store(item_id as u64, Ordering::Relaxed);
+    PEBBLE_INSTANT_PICKUP_DBG_LAST_COUNT.store(original_count as u64, Ordering::Relaxed);
+    PEBBLE_INSTANT_PICKUP_DBG_LAST_LEFTOVER.store(leftover as u64, Ordering::Relaxed);
+
+    match classify(original_count, leftover) {
+        AddResult::Full => {
+            let _ = PEBBLE_INSTANT_PICKUP_DBG_FULL.fetch_add(1, Ordering::Relaxed);
+            ACTION_CONTINUE
+        }
+        AddResult::Partial => {
+            let _ = PEBBLE_INSTANT_PICKUP_DBG_PARTIAL.fetch_add(1, Ordering::Relaxed);
+            // Report only the remainder so the drop in the world matches what
+            // the player did not receive.
+            write_u16(
+                message.add(MSG_STACK_OFFSET + STACK_COUNT_OFFSET),
+                leftover,
+            );
+            ACTION_CONTINUE
+        }
+        AddResult::Added => {
+            let _ = PEBBLE_INSTANT_PICKUP_DBG_ADDED.fetch_add(1, Ordering::Relaxed);
+            if mark_entry(client, index) {
+                let _ = PEBBLE_INSTANT_PICKUP_DBG_MARKED.fetch_add(1, Ordering::Relaxed);
+            } else {
+                let _ = PEBBLE_INSTANT_PICKUP_DBG_MARK_FAILED.fetch_add(1, Ordering::Relaxed);
+            }
+            // The send's success value (`al = 1`); the skip target
+            // 0x1401b0817 is `test al, al`, so the game's post-send
+            // bookkeeping still runs.
+            core::ptr::write(core::ptr::addr_of_mut!((*state).rax), 1);
+            ACTION_SKIP
+        }
+    }
+}
+
+// -- trampoline ----------------------------------------------------------- //
+
+extern "C" {
+    fn pebble_tramp_instant_pickup_2301();
+}
+
+/// Export read by the launcher: holds the trampoline address.
+#[no_mangle]
+pub static PEBBLE_TRAMP_INSTANT_PICKUP_2301: unsafe extern "C" fn() =
+    pebble_tramp_instant_pickup_2301;
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_instant_pickup_2301,
+    pebble_handler_instant_pickup_2301,
+    PEBBLE_ORIGINAL_INSTANT_PICKUP_2301,
+    PEBBLE_SKIP_INSTANT_PICKUP_2301
+);
+
+// -- registry -------------------------------------------------------------- //
+
+pub fn registry() -> Vec<Hook> {
+    vec![Hook {
+        id: HOOK_ID,
+        mod_name: MOD_NAME,
+        hook_va: HOOK_VA,
+        original: ORIGINAL,
+        entry: Entry::Jmp {
+            resume: RESUME_VA,
+            skip: SKIP_VA,
+        },
+        trampoline_export: "PEBBLE_TRAMP_INSTANT_PICKUP_2301",
+        exclude_patches: &[],
+    }]
+}
+
+// -- test seams ----------------------------------------------------------- //
+
+/// The `rax` the seam starts with, to prove the pass-through paths leave it
+/// alone and the pickup path sets it to 1.
+pub const TEST_SEED_RAX: u64 = 0xDEAD_BEEF_CAFE_1234;
+/// Largest synthetic ground-item vector the seam can build.
+pub const MAX_TEST_ENTRIES: usize = 8;
+/// Size of the synthetic client image (`GROUND_ITEMS_LEN + 8`).
+const CLIENT_IMAGE_SIZE: usize = GROUND_ITEMS_LEN + 8;
+/// Size of the synthetic message image.
+const MESSAGE_IMAGE_SIZE: usize = 0x160;
+
+/// Capacity of the fake inventory in the test seam (how many items it accepts).
+static TEST_CAPACITY: AtomicU32 = AtomicU32::new(0);
+
+/// What one seam run left behind (all `u64` so ctypes matches without padding).
+#[repr(C)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct PickupOutcome {
+    /// 0 = ACTION_CONTINUE, 1 = ACTION_SKIP (not the raw action constant).
+    pub action: u64,
+    /// `ctx.rax` when the handler returned.
+    pub rax: u64,
+    /// `u16` at `message+0x60+0x16` after the run.
+    pub message_count: u64,
+    /// The skip flag of the entry at `index` (0 when out of bounds).
+    pub marked: u64,
+    /// How many entries have the skip flag after the run.
+    pub marked_total: u64,
+    pub hits: u64,
+    pub other_tag: u64,
+    pub disabled: u64,
+    pub full: u64,
+    pub partial: u64,
+    pub added: u64,
+    pub marked_entries: u64,
+    pub mark_failed: u64,
+    pub add_failed: u64,
+    pub last_item: u64,
+    pub last_count: u64,
+    pub last_leftover: u64,
+    pub last_tag: u64,
+    pub last_index: u64,
+}
+
+/// The fake inventory: accepts `TEST_CAPACITY` items, writes the leftover
+/// stack to `out`, and deliberately clobbers the stack it was given so a
+/// handler that passed the message's own stack would show it.
+unsafe extern "system" fn test_add(
+    out: *mut u8,
+    _client: *mut u8,
+    stack: *mut u8,
+) -> *mut u8 {
+    if out.is_null() || stack.is_null() {
+        return out;
+    }
+    let count = read_u16(stack.add(STACK_COUNT_OFFSET)) as u32;
+    let added = count.min(TEST_CAPACITY.load(Ordering::SeqCst));
+    let leftover = (count - added) as u16;
+    core::ptr::copy_nonoverlapping(stack, out, STACK_SIZE);
+    write_u16(out.add(STACK_COUNT_OFFSET), leftover);
+    // Mutated input stack (the handler must have passed a copy).
+    write_u16(stack.add(STACK_COUNT_OFFSET), 0);
+    out
+}
+
+/// Reset every instant_pickup counter and the run-time switch.
+#[no_mangle]
+pub extern "C" fn pebble_test_instant_pickup_reset() {
+    PEBBLE_INSTANT_PICKUP_ENABLED.store(1, Ordering::SeqCst);
+    TEST_CAPACITY.store(0, Ordering::SeqCst);
+    for counter in [
+        &PEBBLE_INSTANT_PICKUP_DBG_HITS,
+        &PEBBLE_INSTANT_PICKUP_DBG_OTHER_TAG,
+        &PEBBLE_INSTANT_PICKUP_DBG_DISABLED,
+        &PEBBLE_INSTANT_PICKUP_DBG_FULL,
+        &PEBBLE_INSTANT_PICKUP_DBG_PARTIAL,
+        &PEBBLE_INSTANT_PICKUP_DBG_ADDED,
+        &PEBBLE_INSTANT_PICKUP_DBG_MARKED,
+        &PEBBLE_INSTANT_PICKUP_DBG_MARK_FAILED,
+        &PEBBLE_INSTANT_PICKUP_DBG_ADD_FAILED,
+        &PEBBLE_INSTANT_PICKUP_DBG_LAST_ITEM,
+        &PEBBLE_INSTANT_PICKUP_DBG_LAST_COUNT,
+        &PEBBLE_INSTANT_PICKUP_DBG_LAST_LEFTOVER,
+        &PEBBLE_INSTANT_PICKUP_DBG_LAST_TAG,
+        &PEBBLE_INSTANT_PICKUP_DBG_LAST_INDEX,
+    ] {
+        counter.store(0, Ordering::SeqCst);
+    }
+}
+
+/// Run the real hook decision against a synthetic client/message frame.
+///
+/// `tag` is the `ClientMessage` tag, `enabled` the `instant_pickup.enabled`
+/// switch, `item_id`/`count` the `ItemStack` fields, `capacity` how many
+/// items the fake inventory accepts, `index` the current ground-item index
+/// (`r14`) and `entries` the synthetic vector length.  Writes the outcome to
+/// `out` and returns the action constant (2 = continue, 3 = skip).
+///
+/// # Safety
+/// `out` must be null or point to a writable [`PickupOutcome`].
+#[no_mangle]
+pub unsafe extern "C" fn pebble_test_instant_pickup_run(
+    tag: u64,
+    enabled: u32,
+    item_id: u32,
+    count: u32,
+    capacity: u32,
+    index: u64,
+    entries: u32,
+    out: *mut PickupOutcome,
+) -> u32 {
+    if out.is_null() {
+        return ACTION_CONTINUE;
+    }
+    let out = &mut *out;
+    *out = PickupOutcome::default();
+    let previous_enabled = PEBBLE_INSTANT_PICKUP_ENABLED.load(Ordering::SeqCst);
+    pebble_test_instant_pickup_reset();
+    PEBBLE_INSTANT_PICKUP_ENABLED.store(if enabled != 0 { 1 } else { 0 }, Ordering::SeqCst);
+    TEST_CAPACITY.store(capacity, Ordering::SeqCst);
+
+    static mut CLIENT: [u8; CLIENT_IMAGE_SIZE] = [0; CLIENT_IMAGE_SIZE];
+    static mut MESSAGE: [u8; MESSAGE_IMAGE_SIZE] = [0; MESSAGE_IMAGE_SIZE];
+    static mut ENTRIES: [u8; GROUND_ENTRY_STRIDE * MAX_TEST_ENTRIES] =
+        [0; GROUND_ENTRY_STRIDE * MAX_TEST_ENTRIES];
+
+    let client = core::ptr::addr_of_mut!(CLIENT) as *mut u8;
+    let message = core::ptr::addr_of_mut!(MESSAGE) as *mut u8;
+    let entries_buffer = core::ptr::addr_of_mut!(ENTRIES) as *mut u8;
+    core::ptr::write_bytes(client, 0, CLIENT_IMAGE_SIZE);
+    core::ptr::write_bytes(message, 0, MESSAGE_IMAGE_SIZE);
+    core::ptr::write_bytes(
+        entries_buffer,
+        0,
+        GROUND_ENTRY_STRIDE * MAX_TEST_ENTRIES,
+    );
+
+    let entries = if entries as usize > MAX_TEST_ENTRIES {
+        MAX_TEST_ENTRIES
+    } else {
+        entries as usize
+    };
+    core::ptr::write_unaligned(
+        client.add(GROUND_ITEMS_PTR).cast::<u64>(),
+        entries_buffer as u64,
+    );
+    core::ptr::write_unaligned(
+        client.add(GROUND_ITEMS_LEN).cast::<u64>(),
+        entries as u64,
+    );
+    for entry in 0..MAX_TEST_ENTRIES {
+        let at = entries_buffer.add(entry * GROUND_ENTRY_STRIDE);
+        core::ptr::write_unaligned(at.add(GROUND_ENTRY_ENTITY_ID).cast::<u64>(),
+                                    0x1000 + entry as u64);
+    }
+
+    core::ptr::write_unaligned(message.cast::<u64>(), tag);
+    let stack = message.add(MSG_STACK_OFFSET);
+    core::ptr::write_unaligned(stack.add(STACK_ITEM_ID_OFFSET).cast::<u16>(),
+                                item_id as u16);
+    core::ptr::write_unaligned(stack.add(STACK_COUNT_OFFSET).cast::<u16>(),
+                                count as u16);
+    let cell = message.add(MSG_CELL_OFFSET);
+    core::ptr::write_unaligned(cell.cast::<i32>(), 11);
+    core::ptr::write_unaligned(cell.add(4).cast::<i32>(), 64);
+    core::ptr::write_unaligned(cell.add(8).cast::<i32>(), 13);
+    core::ptr::write_unaligned(message.add(MSG_STATE_OFFSET).cast::<u16>(), 7);
+
+    let mut ctx: JmpContext = core::mem::zeroed();
+    ctx.rax = TEST_SEED_RAX;
+    ctx.rbp = client as u64;
+    ctx.rbx = message as u64;
+    ctx.rsi = client as u64;
+    ctx.r14 = index;
+
+    let action = run_hook(&mut ctx, test_add);
+    let mut marked_total = 0u64;
+    for entry in 0..entries {
+        let flag = read_u8(entries_buffer.add(entry * GROUND_ENTRY_STRIDE + GROUND_ENTRY_SKIP));
+        if flag != 0 {
+            marked_total += 1;
+        }
+    }
+    let marked = if (index as usize) < entries {
+        read_u8(entries_buffer.add(index as usize * GROUND_ENTRY_STRIDE + GROUND_ENTRY_SKIP))
+            as u64
+    } else {
+        0
+    };
+
+    out.action = if action == ACTION_SKIP { 1 } else { 0 };
+    out.rax = ctx.rax;
+    out.message_count = read_u16(stack.add(STACK_COUNT_OFFSET)) as u64;
+    out.marked = marked;
+    out.marked_total = marked_total;
+    out.hits = PEBBLE_INSTANT_PICKUP_DBG_HITS.load(Ordering::SeqCst);
+    out.other_tag = PEBBLE_INSTANT_PICKUP_DBG_OTHER_TAG.load(Ordering::SeqCst);
+    out.disabled = PEBBLE_INSTANT_PICKUP_DBG_DISABLED.load(Ordering::SeqCst);
+    out.full = PEBBLE_INSTANT_PICKUP_DBG_FULL.load(Ordering::SeqCst);
+    out.partial = PEBBLE_INSTANT_PICKUP_DBG_PARTIAL.load(Ordering::SeqCst);
+    out.added = PEBBLE_INSTANT_PICKUP_DBG_ADDED.load(Ordering::SeqCst);
+    out.marked_entries = PEBBLE_INSTANT_PICKUP_DBG_MARKED.load(Ordering::SeqCst);
+    out.mark_failed = PEBBLE_INSTANT_PICKUP_DBG_MARK_FAILED.load(Ordering::SeqCst);
+    out.add_failed = PEBBLE_INSTANT_PICKUP_DBG_ADD_FAILED.load(Ordering::SeqCst);
+    out.last_item = PEBBLE_INSTANT_PICKUP_DBG_LAST_ITEM.load(Ordering::SeqCst);
+    out.last_count = PEBBLE_INSTANT_PICKUP_DBG_LAST_COUNT.load(Ordering::SeqCst);
+    out.last_leftover = PEBBLE_INSTANT_PICKUP_DBG_LAST_LEFTOVER.load(Ordering::SeqCst);
+    out.last_tag = PEBBLE_INSTANT_PICKUP_DBG_LAST_TAG.load(Ordering::SeqCst);
+    out.last_index = PEBBLE_INSTANT_PICKUP_DBG_LAST_INDEX.load(Ordering::SeqCst);
+    // Leave the run-time switch as the test found it.
+    PEBBLE_INSTANT_PICKUP_ENABLED.store(previous_enabled, Ordering::SeqCst);
+    action
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::{rva, IMAGE_BASE};
+
+    static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn documented_addresses() {
+        assert_eq!(rva(HOOK_VA), 0x1B0808);
+        assert_eq!(rva(RESUME_VA), 0x1B080F);
+        assert_eq!(rva(SKIP_VA), 0x1B0817);
+        assert_eq!(rva(PICKUP_FN_VA), 0x2EE0F0);
+        assert_eq!(IMAGE_BASE + 0x1B0808, HOOK_VA);
+        assert_eq!(HOOK_VA + ORIGINAL.len(), RESUME_VA);
+        assert_eq!(ORIGINAL, &[0x48, 0x8D, 0x8E, 0xD0, 0x53, 0x00, 0x00]);
+        assert_eq!(CLIENT_CHANNEL_OFFSET, 0x53D0);
+        assert_eq!(TAG_MINE_GROUND_ITEM, 0x94);
+        assert_eq!((MSG_STACK_OFFSET, STACK_ITEM_ID_OFFSET, STACK_COUNT_OFFSET),
+                   (0x60, 0x14, 0x16));
+        assert_eq!((MSG_CELL_OFFSET, MSG_STATE_OFFSET), (0xA0, 0xAC));
+        assert_eq!((GROUND_ITEMS_PTR, GROUND_ITEMS_LEN), (0x18930, 0x18938));
+        assert_eq!((GROUND_ENTRY_STRIDE, GROUND_ENTRY_SKIP), (0x408, 0x3FE));
+    }
+
+    #[test]
+    fn the_default_switch_is_on() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        pebble_test_instant_pickup_reset();
+        assert_eq!(PEBBLE_INSTANT_PICKUP_ENABLED.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn policy_only_adds_the_mine_ground_item_tag_while_enabled() {
+        assert_eq!(policy_for(0x94, true), Policy::Add);
+        assert_eq!(policy_for(0x94, false), Policy::Disabled);
+        assert_eq!(policy_for(0x95, true), Policy::OtherTag);
+        assert_eq!(policy_for(0x8D, true), Policy::OtherTag);
+        assert_eq!(policy_for(0, true), Policy::OtherTag);
+        assert_eq!(policy_for(0x94, false), Policy::Disabled);
+    }
+
+    #[test]
+    fn classify_handles_added_full_and_partial() {
+        assert_eq!(classify(1, 0), AddResult::Added);
+        assert_eq!(classify(64, 0), AddResult::Added);
+        assert_eq!(classify(1, 1), AddResult::Full);
+        assert_eq!(classify(64, 64), AddResult::Full);
+        assert_eq!(classify(64, 65), AddResult::Full);
+        assert_eq!(classify(64, 63), AddResult::Partial);
+        assert_eq!(classify(2, 1), AddResult::Partial);
+        // A zero-count stack with zero leftover counts as added (nothing left).
+        assert_eq!(classify(0, 0), AddResult::Added);
+    }
+
+    #[test]
+    fn mark_entry_is_bound_checked() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut client = [0u8; GROUND_ITEMS_LEN + 8];
+        let mut entries = [0u8; GROUND_ENTRY_STRIDE * 3];
+        let client_ptr = client.as_mut_ptr();
+        let entries_ptr = entries.as_mut_ptr();
+        unsafe {
+            // Count 3, base set: entries 0..3 can be marked, 3+ cannot.
+            core::ptr::write_unaligned(client_ptr.add(GROUND_ITEMS_PTR).cast::<u64>(),
+                                       entries_ptr as u64);
+            core::ptr::write_unaligned(client_ptr.add(GROUND_ITEMS_LEN).cast::<u64>(), 3);
+            assert!(mark_entry(client_ptr, 0));
+            assert!(mark_entry(client_ptr, 2));
+            assert_eq!(entries[0 * GROUND_ENTRY_STRIDE + GROUND_ENTRY_SKIP], 1);
+            assert_eq!(entries[1 * GROUND_ENTRY_STRIDE + GROUND_ENTRY_SKIP], 0);
+            assert_eq!(entries[2 * GROUND_ENTRY_STRIDE + GROUND_ENTRY_SKIP], 1);
+            assert!(!mark_entry(client_ptr, 3), "index == count");
+            assert!(!mark_entry(client_ptr, u64::MAX), "huge index");
+            assert_eq!(entries[0], 0, "entry[0] itself is untouched");
+            // Null base.
+            core::ptr::write_unaligned(client_ptr.add(GROUND_ITEMS_PTR).cast::<u64>(), 0);
+            assert!(!mark_entry(client_ptr, 0));
+            // Null client.
+            assert!(!mark_entry(core::ptr::null_mut(), 0));
+        }
+    }
+
+    #[test]
+    fn full_add_skips_the_send_and_marks_the_entry() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut out = PickupOutcome::default();
+        unsafe {
+            let action = pebble_test_instant_pickup_run(
+                0x94, 1, 3, 1, 10, 2, 5, &mut out,
+            );
+            assert_eq!(action, ACTION_SKIP);
+        }
+        assert_eq!(out.action, 1);
+        assert_eq!(out.rax, 1);
+        // The fake add clobbered its input stack; the message stack must be
+        // untouched (that proves the handler passed a copy).
+        assert_eq!(out.message_count, 1);
+        assert_eq!(out.marked, 1);
+        assert_eq!(out.marked_total, 1);
+        assert_eq!(out.hits, 1);
+        assert_eq!(out.added, 1);
+        assert_eq!(out.marked_entries, 1);
+        assert_eq!(out.mark_failed, 0);
+        assert_eq!(out.last_item, 3);
+        assert_eq!(out.last_count, 1);
+        assert_eq!(out.last_leftover, 0);
+        assert_eq!(out.last_index, 2);
+    }
+
+    #[test]
+    fn full_add_marks_entry_zero_too() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut out = PickupOutcome::default();
+        unsafe { pebble_test_instant_pickup_run(0x94, 1, 9, 2, 2, 0, 1, &mut out) };
+        assert_eq!(out.action, 1);
+        assert_eq!(out.marked, 1);
+        assert_eq!(out.marked_total, 1);
+        assert_eq!(out.rax, 1);
+    }
+
+    #[test]
+    fn a_full_inventory_sends_the_message_unchanged() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut out = PickupOutcome::default();
+        unsafe { pebble_test_instant_pickup_run(0x94, 1, 3, 5, 0, 0, 4, &mut out) };
+        assert_eq!(out.action, 0, "continue");
+        assert_eq!(out.rax, TEST_SEED_RAX, "rax left alone");
+        assert_eq!(out.message_count, 5, "message count unchanged");
+        assert_eq!(out.marked, 0);
+        assert_eq!(out.marked_total, 0);
+        assert_eq!(out.full, 1);
+        assert_eq!(out.added, 0);
+        assert_eq!(out.partial, 0);
+        assert_eq!(out.last_leftover, 5);
+    }
+
+    #[test]
+    fn a_partial_add_reports_only_the_leftover() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut out = PickupOutcome::default();
+        unsafe { pebble_test_instant_pickup_run(0x94, 1, 3, 5, 2, 1, 4, &mut out) };
+        assert_eq!(out.action, 0, "continue");
+        assert_eq!(out.rax, TEST_SEED_RAX);
+        assert_eq!(out.message_count, 3, "leftover written into the message copy");
+        assert_eq!(out.marked, 0);
+        assert_eq!(out.marked_total, 0);
+        assert_eq!(out.partial, 1);
+        assert_eq!(out.full, 0);
+        assert_eq!(out.added, 0);
+        assert_eq!(out.last_leftover, 3);
+    }
+
+    #[test]
+    fn other_tags_and_the_disabled_switch_pass_through() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut out = PickupOutcome::default();
+        unsafe { pebble_test_instant_pickup_run(0x95, 1, 3, 5, 10, 0, 4, &mut out) };
+        assert_eq!(out.action, 0);
+        assert_eq!(out.rax, TEST_SEED_RAX);
+        assert_eq!(out.message_count, 5);
+        assert_eq!(out.other_tag, 1);
+        assert_eq!(out.added, 0);
+        assert_eq!(out.marked_total, 0);
+        unsafe { pebble_test_instant_pickup_run(0x8D, 1, 3, 5, 10, 0, 4, &mut out) };
+        assert_eq!(out.other_tag, 1);
+        assert_eq!(out.added, 0);
+
+        unsafe { pebble_test_instant_pickup_run(0x94, 0, 3, 5, 10, 0, 4, &mut out) };
+        assert_eq!(out.action, 0);
+        assert_eq!(out.rax, TEST_SEED_RAX);
+        assert_eq!(out.message_count, 5);
+        assert_eq!(out.disabled, 1);
+        assert_eq!(out.added, 0);
+        assert_eq!(out.marked_total, 0);
+    }
+
+    #[test]
+    fn out_of_bounds_entry_mark_fails_softly_and_still_skips_the_send() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut out = PickupOutcome::default();
+        // Index == count (4): cannot mark, but the item was added, so the
+        // send is still skipped.
+        unsafe { pebble_test_instant_pickup_run(0x94, 1, 3, 1, 10, 4, 4, &mut out) };
+        assert_eq!(out.action, 1);
+        assert_eq!(out.rax, 1);
+        assert_eq!(out.marked, 0);
+        assert_eq!(out.marked_total, 0);
+        assert_eq!(out.added, 1);
+        assert_eq!(out.marked_entries, 0);
+        assert_eq!(out.mark_failed, 1);
+    }
+
+    #[test]
+    fn registry_describes_the_jmp_hook() {
+        let hooks = registry();
+        assert_eq!(hooks.len(), 1);
+        assert_eq!(hooks[0].id, HOOK_ID);
+        assert_eq!(hooks[0].mod_name, MOD_NAME);
+        assert_eq!(hooks[0].hook_va, HOOK_VA);
+        assert_eq!(hooks[0].original, ORIGINAL);
+        assert_eq!(hooks[0].entry, Entry::Jmp { resume: RESUME_VA, skip: SKIP_VA });
+        assert_eq!(hooks[0].trampoline_export, "PEBBLE_TRAMP_INSTANT_PICKUP_2301");
+        assert!(hooks[0].exclude_patches.is_empty());
+    }
+}

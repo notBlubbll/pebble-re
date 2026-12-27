@@ -1,0 +1,17 @@
+[
+  {
+    "id": "instant_pickup.mine_ground_item",
+    "mod": "instant_pickup",
+    "hook_va": "0x1401B0808",
+    "original": "488d8ed0530000",
+    "entry": "jmp",
+    "resume_va": "0x1401B080F",
+    "skip_va": "0x1401B0817",
+    "original_export": "PEBBLE_ORIGINAL_INSTANT_PICKUP_2301",
+    "skip_export": "PEBBLE_SKIP_INSTANT_PICKUP_2301",
+    "trampoline_export": "PEBBLE_TRAMP_INSTANT_PICKUP_2301",
+    "exclude_patches": [],
+    "builds": ["2301"],
+    "description": "2301 instant pickup of a broken block's drop: mid-function hook at 0x1401B0808 in the per-frame ground-item update sub_1401aea00 (`lea rcx,[rsi+0x53d0]`, 7 bytes, resume 0x1401B080F), the instruction right before `mov rdx,rbx; call 0x14079e380` sends the 0x150-byte ClientMessage copy at rbx (rsp+0x160). When the tag at rbx is 0x94 (mine_ground_item - built only for a local pending break drop after the edit journal no longer holds the cell, i.e. the server confirmed the break) the handler copies the 32-byte ItemStack at rbx+0x60 and calls the game's own pickup wrapper sub_1402ee0f0(out, client, &copy) (inventory add + pickup sound + HUD note; leftover count at out+0x16). Leftover 0: the local ground-item entry (*(client+0x18930) + r14*0x408, bound-checked against *(client+0x18938)) is marked with the skip flag +0x3fe = 1, rax = 1, and ACTION_SKIP jumps to 0x1401B0817 (`test al,al`) so the send is skipped while the game's post-send bookkeeping runs. Inventory full (leftover >= original count): nothing is marked and the message is sent normally. Partial add: the leftover count is written back at rbx+0x76 and only the remainder is sent. Other tags (0x95 / 0x8d share the site) and the off switch PEBBLE_INSTANT_PICKUP_ENABLED = 0 pass through via the continuation sled. Counters: PEBBLE_INSTANT_PICKUP_DBG_*; no Python stub to supersede."
+  }
+]

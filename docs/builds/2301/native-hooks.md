@@ -32,6 +32,9 @@ its `original` is the generated scan bytes, verified by importing
 | `hub_snowman.rightclick` | 0x14038CB42 | **0x14038BD72** | call | `e829674000` | 0x14038BD77 | - | drift `moved` (k-mer 4/10); call target 0x1407924A0 |
 | `hub_speed.chat` | 0x14007899A | **0x140078F1A** | jmp | `e861643800` | 0x140078F1F | 0x140079368 | drift `moved` (unique); call target 0x1403FF380 |
 | `hub_speed.stat` | 0x1403434DD | **0x14034280D** | jmp | `f3410f1187909f0100` | 0x140342816 | 0x140342816 | drift `not_found`; `movss [r15+0x19F90],xmm0` before the night-vision store |
+| `sprint.speed` | - (new) | **0x140342808** | call | `e8b398fdff` | 0x14034280D | - | the game's own `call 0x14031c0c0` (its speed function) right before the `hub_speed.stat` store; the handler makes that call and answers it (section below) |
+| `sprint.walk` | - (new) | **0x140078301** | call | `f30f10059fa66402` | 0x140078309 | - | `movss xmm0, [rip+0x264a69f]` (4.4 at 0x1426c29a8) in the walking function 0x140076a90, client in `rsi`; the handler loads 4.4 itself, scales it and returns to the 3-byte nop padding (section below) |
+| `sprint.fly` | - (new) | **0x1403489CC** | call | `f30f100dfccb3802` | 0x1403489D4 | - | `movss xmm1, [rip+0x238cbfc]` (1/60 at 0x1426d55d0) in the fly branch of the tick, client in `rdi`; the handler loads dt itself, scales it and returns to the 3-byte nop padding (section below) |
 
 `profile_save.capture`, `.send` and the five `.probe.*` hooks are explicit-only
 on 2103 and are still being repaired there; another agent owns
@@ -77,3 +80,171 @@ tables are untouched.
   No 2301-specific differential case was added to the check files; the 2301
   handlers are covered by the crate unit tests and the documented-address
   tests.
+
+## `sprint` (2026-12-27, a new native-only mod)
+
+`mods/native/pebble_native/src/mods/sprint.rs`, `manifest/sprint.json`,
+`_re/native_checks/sprint.py`, `_re/sprint_live.py`. It has no Python
+counterpart: nothing is superseded and no byte patch changes.
+
+Every world tick computes the local player's speed with one call and stores
+the result:
+
+```text
+140342803  mov  rcx, r15               ; the client
+140342806  mov  dl, 1
+140342808  call 0x14031c0c0            ; fn(client, true) -> (speed, second)
+14034280d  movss [r15+0x19f90], xmm0   ; speed[0]  <- hub_speed.stat
+140342816  movss [r15+0x19f94], xmm1   ; speed[1]
+```
+
+`0x14031c0c0` (Zword): base `0x1426d4ea8`, changed by the effect list at
+`client+0x196b0` (kind 2 selects `0x1426d4eac`, kind `0xf` multiplies by
+`[0x1426d4eb0]`), plus item and terrain bonuses, floored at
+`[0x1426d4eb4]`; two floats come back in `xmm0`/`xmm1`. The three stores
+after the call were already hooked (`hub_speed.stat`, `hub_night_vision`,
+`slash_prefix.tick`), so `sprint.speed` is an `Entry::Call` hook on the call
+itself: the handler makes the game's call (Rust ABI
+`unsafe fn(*mut u8, bool) -> (f32, f32)`, reached through `game::va`), scales
+the speed on a sprint tick, writes the pair into the saved `xmm0`/`xmm1` and
+returns `ACTION_RETURN`. The client's own compiler (rustc 1.100.1,
+`20ddd0171`, the crate's pin) compiles such a call site as
+`call; movss %xmm0, +0x19F90; movss %xmm1, +0x19F94`, the game's shape.
+
+- Rule: "100 = 150, 200 = 250" - half the game's own speed is added to what
+  the tick stores. `hub_speed` stores `speed x F` (F = 2 in the Hall, else
+  1); the hook answers `speed x (1 + 0.5 / F)` (`sprint_factor`), so the
+  stored speed is `speed x F + 0.5 x speed`. The realm is read through the
+  `PEBBLE_SPRINT_REALM_OFFSET` slot (`0xB510`, as `hub_speed` does).
+  `PEBBLE_SPRINT_MODE = 1` is "+50 % of the stored speed" (200 = 300 in the
+  Hall); `PEBBLE_SPRINT_ENABLED = 0` passes every speed through unchanged.
+- **Real movement** is the other two hooks, each scaling only a speed
+  constant (never stored velocity, never jump power `client+0x19f94`):
+  - `sprint.walk` at `0x140078301` (`movss xmm0, dword ptr [rip+0x264a69f]`,
+    original `f3 0f 10 05 9f a6 64 02`, resume `0x140078309`): the walking
+    target speed `4.4` at `0x1426c29a8`, inside `0x140076a90`, client in
+    `rsi`. The handler reads the constant from the loaded executable and
+    writes `4.4 x PEBBLE_SPRINT_MOVE_FACTOR` (`6.6` by default) into `xmm0`
+    on a sprint tick, `4.4` otherwise, then resumes.
+  - `sprint.fly` at `0x1403489cc` (`movss xmm1, dword ptr [rip+0x238cbfc]`,
+    original `f3 0f 10 0d fc cb 38 02`, resume `0x1403489d4`): the per-step
+    fly `dt` `1/60` at `0x1426d55d0`, inside the fly branch of the tick,
+    client in `rdi`. The handler writes `dt x PEBBLE_SPRINT_MOVE_FACTOR`
+    (`0.025` by default) into `xmm1` on a sprint tick while
+    `PEBBLE_SPRINT_FLY != 0`, `dt` otherwise, then resumes; that scales the
+    whole x/y/z fly displacement.
+  - Both loads are RIP-relative, so the handlers re-do them themselves.
+    `native_mods.check_displaced` refuses RIP-relative displaced streams for
+    `jmp` entries, so these two use the `call` shape with the full 8-byte
+    original: the launcher writes a 5-byte `call` and three `nop`s, the
+    trampoline's `ret` returns to the padding and reaches `resume_va =
+    hook_va + 8` without replaying the load. `rsp % 16 == 0` at both sites
+    (`0x140076a90`: 8 pushes + `sub rsp,0x188`;
+    `0x14032fcf0`: 8 pushes + `sub rsp,0x1bc8`), so the call trampoline's
+    fixed frame is aligned.
+- Double tap (`observe_forward`): two press starts within 300 ms
+  (`GetTickCount64`) start a sprint, holding forward keeps it, the release
+  ends it. It is fed with the game's own forward input (`f32` at
+  `client+0x3370`, > 0.0), never the keyboard; all three hooks share that one
+  state machine.
+- Fails closed: while the forward state is not pinned for the build
+  (`PEBBLE_SPRINT_FORWARD_OFFSET = 0`) nothing is observed and no sprint can
+  start; an unknown client gets `ACTION_CALL_ORIGINAL` (the original function
+  answers the call).
+- Counters and switches are exported (`PEBBLE_SPRINT_DBG_*`,
+  `PEBBLE_SPRINT_*`): `PEBBLE_SPRINT_DBG_WALK_CALLS/TAKEN/PASSED`,
+  `PEBBLE_SPRINT_DBG_FLY_CALLS/TAKEN/PASSED`, `PEBBLE_SPRINT_DBG_ACTIVE_TICKS`,
+  `PEBBLE_SPRINT_DBG_WALK_LAST`/`FLY_LAST` (f32 bits), plus the stat hook's
+  counters. Switches: `PEBBLE_SPRINT_MOVE_FACTOR` (f32 bits, default `1.5`),
+  `PEBBLE_SPRINT_FLY` (default `1`), `PEBBLE_SPRINT_ENABLED` (default `1`),
+  `PEBBLE_SPRINT_MODE` (stat hook). `python -m _re.sprint_live [--watch N]
+  [--mode 0|1] [--enabled 0|1] [--move-factor F] [--fly 0|1]` reads them from
+  the running game and can flip the switches; its watch line prints the walk /
+  fly taken / passed counters and the forward input.
+- Offline: `cargo test -j 2 --release` 317 passed (+2 contract tests);
+  `python -m _re.native_check --hook sprint.speed@2301 --hook
+  sprint.walk@2301 --hook sprint.fly@2301 --hook sprint.addresses@2301` PASS
+  (19 stat sequences, 11 walk and 11 fly sequences against the DLL's seams,
+  and Rust constants = manifest = executable bytes + RIP targets + xmm
+  registers); dry run `--native-mods all`: `native: 36 hooks from 17 mods;
+  byte patches: 125` (32 from 15 before sprint and instant_pickup, +3 sprint,
+  +1 instant_pickup).
+- Not `default`: it joins a launch through `--native-mods all` (or named)
+  until the in-game proof is on record.
+
+## `instant_pickup` (2026-12-27, a new native-only mod)
+
+`mods/native/pebble_native/src/mods/instant_pickup.rs`,
+`manifest/instant_pickup.json`, `_re/native_checks/instant_pickup.py`. It has
+no Python counterpart: nothing is superseded and no byte patch changes.
+
+When the player breaks a block, the client makes a local ground-item entry
+(`sub_1402ce8b0`, `+0x1e8 == 1`) and waits for `blocks_changed` to confirm the
+edit. Only after confirmation (the edit journal at `client+0xb510+0x178` no
+longer holds the cell) does the per-frame ground-item update `sub_1401aea00`
+build a `mine_ground_item` (`ClientMessage` tag `0x94`) and send it:
+
+```text
+1401b07f0  lea  rbx, [rsp + 0x160]     ; the 0x150-byte message copy
+1401b0803  call 0x1426253a0            ; memcpy(message -> rbx)
+1401b0808  lea  rcx, [rsi + 0x53d0]    ; <- the hook (7 bytes)
+1401b080f  mov  rdx, rbx
+1401b0812  call 0x14079e380            ; queue the ClientMessage -> bool in al
+1401b0817  test al, al
+1401b0819  je   0x1401b0a54
+```
+
+| item | value |
+|---|---|
+| hook | `instant_pickup.mine_ground_item`, `jmp` @ **`0x1401B0808`**, resume `0x1401B080F`, skip `0x1401B0817` |
+| original | `48 8d 8e d0 53 00 00` = `lea rcx, [rsi + 0x53d0]` (7 bytes, position independent; re-verified in the 2301 exe by `_re/native_checks/instant_pickup.py`) |
+| resume | `48 89 da` = `mov rdx, rbx`, then `e8 69 db 5e 00` = `call 0x14079e380` |
+| skip | `0x1401b0817` = `84 c0 0f 84 35 02 00 00` = `test al, al; je 0x1401b0a54` |
+| registers | `rsi` = client, `rbx` = message (`rsp+0x160`), `r14` = current ground-item index |
+| message | tag `u64` at `+0x00`; `ItemStack` (32 bytes) at `+0x60` (`+0x14` item id `u16`, `+0x16` count `u16`); `cell [i32;3]` at `+0xa0`; `state u16` at `+0xac` |
+| local entry | `*(u64*)(client+0x18930) + index * 0x408`; count at `*(u64*)(client+0x18938)`; skip flag `+0x3fe` |
+
+What the handler does:
+
+1. Tag != `0x94` (tags `0x95` and `0x8d` share the same send site) or
+   `PEBBLE_INSTANT_PICKUP_ENABLED = 0` (the `instant_pickup.enabled` switch,
+   default 1): `ACTION_CONTINUE`, the continuation sled replays the displaced
+   `lea`.
+2. Otherwise it copies the 32-byte `ItemStack` from `rbx+0x60` (the add
+   routines mutate the stack they receive), and calls the game's own pickup
+   wrapper `sub_1402ee0f0(out, client, &copy)` (inventory add + `"coin"` sound
+   + HUD note, the same function the `ground_taken` handler calls). The
+   leftover count is `u16` at `out+0x16`.
+3. Leftover 0: the local ground-item entry is marked with the skip flag
+   `entry[0x3fe] = 1` (every ground-item loop tests `+0x3fe == 0`), `rax = 1`
+   and `ACTION_SKIP` to `0x1401b0817`, so the send is skipped and the game's
+   post-send bookkeeping still runs.
+4. Leftover >= original count (inventory full): nothing is marked,
+   `ACTION_CONTINUE` sends the message unchanged; the drop stays in the world.
+5. Partial add: the leftover count is written back into the message copy at
+   `rbx+0x76`, then `ACTION_CONTINUE` reports only the remainder.
+
+The current index is `r14`: the loop head at `0x1401af67e` does
+`mov r14, [r12]` (then `add r12, 8`) and never writes `r14` again up to the hook
+(callee-saved across the calls in between; the Zword decompile's `v74`). The
+mark is best-effort and bound-checked: `index < count`, non-null vector base,
+checked multiply/add; failures are counted and never write out of bounds.
+
+- Switch and counters: `PEBBLE_INSTANT_PICKUP_ENABLED` (default 1) and
+  `PEBBLE_INSTANT_PICKUP_DBG_*` - `HITS`, `OTHER_TAG`, `DISABLED`, `FULL`,
+  `PARTIAL`, `ADDED`, `MARKED`, `MARK_FAILED`, `ADD_FAILED`, `LAST_ITEM`,
+  `LAST_COUNT`, `LAST_LEFTOVER`, `LAST_TAG`, `LAST_INDEX`.
+- Offline: `cargo test -j 2 --release` -> 311 passed, 0 failed (plus the
+  2 contract tests); `python -m _re.native_check --hook
+  instant_pickup.mine_ground_item@2301 --hook instant_pickup.addresses@2301`
+  -> PASS (16 cases: full add / mark, mark out of bounds, full inventory,
+  partial, other tags, off switch; plus Rust constants = manifest = executable
+  bytes, including the queue call target `0x14079e380`); dry run
+  `--native-mods all`: `native: 33 hooks from 16 mods; byte patches: 125`.
+- **UNVERIFIED:** whether a marked local entry (`+0x3fe = 1`) is still rendered
+  by the renderer (the game's update loops skip it; the live check settles
+  this), and the exact server-correction branch of `blocks_changed`
+  (`sub_141775760` / `sub_141777f00`): the hook fires only on tag `0x94`, which
+  is built only after the gate has cleared (the server confirmed the break).
+- Not `default`: it joins a launch through `--native-mods all` (or named) until
+  the in-game proof is on record.

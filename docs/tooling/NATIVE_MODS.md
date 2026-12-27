@@ -325,6 +325,51 @@ are default on 2103 (pebble-re `ec68306`, znw `aad21c3`), verified by
 `verify_ingame --build 2301 --inject-marker --relay-marker '\u0001\u0011CA#00000000'`
 (PASS). 2301 is the default build since pebble-re's `2301-default` commit.
 
+**A native-only mod (2026-12-27): `sprint`.** Not every native mod ports a
+Python stub. `sprint` (`src/mods/sprint.rs`, `manifest/sprint.json`,
+`_re/native_checks/sprint.py`) is new and has three `Entry::Call` hooks.
+`sprint.speed` sits on one of the game's own calls whose handler makes that
+call itself (through `game::va`, with the client's Rust ABI) and answers it
+with a changed result. `sprint.walk` (`0x140078301`, `movss xmm0,[rip+...]`
+loading 4.4 from `0x1426c29a8`, resume `0x140078309`, client in `rsi`) and
+`sprint.fly` (`0x1403489cc`, `movss xmm1,[rip+...]` loading 1/60 from
+`0x1426d55d0`, resume `0x1403489d4`, client in `rdi`) rewrite the loaded
+constant in the target xmm register (`4.4 x PEBBLE_SPRINT_MOVE_FACTOR` /
+`dt x PEBBLE_SPRINT_MOVE_FACTOR`, both default `1.5`) instead of letting the
+RIP-relative load replay. They use the `call` shape on purpose: the
+launcher's 5-byte `call` plus three `nop`s leaves the 8-byte original's tail
+as padding, so the trampoline returns to `hook_va + 5`, executes the nops and
+reaches `resume_va = hook_va + 8`; `native_mods.check_displaced` refuses
+RIP-relative displaced streams for `jmp` entries. The walk/fly switches are
+`PEBBLE_SPRINT_MOVE_FACTOR` (f32 bits, default 1.5), `PEBBLE_SPRINT_FLY`
+(default 1) and `PEBBLE_SPRINT_ENABLED` (default 1); counters are
+`PEBBLE_SPRINT_DBG_WALK_*`, `..._FLY_*` and `..._ACTIVE_TICKS`. Two things
+such a hook needs that a port inherits from its stub: a `call` entry gets no
+launcher-written slot, so a handler that can return `ACTION_CALL_ORIGINAL`
+must fill its original slot itself before anything jumps through it; and its
+check file has no assembly oracle, so `HOOKS` uses an `expected` model (the
+documented rule) against the DLL's test seams. Details, the rule, the
+addresses and the run-time switches:
+[`docs/builds/2301/native-hooks.md`](../builds/2301/native-hooks.md).
+
+**Another native-only mod (2026-12-27): `instant_pickup`.** `instant_pickup`
+(`src/mods/instant_pickup.rs`, `manifest/instant_pickup.json`,
+`_re/native_checks/instant_pickup.py`) is also new with no Python counterpart:
+an `Entry::Jmp` hook at `0x1401B0808` in the per-frame ground-item update
+`sub_1401aea00` (the `lea rcx,[rsi+0x53d0]` just before the `mine_ground_item`
+send `call 0x14079e380`). For a `mine_ground_item` message (tag `0x94` at
+`rbx`, built only after the server confirmed the break) it adds the 32-byte
+`ItemStack` at `rbx+0x60` to the local inventory through the game's own pickup
+wrapper `sub_1402ee0f0`, marks the local ground-item entry (`entry[0x3fe] = 1`,
+index `r14`, bound-checked against `client+0x18938`), sets `rax = 1` and
+skips the send to `0x1401b0817`; a full inventory sends the message unchanged
+and a partial add writes the leftover count back at `rbx+0x76` before sending.
+The run-time switch is `PEBBLE_INSTANT_PICKUP_ENABLED` (`instant_pickup.enabled`,
+default 1), counters are `PEBBLE_INSTANT_PICKUP_DBG_*`. Checked by
+`_re/native_checks/instant_pickup.py` (16 rule cases against the DLL seams and
+the manifest/Rust/exe address tie); details and the two UNVERIFIED items:
+[`docs/builds/2301/native-hooks.md`](../builds/2301/native-hooks.md).
+
 The first patched 2301 client ran on 2026-12-23 (throwaway account, parked
 window, server wire log and the game's own F2 screenshots as evidence):
 

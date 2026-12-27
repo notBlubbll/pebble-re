@@ -158,7 +158,7 @@ class PlanTests(unittest.TestCase):
         roster = {"creative-unlocker", "test-realm", "v-trigger", "tp-command",
                   "god-mode", "slash-prefix", "pose-motion", "tpa-unlocker",
                   "chat-channels", "styled-chat-format", "summon-1602",
-                  "back-command", "no-splash"}
+                  "back-command", "no-splash", "auto-reconnect"}
         built = {mod["name"] for mod in mods}
         skipped_names = {name for name, _build in skipped}
         # every roster entry is either built for 2001 or skipped exactly once

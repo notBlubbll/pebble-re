@@ -19,6 +19,9 @@ and rewrites input before the existing dot-command hooks run:
   (the official server). The launcher picks the mode from its preset.
 - `/c` and `/s` (exactly, no arguments) switch the local game mode directly to
   creative/survival via the client's own mode-apply routine `0x14031E5D0`.
+  On 2301, `/c` is instead rewritten to the server's `.c` (the mode toggle that
+  answers with `game_mode`): a local creative is one the server never learns
+  about, so it did not last in a server world (2026-12-27).
   `/s <mob ...>` still rewrites to `.s <mob ...>`.
 - `/fly` toggles the client's flying state byte `client+0x1460B` when the
   creative/spectator fly capability `client+0x14DF5` is set, printing
@@ -2916,18 +2919,23 @@ def _build_helper_2301(spawn=DEFAULT_HALL_SPAWN):
     a.emit("0fb706")                   # movzx eax, word [rsi]
     a.emit("0d20200000")               # or eax, 0x2020
     a.emit("663d2f63")                 # cmp ax, '/c'
-    a.jcc("84", "mode_creative")       # je
+    a.jcc("84", "c_dot")               # je c_dot: the server's .c (mode toggle)
     a.emit("663d2f73")                 # cmp ax, '/s'
     a.jcc("85", "clear")               # jne clear
     a.emit("31d2")                     # xor edx, edx
-    a.jmp("apply_mode")
-    a.label("mode_creative")
-    a.emit("ba01000000")               # mov edx, 1
     a.label("apply_mode")
     a.emit("4889d9")                   # mov rcx, rbx
     a.emit("4531c0")                   # xor r8d, r8d
     a.call("mode_apply")
     a.jmp("epilogue")
+    # `/c` (exactly) used to call the client's own mode-apply routine: a local
+    # creative the server never learns about, so it did not last in a server
+    # world (dev 2026-12-27: "/edit then /c didnt put me in creative edit mode
+    # in hub"). It is now rewritten to the server's `.c`, which toggles the mode
+    # and answers with game_mode; `/s` keeps the local apply.
+    a.label("c_dot")
+    a.emit("c6062e")                   # mov byte [rsi], '.'
+    a.jmp("resume")
 
     # --- /fly and /hub (length 4) ------------------------------------------ #
     a.label("t_four")

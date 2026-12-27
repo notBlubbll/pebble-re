@@ -1528,7 +1528,17 @@ class SlashPrefix2301Tests(unittest.TestCase):
         got = self._run_chat(b"/gold 123")
         self.assertEqual(got["coins"], 123)
         self.assertEqual(got["prints"], [b"\xc2\xa7aGold set."])
-        self.assertEqual(self._run_chat(b"/c")["modes"], [(self.CLIENT, 1, 0)])
+        # `/c` (exactly) is the server's `.c` on 2301: rewritten and resumed so
+        # the server toggles the mode and answers with game_mode. The client's
+        # local mode apply is a creative the server never learns about (dev
+        # 2026-12-27: "/edit then /c didnt put me in creative edit mode").
+        got = self._run_chat(b"/c")
+        self.assertEqual((got["end"], got["text"][:2], got["modes"]),
+                         ("resume", b".c", []))
+        got = self._run_chat(b"/C")
+        # Only the slash is rewritten; the server folds the command's case.
+        self.assertEqual((got["end"], got["text"][:2], got["modes"]),
+                         ("resume", b".C", []))
         self.assertEqual(self._run_chat(b"/s")["modes"], [(self.CLIENT, 0, 0)])
 
     def test_2301_summon_and_clearchat_aliases(self):

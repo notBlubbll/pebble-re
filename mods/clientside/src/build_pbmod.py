@@ -509,6 +509,39 @@ def no_splash(source, build=None):
     }
 
 
+def auto_reconnect(source, build=None):
+    """Package the never-expire patches of the client's automatic reconnect."""
+    from . import auto_reconnect_1207 as module
+
+    target = builds.resolve(build, source, strict=False)
+    if target.id not in getattr(module, "BUILDS", {}):
+        return None
+    bridge = builds.mod_table(module, target.id)
+    if bridge is None:
+        return None
+    patches = []
+    contexts = bridge.UNIQUE_CONTEXTS
+    for name, va, original, replacement in bridge.SCALAR_PATCHES:
+        context = contexts[name]
+        # The two patched bytes are not unique in the exe; the instruction
+        # they end must be, and the launcher verifies the bytes at `va` itself.
+        if source.count(context) != 1 or not context.endswith(original):
+            raise ValueError(f"unexpected reconnect check bytes at {name}")
+        patches.append({"name": name, "va": va, "original": original,
+                        "patch": replacement})
+    return {
+        "name": "auto-reconnect",
+        "version": "0.1.0",
+        "target_build": target.number,
+        "target_sha256": bridge.SOURCE_SHA256,
+        "description": ("Never lets a session expire: the client's automatic reconnect "
+                        "(backoff 0/0.5/1/2/3 s, then every 5 s) no longer stops 59 s after "
+                        "its welcome and a dropped connection no longer ends on 'Lost "
+                        "connection to the server.' while the token is kept."),
+        "patches": patches,
+    }
+
+
 def full_illumination(source, build=None):
     """Package the archived embedded terrain shader full-illumination patch."""
     from ..archive import full_illumination_1207 as module
@@ -992,6 +1025,7 @@ def default_mods(source, worldedit_routing="local", extra_mods=True, environ=Non
         ("summon-1602", summon_1602, {}),
         ("back-command", back_command, {}),
         ("no-splash", no_splash, {}),
+        ("auto-reconnect", auto_reconnect, {}),
     ]
     mods = []
     for name, builder, options in roster:
