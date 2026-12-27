@@ -783,6 +783,18 @@ implemented. Guest mode has no identity proof, so
 do not treat its allowlist as secure. Password-protected local account mode is
 documented in `docs/server/LOGIN.md`; fresh sign-in succeeded in a 2026121207 client.
 
+Spectator (`.gamemode 2`, `/gamemode 2`, `set_game_mode 2`) is for operators
+unless `privateVanish` is on; other players get `Spectator mode is not
+available on this server.` (the 2026122301 client may stop sending chat in
+spectator). An operator's spectator runs on a lease (`spectatorLeaseSeconds`,
+300 by default, 0 for none): a notice one minute before the end, then the
+mode from before the spectator; a spectator's death ends it the same way, and
+a sign-in never restores spectator (znw `981afad`). On the 2026122301 client
+the mode a server `game_mode` frame sets is kept only inside the Creative
+Home unless the player is an operator the server has in creative or
+spectator - the clientside `superflat_plain` tick grounds everyone else
+(znw `c8c443b`, `2d5dbdc`).
+
 `PEBBLE_SYNC_SIM=1` (enabled by default; `=0` disables) enables experimental,
 in-memory, per-realm clock and mob frame relaying. The first joined client is
 the authority; while it remains an active (non-spectator) peer it keeps
