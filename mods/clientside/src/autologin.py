@@ -95,16 +95,6 @@ def find_windows(title, visible_only=True):
     return matches
 
 
-def press(hwnd, vk=VK_RETURN):
-    """Foreground `hwnd` and send one key down/up."""
-    if user32 is None:
-        raise OSError("window automation is only available on Windows")
-    if not user32.SetForegroundWindow(hwnd):
-        raise OSError(f"could not foreground window {hwnd:#x}")
-    user32.keybd_event(vk, 0, 0, 0)
-    user32.keybd_event(vk, 0, KEYEVENTF_KEYUP, 0)
-
-
 def choose(matches, hwnd=None, first=False, title=None, pid=None):
     """Pick one window, narrowing by pid first and exact title second.
 
