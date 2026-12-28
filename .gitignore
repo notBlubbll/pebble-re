@@ -33,7 +33,10 @@ __pycache__/
 /mind-automation-state.json
 /mods/ignored-users.json
 # Existing tracked files remain tracked; this prevents adding new captures.
-/_re/captures/
+# Since 2026-12-28 the folder is a symlink to the archive
+# (B:\Backups\Pebble\Dev\Captures); without the trailing slash the pattern
+# covers the link itself as well as a real directory.
+/_re/captures
 /_re/state/
 /_re/progress_pages.json
 /_re/snapshot_cells.txt
