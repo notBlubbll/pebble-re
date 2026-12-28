@@ -838,6 +838,23 @@ is credited with `player_slain` when the target reports `died` (both
 `victim` and `by` are player-info objects `{id,name,realm}`, not raw ids),
 and hits on a dead or cross-realm target are ignored until `respawned`.
 
+**The arena rule (2026-12-28, znw_pb-server):** with `hub.pvpArena` set in the
+profile (dev has it) the server relays a `player_hit` only while the
+attacker and the target are both in OUR Hub with their feet inside that box -
+the PvP arena the server built into its Hub (`worlds/hub/hub_arena.json`,
+merged over the base map through `hub.overlayCellsFile`: x 14..44, z 43..73,
+gate on the line of the PvP arch; the box is the interior, feet y 65 to
+below the wall tops, `min [15,65,44]`, `max [45,69,73]`). Everywhere else, in
+every realm, the hit is dropped without an answer (`player_hit dropped (PvP
+is off outside hub.pvpArena)` in the server log, once per 5 s per attacker).
+Without the box the relay is the same-realm one above. The 2301 client has
+no such rule: it goes by the realm KIND (Hall = `client+0xb510 == 1`) and
+neither sends nor applies a hit in a Hall, so the clientside native mod
+`hub_arena_pvp` (znw `mods/hub_arena_pvp`) replaces the two kind checks -
+sender `0x14036b088 jne`, receiver `0x14010c087 je` - with "inside the same
+box"; `arena_keep_inventory` keeps the inventory of a death inside it by the
+same rule.
+
 Vehicle/boat messages use the client's exact `Vehicle`/`VehicleState` payloads
 and official server shapes: `place_vehicle` (`realm`, `vehicle`) broadcasts
 `vehicle_placed` (`realm`, `id`, `seq`) plus `vehicle_news`
