@@ -842,9 +842,10 @@ and hits on a dead or cross-realm target are ignored until `respawned`.
 profile (dev has it) the server relays a `player_hit` only while the
 attacker and the target are both in OUR Hub with their feet inside that box -
 the PvP arena the server built into its Hub (`worlds/hub/hub_arena.json`,
-merged over the base map through `hub.overlayCellsFile`: x 14..44, z 43..73,
-gate on the line of the PvP arch; the box is the interior, feet y 65 to
-below the wall tops, `min [15,65,44]`, `max [45,69,73]`). Everywhere else, in
+merged over the base map through `hub.overlayCellsFile`: a closed 31x31 box
+floating over the south-west corner, x 0..30, z 97..127, floor y 64; the box
+is the interior, feet y 65 to below the wall tops, `min [1,65,98]`,
+`max [31,69,127]`). Everywhere else, in
 every realm, the hit is dropped without an answer (`player_hit dropped (PvP
 is off outside hub.pvpArena)` in the server log, once per 5 s per attacker).
 Without the box the relay is the same-realm one above. The 2301 client has
