@@ -23,6 +23,8 @@
 pub mod context;
 pub mod game;
 pub mod mods;
+/// A one-shot pose snap any mod can request; the `/hub` tick site performs it.
+pub mod position_snap;
 /// Test seam for the mid-function trampoline (registers no hook).
 pub mod probe;
 pub mod trampoline;

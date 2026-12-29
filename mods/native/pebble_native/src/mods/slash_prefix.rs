@@ -338,6 +338,19 @@ pub unsafe fn tick_with(client: *mut u8, helper: *mut u8, layout: &TickLayout) {
     let flag = helper.add(layout.hub_flag);
     let spawn = helper.add(layout.hall_spawn);
     let realm = core::ptr::read_unaligned(client.add(layout.realm).cast::<u32>());
+    // A one-shot snap a native mod requested (crate::position_snap): performed
+    // here, where the /hub snap writes - never on the requester's own thread,
+    // the message loop. OUR Hub is what the flag below means by it: the Hall
+    // alias or the hidden Hub dimension.
+    if let Some((pose, hub_only)) = crate::position_snap::take() {
+        let in_hub = realm == HALL_REALM || (realm == DIMENSION_REALM && in_hub_dimension(client, layout));
+        if !hub_only || in_hub {
+            write_pose(client, pose.x, pose.y, pose.z, pose.yaw, pose.pitch, layout);
+            crate::position_snap::note_done();
+        } else {
+            crate::position_snap::note_skipped();
+        }
+    }
     if realm == DIMENSION_REALM && in_hub_dimension(client, layout) {
         // The Hub as a dimension: the guard and the flag treat it as OUR Hub.
         // An armed /hub (the pending counter, set outside the Hub) snaps ONCE
@@ -385,6 +398,18 @@ unsafe fn snap_to_spawn(client: *mut u8, spawn: *mut u8, layout: &TickLayout) {
     for (index, value) in values.iter_mut().enumerate() {
         *value = core::ptr::read_unaligned(spawn.cast::<f32>().add(index));
     }
+    write_pose(client, values[0], values[1], values[2], SNAP_YAW, SNAP_PITCH, layout);
+}
+
+/// Write a pose: position and previous = `(x, y, z)`, velocity zero, the yaw
+/// and pitch given. The `/hub` snap and every requested one-shot snap
+/// (`crate::position_snap`) go through here.
+///
+/// # Safety
+/// `client` must point to the mapped client struct and `layout` be this
+/// build's table.
+unsafe fn write_pose(client: *mut u8, x: f32, y: f32, z: f32, yaw: f32, pitch: f32, layout: &TickLayout) {
+    let values = [x, y, z];
     for base in [client.add(layout.position), client.add(layout.previous)] {
         for (index, value) in values.iter().enumerate() {
             core::ptr::write_unaligned(base.cast::<f32>().add(index), *value);
@@ -394,8 +419,8 @@ unsafe fn snap_to_spawn(client: *mut u8, spawn: *mut u8, layout: &TickLayout) {
     for index in 0..3 {
         core::ptr::write_unaligned(velocity.add(index), 0.0);
     }
-    core::ptr::write_unaligned(client.add(layout.yaw).cast::<f32>(), SNAP_YAW);
-    core::ptr::write_unaligned(client.add(layout.pitch).cast::<f32>(), SNAP_PITCH);
+    core::ptr::write_unaligned(client.add(layout.yaw).cast::<f32>(), yaw);
+    core::ptr::write_unaligned(client.add(layout.pitch).cast::<f32>(), pitch);
 }
 
 /// The 1602 snap (the base table).
@@ -1125,6 +1150,34 @@ mod tests {
         fixture.run();
         assert_eq!(fixture.pending(), 5);
         assert_eq!(fixture.f32_at(POSITION_OFFSET), 1.0);
+    }
+
+    /// A one-shot snap a native mod requested (crate::position_snap) is
+    /// written where the /hub snap writes - in OUR Hub (the Hall alias) - and
+    /// a Hub-only request is spent unread in any other realm.
+    #[test]
+    fn a_requested_snap_is_written_in_the_hall_and_refused_elsewhere() {
+        use crate::position_snap::{pending, request, take, Pose};
+        while take().is_some() {}
+        let arena = Pose { x: 15.5, y: 65.0, z: 112.5, yaw: 0.25, pitch: 0.5 };
+
+        let mut hall = Fixture::new(HALL_REALM, [1.0, 2.0, 3.0], 0, 0);
+        request(arena, true);
+        hall.run();
+        assert_eq!(hall.f32_at(POSITION_OFFSET), 15.5);
+        assert_eq!(hall.f32_at(POSITION_OFFSET + 4), 65.0);
+        assert_eq!(hall.f32_at(POSITION_OFFSET + 8), 112.5);
+        assert_eq!(hall.f32_at(PREVIOUS_OFFSET), 15.5);
+        assert_eq!(hall.f32_at(VELOCITY_OFFSET), 0.0);
+        assert_eq!(hall.f32_at(YAW_OFFSET), 0.25);
+        assert_eq!(hall.f32_at(PITCH_OFFSET), 0.5);
+        assert!(!pending());
+
+        let mut away = Fixture::new(0, [1.0, 2.0, 3.0], 0, 0);
+        request(arena, true);
+        away.run();
+        assert_eq!(away.f32_at(POSITION_OFFSET), 1.0);
+        assert!(!pending());
     }
 
     #[test]
