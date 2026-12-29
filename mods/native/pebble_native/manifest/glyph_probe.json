@@ -1,0 +1,41 @@
+[
+  {
+    "id": "glyph_probe.gradient",
+    "mod": "glyph_probe",
+    "hook_va": "0x140C8D89F",
+    "original": "e80c9cffff",
+    "entry": "call",
+    "resume_va": "0x140C8D8A4",
+    "trampoline_export": "PEBBLE_TRAMP_GLYPH_PROBE_GRADIENT",
+    "exclude_patches": [],
+    "builds": ["2301"],
+    "explicit_only": true,
+    "description": "2301 glyph_probe (diagnostic, changes nothing): the gradient printer's per-character glyph-metrics call `call 0x140c874b0` in 0x140c8cda0 (the printer draws each character on its own and advances the pen by the record's +0x18 at 0x140c8d8a4). The Rust handler makes that call itself with the game's arguments and records the answer (code point, advance, w, h, bearing, the UI floats +0x460/+0x470/+0x4d8) into the ring behind PEBBLE_GLYPH_PROBE_RING, then answers the site with the game's return value. Read it from another process; nothing is drawn differently."
+  },
+  {
+    "id": "glyph_probe.drawer",
+    "mod": "glyph_probe",
+    "hook_va": "0x140D2C310",
+    "original": "e89bb1f5ff",
+    "entry": "call",
+    "resume_va": "0x140D2C315",
+    "trampoline_export": "PEBBLE_TRAMP_GLYPH_PROBE_DRAWER",
+    "exclude_patches": [],
+    "builds": ["2301"],
+    "explicit_only": true,
+    "description": "2301 glyph_probe (diagnostic, changes nothing): the string drawer's own glyph-metrics call `call 0x140c874b0` in 0x140d2bf10 (the plain-text path, whose pen also advances by the record's +0x18 at 0x140d2c4d5). Same record as glyph_probe.gradient, tagged as the drawer's, into the same ring."
+  },
+  {
+    "id": "glyph_probe.quad",
+    "mod": "glyph_probe",
+    "hook_va": "0x140D2C4D0",
+    "original": "e87b940000",
+    "entry": "call",
+    "resume_va": "0x140D2C4D5",
+    "trampoline_export": "PEBBLE_TRAMP_GLYPH_PROBE_QUAD",
+    "exclude_patches": [],
+    "builds": ["2301"],
+    "explicit_only": true,
+    "description": "2301 glyph_probe (diagnostic, changes nothing): the drawer's glyph quad push `call 0x140d35950` in 0x140d2bf10. The handler records the quad's pixel rectangle (rdx -> x0, y0, x1, y1 as f32) and the atlas page (r9) into the ring, then jumps to the game's function with the stack intact (ACTION_CALL_ORIGINAL)."
+  }
+]

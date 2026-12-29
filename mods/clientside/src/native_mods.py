@@ -583,42 +583,53 @@ def select(ids, manifest=None, build=None):
     silently missing hook. A hook marked ``"explicit_only": true`` is never
     selected by ``all``: it must be named (``--native-mods a,b``), which is
     where unproven or position-dependent hooks stay until they are proven
-    in game. An id that is not a hook id but a hook ``group`` selects every
-    hook of that group (the ``profile_save.probe`` counters).
+    in game. ``all,a,b`` is the default roster *plus* the named hooks - the
+    way an explicit-only hook rides along with everything else (2026-12-29:
+    ``all`` used to swallow the names next to it). An id that is not a hook
+    id but a hook ``group`` selects every hook of that group (the
+    ``profile_save.probe`` counters).
     """
     hooks = (manifest if manifest is not None
              else load_manifest(build=build))["hooks"]
+    if isinstance(ids, str):
+        ids = [ids]
     if not ids:
         return []
     build_id = None if build is None else builds.resolve_id(build)
     available = [hook for hook in hooks if hook_applies(hook, build_id)]
+    known = {hook["id"]: hook for hook in available}
+    groups = {}
+    for hook in available:
+        group = hook.get("group")
+        if group:
+            groups.setdefault(group, []).append(hook)
+    named = [hook_id for hook_id in ids if hook_id != "all"]
+    missing = [hook_id for hook_id in named
+               if hook_id not in known and hook_id not in groups]
+    if missing:
+        elsewhere = [hook_id for hook_id in missing
+                     if any(hook["id"] == hook_id for hook in hooks)]
+        if elsewhere:
+            raise NativeModError(
+                f"native mod hook(s) not available for build {build_id}: "
+                f"{', '.join(elsewhere)}")
+        raise NativeModError(
+            f"unknown native mod hook(s): {', '.join(missing)}; "
+            f"known: {', '.join(sorted(known)) or 'none'}")
+
+    def resolve(hook_id):
+        return [known[hook_id]] if hook_id in known else groups[hook_id]
+
     if "all" in ids:
         chosen = [hook for hook in available if hook.get("explicit_only") is not True]
+        chosen_ids = {hook["id"] for hook in chosen}
+        for hook_id in named:
+            for hook in resolve(hook_id):
+                if hook["id"] not in chosen_ids:
+                    chosen.append(hook)
+                    chosen_ids.add(hook["id"])
     else:
-        known = {hook["id"]: hook for hook in available}
-        groups = {}
-        for hook in available:
-            group = hook.get("group")
-            if group:
-                groups.setdefault(group, []).append(hook)
-        missing = [hook_id for hook_id in ids
-                   if hook_id not in known and hook_id not in groups]
-        if missing:
-            elsewhere = [hook_id for hook_id in missing
-                         if any(hook["id"] == hook_id for hook in hooks)]
-            if elsewhere:
-                raise NativeModError(
-                    f"native mod hook(s) not available for build {build_id}: "
-                    f"{', '.join(elsewhere)}")
-            raise NativeModError(
-                f"unknown native mod hook(s): {', '.join(missing)}; "
-                f"known: {', '.join(sorted(known)) or 'none'}")
-        chosen = []
-        for hook_id in ids:
-            if hook_id in known:
-                chosen.append(known[hook_id])
-            else:
-                chosen.extend(groups[hook_id])
+        chosen = [hook for hook_id in named for hook in resolve(hook_id)]
     for hook in chosen:
         if hook_entry(hook) in ("jmp", "function"):
             check_displaced(hook["id"], hook.get("original"))

@@ -59,6 +59,31 @@ class SelectTests(unittest.TestCase):
             [hook["id"] for hook in native_mods.select(["demo.risky"], manifest)],
             ["demo.risky"])
 
+    def test_all_plus_a_name_adds_the_named_hook_once(self):
+        manifest = {"hooks": [
+            dict(FIXTURE["hooks"][0]),
+            {"id": "demo.risky", "mod": "demo-mod", "hook_va": "0x140002000",
+             "original": "e800000000", "entry": "call",
+             "trampoline_export": "PEBBLE_TRAMP_RISKY", "explicit_only": True}]}
+        # `all` used to swallow the names next to it (2026-12-29).
+        self.assertEqual(
+            [hook["id"] for hook in native_mods.select(["all", "demo.risky", "demo.hook"],
+                                                       manifest)],
+            ["demo.hook", "demo.risky"])
+        with self.assertRaises(native_mods.NativeModError):
+            native_mods.select(["all", "no.such.hook"], manifest)
+
+    def test_a_bare_string_is_one_id(self):
+        manifest = {"hooks": [
+            dict(FIXTURE["hooks"][0]),
+            {"id": "demo.risky", "mod": "demo-mod", "hook_va": "0x140002000",
+             "original": "e800000000", "entry": "call",
+             "trampoline_export": "PEBBLE_TRAMP_RISKY", "explicit_only": True}]}
+        self.assertEqual([hook["id"] for hook in native_mods.select("all", manifest)],
+                         ["demo.hook"])
+        self.assertEqual([hook["id"] for hook in native_mods.select("demo.risky", manifest)],
+                         ["demo.risky"])
+
     def test_empty_is_off(self):
         self.assertEqual(native_mods.select([], FIXTURE), [])
 

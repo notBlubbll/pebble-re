@@ -398,6 +398,17 @@ _2301 = {
     "PALETTE_RESUME": 0x1406B7F64,
     "STYLE_SLOT": 0x1F0,
     "STYLE_WRITE_SLOT": 0x68,
+    # The chat from-name cap (2026-12-29).  Every arm of the frame dispatcher
+    # 0x1403CE880 that builds a styled_chat entry (0x14038DB00) first runs the
+    # from-name through the limiter 0x14144D370 - it copies code points, skips
+    # `§` codes and stops after the third slice field many - with that field
+    # set to 0x18 (24 code points) by a 12-byte `mov qword ptr [rsp+..], 0x18`.
+    # Our palette sentinel `\uE000<digit>` is two of those code points, so a
+    # gradient from-name shows at most 22 characters and the 23-character
+    # greeting `Enjoy your time here :)` lost its `)`.  64 leaves headroom.
+    "NAME_CAP_SITES": (0x1403DCED9, 0x1403DD15B, 0x1403DD418, 0x1403DD9F9),
+    "NAME_CAP_ORIGINAL": 0x18,
+    "NAME_CAP_PATCH": 0x40,
 }
 
 # The 2103 palette stub, assembled for GRADIENT_CAVE_ADDRESS + 0x41.  Same
@@ -573,6 +584,23 @@ def _make_printer_trampoline_2103():
     code += relative(b"\xe8", base + len(code), _2103["MEMCPY"])
     code += relative(b"\xe9", base + len(code), _2103["PRINTER_COPY_HOOK"] + 5)
     return bytes(code)
+
+
+def _make_name_limit_patches(table):
+    """The four from-name cap stores of the frame dispatcher as byte patches.
+
+    Each site is `mov qword ptr [rsp+disp32], 0x18` (12 bytes: `48 c7 84 24`,
+    the displacement, the imm32); only the imm32 changes.  The first three
+    store to [rsp+0x810], the fourth to [rsp+0x420].
+    """
+    patches = []
+    for index, va in enumerate(table["NAME_CAP_SITES"]):
+        original = (bytes.fromhex("48c78424")
+                    + struct.pack("<I", 0x810 if index < 3 else 0x420)
+                    + struct.pack("<I", table["NAME_CAP_ORIGINAL"]))
+        patch = original[:8] + struct.pack("<I", table["NAME_CAP_PATCH"])
+        patches.append((va, original, patch))
+    return patches
 
 
 def _make_stub_2301(address=_2301["STUB_ADDRESS"]):
@@ -799,6 +827,7 @@ BUILDS = {
                                        _2301["PRINTER_TRAMPOLINE_ADDRESS"]),
         "PRINTER_TRAMPOLINE": _make_printer_trampoline_2301(),
         "MEMCPY": _2301["MEMCPY"],
+        "NAME_LIMIT_PATCHES": _make_name_limit_patches(_2301),
         "make_stub": _make_stub_2301,
         "make_hook_jump": _make_hook_jump_2301,
     },

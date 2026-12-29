@@ -13,6 +13,7 @@
 pub mod back_command;
 pub mod god_mode;
 pub mod god_mode_chat;
+pub mod glyph_probe;
 pub mod hub_portal;
 pub mod instant_pickup;
 pub mod look;
@@ -29,6 +30,7 @@ pub fn registry(hooks: &mut Vec<crate::Hook>) {
     hooks.extend(back_command::registry());
     hooks.extend(god_mode::registry());
     hooks.extend(god_mode_chat::registry());
+    hooks.extend(glyph_probe::registry());
     hooks.extend(hub_portal::registry());
     hooks.extend(instant_pickup::registry());
     hooks.extend(look::registry());

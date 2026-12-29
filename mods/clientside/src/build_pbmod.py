@@ -605,6 +605,14 @@ def styled_chat_format(source, build=None):
     selector = pe.get_offset_from_rva(bridge.GRADIENT_SELECTOR_ADDRESS - bridge.IMAGE_BASE)
     if source[selector:selector + 1] != b"\x00":
         raise ValueError("expected empty gradient selector byte is unavailable")
+    # The from-name cap of the chat arms (2301 only; see the module's table).
+    name_limit_patches = []
+    for index, (va, original, patch) in enumerate(getattr(bridge, "NAME_LIMIT_PATCHES", ())):
+        site = pe.get_offset_from_rva(va - bridge.IMAGE_BASE)
+        if source[site:site + len(original)] != original:
+            raise ValueError(f"unexpected original from-name cap store at {va:#x}")
+        name_limit_patches.append({"name": f"name-limit-{index + 1}", "va": va,
+                                   "original": original, "patch": patch})
     printer_patches = []
     printer = getattr(bridge, "PRINTER_COPY_HOOK", None)
     if printer is not None:
@@ -660,6 +668,7 @@ def styled_chat_format(source, build=None):
             {"name": "gradient-code", "va": bridge.GRADIENT_CAVE_ADDRESS,
              "original": bytes(len(bridge.GRADIENT_CODE)),
              "patch": bridge.GRADIENT_CODE},
+            *name_limit_patches,
             *printer_patches,
         ],
     }

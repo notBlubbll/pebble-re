@@ -807,6 +807,30 @@ rewrite through the 2103 allocator `0x141AE7E30` / deallocator `0x141AE7E40`,
 superseding `stub`, `stub-extra` and `hook`. The gradient style/colour hooks and
 the printer trampoline stay Python.
 
+**Build 2301** (`BUILDS["2301"]`, the 2103 instruction streams re-linked): hook
+`0x14038DD4B` (native `Entry::Call` at `0x14038DD46`), chat Vec
+`client+0x192C0/0x192C8/0x192D0`, alloc `0x141AE8C60` / dealloc `0x141AE8C70`,
+color gate `0x140D2C2E8` (`74 16`), gradient style hook `0x140C8D2FE` (original
+`C7 44 24 68 00 00 00 00`, resume `0x140C8D306`), gradient color hook
+`0x1406B7EE6` (`C6 44 24 2E FF`, resume `0x1406B7F64`), selector `0x1434211FF`,
+gradient code `0x14300743F`, printer copy hook `0x14032B2AF`, trampoline
+`0x142ED5EE2`.
+
+**The from-name cap (2301, 2026-12-29).** Four more patches, `name-limit-1..4`
+at `0x1403DCED9`, `0x1403DD15B`, `0x1403DD418`, `0x1403DD9F9` in the frame
+dispatcher `0x1403CE880`: each is the 12-byte `mov qword ptr [rsp+0x810/0x420],
+0x18` that hands the chat from-name to the client's limiter `0x14144D370` right
+before the entry builder `0x14038DB00`; the limiter copies code points (skipping
+`§` codes) and stops after that many. 24 code points is the stock cap, and the
+palette sentinel `\uE000<digit>` is two of them, so a gradient from-name showed
+at most 22 characters and the 23-character greeting `Enjoy your time here :)`
+lost its `)`. The patches raise the cap to 64 (`18 00 00 00` -> `40 00 00 00`,
+the imm32 only; the other builds' sites are not pinned). Found with the
+`glyph_probe` native mod and the admin API's `/v1/chat` (a ladder of names:
+every name up to 22 characters drew in full, 23 and 24 lost exactly their last
+glyph, by code points not bytes or width), then the entries read back from
+memory: `{cap 0x16, len 0x16}` for every long name.
+
 ## `summon-1602` - client-side `/summon <mob|critter>`
 
 Version 0.2.0, 3 patches. The 461-byte stub is in `.rdata` at
