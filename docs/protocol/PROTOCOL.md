@@ -1301,7 +1301,13 @@ while not already in the player's own Home also joins Home. The volume is
    by the znw native mod `entry_landing` through the client's own placement:
    the own Home's remembered place, an owned dimension's, the Creative Home's
    centre - nothing for any other realm. pebble-re
-   `.opencode-findings/home-portal-arrival-client/findings.md`.
+    `.opencode-findings/home-portal-arrival-client/findings.md`.
+
+    Such a landing also faces the way `/hub` and `/spawn` do: the client's own
+    entry facing is pi (stored right after the placement, `0x1403151FC`), and the
+    mod's second hook `entry_landing.facing` replaces it with +pi/2 for a latched
+    landing only (2026-12-30; pebble-re
+    `.opencode-findings/entry-landing-facing.md`).
 
 A `mirror_glow` charge is also relayed to the other players in the same realm as
 `{"type":"mirror_glow","realm":…,"feet":…,"charge":…}` (the captured official
