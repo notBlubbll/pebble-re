@@ -118,6 +118,11 @@ REGISTRY = {
     "2301": Build("2301", 2026122301,
                   "ec7ed14379ee84d9fa2684b31b2817c207dcaa89b9f1ca7c01dda2d5c5a119d9",
                   1798014926, 54808064),
+    # 2801 (2026-12-30, from Pebble-Windows-x64_2026122801.zip): registered,
+    # drift report only - no mod has a 2801 table yet; 2301 stays the default.
+    "2801": Build("2801", 2026122801,
+                  "bd189af2a4daf80ffc9438abb5ca89fd76e6cafe72d05a10aeab9f0f7aa7d8d2",
+                  1798602158, 64183808),
 }
 
 
