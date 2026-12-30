@@ -59,10 +59,14 @@ alias, and the root `launch.cmd` forwards to `mods\launch.cmd`.
 `full-illumination` (fullbright) is archived in `clientside/archive/` and is not
 in the default roster; opt in with `--archived` or `build_pbmod --archived`.
 
-The server-owned mods (chat_notice, hub_snowman, hub_speed, hub_night_vision,
-hub_online_list_style) live in `znw_pb-server/mods` and are loaded from the
-`mods/znw` submodule (or a sibling checkout / `PEBBLE_EXTRA_MODS`); see
-[`../docs/mods/MOD_COMMANDS.md`](../docs/mods/MOD_COMMANDS.md), "Extra mods".
+   The server-owned mods (chat_notice, hub_snowman, hub_speed, hub_night_vision,
+   hub_online_list_style, entry_landing, hub_backdrop) live in `znw_pb-server/mods`
+   and are loaded from the `mods/znw` submodule (or a sibling checkout /
+   `PEBBLE_EXTRA_MODS`); see [`../docs/mods/MOD_COMMANDS.md`](../docs/mods/MOD_COMMANDS.md),
+   "Extra mods". `hub_backdrop` (2301) makes the title screen's backdrop OUR Hub
+   instead of the stock Hall: it writes the Hub's cells into the menu's world,
+   puts the menu camera on the Hub spawn and keeps Night Vision on the menu
+   (znw `mods/hub_backdrop/README.md`).
 
 The 1207 `summon-unlocker` is obsolete for 2026121602 and is not in the default
 set; `summon-1602` replaces it. `/summon <mob>` is rewritten to `.s <mob>` by
