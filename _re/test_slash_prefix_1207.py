@@ -727,6 +727,8 @@ class SlashPrefix2001Tests(unittest.TestCase):
             helper + bridge._H2001_DATA["hub_flag"], 1))[0]
         observed["pending"] = struct.unpack("<H", bytes(machine.mem_read(
             helper + bridge._H2001_DATA["pending"], 2)))[0]
+        observed["look"] = (struct.unpack("<f", bytes(machine.mem_read(client + self.H["YAW"], 4)))[0],
+                            struct.unpack("<f", bytes(machine.mem_read(client + self.H["PITCH"], 4)))[0])
         return observed
 
     def test_2001_table_is_declared_and_fits(self):
@@ -796,6 +798,10 @@ class SlashPrefix2001Tests(unittest.TestCase):
         self.assertEqual(got["end"], "epilogue")
         self.assertEqual(got["position"], (12.5, 65.0, 34.5))
         self.assertEqual(got["prints"], [b"\xc2\xa7aRespawned."])
+        # The /hub facing (2026-12-30, the user: "make /spawn actually rotate the same
+        # way as our /hub does"): yaw +pi/2 as the snap tick writes it, pitch 0.
+        self.assertEqual(struct.pack("<f", got["look"][0]), bytes.fromhex("db0fc93f"))
+        self.assertEqual(got["look"][1], 0.0)
 
     def test_2001_fly_and_gold_and_modes(self):
         got = self._run_chat(b"/fly")
@@ -1035,6 +1041,8 @@ class SlashPrefix2103Tests(unittest.TestCase):
             data + bridge._H2103_DATA["hub_flag"], 1))[0]
         observed["pending"] = struct.unpack("<H", bytes(machine.mem_read(
             data + bridge._H2103_DATA["pending"], 2)))[0]
+        observed["look"] = (struct.unpack("<f", bytes(machine.mem_read(client + self.H["YAW"], 4)))[0],
+                            struct.unpack("<f", bytes(machine.mem_read(client + self.H["PITCH"], 4)))[0])
         return observed
 
     def test_2103_table_is_declared_and_fits(self):
@@ -1147,6 +1155,10 @@ class SlashPrefix2103Tests(unittest.TestCase):
         self.assertEqual(got["end"], "epilogue")
         self.assertEqual(got["position"], (12.5, 65.0, 34.5))
         self.assertEqual(got["prints"], [b"\xc2\xa7aRespawned."])
+        # The /hub facing (2026-12-30, the user: "make /spawn actually rotate the same
+        # way as our /hub does"): yaw +pi/2 as the snap tick writes it, pitch 0.
+        self.assertEqual(struct.pack("<f", got["look"][0]), bytes.fromhex("db0fc93f"))
+        self.assertEqual(got["look"][1], 0.0)
 
     def test_2103_fly_and_gold_and_modes(self):
         got = self._run_chat(b"/fly")
@@ -1406,6 +1418,8 @@ class SlashPrefix2301Tests(unittest.TestCase):
             data + bridge._H2301_DATA["hub_flag"], 1))[0]
         observed["pending"] = struct.unpack("<H", bytes(machine.mem_read(
             data + bridge._H2301_DATA["pending"], 2)))[0]
+        observed["look"] = (struct.unpack("<f", bytes(machine.mem_read(client + self.H["YAW"], 4)))[0],
+                            struct.unpack("<f", bytes(machine.mem_read(client + self.H["PITCH"], 4)))[0])
         return observed
 
     def test_2301_table_is_declared_and_fits(self):
@@ -1517,6 +1531,15 @@ class SlashPrefix2301Tests(unittest.TestCase):
         self.assertEqual(got["end"], "epilogue")
         self.assertEqual(got["position"], (12.5, 65.0, 34.5))
         self.assertEqual(got["prints"], [b"\xc2\xa7aRespawned."])
+        # The /hub facing (2026-12-30, the user: "make /spawn actually rotate the same
+        # way as our /hub does"): yaw +pi/2 as the snap tick writes it, pitch 0.
+        self.assertEqual(struct.pack("<f", got["look"][0]), bytes.fromhex("db0fc93f"))
+        self.assertEqual(got["look"][1], 0.0)
+        # In the Hub the same command uses the Hall spawn point - and the same facing.
+        got = self._run_chat(b"/spawn", realm=1)
+        self.assertEqual(struct.pack("<fff", *got["position"]), struct.pack("<fff", *bridge.DEFAULT_HALL_SPAWN))
+        self.assertEqual(struct.pack("<f", got["look"][0]), bytes.fromhex("db0fc93f"))
+        self.assertEqual(got["look"][1], 0.0)
 
     def test_2301_fly_and_gold_and_modes(self):
         got = self._run_chat(b"/fly")

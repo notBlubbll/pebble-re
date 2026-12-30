@@ -32,7 +32,11 @@ and rewrites input before the existing dot-command hooks run:
   `client+0x12F68`, and prints `Gold set.`.
 - `/spawn` teleports to the client's stored spawn point (`client+0x1474C`,
   z at `+0x14754`); in the Hall (`client+0x8570 == 1`) the configured Hall
-  spawn point is used instead.
+  spawn point is used instead. On 2001, 2103 and 2301 it also restores the
+  `/hub` facing (yaw +pi/2, pitch 0: `_spawn_facing`, 2026-12-30 - the user:
+  "make /spawn actually rotate the same way as our /hub does"). The 1602
+  hand-assembled stub keeps its length (its gold stub address is pinned in
+  the cave map and the docs) and does not turn the player.
 - `/setspawn` and `/spawnpoint` copy the current position to the client spawn
   point (`client+0x1474C` and its respawn copy `client+0x14404`) and to the
   configured Hall spawn point, then continue as `.setspawn` / `.spawnpoint`
@@ -1664,6 +1668,15 @@ def _make_router_2001(routing=ROUTING_LOCAL):
     return a.finish({"resume_abs": h["REPLACE_RESUME"], "chat": h["CHAT_PATH"]})
 
 
+def _spawn_facing(h):
+    """The two stores that give /spawn the /hub facing (2026-12-30, the user: "make
+    /spawn actually rotate the same way as our /hub does"): yaw +pi/2 and pitch 0,
+    with ``rbx`` = client - the values the /hub snap tick writes (HALL_SPAWN_YAW,
+    HALL_SPAWN_PITCH; 0x3FC90FDB is +pi/2 as f32)."""
+    return ("c783" + struct.pack("<I", h["YAW"]).hex() + "db0fc93f"        # mov dword [rbx+YAW], pi/2
+            + "c783" + struct.pack("<I", h["PITCH"]).hex() + "00000000")   # mov dword [rbx+PITCH], 0
+
+
 def _make_spawn_stub_2001():
     """Teleport to the stored spawn point and reset the known player state."""
     h = _H2001
@@ -1678,6 +1691,7 @@ def _make_spawn_stub_2001():
     a.emit("0f57d2")                   # xorps xmm2, xmm2
     a.emit("48c783" + struct.pack("<I", h["VELOCITY"]).hex() + "00000000")   # mov qword [vel],0
     a.emit("c783" + struct.pack("<I", h["VELOCITY"] + 8).hex() + "00000000")  # mov dword [vel+8],0
+    a.emit(_spawn_facing(h))   # the /hub facing: yaw +pi/2, pitch 0 (2026-12-30)
     a.emit("c783" + struct.pack("<I", 0x19DE8).hex() + "00000000")
     a.emit("48c783" + struct.pack("<I", 0x193B8).hex() + "00000000")
     a.emit("0f1193" + struct.pack("<I", 0x19B68).hex())            # movups [rbx+0x19b68], xmm2
@@ -2653,6 +2667,7 @@ def _make_spawn_stub_2103():
     a.emit("0f57d2")                   # xorps xmm2, xmm2
     a.emit("48c783" + struct.pack("<I", h["VELOCITY"]).hex() + "00000000")   # mov qword [vel],0
     a.emit("c783" + struct.pack("<I", h["VELOCITY"] + 8).hex() + "00000000")  # mov dword [vel+8],0
+    a.emit(_spawn_facing(h))   # the /hub facing: yaw +pi/2, pitch 0 (2026-12-30)
     a.emit("4889d9")                   # mov rcx, rbx
     a.lea("rdx", "msg_spawn")
     a.emit("41b8" + struct.pack("<I", len(_H2103_MSG["msg_spawn"])).hex())
@@ -3621,22 +3636,29 @@ def _make_router_2301(routing=ROUTING_LOCAL):
 
 
 def _make_spawn_stub_2301():
-    """Teleport to the stored spawn point (2301 field subset).
+    """Teleport to the stored spawn point with the /hub facing (2301 field subset).
 
     Only the fields whose 2301 offsets are proved are reset; the extra
     2001-state zeroing is left unported (documented in commands-anchors.md).
+    The /hub facing (yaw +pi/2, pitch 0) is the user's "make /spawn actually rotate
+    the same way as our /hub does" (2026-12-30). The stub is written to fit the
+    .idata run it shares with the /gold jump (0x65 bytes to the next helper piece):
+    the position copy goes through rax/ecx, the velocity and the pitch through one
+    zeroed eax - 0x5E bytes where the old stub without the facing was 0x60.
     """
     h = _H2301
     a = _Asm(h["SPAWN_STUB_ADDRESS"])
-    a.emit("f20f1083" + struct.pack("<I", h["SPAWN"]).hex())       # movsd xmm0, [rbx+SPAWN]
-    a.emit("f30f108b" + struct.pack("<I", h["SPAWN_Z"]).hex())     # movss xmm1, [rbx+SPAWN_Z]
-    a.emit("0f1383" + struct.pack("<I", h["POSITION"]).hex())      # movlps [rbx+POSITION], xmm0
-    a.emit("f30f118b" + struct.pack("<I", h["POSITION"] + 8).hex())  # movss [rbx+POS+8], xmm1
-    a.emit("0f1383" + struct.pack("<I", h["PREVIOUS"]).hex())      # movlps [rbx+PREV], xmm0
-    a.emit("f30f118b" + struct.pack("<I", h["PREVIOUS"] + 8).hex())  # movss [rbx+PREV+8], xmm1
-    a.emit("0f57d2")                   # xorps xmm2, xmm2
-    a.emit("48c783" + struct.pack("<I", h["VELOCITY"]).hex() + "00000000")   # mov qword [vel],0
-    a.emit("c783" + struct.pack("<I", h["VELOCITY"] + 8).hex() + "00000000")  # mov dword [vel+8],0
+    a.emit("488b83" + struct.pack("<I", h["SPAWN"]).hex())           # mov rax, [rbx+SPAWN]   (x, y)
+    a.emit("8b8b" + struct.pack("<I", h["SPAWN_Z"]).hex())           # mov ecx, [rbx+SPAWN_Z]
+    a.emit("488983" + struct.pack("<I", h["POSITION"]).hex())        # mov [rbx+POSITION], rax
+    a.emit("898b" + struct.pack("<I", h["POSITION"] + 8).hex())      # mov [rbx+POSITION+8], ecx
+    a.emit("488983" + struct.pack("<I", h["PREVIOUS"]).hex())        # mov [rbx+PREVIOUS], rax
+    a.emit("898b" + struct.pack("<I", h["PREVIOUS"] + 8).hex())      # mov [rbx+PREVIOUS+8], ecx
+    a.emit("31c0")                                                   # xor eax, eax
+    a.emit("488983" + struct.pack("<I", h["VELOCITY"]).hex())        # mov [rbx+VELOCITY], rax
+    a.emit("8983" + struct.pack("<I", h["VELOCITY"] + 8).hex())      # mov [rbx+VELOCITY+8], eax
+    a.emit("c783" + struct.pack("<I", h["YAW"]).hex() + "db0fc93f")  # mov dword [rbx+YAW], pi/2
+    a.emit("8983" + struct.pack("<I", h["PITCH"]).hex())             # mov [rbx+PITCH], eax   (0)
     a.emit("4889d9")                   # mov rcx, rbx
     a.lea("rdx", "msg_spawn")
     a.emit("41b8" + struct.pack("<I", len(_H2301_MSG["msg_spawn"])).hex())

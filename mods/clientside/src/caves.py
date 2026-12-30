@@ -272,10 +272,11 @@ CAVES = {
                  "extends .bss VirtualSize over it (bss-state-space)"),
         "idata_padding": Cave(
             "idata_padding", 0x1433CC2FC, 0xD04, ".idata", status="proposed",
-            slots=_slots(("slash-prefix", "spawn-stub", 0, 0xB7),
-                         ("slash-prefix", "gold-stub", 0xB7, 0x5)),
+            slots=_slots(("slash-prefix", "spawn-stub", 0, 0xCB),
+                         ("slash-prefix", "gold-stub", 0xCB, 0x5)),
             note="0x104 file-backed spare + 0xC00 mapped page tail up to "
-                 "0x1433CD000; gold goes directly after spawn"),
+                 "0x1433CD000; gold goes directly after spawn (spawn grew "
+                 "0xB7 -> 0xCB with the /hub facing on /spawn, 2026-12-30)"),
 
         "tls_padding": Cave(
             "tls_padding", 0x1433CD010, 0x1F0, ".tls",

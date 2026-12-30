@@ -50,8 +50,10 @@ becomes `.s <mob ...>`; `/fly` toggles the flying byte `client+0x1460B` when
 the fly capability `client+0x14DF5` is set (the stock `/fly` is gone in 1602)
 and prints `Flying.`/`Landed.`; `/gold <n>` writes the coins field
 `client+0x12F68`; `/spawn` teleports to the client spawn point
-(`client+0x1474C`, z `+0x14754`), or the configured Hall spawn when in the
-Hall (`client+0x8570 == 1`); `/setspawn` and `/spawnpoint` copy the current
+   (`client+0x1474C`, z `+0x14754`), or the configured Hall spawn when in the
+   Hall (`client+0x8570 == 1`), and on 2001/2103/2301 also turns the player to
+   the `/hub` facing (yaw +π/2, pitch 0; 2026-12-30 - the 1602 stub keeps its
+   pinned layout and does not); `/setspawn` and `/spawnpoint` copy the current
 position into the client spawn point, its respawn copy `client+0x14404` and
 the Hall spawn, then continue as `.setspawn`/`.spawnpoint` so the local server
 persists it and prints the confirmation; `/summon <...>` becomes `.s <...>`;
