@@ -16,6 +16,7 @@ pub mod god_mode_chat;
 pub mod glyph_probe;
 pub mod hub_portal;
 pub mod instant_pickup;
+pub mod intro_skip;
 pub mod look;
 pub mod profile_save;
 pub mod slash_prefix;
@@ -33,6 +34,7 @@ pub fn registry(hooks: &mut Vec<crate::Hook>) {
     hooks.extend(glyph_probe::registry());
     hooks.extend(hub_portal::registry());
     hooks.extend(instant_pickup::registry());
+    hooks.extend(intro_skip::registry());
     hooks.extend(look::registry());
     hooks.extend(profile_save::registry());
     hooks.extend(slash_prefix::registry());

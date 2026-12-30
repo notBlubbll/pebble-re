@@ -248,3 +248,80 @@ checked multiply/add; failures are counted and never write out of bounds.
   is built only after the gate has cleared (the server confirmed the break).
 - Not `default`: it joins a launch through `--native-mods all` (or named) until
   the in-game proof is on record.
+
+## `intro_skip` (2026-12-30, a new native-only mod)
+
+`mods/native/pebble_native/src/mods/intro_skip.rs`,
+`manifest/intro_skip.json`, `_re/native_checks/intro_skip.py`. No Python
+counterpart; nothing superseded, no byte patch changed. The user (2026-12-30):
+"when doing /hub, cant we completely skip the portal loading scene and just
+load into the world?".
+
+The portal loading scene a realm entry shows is the client's new-world intro
+(`src/newworld_intro.rs`), run by the player update `0x140377330` while the
+intro's struct exists: the camera on the portal stand, the stand lighting, the
+portal opening at 2.3 s (`portal_open`, `portal_form`), the way through
+(`portal_through`; the sound names led here: `zword find-string`). The intro
+is a 0x1cd8-byte struct that lives in the game struct at `+0x14628`; every
+call the update takes it out (the game struct's copy becomes -2), copies it to
+its frame at `[rsp+0x1fc0]` and runs the scene on the copy, which the step
+`0x14016d910` stores back. The client's own way out is the Pause key (key code
+`0x72`: the keybind table at `0x1426ef338` pairs "Pause" with it; `0x26` is
+Chat, which opens the chat from the intro - state 14 there is no intro state):
+
+```text
+14037a7c4  mov  rax, [rsp+0x80]        ; <- the hook (8 bytes, resume 0x14037a7cc)
+14037a7cc  mov  rax, [rax+0x10]        ; the pressed keys' length
+14037a7d0  test rax, rax
+14037a7d3  je   0x14037b29c            ; no key: on with the frame
+14037a7e7  cmp  byte [rcx+rdx], 0x72   ; Pause
+14037a7eb  je   0x14037b217            ; log "skipped with Escape at Ns", flag = 1
+14037a7f9  jmp  0x14037b29c
+14037b28f  mov  byte [rsp+0x3c92], 1   ; what the Pause branch leaves behind
+14037b297  mov  rsi, [rsp+0x40]        ; the game struct
+14037b29c  mov  rcx, [rsp+0x1fd0]      ; <- the skip target: the scene gate
+14037b2a4  cmp  rcx, -1
+14037b2a8  setne al                    ; a stand spot exists
+14037b2ab  test byte [rsp+0x3c92], al
+14037b2b2  je   0x14037b2f5            ; the scene
+14037b2b4  ...  memcpy; tag 2; call 0x14016d910   ; skipped: straight in
+```
+
+| item | value |
+|---|---|
+| hook | `intro_skip.escape`, `jmp` @ **`0x14037A7C4`**, resume `0x14037A7CC`, skip `0x14037B29C` |
+| original | `48 8b 84 24 80 00 00 00` = `mov rax, [rsp+0x80]` (8 bytes, rsp-relative, re-verified in the 2301 exe by `_re/native_checks/intro_skip.py`) |
+| skip | `0x14037B29C` = `mov rcx,[rsp+0x1fd0]; cmp rcx,-1; setne al; test byte [rsp+0x3c92], al; je 0x14037b2f5` - reads no register the check leaves (`rax`, `rcx`, `rdx`): the game reaches it from a `je` with `rax = 0`, from the `jmp` after the loop and from the Pause branch after a call |
+| frame | `rsp` at the site: game struct pointer `[rsp+0x40]` (`mov [rsp+0x40], r13` at `0x140377b0c`, `r13` = the entry `rcx`); the intro copy at `[rsp+0x1fc0]` (its first qword the discriminant, -2 = none); skipped byte `[rsp+0x3c92]` (`+0x1cd2` in the struct, which `0x14016d910` writes back as 1 with tag 2, so the skip is sticky); stand spot `[rsp+0x1fd0]` |
+
+What the handler does: no intro in the frame (`[rsp+0x1fc0] == -2`), no frame
+to read, or `PEBBLE_INTRO_SKIP` off (`0`, `off`, `false`, `no`, `never`; read
+once from the environment): `ACTION_CONTINUE`, the sled replays the displaced
+`mov`. Otherwise it writes `[rsp+0x3c92] = 1` where it is 0 and returns
+`ACTION_SKIP` to `0x14037B29C` - the Pause branch without its log line.
+
+Not touched: the first 0.35 s of the intro (the game takes no Pause there; the
+gate `ucomiss xmm0, [0.35]` at `0x14037a943`), the "Opening ..." panel, and a
+world without a stand spot (the gate then runs the scene whatever the byte
+says; the game's own "the stand would not light: straight in once the world is
+there" takes over at 2.3 s).
+
+- Offline: `cargo test` 377 passed (7 `intro_skip`); `python -m _re.native_check
+  --hook intro_skip.escape --hook intro_skip.addresses` PASS (69 frame cases x 4
+  fields against the DLL seam; the address tie manifest = Rust = exe bytes =
+  both branches into the gate = the Pause store = the skipped path's copy);
+  dry run `--native-mods all`: `native: 42 hooks from 20 mods`, the hook listed.
+- **Live (2026-12-30 01:37, throwaway account `znwtest2`, parked window,
+  `--native-mods all`):** `PEBBLE_INTRO_SKIP_DBG_SKIPS = 1`, `_PASSED = 0`,
+  `_STATE_MASK = 4` (game state 2 during the intro). Home join 01:38:34.35 ->
+  `got_control` 01:38:44.51 = **10.2 s**; the unskipped sign-in of 00:59 took
+  21.7 s (join 00:59:31.74 -> first pose 00:59:53.47). No crash dump, no
+  `crash.txt`.
+- A first version keyed on game state 14 and never fired (two live runs, 754
+  frames passed): the state does not gate the intro; the frame's discriminant
+  does.
+- **Limit:** a typed `/hub` (Home -> Hall on one connection) never reaches the
+  Pause check (`SKIPS` stayed 1 through it): 18.5 s to control there, all but
+  0.6 s after the Hall snapshot (660 pages in 0.25 s) had arrived. What the
+  client does in those 18 s is not identified.
+- Not `default`: it joins a launch through `--native-mods all` (or named).

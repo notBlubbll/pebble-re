@@ -1,0 +1,17 @@
+[
+  {
+    "id": "intro_skip.escape",
+    "mod": "intro_skip",
+    "hook_va": "0x14037A7C4",
+    "original": "488b842480000000",
+    "entry": "jmp",
+    "resume_va": "0x14037A7CC",
+    "skip_va": "0x14037B29C",
+    "original_export": "PEBBLE_ORIGINAL_INTRO_SKIP",
+    "skip_export": "PEBBLE_SKIP_INTRO_SKIP",
+    "trampoline_export": "PEBBLE_TRAMP_INTRO_SKIP",
+    "exclude_patches": [],
+    "builds": ["2301"],
+    "description": "2301 no 'way in' scene when a realm loads: mid-function hook at 0x14037a7c4 (mov rax,[rsp+0x80], 8 bytes, resume 0x14037a7cc) at the head of the new-world intro's per-frame Pause check in the player update 0x140377330 (game state 14, src/newworld_intro.rs). The scene is the portal loading scene after /hub and every other realm change: the stand lighting, the portal opening at 2.3 s (portal_open, portal_form), the way through (portal_through). The client's own way out is the Pause key (code 0x72, keybind 'Pause'): the loop at 0x14037a7e7 finds it, 0x14037b217 logs 'skipped with Escape at Ns' and leaves byte [rsp+0x3c92] = 1 (0x14037b28f); the gate at 0x14037b29c then bypasses the scene and calls the intro's step 0x14016d910 with tag 2 ('straight in once the world is there'), which stores the byte back as 1. The handler is that key press, automatic at the first frame the game looks for it (0.35 s in): when the frame holds an intro (the copy's discriminant at [rsp+0x1fc0] is not -2, the game's own condition for running the block) and the switch is on it writes [rsp+0x3c92] = 1 (only where 0) and returns ACTION_SKIP to 0x14037b29c - a target that reads no register the check leaves (rax, rcx, rdx). No intro, and PEBBLE_INTRO_SKIP=0 (off/false/no/never) pass through via the continuation sled (the displaced mov is rsp-relative). Counters PEBBLE_INTRO_SKIP_DBG_SKIPS (intros skipped), _PASSED and _STATE_MASK (diagnostic: bit n = game state n seen at the site; the state does not gate the scene). No Python stub to supersede."
+  }
+]

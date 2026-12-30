@@ -370,6 +370,24 @@ default 1), counters are `PEBBLE_INSTANT_PICKUP_DBG_*`. Checked by
 the manifest/Rust/exe address tie); details and the two UNVERIFIED items:
 [`docs/builds/2301/native-hooks.md`](../builds/2301/native-hooks.md).
 
+`intro_skip` (`src/mods/intro_skip.rs`, `manifest/intro_skip.json`,
+`_re/native_checks/intro_skip.py`, 2026-12-30) is another native-only mod: an
+`Entry::Jmp` hook at `0x14037A7C4` at the head of the new-world intro's
+per-frame Pause check in the player update `0x140377330`. The portal loading
+scene a realm entry shows is that intro; the client's own way out is the Pause
+key, which sets the intro's skipped byte (`[rsp+0x3c92]` on the update's frame)
+and lets the step `0x14016d910` take "straight in once the world is there".
+The hook is that key press, automatic at the first frame the game looks for it
+(0.35 s in): with an intro in the frame (`[rsp+0x1fc0] != -2`) and the switch
+on it raises the byte and jumps to the scene gate `0x14037B29C`. `PEBBLE_INTRO_SKIP`
+set to `0`/`off`/`false`/`no`/`never` passes everything through. Counters
+`PEBBLE_INTRO_SKIP_DBG_SKIPS`, `_PASSED`, `_STATE_MASK`. Proven live on
+2026-12-30 (throwaway account, parked window): the sign-in into a Home went
+from 21.7 s to control to 10.2 s, the hook skipping once. It does not reach the
+Home -> Hub switch of a typed `/hub` (that path never runs the Pause check:
+18.5 s to control there, unskipped). Details:
+[`docs/builds/2301/native-hooks.md`](../builds/2301/native-hooks.md).
+
 The first patched 2301 client ran on 2026-12-23 (throwaway account, parked
 window, server wire log and the game's own F2 screenshots as evidence):
 
