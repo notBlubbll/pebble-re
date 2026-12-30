@@ -141,6 +141,35 @@ pub unsafe fn decide(client: *const u8, flag: u8) -> Decision {
     decide_with(client, flag, REALM_OFFSET)
 }
 
+/// Damage-hook runs the registered exemption let through (see
+/// [`PEBBLE_GOD_MODE_DAMAGE_EXEMPT`]).
+#[no_mangle]
+pub static PEBBLE_GOD_MODE_DAMAGE_EXEMPTED: AtomicU64 = AtomicU64::new(0);
+
+/// An optional exemption from the damage hook, for a zone another mod owns: a
+/// function answering whether this damage must go on whatever the god flag and
+/// the realm's safe-zone rule say - OUR Hub's PvP arena (znw_pb-server
+/// `hub_arena_pvp`, which stores it from its registry). `0`: no exemption;
+/// otherwise an `unsafe extern "C" fn(*const u8) -> u8` taking the client and
+/// answering 1 when the damage applies. pebble-re's own mods never set it, and
+/// with it unset the decision is exactly the stub's.
+#[no_mangle]
+pub static PEBBLE_GOD_MODE_DAMAGE_EXEMPT: AtomicU64 = AtomicU64::new(0);
+
+/// Whether the registered exemption lets this client's damage through.
+///
+/// # Safety
+/// `client` must be non-null and point to mapped game memory; the slot must
+/// hold either 0 or a valid function pointer of the documented type.
+unsafe fn exempt(client: *const u8) -> bool {
+    let registered = PEBBLE_GOD_MODE_DAMAGE_EXEMPT.load(Ordering::Relaxed);
+    if registered == 0 {
+        return false;
+    }
+    let exempt = core::mem::transmute::<u64, unsafe extern "C" fn(*const u8) -> u8>(registered);
+    exempt(client) != 0
+}
+
 /// [`decide`] with the build's realm offset (the client struct moved between
 /// builds; the logic is identical).
 ///
@@ -152,7 +181,11 @@ pub unsafe fn decide_with(client: *const u8, flag: u8, realm_offset: usize) -> D
     }
     let realm = core::ptr::read_unaligned(client.add(realm_offset).cast::<u32>());
     if flag != 0 || realm == HALL_REALM {
-        Decision::Abort
+        if exempt(client) {
+            Decision::Continue
+        } else {
+            Decision::Abort
+        }
     } else {
         Decision::Continue
     }
@@ -187,6 +220,12 @@ unsafe fn damage_handler(
             ACTION_RETURN
         }
         Decision::Continue => {
+            if flag != 0 || !client.is_null()
+                && core::ptr::read_unaligned(client.add(realm_offset).cast::<u32>()) == HALL_REALM
+            {
+                // Only the exemption can let a god-flagged or Hall damage go on.
+                PEBBLE_GOD_MODE_DAMAGE_EXEMPTED.fetch_add(1, Ordering::Relaxed);
+            }
             if original.load(Ordering::Relaxed) == 0 {
                 // The launcher did not install the continuation sled.
                 ACTION_RETURN
@@ -354,7 +393,10 @@ pub unsafe extern "C" fn pebble_test_god_mode_damage_2103(
 mod tests {
     use super::*;
 
-    const CLIENT_SIZE: usize = REALM_OFFSET + 4;
+    /// Larger than the fields these tests write (`REALM_OFFSET + 4`): a registered
+    /// exemption may read the player's position (hub_arena_pvp: `+0x19ef4`), and
+    /// the test binary runs both modules' tests at once.
+    const CLIENT_SIZE: usize = 0x1A000;
 
     fn client_buf(realm: u32) -> Vec<u8> {
         let mut buffer = vec![0u8; CLIENT_SIZE];
@@ -395,6 +437,36 @@ mod tests {
     #[test]
     fn null_client_continues() {
         assert_eq!(unsafe { decide(core::ptr::null(), 1) }, Decision::Continue);
+    }
+
+    /// The exemption answers only for a client image carrying this mark at
+    /// `+0x100` (zero in every other test's buffer), so the process-wide slot
+    /// never changes another test's answer.
+    const MARK: u32 = 0x600D_5150;
+    const MARK_AT: usize = 0x100;
+
+    unsafe extern "C" fn marked_only(client: *const u8) -> u8 {
+        u8::from(core::ptr::read_unaligned(client.add(MARK_AT).cast::<u32>()) == MARK)
+    }
+
+    #[test]
+    fn the_exemption_lets_a_marked_hall_or_god_damage_go_on() {
+        let mut marked = client_buf(1);
+        marked[MARK_AT..MARK_AT + 4].copy_from_slice(&MARK.to_le_bytes());
+        let mut marked_home = client_buf(0);
+        marked_home[MARK_AT..MARK_AT + 4].copy_from_slice(&MARK.to_le_bytes());
+        let plain = client_buf(1);
+        unsafe {
+            assert_eq!(decide(marked.as_ptr(), 0), Decision::Abort, "no exemption registered yet");
+            PEBBLE_GOD_MODE_DAMAGE_EXEMPT.store(marked_only as usize as u64, Ordering::Relaxed);
+            assert_eq!(decide(marked.as_ptr(), 0), Decision::Continue, "the Hub's arena: damage applies");
+            assert_eq!(decide(marked.as_ptr(), 1), Decision::Continue, "god mode is off in the arena");
+            assert_eq!(decide(marked_home.as_ptr(), 1), Decision::Continue);
+            assert_eq!(decide(plain.as_ptr(), 0), Decision::Abort, "the Hall outside the arena");
+            assert_eq!(decide(plain.as_ptr(), 1), Decision::Abort, "god mode elsewhere");
+            PEBBLE_GOD_MODE_DAMAGE_EXEMPT.store(0, Ordering::Relaxed);
+            assert_eq!(decide(marked.as_ptr(), 0), Decision::Abort, "unregistered again");
+        }
     }
 
     unsafe extern "C" fn fake_original(client: *mut u8) -> u8 {
@@ -444,7 +516,9 @@ mod tests {
 
     #[test]
     fn decide_with_uses_the_2103_realm_offset() {
-        let mut client = vec![0u8; REALM_OFFSET.max(REALM_OFFSET_2103) + 4];
+        // CLIENT_SIZE, not the two offsets' max + 4: a registered exemption
+        // reads the position at +0x19ef4.
+        let mut client = vec![0u8; CLIENT_SIZE];
         // The 1602 offset is nonzero but the 2103 one is not: continues.
         client[REALM_OFFSET..REALM_OFFSET + 4].copy_from_slice(&1u32.to_le_bytes());
         assert_eq!(unsafe { decide_with(client.as_mut_ptr(), 0, REALM_OFFSET_2103) },
@@ -487,7 +561,7 @@ mod tests {
 
     #[test]
     fn damage_counters_track_a_run() {
-        let mut client = vec![0u8; REALM_OFFSET_2301 + 4];
+        let mut client = vec![0u8; CLIENT_SIZE];
         client[REALM_OFFSET_2301..REALM_OFFSET_2301 + 4].copy_from_slice(&2u32.to_le_bytes());
         let before = PEBBLE_GOD_MODE_DAMAGE_CALLS.load(Ordering::Relaxed);
         let aborts = PEBBLE_GOD_MODE_DAMAGE_ABORTS.load(Ordering::Relaxed);
@@ -500,10 +574,10 @@ mod tests {
 
     #[test]
     fn decide_with_uses_the_2301_realm_offset() {
-        let mut client = vec![0u8; REALM_OFFSET_2301 + 4];
+        let mut client = vec![0u8; CLIENT_SIZE];
         client[REALM_OFFSET_2301..REALM_OFFSET_2301 + 4].copy_from_slice(&1u32.to_le_bytes());
         assert_eq!(unsafe { decide_with(client.as_mut_ptr(), 0, REALM_OFFSET_2301) },
-                   Decision::Abort);
+                   Decision::Abort, "the Hall outside the arena: a zeroed position is never inside it");
         assert_eq!(unsafe { decide_with(client.as_mut_ptr(), 0, REALM_OFFSET_2103) },
                    Decision::Continue);
     }

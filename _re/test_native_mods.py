@@ -597,6 +597,45 @@ class PositionIndependenceTests(unittest.TestCase):
         with self.assertRaisesRegex(native_mods.NativeModError, "short branch"):
             native_mods.check_displaced("short.hook", "eb0590909090")
 
+    def test_short_jcc_into_the_stream_is_refused(self):
+        hook, sled = 0x14010AB29, 0x142B00000
+        original = bytes.fromhex("833e0174fb")  # je -> hook, the stream's own start
+        with self.assertRaisesRegex(native_mods.NativeModError, "displaced stream"):
+            native_mods.make_continuation(original, hook + 5, sled, source_va=hook)
+
+    def test_short_jcc_to_the_resume_address_is_allowed(self):
+        # `je +0` targets the instruction after the displaced bytes: that is the
+        # resume address, a legitimate target.
+        hook, sled = 0x14010AB29, 0x142B00000
+        original = bytes.fromhex("833e017400")
+        continuation = native_mods.make_continuation(
+            original, hook + 5, sled, source_va=hook)
+        delta = struct.unpack_from("<i", continuation, 5)[0]
+        self.assertEqual(sled + 9 + delta, hook + 5)
+
+    def test_short_jcc_is_widened_and_relocated(self):
+        # hub_arena_pvp.target: `cmp dword [rsi],1; je +0xd` at 0x14010AB29.  The
+        # sled replays the compare as is and the short `je` as `0F 84 rel32` to
+        # the same target, then resumes after the five displaced bytes.
+        hook, sled = 0x14010AB29, 0x142B00000
+        original = bytes.fromhex("833e01740d")
+        native_mods.check_displaced("hub_arena_pvp.target", original.hex())
+        continuation = native_mods.make_continuation(
+            original, hook + len(original), sled, source_va=hook)
+        self.assertEqual(continuation[:3], b"\x83\x3e\x01")
+        self.assertEqual(continuation[3:5], b"\x0f\x84")
+        delta = struct.unpack_from("<i", continuation, 5)[0]
+        self.assertEqual(sled + 9 + delta, hook + 5 + 0x0D)
+        self.assertEqual(continuation[9], 0xE9)
+        delta = struct.unpack_from("<i", continuation, 10)[0]
+        self.assertEqual(sled + 14 + delta, hook + 5)
+        self.assertEqual(len(continuation), 14)
+
+    def test_short_jcc_needs_the_source_address(self):
+        with self.assertRaisesRegex(native_mods.NativeModError, "source_va"):
+            native_mods.make_continuation(bytes.fromhex("833e01740d"), 0x14010AB2E,
+                                          0x142B00000)
+
     def test_truncated_stream_is_rejected(self):
         with self.assertRaisesRegex(native_mods.NativeModError, "whole instructions"):
             native_mods.check_displaced("short.hook", "488b")

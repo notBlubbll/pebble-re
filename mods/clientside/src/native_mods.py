@@ -136,11 +136,20 @@ def hook_entry(hook):
 #
 # A `jmp` or `function` hook's displaced instructions are replayed by the
 # continuation sled, which the launcher builds at a *different* address.  A
-# rip-relative operand or a rel8 branch copied verbatim would therefore refer to
-# the wrong place and jump into invalid memory (the 2103 `profile_save.send`
-# startup crash hooked the `jmp qword [rip+...]` send thunk this way).
-# rel32 branches are re-encoded by `make_continuation` for the sled address, so
-# they are allowed; everything else is rejected here, before a game starts.
+# rip-relative operand copied verbatim would therefore refer to the wrong place
+# (the 2103 `profile_save.send` startup crash hooked the `jmp qword [rip+...]`
+# send thunk this way).  Direct branches are re-encoded by `make_continuation`
+# for the sled address - rel32 in place, a short `jcc`/`jmp` widened to rel32 -
+# so they are allowed; everything else is rejected here, before a game starts.
+
+
+def _widenable(opcode):
+    """Whether a rel8 branch opcode can be replayed as its rel32 form.
+
+    A short ``jcc`` (``70..7F``) can: it becomes ``0F 8x rel32``.  A short ``jmp``
+    (``EB``) and the loop branches (``E0..E3``) stay refused.
+    """
+    return 0x70 <= opcode <= 0x7F
 
 
 def _branch_kind(data, offset, size, has_immediate):
@@ -325,10 +334,11 @@ def check_displaced(hook_id, original):
     """Reject a displaced stream that cannot be replayed from the sled.
 
     ``original`` is the manifest hex string.  Rejected: a rip-relative operand,
-    a rel8 branch or short jump, an unknown direct branch form, and a stream
-    that does not decode to whole instructions covering exactly its length.
-    A rel32 branch/call is allowed because :func:`make_continuation`
-    re-encodes it for the sled address.
+    a loop branch or an unknown direct branch form, and a stream that does not
+    decode to whole instructions covering exactly its length.  A rel32
+    branch/call is allowed because :func:`make_continuation` re-encodes it for
+    the sled address; so is a short ``jcc`` (``70..7F``), which it widens to
+    the rel32 form.  A short ``jmp`` and the loop branches stay refused.
     """
     if not isinstance(original, str) or not original:
         raise NativeModError(f"{hook_id}: missing original bytes")
@@ -346,10 +356,11 @@ def check_displaced(hook_id, original):
                 f"{hook_id}: displaced instruction at +{offset:#x} "
                 f"({data[offset:offset + size].hex()}) is rip-relative; it cannot "
                 f"be replayed from the continuation sled - move the hook after it")
-        if branch == "rel8":
+        if branch == "rel8" and not _widenable(data[offset]):
+            what = "loop branch" if 0xE0 <= data[offset] <= 0xE3 else "short branch"
             raise NativeModError(
                 f"{hook_id}: displaced instruction at +{offset:#x} "
-                f"({data[offset:offset + size].hex()}) is a short branch; it cannot "
+                f"({data[offset:offset + size].hex()}) is a {what}; it cannot "
                 f"be replayed from the continuation sled - move the hook after it")
         if branch == "other":
             raise NativeModError(
@@ -748,35 +759,48 @@ def make_continuation(original, resume_va, sled_va, source_va=None):
     rip-relative instruction cannot be copied verbatim - ``check_displaced``
     (run by ``hook_entry``) rejects it at plan time.
 
-    Every ``rel32`` branch/call is re-encoded for the sled address from
-    ``source_va`` (the hook site) so it still reaches the same target; without
-    ``source_va`` such a stream is an error.  A branch into the displaced
+    Every direct branch is re-encoded for the sled address from ``source_va``
+    (the hook site) so it still reaches the same target; without ``source_va``
+    a stream with a branch is an error.  A rel32 branch/call is patched in
+    place; a short ``jcc``/``jmp`` is widened to its rel32 form (``74 0d`` ->
+    ``0F 84 rel32``), which shifts what follows it.  A branch into the displaced
     stream itself is refused: the sled holds a copy at a different address, so
     the original target no longer means the same instruction.
     """
     original = bytes(original)
     if len(original) < 5:
         raise NativeModError("a native hook needs at least 5 original bytes")
-    patched = bytearray(original)
+    out = bytearray()
     for offset, size, _rip, branch in decode_stream(original):
-        if branch != "rel32":
+        ins = original[offset:offset + size]
+        if branch is None:
+            out += ins
             continue
         if source_va is None:
             raise NativeModError(
-                "a displaced rel32 branch needs source_va to be relocated")
-        target = source_va + offset + size + struct.unpack_from(
-            "<i", patched, offset + size - 4)[0]
+                f"a displaced {branch} branch needs source_va to be relocated")
+        if branch == "rel8":
+            if not _widenable(ins[0]):
+                raise NativeModError("a displaced short jump or loop branch cannot be widened")
+            target = source_va + offset + size + struct.unpack_from("<b", ins, size - 1)[0]
+            # `7x rel8` -> `0F 8x rel32`.
+            ins = bytearray((0x0F, 0x80 | (ins[0] & 0x0F), 0, 0, 0, 0))
+            size = len(ins)
+        else:
+            target = source_va + offset + size + struct.unpack_from("<i", ins, size - 4)[0]
+            ins = bytearray(ins)
         if source_va <= target < source_va + len(original):
             raise NativeModError(
                 f"displaced branch at +{offset:#x} targets the displaced stream "
                 f"itself ({target:#x}); move the hook")
-        delta = target - (sled_va + offset + size)
+        delta = target - (sled_va + len(out) + size)
         if not -2**31 <= delta < 2**31:
             raise NativeModError(
                 f"relocated branch target {target:#x} is out of rel32 range "
                 f"of the sled {sled_va:#x}")
-        struct.pack_into("<i", patched, offset + size - 4, delta)
-    return bytes(patched) + make_jump(sled_va + len(original), resume_va)
+        struct.pack_into("<i", ins, size - 4, delta)
+        out += ins
+    return bytes(out) + make_jump(sled_va + len(out), resume_va)
 
 
 def export_rvas(dll=DLL):

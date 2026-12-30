@@ -423,6 +423,23 @@ They compare the Rust seam with the Python table - which is not evidence that a
 struct offset is right: the potlings registry (below) matched its table and still
 crashed. `_re/offset_drift.py` compares offsets with the game code.
 
+**`god_mode.damage` has one exemption slot (2026-12-30).** The stub's rule is
+"skip the damage when the god flag is set *or* the realm is the Hall" - the
+Hub's safe zone, whatever the flag says. znw_pb-server's `hub_arena_pvp`
+owns a zone inside the Hub where damage must apply (the PvP arena: "disable
+godmode while in arena"), so the hook takes an optional function of the client,
+`PEBBLE_GOD_MODE_DAMAGE_EXEMPT` (`unsafe extern "C" fn(*const u8) -> u8`), and
+lets a damage through when it answers 1; `PEBBLE_GOD_MODE_DAMAGE_EXEMPTED`
+counts those. pebble-re's own mods never set the slot, and with it unset the
+decision is exactly the stub's. The mod that owns the zone stores it from its
+hook handlers - not from its `registry()`: the launcher plans from the
+manifest and never calls `registry()` in the game (seen live: the slot stayed
+0 until the handlers made the loan). Proven on 2301: four relayed
+`player_hurt`s in the arena ran the damage hook `CALLS 4, ABORTS 0, EXEMPTED 4`
+and the client died (`player_slain ... by znwdummy`); the god flag was off, so
+this is the Hall rule being lifted, and `.god` is lifted in the arena by the
+same slot.
+
 ### 3.8 Displaced bytes must be position independent
 
 The continuation sled replays a hook's `original` bytes at a *different*
@@ -434,16 +451,21 @@ naming the hook when
 
 * an instruction has a RIP-relative operand (`jmp qword [rip+...]`,
   `lea rax, [rip+...]`, ...),
-* there is a short branch (`rel8`), or a direct branch form the check does not
-  know,
+* there is a short `jmp` (`eb`), a loop branch (`e0..e3`), or a direct branch
+  form the check does not know,
 * the bytes do not decode to whole instructions covering exactly
   `len(original)`.
 
 `rel32` branches/calls are allowed: `make_continuation` re-encodes each of them
 for the sled address (and refuses one that targets the displaced stream
-itself). `call` entries are not checked - the launcher relocates the call
+itself). So is a short `jcc` (`70..7f`, two bytes) since 2026-12-30: the sled
+replays it as `0f 8x rel32` to the same target, which shifts what follows it
+in the sled - `hub_arena_pvp.target` displaces `cmp dword ptr [rsi],1; je`
+(znw_pb-server), and that is what made the widening necessary. A short
+`jmp` stays refused (an unconditional branch ends the stream; move the hook).
+`call` entries are not checked - the launcher relocates the call
 itself. A hook that fails the check must be moved to a position-independent
-site; never widen the check.
+site; never widen the check beyond these two forms.
 
 `hook_entry` also requires `resume_va == hook_va + len(original)` for `jmp`
 and `function` entries: a resume past the displaced bytes skips instructions

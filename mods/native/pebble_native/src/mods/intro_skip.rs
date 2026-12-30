@@ -382,6 +382,14 @@ mod tests {
         assert_eq!(PAUSE_KEY, 0x72);
     }
 
+    /// The counters are the process's: the tests that zero or read them take
+    /// this lock, so one test's reset never lands inside another's run.
+    static COUNTERS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn lock_counters() -> std::sync::MutexGuard<'static, ()> {
+        COUNTERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     #[test]
     fn the_switch_is_on_unless_the_value_says_off() {
         assert!(switch_from_value(None));
@@ -406,6 +414,7 @@ mod tests {
 
     #[test]
     fn the_seam_raises_the_byte_once_and_jumps_to_the_gate() {
+        let _guard = lock_counters();
         unsafe {
             let mut counters = [0u64; 3];
             // The counters are the process's: start this test from zero.
@@ -436,6 +445,7 @@ mod tests {
 
     #[test]
     fn no_intro_passes_through_untouched_whatever_the_game_state() {
+        let _guard = lock_counters();
         unsafe {
             for state in [0u32, 2, 5, 9, 13, 14, 15, 63, 64, u32::MAX] {
                 let mut game = game_in_state(state);
@@ -449,6 +459,7 @@ mod tests {
 
     #[test]
     fn a_missing_frame_is_passed_through_and_a_missing_game_pointer_only_costs_the_diagnostic() {
+        let _guard = lock_counters();
         unsafe {
             let mut counters = [0u64; 3];
             pebble_test_intro_skip_counters(1, counters.as_mut_ptr());
