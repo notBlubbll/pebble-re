@@ -1283,8 +1283,25 @@ sends `home_portal_opened` and joins Home. Adjacent and diagonal blocks, and
 the portal exit you arrive on when returning to the Hall, do not trigger; the
 trigger re-arms after leaving the volume. A `mirror_glow` with `charge:255`
 while not already in the player's own Home also joins Home. The volume is
-configurable (`PEBBLE_HOME_PORTAL_MIN`/`PEBBLE_HOME_PORTAL_MAX`, C#
-`hub.homePortal`).
+   configurable (`PEBBLE_HOME_PORTAL_MIN`/`PEBBLE_HOME_PORTAL_MAX`, C#
+   `hub.homePortal`).
+
+   Where the player lands on that join (2026-12-30, a 2301 client): the client
+   decides. `home_portal_opened` is only a trigger (its dispatcher arm drops the
+   frame when the portal state is already 2 or the request is not the client's
+   peek id), `joined` makes the in-game controller switch the realm, and the
+   realm-entry placement (`0x1403150c7..0x14031516c` of `0x140314300`) copies
+   the realm's default spawn into the client. A `teleported` frame with a
+   coordinate array is never applied, and `teleport_landing` lands at a bed
+   claim, the remembered slot or the default - never at a place of the
+   server's choosing. The server therefore names the place before the
+   `joined`: the pose-snap marker (an `error` message, `\u0001\u001f` and five
+   hex `f32` words) with a sixth flag word whose bit 1 is set and whose bits
+   8..15 are the client realm kind (`GameServer.EntryLandingMarker`), performed
+   by the znw native mod `entry_landing` through the client's own placement:
+   the own Home's remembered place, an owned dimension's, the Creative Home's
+   centre - nothing for any other realm. pebble-re
+   `.opencode-findings/home-portal-arrival-client/findings.md`.
 
 A `mirror_glow` charge is also relayed to the other players in the same realm as
 `{"type":"mirror_glow","realm":…,"feet":…,"charge":…}` (the captured official
