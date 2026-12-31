@@ -82,10 +82,21 @@ Hall kind and feet inside the arena box -> `ACTION_SKIP` (the search runs); othe
 picker go on inside the arena and the sender's hook lets the hit out. The edit lives in znw
 `mods/hub_arena_pvp/native/` (mod.rs, both manifests, native_check.py, README).
 
-## Status at 23:55
+## Status at 00:30 (2026-12-31): proven live
 
-- Hook added by an edit subagent; build/test/differential check results are in its report.
-- Live proof with the hook installed: pending (the user's game must be restarted with the new DLL).
+- Hook `hub_arena_pvp.scan` added (znw `7cba3cd`), pebble-re `5ebc5e2`; 14 unit tests and
+  `native_check` 73 PASS / 0 FAIL for the four hooks.
+- The user's game restarted with the new DLL (48 hooks; `hub-arena-pvp-scan.md` has the build
+  notes). The user: "well i can click it now".
+- The dev log, 00:09:06 - 00:11:11: 70 `C>S {"type":"player_hit","target":"73cf9b1e...","hit":{"damage":5,...}}`
+  from the user's client, each relayed `S>C {"type":"player_hurt",...}`; the sparring dummy's
+  log shows HURT #1.. #73. A sword's swing in OUR Hub's arena works end to end.
+- Side effect seen at 00:09:09: the client also targets blocks in the arena now (27
+  `block_motion`/`Mine` frames); the server rejects the edits (Hub read-only). Research on
+  stopping block breaking/placing in the arena: `.opencode-findings/block-protection/`.
+- Also found from a death in the arena at 00:19:38 (feet 17, 65, 108): `arena_keep_inventory`
+  still read the position with the old f64 layout, so a gravestone was built; and the respawn
+  lands at the Hub spawn. Both fixes are in progress (server rule, mod layout).
 - The lab's earlier "with a held weapon the picker is the first thing a click reaches" was an
   inference: a parked client never receives clicks, and the search above runs every tick by
   itself - a click needs a target to act on.
