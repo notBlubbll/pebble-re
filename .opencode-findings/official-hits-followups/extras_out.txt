@@ -1,0 +1,27 @@
+player_slain: count=0 in the 8 event files
+death_notice: count=2 in the 8 event files
+  session-20261215-041354.jsonl:111076 [S>C] 2026-12-15T04:57:00.502 {"type": "death_notice", "victim": {"id": "20130eadd650e9b0927e598606b297bf", "name": "sdkfjkdasjflkaefadsfs", "realm": {"kind": "home", "owner": "20130eadd650e9b0927e598606b297bf"}}, "cause": "jelly"}
+  session-20261215-041354.jsonl:122653 [S>C] 2026-12-15T05:00:37.908 {"type": "death_notice", "victim": {"id": "20130eadd650e9b0927e598606b297bf", "name": "sdkfjkdasjflkaefadsfs", "realm": {"kind": "home", "owner": "20130eadd650e9b0927e598606b297bf"}}, "cause": "skeleton"}
+respawned: count=1 in the 8 event files
+  session-20261213-025903.jsonl:4574 [C>S] 2026-12-13T03:01:36.234 {"type": "respawned"}
+died: count=1 in the 8 event files
+  session-20261213-025903.jsonl:4470 [C>S] 2026-12-13T03:01:33.850 {"type": "died", "cause": "fall"}
+vitals: count=70 in the 8 event files
+  session-20261213-025903.jsonl:1615 [C>S] 2026-12-13T03:00:09.346 {"type": "vitals", "dead": false, "night": false, "placed": 0}
+  session-20261213-025903.jsonl:4351 [C>S] 2026-12-13T03:01:31.307 {"type": "vitals", "dead": false, "night": false, "placed": 0}
+  session-20261213-025903.jsonl:7293 [C>S] 2026-12-13T03:02:54.959 {"type": "vitals", "dead": false, "night": false, "placed": 0}
+  session-20261213-025903.jsonl:9769 [C>S] 2026-12-13T03:04:17.007 {"type": "vitals", "dead": false, "night": false, "placed": 0}
+  session-20261213-025903.jsonl:21311 [C>S] 2026-12-13T03:13:06.357 {"type": "vitals", "dead": false, "night": false, "placed": 0}
+  session-20261213-025903.jsonl:36644 [C>S] 2026-12-13T03:17:45.090 {"type": "vitals", "dead": false, "night": false, "placed": 0}
+  session-20261213-025903.jsonl:38703 [C>S] 2026-12-13T03:18:22.282 {"type": "vitals", "dead": false, "night": false, "placed": 0}
+  session-20261213-102929.jsonl:775 [C>S] 2026-12-13T10:30:47.080 {"type": "vitals", "dead": false, "night": true, "placed": 0}
+hit_refused: count=0 in the 8 event files
+combatants: count=57 in the 8 event files
+  session-20261218-101526.jsonl:305 [S>C] 2026-12-18T10:16:09.326 {"type": "combatants", "realm": {"kind": "home", "owner": "b8188d31e57ef9691914e9c8cee7b63c"}, "targets": ["b8188d31e57ef9691914e9c8cee7b63c"], "creative": []}
+  session-20261218-101526.jsonl:320 [S>C] 2026-12-18T10:16:10.363 {"type": "combatants", "realm": {"kind": "home", "owner": "b8188d31e57ef9691914e9c8cee7b63c"}, "targets": ["b8188d31e57ef9691914e9c8cee7b63c"], "creative": []}
+  session-20261218-101526.jsonl:327 [S>C] 2026-12-18T10:16:12.962 {"type": "combatants", "realm": {"kind": "home", "owner": "b8188d31e57ef9691914e9c8cee7b63c"}, "targets": ["b8188d31e57ef9691914e9c8cee7b63c"], "creative": []}
+  session-20261218-101526.jsonl:333 [S>C] 2026-12-18T10:16:17.409 {"type": "combatants", "realm": {"kind": "home", "owner": "b8188d31e57ef9691914e9c8cee7b63c"}, "targets": ["b8188d31e57ef9691914e9c8cee7b63c"], "creative": []}
+  session-20261218-101526.jsonl:335 [S>C] 2026-12-18T10:16:17.643 {"type": "combatants", "realm": {"kind": "home", "owner": "b8188d31e57ef9691914e9c8cee7b63c"}, "targets": ["b8188d31e57ef9691914e9c8cee7b63c"], "creative": []}
+  session-20261218-101526.jsonl:338 [S>C] 2026-12-18T10:16:18.313 {"type": "combatants", "realm": {"kind": "home", "owner": "b8188d31e57ef9691914e9c8cee7b63c"}, "targets": ["b8188d31e57ef9691914e9c8cee7b63c"], "creative": []}
+  session-20261218-101526.jsonl:344 [S>C] 2026-12-18T10:16:20.251 {"type": "combatants", "realm": {"kind": "home", "owner": "b8188d31e57ef9691914e9c8cee7b63c"}, "targets": ["b8188d31e57ef9691914e9c8cee7b63c"], "creative": []}
+  session-20261218-101526.jsonl:351 [S>C] 2026-12-18T10:16:23.452 {"type": "combatants", "realm": {"kind": "home", "owner": "b8188d31e57ef9691914e9c8cee7b63c"}, "targets": ["b8188d31e57ef9691914e9c8cee7b63c"], "creative": []}
