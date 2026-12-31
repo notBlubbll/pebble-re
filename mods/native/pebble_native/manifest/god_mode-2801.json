@@ -1,0 +1,18 @@
+[
+  {
+    "id": "god_mode.damage",
+    "default": true,
+    "mod": "god-mode",
+    "hook_va": "0x1403AA330",
+    "original": "415741564155",
+    "entry": "function",
+    "resume_va": "0x1403AA336",
+    "original_export": "PEBBLE_ORIGINAL_GOD_MODE_DAMAGE_2801",
+    "trampoline_export": "PEBBLE_TRAMP_GOD_MODE_DAMAGE_2801",
+    "exclude_patches": [
+      ["god-mode", "damage-hook"]
+    ],
+    "builds": ["2801"],
+    "description": "2801 local damage/death immunity: at the entry of 0x1403AA330 (the real function entry - the drift candidate 0x1403aa320 is a 2-byte ud2 function in front of it; identical prologue push r15/r14/r13, 0x2D8 frame, same early guard as 2301), return to the caller while the god flag (the god-mode stub's byte, 0x142DCD850+0x19B in text_padding) is set or the realm (client+0x40D0) is the Hall; otherwise replay the displaced prologue and continue at 0x1403AA336. Supersedes only god-mode/damage-hook; the chat stub that owns the flag stays."
+  }
+]

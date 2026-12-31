@@ -113,6 +113,75 @@ pub const HEALTH_OFFSET_2301: usize = 0x19F48;
 /// The client pointer at `[rsp+0x70]` (identical 0x540 frame to 2103).
 pub const CLIENT_STACK_OFFSET_2301: usize = 0x70;
 
+// Build 2801: the chat-submit function is 0x14008a310 (2301 0x140078e70 +
+// 0x114a0); `manifest/god_mode_chat-2801.json` overrides the base manifest
+// for that build.
+//
+// On 2801 the chat function holds the client in `rbx` (`mov rbx,rcx` at
+// 0x14008a384) and never writes `[rsp+0x70]` before the hook, so the handler
+// reads the client from the register named by the launcher-written
+// `PEBBLE_GOD_MODE_CHAT_CLIENT_SLOT` slot (JmpContext byte offset; 0x28 =
+// rbx on 2801).  An unwritten/unknown slot fails closed (ACTION_CONTINUE).
+
+/// 2801 hook site (`lea rax,[rsp+0x1a0]`).
+pub const HOOK_VA_2801: usize = 0x14008A466;
+pub const ORIGINAL_2801: &[u8] =
+    &[0x48, 0x8D, 0x84, 0x24, 0xA0, 0x01, 0x00, 0x00];
+/// The instruction after the displaced `lea` (the mark hook site).
+pub const RESUME_VA_2801: usize = 0x14008A46E;
+/// Chat epilogue of the 2801 chat-submit function (`je/jne` target).
+pub const EPILOGUE_VA_2801: usize = 0x14008A808;
+/// 2801 max-health routine: `(client) -> i32` (same `sub rsp,0x128` frame
+/// as 2301 0x1400E93F0).
+pub const MAX_HEALTH_VA_2801: usize = 0x1401084A0;
+/// 2801 local chat printer.
+pub const PRINTER_VA_2801: usize = 0x1403C5F60;
+/// 2801 current/max health field `.heal` writes (offsets.md 0x19F48 ->
+/// 0x1BCAC, 9 supports; `mov eax,[rsi+0x1bcac]` at 0x1403aabc6).
+pub const HEALTH_OFFSET_2801: usize = 0x1BCAC;
+/// 2801 god flag byte: the `god-mode` stub's
+/// (`god_mode.damage::FLAG_VA_2801`, `text_padding + 0x380 + 0x19B`).
+pub const FLAG_VA_2801: usize = crate::mods::god_mode::FLAG_VA_2801;
+
+/// Byte offset of `JmpContext::rcx`.
+pub const CTX_RCX: u64 = 0x18;
+/// Byte offset of `JmpContext::rbx`.
+pub const CTX_RBX: u64 = 0x28;
+/// Byte offset of `JmpContext::rsi`.
+pub const CTX_RSI: u64 = 0x38;
+/// Byte offset of `JmpContext::rdi`.
+pub const CTX_RDI: u64 = 0x40;
+/// Byte offset of `JmpContext::r9`.
+pub const CTX_R9: u64 = 0x50;
+/// Byte offset of `JmpContext::r15`.
+pub const CTX_R15: u64 = 0x80;
+
+/// `JmpContext` byte offset of the client register at the 2801 hook site,
+/// written by the launcher from the manifest `slots`
+/// (`PEBBLE_GOD_MODE_CHAT_CLIENT_SLOT` = `0x28`, `rbx`).  0 = fail closed.
+#[no_mangle]
+pub static PEBBLE_GOD_MODE_CHAT_CLIENT_SLOT: AtomicU64 = AtomicU64::new(0);
+
+/// Saved register `slot` of a `JmpContext`, by its byte offset.  An
+/// unknown/unwritten slot is `None`: fail closed.
+///
+/// # Safety
+/// `ctx` must be null or point at a live `JmpContext`.
+unsafe fn register_at(ctx: *const JmpContext, slot: u64) -> Option<u64> {
+    if ctx.is_null() {
+        return None;
+    }
+    Some(match slot {
+        CTX_RCX => (*ctx).rcx,
+        CTX_RBX => (*ctx).rbx,
+        CTX_RSI => (*ctx).rsi,
+        CTX_RDI => (*ctx).rdi,
+        CTX_R9 => (*ctx).r9,
+        CTX_R15 => (*ctx).r15,
+        _ => return None,
+    })
+}
+
 pub const MSG_ON: &[u8] = b"\xc2\xa7aGod mode enabled.";
 pub const MSG_OFF: &[u8] = b"\xc2\xa7cGod mode disabled.";
 pub const MSG_HEAL: &[u8] = b"\xc2\xa7aHealed.";
@@ -358,6 +427,22 @@ pub unsafe extern "C" fn pebble_test_god_mode_chat_2103(
         seam(line, len, client, flag, max_health, out, HEALTH_OFFSET_2301)
     }
 
+    /// 2801 seam: the same run against the 2801 health offset.
+    ///
+    /// # Safety
+    /// As for [`pebble_test_god_mode_chat`].
+    #[no_mangle]
+    pub unsafe extern "C" fn pebble_test_god_mode_chat_2801(
+        line: *const u8,
+        len: usize,
+        client: *const u8,
+        flag: *mut u8,
+        max_health: i32,
+        out: *mut Outcome,
+    ) -> u32 {
+        seam(line, len, client, flag, max_health, out, HEALTH_OFFSET_2801)
+    }
+
 /// [`Effects`] that records every call into an [`Outcome`].
 struct Recorder<'a> {
     out: &'a mut Outcome,
@@ -577,10 +662,63 @@ pub unsafe extern "C" fn pebble_handler_god_mode_chat_2301(
     }
 }
 
+/// 2801 continuation sled slot (the displaced `lea` is replayed).
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_GOD_MODE_CHAT_2801: AtomicU64 = AtomicU64::new(0);
+/// 2801 skip target slot (the chat epilogue on a consumed command).
+#[no_mangle]
+pub static PEBBLE_SKIP_GOD_MODE_CHAT_2801: AtomicU64 = AtomicU64::new(0);
+
+/// 2801 mid-function handler at [`HOOK_VA_2801`].
+///
+/// Ordinary chat and the empty line continue (the sled replays the displaced
+/// `lea rax,[rsp+0x1a0]`); a consumed `.godmode`/`.god`/`.heal` skips to the
+/// chat epilogue.  The client is read from the register named by
+/// [`PEBBLE_GOD_MODE_CHAT_CLIENT_SLOT`] (rbx on 2801; 2301 used `[rsp+0x70]`).
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_god_mode_chat_2801(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    if ctx.is_null() {
+        return ACTION_CONTINUE;
+    }
+    let state = &*ctx;
+    // At the 2801 site the chat text is rsi and its length rdi (as on 2103/2301).
+    let line: &[u8] = if state.rdi == 0 {
+        &[]
+    } else if state.rsi == 0 {
+        return ACTION_CONTINUE; // fail closed: unreadable line
+    } else {
+        core::slice::from_raw_parts(state.rsi as *const u8, state.rdi as usize)
+    };
+    if !matches!(decide(line), Decision::Toggle | Decision::Heal) {
+        return ACTION_CONTINUE;
+    }
+    let slot = PEBBLE_GOD_MODE_CHAT_CLIENT_SLOT.load(Ordering::Relaxed);
+    let client = match register_at(ctx, slot) {
+        Some(pointer) if pointer != 0 => pointer as *mut u8,
+        _ => return ACTION_CONTINUE, // unwritten slot / null client: fail closed
+    };
+    let flag = game::va(FLAG_VA_2801);
+    if flag.is_null() {
+        return ACTION_CONTINUE;
+    }
+    match apply_at(client, line, flag, HEALTH_OFFSET_2801,
+                   &mut GameEffects::new(MAX_HEALTH_VA_2801, PRINTER_VA_2801)) {
+        Action::Consumed => {
+            select_in(&PEBBLE_SKIP_GOD_MODE_CHAT_2801, EPILOGUE_VA_2801);
+            ACTION_SKIP
+        }
+        _ => ACTION_CONTINUE,
+    }
+}
+
 extern "C" {
     fn pebble_tramp_god_mode_chat();
     fn pebble_tramp_god_mode_chat_2103();
     fn pebble_tramp_god_mode_chat_2301();
+    fn pebble_tramp_god_mode_chat_2801();
 }
 
 /// Export read by the launcher: holds the trampoline address.
@@ -616,6 +754,18 @@ crate::pebble_jmp_trampoline!(
     pebble_handler_god_mode_chat_2301,
     PEBBLE_ORIGINAL_GOD_MODE_CHAT_2301,
     PEBBLE_SKIP_GOD_MODE_CHAT_2301
+);
+
+/// 2801 trampoline export read by the launcher.
+#[no_mangle]
+pub static PEBBLE_TRAMP_GOD_MODE_CHAT_2801: unsafe extern "C" fn() =
+    pebble_tramp_god_mode_chat_2801;
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_god_mode_chat_2801,
+    pebble_handler_god_mode_chat_2801,
+    PEBBLE_ORIGINAL_GOD_MODE_CHAT_2801,
+    PEBBLE_SKIP_GOD_MODE_CHAT_2801
 );
 
 /// Registry entry: only `chat-hook` is superseded.  The `stub` patch must stay
@@ -857,6 +1007,71 @@ mod tests {
                                            &mut out)
         };
         assert_eq!(path, 1);
+    }
+
+    #[test]
+    fn documented_2801_addresses() {
+        use crate::game::{rva, IMAGE_BASE};
+        assert_eq!(rva(HOOK_VA_2801), 0x8A466);
+        assert_eq!(rva(RESUME_VA_2801), 0x8A46E);
+        assert_eq!(rva(EPILOGUE_VA_2801), 0x8A808);
+        assert_eq!(rva(MAX_HEALTH_VA_2801), 0x1084A0);
+        assert_eq!(rva(PRINTER_VA_2801), 0x3C5F60);
+        assert_eq!(IMAGE_BASE + 0x8A466, HOOK_VA_2801);
+        assert_eq!(RESUME_VA_2801 - HOOK_VA_2801, ORIGINAL_2801.len());
+        assert_eq!(HEALTH_OFFSET_2801, 0x1BCAC);
+        assert_eq!(FLAG_VA_2801, 0x142DCD850 + 0x19B);
+        assert_eq!(FLAG_VA_2801, crate::mods::god_mode::FLAG_VA_2801);
+        // The 2801 hook displaces `lea rax,[rsp+0x1a0]`, not 2301's `+0x190`.
+        assert_ne!(ORIGINAL_2801, ORIGINAL_2301);
+    }
+
+    #[test]
+    fn seam_2801_toggles_the_flag_and_heals_at_the_2801_health_offset() {
+        let mut client = vec![0u8; HEALTH_OFFSET_2801 + 4];
+        let mut flag = 0u8;
+        let mut out = Outcome::default();
+        let line = b".god";
+        let path = unsafe {
+            pebble_test_god_mode_chat_2801(line.as_ptr(), line.len(),
+                                            client.as_mut_ptr(), &mut flag, 28,
+                                            &mut out)
+        };
+        assert_eq!((path, flag, out.print), (2, 1, 1));
+        let line = b".heal";
+        let path = unsafe {
+            pebble_test_god_mode_chat_2801(line.as_ptr(), line.len(),
+                                            client.as_mut_ptr(), &mut flag, 28,
+                                            &mut out)
+        };
+        assert_eq!(path, 4);
+        assert_eq!(out.print, 3);
+        assert_eq!(
+            u32::from_le_bytes(client[HEALTH_OFFSET_2801..HEALTH_OFFSET_2801 + 4]
+                                   .try_into().unwrap()),
+            28);
+        let line = b"hello";
+        let path = unsafe {
+            pebble_test_god_mode_chat_2801(line.as_ptr(), line.len(),
+                                            client.as_mut_ptr(), &mut flag, 28,
+                                            &mut out)
+        };
+        assert_eq!(path, 1);
+    }
+
+    #[test]
+    fn the_2801_client_register_slot_names_rbx() {
+        // JmpContext layout (context.rs): rbx is at byte offset 0x28.
+        assert_eq!(CTX_RBX, 0x28);
+        assert_eq!(core::mem::offset_of!(JmpContext, rbx), 0x28);
+        let mut ctx: JmpContext = unsafe { core::mem::zeroed() };
+        ctx.rbx = 0x1234_5678;
+        ctx.rcx = 0x1111_1111;
+        assert_eq!(unsafe { register_at(&ctx, CTX_RBX) }, Some(0x1234_5678));
+        assert_eq!(unsafe { register_at(&ctx, CTX_RCX) }, Some(0x1111_1111));
+        assert_eq!(unsafe { register_at(&ctx, 0) }, None, "unwritten slot fails closed");
+        assert_eq!(unsafe { register_at(&ctx, 0x70) }, None, "unknown slot fails closed");
+        assert_eq!(unsafe { register_at(core::ptr::null(), CTX_RBX) }, None);
     }
 
     #[test]

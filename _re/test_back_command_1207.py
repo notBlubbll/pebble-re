@@ -551,3 +551,78 @@ class BackCommand2301Tests(BackCommand2001Tests):
         self.assertEqual(killed["fly"], (1, 1))
         plain = self.run_stub(b"hello")
         self.assertEqual(plain["end"], "resume")
+
+
+@unittest.skipIf(Uc is None, "unicorn package not installed")
+class BackCommand2801Tests(BackCommand2001Tests):
+    """The 2801 table: hook 0x14008A3BF, damage 0x1403AA336, 2801 client layout."""
+
+    T = bridge._B2801
+    MAKE_STUB = staticmethod(bridge._make_stub_2801)
+    MAKE_HOOK = staticmethod(bridge._make_hook_jump_2801)
+    # slash-prefix's 2801 handler return router (xdata_padding + 0x80); modelled
+    # as a relative jump to the chat epilogue like the 2301 class does.
+    ROUTER_ADDRESS = bridge._SHARED_ROUTER_2801
+    SLOT_ADDRESS = None
+    CAUSE = bridge._B2801["CAUSE"] & ~0xFFF    # 0x142EBD000: page of the cause string
+    CAUSE_OFFSET = bridge._B2801["CAUSE"] & 0xFFF  # 0xE7D -> "void" at 0x142EBDE7D
+    SHIFT = 0
+
+    def _router_bytes(self):
+        return (b"\xe9" + struct.pack(
+            "<i", self.T["EPILOGUE"] - (self.ROUTER_ADDRESS + 5)))
+
+    def test_2001_layout_and_hook(self):     # overrides the 2001-specific asserts
+        h = self.T
+        self.assertEqual(h["DEATH_POS"], 0x100B8)
+        self.assertEqual(h["DEATH_REALM_LEN"], 0x10090)
+        self.assertEqual(h["DEATH_REALM_PTR"], 0x10098)
+        self.assertEqual(h["REALM_TAG"], 0xFD00)
+        self.assertEqual(h["REALM_PTR"], 0xFD20)
+        self.assertEqual(h["REALM_LEN"], 0xFD28)
+        self.assertEqual(h["POSITION"], 0x1BC50)
+        self.assertEqual(h["PREVIOUS"], 0x1BC5C)
+        self.assertEqual(h["VELOCITY"], 0x1BC68)
+        self.assertEqual(h["HEALTH"], 0x1BCAC)
+        self.assertEqual(h["HURT_COOLDOWN"], 0x1BCB4)
+        self.assertEqual(h["DEAD"], 0x1BD14)
+        self.assertEqual(h["FLY_CAPABILITY"], 0x1C299)
+        self.assertEqual(h["FLY_TOGGLE"], 0x1C29A)
+        self.assertEqual(h["DAMAGE_RESUME"], 0x1403AA336)
+        self.assertEqual(h["CHAT_HOOK"], 0x14008A3BF)
+        self.assertEqual(h["CHAT_ORIGINAL"], bytes.fromhex("84c00f8541040000"))
+        self.assertEqual(h["CHAT_RESUME"], 0x14008A3C7)
+        self.assertEqual(h["EPILOGUE"], 0x14008A808)
+        self.assertEqual(h["PRINTER"], 0x1403C5F60)
+        self.assertEqual(h["STUB_ADDRESS"], 0x1439B4573)
+        self.assertEqual(h["STUB_LIMIT"], 0x303)
+        self.assertEqual(h["DATA_ADDRESS"], 0x143895E00)
+        self.assertEqual(h["DATA_LIMIT"], 0xC0)
+        self.assertEqual(h["CAUSE"], 0x142EBDE7D)
+        self.assertEqual(h["CAUSE_INDEX"], 31)
+        self.assertEqual(self.ROUTER_ADDRESS, 0x143D05E64)
+        hook = self.MAKE_HOOK()
+        self.assertEqual(len(hook), len(h["CHAT_ORIGINAL"]))
+        self.assertEqual(hook[0], 0xE9)
+        self.assertEqual(h["CHAT_HOOK"] + 5 + struct.unpack("<i", hook[1:5])[0],
+                         h["STUB_ADDRESS"])
+        code, data = self.MAKE_STUB(h["STUB_ADDRESS"])
+        self.assertLessEqual(len(code), h["STUB_LIMIT"])
+        self.assertLessEqual(len(data), h["DATA_LIMIT"])
+        self.assertEqual(len(data), 0xB6)
+        rows = bridge.BUILDS["2801"]["LOCAL_ROWS"]
+        self.assertEqual([(row[1], row[3], row[3] + row[0] * 16) for row in rows],
+                         [(b"back", 0x14372DE5C, 0x14372DE8C),
+                          (b"kill", 0x14372DE5C, 0x14372DE9C)])
+
+    def test_2801_relocated_base(self):
+        self.SHIFT = 0x7FF700000000 - 0x140000000
+        result = self.run_stub(b".back", death_tag=0xFFFFFFFFFFFFFFFF)
+        self.assertEqual([msg for _c, msg in result["prints"]], [bridge.MSG_OK])
+        self.assertEqual(result["position"], (10.0, 20.5, 30.0))
+        killed = self.run_stub(b".kill", health=7, fly=(1, 1))
+        self.assertEqual(len(killed["calls"]), 1)
+        self.assertEqual(killed["calls"][0]["cause"], b"void")
+        self.assertEqual(killed["fly"], (1, 1))
+        plain = self.run_stub(b"hello")
+        self.assertEqual(plain["end"], "resume")

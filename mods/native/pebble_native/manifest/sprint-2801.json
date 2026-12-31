@@ -1,0 +1,52 @@
+[
+  {
+    "id": "sprint.speed",
+    "mod": "sprint",
+    "hook_va": "0x1403E6286",
+    "original": "e8b59dfdff",
+    "entry": "call",
+    "resume_va": "0x1403E628B",
+    "trampoline_export": "PEBBLE_TRAMP_SPRINT_SPEED_2801",
+    "slots": {
+      "PEBBLE_SPRINT_FORWARD_OFFSET": "0x10250",
+      "PEBBLE_SPRINT_REALM_OFFSET": "0x40D0"
+    },
+    "exclude_patches": [],
+    "builds": ["2801"],
+    "description": "2801 sprint (double-tap forward runs faster): the game's own call of its movement-speed function 0x1403c0040 in the world tick (0x1403d5970..0x140413049) at 0x1403e6286, `mov rcx,r15; mov dl,1; call`; resume 0x1403e628b is the store of the result at client+0x1bcf4 (`movss [r15+0x1bcf4],xmm0`, second at +0x1bcf8). The Rust handler makes that call itself - fn(client, true) -> (speed, second), the client's own Rust ABI - and answers it with the speed times the sprint factor while the player is sprinting (two starts of the game's own forward input at client+0x10250 within 300 ms; held keeps it, released ends it) and the game's values otherwise, so hub_speed's Hall factor still applies on top. Default rule '100 = 150, 200 = 250': half the game's own speed is added to what the tick stores (the realm slot at client+0x40D0 is read exactly as hub_speed reads it; in the Hall the factor is 1.25 under its x2); PEBBLE_SPRINT_MODE = 1 is +50 % of the stored speed (200 = 300). Nothing is displaced: the launcher's 5-byte call replaces the game's call, and the hook has no Python stub to supersede."
+  },
+  {
+    "id": "sprint.walk",
+    "mod": "sprint",
+    "hook_va": "0x1400897A5",
+    "original": "f30f10057b25de02",
+    "entry": "call",
+    "resume_va": "0x1400897AD",
+    "client_register": "rsi",
+    "trampoline_export": "PEBBLE_TRAMP_SPRINT_WALK_2801",
+    "slots": {
+      "PEBBLE_SPRINT_FORWARD_OFFSET": "0x10250",
+      "PEBBLE_SPRINT_REALM_OFFSET": "0x40D0"
+    },
+    "exclude_patches": [],
+    "builds": ["2801"],
+    "description": "2801 sprint movement (walking) at 0x1400897a5 inside the walking function 0x140087f30..0x140089c6f (same 8 pushes + sub rsp,0x188 prologue as 2301), the client struct is in rsi: `movss xmm0, dword ptr [rip + 0x2de257b]` (f3 0f 10 05 7b 25 de 02, 8 bytes), loading the 4.4 walking target-speed constant at 0x142e6bd28 (0x1400897ad + 0x02de257b); resume 0x1400897ad is `mulss xmm7, xmm0`. The handler reads the original constant from the loaded executable, writes 4.4 x PEBBLE_SPRINT_MOVE_FACTOR (default 1.5 -> 6.6) into the saved xmm0 on a sprint tick, else 4.4, and returns ACTION_RETURN. The site is used with the `call` shape because the displaced instruction is RIP-relative and native_mods.check_displaced refuses rip-relative streams for `jmp` entries: the launcher writes a 5-byte call and nop-pads the remaining 3 bytes, so the trampoline's ret lands on the padding and falls through to resume_va. Never scales stored velocity or jump power (client+0x1bcf8). Counters PEBBLE_SPRINT_DBG_WALK_*; switch PEBBLE_SPRINT_MOVE_FACTOR (f32 bits, default 1.5), PEBBLE_SPRINT_ENABLED (default 1)."
+  },
+  {
+    "id": "sprint.fly",
+    "mod": "sprint",
+    "hook_va": "0x1403E852D",
+    "original": "f30f100d1b9ba902",
+    "entry": "call",
+    "resume_va": "0x1403E8535",
+    "client_register": "rax",
+    "trampoline_export": "PEBBLE_TRAMP_SPRINT_FLY_2801",
+    "slots": {
+      "PEBBLE_SPRINT_FORWARD_OFFSET": "0x10250",
+      "PEBBLE_SPRINT_REALM_OFFSET": "0x40D0"
+    },
+    "exclude_patches": [],
+    "builds": ["2801"],
+    "description": "2801 sprint movement (flying) at 0x1403e852d inside the fly branch of the world tick 0x1403d5970..0x140413049, the client struct is in rax on 2801 (2301: rdi; the handler ignores the client argument and uses its pinned client): `movss xmm1, dword ptr [rip + 0x2a99b1b]` (f3 0f 10 0d 1b 9b a9 02, 8 bytes), loading the per-step dt constant 1/60 at 0x142e82050 (0x1403e8535 + 0x02a99b1b); resume 0x1403e8535 is `movshdup xmm3, xmm2`, then dt is consumed by mulss at 0x1403e8539, 0x1403e8545 and 0x1403e854d for the whole x/y/z displacement. The handler reads the original constant from the loaded executable, writes dt x PEBBLE_SPRINT_MOVE_FACTOR (default 1.5 -> 0.025) into the saved xmm1 on a sprint tick when PEBBLE_SPRINT_FLY is on (default 1), else dt, and returns ACTION_RETURN. The site is used with the `call` shape because the displaced instruction is RIP-relative and native_mods.check_displaced refuses rip-relative streams for `jmp` entries: the launcher writes a 5-byte call and nop-pads the remaining 3 bytes, so the trampoline's ret lands on the padding and falls through to resume_va. Never scales stored velocity or jump power (client+0x1bcf8). Counters PEBBLE_SPRINT_DBG_FLY_*; switches PEBBLE_SPRINT_MOVE_FACTOR (f32 bits, default 1.5), PEBBLE_SPRINT_FLY (default 1), PEBBLE_SPRINT_ENABLED (default 1)."
+  }
+]

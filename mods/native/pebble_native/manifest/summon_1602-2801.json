@@ -1,0 +1,10 @@
+[
+  {
+    "id": "summon_1602.dot_s",
+    "mod": "summon-1602",
+    "entry": "jmp",
+    "explicit_only": true,
+    "builds": ["2801"],
+    "description": "PARKED on 2801: no 2801 hook site is confirmed. The drift tool's unique context match 0x14004B6DC is NOT the 2801 twin of the 1602 `mov rcx,r15; mov rdx,rdi` chat hook: 0x14004B6DC is mid-instruction (byte 3 of `lea rdi,[rsp+0x28]` at 0x14004B6D9) inside sub_14004B6D0 (`push rsi; push rdi; sub rsp,0x48; mov rsi,rcx; lea rdi,[rsp+0x28]; mov rcx,rdi; call 0x14151dba0; mov rcx,rdi; mov rdx,rsi; call 0x141562a10; test rax,rax ...`), not a mov-rcx-r15/mov-rdx-rdi before a dispatcher call. The Rust summon_1602 constants stay on 1602 and this entry deliberately carries no hook_va/original/resume_va so `--native-mods all` skips it (explicit_only) and naming it fails in hook_entry instead of patching the wrong code. The 2801 Python mod (mods/clientside/src/summon_1602.py BUILDS['2801']) is the working path; un-park this entry only once the real 2801 site is found and the Rust handler gets its 2801 constants."
+  }
+]

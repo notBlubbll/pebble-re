@@ -1,0 +1,39 @@
+[
+  {
+    "id": "slash_prefix.router",
+    "default": true,
+    "mod": "slash-prefix",
+    "hook_va": "0x14008A3AB",
+    "original": "4889c64889d7",
+    "entry": "jmp",
+    "resume_va": "0x14008A3B1",
+    "skip_va": "0x14008A466",
+    "original_export": "PEBBLE_ORIGINAL_SLASH_PREFIX_ROUTER_2801",
+    "skip_export": "PEBBLE_SKIP_SLASH_PREFIX_ROUTER_2801",
+    "trampoline_export": "PEBBLE_TRAMP_SLASH_PREFIX_ROUTER_2801",
+    "exclude_patches": [
+      ["slash-prefix", "slash-we-replace"],
+      ["slash-prefix", "slash-we-replace-hook"]
+    ],
+    "builds": ["2801"],
+    "description": "2801 mid-function hook at 0x14008A3AB (mov rsi,rax; mov rdi,rdx at the chat-submit chain 0x14008A310; 2301: 0x140078F0B in 0x140078E70, delta +0x114A0). The //replace, //copy and //paste tokens (shifted to one slash by the main stub) are matched case-insensitively and must end at NUL, space or tab; a hit rewrites the leading '/' to '.' and jumps to the chat path 0x14008A466, every other command replays the displaced pair and resumes at 0x14008A3B1. Same launch-mode caveat as 1602: the handler has no server-routing variant, so select it only in local routing."
+  },
+  {
+    "id": "slash_prefix.tick",
+    "default": true,
+    "mod": "slash-prefix",
+    "hook_va": "0x1403E629D",
+    "original": "498b8f489b0100",
+    "entry": "jmp",
+    "resume_va": "0x1403E62A4",
+    "skip_va": "0x1403E62A4",
+    "original_export": "PEBBLE_ORIGINAL_SLASH_PREFIX_TICK_2801",
+    "skip_export": "PEBBLE_SKIP_SLASH_PREFIX_TICK_2801",
+    "trampoline_export": "PEBBLE_TRAMP_SLASH_PREFIX_TICK_2801",
+    "exclude_patches": [
+      ["slash-prefix", "tick-hook"]
+    ],
+    "builds": ["2801"],
+    "description": "2801 mid-function hook at 0x1403E629D (mov rcx,[r15+0x19b48], client in r15; 2301: 0x14034281F mov rcx,[r15+0x1950]). The per-tick /hub, /hall and /edit arrival snap: a realm dword of 1 (client+0x40D0; 2301: 0xB510) arms the Hub flag (0 outside the Hall, 1 our Hub, 2 the real Hall), a nonzero bounded pending counter drains and snaps the player once to the Hall spawn (position +0x1BC50, previous +0x1BC5C, velocity +0x1BC68, yaw +0x1BC74, pitch +0x1BC78) unless already standing on it; in the Hub dimension (realm 2, key zhub at client+0x40E0/+0x40E8) an armed counter snaps once and drains. It shares the Python helper data block at 0x14372DECC (spawn +0x00, pending +0x0C, flag +0x0E). The 2801 helper is one re-split instruction stream, so only tick-hook is superseded; the arm/guard code stays in the chat stub."
+  }
+]

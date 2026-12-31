@@ -1,0 +1,43 @@
+| slash-prefix | map-xdata-padding | 0x140000230 | not_found |  | no normalized match in the new image (bytes changed) |
+| slash-prefix | xdata-executable | 0x14000024c | unchanged |  | original bytes at the recorded VA |
+| slash-prefix | stub | 0x143419eb8 | cave | 0x143419eb8 | zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x143419eb8 is not zero |
+| slash-prefix | map-idata-padding | 0x140000280 | unchanged |  | original bytes at the recorded VA |
+| slash-prefix | idata-executable | 0x14000029c | unchanged |  | original bytes at the recorded VA |
+| slash-prefix | spawn-stub | 0x1434202fc | cave | 0x1434202fc | zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x1434202fc is not zero |
+| slash-prefix | gold-stub | 0x14342035c | cave | 0x14342035c | zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x14342035c is not zero |
+| slash-prefix | map-rsrc-padding | 0x1400002d0 | unchanged |  | original bytes at the recorded VA |
+| slash-prefix | rsrc-executable | 0x1400002ec | unchanged |  | original bytes at the recorded VA |
+| slash-prefix | pdata-executable | 0x140000224 | unchanged |  | original bytes at the recorded VA |
+| slash-prefix | local-command-scan | 0x14322c400 | cave | 0x14322c400 | zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x14322c400 is not zero |
+| slash-prefix | local-miss-router | 0x14322c474 | cave | 0x14322c474 | zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x14322c474 is not zero |
+| slash-prefix | local-command-router | 0x143419f38 | cave | 0x143419f38 | zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x143419f38 is not zero |
+| slash-prefix | chat-route-stub | 0x143419f52 | cave | 0x143419f52 | zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x143419f52 is not zero |
+| slash-prefix | chat-route-hook | 0x14004d230 | not_found |  | no normalized match in the new image (bytes changed) |
+| slash-prefix | decline-mark-stub | 0x14344aaee | cave | 0x14344aaee | zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x14344aaee is not zero |
+| slash-prefix | decline-mark-hook | 0x140078fce | moved | 0x14008a46e | 8 normalized matches; context k-mer vote 2/10 placed it here |
+| slash-prefix | decline-call-stub | 0x14344ab26 | cave | 0x14344ab26 | zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x14344ab26 is not zero |
+| slash-prefix | decline-call-hook | 0x14004d243 | ambiguous | 0x14000117b, 0x14000116c, 0x140001160 | 8 normalized matches, no anchor disambiguated them; mod delta +0x0 is not a candidate |
+| slash-prefix | dispatch-decline-stub | 0x1434211d0 | cave | 0x1434211d0 | zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x1434211d0 is not zero |
+| slash-prefix | dispatch-decline-hook | 0x1403ff380 | moved | 0x1404b0020 | 8 normalized matches; context k-mer vote 7/10 placed it here |
+| slash-prefix | worldedit-stub | 0x143430580 | cave | 0x143430580 | zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x143430580 is not zero |
+| slash-prefix | slash-we-replace | 0x14344af38 | cave | 0x14344af38 | zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x14344af38 is not zero |
+| slash-prefix | slash-we-replace-hook | 0x140078f0b | moved | 0x14008a3ab | unique normalized match (0 relocating field(s)); disambiguated by string anchor |
+| slash-prefix | hub-trampoline | 0x14344afaa | cave | 0x14344afaa | zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x14344afaa is not zero |
+| slash-prefix | clear-stub | 0x14344aeb0 | cave | 0x14344aeb0 | zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x14344aeb0 is not zero |
+| slash-prefix | spawn-helper-0 | 0x1434204fc | cave | 0x1434204fc | zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x1434204fc is not zero |
+| slash-prefix | spawn-helper-1 | 0x143419f64 | cave | 0x143419f64 | zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x143419f64 is not zero |
+| slash-prefix | spawn-helper-2 | 0x14344ab76 | cave | 0x14344ab76 | zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x14344ab76 is not zero |
+| slash-prefix | spawn-helper-3 | 0x143420361 | cave | 0x143420361 | zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x143420361 is not zero |
+| slash-prefix | spawn-helper-4 | 0x1426bf990 | cave | 0x1426bf990 | zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x1426bf990 is not zero |
+| slash-prefix | spawn-helper-5 | 0x142e39394 | unchanged |  | zero-fill cave: still mapped and still zero (weak: bytes carry no identity) |
+| slash-prefix | spawn-helper-6 | 0x14322c480 | cave | 0x14322c480 | zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x14322c480 is not zero |
+| slash-prefix | spawn-helper-7 | 0x1434305df | cave | 0x1434305df | zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x1434305df is not zero |
+| slash-prefix | spawn-helper-8 | 0x142626cb0 | cave | 0x142626cb0 | zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x142626cb0 is not zero |
+| slash-prefix | spawn-helper-9 | 0x14344acec | cave | 0x14344acec | zero-fill cave is no longer free at the recorded VA; cannot be byte-matched - use the mod delta; the shifted address 0x14344acec is not zero |
+| slash-prefix | spawn-helper-10 | 0x142e39324 | unchanged |  | zero-fill cave: still mapped and still zero (weak: bytes carry no identity) |
+| slash-prefix | tick-hook | 0x14034281f | not_found |  | no normalized match in the new image (bytes changed) |
+| slash-prefix | hook | 0x140078eed | ambiguous | 0x14000117b, 0x14000116c, 0x140001160 | 8 normalized matches, no anchor disambiguated them; mod delta +0x0 is not a candidate |
+| pose-motion | pose-motion-branch | 0x1403ff174 | moved | 0x1404afe14 | 8 normalized matches; context k-mer vote 4/10 placed it here |
+| chat-channels | channel-chat-send-branch | 0x14004f42a | ambiguous | 0x14006193b, 0x14006192d, 0x1400618b9 | 8 normalized matches, no anchor disambiguated them |
+| slash-prefix | slash_prefix.router | 0x140078f0b | ambiguous | 0x142da9e9f, 0x142d82ac6, 0x142d82813 | 8 normalized matches, no anchor disambiguated them |
+| slash-prefix | slash_prefix.tick | 0x14034281f | not_found |  | no normalized match in the new image (bytes changed) |

@@ -43,6 +43,16 @@ BUILDS = {
         "CHAT_BRANCH_VA": 0x14004F42A,
         "CHAT_BRANCH_ORIGINAL": bytes.fromhex("0f8451220000"),  # je 0x140051681
     },
+    # Build 2801: the same send-path branch in the chat-input function
+    # 0x140056BE0 (2301: 0x140049BB0; the 2301 site `cmp byte [rdi+0x112a2],0`
+    # at 0x14004F423 is `cmp byte [rdi+0xe398],0` at 0x14005F3C9), `je
+    # 0x1400628C2`.  The latch moved 0x112a2 -> 0xe398 (checked at both
+    # 0x14005824D and 0x14005F3C9, as on 2301 at 0x14004B2C0 / 0x14004F423).
+    "2801": {
+        "SOURCE_SHA256": "bd189af2a4daf80ffc9438abb5ca89fd76e6cafe72d05a10aeab9f0f7aa7d8d2",
+        "CHAT_BRANCH_VA": 0x14005F3D0,
+        "CHAT_BRANCH_ORIGINAL": bytes.fromhex("0f84ec340000"),  # je 0x1400628C2
+    },
     "2001": {
         "SOURCE_SHA256": _2001_SHA256,
         "CHAT_BRANCH_VA": 0x14004FBBC,

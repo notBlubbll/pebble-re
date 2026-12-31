@@ -42,6 +42,15 @@ through 0x140a889a0 (manager client+0x18ab8, kinds 3..8).  Build 2103
 (client+0x4c0 / client+0xf820 / client+0x19d3c), 0x1407a1af0
 (client+0x6a48), and the critter spawner 0x140b57440 (client+0x186e8).
 See docs/builds/2001/mob-spawn.md and docs/builds/2103/mob-spawn.md.
+
+Build 2801 (``BUILDS["2801"]``) re-links the same local-command handler:
+mob spawner 0x1411bac70 (client+0x4c0 container / client+0x10af0 registry /
+position client+0x1bc50), send 0x141514a50 (client+0x3ec0 connection, Ping
+discriminant 0x85), critter spawner 0x14213d410 (manager client+0x19b68).
+The 2801 critter kinds are shifted by +0x3F (3 -> 0x42 ... 8 -> 0x47), so the
+2801 name table encodes ``0x80 | kind`` with the shifted kinds.  Rows and
+routers come from slash-prefix's 2801 table.  The 2801 native hook is parked
+(no confirmed chat-chain site); see docs/builds/2801/pins-styled.md.
 """
 import hashlib
 import struct
@@ -96,13 +105,15 @@ _PREFIX = bytes.fromhex(
 _OLD_FALLBACK = 0x14262E2C5
 
 
-def make_table():
+def make_table(critter_shift=0):
+    """The name table; 2801 shifts the critter kinds by +0x3F (3 -> 0x42)."""
     table = bytearray()
     for kind, name in NAMES:
         raw = name.encode("ascii")
         table += bytes((len(raw), kind)) + raw
     for kind, name in CRITTER_NAMES:
         raw = name.encode("ascii")
+        kind = (kind + critter_shift) & 0x7F
         table += bytes((len(raw), 0x80 | kind)) + raw
     table += b"\x00"
     return bytes(table)
@@ -498,7 +509,72 @@ def _values_2301():
 
 _STUB_2301 = _build_handler(_2301_STUB, _values_2301())
 
+# --------------------------------------------------------------------------- #
+# Build 2801 - the same local-command handler, re-linked.  Rows and routers
+# come from slash-prefix's 2801 table.  Mob kinds are unchanged (the 2801 mob
+# spawner switches on 0x1a, 0, 8, 9, ...); critter kinds moved +0x3F
+# (0x14213D410: `kind >= 0x3f ? kind - 0x3f : 0x11`, 3 -> 0x42 .. 8 -> 0x47),
+# so this build's name table encodes 0x80 | (kind + 0x3F).
+# --------------------------------------------------------------------------- #
+_2801_SHA256 = "bd189af2a4daf80ffc9438abb5ca89fd76e6cafe72d05a10aeab9f0f7aa7d8d2"
+_2801_STUB = 0x1437455E8          # rdata_block 0x143745391 + 0x257
+_2801_TABLE = 0x14372E243         # rdata_summon_table 0x14372E238 + 0xB
+_2801_SPAWN = 0x1411BAC70
+_2801_SEND = 0x141514A50           # message 0x150 bytes; offsets 0x5f40 -> 0x2f80,
+                                    # 0xbed3 -> 0xd389 inside it
+_2801_CONTAINER = 0x4C0
+_2801_REGISTRY = 0x10AF0          # 2301 0x3A80
+_2801_POSITION = 0x1BC50          # 2301 0x19EF4
+_2801_CONNECTION = 0x3EC0         # 2301 0xB258
+_2801_PING = 0x85                  # ClientMessage arm 130 (`ping`) + 3; decoded from the
+                                    # serializer arm table 0x14372FC1C at 0x141ED9992
+_2801_CRITTER_SPAWN = 0x14213D410
+_2801_CRITTER_MANAGER = 0x19B68   # 2301 0x18910
+_2801_CRITTER_SHIFT = 0x3F
+
+
+def _make_table_2801():
+    return make_table(_2801_CRITTER_SHIFT)
+
+
+def _values_2801():
+    from . import builds
+    from . import slash_prefix_1207 as slash
+
+    table = builds.mod_table(slash, "2801", "slash-prefix")
+    if table is None:
+        raise ValueError("slash-prefix has no 2801 table")
+    return {"STUB": _2801_STUB, "TABLE": _2801_TABLE, "SPAWN": _2801_SPAWN,
+            "SEND": _2801_SEND, "CONTAINER": _2801_CONTAINER,
+            "REGISTRY": _2801_REGISTRY, "POSITION": _2801_POSITION,
+            "CONNECTION": _2801_CONNECTION, "PING": _2801_PING,
+            "CRITTER_SPAWN": _2801_CRITTER_SPAWN,
+            "CRITTER_MANAGER": _2801_CRITTER_MANAGER,
+            "SHARED_ROUTER": table.SHARED_ROUTER_ADDRESS,
+            "MISS_ROUTER": table.MISS_ROUTER_ADDRESS}
+
+
+_STUB_2801 = _build_handler(_2801_STUB, _values_2801())
+
 BUILDS = {
+    "2801": {
+        "SOURCE_SHA256": _2801_SHA256,
+        "STUB_ADDRESS": _2801_STUB,
+        "STUB": _STUB_2801,
+        "TABLE_ADDRESS": _2801_TABLE,
+        "SPAWN": _2801_SPAWN,
+        "SEND": _2801_SEND,
+        "CONTAINER_OFFSET": _2801_CONTAINER,
+        "REGISTRY_OFFSET": _2801_REGISTRY,
+        "POSITION_OFFSET": _2801_POSITION,
+        "CONNECTION_OFFSET": _2801_CONNECTION,
+        "PING_VARIANT": _2801_PING,
+        "make_table": _make_table_2801,
+        "LOCAL_ROWS": (
+            (_SLASH_LOCAL_ROWS["summon"], b"summon", _2801_STUB),
+            (_SLASH_LOCAL_ROWS["s"], b"s", _2801_STUB),
+        ),
+    },
     "2301": {
         "SOURCE_SHA256": _2301_SHA256,
         "STUB_ADDRESS": _2301_STUB,

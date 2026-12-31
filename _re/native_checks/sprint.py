@@ -50,6 +50,23 @@ FLY_HOOK_VA = 0x1403489CC
 FLY_RESUME_VA = 0x1403489D4
 FLY_CONST_VA = 0x1426D55D0
 FLY_ORIGINAL = "f30f100dfccb3802"
+
+# Build 2801 sites (the world tick 0x1403d5970..0x140413049, the walking
+# function 0x140087f30..0x140089c6f and the speed function 0x1403c0040).
+SPEED_HOOK_VA_2801 = 0x1403E6286
+SPEED_RESUME_VA_2801 = 0x1403E628B
+SPEED_FN_VA_2801 = 0x1403C0040
+SPEED_STAT_OFFSET_2801 = 0x1BCF4
+WALK_HOOK_VA_2801 = 0x1400897A5
+WALK_RESUME_VA_2801 = 0x1400897AD
+WALK_CONST_VA_2801 = 0x142E6BD28
+WALK_ORIGINAL_2801 = "f30f10057b25de02"
+FLY_HOOK_VA_2801 = 0x1403E852D
+FLY_RESUME_VA_2801 = 0x1403E8535
+FLY_CONST_VA_2801 = 0x142E82050
+FLY_ORIGINAL_2801 = "f30f100d1b9ba902"
+FORWARD_OFFSET_2801 = 0x10250
+REALM_OFFSET_2801 = 0x40D0
 COUNTER_COUNT = 12
 
 
@@ -270,9 +287,9 @@ FLY_CASES = _move_cases(1, FLY_DT)
 # The hook sites: Rust constants, manifest and the 2301 executable agree.
 # --------------------------------------------------------------------------- #
 
-def _exe_reader():
-    exe = builds.by_id("2301").find_exe()
-    assert exe is not None, "the 2301 executable is not installed"
+def _exe_reader(build="2301"):
+    exe = builds.by_id(build).find_exe()
+    assert exe is not None, f"the {build} executable is not installed"
     import pefile
     pe = pefile.PE(str(exe), fast_load=True)
     base = pe.OPTIONAL_HEADER.ImageBase
@@ -341,6 +358,73 @@ def _expected_addresses():
     return out
 
 
+def _expected_addresses_2801():
+    """The 2801 sites: Rust constants, manifest and the 2801 exe agree."""
+    hooks = {hook["id"]: hook for hook in native_mods.load_manifest(build="2801")["hooks"]}
+    read = _exe_reader("2801")
+    for hook_id in (SPEED_HOOK_ID, WALK_HOOK_ID, FLY_HOOK_ID):
+        hook = hooks[hook_id]
+        assert hook.get("mod") == "sprint", hook_id
+        assert hook.get("builds") == ["2801"], hook_id
+        slots = hook.get("slots", {})
+        # The manifest writes the numbers in upper case ("0x40D0"); compare as
+        # integers, like _native_2801 reads them.
+        assert int(slots.get("PEBBLE_SPRINT_FORWARD_OFFSET", "0"), 16) == FORWARD_OFFSET_2801, hook_id
+        assert int(slots.get("PEBBLE_SPRINT_REALM_OFFSET", "0"), 16) == REALM_OFFSET_2801, hook_id
+
+    speed = hooks[SPEED_HOOK_ID]
+    hook_va = int(speed["hook_va"], 16)
+    assert hook_va == SPEED_HOOK_VA_2801, f"{hook_va:#x}"
+    raw = read(hook_va, 5)
+    assert raw.hex() == speed["original"] == "e8b59dfdff"
+    assert raw[0] == 0xE8 and speed["entry"] == "call"
+    assert int(speed["resume_va"], 16) == SPEED_RESUME_VA_2801 == hook_va + len(raw)
+    speed_fn = hook_va + 5 + struct.unpack_from("<i", raw, 1)[0]
+    assert speed_fn == SPEED_FN_VA_2801, f"{speed_fn:#x}"
+    # The speed store that follows: movss [r15+0x1bcf4], xmm0
+    assert read(hook_va + 5, 9).hex() == "f3410f1187f4bc0100", "speed store"
+    out = {"hook": hook_va, "speed_fn": speed_fn}
+
+    def move_site(hook_id, prefix, expected_va, expected_resume, expected_const,
+                   expected_original, expected_value):
+        hook = hooks[hook_id]
+        assert hook["entry"] == "call", hook_id
+        assert hook.get("builds") == ["2801"], hook_id
+        va = int(hook["hook_va"], 16)
+        assert va == expected_va, f"{hook_id}: {va:#x}"
+        assert hook["original"] == expected_original, hook_id
+        raw = read(va, 8)
+        assert raw.hex() == hook["original"], f"exe has {raw.hex()}, manifest {hook['original']}"
+        assert raw[:3] == bytes.fromhex("f30f10"), f"{hook_id}: not a movss load"
+        assert raw[3] & 0xC7 == 0x05, f"{hook_id}: not RIP-relative"
+        xmm = (raw[3] >> 3) & 7
+        resume = int(hook["resume_va"], 16)
+        assert resume == expected_resume == va + len(raw), hook_id
+        disp = struct.unpack_from("<i", raw, 4)[0]
+        const = va + len(raw) + disp
+        assert const == expected_const, f"{hook_id}: {const:#x}"
+        const_bits = struct.unpack("<I", read(const, 4))[0]
+        assert const_bits == bits(expected_value), f"{hook_id}: {const_bits:#x}"
+        out[f"{prefix}_hook"] = va
+        out[f"{prefix}_resume"] = resume
+        out[f"{prefix}_const"] = const
+        out[f"{prefix}_const_value"] = const_bits
+        out[f"{prefix}_xmm"] = xmm
+
+    move_site(WALK_HOOK_ID, "walk", WALK_HOOK_VA_2801, WALK_RESUME_VA_2801,
+              WALK_CONST_VA_2801, WALK_ORIGINAL_2801, WALK_SPEED)
+    move_site(FLY_HOOK_ID, "fly", FLY_HOOK_VA_2801, FLY_RESUME_VA_2801,
+              FLY_CONST_VA_2801, FLY_ORIGINAL_2801, FLY_DT)
+    assert out["walk_xmm"] == 0 and out["fly_xmm"] == 1
+    out["forward_offset"] = int(
+        hooks[WALK_HOOK_ID]["slots"]["PEBBLE_SPRINT_FORWARD_OFFSET"], 16)
+    assert out["forward_offset"] == FORWARD_OFFSET_2801
+    out["realm_offset"] = int(
+        hooks[WALK_HOOK_ID]["slots"]["PEBBLE_SPRINT_REALM_OFFSET"], 16)
+    assert out["realm_offset"] == REALM_OFFSET_2801
+    return out
+
+
 def _native_addresses(dll):
     lib = ctypes.WinDLL(str(dll))
 
@@ -373,6 +457,39 @@ def _native_addresses(dll):
     return run
 
 
+def _native_addresses_2801(dll):
+    lib = ctypes.WinDLL(str(dll))
+
+    def read64(name):
+        return ctypes.cast(getattr(lib, name), ctypes.POINTER(ctypes.c_uint64))[0]
+
+    def read32(name):
+        return ctypes.cast(getattr(lib, name), ctypes.POINTER(ctypes.c_uint32))[0]
+
+    def run():
+        for name in ("PEBBLE_TRAMP_SPRINT_SPEED_2801", "PEBBLE_TRAMP_SPRINT_WALK_2801",
+                     "PEBBLE_TRAMP_SPRINT_FLY_2801"):
+            assert read64(name) != 0, f"{name} is null"
+        return {
+            "hook": read64("PEBBLE_SPRINT_HOOK_VA_2801"),
+            "speed_fn": read64("PEBBLE_SPRINT_SPEED_FN_VA_2801"),
+            "walk_hook": read64("PEBBLE_SPRINT_WALK_HOOK_VA_2801"),
+            "walk_resume": read64("PEBBLE_SPRINT_WALK_RESUME_VA_2801"),
+            "walk_const": read64("PEBBLE_SPRINT_WALK_CONST_VA_2801"),
+            "walk_const_value": read32("PEBBLE_SPRINT_WALK_CONST_VALUE_2801"),
+            "walk_xmm": read64("PEBBLE_SPRINT_WALK_REGISTER_2801"),
+            "fly_hook": read64("PEBBLE_SPRINT_FLY_HOOK_VA_2801"),
+            "fly_resume": read64("PEBBLE_SPRINT_FLY_RESUME_VA_2801"),
+            "fly_const": read64("PEBBLE_SPRINT_FLY_CONST_VA_2801"),
+            "fly_const_value": read32("PEBBLE_SPRINT_FLY_CONST_VALUE_2801"),
+            "fly_xmm": read64("PEBBLE_SPRINT_FLY_REGISTER_2801"),
+            "forward_offset": read64("PEBBLE_SPRINT_FORWARD_OFFSET_2801"),
+            "realm_offset": read64("PEBBLE_SPRINT_REALM_OFFSET_2801"),
+        }
+
+    return run
+
+
 HOOKS = {
     "sprint.speed@2301": {
         "cases": CASES,
@@ -400,5 +517,33 @@ HOOKS = {
         "compare": ("hook", "speed_fn", "walk_hook", "walk_resume", "walk_const",
                     "walk_const_value", "walk_xmm", "fly_hook", "fly_resume",
                     "fly_const", "fly_const_value", "fly_xmm", "forward_offset"),
+    },
+    "sprint.speed@2801": {
+        "cases": CASES,
+        "expected": _expected,
+        "native": _native,
+        "compare": ("sprinting", "presses", "starts", "forward", "speed", "stored",
+                    "second"),
+    },
+    "sprint.walk@2801": {
+        "cases": WALK_CASES,
+        "expected": _expected_move,
+        "native": _native_move,
+        "compare": ("sprinting", "value", "walk_calls", "walk_taken", "walk_passed"),
+    },
+    "sprint.fly@2801": {
+        "cases": FLY_CASES,
+        "expected": _expected_move,
+        "native": _native_move,
+        "compare": ("sprinting", "value", "fly_calls", "fly_taken", "fly_passed"),
+    },
+    "sprint.addresses@2801": {
+        "cases": [("hook sites and constants",)],
+        "expected": _expected_addresses_2801,
+        "native": _native_addresses_2801,
+        "compare": ("hook", "speed_fn", "walk_hook", "walk_resume", "walk_const",
+                    "walk_const_value", "walk_xmm", "fly_hook", "fly_resume",
+                    "fly_const", "fly_const_value", "fly_xmm", "forward_offset",
+                    "realm_offset"),
     },
 }

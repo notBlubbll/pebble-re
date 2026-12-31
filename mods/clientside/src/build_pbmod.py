@@ -199,7 +199,7 @@ def god_mode(source, build=None):
     patches = [
         {"name": "stub", "va": bridge.STUB_ADDRESS,
          "original": bytes(len(stub)), "patch": stub,
-         **({"mapped": True} if target.id == "2301" and _mapped_tail(pe, bridge.STUB_ADDRESS) else {})},
+         **({"mapped": True} if target.id in ("2301", "2801") and _mapped_tail(pe, bridge.STUB_ADDRESS) else {})},
         {"name": "chat-hook", "va": bridge.CHAT_HOOK,
          "original": bridge.CHAT_ORIGINAL,
          "patch": bridge.make_chat_jump(bridge.STUB_ADDRESS)},
@@ -235,6 +235,22 @@ def _mapped_tail(pe, va):
     return False
 
 
+def _past_raw(pe, va, size):
+    """True when ``[va, va + size)`` reaches past its section's raw data.
+
+    The bytes past the raw end exist only in memory (the loader maps the
+    section's last page up to the page boundary), so a patch that covers them
+    cannot be checked - or written - in the file.
+    """
+    rva = va - pe.OPTIONAL_HEADER.ImageBase
+    for section in pe.sections:
+        mapped = max(section.SizeOfRawData,
+                     (section.Misc_VirtualSize + 0xFFF) & ~0xFFF)
+        if section.VirtualAddress <= rva < section.VirtualAddress + mapped:
+            return rva + size > section.VirtualAddress + section.SizeOfRawData
+    return False
+
+
 def slash_prefix(source, worldedit_routing="local", build=None):
     """Package the `/` custom-command prefix hook, `/spawn` and Hall spawn helper."""
     import pefile
@@ -264,19 +280,29 @@ def slash_prefix(source, worldedit_routing="local", build=None):
     we_stub = bridge.make_we_stub()
     replace_stub = bridge.make_replace_stub(worldedit_routing)
     helper = bridge.make_helper(bridge.load_hall_spawn())
+    # 2801 leaves only 0x1C file-backed bytes of `.xdata`; the main stub
+    # continues into the mapped page tail of the `xdata_padding` cave family
+    # (0x21C usable), so it is written by VA in memory mode only.
+    xstub_mapped = False
+    if target.id == "2801":
+        from . import caves
+        family = caves.cave("2801", "xdata_padding")
+        if family.va != bridge.STUB_ADDRESS or len(stub) > family.size:
+            raise ValueError("2801 slash-prefix stub is not inside the xdata_padding cave")
+        xstub_mapped = len(stub) > xspare
     helper_patches = []
     if isinstance(helper, (list, tuple)):
         helper_patches = [
             {"name": f"spawn-helper-{index}", "va": va,
              "original": bytes(len(blob)), "patch": blob,
-             **({"mapped": True} if target.id == "2301" and _mapped_tail(pe, va) else {})}
+             **({"mapped": True} if target.id in ("2301", "2801") and _past_raw(pe, va, len(blob)) else {})}
             for index, (va, blob) in enumerate(helper)]
     elif len(helper) != bridge.HELPER_SIZE:
         raise ValueError("unexpected spawn helper size")
     else:
         helper_patches = [{"name": "spawn-helper", "va": bridge.HELPER_ADDRESS,
                            "original": bytes(len(helper)), "patch": helper}]
-    if len(stub) > xspare:
+    if len(stub) > xspare and not xstub_mapped:
         raise ValueError("slash-prefix stub does not fit .xdata padding")
     if len(spawn_stub) + len(gold_stub) > ispare:
         raise ValueError("slash-prefix spawn/gold stubs do not fit .idata padding")
@@ -295,13 +321,22 @@ def slash_prefix(source, worldedit_routing="local", build=None):
             + len(spawn_stub) != bridge.GOLD_STUB_ADDRESS):
         raise ValueError("unexpected gold stub address")
     extra_patches = []
-    if target.id in ("2001", "2103", "2301"):
+    if target.id in ("2001", "2103", "2301", "2801"):
         scan = bridge.LOCAL_SCAN
         # A slot in a section's mapped zero tail has no file bytes: pbmod only
         # accepts it in memory mode when the patch is flagged `mapped` (2301's
-        # .pdata spare is 0x70 file-backed, the rest is the mapped page tail).
+        # .pdata spare is 0x70 file-backed, the rest is the mapped page tail;
+        # 2801 keeps the same scheme).
         scan_mapped = _mapped_tail(pe, bridge.LOCAL_SCAN_ADDRESS)
         miss_mapped = _mapped_tail(pe, bridge.MISS_ROUTER_ADDRESS)
+        if target.id == "2801":
+            # 2801's `.pdata` spare is 0x30 file-backed bytes at the scan
+            # site; a row that reaches past the raw data lives in the mapped
+            # page tail and is a memory-mode patch.
+            scan_mapped = (scan_mapped
+                           or _past_raw(pe, bridge.LOCAL_SCAN_ADDRESS, len(bridge.LOCAL_SCAN)))
+            miss_mapped = (miss_mapped
+                           or _past_raw(pe, bridge.MISS_ROUTER_ADDRESS, len(bridge.MISS_ROUTER)))
         if not scan_mapped:
             scan_offset = pe.get_offset_from_rva(bridge.LOCAL_SCAN_ADDRESS - bridge.IMAGE_BASE)
             if source[scan_offset:scan_offset + len(scan)] != bytes(len(scan)):
@@ -318,14 +353,18 @@ def slash_prefix(source, worldedit_routing="local", build=None):
              "patch": struct.pack("<I", pdata.Characteristics | 0x20000000)},
             {"name": "local-command-scan", "va": bridge.LOCAL_SCAN_ADDRESS,
              "original": bytes(len(scan)), "patch": scan,
-             **({"mapped": True} if target.id == "2301" and scan_mapped else {})},
+             **({"mapped": True} if target.id in ("2301", "2801") and scan_mapped else {})},
             {"name": "local-miss-router", "va": bridge.MISS_ROUTER_ADDRESS,
              "original": bytes(len(bridge.MISS_ROUTER)), "patch": bridge.MISS_ROUTER,
-             **({"mapped": True} if target.id == "2301" and miss_mapped else {})},
+             **({"mapped": True} if target.id in ("2301", "2801") and miss_mapped else {})},
             {"name": "local-command-router", "va": bridge.SHARED_ROUTER_ADDRESS,
-             "original": bytes(len(bridge.SHARED_ROUTER)), "patch": bridge.SHARED_ROUTER},
+             "original": bytes(len(bridge.SHARED_ROUTER)), "patch": bridge.SHARED_ROUTER,
+             **({"mapped": True} if target.id in ("2301", "2801")
+                and _mapped_tail(pe, bridge.SHARED_ROUTER_ADDRESS) else {})},
             {"name": "chat-route-stub", "va": bridge.ROUTE_STUB_ADDRESS,
-             "original": bytes(len(bridge.ROUTE_STUB)), "patch": bridge.ROUTE_STUB},
+             "original": bytes(len(bridge.ROUTE_STUB)), "patch": bridge.ROUTE_STUB,
+             **({"mapped": True} if target.id in ("2301", "2801")
+                and _mapped_tail(pe, bridge.ROUTE_STUB_ADDRESS) else {})},
             {"name": "chat-route-hook", "va": bridge.ROUTE_HOOK,
              "original": bridge.ROUTE_ORIGINAL, "patch": bridge.ROUTE_HOOK_JUMP},
             {"name": "decline-mark-stub", "va": bridge.DECLINE_MARK_STUB_ADDRESS,
@@ -378,9 +417,12 @@ def slash_prefix(source, worldedit_routing="local", build=None):
             {"name": "xdata-executable", "offset": xdata.get_file_offset() + 0x24,
              "original": struct.pack("<I", xdata.Characteristics),
              "patch": struct.pack("<I", xdata.Characteristics | 0x20000000)},
-            {"name": "stub", "offset": xcave,
-             "original": source[xcave:xcave + len(stub)],
-             "patch": stub},
+            ({"name": "stub", "va": bridge.STUB_ADDRESS,
+              "original": bytes(len(stub)), "patch": stub, "mapped": True}
+             if xstub_mapped else
+             {"name": "stub", "offset": xcave,
+              "original": source[xcave:xcave + len(stub)],
+              "patch": stub}),
             {"name": "map-idata-padding", "offset": idata.get_file_offset() + 8,
              "original": struct.pack("<I", idata.Misc_VirtualSize),
              "patch": struct.pack("<I", idata.SizeOfRawData)},
@@ -757,7 +799,7 @@ def summon_1602(source, build=None):
         {"name": "name-table", "va": bridge.TABLE_ADDRESS,
          "original": bytes(len(table)), "patch": table},
     ]
-    if target.id in ("2001", "2103", "2301"):
+    if target.id in ("2001", "2103", "2301", "2801"):
         # No hook patch: slash-prefix's local-command table owns the entry and
         # this mod claims its rows (see local_rows).
         patches += local_rows(bridge, target)
@@ -1046,6 +1088,20 @@ def default_mods(source, worldedit_routing="local", extra_mods=True, environ=Non
         mods.append(mod)
     if extra_mods:
         mods += load_extra_mods(source, environ, build=target, on_skip=on_skip)
+    # Testing only: ``PEBBLE_SKIP_MODS`` (comma-separated mod names) leaves
+    # mods out of the roster, to bisect a live problem on a new build.
+    import os
+    env = os.environ if environ is None else environ
+    excluded = {name.strip() for name in env.get("PEBBLE_SKIP_MODS", "").split(",")
+                if name.strip()}
+    if excluded:
+        kept = []
+        for mod in mods:
+            if mod.get("name") in excluded:
+                print(f"skipped {mod['name']}: excluded by PEBBLE_SKIP_MODS")
+                continue
+            kept.append(mod)
+        mods = kept
     return mods
 
 

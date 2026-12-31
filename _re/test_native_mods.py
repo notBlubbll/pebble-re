@@ -749,3 +749,85 @@ class VerifySitesTests(unittest.TestCase):
         with self.assertRaisesRegex(native_mods.NativeModError,
                                     hook["id"].replace(".", "\\.")):
             native_mods.verify_sites(self.patched, self.mods, [hook])
+
+
+class Build2801OverrideTests(unittest.TestCase):
+    """The 2801 per-build override files (`manifest/<mod>-2801.json`).
+
+    An override replaces its base manifest for build 2801 (`manifest_sources`),
+    so it must stay within the base roster: every hook id it names exists in
+    the base file, a `builds` list names 2801, the displaced bytes decode, and
+    - when the crate's DLL is built - every export it needs is in the DLL.
+    These tests never launch a game.
+    """
+
+    def setUp(self):
+        directory = native_mods.MANIFEST_DIR
+        self.base = {}
+        for path in sorted(directory.glob("*.json")):
+            if not native_mods._is_per_build(path):
+                self.base[path.stem] = _read_hooks(path)
+        self.overrides = {path.name[: -len("-2801.json")]: path
+                          for path in sorted(directory.glob("*-2801.json"))}
+        if not self.overrides:
+            raise unittest.SkipTest("no manifest/<mod>-2801.json beside the crate")
+
+    def test_an_override_never_introduces_a_hook_id(self):
+        for mod, path in self.overrides.items():
+            base = self.base.get(mod)
+            if base is None:
+                continue
+            known = {hook["id"] for hook in base}
+            strangers = [hook["id"] for hook in _read_hooks(path)
+                          if hook["id"] not in known]
+            self.assertEqual(strangers, [], f"{path.name}")
+
+    def test_an_override_hook_names_build_2801(self):
+        named = 0
+        for path in self.overrides.values():
+            for hook in _read_hooks(path):
+                if hook.get("builds") is not None:
+                    named += 1
+                    self.assertIn("2801", hook["builds"], hook["id"])
+        self.assertGreater(named, 0)
+
+    def test_a_jmp_or_function_original_decodes_to_whole_instructions(self):
+        checked = 0
+        parked = 0
+        for path in self.overrides.values():
+            for hook in _read_hooks(path):
+                if "original" not in hook:
+                    # A parked entry (explicit-only, site not located on 2801).
+                    parked += 1
+                    continue
+                if hook.get("entry") in ("jmp", "function"):
+                    native_mods.check_displaced(hook["id"], hook["original"])
+                    checked += 1
+        self.assertGreater(checked, 0)
+
+    def test_a_call_entry_resumes_right_after_the_displaced_call(self):
+        for path in self.overrides.values():
+            for hook in _read_hooks(path):
+                if "original" in hook and hook.get("entry", "call") == "call":
+                    self.assertEqual(
+                        int(hook["resume_va"], 16),
+                        int(hook["hook_va"], 16) + len(hook["original"]) // 2,
+                        hook["id"])
+
+    def test_every_override_export_is_in_the_built_dll(self):
+        if not native_mods.DLL.is_file():
+            raise unittest.SkipTest(f"native mod DLL not built: {native_mods.DLL}")
+        exports = native_mods.export_rvas()
+        for path in self.overrides.values():
+            for hook in _read_hooks(path):
+                for field in ("trampoline_export", "original_export", "skip_export"):
+                    if hook.get(field):
+                        self.assertIn(hook[field], exports,
+                                      f"{hook['id']}: {field}")
+
+
+def _read_hooks(path):
+    """The hook array of one manifest file (``{"hooks": [...]}`` or a bare list)."""
+    document = json.loads(path.read_text(encoding="utf-8"))
+    hooks = document["hooks"] if isinstance(document, dict) else document
+    return [hook for hook in hooks if isinstance(hook, dict) and "id" in hook]

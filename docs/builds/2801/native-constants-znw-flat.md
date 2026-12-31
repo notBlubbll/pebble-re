@@ -1,0 +1,51 @@
+# 2801 native constants audit - flat_world, hub_backdrop, hub_preview
+
+The per-build values the 2801 manifests of `flat_world` and `hub_backdrop` set.
+Rule for both mods: a value is a manifest `slots` key read by the Rust handler
+through an exported `AtomicU64`, and **slot 0 means the 2301 constant** (the
+2301 manifests carry none of these keys, so the 2301 behaviour is unchanged).
+
+## flat_world (`native/manifest-2801.json` slots)
+
+| slot / constant | 2301 | 2801 | evidence |
+|---|---:|---:|---|
+| world size | 0x1844 | **0x1784** | `_re/offset_drift_2801.json` (353 sites) |
+| world sections ptr / len | 0xac8 / 0xad0 | **0x8a8 / 0x8b0** | the 2801 finish and writer functions and the stream generator |
+| world spawn | 0x1948 | **0x1888** | the superflat wrapper stores x/y at `rsp+0x18c8` = `rsp+0x40+0x1888` |
+| full-world stack offset | 0x3e8 | **0x3b8** | `lea r8,[rsp+0x3b8]` in the 2801 whole-world generator |
+| full seed stack offset | 0x210 | **0x1e0** | `mov [rsp+0x1e0],r14` at `0x141a81805` (2301 `mov [rsp+0x210],r14` at `0x14110c42a`) |
+| stream world stack offset | 0x2208 | **0x2128** | 2801 stream generator reads the World at `rsp+0x2128` |
+| dims world stack offset | - | **0x280** | 2801 dims generator hand-off `lea rdx,[rsp+0x280]` |
+| descriptor seed | 0x140 | **0x190** | read at descriptor `+0x190` in the 2801 dims generator `0x141ac9870` |
+| descriptor kind | 0x175 | **0x1c5** | `_re/offset_drift_2801.json` (11 sites) |
+| descriptor tag / legacy seed / key ptr / key len | 0x00 / 0x08 / 0x20 / 0x28 | unchanged | 2801 dispatcher `0x141fad241` / `0x141fad26a` |
+| client descriptor | 0x29e0 | **0xfd00** | drift map (36 sites) |
+| client test flag | 0xaf40 | **0xb4d0** | drift map |
+| client realm tag / ptr / len | 0xb510 / 0xb520 / 0xb528 | **0x40d0 / 0x40e0 / 0x40e8** | drift map (74 / 31 / 31 sites) |
+| client critter vec length | 0x18938 | **0x19bd8** | same `mov reg,[rsi+..]; test; je` shape in the 2801 tick `0x1403d5ca4` |
+| allocator / deallocator | 0x141ae8c60 / 0x141ae8c70 | **0x14228f830 / 0x14228f840** | `0x14228f830 jmp 0x142d43e10`, `0x14228f840 jmp 0x142d43e80` |
+| allocator (realloc, 2301 `0x141ae8ca0`) | - | 0x14228f870 | `0x14228f870` is a `ret` shim on 2801 |
+| superflat World mode | 0 (`rsi` = the World) | **0x40** (`rsp+0x40`) | the 2801 wrapper's World copy; `rsi` is the wrapper's own object there |
+| no-creatures site | 0x14035cd52 | **0x1403fd156** | the tick's critter update call |
+| critter tick callee | 0x1403001c0 | **0x1403a0190** | call target at `0x1403fd156` (function `0x1403a0190..0x1403a98c9`) |
+
+## hub_backdrop (`native/manifest-2801.json` slots)
+
+| slot / constant | 2301 | 2801 | evidence |
+|---|---:|---:|---|
+| finish function | 0x141912e10 | **0x141007860** | call target at the `cells` hook; reads world `+0x8a8` / `+0x8b0` (2301 `+0xac8` / `+0xad0`) |
+| writer function | 0x141923c50 | **0x141003150** | same `(world, &cell, state)` writer; world size `+0x1784`, wrap flag `+0x17a5` (2301 `+0x1844` / `+0x1860`) |
+| apply function | 0x140202250 | **0x14026e530** | `(client, effect id)` jump-table dispatch (0x142e78328) |
+| spawn offset | 0x19ffc | **0x1bd6c** | 2801 title init `*(v8 + 0x1bd6c)` (2301 `0x140065cd0` twin `0x1400739d0`) |
+| camera offset | 0x164bc | **0x17154** | same title init function |
+
+## hub_preview
+
+No constants: the mod is parked on 2801 (`manifest-2801.json` = `[]`).
+
+## Verification
+
+- `cargo test --release hub_backdrop`: 8 passed.
+- `cargo test --release flat_world`: 33 passed.
+- `_re.native_check`: hub_backdrop entries PASS (2301 and 2801); the flat_world
+  2801 entries are part of the final sweep.

@@ -94,8 +94,12 @@ class ModTableTests(unittest.TestCase):
     def test_default_build_is_the_module_itself(self):
         self.assertIs(builds.mod_table(self.module, "1602"), self.module)
 
-    def test_the_default_build_is_2301(self):
-        self.assertEqual(builds.DEFAULT_ID, "2301")
+    def test_the_default_build_is_2801(self):
+        # 2801 since 2026-12-31 (docs/builds/2801/verification.md); 2301 stays
+        # registered and fully ported for --build 2301.
+        self.assertEqual(builds.DEFAULT_ID, "2801")
+        self.assertIn("2301", builds.ids())
+        self.assertEqual(builds.by_id("2301").number, 2026122301)
         # the module's own constants are still the 1602 base table
         self.assertEqual(builds.BASE_ID, "1602")
 

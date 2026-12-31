@@ -156,6 +156,7 @@ class _Emit:
 from .slash_prefix_1207 import LOCAL_ROWS as _SLASH_LOCAL_ROWS  # noqa: E402
 from .slash_prefix_1207 import SHARED_ROUTER_ADDRESS as _SHARED_ROUTER  # noqa: E402
 from .slash_prefix_1207 import _H2103 as _SLASH_H2103  # noqa: E402
+from .slash_prefix_1207 import _H2801 as _SLASH_H2801  # noqa: E402
 
 _SLASH_2103_ROUTER = _SLASH_H2103["SHARED_ROUTER_ADDRESS"]
 
@@ -238,6 +239,49 @@ _H2301 = {
         (_SLASH_LOCAL_ROWS["godmode"], b"godmode", 0x142626CD0, 0x142E392B4),
         (_SLASH_LOCAL_ROWS["god"], b"god", 0x142626CD0, 0x142E392B4),
         (_SLASH_LOCAL_ROWS["heal"], b"heal", 0x142626CD0, 0x142E392B4),
+    ),
+}
+
+
+_2801_SHA256 = "bd189af2a4daf80ffc9438abb5ca89fd76e6cafe72d05a10aeab9f0f7aa7d8d2"
+
+#: 2801 addresses, client fields and hook sites (see
+#: docs/builds/2801/pins-chat-b.md).  Every entry was re-derived from the
+#: 2801 bytes/disassembly, never copied from 2301.
+_H2801 = {
+    "SOURCE_SHA256": _2801_SHA256,
+    # chat hook: the plain-chat display path of chat-submit 0x14008A310
+    # (`mov rbx,rcx` at 0x14008A384 holds the client), right before the
+    # 8-byte `lea rax,[rsp+0x1a0]` (0x14008A466) that ends exactly at
+    # slash-prefix's declined-dot mark hook (0x14008A46E).
+    "CHAT_HOOK": 0x14008A466,
+    "CHAT_ORIGINAL": bytes.fromhex("488d8424a0010000"),   # lea rax,[rsp+0x1a0]
+    "CHAT_NEXT": 0x14008A46E,                              # mov [rsp+0x420],rax
+    # damage hook: the player damage/death function 0x1403AA330 (the real
+    # entry; 0x1403AA320 is a 2-byte ud2 function in front of it), prologue
+    # push r15/r14/r13, rcx = client at entry, frame 0x2D8.
+    "DAMAGE_HOOK": 0x1403AA330,
+    "DAMAGE_ORIGINAL": bytes.fromhex("415741564155"),
+    "DAMAGE_RESUME": 0x1403AA336,
+    "STUB_ADDRESS": 0x142DCD850,            # text_padding 0x142DCD4D0 + 0x380
+    "DAMAGE_OFFSET": 0x13C,
+    "FLAG_OFFSET": 0x19B,
+    # realm discriminant: kind u32, Hall = 1 (offsets.md 2301 0xB510 ->
+    # 2801 0x40D0, 74 supports).
+    "REALM_OFFSET": 0x40D0,
+    # player health (`mov eax,[rsi+0x1bcac]` at 0x1403aabc6).
+    "HEALTH_OFFSET": 0x1BCAC,
+    # max-health getter: 2301 0x1400E93F0, same `sub rsp,0x128` frame.
+    "MAX_HEALTH": 0x1401084A0,
+    "PRINTER": 0x1403C5F60,                 # 2301 0x14032B0A0
+    "EPILOGUE": 0x14008A808,                # `je/jne` target of both chat hooks
+    # shared handler return router: xdata_padding 0x143D05DE4 + 0x80
+    # (slash_prefix._H2801["SHARED_ROUTER_ADDRESS"]).
+    "SHARED_ROUTER": _SLASH_H2801["SHARED_ROUTER_ADDRESS"],
+    "LOCAL_ROWS": (
+        (_SLASH_LOCAL_ROWS["godmode"], b"godmode", 0x142DCD850, 0x14372DE5C),
+        (_SLASH_LOCAL_ROWS["god"], b"god", 0x142DCD850, 0x14372DE5C),
+        (_SLASH_LOCAL_ROWS["heal"], b"heal", 0x142DCD850, 0x14372DE5C),
     ),
 }
 
@@ -331,7 +375,7 @@ def _build_stub(h, shared_router):
     a.call(h["PRINTER"])
     a.jmp("epilogue")
     a.label("replay_chat")
-    a.emit("488d842490010000")             # lea rax,[rsp+0x190] (displaced)
+    a.emit(h["CHAT_ORIGINAL"].hex())       # the displaced lea (per build)
     a.jmp("chat_next")
     a.pad_to(h["DAMAGE_OFFSET"])
     a.label("damage")
@@ -365,6 +409,7 @@ def _build_stub(h, shared_router):
 _STUB_2001 = _build_stub(_H2001, _SHARED_ROUTER)
 _STUB_2103 = _build_stub(_H2103, _H2103["SHARED_ROUTER"])
 _STUB_2301 = _build_stub(_H2301, _H2301["SHARED_ROUTER"])
+_STUB_2801 = _build_stub(_H2801, _H2801["SHARED_ROUTER"])
 
 
 def make_stub_2001(address=_H2001["STUB_ADDRESS"]):
@@ -416,6 +461,20 @@ def make_chat_jump_2301(address=_H2301["STUB_ADDRESS"]):
 
 def make_damage_jump_2301(address=_H2301["STUB_ADDRESS"]):
     return _make_damage_jump(_H2301)
+
+
+def make_stub_2801(address=_H2801["STUB_ADDRESS"]):
+    if address != _H2801["STUB_ADDRESS"]:
+        raise ValueError("2801 god-mode stub is assembled for the fixed text_padding address")
+    return _STUB_2801
+
+
+def make_chat_jump_2801(address=_H2801["STUB_ADDRESS"]):
+    return _make_chat_jump(_H2801)
+
+
+def make_damage_jump_2801(address=_H2801["STUB_ADDRESS"]):
+    return _make_damage_jump(_H2801)
 
 
 from .slash_prefix_1207 import LOCAL_ROWS as _SLASH_LOCAL_ROWS
@@ -493,6 +552,27 @@ BUILDS = {
         "make_stub": make_stub_2301,
         "make_chat_jump": make_chat_jump_2301,
         "make_damage_jump": make_damage_jump_2301,
+    },
+    "2801": {
+        "SOURCE_SHA256": _H2801["SOURCE_SHA256"],
+        "CHAT_HOOK": _H2801["CHAT_HOOK"],
+        "CHAT_ORIGINAL": _H2801["CHAT_ORIGINAL"],
+        "CHAT_NEXT": _H2801["CHAT_NEXT"],
+        "DAMAGE_HOOK": _H2801["DAMAGE_HOOK"],
+        "DAMAGE_ORIGINAL": _H2801["DAMAGE_ORIGINAL"],
+        "DAMAGE_RESUME": _H2801["DAMAGE_RESUME"],
+        "STUB_ADDRESS": _H2801["STUB_ADDRESS"],
+        "DAMAGE_OFFSET": _H2801["DAMAGE_OFFSET"],
+        "FLAG_OFFSET": _H2801["FLAG_OFFSET"],
+        "REALM_OFFSET": _H2801["REALM_OFFSET"],
+        "HEALTH_OFFSET": _H2801["HEALTH_OFFSET"],
+        "MAX_HEALTH": _H2801["MAX_HEALTH"],
+        "PRINTER": _H2801["PRINTER"],
+        "EPILOGUE": _H2801["EPILOGUE"],
+        "LOCAL_ROWS": _H2801["LOCAL_ROWS"],
+        "make_stub": make_stub_2801,
+        "make_chat_jump": make_chat_jump_2801,
+        "make_damage_jump": make_damage_jump_2801,
     },
 }
 

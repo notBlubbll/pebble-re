@@ -39,10 +39,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ENV = "PEBBLE_BUILD"
-#: The build the launcher, verify_ingame and the docs target: 2301 is THE build
-#: (since 2026-12-23, when its verification ladder passed; 2103 is the previous
-#: build).
-DEFAULT_ID = "2301"
+#: The build the launcher, verify_ingame and the docs target.  2801 is THE build
+#: since 2026-12-31, when its verification ladder passed
+#: (docs/builds/2801/verification.md: dry run in three modes, six menu launches,
+#: verify_ingame with the default flags and with --native-mods all).  Without
+#: --game the launcher takes the first 2801 exe it finds: the updater copy
+#: (%APPDATA%\Pebble\updates\2026122801\Pebble) or the working copy under TEMP.
+#: 2301 stays registered and fully ported (pass --build 2301 to target it).
+DEFAULT_ID = "2801"
 #: The build a mod module's own constants were written for.  Per-build tables
 #: are overrides on top of it, so it stays 1602 whatever the default is.
 BASE_ID = "1602"

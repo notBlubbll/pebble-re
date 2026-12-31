@@ -62,6 +62,18 @@ CFG = {
         "style_resume": 0x140C8D306,
         "roundf": 0x1426254F0, "palette_resume": 0x1406B7F64,
     },
+    "2801": {
+        "regions": ((0x143745000, 0x2000), (0x140434000, 0x2000),
+                    (0x14228F000, 0x2000), (0x30000000, 0x10000),
+                    (0x50000000, 0x20000)),
+        "stub": 0x1437453C8, "stub_end": 0x1437453C8 + 544,
+        "extra": 0x1437457B8, "extra_end": 0x1437457B8 + 258,
+        "gradient": 0x143895B3F, "gradient_end": 0x143895B3F + 697,
+        "vec_cap": 0x1A970, "vec_ptr": 0x1A978, "vec_len": 0x1A980,
+        "style_slot": 0x1F0,
+        "style_resume": 0x141A366C6,
+        "roundf": 0x142DCC070, "palette_resume": 0x14083BA04,
+    },
 }
 
 
@@ -85,6 +97,13 @@ class StyledChatStubTests(unittest.TestCase):
         self.assertEqual(triple[2] - triple[1], 0x10)
         table_2103 = self.table("2103")
         self.assertEqual(table_2103.DEALLOC - table_2103.ALLOC, 0x10)
+        table_2801 = self.table("2801")
+        self.assertEqual(table_2801.ALLOC, 0x14228F830)
+        self.assertEqual(table_2801.DEALLOC, 0x14228F840)
+        triple_2801 = (table_2801.ALLOC, table_2801.DEALLOC, 0x14228F850)
+        self.assertEqual(len(set(triple_2801)), 3)
+        self.assertEqual(triple_2801[1] - triple_2801[0], 0x10)
+        self.assertEqual(triple_2801[2] - triple_2801[1], 0x10)
 
     def test_stub_fits_rdata_cave(self):
         for build, cfg in CFG.items():
@@ -305,7 +324,8 @@ class StyledChatStubTests(unittest.TestCase):
         )
         for build, shift in (("2001", 0), ("2001", 0x10000000),
                              ("2103", 0), ("2103", 0x10000000),
-                             ("2301", 0), ("2301", 0x10000000)):
+                             ("2301", 0), ("2301", 0x10000000),
+                             ("2801", 0), ("2801", 0x10000000)):
             with self.subTest(build=build, shift=hex(shift)):
                 table = self.table(build)
                 tramp = table.PRINTER_TRAMPOLINE_ADDRESS + shift
@@ -340,6 +360,39 @@ class StyledChatStubTests(unittest.TestCase):
                 self.assertEqual(machine.reg_read(UC_X86_REG_RDX), stack + 0x40)
                 self.assertEqual(machine.reg_read(UC_X86_REG_R8) & 0xFFFFFFFF, 0xB8)
                 self.assertEqual(machine.reg_read(UC_X86_REG_RCX), 0x30001000)
+
+    def test_name_limit_patches_use_each_builds_sites_and_displacements(self):
+        expected = {
+            "2301": [(0x1403DCED9, 0x810), (0x1403DD15B, 0x810),
+                     (0x1403DD418, 0x810), (0x1403DD9F9, 0x420)],
+            "2801": [(0x140484BD3, 0x940), (0x140484983, 0x940),
+                     (0x14048501D, 0x940), (0x140485D4A, 0x3D00)],
+        }
+        for build, rows in expected.items():
+            table = self.table(build)
+            patches = table.NAME_LIMIT_PATCHES
+            self.assertEqual(len(patches), len(rows), build)
+            for (want_va, want_disp), (got_va, original, patch) in zip(rows, patches):
+                self.assertEqual(got_va, want_va, build)
+                self.assertEqual(original,
+                                 b"\x48\xc7\x84\x24" + struct.pack("<I", want_disp)
+                                 + struct.pack("<I", 0x18), build)
+                self.assertEqual(patch,
+                                 original[:8] + struct.pack("<I", 0x40), build)
+
+    def test_2801_color_parse_patch_is_the_two_byte_utf8_path(self):
+        # 2301 NOPed a `74 16 je`; 2801 has the flag test per UTF-8 length and
+        # U+00A7 (C2 A7) reaches the 2-byte path: `75 18 jne` -> `eb 18 jmp`.
+        table = self.table("2801")
+        self.assertEqual(table.COLOR_PARSE_VA, 0x14216BDA6)
+        self.assertEqual(table.COLOR_PARSE_ORIGINAL, bytes.fromhex("7518"))
+        self.assertEqual(table.COLOR_PARSE_PATCH, bytes.fromhex("eb18"))
+        self.assertEqual(len(table.COLOR_PARSE_ORIGINAL),
+                         len(table.COLOR_PARSE_PATCH))
+        self.assertEqual(self.table("2301").COLOR_PARSE_ORIGINAL,
+                         bytes.fromhex("7416"))
+        self.assertEqual(self.table("2301").COLOR_PARSE_PATCH,
+                         b"\x90\x90")
 
 
 if __name__ == "__main__":

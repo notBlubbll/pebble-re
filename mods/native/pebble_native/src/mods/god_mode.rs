@@ -85,7 +85,23 @@ pub const STUB_VA_2301: usize = 0x142626CD0;
 /// still cost four hearts).
 pub const FLAG_VA_2301: usize = STUB_VA_2301 + FLAG_OFFSET;
 
-/// The flag addresses the three builds' damage hooks read, exported for
+// Build 2801: the same damage function moved again; `manifest/god_mode-2801.json`
+// overrides the base manifest for that build.
+
+/// 2801 entry of the local damage/death function (the real entry; the drift
+/// candidate 0x1403aa320 is a 2-byte ud2 function in front of it).
+pub const HOOK_VA_2801: usize = 0x1403AA330;
+/// First instruction after the 2801 prologue prefix (`push r15/r14/r13`).
+pub const RESUME_VA_2801: usize = 0x1403AA336;
+/// 2801 client realm discriminant (2301 0xB510, offsets.md 0xB510 -> 0x40D0,
+/// 74 supports; Hall = 1).
+pub const REALM_OFFSET_2801: usize = 0x40D0;
+/// 2801 `god-mode` stub: `text_padding` 0x142DCD4D0 + 0x380 (caves.py).
+pub const STUB_VA_2801: usize = 0x142DCD850;
+/// 2801 flag byte: the stub's (`0x142DCD850 + 0x19B`).
+pub const FLAG_VA_2801: usize = STUB_VA_2801 + FLAG_OFFSET;
+
+/// The flag addresses the four builds' damage hooks read, exported for
 /// `_re/native_check.py`, which asserts that each equals the Python mod's
 /// `STUB_ADDRESS + FLAG_OFFSET` for that build
 /// (`mods/clientside/src/god_mode_1207.py`). A cave move changes the Python
@@ -98,6 +114,9 @@ pub static PEBBLE_GOD_MODE_FLAG_VA_2103: AtomicU64 = AtomicU64::new(FLAG_VA_2103
 /// 2301 flag address (see [`PEBBLE_GOD_MODE_FLAG_VA`]).
 #[no_mangle]
 pub static PEBBLE_GOD_MODE_FLAG_VA_2301: AtomicU64 = AtomicU64::new(FLAG_VA_2301 as u64);
+/// 2801 flag address (see [`PEBBLE_GOD_MODE_FLAG_VA`]).
+#[no_mangle]
+pub static PEBBLE_GOD_MODE_FLAG_VA_2801: AtomicU64 = AtomicU64::new(FLAG_VA_2801 as u64);
 
 /// Live diagnostics, read with a debugger
 /// (`dq pebble_native!PEBBLE_GOD_MODE_DAMAGE_CALLS`): every damage-hook
@@ -316,6 +335,35 @@ crate::pebble_trampoline!(
     PEBBLE_ORIGINAL_GOD_MODE_DAMAGE_2301
 );
 
+/// 2801 continuation sled slot (manifest `original_export`).
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_GOD_MODE_DAMAGE_2801: AtomicU64 = AtomicU64::new(0);
+
+/// 2801 handler at [`HOOK_VA_2801`].
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_god_mode_damage_2801(
+    ctx: *mut Context,
+    _client: *mut u8,
+) -> u32 {
+    damage_handler(ctx, REALM_OFFSET_2801, FLAG_VA_2801,
+                   &PEBBLE_ORIGINAL_GOD_MODE_DAMAGE_2801)
+}
+
+extern "C" {
+    fn pebble_tramp_god_mode_damage_2801();
+}
+
+/// 2801 trampoline export read by the launcher.
+#[no_mangle]
+pub static PEBBLE_TRAMP_GOD_MODE_DAMAGE_2801: unsafe extern "C" fn() =
+    pebble_tramp_god_mode_damage_2801;
+
+crate::pebble_trampoline!(
+    pebble_tramp_god_mode_damage_2801,
+    pebble_handler_god_mode_damage_2801,
+    PEBBLE_ORIGINAL_GOD_MODE_DAMAGE_2801
+);
+
 /// Test seam for `_re/native_check.py`: the same decision, with the flag
 /// supplied directly and the "original" a caller-provided function pointer.
 ///
@@ -369,6 +417,25 @@ pub unsafe extern "C" fn pebble_test_god_mode_damage_2103(
         original: Option<unsafe extern "C" fn(*mut u8) -> u8>,
     ) -> u8 {
         match decide_with(client, flag, REALM_OFFSET_2301) {
+            Decision::Abort => 0,
+            Decision::Continue => match original {
+                Some(run) => run(client),
+                None => 0,
+            },
+        }
+    }
+
+    /// 2801 seam: the same decision against the 2801 realm offset.
+    ///
+    /// # Safety
+    /// As for [`pebble_test_god_mode_damage`].
+    #[no_mangle]
+    pub unsafe extern "C" fn pebble_test_god_mode_damage_2801(
+        client: *mut u8,
+        flag: u8,
+        original: Option<unsafe extern "C" fn(*mut u8) -> u8>,
+    ) -> u8 {
+        match decide_with(client, flag, REALM_OFFSET_2801) {
             Decision::Abort => 0,
             Decision::Continue => match original {
                 Some(run) => run(client),
@@ -579,6 +646,49 @@ mod tests {
         assert_eq!(unsafe { decide_with(client.as_mut_ptr(), 0, REALM_OFFSET_2301) },
                    Decision::Abort, "the Hall outside the arena: a zeroed position is never inside it");
         assert_eq!(unsafe { decide_with(client.as_mut_ptr(), 0, REALM_OFFSET_2103) },
+                   Decision::Continue);
+    }
+
+    #[test]
+    fn documented_2801_addresses() {
+        use crate::game::{rva, IMAGE_BASE};
+        assert_eq!(rva(HOOK_VA_2801), 0x3AA330);
+        assert_eq!(rva(RESUME_VA_2801), 0x3AA336);
+        assert_eq!(HOOK_VA_2801, IMAGE_BASE + 0x3AA330);
+        assert_eq!(RESUME_VA_2801 - HOOK_VA_2801, ORIGINAL.len());
+        // The flag is the 2801 stub's tail byte in text_padding.
+        assert_eq!(rva(STUB_VA_2801), 0x2DCD850);
+        assert_eq!(FLAG_VA_2801, 0x142DCD850 + FLAG_OFFSET);
+        assert_eq!(FLAG_VA_2801, 0x142DCD9EB);
+        assert_eq!(FLAG_VA_2801 - STUB_VA_2801, FLAG_OFFSET);
+        assert_eq!(REALM_OFFSET_2801, 0x40D0);
+        assert_eq!(PEBBLE_GOD_MODE_FLAG_VA_2801.load(Ordering::Relaxed),
+                   FLAG_VA_2801 as u64);
+        // The 2801 realm offset is not another build's.
+        assert_ne!(REALM_OFFSET_2801, REALM_OFFSET);
+        assert_ne!(REALM_OFFSET_2801, REALM_OFFSET_2103);
+        assert_ne!(REALM_OFFSET_2801, REALM_OFFSET_2301);
+    }
+
+    #[test]
+    fn decide_with_uses_the_2801_realm_offset() {
+        // 0x1C000 covers the 2801 position (+0x1BC50) a registered exemption
+        // may read.
+        let mut client = vec![0u8; 0x1C000];
+        client[REALM_OFFSET_2801..REALM_OFFSET_2801 + 4]
+            .copy_from_slice(&1u32.to_le_bytes());
+        assert_eq!(unsafe { decide_with(client.as_mut_ptr(), 0, REALM_OFFSET_2801) },
+                   Decision::Abort);
+        assert_eq!(unsafe { decide_with(client.as_mut_ptr(), 1, REALM_OFFSET_2801) },
+                   Decision::Abort);
+        client[REALM_OFFSET_2801..REALM_OFFSET_2801 + 4]
+            .copy_from_slice(&2u32.to_le_bytes());
+        assert_eq!(unsafe { decide_with(client.as_mut_ptr(), 0, REALM_OFFSET_2801) },
+                   Decision::Continue);
+        assert_eq!(unsafe { decide_with(client.as_mut_ptr(), 1, REALM_OFFSET_2801) },
+                   Decision::Abort);
+        // The 2301 offset is zero here: the 2801 decision must not read it.
+        assert_eq!(unsafe { decide_with(client.as_mut_ptr(), 0, REALM_OFFSET_2301) },
                    Decision::Continue);
     }
 }

@@ -1,6 +1,6 @@
-# Build 2801 (`2026122801`) - registered, drift report only
+# Build 2801 (`2026122801`) - ported and verified, the default build
 
-Recorded on 2026-12-30.
+Recorded 2026-12-30 (registration and drift report), ported 2026-12-31.
 
 | field | value |
 |---|---|
@@ -14,7 +14,27 @@ Recorded on 2026-12-30.
 | updater copy | `C:\Users\User\AppData\Roaming\Pebble\updates\2026122801\Pebble\Pebble.exe` |
 | release zip | `C:\Users\User\Downloads\Pebble-Windows-x64_2026122801.zip` |
 
-Status: **registered, drift report only - no mod has a 2801 table yet; 2301 stays the default.**
-The registry entry is in `mods/clientside/src/builds.py`; the drift report against the 2301 plan is
-`docs/builds/2801/drift.md` (`unchanged=21`, `moved=63`, `ambiguous=43`, `not_found=20`, `cave=67`).
-The launcher dry-run identifies 2801 by SHA-256 and skips all 22 mods without a 2801 table.
+Status: **ported and verified on 2026-12-31; `DEFAULT_ID` is `2801`** (see
+[`verification.md`](verification.md)). Every mod that has a 2301 table has a
+2801 table; only `v-trigger` is skipped on both builds. The launcher dry run
+verifies `131 patches from 21 mod(s)` and `49 native hooks from 22 mods` with
+`--native-mods all` (the 2301 counts), 23 cave families were read zero on a
+live client, six patched clients reached the title screen with no dump and
+`verify_ingame --build 2801` passed with the default flags and with every
+native mod. The last rung, the user in game, is open.
+
+The registry entry is in `mods/clientside/src/builds.py`. Per-build material
+in this directory:
+
+| file | content |
+|---|---|
+| [`verification.md`](verification.md) | the ladder record, the defects found, the register and frame changes |
+| [`drift.md`](drift.md) | drift report against the 2301 plan (`unchanged=21 moved=63 ambiguous=43 not_found=20 cave=67`) |
+| [`offsets.md`](offsets.md) | the 2301 -> 2801 client-struct displacement audit (`_re/offset_drift.py`, 20,402 aligned function pairs) |
+| [`caves.md`](caves.md), [`cave-audit.md`](cave-audit.md), [`cave-audit-pass1.md`](cave-audit-pass1.md) | the 2801 cave map and its runtime audit |
+| [`menu-launches.md`](menu-launches.md) | the six menu launches |
+| [`protocol.md`](protocol.md), [`protocol-deserializer.md`](protocol-deserializer.md) | the wire-protocol diff 2301 -> 2801 and the deserializer facts for the new fields |
+| `pins-*.md`, `native-hooks-*.md`, `native-constants-*.md` | per-group pin, hook and constant tables with the evidence for every 2801 address |
+
+Rust source maps: `_re/rust_source_map_2801.json` and `_re/rust_module_map_2801.json`.
+The launcher's acceptance test is `_re/test_build_2801.py`.

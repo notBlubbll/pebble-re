@@ -270,9 +270,6 @@ class TpPlayer2001Tests(unittest.TestCase):
                 self.assertEqual(got["rdx"], len(text))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 @unittest.skipIf(Uc is None, "unicorn package not installed")
 class TpPlayer2103Tests(TpPlayer2001Tests):
     """The 2103 table: same classifier, hook 0x140078982, cave 0x143021780."""
@@ -297,3 +294,55 @@ class TpPlayer2103Tests(TpPlayer2001Tests):
         coord = self.run_stub(b".tp 1 2 3")
         self.assertEqual(coord["end"], "coord")
         self.assertEqual(coord["rdx"], len(b".tp 1 2 3"))
+
+
+@unittest.skipIf(Uc is None, "unicorn package not installed")
+class TpPlayer2801Tests(TpPlayer2001Tests):
+    """The 2801 table: same 2001+ classifier, hook 0x14008A3A2, cave 0x143895EC0."""
+
+    T = bridge._TPP2801
+    MAKE_STUB = staticmethod(bridge._make_player_stub_2801)
+
+    def test_2001_table_and_budgets(self):      # overrides the 2001 asserts
+        t = bridge.BUILDS["2801"]
+        self.assertEqual(t["PLAYER_STUB_ADDRESS"], 0x143895EC0)
+        self.assertEqual(t["PLAYER_DATA_ADDRESS"], 0x143A18FD0)
+        self.assertEqual(t["HOOK"], 0x14008A3A2)
+        code, data = self.MAKE_STUB(self.T["PLAYER_STUB_ADDRESS"])
+        self.assertEqual(len(data), 0x29)
+        self.assertLessEqual(len(code), self.T["PLAYER_STUB_LIMIT"])
+        self.assertLessEqual(len(data), self.T["PLAYER_DATA_LIMIT"])
+
+    def test_2801_layout(self):
+        t = self.T
+        self.assertEqual(t["HOOK"], 0x14008A3A2)
+        self.assertEqual(t["PLAYER_STUB_ADDRESS"], 0x143895EC0)
+        self.assertEqual(t["PLAYER_STUB_LIMIT"], 0x180)
+        self.assertEqual(t["PLAYER_DATA_ADDRESS"], 0x143A18FD0)
+        self.assertEqual(t["PLAYER_DATA_LIMIT"], 0x30)
+        self.assertEqual(t["COORD_STUB"], 0x143D3B800)
+        self.assertEqual(t["EPILOGUE"], 0x14008A808)
+        self.assertEqual(t["FALL"], 0x14008A3AB)
+        self.assertEqual(t["PRINTER"], 0x1403C5F60)
+        self.assertEqual(t["MSG"], b"\xc2\xa7c.tp <player> is handled by the server.")
+
+    def test_2801_hook_jump_lands_on_the_player_stub(self):
+        jump = bridge._make_hook_jump_2801()
+        self.assertEqual(len(jump), len(tp._TP2801["ORIGINAL"]))
+        self.assertEqual(jump[0], 0xE9)
+        self.assertEqual(jump[5:], b"\x90" * 4)
+        self.assertEqual(self.T["HOOK"] + 5 + struct.unpack("<i", jump[1:5])[0],
+                         self.T["PLAYER_STUB_ADDRESS"])
+
+    def test_2801_relocated_base(self):
+        self.SHIFT = 0x7FF700000000 - 0x140000000
+        fall = self.run_stub(b".tp Notch")
+        self.assertEqual(fall["end"], "fall")
+        self.assertEqual(fall["rax"], 0x50000000)
+        coord = self.run_stub(b".tp 1 2 3")
+        self.assertEqual(coord["end"], "coord")
+        self.assertEqual(coord["rdx"], len(b".tp 1 2 3"))
+
+
+if __name__ == "__main__":
+    unittest.main()

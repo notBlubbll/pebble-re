@@ -209,6 +209,46 @@ pub const BACK_LAYOUT_2301: BackLayout = BackLayout {
     damage_arg_offset: 0x40,
 };
 
+// Build 2801 client fields.  The DeathOrigin record was reordered: its realm
+// String starts at 0x10090 (first word 0x10090, pointer 0x10098, third word
+// 0x100A0) and the position is at 0x100B8; the player block is 0x1BC50 and
+// the current realm Option 0xFD00.  Evidence: the 2801 damage function
+// 0x1403AA330 and the DeathOrigin writer 0x1400520E0
+// (`_re/decompiled/zword/2801/death_origin_2801.c:28-35`); the 2801 read path
+// at 0x140103BCC..0x140103C1D and 0x140103F71.
+pub const DEATH_POS_2801: usize = 0x100B8;
+pub const DEATH_REALM_LEN_2801: usize = 0x10090;
+pub const DEATH_REALM_PTR_2801: usize = 0x10098;
+pub const REALM_TAG_2801: usize = 0xFD00;
+pub const REALM_LEN_2801: usize = 0xFD28;
+pub const REALM_PTR_2801: usize = 0xFD20;
+pub const POSITION_2801: usize = 0x1BC50;
+pub const PREVIOUS_2801: usize = 0x1BC5C;
+pub const VELOCITY_2801: usize = 0x1BC68;
+pub const HEALTH_2801: usize = 0x1BCAC;
+pub const HURT_COOLDOWN_2801: usize = 0x1BCB4;
+pub const DEAD_2801: usize = 0x1BD14;
+pub const FLY_CAPABILITY_2801: usize = 0x1C299;
+pub const FLY_TOGGLE_2801: usize = 0x1C29A;
+
+pub const BACK_LAYOUT_2801: BackLayout = BackLayout {
+    death_pos: DEATH_POS_2801,
+    death_realm_len: DEATH_REALM_LEN_2801,
+    death_realm_ptr: DEATH_REALM_PTR_2801,
+    realm_tag: REALM_TAG_2801,
+    realm_len: REALM_LEN_2801,
+    realm_ptr: REALM_PTR_2801,
+    position: POSITION_2801,
+    previous: PREVIOUS_2801,
+    velocity: VELOCITY_2801,
+    health: HEALTH_2801,
+    hurt_cooldown: HURT_COOLDOWN_2801,
+    dead: DEAD_2801,
+    fly_capability: FLY_CAPABILITY_2801,
+    fly_toggle: FLY_TOGGLE_2801,
+    damage_arg_offset: 0x40,
+};
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Command {
     Back,
@@ -664,6 +704,20 @@ pub unsafe extern "C" fn pebble_test_back_command_2301(
     seam(line, len, client, out, &BACK_LAYOUT_2301)
 }
 
+/// 2801 seam: the same run against the 2801 client layout.
+///
+/// # Safety
+/// As for [`pebble_test_back_command`].
+#[no_mangle]
+pub unsafe extern "C" fn pebble_test_back_command_2801(
+    line: *const u8,
+    len: usize,
+    client: *const u8,
+    out: *mut Outcome,
+) -> u32 {
+    seam(line, len, client, out, &BACK_LAYOUT_2801)
+}
+
 /// [`Effects`] that records the printer and runs the damage entry against the
 /// probe.
 struct Recorder<'a> {
@@ -1040,6 +1094,170 @@ crate::pebble_jmp_trampoline!(
     PEBBLE_SKIP_BACK_COMMAND_2301
 );
 
+// --------------------------------------------------------------------------- //
+// build 2801
+// --------------------------------------------------------------------------- //
+//
+// Same post-dispatcher site, moved into the 2801 chat-submit function
+// 0x14008A310: 0x14008A3BF (`test al,al; jne 0x14008A808`), resume
+// 0x14008A3C7, epilogue 0x14008A808.  The 2801 chat function holds the client
+// in `rbx` (`mov rbx,rcx` at 0x14008A384) and never writes `[rsp+0x70]`
+// (where the 2301 handler reads it); the 2801 handler reads the client from
+// the `JmpContext` register named by the launcher-written
+// `PEBBLE_BACK_COMMAND_CLIENT_SLOT` slot (0x28 = rbx in
+// `manifest/back_command-2801.json`).  The 2301 handler and manifest are
+// unchanged.  Like 2103/2301 the stub, its data block and the local-command
+// rows stay Python; only `back-command/chat-hook` is superseded.
+
+pub const HOOK_VA_2801: usize = 0x14008A3BF;
+/// `test al,al; jne 0x14008A808` - the displaced bytes.
+pub const ORIGINAL_2801: &[u8] =
+    &[0x84, 0xC0, 0x0F, 0x85, 0x41, 0x04, 0x00, 0x00];
+/// Continue of a non-command line (`cmp byte [rsi], 0x2f`).
+pub const RESUME_VA_2801: usize = 0x14008A3C7;
+/// Chat epilogue of the 2801 chat-submit function.
+pub const EPILOGUE_VA_2801: usize = 0x14008A808;
+/// 2801 local chat printer.
+pub const PRINTER_VA_2801: usize = 0x1403C5F60;
+/// 2801 damage function, entered after its three entry pushes (the prologue
+/// `push r15/r14/r13` is identical to 2301's).
+pub const DAMAGE_RESUME_VA_2801: usize = 0x1403AA336;
+/// `JmpContext` byte offset of the client register at the 2801 hook site
+/// (`rbx` = 0x28), written from the manifest `slots` key
+/// `PEBBLE_BACK_COMMAND_CLIENT_SLOT`.
+pub const CLIENT_SLOT_2801: u64 = 0x28;
+
+/// Byte offset of `JmpContext::rbx`.
+pub const CTX_RBX: u64 = 0x28;
+/// Byte offset of `JmpContext::rsi`.
+pub const CTX_RSI: u64 = 0x38;
+/// Byte offset of `JmpContext::rdi`.
+pub const CTX_RDI: u64 = 0x40;
+/// Byte offset of `JmpContext::r9`.
+pub const CTX_R9: u64 = 0x50;
+/// Byte offset of `JmpContext::r15`.
+pub const CTX_R15: u64 = 0x80;
+
+/// `JmpContext` byte offset of the client register at the 2801 hook site,
+/// written by the launcher from the manifest `slots`
+/// (`PEBBLE_BACK_COMMAND_CLIENT_SLOT` = `0x28`, `rbx`).  0 = fail closed.
+#[no_mangle]
+pub static PEBBLE_BACK_COMMAND_CLIENT_SLOT: AtomicU64 = AtomicU64::new(0);
+
+/// Saved register `slot` of a `JmpContext`, by its byte offset.  An
+/// unknown/unwritten slot is `None`: fail closed (the stock branch is
+/// replayed, nothing is snapped or killed).
+///
+/// # Safety
+/// `ctx` must be null or point at a live `JmpContext`.
+unsafe fn register_at(ctx: *const JmpContext, slot: u64) -> Option<u64> {
+    if ctx.is_null() {
+        return None;
+    }
+    Some(match slot {
+        CTX_RBX => (*ctx).rbx,
+        CTX_RSI => (*ctx).rsi,
+        CTX_RDI => (*ctx).rdi,
+        CTX_R9 => (*ctx).r9,
+        CTX_R15 => (*ctx).r15,
+        _ => return None,
+    })
+}
+
+/// 2801 continuation sled slot (unused: the displaced branch is never
+/// replayed, but the entry shape requires it).
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_BACK_COMMAND_2801: AtomicU64 = AtomicU64::new(0);
+/// 2801 skip target slot (launcher default, handler-selected per path).
+#[no_mangle]
+pub static PEBBLE_SKIP_BACK_COMMAND_2801: AtomicU64 = AtomicU64::new(0);
+
+fn select_2801(target_va: usize) {
+    let target = game::va(target_va) as u64;
+    if target != 0 {
+        PEBBLE_SKIP_BACK_COMMAND_2801.store(target, Ordering::Relaxed);
+    }
+}
+
+/// The real 2801 game calls behind [`Effects`].
+struct GameEffects2801;
+
+impl Effects for GameEffects2801 {
+    unsafe fn print(&mut self, client: *mut u8, text: &[u8]) {
+        let call: PrintFn = core::mem::transmute(game::va(PRINTER_VA_2801));
+        call(client, text.as_ptr(), text.len())
+    }
+
+    unsafe fn damage(&mut self, client: *mut u8, amount: u32, zero_vec: *const u8,
+                     cause: *const u8, cause_index: u64) {
+        let damage = game::va(DAMAGE_RESUME_VA_2801) as usize;
+        if damage == 0 {
+            return;
+        }
+        kill_call(client, amount, zero_vec, cause, cause_index, damage, 0x40);
+    }
+}
+
+/// 2801 mid-function handler at [`HOOK_VA_2801`] (client in the register
+/// named by [`PEBBLE_BACK_COMMAND_CLIENT_SLOT`], `rsi`/`rdi` = line).
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_back_command_2801(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    if ctx.is_null() {
+        return ACTION_SKIP;
+    }
+    let state = &*ctx;
+    let line: &[u8] = if state.rdi == 0 || state.rsi == 0 {
+        &[]
+    } else {
+        core::slice::from_raw_parts(state.rsi as *const u8, state.rdi as usize)
+    };
+    let slot = PEBBLE_BACK_COMMAND_CLIENT_SLOT.load(Ordering::Relaxed);
+    let client = match register_at(ctx, slot) {
+        Some(pointer) => pointer as *mut u8,
+        None => core::ptr::null_mut(),   // unwritten slot: stock branch
+    };
+    let target = select_target_2801(
+        state.rax as u8,
+        apply_with(client, line, &mut GameEffects2801, &BACK_LAYOUT_2801));
+    select_2801(target);
+    ACTION_SKIP
+}
+
+/// The 2801 continuation: a handled line goes to the chat epilogue, and a
+/// non-command replays the displaced `test al,al; jne epilogue` by choosing
+/// between the epilogue and the resume.
+pub fn select_target_2801(al: u8, action: Action) -> usize {
+    match action {
+        Action::Consumed => EPILOGUE_VA_2801,
+        Action::Formatter => {
+            if al != 0 {
+                EPILOGUE_VA_2801
+            } else {
+                RESUME_VA_2801
+            }
+        }
+    }
+}
+
+extern "C" {
+    fn pebble_tramp_back_command_2801();
+}
+
+/// 2801 trampoline export read by the launcher.
+#[no_mangle]
+pub static PEBBLE_TRAMP_BACK_COMMAND_2801: unsafe extern "C" fn() =
+    pebble_tramp_back_command_2801;
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_back_command_2801,
+    pebble_handler_back_command_2801,
+    PEBBLE_ORIGINAL_BACK_COMMAND_2801,
+    PEBBLE_SKIP_BACK_COMMAND_2801
+);
+
 /// Registry entry: the stub, its data and the chat hook are all superseded.
 pub fn registry() -> Vec<Hook> {
     vec![Hook {
@@ -1381,5 +1599,166 @@ mod tests {
         assert_eq!(out.damage_amount, 1007);
         assert_eq!(out.damage_rsp_mod16, 0);
         assert_eq!(&client[FLY_CAPABILITY_2103..FLY_TOGGLE_2103 + 1], &[1u8, 1]);
+    }
+
+    // --- build 2801 ------------------------------------------------------ //
+
+    #[test]
+    fn documented_2801_addresses_and_layout() {
+        use crate::game::{rva, IMAGE_BASE};
+        assert_eq!(rva(HOOK_VA_2801), 0x8A3BF);
+        assert_eq!(rva(RESUME_VA_2801), 0x8A3C7);
+        assert_eq!(rva(EPILOGUE_VA_2801), 0x8A808);
+        assert_eq!(rva(PRINTER_VA_2801), 0x3C5F60);
+        assert_eq!(rva(DAMAGE_RESUME_VA_2801), 0x3AA336);
+        assert_eq!(IMAGE_BASE + 0x8A3BF, HOOK_VA_2801);
+        assert_eq!(HOOK_VA_2801 + ORIGINAL_2801.len(), RESUME_VA_2801);
+        assert_eq!(CLIENT_SLOT_2801, 0x28);
+        // The 2801 layout is its own table, not the 2301 one.
+        assert_ne!(BACK_LAYOUT_2801.position, BACK_LAYOUT_2301.position);
+        assert_ne!(BACK_LAYOUT_2801.realm_tag, BACK_LAYOUT_2301.realm_tag);
+        assert_ne!(BACK_LAYOUT_2801.death_pos, BACK_LAYOUT_2301.death_pos);
+        assert_eq!(BACK_LAYOUT_2801.damage_arg_offset, 0x40);
+        assert_eq!(BACK_LAYOUT_2801.death_pos, 0x100B8);
+        assert_eq!(BACK_LAYOUT_2801.death_realm_len, 0x10090);
+        assert_eq!(BACK_LAYOUT_2801.death_realm_ptr, 0x10098);
+        assert_eq!(BACK_LAYOUT_2801.realm_tag, 0xFD00);
+        assert_eq!(BACK_LAYOUT_2801.realm_ptr, 0xFD20);
+        assert_eq!(BACK_LAYOUT_2801.realm_len, 0xFD28);
+        assert_eq!(BACK_LAYOUT_2801.health, 0x1BCAC);
+        assert_eq!(BACK_LAYOUT_2801.dead, 0x1BD14);
+        assert_eq!(BACK_LAYOUT_2801.fly_capability, 0x1C299);
+        assert_eq!(BACK_LAYOUT_2801.fly_toggle, 0x1C29A);
+    }
+
+    #[test]
+    fn back_outcome_2801_reads_the_2801_layout() {
+        let size = [DEATH_REALM_LEN_2801, DEATH_REALM_PTR_2801, REALM_TAG_2801,
+                    REALM_LEN_2801, REALM_PTR_2801].into_iter().max().unwrap() + 8;
+        let mut client = vec![0u8; size];
+        let write = |client: &mut [u8], offset: usize, value: u64| {
+            client[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+        };
+        write(&mut client, DEATH_REALM_LEN_2801, TAG_NONE);
+        assert_eq!(unsafe { back_outcome_with(client.as_mut_ptr(), &BACK_LAYOUT_2801) },
+                   BackOutcome::NoDeath);
+        write(&mut client, DEATH_REALM_LEN_2801, 0);
+        write(&mut client, REALM_TAG_2801, u64::MAX);
+        assert_eq!(unsafe { back_outcome_with(client.as_mut_ptr(), &BACK_LAYOUT_2801) },
+                   BackOutcome::Snap);
+        write(&mut client, REALM_TAG_2801, 0);
+        assert_eq!(unsafe { back_outcome_with(client.as_mut_ptr(), &BACK_LAYOUT_2801) },
+                   BackOutcome::OtherRealm);
+        let key = [1u8, 2, 3, 4];
+        let recorded = client.len();
+        client.extend_from_slice(&key);
+        let current = client.len();
+        client.extend_from_slice(&key);
+        let base = client.as_ptr() as usize;
+        write(&mut client, DEATH_REALM_PTR_2801, (base + recorded) as u64);
+        write(&mut client, DEATH_REALM_LEN_2801, key.len() as u64);
+        write(&mut client, REALM_LEN_2801, key.len() as u64);
+        write(&mut client, REALM_PTR_2801, (base + current) as u64);
+        write(&mut client, REALM_TAG_2801, 0);
+        assert_eq!(unsafe { back_outcome_with(client.as_mut_ptr(), &BACK_LAYOUT_2801) },
+                   BackOutcome::Snap);
+        client[current + 3] = 9;
+        assert_eq!(unsafe { back_outcome_with(client.as_mut_ptr(), &BACK_LAYOUT_2801) },
+                   BackOutcome::OtherRealm);
+    }
+
+    #[test]
+    fn snap_2801_writes_the_2801_position_fields() {
+        let mut client = vec![0u8; VELOCITY_2801 + 12];
+        let death = [10.0f32, 20.0, 30.0];
+        for (index, value) in death.iter().enumerate() {
+            let at = DEATH_POS_2801 + index * 4;
+            client[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        unsafe { snap_with(client.as_mut_ptr(), &BACK_LAYOUT_2801) };
+        let read = |offset: usize, index: usize| -> f32 {
+            let at = offset + index * 4;
+            f32::from_le_bytes(client[at..at + 4].try_into().unwrap())
+        };
+        assert_eq!([read(POSITION_2801, 0), read(POSITION_2801, 1),
+                    read(POSITION_2801, 2)], [10.0, 20.5, 30.0]);
+        assert_eq!([read(PREVIOUS_2801, 0), read(PREVIOUS_2801, 1),
+                    read(PREVIOUS_2801, 2)], [10.0, 20.5, 30.0]);
+        assert_eq!([read(VELOCITY_2801, 0), read(VELOCITY_2801, 1),
+                    read(VELOCITY_2801, 2)], [0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn the_2801_selection_replays_the_displaced_branch() {
+        assert_eq!(select_target_2801(0, Action::Formatter), RESUME_VA_2801);
+        assert_eq!(select_target_2801(1, Action::Formatter), EPILOGUE_VA_2801);
+        assert_eq!(select_target_2801(0, Action::Consumed), EPILOGUE_VA_2801);
+        assert_eq!(select_target_2801(1, Action::Consumed), EPILOGUE_VA_2801);
+    }
+
+    #[test]
+    fn seam_2801_kill_uses_the_2801_fields() {
+        let mut client = vec![0u8; FLY_TOGGLE_2801 + 1];
+        client[HEALTH_2801..HEALTH_2801 + 4].copy_from_slice(&7u32.to_le_bytes());
+        client[FLY_CAPABILITY_2801] = 1;
+        client[FLY_TOGGLE_2801] = 1;
+        let mut out = Outcome::zero();
+        let line = b".kill";
+        let path = unsafe {
+            pebble_test_back_command_2801(line.as_ptr(), line.len(),
+                                           client.as_mut_ptr(), &mut out)
+        };
+        assert_eq!(path, 1);
+        assert_eq!(out.damage_amount, 1007);
+        assert_eq!(out.damage_arg5_hi, 4);
+        assert_eq!(out.damage_arg6_hi, CAUSE_INDEX);
+        assert_eq!(out.damage_rsp_mod16, 0);
+        assert_eq!(&out.damage_cause, b"void");
+        assert_eq!(&client[FLY_CAPABILITY_2801..FLY_TOGGLE_2801 + 1], &[1u8, 1]);
+    }
+
+    #[test]
+    fn seam_2801_records_back_replies() {
+        let mut client = vec![0u8; DEATH_REALM_PTR_2801 + 8];
+        client[DEATH_REALM_LEN_2801..DEATH_REALM_LEN_2801 + 8]
+            .copy_from_slice(&TAG_NONE.to_le_bytes());
+        let mut out = Outcome::zero();
+        let line = b".back";
+        let path = unsafe {
+            pebble_test_back_command_2801(line.as_ptr(), line.len(),
+                                           client.as_mut_ptr(), &mut out)
+        };
+        assert_eq!(path, 1);
+        assert_eq!(&out.msg[..out.msg_len as usize], MSG_NONE);
+    }
+
+    #[test]
+    fn the_2801_client_register_slot_names_rbx() {
+        let mut ctx: JmpContext = unsafe { core::mem::zeroed() };
+        ctx.rbx = 0x1234_5678;
+        ctx.rsi = 0x1111_1111;
+        ctx.rdi = 0x2222_2222;
+        assert_eq!(unsafe { register_at(&ctx, CTX_RBX) }, Some(0x1234_5678));
+        assert_eq!(unsafe { register_at(&ctx, CTX_RSI) }, Some(0x1111_1111));
+        assert_eq!(unsafe { register_at(&ctx, CTX_RDI) }, Some(0x2222_2222));
+        assert_eq!(unsafe { register_at(&ctx, 0) }, None, "unwritten slot fails closed");
+        assert_eq!(unsafe { register_at(&ctx, 0x70) }, None, "unknown slot fails closed");
+        assert_eq!(unsafe { register_at(core::ptr::null(), CTX_RBX) }, None);
+    }
+
+    #[test]
+    fn the_2801_manifest_carries_the_hook_and_slot() {
+        let manifest = include_str!("../../manifest/back_command-2801.json");
+        assert!(manifest.contains("\"id\": \"back_command.chat\""));
+        assert!(manifest.contains("\"hook_va\": \"0x14008A3BF\""));
+        assert!(manifest.contains("\"original\": \"84c00f8541040000\""));
+        assert!(manifest.contains("\"resume_va\": \"0x14008A3C7\""));
+        assert!(manifest.contains("\"skip_va\": \"0x14008A808\""));
+        assert!(manifest.contains("\"original_export\": \"PEBBLE_ORIGINAL_BACK_COMMAND_2801\""));
+        assert!(manifest.contains("\"skip_export\": \"PEBBLE_SKIP_BACK_COMMAND_2801\""));
+        assert!(manifest.contains("\"trampoline_export\": \"PEBBLE_TRAMP_BACK_COMMAND_2801\""));
+        assert!(manifest.contains("\"PEBBLE_BACK_COMMAND_CLIENT_SLOT\": \"0x28\""));
+        assert!(manifest.contains("\"builds\": [\"2801\"]"));
+        assert!(manifest.contains("[\"back-command\", \"chat-hook\"]"));
     }
 }

@@ -166,6 +166,50 @@ pub const FLY_XMM: usize = 1;
 /// `client + FORWARD_OFFSET`: f32 forward axis (> 0.0 = forward held).
 pub const FORWARD_OFFSET: usize = 0x3370;
 
+// -- build 2801 constants -------------------------------------------------- //
+//
+// 2801 (`2026122801`): the world tick is `0x1403d5970..0x140413049` (frame
+// `mov eax, 0x2f48; call __chkstk; sub rsp, rax`, so `rsp % 16 == 0` at the
+// hooks), the walking function `0x140087f30..0x140089c6f` (same prologue as
+// 2301: 8 pushes + `sub rsp, 0x188`) and the speed function `0x1403c0040`.
+// The client struct grew: forward 0x10250, realm 0x40D0, speed stat 0x1bcf4.
+// At the fly site the client is in `rax` on 2801 (2301: `rdi`); the fly
+// handler does not use its client argument (it uses the pinned client), so
+// the trampoline's `rdx = rsi` is irrelevant there.
+
+/// `call 0x1403c0040` in the world tick, right before the speed store.
+pub const SPEED_HOOK_VA_2801: usize = 0x1403E6286;
+pub const SPEED_ORIGINAL_2801: &[u8] = &[0xE8, 0xB5, 0x9D, 0xFD, 0xFF];
+/// The speed store that follows (`movss [r15+0x1bcf4], xmm0`).
+pub const SPEED_RESUME_VA_2801: usize = 0x1403E628B;
+/// The game's movement-speed function: `fn(client, true) -> (speed, second)`.
+pub const SPEED_FN_VA_2801: usize = 0x1403C0040;
+/// `speed[0]` in the client struct, where the tick stores the first result.
+pub const SPEED_STAT_OFFSET_2801: usize = 0x1BCF4;
+
+/// `movss xmm0, dword ptr [rip + 0x2de257b]` in `0x140087f30` (client in `rsi`).
+pub const WALK_HOOK_VA_2801: usize = 0x1400897A5;
+pub const WALK_ORIGINAL_2801: &[u8] =
+    &[0xF3, 0x0F, 0x10, 0x05, 0x7B, 0x25, 0xDE, 0x02];
+/// The instruction after the displaced load (`mulss xmm7, xmm0`).
+pub const WALK_RESUME_VA_2801: usize = 0x1400897AD;
+/// The constant the load reads: `0x1400897ad + 0x02de257b` (f32 4.4).
+pub const WALK_CONST_VA_2801: usize = 0x142E6BD28;
+
+/// `movss xmm1, dword ptr [rip + 0x2a99b1b]` in the tick (client in `rax`).
+pub const FLY_HOOK_VA_2801: usize = 0x1403E852D;
+pub const FLY_ORIGINAL_2801: &[u8] =
+    &[0xF3, 0x0F, 0x10, 0x0D, 0x1B, 0x9B, 0xA9, 0x02];
+/// The instruction after the displaced load (`movshdup xmm3, xmm2`).
+pub const FLY_RESUME_VA_2801: usize = 0x1403E8535;
+/// The constant the load reads: `0x1403e8535 + 0x02a99b1b` (f32 1/60).
+pub const FLY_CONST_VA_2801: usize = 0x142E82050;
+
+/// `client + FORWARD_OFFSET_2801`: f32 forward axis (> 0.0 = forward held).
+pub const FORWARD_OFFSET_2801: usize = 0x10250;
+/// Realm discriminant in the client on 2801 (`hub_speed`'s Hall check).
+pub const REALM_OFFSET_2801: usize = 0x40D0;
+
 /// The game's speed function. It is Rust ABI code compiled by the same rustc
 /// this crate pins (1.100.1): `(client, true)` arrives in `(rcx, dl)` and the
 /// pair comes back in `(xmm0, xmm1)`, exactly as the call site expects.
@@ -388,6 +432,54 @@ pub static PEBBLE_SPRINT_FLY_REGISTER_2301: AtomicU64 = AtomicU64::new(FLY_XMM a
 pub static PEBBLE_SPRINT_FORWARD_OFFSET_2301: AtomicU64 =
     AtomicU64::new(FORWARD_OFFSET as u64);
 
+// -- address exports (`sprint.addresses@2801`) ----------------------------- //
+
+/// The hooked `call`, as an image-base VA.
+#[no_mangle]
+pub static PEBBLE_SPRINT_HOOK_VA_2801: AtomicU64 = AtomicU64::new(SPEED_HOOK_VA_2801 as u64);
+/// The game's speed function it calls, as an image-base VA.
+#[no_mangle]
+pub static PEBBLE_SPRINT_SPEED_FN_VA_2801: AtomicU64 =
+    AtomicU64::new(SPEED_FN_VA_2801 as u64);
+/// The speed stat the tick stores the result in (`client + 0x1bcf4`).
+#[no_mangle]
+pub static PEBBLE_SPRINT_SPEED_STAT_OFFSET_2801: AtomicU64 =
+    AtomicU64::new(SPEED_STAT_OFFSET_2801 as u64);
+#[no_mangle]
+pub static PEBBLE_SPRINT_WALK_HOOK_VA_2801: AtomicU64 =
+    AtomicU64::new(WALK_HOOK_VA_2801 as u64);
+#[no_mangle]
+pub static PEBBLE_SPRINT_WALK_RESUME_VA_2801: AtomicU64 =
+    AtomicU64::new(WALK_RESUME_VA_2801 as u64);
+#[no_mangle]
+pub static PEBBLE_SPRINT_WALK_CONST_VA_2801: AtomicU64 =
+    AtomicU64::new(WALK_CONST_VA_2801 as u64);
+#[no_mangle]
+pub static PEBBLE_SPRINT_WALK_CONST_VALUE_2801: AtomicU32 =
+    AtomicU32::new(WALK_SPEED.to_bits());
+#[no_mangle]
+pub static PEBBLE_SPRINT_WALK_REGISTER_2801: AtomicU64 = AtomicU64::new(WALK_XMM as u64);
+#[no_mangle]
+pub static PEBBLE_SPRINT_FLY_HOOK_VA_2801: AtomicU64 =
+    AtomicU64::new(FLY_HOOK_VA_2801 as u64);
+#[no_mangle]
+pub static PEBBLE_SPRINT_FLY_RESUME_VA_2801: AtomicU64 =
+    AtomicU64::new(FLY_RESUME_VA_2801 as u64);
+#[no_mangle]
+pub static PEBBLE_SPRINT_FLY_CONST_VA_2801: AtomicU64 =
+    AtomicU64::new(FLY_CONST_VA_2801 as u64);
+#[no_mangle]
+pub static PEBBLE_SPRINT_FLY_CONST_VALUE_2801: AtomicU32 =
+    AtomicU32::new(FLY_DT.to_bits());
+#[no_mangle]
+pub static PEBBLE_SPRINT_FLY_REGISTER_2801: AtomicU64 = AtomicU64::new(FLY_XMM as u64);
+#[no_mangle]
+pub static PEBBLE_SPRINT_FORWARD_OFFSET_2801: AtomicU64 =
+    AtomicU64::new(FORWARD_OFFSET_2801 as u64);
+#[no_mangle]
+pub static PEBBLE_SPRINT_REALM_OFFSET_2801: AtomicU64 =
+    AtomicU64::new(REALM_OFFSET_2801 as u64);
+
 // -- the clock ------------------------------------------------------------ //
 
 #[link(name = "kernel32")]
@@ -534,7 +626,7 @@ pub static PEBBLE_SPRINT_ORIGINAL_WALK: AtomicU64 = AtomicU64::new(0);
 pub static PEBBLE_SPRINT_ORIGINAL_FLY: AtomicU64 = AtomicU64::new(0);
 
 /// Hand a call back to the game: the original function answers it.
-fn fail_closed() -> u32 {
+fn fail_closed(speed_fn_va: usize) -> u32 {
     let base = game::module_base();
     if base == 0 {
         // Never on Windows: answer with what the context already holds
@@ -542,7 +634,7 @@ fn fail_closed() -> u32 {
         return ACTION_RETURN;
     }
     PEBBLE_SPRINT_ORIGINAL_SPEED_FN
-        .store((base + game::rva(SPEED_FN_VA)) as u64, Ordering::Relaxed);
+        .store((base + game::rva(speed_fn_va)) as u64, Ordering::Relaxed);
     ACTION_CALL_ORIGINAL
 }
 
@@ -555,14 +647,22 @@ pub unsafe extern "C" fn pebble_handler_sprint_speed(
     ctx: *mut Context,
     _client: *mut u8,
 ) -> u32 {
+    speed_handler(ctx, SPEED_FN_VA)
+}
+
+/// The shared body of `sprint.speed` for one build's speed function VA.
+///
+/// # Safety
+/// As for the exported handlers.
+unsafe fn speed_handler(ctx: *mut Context, speed_fn_va: usize) -> u32 {
     if ctx.is_null() {
-        return fail_closed();
+        return fail_closed(speed_fn_va);
     }
     let base = game::module_base();
     if base == 0 {
         return ACTION_RETURN;
     }
-    let address = base + game::rva(SPEED_FN_VA);
+    let address = base + game::rva(speed_fn_va);
     // Every fail-closed exit of any later tick jumps through this slot.
     PEBBLE_SPRINT_ORIGINAL_SPEED_FN.store(address as u64, Ordering::Relaxed);
     let client = (*ctx).rcx as *mut u8;
@@ -596,6 +696,15 @@ pub unsafe extern "C" fn pebble_handler_sprint_speed(
     write_pair(ctx, speed, second)
 }
 
+/// Trampoline handler for 2801 `sprint.speed` (speed function `0x1403c0040`).
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_sprint_speed_2801(
+    ctx: *mut Context,
+    _client: *mut u8,
+) -> u32 {
+    speed_handler(ctx, SPEED_FN_VA_2801)
+}
+
 /// Answer the hooked call with `(speed, second)` in `xmm0`/`xmm1`.
 ///
 /// # Safety
@@ -618,10 +727,18 @@ pub unsafe extern "C" fn pebble_handler_sprint_walk(
     ctx: *mut Context,
     client: *mut u8,
 ) -> u32 {
+    walk_handler(ctx, client, WALK_CONST_VA)
+}
+
+/// The shared body of `sprint.walk` for one build's 4.4 constant VA.
+///
+/// # Safety
+/// As for the exported handlers.
+unsafe fn walk_handler(ctx: *mut Context, client: *mut u8, const_va: usize) -> u32 {
     if ctx.is_null() {
         return ACTION_RETURN;
     }
-    let base = original_constant(WALK_CONST_VA, WALK_SPEED);
+    let base = original_constant(const_va, WALK_SPEED);
     let mut value = base;
     if !client.is_null() && pinned(client) {
         let active = observe(client);
@@ -640,6 +757,15 @@ pub unsafe extern "C" fn pebble_handler_sprint_walk(
     ACTION_RETURN
 }
 
+/// Trampoline handler for 2801 `sprint.walk` (4.4 at `0x142e6bd28`).
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_sprint_walk_2801(
+    ctx: *mut Context,
+    client: *mut u8,
+) -> u32 {
+    walk_handler(ctx, client, WALK_CONST_VA_2801)
+}
+
 /// Handler for `sprint.fly` at `0x1403489cc`: writes `dt x factor` into
 /// `xmm1` on a sprint tick (the client is in `rdi` at the hook site; the
 /// pinned client is the same local client, since the call trampoline does not
@@ -650,10 +776,18 @@ pub unsafe extern "C" fn pebble_handler_sprint_fly(
     ctx: *mut Context,
     _client: *mut u8,
 ) -> u32 {
+    fly_handler(ctx, FLY_CONST_VA)
+}
+
+/// The shared body of `sprint.fly` for one build's dt constant VA.
+///
+/// # Safety
+/// As for the exported handlers.
+unsafe fn fly_handler(ctx: *mut Context, const_va: usize) -> u32 {
     if ctx.is_null() {
         return ACTION_RETURN;
     }
-    let base = original_constant(FLY_CONST_VA, FLY_DT);
+    let base = original_constant(const_va, FLY_DT);
     let mut value = base;
     let client = PEBBLE_SPRINT_DBG_CLIENT.load(Ordering::Relaxed) as *mut u8;
     if !client.is_null() && pinned(client) {
@@ -674,10 +808,22 @@ pub unsafe extern "C" fn pebble_handler_sprint_fly(
     ACTION_RETURN
 }
 
+/// Trampoline handler for 2801 `sprint.fly` (dt at `0x142e82050`).
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_sprint_fly_2801(
+    ctx: *mut Context,
+    _client: *mut u8,
+) -> u32 {
+    fly_handler(ctx, FLY_CONST_VA_2801)
+}
+
 extern "C" {
     fn pebble_tramp_sprint_speed();
     fn pebble_tramp_sprint_walk();
     fn pebble_tramp_sprint_fly();
+    fn pebble_tramp_sprint_speed_2801();
+    fn pebble_tramp_sprint_walk_2801();
+    fn pebble_tramp_sprint_fly_2801();
 }
 
 /// Export read by the launcher: holds the trampoline address.
@@ -689,6 +835,18 @@ pub static PEBBLE_TRAMP_SPRINT_WALK: unsafe extern "C" fn() = pebble_tramp_sprin
 /// Export read by the launcher: holds the trampoline address.
 #[no_mangle]
 pub static PEBBLE_TRAMP_SPRINT_FLY: unsafe extern "C" fn() = pebble_tramp_sprint_fly;
+/// Export read by the launcher: holds the 2801 trampoline address.
+#[no_mangle]
+pub static PEBBLE_TRAMP_SPRINT_SPEED_2801: unsafe extern "C" fn() =
+    pebble_tramp_sprint_speed_2801;
+/// Export read by the launcher: holds the 2801 trampoline address.
+#[no_mangle]
+pub static PEBBLE_TRAMP_SPRINT_WALK_2801: unsafe extern "C" fn() =
+    pebble_tramp_sprint_walk_2801;
+/// Export read by the launcher: holds the 2801 trampoline address.
+#[no_mangle]
+pub static PEBBLE_TRAMP_SPRINT_FLY_2801: unsafe extern "C" fn() =
+    pebble_tramp_sprint_fly_2801;
 
 crate::pebble_trampoline!(
     pebble_tramp_sprint_speed,
@@ -705,6 +863,24 @@ crate::pebble_trampoline!(
 crate::pebble_trampoline!(
     pebble_tramp_sprint_fly,
     pebble_handler_sprint_fly,
+    PEBBLE_SPRINT_ORIGINAL_FLY
+);
+
+crate::pebble_trampoline!(
+    pebble_tramp_sprint_speed_2801,
+    pebble_handler_sprint_speed_2801,
+    PEBBLE_SPRINT_ORIGINAL_SPEED_FN
+);
+
+crate::pebble_trampoline!(
+    pebble_tramp_sprint_walk_2801,
+    pebble_handler_sprint_walk_2801,
+    PEBBLE_SPRINT_ORIGINAL_WALK
+);
+
+crate::pebble_trampoline!(
+    pebble_tramp_sprint_fly_2801,
+    pebble_handler_sprint_fly_2801,
     PEBBLE_SPRINT_ORIGINAL_FLY
 );
 
@@ -996,6 +1172,47 @@ mod tests {
         assert_eq!(FLY_DT.to_bits(), 0x3C88_8889);
         assert_eq!(rva(WALK_CONST_VA), 0x26C29A8);
         assert_eq!(rva(FLY_CONST_VA), 0x26D55D0);
+    }
+
+    #[test]
+    fn documented_2801_addresses() {
+        assert_eq!(rva(SPEED_HOOK_VA_2801), 0x3E6286);
+        assert_eq!(rva(SPEED_FN_VA_2801), 0x3C0040);
+        assert_eq!(SPEED_HOOK_VA_2801 + SPEED_ORIGINAL_2801.len(), SPEED_RESUME_VA_2801);
+        assert_eq!(SPEED_ORIGINAL_2801.len(), 5);
+        assert_eq!(SPEED_ORIGINAL_2801[0], 0xE8);
+        let rel = i32::from_le_bytes([SPEED_ORIGINAL_2801[1], SPEED_ORIGINAL_2801[2],
+                                      SPEED_ORIGINAL_2801[3], SPEED_ORIGINAL_2801[4]]);
+        assert_eq!((SPEED_RESUME_VA_2801 as i64 + rel as i64) as usize, SPEED_FN_VA_2801);
+        assert_eq!(SPEED_STAT_OFFSET_2801, 0x1BCF4);
+        assert_eq!(IMAGE_BASE + 0x3C0040, SPEED_FN_VA_2801);
+        assert_eq!(FORWARD_OFFSET_2801, 0x10250);
+        assert_eq!(REALM_OFFSET_2801, 0x40D0);
+    }
+
+    #[test]
+    fn the_2801_movement_sites_and_constants_are_pinned() {
+        assert_eq!(WALK_HOOK_VA_2801, 0x1400897A5);
+        assert_eq!(FLY_HOOK_VA_2801, 0x1403E852D);
+        assert_eq!(WALK_HOOK_VA_2801 + WALK_ORIGINAL_2801.len(), WALK_RESUME_VA_2801);
+        assert_eq!(FLY_HOOK_VA_2801 + FLY_ORIGINAL_2801.len(), FLY_RESUME_VA_2801);
+        assert_eq!(WALK_ORIGINAL_2801.len(), 8);
+        assert_eq!(FLY_ORIGINAL_2801.len(), 8);
+        // Both are RIP-relative movss loads (F3 0F 10 /r, mod=00, rm=101).
+        for (original, site, constant, xmm) in [
+            (WALK_ORIGINAL_2801, WALK_HOOK_VA_2801, WALK_CONST_VA_2801, WALK_XMM),
+            (FLY_ORIGINAL_2801, FLY_HOOK_VA_2801, FLY_CONST_VA_2801, FLY_XMM),
+        ] {
+            assert_eq!(&original[..3], &[0xF3, 0x0F, 0x10]);
+            assert_eq!(original[3] & 0xC7, 0x05, "rip-relative");
+            let register = ((original[3] >> 3) & 7) as usize;
+            assert_eq!(register, xmm);
+            let disp = i32::from_le_bytes(original[4..8].try_into().unwrap());
+            let target = (site as i64 + 8 + disp as i64) as usize;
+            assert_eq!(target, constant);
+        }
+        assert_eq!(rva(WALK_CONST_VA_2801), 0x2E6BD28);
+        assert_eq!(rva(FLY_CONST_VA_2801), 0x2E82050);
     }
 
     #[test]

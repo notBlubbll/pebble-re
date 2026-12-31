@@ -42,7 +42,8 @@ signed-out client ever sign in again by itself, the escape hatch is the
 attempt clamp (``0x1403ed306`` ``48 0f 42 c8`` -> ``90 90 90 90``).
 
 Evidence and addresses: ``.opencode-findings/client-resignin-safety-net/``.
-Build 2301 only (the two sequences are unique in that exe).
+The module constants are build 2301; ``BUILDS`` adds 2801 with its own
+addresses (the two context sequences are unique in both exes).
 """
 import hashlib
 
@@ -81,6 +82,24 @@ BUILDS = {
         "TARGET_BUILD": TARGET_BUILD,
         "SCALAR_PATCHES": SCALAR_PATCHES,
         "UNIQUE_CONTEXTS": UNIQUE_CONTEXTS,
+    },
+    # Build 2801: the same two checks keep their instruction shape and their
+    # `cmp rax,0x3b` bounds; only the addresses moved.  Each context is still
+    # unique in the 2801 exe.
+    "2801": {
+        "SOURCE_SHA256": ("bd189af2a4daf80ffc9438abb5ca89fd76e6cafe72d05a10aeab"
+                           "9f0f7aa7d8d2"),
+        "TARGET_BUILD": 2026122801,
+        "SCALAR_PATCHES": (
+            # per-frame dispatch: cmp rax,0x3b; jbe 0x140475385
+            ("retry-never-expires", 0x140475317, b"\x76\x6c", b"\xeb\x6c"),
+            # 0xff "Disconnected" handler: cmp rax,0x3b; jbe 0x14049726c
+            ("disconnect-never-expires", 0x140497206, b"\x76\x64", b"\xeb\x64"),
+        ),
+        "UNIQUE_CONTEXTS": {
+            "retry-never-expires": bytes.fromhex("4883f83b766c"),
+            "disconnect-never-expires": bytes.fromhex("4883f83b7664"),
+        },
     },
 }
 

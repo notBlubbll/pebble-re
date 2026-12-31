@@ -30,8 +30,9 @@ The startup marker ``startup.txt`` ("first frame shown") is written by the
 game's own startup path, not by this window, so startup timing is unchanged.
 This is also why the window-finding automation filters on
 ``IsWindowVisible``: a hidden splash no longer competes with the real
-"Pebble" title. Builds 2026121602 and 2026122001 are supported (the 2001
-site and style are the per-build table below).
+"Pebble" title. Builds 2026121602 (the module constants), 2026122001,
+2026122103, 2026122301 and 2026122801 are supported (the per-build table
+below holds each site and style).
 """
 import hashlib
 
@@ -82,6 +83,18 @@ BUILDS = {
         "SOURCE_SHA256": "ec7ed14379ee84d9fa2684b31b2817c207dcaa89b9f1ca7c01dda2d5c5a119d9",
         "TARGET_BUILD": 2026122301,
         "SPLASH_STYLE_VA": 0x140CCD936,
+        "SPLASH_STYLE_ORIGINAL": bytes.fromhex("41b900008090"),
+        "SPLASH_STYLE_VISIBLE": 0x90800000,
+        "SPLASH_STYLE_HIDDEN": 0x80800000,
+        "SPLASH_STYLE_PATCH": bytes.fromhex("41b900008080"),
+    },
+    # Build 2801: same startup dialog; the style immediate
+    # `41 B9 00 00 80 90` is at 0x141E412D6 in 0x141E41200
+    # (`CreateWindowExW(0x88, ..., 0x90800000, ...)`) and occurs exactly once.
+    "2801": {
+        "SOURCE_SHA256": "bd189af2a4daf80ffc9438abb5ca89fd76e6cafe72d05a10aeab9f0f7aa7d8d2",
+        "TARGET_BUILD": 2026122801,
+        "SPLASH_STYLE_VA": 0x141E412D6,
         "SPLASH_STYLE_ORIGINAL": bytes.fromhex("41b900008090"),
         "SPLASH_STYLE_VISIBLE": 0x90800000,
         "SPLASH_STYLE_HIDDEN": 0x80800000,

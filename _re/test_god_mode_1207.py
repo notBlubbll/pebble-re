@@ -365,10 +365,6 @@ class GodMode2001CodeTests(unittest.TestCase):
                 self.assertEqual(hall["rsp"], 0x40001000 + 8)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 @unittest.skipIf(Uc is None, "unicorn package not installed")
 class GodMode2103CodeTests(GodMode2001CodeTests):
     """The 2103 table: chat hook 0x140078A46, damage hook 0x1403079B0."""
@@ -434,3 +430,117 @@ class GodMode2301CodeTests(GodMode2001CodeTests):
         self.assertEqual(t.HEALTH_OFFSET, 0x19F48)
         self.assertEqual(t.MAX_HEALTH, 0x1400E93F0)
         self.assertLessEqual(len(t.make_stub(t.STUB_ADDRESS)), 0x1F0)
+
+
+@unittest.skipIf(Uc is None, "unicorn package not installed")
+class GodMode2801CodeTests(GodMode2001CodeTests):
+    """The 2801 table: chat hook 0x14008A466, damage hook 0x1403AA330."""
+
+    BUILD = "2801"
+    # slash-prefix's 2801 handler return router (xdata_padding + 0x80).  The
+    # real router is not ported in this worktree, so the test models site 0
+    # returning to the chat epilogue.
+    ROUTER_ADDRESS = 0x143D05E64
+    SLOT_ADDRESS = None
+
+    def _router_bytes(self):
+        return (b"\xe9" + struct.pack(
+            "<i", self.t.EPILOGUE - (self.ROUTER_ADDRESS + 5)))
+
+    def test_2801_layout(self):
+        t = self.t
+        self.assertEqual(t.CHAT_HOOK, 0x14008A466)
+        self.assertEqual(t.CHAT_ORIGINAL, bytes.fromhex("488d8424a0010000"))
+        self.assertEqual(t.CHAT_NEXT, 0x14008A46E)
+        self.assertEqual(t.DAMAGE_HOOK, 0x1403AA330)
+        self.assertEqual(t.DAMAGE_ORIGINAL, bytes.fromhex("415741564155"))
+        self.assertEqual(t.DAMAGE_RESUME, 0x1403AA336)
+        self.assertEqual(t.STUB_ADDRESS, 0x142DCD850)
+        self.assertEqual(t.DAMAGE_OFFSET, 0x13C)
+        self.assertEqual(t.FLAG_OFFSET, 0x19B)
+        self.assertEqual(t.REALM_OFFSET, 0x40D0)
+        self.assertEqual(t.HEALTH_OFFSET, 0x1BCAC)
+        self.assertEqual(t.MAX_HEALTH, 0x1401084A0)
+        self.assertEqual(t.PRINTER, 0x1403C5F60)
+        self.assertEqual(t.EPILOGUE, 0x14008A808)
+        self.assertEqual(t.LOCAL_ROWS[0][3], 0x14372DE5C)
+        self.assertLessEqual(len(t.make_stub(t.STUB_ADDRESS)), 0x1F0)
+
+    def test_2801_manifests_match_the_table(self):
+        from mods.clientside.src import native_mods
+        hooks = {hook["id"]: hook
+                 for hook in native_mods.load_manifest(build="2801")["hooks"]}
+        damage = hooks["god_mode.damage"]
+        chat = hooks["god_mode.chat"]
+        self.assertEqual(int(damage["hook_va"], 16), self.t.DAMAGE_HOOK)
+        self.assertEqual(damage["original"], self.t.DAMAGE_ORIGINAL.hex())
+        self.assertEqual(int(damage["resume_va"], 16), self.t.DAMAGE_RESUME)
+        self.assertEqual(damage["entry"], "function")
+        self.assertEqual(int(chat["hook_va"], 16), self.t.CHAT_HOOK)
+        self.assertEqual(chat["original"], self.t.CHAT_ORIGINAL.hex())
+        self.assertEqual(int(chat["resume_va"], 16), self.t.CHAT_NEXT)
+        self.assertEqual(int(chat["skip_va"], 16), self.t.EPILOGUE)
+        self.assertEqual(chat["entry"], "jmp")
+        self.assertEqual(native_mods.hook_slots(chat),
+                         [("PEBBLE_GOD_MODE_CHAT_CLIENT_SLOT", 0x28)])
+
+    def test_2801_stub_replays_its_own_chat_original(self):
+        import hashlib
+        self.assertIn(bridge._H2801["CHAT_ORIGINAL"], bridge._STUB_2801)
+        self.assertNotIn(bridge._H2301["CHAT_ORIGINAL"], bridge._STUB_2801)
+        # The 2301 (and older) stubs stay byte-identical: they still replay
+        # `lea rax,[rsp+0x190]`.
+        self.assertEqual(
+            hashlib.sha256(bridge._STUB_2301).hexdigest(),
+            "96f36c4a190635c1d6374cacb8462ee8a61c58b86eeef218327c2c232c33065b")
+        self.assertEqual(
+            hashlib.sha256(bridge._STUB_2001).hexdigest(),
+            "a66f703893189055194c5922b083cdb87731d7d438cf8bd41b6c572f4f24d96b")
+        self.assertEqual(
+            hashlib.sha256(bridge._STUB_2103).hexdigest(),
+            "e072393ff317aede4856908eaab76ad06fe18eb3fe86a8d5ee7753c0e29167fe")
+
+
+class GodMode2801ExeTests(unittest.TestCase):
+    """The 2801 table against the real 2801 exe when present."""
+
+    def setUp(self):
+        import hashlib
+        import pefile
+        self.exe = builds.by_id("2801").find_exe()
+        if self.exe is None:
+            self.skipTest("build 2801 is not installed")
+        self.data = self.exe.read_bytes()
+        if hashlib.sha256(self.data).hexdigest() != bridge._H2801["SOURCE_SHA256"]:
+            self.skipTest("build 2801 exe is a different file")
+        self.pe = pefile.PE(data=self.data, fast_load=True)
+
+    def _bytes(self, va, length):
+        off = self.pe.get_offset_from_rva(va - bridge.IMAGE_BASE)
+        return self.data[off:off + length]
+
+    def test_2801_originals_match_the_exe(self):
+        for hook_key, original_key in (("CHAT_HOOK", "CHAT_ORIGINAL"),
+                                        ("DAMAGE_HOOK", "DAMAGE_ORIGINAL")):
+            with self.subTest(hook=hook_key):
+                h = bridge._H2801
+                self.assertEqual(
+                    self._bytes(h[hook_key], len(h[original_key])),
+                    h[original_key])
+        # The real entry is 0x1403AA330; 0x1403AA320 is a 2-byte ud2 function
+        # in front of it (the drift candidate - never hook it).
+        self.assertEqual(self._bytes(0x1403AA320, 2), b"\x0f\x0b")
+        self.assertEqual(self._bytes(0x1403AA330, 6), b"\x41\x57\x41\x56\x41\x55")
+        # The 2801 lea is [rsp+0x1a0], not 2301's [rsp+0x190].
+        self.assertEqual(self._bytes(0x14008A466, 8),
+                         bytes.fromhex("488d8424a0010000"))
+
+    def test_2801_caves_are_zero_in_the_file(self):
+        # text_padding's file-backed head and the god-mode rows in
+        # rdata_padding are zero; the stub itself sits in the mapped tail.
+        self.assertEqual(self._bytes(0x142DCD4D0, 0x130), b"\x00" * 0x130)
+        self.assertEqual(self._bytes(0x14372DE5C, 0x30), b"\x00" * 0x30)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,47 @@
+[
+  {
+    "id": "hub_portal.record_a",
+    "mod": "hub_portal",
+    "hook_va": "0x14038CC91",
+    "original": "c70068616c6c",
+    "entry": "jmp",
+    "resume_va": "0x14038CC97",
+    "skip_va": "0x14038CC97",
+    "original_export": "PEBBLE_ORIGINAL_HUB_PORTAL_RECORD_A_2801",
+    "skip_export": "PEBBLE_SKIP_HUB_PORTAL_RECORD_A_2801",
+    "trampoline_export": "PEBBLE_TRAMP_HUB_PORTAL_RECORD_A_2801",
+    "exclude_patches": [],
+    "builds": ["2801"],
+    "description": "2801 mid-function hook at 0x14038cc91 (mov dword [rax],'hall'; client at [rsp+0x40], length word [rsp+0x7a0], ptr [rsp+0x7a8], cap [rsp+0x7b0]) inside the portal-block resolution 0x140381500..0x14038de29, the higher of the two new-record sites (the 2301 record_a 0x1402fb77c relation). The client is stored at [rsp+0x40] by `mov [rsp+0x40], rdi` at 0x14038169d (rdi = rcx at 0x140381572) and read back at 0x14038cc85 (`mov rdi, [rsp+0x40]`). In a Home world (client+0x40d0 == 0) the key buffer is rewritten to 'zhub' and the displaced store is skipped (the resumed length store still writes 4); every other realm replays the original 'hall' store."
+  },
+  {
+    "id": "hub_portal.record_b",
+    "mod": "hub_portal",
+    "hook_va": "0x140389D92",
+    "original": "c70068616c6c",
+    "entry": "jmp",
+    "resume_va": "0x140389D98",
+    "skip_va": "0x140389D98",
+    "original_export": "PEBBLE_ORIGINAL_HUB_PORTAL_RECORD_B_2801",
+    "skip_export": "PEBBLE_SKIP_HUB_PORTAL_RECORD_B_2801",
+    "trampoline_export": "PEBBLE_TRAMP_HUB_PORTAL_RECORD_B_2801",
+    "exclude_patches": [],
+    "builds": ["2801"],
+    "description": "2801 mid-function hook at 0x140389d92 (the second new-record default in the same portal-block function 0x140381500..0x14038de29; client at [rsp+0x40], length word [rsp+0x140], ptr [rsp+0x148], cap [rsp+0x150] - the 2301 record_b 0x1402f8ee2 relation). Same rewrite as record_a: in a Home world (client+0x40d0 == 0) the default Hall key becomes 'zhub' and the displaced 'hall' store is skipped; otherwise it is replayed."
+  },
+  {
+    "id": "hub_portal.preview_hall",
+    "mod": "hub_portal",
+    "hook_va": "0x140298A14",
+    "original": "813968616c6c",
+    "entry": "jmp",
+    "resume_va": "0x140298A1A",
+    "skip_va": "0x140298A20",
+    "original_export": "PEBBLE_ORIGINAL_HUB_PORTAL_PREVIEW_2801",
+    "skip_export": "PEBBLE_SKIP_HUB_PORTAL_PREVIEW_2801",
+    "trampoline_export": "PEBBLE_TRAMP_HUB_PORTAL_PREVIEW_2801",
+    "exclude_patches": [],
+    "builds": ["2801"],
+    "description": "2801 portal-preview hook at 0x140298a14 (cmp dword [rcx],'hall' in the 2801 twin 0x1402987c0..0x140299e1c of 2301 0x140480e00..0x14048858b, right after the destination resolver call 0x140257d40 at 0x1402989fc; the same call site relation as 2103 0x1404835b1 / 2301 0x140481d83). The block is `cmp qword [rsp+0x220], 4; jne; mov rcx, [rsp+0x218]; cmp dword [rcx],'hall'; je 0x1402991ec; mov rdx, [rsp+0x210]; test rdx, rdx; je; mov rcx, [rsp+0x218]; mov r8d, 1; call ...`. When the resolved 4-byte key is 'hall' this hook skips the following je (0x140298a1a) to its fall-through 0x140298a20, leaving the key unchanged: the ordinary preview path then sends peek_realm {'kind':'hall'}, which our server answers with OUR Hub page. Any other key replays the compare and the je runs as before."
+  }
+]

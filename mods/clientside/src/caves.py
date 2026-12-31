@@ -496,6 +496,108 @@ CAVES = {
             note="0x140 run; the 2103 run at 0x142E86FD0 carries a base "
                  "relocation in 2301 and is unusable"),
     },
+    # ------------------------------------------------------------------ #
+    # 2801 - re-derived from the 2801 exe (SHA-256 bd189af2..., 64,183,808
+    # bytes).  Every family keeps its 2301 name, section and position inside
+    # its zero run; the evidence and the changed sizes are in
+    # docs/builds/2801/caves.md.  Every entry is `proposed` until the runtime
+    # audit (RUNTIME_VERIFIED).
+    # ------------------------------------------------------------------ #
+    "2801": {
+        "header_slack": Cave(
+            "header_slack", 0x140000318, 0xE8, ".headers", status="proposed",
+            note="SizeOfHeaders is still 0x400 and 0x318..0x400 is zero"),
+        "text_padding": Cave(
+            "text_padding", 0x142DCD4D0, 0xB30, ".text", status="proposed",
+            note=".text VA + VirtualSize; whole zero run to page end "
+                 "(0x130 file-backed + 0xA00 mapped tail); the 2301 slots "
+                 "end at +0x521"),
+        "data_padding": Cave(
+            "data_padding", 0x142E68770, 0x890, ".data", status="proposed",
+            note=".data VA + VirtualSize; whole zero run to .rdata "
+                 "(0x90 file-backed + 0x800 mapped tail)"),
+        "rdata_block": Cave(
+            "rdata_block", 0x143745391, 0x787, ".rdata", status="proposed",
+            note="head of the 0xACF zero run; the 32-byte left context is "
+                 "unique at 0x143745371 (2301 run 0x142ED5319); keep the 2301 "
+                 "relative slot offsets"),
+        "rdata_markers": Cave(
+            "rdata_markers", 0x1437446F8, 0x140, ".rdata", status="proposed",
+            note="0x140 run bracketed by the same neighbours as 2301 "
+                 "(TSEUGBP at -7, test-guest.json at +0x140)"),
+        "rdata_gradient": Cave(
+            "rdata_gradient", 0x143895B3F, 0x2B9, ".rdata", status="proposed",
+            note="head of the 0x501 run shared with tp-player-stub and "
+                 "back-data; left context unique at 0x143895AFF"),
+        "rdata_tp_player_stub": Cave(
+            "rdata_tp_player_stub", 0x143895EC0, 0x180, ".rdata", status="proposed",
+            note="0x501 run +0x381; ends at the run end (0x143896040)"),
+        "rdata_potlings": Cave(
+            "rdata_potlings", 0x1439B4878, 0x3CC, ".rdata", status="proposed",
+            note="0x3CC run starting 2 bytes after the back-stub run ends; "
+                 "left context unique at 0x1439B4838"),
+        "rdata_back_stub": Cave(
+            "rdata_back_stub", 0x1439B4573, 0x303, ".rdata", status="proposed",
+            note="0x303 run ending 2 bytes before the potlings run; left "
+                 "context unique at 0x1439B4533"),
+        "rdata_back_data": Cave(
+            "rdata_back_data", 0x143895E00, 0xC0, ".rdata", status="proposed",
+            note="0x501 run +0x2C1, right before the tp-player stub"),
+        "rdata_tp_player_data": Cave(
+            "rdata_tp_player_data", 0x143A18FD0, 0x30, ".rdata", status="proposed",
+            note=".rdata VA + VirtualSize; same relative slack as 2301 (zero "
+                 "run starts 0x1B before VirtualSize end), but 2801 has no "
+                 ".rdata mapped tail: run 0x143A18FB5..0x143A19000, 0x30 from "
+                 "VirtualSize end; the 0x29-byte 2301 slot still fits at +0"),
+        "rdata_summon_table": Cave(
+            "rdata_summon_table", 0x14372E238, 0x1F4, ".rdata", status="proposed",
+            note="start of the 0x212 run; left context unique at 0x14372E1F8; "
+                 "the name table starts at +0xB"),
+        "pdata_padding": Cave(
+            "pdata_padding", 0x143ACD960, 0x6A0, ".pdata", status="proposed",
+            note=".pdata VA + VirtualSize; whole zero run to page end "
+                 "(0xA0 file-backed + 0x600 tail); 2301 had 0xC70, the 2301 "
+                 "slots end at +0x116"),
+        "rdata_padding": Cave(
+            "rdata_padding", 0x14372DE5C, 0x130, ".rdata", status="proposed",
+            note="start of the 0x187 run; left context unique at 0x14372DE1C"),
+        "xdata_padding": Cave(
+            "xdata_padding", 0x143D05DE4, 0x21C, ".xdata", status="proposed",
+            note=".xdata VA + VirtualSize; whole zero run to page end "
+                 "(0x1C file-backed + 0x200 mapped tail); the 2301 slots end "
+                 "at +0x148"),
+        "bss_head": Cave(
+            "bss_head", 0x143D06A40, 0x5C0, ".bss", status="proposed",
+            note="mapped zero tail of the .bss page (page end - 0x5C0); "
+                 ".bss VirtualSize is 0x640"),
+        "bss_nv_state": Cave(
+            "bss_nv_state", 0x143D06A00, 0x40, ".bss", status="proposed",
+            note="page end - 0x600 (.bss + 0xA00), same scheme as 2301; "
+                 ".bss VirtualSize is 0x640"),
+        "idata_padding": Cave(
+            "idata_padding", 0x143D0C2FC, 0xD04, ".idata", status="proposed",
+            note=".idata VA + VirtualSize; whole zero run to page end "
+                 "(0x104 file-backed + 0xC00 mapped tail)"),
+        "tls_padding": Cave(
+            "tls_padding", 0x143D0D010, 0x1F0, ".tls", status="proposed",
+            note="after the 0x10-byte TLS directory, to raw end"),
+        "rsrc_padding": Cave(
+            "rsrc_padding", 0x143D1C580, 0x80, ".rsrc", status="proposed",
+            note=".rsrc VA + VirtualSize, to raw end; zero run continues to "
+                 "page end (0xA80)"),
+        "reloc_padding": Cave(
+            "reloc_padding", 0x143D3B61C, 0x1E4, ".reloc", status="proposed",
+            note=".reloc VA + VirtualSize .. raw end; whole zero run before "
+                 "raw end (2301 had 0x112)"),
+        "reloc_tail": Cave(
+            "reloc_tail", 0x143D3B800, 0x800, ".reloc", status="proposed",
+            note="mapped zero tail .reloc raw end .. page end (2301 had "
+                 "0x400); the 2301 slots end at +0x3DA"),
+        "rdata_chat_notice": Cave(
+            "rdata_chat_notice", 0x1437488D8, 0x140, ".rdata", status="proposed",
+            note="0x140 run; right context network_timeout... unique at "
+                 "0x143748A18, left neighbour ends with RAEHBP at -6"),
+    },
 }
 
 
@@ -550,6 +652,23 @@ RUNTIME_VERIFIED = {
         "reloc_padding", "reloc_tail", "rdata_chat_notice",
     }),
     "2301": frozenset({
+        "header_slack", "text_padding", "data_padding", "rdata_block",
+        "rdata_markers", "rdata_gradient",
+        "rdata_tp_player_stub", "rdata_potlings", "rdata_back_stub",
+        "rdata_back_data", "rdata_tp_player_data", "rdata_summon_table",
+        "pdata_padding", "rdata_padding", "xdata_padding", "bss_head",
+        "bss_nv_state", "idata_padding", "tls_padding", "rsrc_padding",
+        "reloc_padding", "reloc_tail", "rdata_chat_notice",
+    }),
+    # 2026-12-31, build 2801: one vanilla client (0 patches, throwaway account
+    # `audit2801a`, fresh saves root, dev server 127.0.0.1:28444), ASLR image,
+    # sampled every 0.5 s by _re/cave_audit.py.  Pass 1 (210 s): process start
+    # through password-form sign-in and the first Home.  Pass 2 (170 s): the
+    # same, then `.hub` (the Hall roster with the sparring dummy was served)
+    # and `.home` again.  All 23 families read zero at every sample with
+    # RW / R / RX protection; no family had to move
+    # (docs/builds/2801/cave-audit.md, cave-audit-pass1.md).
+    "2801": frozenset({
         "header_slack", "text_padding", "data_padding", "rdata_block",
         "rdata_markers", "rdata_gradient",
         "rdata_tp_player_stub", "rdata_potlings", "rdata_back_stub",

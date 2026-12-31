@@ -36,7 +36,7 @@ UNLOCK_OVERLAY_MODS = {
 }
 
 OVERLAY_EXES = {}
-for _build_id in ("2001", "2103", "2301"):
+for _build_id in ("2001", "2103", "2301", "2801"):
     _exe = builds.by_id(_build_id).find_exe()
     if _exe is not None and _exe.is_file() and hashlib.sha256(
             _exe.read_bytes()).hexdigest() == builds.by_id(_build_id).sha256:
@@ -201,6 +201,25 @@ class Build2301Tables(_OverlayTables, unittest.TestCase):
             old = [name for name, *_ in getattr(builds.mod_table(unlock, "2103", mod), attr)]
             new = [name for name, *_ in getattr(builds.mod_table(unlock, "2301", mod), attr)]
             self.assertEqual(new, old + extra.get(mod, []), mod)
+
+
+class Build2801Tables(_OverlayTables, unittest.TestCase):
+    BUILD_ID = "2801"
+
+    def test_2801_table_copies_the_2301_key_set(self):
+        # 2801 is a straight port of the 2301 roster: every patch name is
+        # kept, with 2801 addresses and 2801 original bytes.
+        for mod, attr in UNLOCK_OVERLAY_MODS.items():
+            old = [name for name, *_ in getattr(builds.mod_table(unlock, "2301", mod), attr)]
+            new = [name for name, *_ in getattr(builds.mod_table(unlock, "2801", mod), attr)]
+            self.assertEqual(new, old, mod)
+
+    def test_2801_creative_inventory_constants(self):
+        table = builds.mod_table(unlock, "2801", "creative-unlocker")
+        self.assertEqual(table.CREATIVE_INVENTORY_FUNCTION, 0x140523D50)
+        self.assertEqual(table.CREATIVE_INVENTORY_CATALOGUE, 0x1437199B0)
+        self.assertEqual(table.CREATIVE_INVENTORY_ITEM_COUNT, 815)
+        self.assertEqual(len(table.CREATIVE_INVENTORY_GATES), 16)
 
 
 if __name__ == "__main__":

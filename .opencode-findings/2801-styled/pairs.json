@@ -1,0 +1,25 @@
+{
+ "entry": [
+  "0x140434280",
+  "0x1404345f2"
+ ],
+ "printer": [
+  "0x1403c5f60",
+  "0x1403c623c"
+ ],
+ "color": null,
+ "gradstyle": null,
+ "gradcolor": [
+  "0x14083b8b0",
+  "0x14083ba79"
+ ],
+ "frame": null,
+ "summonhook": [
+  "0x14004b6d0",
+  "0x14004b733"
+ ],
+ "spawn": null,
+ "send": null,
+ "critter": null,
+ "epilogue": null
+}

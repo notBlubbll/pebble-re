@@ -99,6 +99,23 @@ pub const DEALLOC_2301: usize = 0x141AE8C70;
 /// exported so the address check can prove the three thunks are distinct).
 pub const REALLOC_2301: usize = 0x141AE8C80;
 
+// Build 2801: the same entry-copy call, moved; `manifest/styled_chat_format-2801.json`
+// overrides the base manifest for that build.
+
+/// The 2801 entry-copy call (the Python hook is at `0x1404344CB`).
+pub const HOOK_VA_2801: usize = 0x1404344C6;
+/// `call 0x142DCBF20` (the 0xB8-byte entry copy).
+pub const ORIGINAL_2801: &[u8] = &[0xE8, 0x55, 0x7A, 0x99, 0x02];
+/// The Python hook's resume, right after the call.
+pub const RESUME_VA_2801: usize = 0x1404344CB;
+/// 2801 client allocator entry.
+pub const ALLOC_2801: usize = 0x14228F830;
+/// 2801 client deallocator entry.
+pub const DEALLOC_2801: usize = 0x14228F840;
+/// 2801 client reallocator entry (not used by this handler; documented and
+/// exported so the address check can prove the three thunks are distinct).
+pub const REALLOC_2801: usize = 0x14228F850;
+
 // Chat entry fields (Rust `String` = `Vec<u8>`: {cap, ptr, len}).
 pub const TEXT_CAP: usize = 0x00;
 pub const TEXT_PTR: usize = 0x08;
@@ -372,10 +389,37 @@ pub unsafe extern "C" fn pebble_handler_styled_chat_format_2301(
     ACTION_RETURN
 }
 
+/// 2801 handler: performs the displaced entry copy and rewrites it with the
+/// 2801 allocator.
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_styled_chat_format_2801(
+    ctx: *mut Context,
+    _client: *mut u8,
+) -> u32 {
+    if ctx.is_null() {
+        return ACTION_RETURN;
+    }
+    let entry = (*ctx).rcx as *mut u8;
+    let source = (*ctx).rdx as *const u8;
+    let len = (*ctx).r8 as usize;
+    if entry.is_null() || source.is_null() || len == 0 || len > ENTRY_SIZE {
+        return ACTION_RETURN;
+    }
+    core::ptr::copy_nonoverlapping(source, entry, len);
+    if game::module_base() == 0 {
+        return ACTION_RETURN;
+    }
+    let alloc: game::AllocFn = core::mem::transmute(game::va(ALLOC_2801));
+    let dealloc: game::DeallocFn = core::mem::transmute(game::va(DEALLOC_2801));
+    let _ = apply(entry, alloc, dealloc);
+    ACTION_RETURN
+}
+
 extern "C" {
     fn pebble_tramp_styled_chat_format();
     fn pebble_tramp_styled_chat_format_2103();
     fn pebble_tramp_styled_chat_format_2301();
+    fn pebble_tramp_styled_chat_format_2801();
 }
 
 /// Export read by the launcher: holds the trampoline address.
@@ -434,6 +478,31 @@ crate::pebble_trampoline!(
     pebble_tramp_styled_chat_format_2301,
     pebble_handler_styled_chat_format_2301,
     PEBBLE_ORIGINAL_STYLED_CHAT_FORMAT_2301
+);
+
+/// 2801 continuation slot: this hook always answers the call, so it is never
+/// read; it exists because the shared trampoline glue takes one.
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_STYLED_CHAT_FORMAT_2801: AtomicU64 = AtomicU64::new(0);
+
+/// 2801 trampoline export read by the launcher.
+#[no_mangle]
+pub static PEBBLE_TRAMP_STYLED_CHAT_FORMAT_2801: unsafe extern "C" fn() =
+    pebble_tramp_styled_chat_format_2801;
+
+/// Address check exports (`styled_chat_format.addresses@2801`): the allocator
+/// triple this build's handler and stub use.
+#[no_mangle]
+pub static PEBBLE_STYLED_ALLOC_VA_2801: AtomicU64 = AtomicU64::new(ALLOC_2801 as u64);
+#[no_mangle]
+pub static PEBBLE_STYLED_DEALLOC_VA_2801: AtomicU64 = AtomicU64::new(DEALLOC_2801 as u64);
+#[no_mangle]
+pub static PEBBLE_STYLED_REALLOC_VA_2801: AtomicU64 = AtomicU64::new(REALLOC_2801 as u64);
+
+crate::pebble_trampoline!(
+    pebble_tramp_styled_chat_format_2801,
+    pebble_handler_styled_chat_format_2801,
+    PEBBLE_ORIGINAL_STYLED_CHAT_FORMAT_2801
 );
 
 /// Test seam for `_re/native_check.py`: [`apply`] on a caller-supplied entry
@@ -704,6 +773,18 @@ mod tests {
         assert_eq!(HOOK_VA_2103 + ORIGINAL_2103.len(), RESUME_VA_2103);
         assert_eq!(ALLOC_2103, 0x141AE7E30);
         assert_eq!(DEALLOC_2103, 0x141AE7E40);
+    }
+
+    #[test]
+    fn documented_2801_addresses() {
+        use crate::game::{rva, IMAGE_BASE};
+        assert_eq!(rva(HOOK_VA_2801), 0x4344C6);
+        assert_eq!(rva(RESUME_VA_2801), 0x4344CB);
+        assert_eq!(IMAGE_BASE + 0x4344C6, HOOK_VA_2801);
+        assert_eq!(HOOK_VA_2801 + ORIGINAL_2801.len(), RESUME_VA_2801);
+        assert_eq!(ALLOC_2801, 0x14228F830);
+        assert_eq!(DEALLOC_2801, 0x14228F840);
+        assert_eq!(REALLOC_2801, 0x14228F850);
     }
 
     #[test]

@@ -1,0 +1,26 @@
+[
+  {
+    "id": "tp_command.chat",
+    "default": true,
+    "mod": "tp-command",
+    "hook_va": "0x14008A3A2",
+    "original": "4885d20f845d040000",
+    "entry": "jmp",
+    "resume_va": "0x14008A3AB",
+    "skip_va": "0x14008A808",
+    "original_export": "PEBBLE_ORIGINAL_TP_COMMAND_2801",
+    "skip_export": "PEBBLE_SKIP_TP_COMMAND_2801",
+    "trampoline_export": "PEBBLE_TRAMP_TP_COMMAND_2801",
+    "slots": {
+      "PEBBLE_TP_COMMAND_CLIENT_SLOT": "0x28"
+    },
+    "exclude_patches": [
+      ["tp-command", "hook"],
+      ["tp-command", "stub"],
+      ["tp-command", "player-stub"],
+      ["tp-command", "player-data"]
+    ],
+    "builds": ["2801"],
+    "description": "2801 mid-function hook at 0x14008A3A2 (test rdx,rdx; je 0x14008A808) in the chat-submit function 0x14008A310 (2301 0x140078E70 + 0x114A0), replacing the whole tp chain (rax = text, rdx = length, rbx = client). On 2801 the chat function holds the client in rbx (`mov rbx,rcx` at 0x14008A384) and never writes [rsp+0x70]; the handler reads the client from the JmpContext register named by the slot PEBBLE_TP_COMMAND_CLIENT_SLOT (0x28 = JmpContext::rbx). The 2301 handler and manifest are unchanged. An empty line goes to the epilogue 0x14008A808; three coordinate tokens call the client teleport routine 0x14008D080 (2301 0x14007BBC0) with three slices and then go to the epilogue; everything else (including the one-token player form, which the 2801 player stub hands back to the server) continues at 0x14008A3AB with rax/rdx untouched. The displaced je is relative, so every path uses ACTION_SKIP with an explicit target."
+  }
+]

@@ -6,18 +6,41 @@ bytes, native hook manifests (`hook_va` / `original` / `resume_va`), cave and
 data addresses, the Rust source map and the per-module pseudocode. A new build
 invalidates all of it. This runbook is the order to re-derive it in.
 
-The **current build is 2301** - `C:\Users\User\AppData\Local\Temp\opencode\Pebble-2301\Pebble\Pebble.exe`,
-SHA-256 `ec7ed14379ee84d9fa2684b31b2817c207dcaa89b9f1ca7c01dda2d5c5a119d9`, 54,808,064 bytes -
-and every port targets it (since 2026-12-23; `docs/builds/2301/verification.md`).
-**2103** (`2026122103`, SHA-256 `3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada`) is the
-**previous** build, **2001** (`2026122001`, SHA-256
+The **current build is 2801** (`2026122801`) since 2026-12-31 - the updater copy
+`%APPDATA%\Pebble\updates\2026122801\Pebble\Pebble.exe` or the working copy
+`C:\Users\User\AppData\Local\Temp\opencode\Pebble-2801\Pebble\Pebble.exe`,
+SHA-256 `bd189af2a4daf80ffc9438abb5ca89fd76e6cafe72d05a10aeab9f0f7aa7d8d2`, 64,183,808 bytes -
+and every port targets it (`docs/builds/2801/verification.md`).
+**2301** (`2026122301`, SHA-256 `ec7ed14379ee84d9fa2684b31b2817c207dcaa89b9f1ca7c01dda2d5c5a119d9`,
+the installed launcher copy `%LOCALAPPDATA%\Programs\Pebble\Pebble.exe`) is the
+**previous** build and stays fully ported (`--build 2301`), **2103** (`2026122103`, SHA-256 `3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada`)
+the one before it and **2001** (`2026122001`, SHA-256
 `25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`) the one before
-it and 1602 the base: their tables stay in the code
-because each mod's own constants are the 1602 base table, and `--build 2001` /
-`--build 1602` still run the old sets for tests. The 2001 port remains the
-worked example at the end; the 2103 port followed it and its per-mod evidence
-lives in `docs/builds/2103/` and `.opencode-findings/2103/`. Nothing here
+that; 1602 is the base: their tables stay in the code
+because each mod's own constants are the 1602 base table, and `--build 2301` / `--build 2103` / `--build 2001` / `--build 1602` still run the old sets for tests
+(a non-default build with `--local` needs an explicit `--saves`). The 2001 port
+remains the worked example at the end; the 2103 and 2301 ports followed it and
+their per-mod evidence lives in `docs/builds/2103/`, `docs/builds/2301/` and
+`.opencode-findings/2103/`. Nothing here
 launches the game until the verification ladder says so.
+
+**2801 (2026-12-31):** the whole ladder passed on it - dry run in three modes
+(`131 patches / 49 hooks` with every native mod, `138 / 15` on a plain launch,
+`162` with `--no-native`), the runtime cave audit (23 of 23 families zero), six
+menu launches with no dump and `verify_ingame --build 2801` with the default
+flags and with `--native-mods all` - and `DEFAULT_ID` is **2801**. The live
+runs found one defect a table-level check cannot see: a stub that carried the
+2301 stack-frame slots into 2801 dropped every dot command (and crashed the
+client); `_re/test_build_2801.py` and the per-build tables now encode the
+frame and register changes (`docs/builds/2801/verification.md`). Per-build
+material: the verification record
+[`docs/builds/2801/verification.md`](../builds/2801/verification.md), the drift report
+[`docs/builds/2801/drift.md`](../builds/2801/drift.md), the pin tables
+(`pins-*.md`), the cave map [`caves.md`](../builds/2801/caves.md) and its audit,
+the offset audit [`offsets.md`](../builds/2801/offsets.md), the protocol records
+([`protocol.md`](../builds/2801/protocol.md), [`protocol-deserializer.md`](../builds/2801/protocol-deserializer.md)),
+and the 2801 Rust source map (`_re/rust_source_map_2801.json` / `_re/rust_module_map_2801.json`).
+Mods without a 2801 table are skipped, not built from another build's constants.
 
 The 2103 roster is complete: every default mod has a 2103 table except
 `v-trigger` (`skipped v-trigger: no table for build 2103`). Tooling:

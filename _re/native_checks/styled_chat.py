@@ -380,6 +380,118 @@ def _addresses_native(dll):
     return run
 
 
+# --------------------------------------------------------------------------- #
+# Build 2801
+# --------------------------------------------------------------------------- #
+
+def _assembly_2801(line, style, fail_at=None, relocated=False):
+    from unicorn import Uc, UC_ARCH_X86, UC_HOOK_CODE, UC_MODE_64
+    from unicorn.x86_const import (UC_X86_REG_RAX, UC_X86_REG_R12,
+                                  UC_X86_REG_R14, UC_X86_REG_RCX,
+                                  UC_X86_REG_RSP)
+
+    delta = RELOC_DELTA if relocated else 0
+    stub = 0x1437453C8 + delta
+    extra = 0x1437457B8 + delta
+    # The 2801 allocator triple (see styled_chat_1207): 0x14228F830 alloc,
+    # 0x14228F840 dealloc, 0x14228F850 realloc.
+    alloc = 0x14228F830 + delta
+    dealloc = 0x14228F840 + delta
+    resume = 0x1404344D0 + delta
+    text_bytes = line.encode()
+    machine = Uc(UC_ARCH_X86, UC_MODE_64)
+    for base, size in ((stub & ~0xFFF, 0x2000), (alloc & ~0xFFF, 0x2000),
+                       (resume & ~0xFFF, 0x2000),
+                       (0x30000000, 0x10000), (0x50000000, 0x20000)):
+        map_memory(machine, base, size)
+    machine.mem_write(stub, bridge._make_stub_2801())
+    machine.mem_write(extra, bridge._make_stub_extra_2801())
+    machine.mem_write(alloc, b"\xc3")
+    machine.mem_write(dealloc, b"\xc3")
+    machine.mem_write(resume, b"\xc3")
+
+    client = 0x50000000
+    chat = 0x30001000
+    machine.mem_write(client + 0x1A978, struct.pack("<Q", chat))
+    machine.mem_write(client + 0x1A970, struct.pack("<Q", 4))
+    machine.mem_write(client + 0x1A980, struct.pack("<Q", 0))
+    old_text = 0x30002000
+    old_name = 0x30008000
+    machine.mem_write(old_text, text_bytes)
+    machine.mem_write(old_name, b"oldname")
+    machine.mem_write(chat, struct.pack("<QQQ", len(text_bytes), old_text,
+                                        len(text_bytes)))
+    machine.mem_write(chat + 0x18, struct.pack("<QQQ", 7, old_name, 7))
+    machine.mem_write(chat + 0x38, bytes([0, style, 0]))
+    heap = [0x50006000]
+    allocs = []
+
+    def on_code(uc, address, _size, _userdata):
+        if address == alloc:
+            size = uc.reg_read(UC_X86_REG_RCX)
+            allocs.append(size)
+            if fail_at is not None and len(allocs) - 1 == fail_at:
+                uc.reg_write(UC_X86_REG_RAX, 0)
+                return
+            pointer = heap[0]
+            heap[0] += (size + 15) & ~15
+            uc.reg_write(UC_X86_REG_RAX, pointer)
+        elif address == resume:
+            uc.emu_stop()
+
+    machine.hook_add(UC_HOOK_CODE, on_code)
+    stack = 0x50018000
+    machine.reg_write(UC_X86_REG_RSP, stack)
+    machine.reg_write(UC_X86_REG_R14, client)
+    machine.reg_write(UC_X86_REG_R12, 0)
+    machine.emu_start(stub, 0, count=100000)
+    cap, pointer, length = struct.unpack("<QQQ", machine.mem_read(chat, 24))
+    name_cap, name_pointer, name_length = struct.unpack(
+        "<QQQ", machine.mem_read(chat + 0x18, 24))
+    assert cap == length and name_cap == name_length
+    return {
+        "name": bytes(machine.mem_read(name_pointer, name_length)),
+        "text": bytes(machine.mem_read(pointer, length)),
+        "selector": bytes(machine.mem_read(chat + 0x38, 3)),
+        "allocs": allocs,
+    }
+
+
+def _native_2801(dll):
+    return _native_runner(dll, "0x1404344C6", "e8557a9902", 0x1000,
+                          build="2801")
+
+
+def _cases_2801():
+    prepared = []
+    for label, line, style, fail_at in _cases():
+        prepared.append((f"{label} @base", line, style, fail_at, False))
+        prepared.append((f"{label} @reloc", line, style, fail_at, True))
+    return prepared
+
+
+def _addresses_assembly_2801():
+    """The 2801 allocator triple from the Python table (+ the documented realloc)."""
+    from mods.clientside.src import styled_chat_1207 as table
+    return {"alloc": table._2801["ALLOC"],
+            "dealloc": table._2801["DEALLOC"],
+            "realloc": 0x14228F850}
+
+
+def _addresses_native_2801(dll):
+    lib = ctypes.WinDLL(str(dll))
+
+    def read(name):
+        return ctypes.cast(getattr(lib, name),
+                           ctypes.POINTER(ctypes.c_uint64))[0]
+
+    def run():
+        return {"alloc": read("PEBBLE_STYLED_ALLOC_VA_2801"),
+                "dealloc": read("PEBBLE_STYLED_DEALLOC_VA_2801"),
+                "realloc": read("PEBBLE_STYLED_REALLOC_VA_2801")}
+    return run
+
+
 HOOKS = {
     HOOK_ID: {
         "manifest_id": HOOK_ID,
@@ -404,6 +516,18 @@ HOOKS = {
         "cases": [("allocator triple",)],
         "assembly": lambda: _addresses_assembly(),
         "native": _addresses_native,
+        "compare": ("alloc", "dealloc", "realloc"),
+    },
+    "styled_chat_format.format@2801": {
+        "cases": _cases_2801(),
+        "assembly": _assembly_2801,
+        "native": _native_2801,
+        "compare": ("name", "text", "selector", "allocs"),
+    },
+    "styled_chat_format.addresses@2801": {
+        "cases": [("allocator triple",)],
+        "assembly": lambda: _addresses_assembly_2801(),
+        "native": _addresses_native_2801,
         "compare": ("alloc", "dealloc", "realloc"),
     },
 }

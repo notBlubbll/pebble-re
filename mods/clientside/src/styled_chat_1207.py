@@ -39,6 +39,17 @@ Build 2001 (SHA-256 25bc...1816) is a re-link of the same stubs, hooks and
 palette code: same instruction streams, 2001 addresses for the hook sites, the
 chat Vec, the allocator and the `roundf` thunk (the per-build `_2001` table and
 `BUILDS` entry at the end of the module carry every value with its evidence).
+
+Build 2801 (SHA-256 bd18...d8d2) is the 2301 instruction streams re-linked
+again (`_2801` / `BUILDS["2801"]`): the chat Vec moved to
+client+0x1A970/0x1A978/0x1A980, the hook to 0x1404344CB, the allocator triple
+to 0x14228F830/0x14228F840/0x14228F850 and the gradient hooks to
+0x141A366BE / 0x14083B986.  The 2801 color-parse gate is no longer one `je`:
+the UTF-8 length branches each carry their own flag test and the U+00A7
+2-byte path at 0x14216BDA6 is `75 18` (`jne`), patched to `eb 18` (`jmp`) so
+the color compare always runs (2301 NOPed a `74 16` `je`).  The four from-name
+cap stores are at 0x140484BD3 / 0x140484983 / 0x14048501D (disp 0x940) and
+0x140485D4A (disp 0x3D00).
 """
 import hashlib
 import struct
@@ -406,7 +417,68 @@ _2301 = {
     # Our palette sentinel `\uE000<digit>` is two of those code points, so a
     # gradient from-name shows at most 22 characters and the 23-character
     # greeting `Enjoy your time here :)` lost its `)`.  64 leaves headroom.
-    "NAME_CAP_SITES": (0x1403DCED9, 0x1403DD15B, 0x1403DD418, 0x1403DD9F9),
+        "NAME_CAP_SITES": (0x1403DCED9, 0x1403DD15B, 0x1403DD418, 0x1403DD9F9),
+    "NAME_CAP_DISPS": (0x810, 0x810, 0x810, 0x420),
+    "NAME_CAP_ORIGINAL": 0x18,
+    "NAME_CAP_PATCH": 0x40,
+}
+
+# --------------------------------------------------------------------------- #
+# build 2801 (2026122801, SHA-256 bd189af2...d8d2) - see the BUILDS entry
+# comment for the evidence of every value.
+# --------------------------------------------------------------------------- #
+_2801 = {
+    "SOURCE_SHA256": "bd189af2a4daf80ffc9438abb5ca89fd76e6cafe72d05a10aeab9f0f7aa7d8d2",
+    "HOOK": 0x1404344CB,                  # lea rdx,[r12+1] in 0x140434280..0x1404345F2
+    "RESUME": 0x1404344D0,
+    "STUB_ADDRESS": 0x1437453C8,          # rdata_block 0x143745391 + 0x37
+    "STUB_EXTRA_ADDRESS": 0x1437457B8,    # rdata_block 0x143745391 + 0x427
+    # The three allocator thunks (the 2801 twin of 2301's 0x141AE8C60/C70/C80):
+    #   0x14228F830 -> 0x142D43E10 (alloc)
+    #   0x14228F840 -> 0x142D43E80 (dealloc)
+    #   0x14228F850 -> 0x142D43EB0 (realloc)
+    # The stub allocates and frees, so it uses 0x14228F830 / 0x14228F840 - never
+    # 0x14228F850 (realloc takes a pointer and a new size, not the stub's
+    # (size, align) / (ptr, size, align) arguments).
+    "ALLOC": 0x14228F830,
+    "DEALLOC": 0x14228F840,
+    # chat Vec is client+0x1A970 cap / +0x1A978 ptr / +0x1A980 len:
+    # 0x1404344B5 `add ecx, [rsi+0x1A978]` (the entry-append pointer),
+    # 0x1404344D0 `mov [r14+0x1A980], rdx`; the printer uses the same
+    # 0x1A970/0x1A978/0x1A980 triple (`styled_printer_2801.c`, sub_1403c5f60).
+    "CHAT_VEC_PTR": 0x1A978,
+    # 2801 duplicated the color-parse flag test per UTF-8 length:
+    #   0x14216BADB 74 0d  (1-byte path, je 0x14216baea)
+    #   0x14216BDA6 75 18  (2-byte path, jne 0x14216bdc0)  <- U+00A7 reaches this one
+    #   0x14216BD8E 75 30  (3-byte path, jne 0x14216bdc0)
+    #   0x14216BDBE 74 10  (4-byte path, je 0x14216bdd0)
+    # U+00A7 is UTF-8 C2 A7 (2 bytes), so patch the 2-byte path.  2301 had one
+    # `74 16 je` and NOPed it; 2801's site is `75 18 jne`, so rewrite it to
+    # `eb 18 jmp` (same length, always reaches the `cmp r9d,0xa7` at 0x14216bdc0).
+    "COLOR_PARSE_VA": 0x14216BDA6,
+    "COLOR_PARSE_ORIGINAL": bytes.fromhex("7518"),
+    "COLOR_PARSE_PATCH": bytes.fromhex("eb18"),
+    "GRADIENT_SELECTOR_ADDRESS": 0x142E687BF,   # data_padding 0x142E68770 + 0x4F
+    "GRADIENT_STYLE_HOOK_VA": 0x141A366BE,
+    "GRADIENT_STYLE_HOOK_ORIGINAL": bytes.fromhex("c744247000000000"),
+    "GRADIENT_COLOR_HOOK_VA": 0x14083B986,
+    "GRADIENT_COLOR_HOOK_ORIGINAL": bytes.fromhex("c644242eff"),
+    "GRADIENT_CAVE_ADDRESS": 0x143895B3F,   # rdata_gradient + 0
+    "PRINTER_COPY_HOOK": 0x1403C616F,       # call memcpy for the chat entry
+    "PRINTER_COPY_ORIGINAL": bytes.fromhex("e8ac5da002"),
+    "PRINTER_TRAMPOLINE_ADDRESS": 0x143748942,  # rdata_chat_notice 0x1437488D8 + 0x6A
+    "MEMCPY": 0x142DCBF20,                  # the call's original target
+    "ROUNDF": 0x142DCC070,
+    "STYLE_RESUME": 0x141A366C6,
+    "PALETTE_RESUME": 0x14083BA04,
+    "STYLE_SLOT": 0x1F0,
+    "STYLE_WRITE_SLOT": 0x70,
+    # The four from-name cap stores of the frame dispatcher 0x140473bf0
+    # (limiter 0x14169be60): the 2301 sites' twins, same 12-byte
+    # `mov qword ptr [rsp+disp32], 0x18` shape.  The first three store to
+    # [rsp+0x940], the fourth to [rsp+0x3D00] (2301: 0x810 / 0x420).
+    "NAME_CAP_SITES": (0x140484BD3, 0x140484983, 0x14048501D, 0x140485D4A),
+    "NAME_CAP_DISPS": (0x940, 0x940, 0x940, 0x3D00),
     "NAME_CAP_ORIGINAL": 0x18,
     "NAME_CAP_PATCH": 0x40,
 }
@@ -479,6 +551,7 @@ def _relink_palette_stub(stub, old_table, new_table):
 
 
 _PALETTE_STUB_2301 = _relink_palette_stub(_PALETTE_STUB_2103, _2103, _2301)
+_PALETTE_STUB_2801 = _relink_palette_stub(_PALETTE_STUB_2103, _2103, _2801)
 
 
 def _verify_palette_stub(stub, table, build_id):
@@ -590,13 +663,18 @@ def _make_name_limit_patches(table):
     """The four from-name cap stores of the frame dispatcher as byte patches.
 
     Each site is `mov qword ptr [rsp+disp32], 0x18` (12 bytes: `48 c7 84 24`,
-    the displacement, the imm32); only the imm32 changes.  The first three
-    store to [rsp+0x810], the fourth to [rsp+0x420].
+    the displacement, the imm32); only the imm32 changes.  The displacements
+    are per build in ``NAME_CAP_DISPS`` (2301: 0x810, 0x810, 0x810, 0x420;
+    2801: 0x940, 0x940, 0x940, 0x3D00).
     """
+    sites = table["NAME_CAP_SITES"]
+    disps = table.get("NAME_CAP_DISPS", (0x810, 0x810, 0x810, 0x420))
+    if len(disps) != len(sites):
+        raise ValueError("NAME_CAP_DISPS does not match NAME_CAP_SITES")
     patches = []
-    for index, va in enumerate(table["NAME_CAP_SITES"]):
+    for va, disp in zip(sites, disps):
         original = (bytes.fromhex("48c78424")
-                    + struct.pack("<I", 0x810 if index < 3 else 0x420)
+                    + struct.pack("<I", disp)
                     + struct.pack("<I", table["NAME_CAP_ORIGINAL"]))
         patch = original[:8] + struct.pack("<I", table["NAME_CAP_PATCH"])
         patches.append((va, original, patch))
@@ -668,6 +746,74 @@ def _make_printer_trampoline_2301():
     code += bytes.fromhex("488d542440")                   # lea rdx, [rsp+0x40]
     code += relative(b"\xe8", base + len(code), _2301["MEMCPY"])
     code += relative(b"\xe9", base + len(code), _2301["PRINTER_COPY_HOOK"] + 5)
+    return bytes(code)
+
+
+def _make_stub_2801(address=_2801["STUB_ADDRESS"]):
+    if address != _2801["STUB_ADDRESS"]:
+        raise ValueError("styled-chat 2801 stub is assembled for the fixed .rdata cave")
+    stub = bytearray(STUB)
+    if struct.unpack_from("<I", stub, 3)[0] != 0x13850:
+        raise ValueError("unexpected 1602 chat Vec displacement")
+    struct.pack_into("<I", stub, 3, _2801["CHAT_VEC_PTR"])
+    return _relink(stub, STUB_ADDRESS, address, (
+        (0xAE, ALLOC, _2801["ALLOC"]),
+        (0x119, ALLOC, _2801["ALLOC"]),
+        (0x1B7, DEALLOC, _2801["DEALLOC"]),
+        (0x1D3, DEALLOC, _2801["DEALLOC"]),
+        (0x219, RESUME, _2801["RESUME"]),
+    ))
+
+
+def _make_stub_extra_2801(address=_2801["STUB_EXTRA_ADDRESS"]):
+    if address != _2801["STUB_EXTRA_ADDRESS"]:
+        raise ValueError("styled-chat 2801 extra stub is assembled for the fixed .rdata cave")
+    return _relink(_STUB_EXTRA, STUB_EXTRA_ADDRESS, address, (
+        (0x7E, ALLOC, _2801["ALLOC"]),
+        (0xBE, ALLOC, _2801["ALLOC"]),
+    ))
+
+
+def _make_gradient_code_2801():
+    """Re-link the style hook and append the 2801 palette stub and table."""
+    base = _2801["GRADIENT_CAVE_ADDRESS"]
+    _verify_palette_stub(_PALETTE_STUB_2801, _2801, "2801")
+    style = bytearray(_relink(_STYLE_HOOK, GRADIENT_CAVE_ADDRESS, base, (
+        (0x12, GRADIENT_SELECTOR_ADDRESS, _2801["GRADIENT_SELECTOR_ADDRESS"]),
+        (0x1B, 0x1407F28F3, _2801["STYLE_RESUME"]),
+    )))
+    if style[0:3] != bytes.fromhex("c74424"):
+        raise ValueError("unexpected style hook original")
+    style[3] = _2801["STYLE_WRITE_SLOT"] & 0xFF
+    if style[8:12] != bytes.fromhex("0fb68424"):
+        raise ValueError("unexpected style-byte read in the style hook")
+    struct.pack_into("<I", style, 12, _2801["STYLE_SLOT"])
+    head = bytes(style).ljust(0x41, b"\0")
+    head = head[:0x1F] + struct.pack("<ff", 1.0, 255.0) + head[0x27:]
+    return head + _PALETTE_STUB_2801.ljust(0x200, b"\0") + _GRADIENT_TABLE
+
+
+def _make_gradient_style_patch_2801():
+    return relative(b"\xe9", _2801["GRADIENT_STYLE_HOOK_VA"],
+                    _2801["GRADIENT_CAVE_ADDRESS"]) + b"\x90" * 3
+
+
+def _make_gradient_color_patch_2801():
+    return relative(b"\xe9", _2801["GRADIENT_COLOR_HOOK_VA"],
+                    _2801["GRADIENT_CAVE_ADDRESS"] + 0x41)
+
+
+def _make_hook_jump_2801():
+    return relative(b"\xe9", _2801["HOOK"], _2801["STUB_ADDRESS"])
+
+
+def _make_printer_trampoline_2801():
+    base = _2801["PRINTER_TRAMPOLINE_ADDRESS"]
+    code = bytearray(bytes.fromhex("c74424780000ff00"))   # [rsp+0x78] = 0x00ff0000
+    code += bytes.fromhex("41b8b8000000")                 # mov r8d, 0xb8
+    code += bytes.fromhex("488d542440")                   # lea rdx, [rsp+0x40]
+    code += relative(b"\xe8", base + len(code), _2801["MEMCPY"])
+    code += relative(b"\xe9", base + len(code), _2801["PRINTER_COPY_HOOK"] + 5)
     return bytes(code)
 
 
@@ -830,5 +976,70 @@ BUILDS = {
         "NAME_LIMIT_PATCHES": _make_name_limit_patches(_2301),
         "make_stub": _make_stub_2301,
         "make_hook_jump": _make_hook_jump_2301,
+    },
+    # --------------------------------------------------------------------- #
+    # 2801 (2026122801, SHA-256 bd189af2...d8d2)
+    #
+    # Evidence (pristine 2801 exe):
+    #   * entry append function 0x140434280..0x1404345F2 (the 2301
+    #     0x14038DD34 twin): `add ecx,[rsi+0x1A978]; lea rdx,[rsp+0x40];
+    #     mov r8d,0xB8; call 0x142DCBF20; lea rdx,[r12+1]; mov
+    #     [r14+0x1A980],rdx` - HOOK=0x1404344CB (original 49 8d 54 24 01),
+    #     RESUME=0x1404344D0; the native hook is the call at 0x1404344C6
+    #     (`call 0x142DCBF20`, original e8557a9902).  Chat Vec is
+    #     client+0x1A970 cap / +0x1A978 ptr / +0x1A980 len, entry still 0xB8
+    #     bytes (`styled_entry_2801.c`).
+    #   * ALLOC/DEALLOC: the three thunks are 0x14228F830 -> 0x142D43E10,
+    #     0x14228F840 -> 0x142D43E80 and 0x14228F850 -> 0x142D43EB0 (the same
+    #     alloc/dealloc/realloc order and bodies as 2301's 0x141AE8C60/C70/C80).
+    #   * color-parse gate: 2801 duplicates the flag test per UTF-8 length;
+    #     U+00A7 (UTF-8 C2 A7, 2 bytes) reaches the `75 18 jne` at
+    #     0x14216BDA6 in 0x14216B4A0; patched to `eb 18 jmp` (2301 had one
+    #     `74 16 je` and NOPed it).  `styled_color_parse.c` line 359.
+    #   * gradient style hook: 0x141A366BE `c7 44 24 70 00..` in
+    #     0x141A36160; style byte [rsp+0x1F0], STYLE_RESUME=0x141A366C6.
+    #   * gradient color hook: 0x14083B986 `c6 44 24 2e ff` in 0x14083B8B0;
+    #     the epilogue is PALETTE_RESUME=0x14083BA04 (`add rsp,0x68; ret`).
+    #   * roundf thunk 0x142DCC070: `jmp [0x143D08A18]`.
+    #   * printer copy: 0x1403C616F `call 0x142DCBF20` after `lea
+    #     rdx,[rsp+0x40]; mov r8d,0xb8` (the printer is 0x1403C5F60); the
+    #     trampoline's original memcpy target is the same 0x142DCBF20.
+    #   * stub / stub-extra / gradient code / selector / trampoline caves:
+    #     zero runs at rdata_block 0x143745391+0x37 / +0x427,
+    #     rdata_gradient 0x143895B3F+0, data_padding 0x142E68770+0x4F and
+    #     rdata_chat_notice 0x1437488D8+0x6A.
+    # --------------------------------------------------------------------- #
+    "2801": {
+        "SOURCE_SHA256": _2801["SOURCE_SHA256"],
+        "HOOK": _2801["HOOK"],
+        "RESUME": _2801["RESUME"],
+        "STUB_ADDRESS": _2801["STUB_ADDRESS"],
+        "STUB_EXTRA_ADDRESS": _2801["STUB_EXTRA_ADDRESS"],
+        "ALLOC": _2801["ALLOC"],
+        "DEALLOC": _2801["DEALLOC"],
+        "COLOR_PARSE_VA": _2801["COLOR_PARSE_VA"],
+        "COLOR_PARSE_ORIGINAL": _2801["COLOR_PARSE_ORIGINAL"],
+        "COLOR_PARSE_PATCH": _2801["COLOR_PARSE_PATCH"],
+        "GRADIENT_SELECTOR_ADDRESS": _2801["GRADIENT_SELECTOR_ADDRESS"],
+        "GRADIENT_STYLE_HOOK_VA": _2801["GRADIENT_STYLE_HOOK_VA"],
+        "GRADIENT_STYLE_HOOK_ORIGINAL": _2801["GRADIENT_STYLE_HOOK_ORIGINAL"],
+        "GRADIENT_STYLE_HOOK_PATCH": _make_gradient_style_patch_2801(),
+        "GRADIENT_COLOR_HOOK_VA": _2801["GRADIENT_COLOR_HOOK_VA"],
+        "GRADIENT_COLOR_HOOK_ORIGINAL": _2801["GRADIENT_COLOR_HOOK_ORIGINAL"],
+        "GRADIENT_COLOR_HOOK_PATCH": _make_gradient_color_patch_2801(),
+        "GRADIENT_CAVE_ADDRESS": _2801["GRADIENT_CAVE_ADDRESS"],
+        "STUB": _make_stub_2801(),
+        "_STUB_EXTRA": _make_stub_extra_2801(),
+        "GRADIENT_CODE": _make_gradient_code_2801(),
+        "PRINTER_COPY_HOOK": _2801["PRINTER_COPY_HOOK"],
+        "PRINTER_COPY_ORIGINAL": _2801["PRINTER_COPY_ORIGINAL"],
+        "PRINTER_TRAMPOLINE_ADDRESS": _2801["PRINTER_TRAMPOLINE_ADDRESS"],
+        "PRINTER_COPY_PATCH": relative(b"\xe9", _2801["PRINTER_COPY_HOOK"],
+                                       _2801["PRINTER_TRAMPOLINE_ADDRESS"]),
+        "PRINTER_TRAMPOLINE": _make_printer_trampoline_2801(),
+        "MEMCPY": _2801["MEMCPY"],
+        "NAME_LIMIT_PATCHES": _make_name_limit_patches(_2801),
+        "make_stub": _make_stub_2801,
+        "make_hook_jump": _make_hook_jump_2801,
     },
 }

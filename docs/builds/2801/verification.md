@@ -1,0 +1,78 @@
+# Build 2801 (`2026122801`) - verification record
+
+Status on 2026-12-31 09:00: **`DEFAULT_ID` is `2801`.** Every rung of the
+ladder in `docs/tooling/UPDATING.md` section 9 passed on 2801; 2301 stays
+registered and fully ported (`--build 2301`). The last rung - the user in
+game - is open.
+
+## Identity
+
+| field | value |
+|---|---|
+| number | `2026122801` |
+| SHA-256 | `bd189af2a4daf80ffc9438abb5ca89fd76e6cafe72d05a10aeab9f0f7aa7d8d2` |
+| size | 64,183,808 bytes |
+| PE timestamp | 1798602158 (2026-12-30 03:42:38 UTC) |
+| updater copy (what a plain launch takes) | `C:\Users\User\AppData\Roaming\Pebble\updates\2026122801\Pebble\Pebble.exe` |
+| working copy | `C:\Users\User\AppData\Local\Temp\opencode\Pebble-2801\Pebble\Pebble.exe` |
+| release zip | `C:\Users\User\Downloads\Pebble-Windows-x64_2026122801.zip` |
+
+## Ladder
+
+| rung | result | evidence |
+|---|---|---|
+| 1 dry run | `--native-mods all`: **131 patches from 21 mods, 49 native hooks from 22 mods**; default launch: 138 patches, 15 hooks from 10 mods; `--no-native`: 162 patches - all `exit 0`, the same counts as 2301; `caves 2801: 23 runtime-verified, 0 proposed`; only v-trigger is skipped (no 2801 table, as on 2301) | `_re/test_build_2801.py` (10 tests) runs all three modes against the real exe |
+| runtime cave audit | 23 of 23 families zero from a vanilla client: pass 1 (210 s) launch to first Home; pass 2 (170 s) additionally `.hub` and `.home` | [`caves.md`](caves.md), [`cave-audit.md`](cave-audit.md), [`cave-audit-pass1.md`](cave-audit-pass1.md) |
+| 2 six menu launches | **6 of 6 alive after 40 s on the title screen, no dump**: three with the default flags (138 patches / 15 hooks), three with `--native-mods all` (131 / 49) | [`menu-launches.md`](menu-launches.md) |
+| 3 `verify_ingame --build 2801` | **PASS** twice on 2026-12-31 08:1x: default flags (`v2801e2`: 606 poses in the 75 s watch, max gap 1.56 s) and `--native-mods all` (`v2801f2`: 688 poses, max gap 0.51 s); no crash record | `%LOCALAPPDATA%\Temp\opencode\2801-ladder\verify-default-final.log`, `verify-all-final.log` |
+| 4 the user in game | open | - |
+
+Offline checks that went into the ladder: the Rust native crate (468 tests, 2
+contract tests), the full native differential sweep (184 hook entries,
+20,997 field comparisons), the launcher's 2801 acceptance tests, and the per-mod
+Python suites.
+
+## Defects found on 2801 and fixed
+
+| where | what | fix |
+|---|---|---|
+| `slash_prefix_1207.py` decline-mark stub | carried over from 2301 with the 2301 frame slots (`[rsp+0x190]`, `[rsp+0x198]`) and the 2301 displaced store (`[rsp+0x3c0]`); on 2801 the chat-submit frame is `+0x1a0`/`+0x1a8`/`+0x420`. Every dot command (`.hub`, `.home`, `.arena`, ...) was dropped - the 2301 client typechecked no chat frame at all - and the stub crashed the client (`0xc0000005` at `0x143D3B624`, Windows Application Error log) | read the 2801 slots and replay the 2801 store; `_H2801["DECLINE_TEXT_SLOT"]`, `["DECLINE_LEN_SLOT"]` |
+| `slash_prefix_1207.py` decline-call stub | restored the length into `r15` (the 2301 routing-function register); on 2801 the stock send reads it from `rbx` | `mov rbx,[len]` (`_H2801["DECLINE_LEN_REGISTER"]`) |
+| `build_pbmod.py` | the `.xdata` main stub and the `.pdata` local scan straddle the raw end of their sections on 2801 (only 0x1C / 0x30 file-backed bytes) | written by VA in memory mode (`mapped`), like 2301's mapped-tail rows |
+| `_re/native_checks/sprint.py` | slot strings compared case-sensitively (`0x40D0` vs `hex()`'s `0x40d0`) | compare as integers |
+| `flat_world/native/native_check.py` | the expected preserved-register tuple hard-coded the 2301 dummy `rsp` | layout-aware, like the centre tuple |
+| `verify_ingame.py` | stopped waiting at the command's chat line, before the server's pushed `joined` frame | keep waiting for `joined` when a realm command was given |
+
+Live bisect that found the chat defect: without slash-prefix the patched client
+sent `channel_chat ".hub"` (07:08); with it, nothing. A Frida trace of the
+chat-submit path (`%LOCALAPPDATA%\Temp\opencode\2801-ladder\chat_trace.py`)
+showed the flow reaching the decline-mark site, and the Windows Application
+Error log placed the fault in the decline-mark stub.
+
+## Register and frame changes the port had to absorb (2301 -> 2801)
+
+- chat-submit function `0x140078E70 -> 0x14008A310` (+0x114A0 as a block):
+  the text String slot `[rsp+0x190] -> [rsp+0x1a0]`, the argument store
+  `[rsp+0x3c0] -> [rsp+0x420]`, the `lea` at the chat path
+  `[rsp+0x190] -> [rsp+0x1a0]`;
+- routing function `0x140049BB0 -> 0x140056BE0`: the text pointer travels in
+  `r12` (2301 `r14`) and its length in `rbx` (2301 `r15`); the `cmp` is one
+  byte longer, so `ROUTE_COMMAND = hook + 0xB`;
+- client fields (full table in [`offsets.md`](offsets.md)): realm kind
+  `0xB510 -> 0x40D0`, position `0x19EF4 -> 0x1BC50`, health `0x19F48 -> 0x1BCAC`,
+  dead `0x19FB0 -> 0x1BD14`, mob registry `0x3A80 -> 0x10AF0`, mob record
+  stride `0x360 -> 0x390`, actor record stride `0x2F0 -> 0x2C8` (shifted
+  `-0x28` as a whole), inventory `0x1570 -> 0x19750` (size `0x400 -> 0x418`);
+- allocator thunks `0x141AE8C60/C70/C80 -> 0x14228F830/840/850`, printer
+  `0x14032B0A0 -> 0x1403C5F60`, dealloc `0x141AE8C70 -> 0x14228F840`.
+
+## Not proven on 2801 yet
+
+- The user in game: every feature the live runs cannot see (the arena fight and
+  keep-inventory, the sparring dummy's reactions as seen by a player, the
+  styled chat as displayed, the online list, night vision, speed, signs,
+  potlings, the backdrop).
+- `hub_preview`'s five section hooks are parked on 2801 (as on 2001, 2103
+  and 2301); `summon_1602.dot_s` is parked (its 1602 site has no evidenced
+  2801 twin); `v_trigger` has no 2801 table (as on 2301).
+- `profile_save.*` (1602-only group) is not ported to 2801.

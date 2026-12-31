@@ -255,6 +255,109 @@ def _address_native(dll):
     return run
 
 
+# --------------------------------------------------------------------------- #
+# Build 2801: the same scan-miss hook in the 2801 .pdata cave, camera fields
+# in the 2801 player block.  slash_prefix_1207 has no 2801 table yet, so the
+# cave numbers come straight from the 2801 cave map (caves.CAVES["2801"]).
+# --------------------------------------------------------------------------- #
+
+from mods.clientside.src import caves
+
+_PDATA_2801 = caves.CAVES["2801"]["pdata_padding"].va
+_TLS_2801 = caves.CAVES["2801"]["tls_padding"].va
+LOCAL_SCAN_2801 = _PDATA_2801 + 0x70
+HOOK_2801 = LOCAL_SCAN_2801 + 0x5B
+MISS_2801 = _PDATA_2801 + 0xE4
+ORIGINAL_2801 = b"\xe9" + struct.pack("<i", MISS_2801 - (HOOK_2801 + 5))
+YAW_OFFSET_2801 = 0x1BC74
+PITCH_OFFSET_2801 = 0x1BC78
+POSITION_OFFSET_2801 = 0x1BC50
+CLIENT_SIZE_2801 = PITCH_OFFSET_2801 + 4
+
+
+def _assembly_2801(text, position, relocated):
+    from unicorn import Uc, UC_ARCH_X86, UC_MODE_64, UC_HOOK_CODE
+
+    delta = RELOC_DELTA if relocated else 0
+    hook = HOOK_2801 + delta
+    miss = MISS_2801 + delta
+    machine = Uc(UC_ARCH_X86, UC_MODE_64)
+    map_memory(machine, hook & ~0xFFF, 0x2000)
+    map_memory(machine, miss & ~0xFFF, 0x2000)
+    map_memory(machine, STACK, 0x2000)
+    machine.mem_write(hook, ORIGINAL_2801)
+    machine.mem_write(miss, b"\xf4")  # hlt: the miss router is reached
+    seen = {}
+
+    def on_code(uc, address, size, userdata):
+        if address == miss:
+            seen["done"] = True
+            uc.emu_stop()
+
+    machine.hook_add(UC_HOOK_CODE, on_code)
+    machine.emu_start(hook, 0, count=10)
+    assert seen.get("done"), f"the displaced jmp did not reach {miss:#x}"
+    return contract(text, position)
+
+
+def _native_2801(dll):
+    lib = ctypes.WinDLL(str(dll))
+    entry = lib.pebble_test_look_2801
+    entry.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t,
+                      ctypes.POINTER(LookOutcome)]
+    entry.restype = ctypes.c_uint32
+
+    def run(text, position, relocated):
+        client = ctypes.create_string_buffer(CLIENT_SIZE_2801)
+        struct.pack_into("<3f", client, POSITION_OFFSET_2801, *position)
+        raw = text.encode()
+        out = LookOutcome()
+        entry(ctypes.cast(client, ctypes.c_void_p), raw, len(raw),
+              ctypes.byref(out))
+        return {"action": out.action, "written": out.written,
+                "yaw": f"{out.yaw:.4f}", "pitch": f"{out.pitch:.4f}",
+                "reply": bytes(out.reply[:out.reply_len]).decode(errors="replace")}
+    return run
+
+
+def _address_assembly_2801():
+    from mods.clientside.src import native_mods
+    hooks = {hook["id"]: hook for hook in native_mods.load_manifest(build="2801")["hooks"]}
+    look = hooks["look.command"]
+    assert look.get("builds") == ["2801"], look
+    assert int(look["hook_va"], 16) == HOOK_2801, look["hook_va"]
+    assert look["original"] == ORIGINAL_2801.hex(), look["original"]
+    return {"hook": HOOK_2801,
+            "client": _TLS_2801 + 0x1AA,
+            "site": _TLS_2801 + 0x1B2,
+            "epilogue": 0x14008A808,
+            "send_cleanup": 0x140060380,
+            "printer": 0x1403C5F60,
+            "yaw": YAW_OFFSET_2801,
+            "pitch": PITCH_OFFSET_2801,
+            "position": POSITION_OFFSET_2801}
+
+
+def _address_native_2801(dll):
+    lib = ctypes.WinDLL(str(dll))
+
+    def read(name):
+        return ctypes.cast(getattr(lib, name),
+                           ctypes.POINTER(ctypes.c_uint64))[0]
+
+    def run():
+        return {"hook": read("PEBBLE_LOOK_HOOK_2801"),
+                "client": read("PEBBLE_LOOK_SLOT_CLIENT_2801"),
+                "site": read("PEBBLE_LOOK_SLOT_SITE_2801"),
+                "epilogue": read("PEBBLE_LOOK_EPILOGUE_2801"),
+                "send_cleanup": read("PEBBLE_LOOK_SEND_CLEANUP_2801"),
+                "printer": read("PEBBLE_LOOK_PRINTER_2801"),
+                "yaw": read("PEBBLE_LOOK_YAW_2801"),
+                "pitch": read("PEBBLE_LOOK_PITCH_2801"),
+                "position": read("PEBBLE_LOOK_POSITION_2801")}
+    return run
+
+
 HOOKS = {
     "look.command": {
         "cases": _cases(), "assembly": _assembly, "native": _native,
@@ -269,5 +372,16 @@ HOOKS = {
         "assembly": lambda: _address_assembly(),
         "native": _address_native,
         "compare": ("hook", "client", "site"),
+    },
+    "look.command@2801": {
+        "cases": _cases(), "assembly": _assembly_2801, "native": _native_2801,
+        "compare": ("action", "written", "yaw", "pitch", "reply"),
+    },
+    "look.address@2801": {
+        "cases": [("cave addresses",)],
+        "assembly": _address_assembly_2801,
+        "native": _address_native_2801,
+        "compare": ("hook", "client", "site", "epilogue", "send_cleanup",
+                    "printer", "yaw", "pitch", "position"),
     },
 }

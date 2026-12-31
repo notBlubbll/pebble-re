@@ -1,0 +1,7 @@
+src = open('_re/test_slash_prefix_1207.py', encoding='utf-8', newline='').read()
+start = src.index('class SlashPrefix2301Tests(unittest.TestCase):')
+end = src.index('\r\nif __name__ == "__main__":')
+cls = src[start:end].replace('\r\n', '\n')
+cls = cls.replace('SlashPrefix2301Tests', 'SlashPrefix2801Tests').replace('_H2301', '_H2801').replace('_HELPER_2301', '_HELPER_2801').replace('2301', '2801')
+i = cls.index('def test_2801_client_fields_are_pinned')
+print(cls[i:i + 1700])

@@ -126,6 +126,87 @@ pub static PEBBLE_LOOK_SLOT_CLIENT_2301: AtomicU64 =
 pub static PEBBLE_LOOK_SLOT_SITE_2301: AtomicU64 =
     AtomicU64::new(SLOT_SITE_2301 as u64);
 
+// --------------------------------------------------------------------------- //
+// Build 2801 constants
+// --------------------------------------------------------------------------- //
+//
+// Same cave layout as 2301 inside the 2801 cave map (`caves.py`):
+// pdata_padding 0x143acd960, local scan at +0x70, miss router at +0xE4;
+// tls_padding 0x143d0d010, local slots at +0x1aa (client) / +0x1b2 (site).
+// The chat-submit function is 0x14008a310 and its epilogue 0x14008a808
+// (2301: 0x140079368 + 0x114a0, same `movaps xmm6-15` block with the frame
+// grown by 0xb0).  The printer is 0x1403c5f60 (exact 2301 twin of
+// 0x14032b0a0).  The send cleanup is the 2801 twin of the block at 2301
+// 0x140050317 (`lea rcx, [rsp+0x260]; mov r9d, 0x10; mov edx, ebp; call
+// ...`), i.e. 0x140060380 in the artscreen function 0x140056be0..0x1400655c8;
+// the 2301 constant 0x140050318 points one byte into that `lea` - see
+// docs/builds/2801/native-hooks-native-a.md.
+
+/// The 2801 `pdata_padding` cave base (`caves.py`).
+pub const PDATA_PADDING_VA_2801: usize = 0x143A_CD960;
+/// The 2801 local scan stub (`pdata_padding` + 0x70).
+pub const LOCAL_SCAN_VA_2801: usize = PDATA_PADDING_VA_2801 + 0x70;
+/// The local scan's miss `jmp` in the 2801 `.pdata` cave
+/// (`LOCAL_SCAN_VA_2801 + 0x5B` = 0x143acda2b).
+pub const HOOK_VA_2801: usize = LOCAL_SCAN_VA_2801 + SCAN_MISS_OFFSET;
+/// The displaced `jmp rel32` to the 2801 miss router (`pdata_padding` +
+/// 0xE4 = 0x143acda44): `e9 14 00 00 00`.
+pub const ORIGINAL_2801: &[u8] = &[0xE9, 0x14, 0x00, 0x00, 0x00];
+/// Address after the displaced jmp.
+pub const RESUME_VA_2801: usize = HOOK_VA_2801 + 5;
+/// Default skip target: the 2801 chat-submit epilogue (2301 0x140079368 +
+/// 0x114a0).
+pub const EPILOGUE_VA_2801: usize = 0x1400_8A808;
+/// Cleanup of a handled line at the plain-chat send site: the 2801 twin of
+/// the 2301 block at 0x140050317.
+pub const SEND_CLEANUP_VA_2801: usize = 0x1400_60380;
+/// `client+0x1BC74`/`+0x1BC78`: yaw / pitch (f32 radians).
+pub const YAW_OFFSET_2801: usize = 0x1BC74;
+pub const PITCH_OFFSET_2801: usize = 0x1BC78;
+/// `client+0x1BC50`: player position (three f32).
+pub const POSITION_OFFSET_2801: usize = 0x1BC50;
+/// The 2801 `.tls` padding base the scan's data slots live in
+/// (`docs/builds/2801/caves.md`, `tls_padding`).
+pub const TLS_PADDING_VA_2801: usize = 0x143D_0D010;
+/// The scan's client slot (`tls + 0x1AA`).
+pub const SLOT_CLIENT_2801: usize = TLS_PADDING_VA_2801 + 0x1AA;
+/// 0 = main chat chain, 1 = plain-chat send (`tls + 0x1B2`).
+pub const SLOT_SITE_2801: usize = TLS_PADDING_VA_2801 + 0x1B2;
+/// 2801 local chat printer `(client, text_ptr, len)`.
+pub const PRINTER_VA_2801: usize = 0x1403_C5F60;
+
+/// Continuation sled slot (manifest `original_export`).
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_LOOK_2801: AtomicU64 = AtomicU64::new(0);
+/// Skip target slot (manifest `skip_export`): the handler selects the exit.
+#[no_mangle]
+pub static PEBBLE_SKIP_LOOK_2801: AtomicU64 = AtomicU64::new(0);
+
+/// Address check exports (read by `look.address@2801`): the cave-derived
+/// constants this handler uses and its skip/print targets.
+#[no_mangle]
+pub static PEBBLE_LOOK_HOOK_2801: AtomicU64 = AtomicU64::new(HOOK_VA_2801 as u64);
+#[no_mangle]
+pub static PEBBLE_LOOK_SLOT_CLIENT_2801: AtomicU64 =
+    AtomicU64::new(SLOT_CLIENT_2801 as u64);
+#[no_mangle]
+pub static PEBBLE_LOOK_SLOT_SITE_2801: AtomicU64 =
+    AtomicU64::new(SLOT_SITE_2801 as u64);
+#[no_mangle]
+pub static PEBBLE_LOOK_EPILOGUE_2801: AtomicU64 = AtomicU64::new(EPILOGUE_VA_2801 as u64);
+#[no_mangle]
+pub static PEBBLE_LOOK_SEND_CLEANUP_2801: AtomicU64 =
+    AtomicU64::new(SEND_CLEANUP_VA_2801 as u64);
+#[no_mangle]
+pub static PEBBLE_LOOK_PRINTER_2801: AtomicU64 = AtomicU64::new(PRINTER_VA_2801 as u64);
+#[no_mangle]
+pub static PEBBLE_LOOK_YAW_2801: AtomicU64 = AtomicU64::new(YAW_OFFSET_2801 as u64);
+#[no_mangle]
+pub static PEBBLE_LOOK_PITCH_2801: AtomicU64 = AtomicU64::new(PITCH_OFFSET_2801 as u64);
+#[no_mangle]
+pub static PEBBLE_LOOK_POSITION_2801: AtomicU64 =
+    AtomicU64::new(POSITION_OFFSET_2801 as u64);
+
 /// The client fields one build's `.look` reads and writes.
 #[derive(Clone, Copy)]
 pub struct LookLayout {
@@ -144,6 +225,12 @@ pub const LOOK_LAYOUT_2301: LookLayout = LookLayout {
     yaw: YAW_OFFSET_2301,
     pitch: PITCH_OFFSET_2301,
     position: POSITION_OFFSET_2301,
+};
+
+pub const LOOK_LAYOUT_2801: LookLayout = LookLayout {
+    yaw: YAW_OFFSET_2801,
+    pitch: PITCH_OFFSET_2801,
+    position: POSITION_OFFSET_2801,
 };
 
 // --------------------------------------------------------------------------- //
@@ -483,6 +570,57 @@ pub unsafe extern "C" fn pebble_handler_look_2301(
     }
 }
 
+unsafe fn print_2801(client: *mut u8, text: &[u8]) {
+    let printer = game::va(PRINTER_VA_2801);
+    if printer.is_null() {
+        return;
+    }
+    let call: PrintFn = core::mem::transmute(printer);
+    call(client, text.as_ptr(), text.len());
+}
+
+/// Mid-function handler at [`HOOK_VA_2801`] (the local scan's miss exit).
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_look_2801(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    if ctx.is_null() {
+        return ACTION_CONTINUE;
+    }
+    let state = &*ctx;
+    let slot = game::va(SLOT_CLIENT_2801) as *const u64;
+    if slot.is_null() {
+        return ACTION_CONTINUE;
+    }
+    let client = core::ptr::read_unaligned(slot) as *mut u8;
+    if client.is_null() {
+        return ACTION_CONTINUE;
+    }
+    let line: &[u8] = if state.rsi == 0 || state.rdi == 0 {
+        &[]
+    } else {
+        core::slice::from_raw_parts(state.rsi as *const u8, state.rdi as usize)
+    };
+    match decide_with(client, line, &LOOK_LAYOUT_2801) {
+        Action::Continue => ACTION_CONTINUE,
+        Action::Handled { reply, .. } => {
+            print_2801(client, reply.as_bytes());
+            let site = game::va(SLOT_SITE_2801) as *const u8;
+            let target = if !site.is_null() && core::ptr::read_unaligned(site) != 0 {
+                SEND_CLEANUP_VA_2801
+            } else {
+                EPILOGUE_VA_2801
+            };
+            let live = game::va(target) as u64;
+            if live != 0 {
+                PEBBLE_SKIP_LOOK_2801.store(live, Ordering::Relaxed);
+            }
+            ACTION_SKIP
+        }
+    }
+}
+
 // --------------------------------------------------------------------------- //
 // Differential seam
 // --------------------------------------------------------------------------- //
@@ -598,6 +736,45 @@ pub unsafe extern "C" fn pebble_test_look_2301(
     1
 }
 
+/// 2801 seam: the same decision against the 2801 client layout.
+///
+/// # Safety
+/// `client` must be null or point to at least `PITCH_OFFSET_2801 + 4` bytes;
+/// `text` must point to `len` readable bytes; `out` to a writable outcome.
+#[no_mangle]
+pub unsafe extern "C" fn pebble_test_look_2801(
+    client: *mut u8,
+    text: *const u8,
+    len: usize,
+    out: *mut LookOutcome,
+) -> u32 {
+    if out.is_null() {
+        return 0;
+    }
+    let out = &mut *out;
+    *out = LookOutcome::default();
+    let line: &[u8] = if text.is_null() || len == 0 {
+        &[]
+    } else {
+        core::slice::from_raw_parts(text, len)
+    };
+    match decide_with(client, line, &LOOK_LAYOUT_2801) {
+        Action::Continue => out.action = 0,
+        Action::Handled { reply, written } => {
+            out.action = 1;
+            out.written = u32::from(written);
+            let raw = reply.as_bytes();
+            out.reply[..raw.len()].copy_from_slice(raw);
+            out.reply_len = raw.len() as u32;
+        }
+    }
+    if !client.is_null() {
+        out.yaw = core::ptr::read_unaligned(client.add(YAW_OFFSET_2801).cast::<f32>());
+        out.pitch = core::ptr::read_unaligned(client.add(PITCH_OFFSET_2801).cast::<f32>());
+    }
+    1
+}
+
 // --------------------------------------------------------------------------- //
 // Registration
 // --------------------------------------------------------------------------- //
@@ -605,6 +782,7 @@ pub unsafe extern "C" fn pebble_test_look_2301(
 extern "C" {
     fn pebble_tramp_look_2103();
     fn pebble_tramp_look_2301();
+    fn pebble_tramp_look_2801();
 }
 
 /// Export read by the launcher: holds the trampoline address.
@@ -627,6 +805,17 @@ crate::pebble_jmp_trampoline!(
     pebble_handler_look_2301,
     PEBBLE_ORIGINAL_LOOK_2301,
     PEBBLE_SKIP_LOOK_2301
+);
+
+/// Export read by the launcher: holds the 2801 trampoline address.
+#[no_mangle]
+pub static PEBBLE_TRAMP_LOOK_2801: unsafe extern "C" fn() = pebble_tramp_look_2801;
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_look_2801,
+    pebble_handler_look_2801,
+    PEBBLE_ORIGINAL_LOOK_2801,
+    PEBBLE_SKIP_LOOK_2801
 );
 
 pub fn registry() -> Vec<Hook> {
@@ -795,6 +984,49 @@ mod tests {
         assert_eq!(rva(PRINTER_VA_2103), 0x32BDB0);
         assert_eq!(rva(SLOT_CLIENT_2103), 0x343A1AA);
         assert_eq!(rva(SLOT_SITE_2103), 0x343A1B2);
+    }
+
+    #[test]
+    fn documented_2801_addresses() {
+        use crate::game::{rva, IMAGE_BASE};
+        assert_eq!(PDATA_PADDING_VA_2801, 0x143ACD960);
+        assert_eq!(LOCAL_SCAN_VA_2801, 0x143ACD9D0);
+        assert_eq!(HOOK_VA_2801, 0x143ACDA2B);
+        assert_eq!(HOOK_VA_2801, IMAGE_BASE + 0x3ACDA2B);
+        assert_eq!(RESUME_VA_2801, HOOK_VA_2801 + ORIGINAL_2801.len());
+        // The displaced jmp really targets the 2801 miss router 0x143acda44.
+        let target_2801 = HOOK_VA_2801 + 5
+            + i32::from_le_bytes(ORIGINAL_2801[1..5].try_into().unwrap()) as usize;
+        assert_eq!(target_2801, PDATA_PADDING_VA_2801 + 0xE4);
+        assert_eq!(rva(EPILOGUE_VA_2801), 0x8A808);
+        assert_eq!(rva(SEND_CLEANUP_VA_2801), 0x60380);
+        assert_eq!(rva(PRINTER_VA_2801), 0x3C5F60);
+        assert_eq!(rva(SLOT_CLIENT_2801), 0x3D0D1BA);
+        assert_eq!(rva(SLOT_SITE_2801), 0x3D0D1C2);
+        assert_eq!(IMAGE_BASE + 0x3D0D1BA, SLOT_CLIENT_2801);
+        assert_eq!(LOOK_LAYOUT_2801.yaw, 0x1BC74);
+        assert_eq!(LOOK_LAYOUT_2801.pitch, 0x1BC78);
+        assert_eq!(LOOK_LAYOUT_2801.position, 0x1BC50);
+    }
+
+    #[test]
+    fn the_2801_seam_uses_the_2801_layout() {
+        let mut client = vec![0u8; PITCH_OFFSET_2801 + 4];
+        let position = [1.0f32, 2.0, 3.0];
+        for (index, value) in position.iter().enumerate() {
+            let at = POSITION_OFFSET_2801 + index * 4;
+            client[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        let mut out = LookOutcome::default();
+        let line = b".look 90";
+        let ok = unsafe {
+            pebble_test_look_2801(client.as_mut_ptr(), line.as_ptr(), line.len(), &mut out)
+        };
+        assert_eq!(ok, 1);
+        assert_eq!(out.action, 1);
+        assert_eq!(out.written, 1);
+        assert!((out.yaw - core::f32::consts::FRAC_PI_2).abs() < 1e-6);
+        assert_eq!(out.pitch, 0.0);
     }
 
     #[test]

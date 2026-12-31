@@ -154,6 +154,21 @@ _TP2301 = {
 }
 _TP2301_STUB = _make_stub(_TP2301)
 
+# 2801: chat-submit 0x14008A310 (2301 0x140078E70 + 0x114A0); hook
+# 0x14008A3A2 (`test rdx,rdx; je 0x14008A808`), fall 0x14008A3AB, epilogue
+# 0x14008A808; teleport routine 0x14008D080 (2301 0x14007BBC0); stub at the
+# .reloc mapped tail + 0 (caves.py reloc_tail; slash-prefix's helper starts at
+# +0xEC, exactly where the 0xEC-byte stub ends).
+_TP2801 = {
+    "HOOK": 0x14008A3A2,
+    "ORIGINAL": bytes.fromhex("4885d20f845d040000"),   # test rdx,rdx ; je 0x14008a808
+    "STUB_ADDRESS": 0x143D3B800,                      # .reloc mapped tail + 0
+    "TELEPORT": 0x14008D080,
+    "EPILOGUE": 0x14008A808,
+    "FALL": 0x14008A3AB,
+}
+_TP2801_STUB = _make_stub(_TP2801)
+
 BUILDS = {
     "2001": {
         "SOURCE_SHA256": "25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816",
@@ -176,6 +191,13 @@ BUILDS = {
         "STUB_ADDRESS": _TP2301["STUB_ADDRESS"],
         "STUB": _TP2301_STUB,
     },
+    "2801": {
+        "SOURCE_SHA256": "bd189af2a4daf80ffc9438abb5ca89fd76e6cafe72d05a10aeab9f0f7aa7d8d2",
+        "HOOK": _TP2801["HOOK"],
+        "ORIGINAL": _TP2801["ORIGINAL"],
+        "STUB_ADDRESS": _TP2801["STUB_ADDRESS"],
+        "STUB": _TP2801_STUB,
+    },
 }
 
 
@@ -186,6 +208,8 @@ def make_stub(address=STUB_ADDRESS):
         return _TP2103_STUB
     if address == _TP2301["STUB_ADDRESS"]:
         return _TP2301_STUB
+    if address == _TP2801["STUB_ADDRESS"]:
+        return _TP2801_STUB
     if address != STUB_ADDRESS:
         raise ValueError("tp-command stub is assembled for the fixed .reloc tail address")
     return STUB

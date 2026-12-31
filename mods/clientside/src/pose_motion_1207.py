@@ -50,6 +50,16 @@ BUILDS = {
         "POSE_MOTION_BRANCH_VA": 0x1403FF174,
         "POSE_MOTION_BRANCH_ORIGINAL": bytes.fromhex("742a"),   # je 0x1403FF1A0
     },
+    # Build 2801: pose builder at 0x1404AFBC0 (2301: 0x1403FEF20) - the latch is
+    # client+0xE1C2 (2301: client+0x10FD2) and the branch at 0x1404AFE14 reads
+    # `je 0x1404AFE40`, the same `74 2a` shape with the surrounding
+    # instructions identical to the 2301 site (position 0x1BC50, yaw 0x1BC74
+    # right before it; the motion packer is 0x140299EA0, variant 0x7A).
+    "2801": {
+        "SOURCE_SHA256": "bd189af2a4daf80ffc9438abb5ca89fd76e6cafe72d05a10aeab9f0f7aa7d8d2",
+        "POSE_MOTION_BRANCH_VA": 0x1404AFE14,
+        "POSE_MOTION_BRANCH_ORIGINAL": bytes.fromhex("742a"),   # je 0x1404AFE40
+    },
 }
 
 

@@ -51,15 +51,16 @@ class DryRunTests(unittest.TestCase):
         self.assertIn("caves 2001: 23 runtime-verified, 0 proposed", text)
 
     @unittest.skipUnless(HAVE_2301, "2301 executable not installed")
-    def test_dry_run_without_a_build_targets_2301(self):
-        """2301 is THE build: the default is its temp install, not 2103."""
+    def test_dry_run_without_a_build_targets_the_default_build(self):
+        """A plain launch targets the default build (2801 since 2026-12-31)."""
         stream = io.StringIO()
         with contextlib.redirect_stdout(stream):
             code = launcher.main(["--dry-run", "--no-extra-mods"])
         self.assertEqual(code, 0)
         text = stream.getvalue()
-        self.assertIn("Build 2301 (2026122301)", text)
-        self.assertIn("caves 2301: 23 runtime-verified, 0 proposed", text)
+        default = builds.by_id(builds.DEFAULT_ID)
+        self.assertIn(f"Build {default.id} ({default.number})", text)
+        self.assertIn(f"caves {default.id}: 23 runtime-verified, 0 proposed", text)
 
     @unittest.skipUnless(HAVE_2103, "2103 executable not installed")
     def test_dry_run_targets_2103_and_skips_mods_without_a_table(self):
@@ -115,7 +116,8 @@ class PresetSafetyTests(unittest.TestCase):
         with contextlib.redirect_stdout(stream):
             code = launcher.main(["--dry-run", "--local", "--no-extra-mods"])
         self.assertEqual(code, 0)
-        self.assertIn("Build 2301 (2026122301)", stream.getvalue())
+        default = builds.by_id(builds.DEFAULT_ID)
+        self.assertIn(f"Build {default.id} ({default.number})", stream.getvalue())
 
 
 class LaunchEnvironmentTests(unittest.TestCase):

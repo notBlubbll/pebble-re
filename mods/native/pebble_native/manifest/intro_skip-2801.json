@@ -1,0 +1,17 @@
+[
+  {
+    "id": "intro_skip.escape",
+    "mod": "intro_skip",
+    "hook_va": "0x14041CCD7",
+    "original": "498b47104885c0",
+    "entry": "jmp",
+    "resume_va": "0x14041CCDE",
+    "skip_va": "0x14041E344",
+    "original_export": "PEBBLE_ORIGINAL_INTRO_SKIP_2801",
+    "skip_export": "PEBBLE_SKIP_INTRO_SKIP_2801",
+    "trampoline_export": "PEBBLE_TRAMP_INTRO_SKIP_2801",
+    "exclude_patches": [],
+    "builds": ["2801"],
+    "description": "2801 no 'way in' scene when a realm loads: mid-function hook at 0x14041CCD7 in the 2801 player update 0x14041a820..0x14041fec8 (twin of 2301 0x140377330..0x14037c6a2; game struct in rsi, `mov rsi,rcx` at 0x14041a897; game state [rsi+0x1bd1c] == 0xe at 0x14041a8e0). Displaced bytes: `mov rax,[r15+0x10]; test rax,rax` (49 8b 47 10 48 85 c0, 7 bytes, position independent), resume 0x14041CCDE (`je 0x14041e344`), skip 0x14041E344 (the scene gate: `mov rcx,[rsp+0x1f80]; cmp rcx,-1; setne al; test byte [rsp+0x3bd2], al; je 0x14041e39d`). The Pause key loop at 0x14041cce4..0x14041ccfc compares byte [rcx+rdx] with 0x72; the Pause branch 0x14041e2c4..0x14041e33c logs 'skipped with Escape at Ns' and stores `mov byte [rsp+0x3bd2], 1` at 0x14041e33c. The handler raises [rsp+0x3bd2] = 1 where it is 0 and returns ACTION_SKIP to 0x14041e344; the skipped path copies 0x1c68 bytes from [rsp+0x1f70] and calls the intro step 0x1401bf0d0 with tag 2. Frame layout 2801: intro copy [rsp+0x1f70] (size 0x1c68, discriminant first, -2 = none), stand spot [rsp+0x1f80], skipped byte [rsp+0x3bd2] (intro+0x1c62), elapsed seconds [rsp+0x78], game pointer in ctx.rsi (no frame slot). No intro, or PEBBLE_INTRO_SKIP=0 (off/false/no/never), pass through via the continuation sled. Counters PEBBLE_INTRO_SKIP_DBG_SKIPS / _PASSED / _STATE_MASK (bit n = game state n seen at [rsi+0x1bd1c]). No Python stub to supersede."
+  }
+]

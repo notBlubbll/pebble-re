@@ -414,6 +414,9 @@ _SHARED_ROUTER_2103 = _SLASH_H2103["SHARED_ROUTER_ADDRESS"]
 #: 2301's handler return router: xdata_padding 0x143419EB8 + 0x80
 #: (docs/builds/2301/pins.md "local-command-router").
 _SHARED_ROUTER_2301 = 0x143419F38
+#: 2801's handler return router: xdata_padding 0x143D05DE4 + 0x80 =
+#: 0x143D05E64 (slash_prefix_1207._H2801["SHARED_ROUTER_ADDRESS"]).
+_SHARED_ROUTER_2801 = 0x143D05E64
 
 _B2001 = {
     "SOURCE_SHA256": "25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816",
@@ -810,6 +813,86 @@ def _make_hook_jump_2301():
             + b"\x90" * (len(_B2301["CHAT_ORIGINAL"]) - 5))
 
 
+# --------------------------------------------------------------------------- #
+# build 2801
+# --------------------------------------------------------------------------- #
+#
+# The chat-submit function is 0x14008A310 (2301 0x140078E70 + 0x114A0): the
+# hook is 0x14008A3BF (`test al,al; jne 0x14008A808`), resume 0x14008A3C7,
+# epilogue 0x14008A808, printer 0x1403C5F60.  The 2801 chat function keeps the
+# client in rbx (`mov rbx,rcx` at 0x14008A384) and never writes [rsp+0x70]
+# before the hooks; the shared 2001+ stub template reads rbx as the client.
+#
+# The damage/death function is 0x1403AA330 (2301 0x140306950), entered past
+# its three entry pushes at 0x1403AA336 (same 0x40/0x48 kill-arg frame).
+# Offsets from the 2801 damage function 0x1403AA330, the DeathOrigin writer
+# 0x1400520E0 (_re/decompiled/zword/2801/death_origin_2801.c) and the 2801
+# read path at 0x140103BCC..0x140103C1D / 0x140103F71:
+#   DeathOrigin realm String 0x10090 (first word / ptr 0x10098; stock reader
+#   compares its third word 0x100A0 and ptr 0x10098), position 0x100B8
+#   (y +4, z +0x100C0), floats 0x100C4/0x100C8, byte 0x100CC;
+#   current realm Option 0xFD00 (tag), key pointer 0xFD20, key length 0xFD28;
+#   player block 0x1BC50/0x1BC5C/0x1BC68 (position/previous/velocity),
+#   health 0x1BCAC, hurt cooldown 0x1BCB4, dead 0x1BD14, fly
+#   0x1C299/0x1C29A.  The "void" death cause is index 31 of the 16-byte &str
+#   table 0x142EBDFC0 (string 0x142EBDE7D, length 4).
+_2801_SHA256 = "bd189af2a4daf80ffc9438abb5ca89fd76e6cafe72d05a10aeab9f0f7aa7d8d2"
+
+_B2801 = {
+    "SOURCE_SHA256": _2801_SHA256,
+    # chat chain
+    "CHAT_HOOK": 0x14008A3BF,
+    "CHAT_ORIGINAL": bytes.fromhex("84c00f8541040000"),   # test al,al ; jne 0x14008A808
+    "CHAT_RESUME": 0x14008A3C7,
+    "EPILOGUE": 0x14008A808,
+    "PRINTER": 0x1403C5F60,
+    # damage/death
+    "DAMAGE_ENTRY": 0x1403AA330,
+    "DAMAGE_RESUME": 0x1403AA336,
+    # client fields
+    "DEATH_POS": 0x100B8,
+    "DEATH_REALM_LEN": 0x10090,
+    "DEATH_REALM_PTR": 0x10098,
+    "REALM_TAG": 0xFD00,
+    "REALM_LEN": 0xFD28,
+    "REALM_PTR": 0xFD20,
+    "POSITION": 0x1BC50,
+    "PREVIOUS": 0x1BC5C,
+    "VELOCITY": 0x1BC68,
+    "HEALTH": 0x1BCAC,
+    "HURT_COOLDOWN": 0x1BCB4,
+    "DEAD": 0x1BD14,
+    "FLY_CAPABILITY": 0x1C299,
+    "FLY_TOGGLE": 0x1C29A,
+    "STUB_ADDRESS": 0x1439B4573,       # rdata_back_stub (caves.py)
+    "STUB_LIMIT": 0x303,
+    "DATA_ADDRESS": 0x143895E00,       # rdata_back_data (caves.py, 16-aligned)
+    "DATA_LIMIT": 0xC0,
+    "CAUSE": 0x142EBDE7D,              # "void", index 31 of the table at 0x142EBDFC0
+    "CAUSE_INDEX": 31,
+}
+_LABELS2801 = {}
+#: The data block is address-independent and its base is 16-aligned on 2801
+#: (0x143895E00), so the 2001 offsets (and bytes) are reused verbatim.
+_DATA2801, _DATA2801_OFFSETS = _DATA2001, _DATA2001_OFFSETS
+
+
+def _make_stub_2801(address):
+    code, data, labels = _make_stub(address, _B2801, _DATA2801, _DATA2801_OFFSETS,
+                                     _SHARED_ROUTER_2801)   # shared handler router
+    _LABELS2801.update(labels)
+    return code, data
+
+
+_make_stub_2801(_B2801["STUB_ADDRESS"])
+_B2801["TABLE_ENTRY"] = _B2801["STUB_ADDRESS"] + _LABELS2801["table_entry"]
+
+
+def _make_hook_jump_2801():
+    return (relative(b"\xe9", _B2801["CHAT_HOOK"], _B2801["STUB_ADDRESS"])
+            + b"\x90" * (len(_B2801["CHAT_ORIGINAL"]) - 5))
+
+
 BUILDS = {
     "2001": {
         "SOURCE_SHA256": _B2001["SOURCE_SHA256"],
@@ -918,5 +1001,40 @@ BUILDS = {
         "make_stub": _make_stub_2301,
         "make_data": _make_data_2001,
         "make_hook_jump": _make_hook_jump_2301,
+    },
+    "2801": {
+        "SOURCE_SHA256": _B2801["SOURCE_SHA256"],
+        "CHAT_HOOK": _B2801["CHAT_HOOK"],
+        "CHAT_ORIGINAL": _B2801["CHAT_ORIGINAL"],
+        "CHAT_RESUME": _B2801["CHAT_RESUME"],
+        "EPILOGUE": _B2801["EPILOGUE"],
+        "PRINTER": _B2801["PRINTER"],
+        "DAMAGE_RESUME": _B2801["DAMAGE_RESUME"],
+        "DEATH_POS": _B2801["DEATH_POS"],
+        "DEATH_REALM_LEN": _B2801["DEATH_REALM_LEN"],
+        "DEATH_REALM_PTR": _B2801["DEATH_REALM_PTR"],
+        "REALM_TAG": _B2801["REALM_TAG"],
+        "REALM_LEN": _B2801["REALM_LEN"],
+        "REALM_PTR": _B2801["REALM_PTR"],
+        "POSITION": _B2801["POSITION"],
+        "PREVIOUS": _B2801["PREVIOUS"],
+        "VELOCITY": _B2801["VELOCITY"],
+        "HEALTH": _B2801["HEALTH"],
+        "HURT_COOLDOWN": _B2801["HURT_COOLDOWN"],
+        "DEAD": _B2801["DEAD"],
+        "FLY_CAPABILITY": _B2801["FLY_CAPABILITY"],
+        "FLY_TOGGLE": _B2801["FLY_TOGGLE"],
+        "STUB_ADDRESS": _B2801["STUB_ADDRESS"],
+        "STUB_LIMIT": _B2801["STUB_LIMIT"],
+        "DATA_ADDRESS": _B2801["DATA_ADDRESS"],
+        "DATA_LIMIT": _B2801["DATA_LIMIT"],
+        "TABLE_ENTRY": _B2801["TABLE_ENTRY"],
+        "LOCAL_ROWS": (
+            (_SLASH_LOCAL_ROWS["back"], b"back", _B2801["TABLE_ENTRY"], 0x14372DE5C),
+            (_SLASH_LOCAL_ROWS["kill"], b"kill", _B2801["TABLE_ENTRY"], 0x14372DE5C),
+        ),
+        "make_stub": _make_stub_2801,
+        "make_data": _make_data_2001,
+        "make_hook_jump": _make_hook_jump_2801,
     },
 }

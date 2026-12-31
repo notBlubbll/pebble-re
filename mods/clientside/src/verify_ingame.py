@@ -206,7 +206,7 @@ environment_state = detect_session_state
 detect_session = detect_session_state
 # Builds whose client signs in through the winit password form; for them the
 # server log must show a `hello` with exactly the throwaway name.
-FORM_SIGNIN_BUILDS = ("2001", "2103", "2301")
+FORM_SIGNIN_BUILDS = ("2001", "2103", "2301", "2801")
 
 
 class LogLine:
@@ -827,7 +827,12 @@ def main(argv=None):
                     while time.monotonic() < deadline:
                         if any(command_delivered_line(line, command_text) for line in logs()):
                             delivered = True
-                            break
+                            # A realm command is only answered by its `joined`
+                            # frame (our server logs the chat line first and
+                            # pushes the join a few milliseconds later), so keep
+                            # waiting for it instead of stopping at the echo.
+                            if not wanted:
+                                break
                         if wanted:
                             candidate = joined_line(logs(), wanted, sent_at)
                             if candidate:

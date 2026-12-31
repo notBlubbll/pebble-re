@@ -131,6 +131,8 @@ class Build2001Tests(unittest.TestCase):
         if exe is None:
             self.skipTest("2001 executable not available")
         source = exe.read_bytes()
+        if hashlib.sha256(source).hexdigest() != builds.by_id("2001").sha256:
+            self.skipTest("2001 executable is not the registered build")
         mod = build_pbmod.no_splash(source)
         self.assertEqual(mod["target_build"], 2026122001)
         self.assertEqual(mod["target_sha256"],
@@ -178,6 +180,48 @@ class Build2103Tests(unittest.TestCase):
         self.assertEqual(len(report), 1)
         pe = pefile.PE(data=source, fast_load=True)
         offset = pe.get_offset_from_rva(0x140D84B06 - no_splash_1602.IMAGE_BASE)
+        self.assertEqual(patched[offset:offset + 6], bytes.fromhex("41b900008080"))
+
+
+class Build2801Tests(unittest.TestCase):
+    """The 2801 overlay of the same patch (verified against the 2801 exe if present)."""
+
+    def test_2801_table_clears_ws_visible(self):
+        table = builds.mod_table(no_splash_1602, "2801")
+        self.assertIsNotNone(table)
+        self.assertEqual(table.SOURCE_SHA256, builds.by_id("2801").sha256)
+        self.assertEqual(table.SPLASH_STYLE_VA, 0x141E412D6)
+        self.assertEqual(table.SPLASH_STYLE_ORIGINAL, bytes.fromhex("41b900008090"))
+        self.assertEqual(table.SPLASH_STYLE_PATCH, bytes.fromhex("41b900008080"))
+        self.assertEqual(table.SPLASH_STYLE_VISIBLE & ~0x10000000,
+                         table.SPLASH_STYLE_HIDDEN)
+        self.assertEqual(table.make_patch(table), table.SPLASH_STYLE_PATCH)
+        # the 1602/2001/2103 tables are untouched by the overlay
+        self.assertEqual(no_splash_1602.SPLASH_STYLE_VA, 0x140600D86)
+        self.assertEqual(no_splash_1602.BUILDS["2001"]["SPLASH_STYLE_VA"], 0x14098F526)
+        self.assertEqual(no_splash_1602.BUILDS["2103"]["SPLASH_STYLE_VA"], 0x140D84B06)
+        self.assertEqual(no_splash_1602.BUILDS["2301"]["SPLASH_STYLE_VA"], 0x140CCD936)
+
+    def test_2801_exe_patch_verifies(self):
+        exe = builds.by_id("2801").find_exe()
+        if exe is None:
+            self.skipTest("2801 executable not available")
+        source = exe.read_bytes()
+        if hashlib.sha256(source).hexdigest() != builds.by_id("2801").sha256:
+            self.skipTest("2801 executable is not the registered build")
+        mod = build_pbmod.no_splash(source)
+        self.assertEqual(mod["target_build"], 2026122801)
+        self.assertEqual(mod["target_sha256"],
+                         no_splash_1602.BUILDS["2801"]["SOURCE_SHA256"])
+        self.assertEqual(source.count(no_splash_1602.BUILDS["2801"]["SPLASH_STYLE_ORIGINAL"]), 1)
+        patch = mod["patches"][0]
+        self.assertEqual(patch["va"], 0x141E412D6)
+        self.assertEqual(patch["original"], bytes.fromhex("41b900008090"))
+        self.assertEqual(patch["patch"], bytes.fromhex("41b900008080"))
+        patched, report = pbmod.apply_mods(source, [mod])
+        self.assertEqual(len(report), 1)
+        pe = pefile.PE(data=source, fast_load=True)
+        offset = pe.get_offset_from_rva(0x141E412D6 - no_splash_1602.IMAGE_BASE)
         self.assertEqual(patched[offset:offset + 6], bytes.fromhex("41b900008080"))
 
 

@@ -21,6 +21,14 @@ synthetic frame: the action, the byte afterwards and the counters.
 ``intro_skip.addresses`` ties the places together: the Rust constants (exported
 by the DLL), the manifest, and the bytes in the 2301 executable - the displaced
 load, the resume, the three ways into the gate and the Pause branch's store.
+
+Build 2801 is checked by ``intro_skip.escape@2801`` and
+``intro_skip.addresses@2801``: hook ``0x14041CCD7`` (`mov rax,[r15+0x10];
+test rax,rax`, 7 bytes), resume ``0x14041CCDE`` (`je 0x14041e344`), skip
+``0x14041e344``, intro copy ``[rsp+0x1f70]`` (0x1c68 bytes), stand spot
+``[rsp+0x1f80]``, skipped byte ``[rsp+0x3bd2]`` (intro+0x1c62), elapsed
+``[rsp+0x78]``, game state ``[game+0x1bd1c]``, and the game pointer in
+``ctx.rsi`` (``FRAME_GAME = 0``).
 """
 import ctypes
 import struct
@@ -120,9 +128,9 @@ def _native(dll):
     return run
 
 
-def _exe_reader():
-    exe = builds.by_id("2301").find_exe()
-    assert exe is not None, "the 2301 executable is not installed"
+def _exe_reader(build="2301"):
+    exe = builds.by_id(build).find_exe()
+    assert exe is not None, f"the {build} executable is not installed"
     import pefile
     pe = pefile.PE(str(exe), fast_load=True)
     base = pe.OPTIONAL_HEADER.ImageBase
@@ -227,6 +235,149 @@ def _native_addresses(dll):
     return run
 
 
+# --------------------------------------------------------------------------- #
+# Build 2801
+# --------------------------------------------------------------------------- #
+HOOK_VA_2801 = 0x14041CCD7
+ORIGINAL_2801 = bytes.fromhex("498b47104885c0")  # mov rax,[r15+0x10]; test rax,rax
+RESUME_VA_2801 = 0x14041CCDE
+SKIP_VA_2801 = 0x14041E344
+SCENE_VA_2801 = 0x14041E39D
+PAUSE_CMP_VA_2801 = 0x14041CCEA
+PAUSE_JE_VA_2801 = 0x14041CCEE
+PAUSE_HANDLER_VA_2801 = 0x14041E2C4
+LOOP_EXIT_VA_2801 = 0x14041CCFC
+PAUSE_STORE_VA_2801 = 0x14041E33C
+INTRO_STEP_VA_2801 = 0x1401BF0D0
+FRAME_GAME_2801 = 0
+FRAME_INTRO_2801 = 0x1F70
+FRAME_STAND_2801 = 0x1F80
+FRAME_SKIPPED_2801 = 0x3BD2
+FRAME_ELAPSED_2801 = 0x78
+INTRO_SIZE_2801 = 0x1C68
+INTRO_SKIPPED_2801 = FRAME_SKIPPED_2801 - FRAME_INTRO_2801
+GAME_STATE_2801 = 0x1BD1C
+FRAME_SIZE_2801 = FRAME_SKIPPED_2801 + 8
+GAME_SIZE_2801 = GAME_STATE_2801 + 8
+
+
+def _native_2801(dll):
+    lib = ctypes.WinDLL(str(dll))
+    seam = lib.pebble_test_intro_skip_2801
+    seam.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]
+    seam.restype = ctypes.c_uint32
+    counters = lib.pebble_test_intro_skip_counters
+    counters.argtypes = [ctypes.c_uint64, ctypes.POINTER(ctypes.c_uint64)]
+    counters.restype = ctypes.c_uint32
+
+    def run(intro, skipped, enabled):
+        game = ctypes.create_string_buffer(GAME_SIZE_2801)
+        frame = ctypes.create_string_buffer(FRAME_SIZE_2801)
+        struct.pack_into("<q", frame, FRAME_INTRO_2801, intro)
+        struct.pack_into("<f", frame, FRAME_ELAPSED_2801, 0.5)
+        struct.pack_into("<Q", frame, FRAME_STAND_2801, 0x1234_5678)
+        struct.pack_into("<B", frame, FRAME_SKIPPED_2801, skipped)
+        out = (ctypes.c_uint64 * 3)()
+        counters(1, out)
+        action = seam(ctypes.cast(frame, ctypes.c_void_p),
+                       ctypes.cast(game, ctypes.c_void_p), enabled)
+        counters(0, out)
+        return {"action": action,
+                "skipped": struct.unpack_from("<B", frame, FRAME_SKIPPED_2801)[0],
+                "raised": out[0], "passed": out[1]}
+
+    return run
+
+
+def _expected_addresses_2801():
+    hooks = {hook["id"]: hook for hook in
+             native_mods.load_manifest(build="2801")["hooks"]}
+    hook = hooks[HOOK_ID]
+    read = _exe_reader("2801")
+    assert hook["mod"] == "intro_skip" and hook["entry"] == "jmp", hook
+    assert hook.get("builds") == ["2801"], hook
+    assert hook["original_export"] == "PEBBLE_ORIGINAL_INTRO_SKIP_2801"
+    assert hook["skip_export"] == "PEBBLE_SKIP_INTRO_SKIP_2801"
+    assert hook["trampoline_export"] == "PEBBLE_TRAMP_INTRO_SKIP_2801"
+    # The displaced load: the manifest, the model and the executable agree.
+    assert int(hook["hook_va"], 16) == HOOK_VA_2801
+    assert bytes.fromhex(hook["original"]) == ORIGINAL_2801
+    assert read(HOOK_VA_2801, len(ORIGINAL_2801)) == ORIGINAL_2801
+    assert ORIGINAL_2801[:3] == bytes.fromhex("498b47") and ORIGINAL_2801[3] == 0x10, \
+        "not mov rax, [r15+0x10]"
+    assert ORIGINAL_2801[4:] == bytes.fromhex("4885c0"), "not test rax, rax"
+    assert int(hook["resume_va"], 16) == RESUME_VA_2801 == HOOK_VA_2801 + len(ORIGINAL_2801)
+    assert int(hook["skip_va"], 16) == SKIP_VA_2801
+    # The resume: `je 0x14041e344` (the gate).
+    je = read(RESUME_VA_2801, 6)
+    assert je[:2] == b"\x0f\x84" and _rel32_target(RESUME_VA_2801, 6, je) == SKIP_VA_2801, \
+        "je -> gate"
+    # The Pause loop: compare, jump to the handler, inc/cmp, jne back, jmp gate.
+    assert read(PAUSE_CMP_VA_2801, 4) == bytes.fromhex("803c1172"), \
+        "cmp byte [rcx+rdx], 0x72"
+    je = read(PAUSE_JE_VA_2801, 6)
+    assert je[:2] == b"\x0f\x84" and \
+        _rel32_target(PAUSE_JE_VA_2801, 6, je) == PAUSE_HANDLER_VA_2801
+    assert read(PAUSE_JE_VA_2801 + 6, 6) == bytes.fromhex("48ffc24839d0"), \
+        "inc rdx; cmp rax, rdx"
+    jne = read(LOOP_EXIT_VA_2801 - 2, 2)
+    assert jne[0] == 0x75 and \
+        LOOP_EXIT_VA_2801 + struct.unpack("<b", jne[1:2])[0] == PAUSE_CMP_VA_2801, \
+        "jne back to the compare"
+    jmp = read(LOOP_EXIT_VA_2801, 5)
+    assert jmp[0] == 0xE9 and _rel32_target(LOOP_EXIT_VA_2801, 5, jmp) == SKIP_VA_2801, \
+        "jmp -> gate"
+    # The Pause branch's store and the gate.
+    assert read(PAUSE_STORE_VA_2801, 8) == bytes.fromhex("c68424d23b000001")
+    assert struct.unpack_from("<I", read(PAUSE_STORE_VA_2801, 8), 3)[0] == FRAME_SKIPPED_2801
+    gate = read(SKIP_VA_2801, 0x18)
+    assert gate[:8] == bytes.fromhex("488b8c24801f0000"), "mov rcx, [rsp+0x1f80]"
+    assert struct.unpack_from("<I", gate, 4)[0] == FRAME_STAND_2801
+    assert gate[8:12] == bytes.fromhex("4883f9ff"), "cmp rcx, -1"
+    assert gate[12:15] == bytes.fromhex("0f95c0"), "setne al"
+    assert gate[15:22] == bytes.fromhex("848424d23b0000"), "test byte [rsp+0x3bd2], al"
+    assert struct.unpack_from("<I", gate, 18)[0] == FRAME_SKIPPED_2801
+    assert gate[22:24][:1] == b"\x74", "short je into the scene"
+    scene = SKIP_VA_2801 + 24 + struct.unpack("<b", gate[23:24])[0]
+    assert scene == SCENE_VA_2801, hex(scene)
+    # The skipped path copies [rsp+0x1f70], 0x1c68 bytes.
+    hand = read(SKIP_VA_2801 + 24, 0x30)
+    lea = bytes.fromhex("488d9424701f0000")  # lea rdx, [rsp+0x1f70]
+    r8 = bytes.fromhex("41b8681c0000")       # mov r8d, 0x1c68
+    assert lea in hand and r8 in hand, "the skipped path copies [rsp+0x1f70], 0x1c68 bytes"
+    assert struct.unpack_from("<I", lea, 4)[0] == FRAME_INTRO_2801
+    assert struct.unpack_from("<I", r8, 2)[0] == INTRO_SIZE_2801
+    assert INTRO_SKIPPED_2801 == 0x1C62
+    return {
+        "hook": HOOK_VA_2801, "resume": RESUME_VA_2801, "skip": SKIP_VA_2801,
+        "pause_store": PAUSE_STORE_VA_2801, "frame_game": FRAME_GAME_2801,
+        "frame_intro": FRAME_INTRO_2801, "frame_skipped": FRAME_SKIPPED_2801,
+        "intro_size": INTRO_SIZE_2801,
+    }
+
+
+def _native_addresses_2801(dll):
+    lib = ctypes.WinDLL(str(dll))
+
+    def read64(name):
+        return ctypes.cast(getattr(lib, name), ctypes.POINTER(ctypes.c_uint64))[0]
+
+    def run():
+        assert read64("PEBBLE_TRAMP_INTRO_SKIP_2801") != 0, "2801 trampoline is null"
+        return {
+            "hook": read64("PEBBLE_INTRO_SKIP_HOOK_VA_2801"),
+            "resume": read64("PEBBLE_INTRO_SKIP_RESUME_VA_2801"),
+            "skip": read64("PEBBLE_INTRO_SKIP_SKIP_VA_2801"),
+            "pause_store": read64("PEBBLE_INTRO_SKIP_PAUSE_STORE_VA_2801"),
+            "frame_game": read64("PEBBLE_INTRO_SKIP_FRAME_GAME_2801"),
+            "frame_intro": read64("PEBBLE_INTRO_SKIP_FRAME_INTRO_2801"),
+            "frame_skipped": read64("PEBBLE_INTRO_SKIP_FRAME_SKIPPED_2801"),
+            "intro_size": read64("PEBBLE_INTRO_SKIP_INTRO_SIZE_2801"),
+        }
+
+    return run
+
+
 HOOKS = {
     HOOK_ID: {
         "cases": _cases(),
@@ -238,6 +389,19 @@ HOOKS = {
         "cases": [("hook site and constants",)],
         "expected": lambda: _expected_addresses(),
         "native": _native_addresses,
+        "compare": ("hook", "resume", "skip", "pause_store", "frame_game",
+                    "frame_intro", "frame_skipped", "intro_size"),
+    },
+    "intro_skip.escape@2801": {
+        "cases": _cases(),
+        "expected": _expected,
+        "native": _native_2801,
+        "compare": ("action", "skipped", "raised", "passed"),
+    },
+    "intro_skip.addresses@2801": {
+        "cases": [("hook site and constants",)],
+        "expected": _expected_addresses_2801,
+        "native": _native_addresses_2801,
         "compare": ("hook", "resume", "skip", "pause_store", "frame_game",
                     "frame_intro", "frame_skipped", "intro_size"),
     },

@@ -5,17 +5,22 @@ Working notes for agents in this repo. Project overview is in `README.md`, wire 
 
 ## Current build
 
-**2301 is THE build** (`2026122301`): the launcher, `verify_ingame` and every port
-target it by default - since 2026-12-23, when its verification ladder passed
-(`docs/builds/2301/verification.md`). Its exe is
-`C:\Users\User\AppData\Local\Temp\opencode\Pebble-2301\Pebble\Pebble.exe`, 54,808,064
-bytes, SHA-256 `ec7ed14379ee84d9fa2684b31b2817c207dcaa89b9f1ca7c01dda2d5c5a119d9`.
-2103 (`2026122103`, SHA-256 `3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada`,
-`%TEMP%\opencode\Pebble-2103\Pebble\Pebble.exe`) is the previous build, 2001
-(`2026122001`, SHA-256 `25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`) the one before it, and 1602 (`2026121602`,
+**2801 is THE build** (`2026122801`) since 2026-12-31, when its verification ladder
+passed (`docs/builds/2801/verification.md`): SHA-256
+`bd189af2a4daf80ffc9438abb5ca89fd76e6cafe72d05a10aeab9f0f7aa7d8d2`, 64,183,808 bytes. A plain
+launch takes the updater copy `%APPDATA%\Pebble\updates\2026122801\Pebble\Pebble.exe` (or the
+working copy `%TEMP%\opencode\Pebble-2801\Pebble\Pebble.exe`); the launcher, `verify_ingame` and
+every port target it by default (`DEFAULT_ID = "2801"`). **2301** (`2026122301`, SHA-256
+`ec7ed14379ee84d9fa2684b31b2817c207dcaa89b9f1ca7c01dda2d5c5a119d9`, 54,808,064 bytes, the installed
+launcher copy `%LOCALAPPDATA%\Programs\Pebble\Pebble.exe`) is the previous build and stays fully
+ported (`--build 2301`). 2103 (`2026122103`, SHA-256 `3781888abfc968a89b1eeaa43f3a27d2b63b80897593bba526ce0ab693fadada`)
+is the one before it, 2001 (`2026122001`, SHA-256 `25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816`)
+the one before that, and 1602 (`2026121602`,
 SHA-256 `ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`) is the one whose tables every mod module still carries as
-its own constants: `--build 2103` / `--build 2001` / `--build 1602` still run the old
-sets for tests (a non-default build with `--local` needs an explicit `--saves`).
+its own constants: `--build 2301` / `--build 2103` / `--build 2001` / `--build 1602` still run the old
+sets for tests (a non-default build with `--local` needs an explicit `--saves`). The 2001, 2103 and
+2301 working copies under `%TEMP%\opencode\` are gone from this machine; identify those builds by
+`--build` and pass the installed 2301 exe for 2301.
 
 ## Mod ownership
 
@@ -29,9 +34,9 @@ Every clientside mod is pinned to one exact build, and its pins are per-build
 tables: the registry is `mods/clientside/src/builds.py` (SHA-256 -> build id,
 the only identity), the cave map is `mods/clientside/src/caves.py`, and a mod
 module's own constants are its 1602 table with other builds added as a
-`BUILDS` dict of overrides. `DEFAULT_ID` is `2301` (`BASE_ID` stays `1602`). A
+`BUILDS` dict of overrides. `DEFAULT_ID` is `2801` (`BASE_ID` stays `1602`). A
 mod with no table for the target build is skipped
-(`skipped <mod>: no table for build 2301`), never built from another build's
+(`skipped <mod>: no table for build 2801`), never built from another build's
 constants; a declared table with wrong original bytes still hard-fails. See
 `docs/tooling/UPDATING.md#porting-a-mod-to-a-new-build`.
 
@@ -171,11 +176,13 @@ replace Ghidra - do not run Ghidra for new work.
 - Checked against known code on 2026-12-26: `0x1417aa3a0` came out with
   `sub_1407fbeb0(v1 + 0x20, 0xc, r8)` and the header constant `0xc00000007`, both correct.
 
-Legacy: `_re/ghidra_proj` (gitignored) still holds the headless Ghidra 12.2 database for
-build 2001 (project `Pebble-2001`, program `Pebble-2001.exe`), queried with `_re\ghidra.py`
-(`decompile` / `xrefs` / `xrefs-str` / `funcs-like`). It is a fallback for a question Zword
-cannot answer; one analyzeHeadless process at a time. Details are in
-`docs/tooling/RETOOLS.md` section 11.
+Legacy: the Ghidra databases `_re/ghidra_proj` (build 2001) and
+`_re/ghidra_proj_2103` were removed on 2026-12-31 to make room for the 2801
+port (Zword is the primary decompiler since 2026-12-26). If Zword ever cannot
+answer a question about an old build, regenerate one with
+`analyzeHeadless` (`_re\ghidra.py` still has the `decompile` / `xrefs` /
+`xrefs-str` / `funcs-like` queries); the recipe is `docs/tooling/RETOOLS.md`
+section 11.
 
 **2301 has no Binary Ninja database** (2026-12-23): use Zword (above; it needs no
 database), `bn_open` the 2301 exe

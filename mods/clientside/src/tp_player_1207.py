@@ -439,6 +439,33 @@ def _make_hook_jump_2301():
     return _make_hook_jump(_TPP2301)
 
 
+# 2801: the chat hook is at 0x14008A3A2 (chat-submit 0x14008A310 = 2301
+# 0x140078E70 + 0x114A0), fall 0x14008A3AB, epilogue 0x14008A808, printer
+# 0x1403C5F60.  Caves from caves.py: rdata_tp_player_stub 0x143895EC0 (0x180)
+# and rdata_tp_player_data 0x143A18FD0, which is only 0x30 bytes on 2801 (the
+# 2001+ classifier stores just its 0x29-byte MSG there).
+_TPP2801 = {
+    "HOOK": 0x14008A3A2,
+    "PLAYER_STUB_ADDRESS": 0x143895EC0,       # rdata_tp_player_stub (caves.py)
+    "PLAYER_STUB_LIMIT": 0x180,
+    "PLAYER_DATA_ADDRESS": 0x143A18FD0,       # rdata_tp_player_data (caves.py, 0x30)
+    "PLAYER_DATA_LIMIT": 0x30,
+    "COORD_STUB": 0x143D3B800,
+    "EPILOGUE": 0x14008A808,
+    "FALL": 0x14008A3AB,
+    "PRINTER": 0x1403C5F60,
+    "MSG": b"\xc2\xa7c.tp <player> is handled by the server.",
+}
+
+
+def _make_player_stub_2801(address):
+    return _make_player_stub(address, _TPP2801)
+
+
+def _make_hook_jump_2801():
+    return _make_hook_jump(_TPP2801)
+
+
 BUILDS = {
     "2001": {
         "SOURCE_SHA256": "25bc18548ba0c130d618c311aba2b50355cc73df886ff77835ede2fb35581816",
@@ -469,6 +496,16 @@ BUILDS = {
         "PLAYER_DATA_LIMIT": _TPP2301["PLAYER_DATA_LIMIT"],
         "make_player_stub": _make_player_stub_2301,
         "make_hook_jump": _make_hook_jump_2301,
+    },
+    "2801": {
+        "SOURCE_SHA256": "bd189af2a4daf80ffc9438abb5ca89fd76e6cafe72d05a10aeab9f0f7aa7d8d2",
+        "HOOK": _TPP2801["HOOK"],
+        "PLAYER_STUB_ADDRESS": _TPP2801["PLAYER_STUB_ADDRESS"],
+        "PLAYER_STUB_LIMIT": _TPP2801["PLAYER_STUB_LIMIT"],
+        "PLAYER_DATA_ADDRESS": _TPP2801["PLAYER_DATA_ADDRESS"],
+        "PLAYER_DATA_LIMIT": _TPP2801["PLAYER_DATA_LIMIT"],
+        "make_player_stub": _make_player_stub_2801,
+        "make_hook_jump": _make_hook_jump_2801,
     },
 }
 

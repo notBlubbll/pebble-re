@@ -1,0 +1,23 @@
+[
+  {
+    "id": "back_command.chat",
+    "default": true,
+    "mod": "back-command",
+    "hook_va": "0x14008A3BF",
+    "original": "84c00f8541040000",
+    "entry": "jmp",
+    "resume_va": "0x14008A3C7",
+    "skip_va": "0x14008A808",
+    "original_export": "PEBBLE_ORIGINAL_BACK_COMMAND_2801",
+    "skip_export": "PEBBLE_SKIP_BACK_COMMAND_2801",
+    "trampoline_export": "PEBBLE_TRAMP_BACK_COMMAND_2801",
+    "slots": {
+      "PEBBLE_BACK_COMMAND_CLIENT_SLOT": "0x28"
+    },
+    "exclude_patches": [
+      ["back-command", "chat-hook"]
+    ],
+    "builds": ["2801"],
+    "description": "2801 mid-function hook at 0x14008A3BF (test al,al; jne 0x14008A808) after the dispatcher call 0x1404B0020 in the chat-submit function 0x14008A310, superseding only back-command/chat-hook. The handler reads the client from the JmpContext register named by the slot PEBBLE_BACK_COMMAND_CLIENT_SLOT (0x28 = JmpContext::rbx; the 2801 chat function keeps the client in rbx from `mov rbx,rcx` at 0x14008A384 and never writes [rsp+0x70], which the 2301 handler reads) and the line from rsi/rdi. It snaps to the DeathOrigin point (client+0x100B8; recorded realm String at client+0x10090/0x10098, current realm at client+0xFD00/+0xFD20/+0xFD28) when the recorded realm matches, prints one of the three replies (printer 0x1403C5F60), and for .kill enters the damage function at 0x1403AA336 past god-mode's entry guard on a 16-aligned frame with lethal damage and the void cause (string 0x142EBDE7D, index 31), restoring the fly flags (client+0x1C299/+0x1C29A). The displaced relative jne cannot be replayed: every path is ACTION_SKIP with its exact target (epilogue 0x14008A808, else resume 0x14008A3C7). The stub, its data block and the local back/kill rows stay Python."
+  }
+]

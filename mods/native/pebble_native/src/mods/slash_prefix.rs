@@ -873,6 +873,192 @@ pub unsafe extern "C" fn pebble_handler_slash_prefix_tick_2301(
 }
 
 // ------------------------------------------------------------------------- //
+// build 2801
+// ------------------------------------------------------------------------- //
+//
+// Same two hook sites, moved again. The displaced router pair is byte-identical
+// to 2301; the tick load's client field changed (`[r15+0x19b48]`, 2301
+// `[r15+0x1950]`). The helper data block is at rdata_padding + 0x70
+// (`0x14372DECC`) with the 2001 internal layout (hall_spawn +0x00, pending
+// +0x0C, hub flag +0x0E). `manifest/slash_prefix-2801.json` overrides the
+// base manifest for this build.
+
+pub const ROUTER_HOOK_2801: usize = 0x14008A3AB;
+/// `mov rsi, rax; mov rdi, rdx` - the displaced instruction pair.
+pub const ROUTER_ORIGINAL_2801: &[u8] = &[0x48, 0x89, 0xC6, 0x48, 0x89, 0xD7];
+pub const ROUTER_RESUME_2801: usize = 0x14008A3B1;
+/// The chat path a hit jumps to (the god-mode chat hook site).
+pub const CHAT_PATH_2801: usize = 0x14008A466;
+
+pub const TICK_HOOK_2801: usize = 0x1403E629D;
+/// `mov rcx, [r15+0x19b48]` - the displaced instruction.
+pub const TICK_ORIGINAL_2801: &[u8] = &[0x49, 0x8B, 0x8F, 0x48, 0x9B, 0x01, 0x00];
+pub const TICK_RESUME_2801: usize = 0x1403E62A4;
+
+/// The helper data block in the `.rdata` padding; the Python chat stub owns it
+/// and this hook shares it (`_H2801_DATA = _H2001_DATA` in
+/// `slash_prefix_1207.py`).
+pub const HELPER_DATA_2801: usize = 0x14372DECC;
+pub const HALL_SPAWN_OFFSET_2801: usize = 0x00;
+pub const PENDING_OFFSET_2801: usize = 0x0C;
+pub const HUB_FLAG_OFFSET_2801: usize = 0x0E;
+
+pub const REALM_OFFSET_2801: usize = 0x40D0;
+/// Current realm key `String` pointer/length (`[client+0x40E0]`/`[client+0x40E8]`).
+pub const REALM_KEY_PTR_2801: usize = 0x40E0;
+pub const REALM_KEY_LEN_2801: usize = 0x40E8;
+pub const POSITION_OFFSET_2801: usize = 0x1BC50;
+pub const PREVIOUS_OFFSET_2801: usize = 0x1BC5C;
+pub const VELOCITY_OFFSET_2801: usize = 0x1BC68;
+pub const YAW_OFFSET_2801: usize = 0x1BC74;
+pub const PITCH_OFFSET_2801: usize = 0x1BC78;
+
+pub const TICK_LAYOUT_2801: TickLayout = TickLayout {
+    realm: REALM_OFFSET_2801,
+    position: POSITION_OFFSET_2801,
+    previous: PREVIOUS_OFFSET_2801,
+    velocity: VELOCITY_OFFSET_2801,
+    yaw: YAW_OFFSET_2801,
+    pitch: PITCH_OFFSET_2801,
+    hall_spawn: HALL_SPAWN_OFFSET_2801,
+    pending: PENDING_OFFSET_2801,
+    hub_flag: HUB_FLAG_OFFSET_2801,
+    realm_key: Some((REALM_KEY_PTR_2801, REALM_KEY_LEN_2801)),
+};
+
+/// Continuation sled slot (launcher-written, manifest `original_export`).
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_SLASH_PREFIX_ROUTER_2801: AtomicU64 = AtomicU64::new(0);
+/// Skip target slot (launcher-written from `skip_va`, read by the handler).
+#[no_mangle]
+pub static PEBBLE_SKIP_SLASH_PREFIX_ROUTER_2801: AtomicU64 = AtomicU64::new(0);
+
+fn chat_target_2801() -> u64 {
+    let slot = PEBBLE_SKIP_SLASH_PREFIX_ROUTER_2801.load(Ordering::Relaxed);
+    if slot != 0 {
+        return slot;
+    }
+    game::va(CHAT_PATH_2801) as u64
+}
+
+/// Mid-function handler at [`ROUTER_HOOK_2801`] (same shape as 2301).
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_slash_prefix_router_2801(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    if ctx.is_null() {
+        return ACTION_CONTINUE;
+    }
+    let state = &mut *ctx;
+    let text = state.rax as *mut u8;
+    if text.is_null() {
+        return ACTION_CONTINUE;
+    }
+    let len = (state.rdx as usize).min(MAX_LINE);
+    let line = core::slice::from_raw_parts(text, len);
+    match route(line) {
+        Route::Resume => {
+            state.rax = text as u64;
+            ACTION_CONTINUE
+        }
+        Route::Chat { boundary } => {
+            let target = chat_target_2801();
+            if target == 0 {
+                return ACTION_CONTINUE;
+            }
+            *text = b'.';
+            state.rsi = state.rax;
+            state.rdi = state.rdx;
+            state.rax = u64::from(boundary);
+            PEBBLE_SKIP_SLASH_PREFIX_ROUTER_2801.store(target, Ordering::Relaxed);
+            ACTION_SKIP
+        }
+    }
+}
+
+/// Differential seam for the 2801 router (same shape as the 2301 one).
+///
+/// # Safety
+/// `text` must point to `len` readable bytes, `out` to a writable outcome.
+#[no_mangle]
+pub unsafe extern "C" fn pebble_test_slash_prefix_router_2801(
+    text: *mut u8,
+    len: usize,
+    rsi_in: u64,
+    target: u64,
+    out: *mut RouterOutcome2103,
+) -> u32 {
+    if out.is_null() {
+        return 0;
+    }
+    let out = &mut *out;
+    *out = RouterOutcome2103::default();
+    if text.is_null() {
+        return 0;
+    }
+    PEBBLE_SKIP_SLASH_PREFIX_ROUTER_2801.store(target, Ordering::Relaxed);
+    let mut ctx: JmpContext = core::mem::zeroed();
+    ctx.rax = text as u64;
+    ctx.rdx = len as u64;
+    ctx.rsi = rsi_in;
+    let action = pebble_handler_slash_prefix_router_2801(
+        &mut ctx, core::ptr::null_mut());
+    out.path = u32::from(action == ACTION_SKIP);
+    out.rax = ctx.rax;
+    out.slot = PEBBLE_SKIP_SLASH_PREFIX_ROUTER_2801.load(Ordering::Relaxed);
+    if action == ACTION_SKIP {
+        out.rsi = ctx.rsi;
+        out.rdi = ctx.rdi;
+    } else {
+        out.rsi = ctx.rax;
+        out.rdi = ctx.rdx;
+    }
+    out.path
+}
+
+/// Continuation sled slot (launcher-written, manifest `original_export`).
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_SLASH_PREFIX_TICK_2801: AtomicU64 = AtomicU64::new(0);
+/// Skip target slot (unused: the tick always continues).
+#[no_mangle]
+pub static PEBBLE_SKIP_SLASH_PREFIX_TICK_2801: AtomicU64 = AtomicU64::new(0);
+
+/// Differential seam for the 2801 tick: run one snap.
+///
+/// # Safety
+/// `client` and `helper` must point to mapped client struct / helper data.
+#[no_mangle]
+pub unsafe extern "C" fn pebble_test_slash_prefix_tick_2801(
+    client: *mut u8,
+    helper: *mut u8,
+) -> u32 {
+    if client.is_null() || helper.is_null() {
+        return 0;
+    }
+    tick_with(client, helper, &TICK_LAYOUT_2801);
+    1
+}
+
+/// Mid-function handler at [`TICK_HOOK_2801`] (`r15` is the client there).
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_slash_prefix_tick_2801(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    if ctx.is_null() {
+        return ACTION_CONTINUE;
+    }
+    let client = (*ctx).r15 as *mut u8;
+    let helper = game::va(HELPER_DATA_2801);
+    if client.is_null() || helper.is_null() {
+        return ACTION_CONTINUE;
+    }
+    tick_with(client, helper, &TICK_LAYOUT_2801);
+    ACTION_CONTINUE
+}
+
+// ------------------------------------------------------------------------- //
 // Registration
 // ------------------------------------------------------------------------- //
 
@@ -883,6 +1069,8 @@ extern "C" {
     fn pebble_tramp_slash_prefix_tick_2103();
     fn pebble_tramp_slash_prefix_router_2301();
     fn pebble_tramp_slash_prefix_tick_2301();
+    fn pebble_tramp_slash_prefix_router_2801();
+    fn pebble_tramp_slash_prefix_tick_2801();
 }
 
 #[no_mangle]
@@ -945,6 +1133,27 @@ crate::pebble_jmp_trampoline!(
     pebble_handler_slash_prefix_tick_2301,
     PEBBLE_ORIGINAL_SLASH_PREFIX_TICK_2301,
     PEBBLE_SKIP_SLASH_PREFIX_TICK_2301
+);
+
+#[no_mangle]
+pub static PEBBLE_TRAMP_SLASH_PREFIX_ROUTER_2801: unsafe extern "C" fn() =
+    pebble_tramp_slash_prefix_router_2801;
+#[no_mangle]
+pub static PEBBLE_TRAMP_SLASH_PREFIX_TICK_2801: unsafe extern "C" fn() =
+    pebble_tramp_slash_prefix_tick_2801;
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_slash_prefix_router_2801,
+    pebble_handler_slash_prefix_router_2801,
+    PEBBLE_ORIGINAL_SLASH_PREFIX_ROUTER_2801,
+    PEBBLE_SKIP_SLASH_PREFIX_ROUTER_2801
+);
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_slash_prefix_tick_2801,
+    pebble_handler_slash_prefix_tick_2801,
+    PEBBLE_ORIGINAL_SLASH_PREFIX_TICK_2801,
+    PEBBLE_SKIP_SLASH_PREFIX_TICK_2801
 );
 
 pub fn registry() -> Vec<Hook> {
@@ -1232,6 +1441,28 @@ mod tests {
         assert_eq!(TICK_RESUME_2301, TICK_HOOK_2301 + TICK_ORIGINAL_2301.len());
         assert_ne!(TICK_LAYOUT_2301.position, TICK_LAYOUT_2103.position);
         assert_ne!(TICK_LAYOUT_2301.realm, TICK_LAYOUT_2103.realm);
+    }
+
+    #[test]
+    fn documented_2801_addresses() {
+        use crate::game::{rva, IMAGE_BASE};
+        assert_eq!(rva(ROUTER_HOOK_2801), 0x8A3AB);
+        assert_eq!(rva(ROUTER_RESUME_2801), 0x8A3B1);
+        assert_eq!(rva(CHAT_PATH_2801), 0x8A466);
+        assert_eq!(rva(TICK_HOOK_2801), 0x3E629D);
+        assert_eq!(rva(TICK_RESUME_2801), 0x3E62A4);
+        assert_eq!(rva(HELPER_DATA_2801), 0x372DECC);
+        assert_eq!(IMAGE_BASE + 0x8A3AB, ROUTER_HOOK_2801);
+        assert_eq!(ROUTER_ORIGINAL_2801.len(), 6);
+        assert_eq!(ROUTER_RESUME_2801, ROUTER_HOOK_2801 + ROUTER_ORIGINAL_2801.len());
+        assert_eq!(TICK_ORIGINAL_2801.len(), 7);
+        assert_eq!(TICK_RESUME_2801, TICK_HOOK_2801 + TICK_ORIGINAL_2801.len());
+        // The 2801 layout is its own table, not the 2301 one.
+        assert_ne!(TICK_LAYOUT_2801.position, TICK_LAYOUT_2301.position);
+        assert_ne!(TICK_LAYOUT_2801.realm, TICK_LAYOUT_2301.realm);
+        assert_ne!(TICK_LAYOUT_2801.velocity, TICK_LAYOUT_2301.velocity);
+        assert_eq!(TICK_LAYOUT_2801.realm_key,
+                   Some((REALM_KEY_PTR_2801, REALM_KEY_LEN_2801)));
     }
 
     #[test]

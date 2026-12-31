@@ -123,6 +123,34 @@ pub const TELEPORT_VA_2301: usize = 0x14007BBC0;
 /// 2301 local chat printer.
 pub const PRINTER_VA_2301: usize = 0x14032B0A0;
 
+// Build 2801: the chat-submit function is 0x14008A310 (2301 0x140078E70 +
+// 0x114A0); `manifest/tp_command-2801.json` overrides the base manifest for
+// that build.
+//
+// On 2801 the chat function holds the client in `rbx` (`mov rbx,rcx` at
+// 0x14008A384) and never writes `[rsp+0x70]` before the hooks.  The 2801
+// handler reads the client from the `JmpContext` register named by the
+// launcher-written `PEBBLE_TP_COMMAND_CLIENT_SLOT` slot (0x28 = rbx in the
+// 2801 manifest).  The 2301 handler and manifest are unchanged.
+
+/// 2801 hook site (`test rdx,rdx; je 0x14008A808`).
+pub const HOOK_VA_2801: usize = 0x14008A3A2;
+/// `test rdx,rdx; je 0x14008A808` - the displaced bytes.
+pub const ORIGINAL_2801: &[u8] =
+    &[0x48, 0x85, 0xD2, 0x0F, 0x84, 0x5D, 0x04, 0x00, 0x00];
+/// Continuation of the non-empty line (`mov rsi,rax`).
+pub const RESUME_VA_2801: usize = 0x14008A3AB;
+/// Chat epilogue of the 2801 chat-submit function.
+pub const EPILOGUE_VA_2801: usize = 0x14008A808;
+/// 2801 coordinate-teleport routine (2301 0x14007BBC0).
+pub const TELEPORT_VA_2801: usize = 0x14008D080;
+/// 2801 local chat printer.
+pub const PRINTER_VA_2801: usize = 0x1403C5F60;
+/// `JmpContext` byte offset of the client register at the 2801 hook site
+/// (`rbx` = 0x28), written from the manifest `slots` key
+/// `PEBBLE_TP_COMMAND_CLIENT_SLOT`.
+pub const CLIENT_SLOT_2801: u64 = 0x28;
+
 pub const MSG_TELEPORTED: &[u8] = b"\xc2\xa7aTeleported to ";
 pub const MSG_NOT_HERE: &[u8] = b" is not in this world.";
 pub const MSG_NO_PLAYER: &[u8] = b"\xc2\xa7cNo player named ";
@@ -587,6 +615,40 @@ pub unsafe extern "C" fn pebble_test_tp_command_2301(
     out.path
 }
 
+/// 2801 seam: the same decision against the 2801 chain.
+///
+/// Returns 0 = pass, 1 = empty line, 2 = teleport, 3 = reply.
+///
+/// # Safety
+/// As for [`pebble_test_tp_command`].
+#[no_mangle]
+pub unsafe extern "C" fn pebble_test_tp_command_2801(
+    line: *const u8,
+    len: usize,
+    client: *const u8,
+    out: *mut Outcome,
+) -> u32 {
+    if out.is_null() {
+        return 0;
+    }
+    let out = &mut *out;
+    *out = Outcome::zero();
+    if line.is_null() || client.is_null() {
+        return 0;
+    }
+    let text = core::slice::from_raw_parts(line, len);
+    let action = {
+        let mut recorder = Recorder { out };
+        apply_2103(client as *mut u8, text, &mut recorder)
+    };
+    out.path = match action {
+        Action2103::Pass => 0,
+        Action2103::Empty => 1,
+        Action2103::Consumed => if out.msg_len > 0 { 3 } else { 2 },
+    };
+    out.path
+}
+
 /// [`Effects`] that records every call into an [`Outcome`].
 struct Recorder<'a> {
     out: &'a mut Outcome,
@@ -861,6 +923,126 @@ crate::pebble_jmp_trampoline!(
     PEBBLE_SKIP_TP_COMMAND_2301
 );
 
+// --------------------------------------------------------------------------- //
+// build 2801
+// --------------------------------------------------------------------------- //
+
+/// Byte offset of `JmpContext::rax`.
+pub const CTX_RAX: u64 = 0x10;
+/// Byte offset of `JmpContext::rbx`.
+pub const CTX_RBX: u64 = 0x28;
+/// Byte offset of `JmpContext::rsi`.
+pub const CTX_RSI: u64 = 0x38;
+/// Byte offset of `JmpContext::rdi`: the 2801 site's line length is `rdx`,
+/// the 2801 local-command table (slash-prefix) enters with `rsi`/`rdi`.
+pub const CTX_RDI: u64 = 0x40;
+/// Byte offset of `JmpContext::r15`.
+pub const CTX_R15: u64 = 0x80;
+
+/// `JmpContext` byte offset of the client register at the 2801 hook site,
+/// written by the launcher from the manifest `slots`
+/// (`PEBBLE_TP_COMMAND_CLIENT_SLOT` = `0x28`, `rbx`).  0 = fail closed.
+#[no_mangle]
+pub static PEBBLE_TP_COMMAND_CLIENT_SLOT: AtomicU64 = AtomicU64::new(0);
+
+/// Saved register `slot` of a `JmpContext`, by its byte offset.  An
+/// unknown/unwritten slot is `None`: fail closed (no command runs).
+///
+/// # Safety
+/// `ctx` must be null or point at a live `JmpContext`.
+unsafe fn register_at(ctx: *const JmpContext, slot: u64) -> Option<u64> {
+    if ctx.is_null() {
+        return None;
+    }
+    Some(match slot {
+        CTX_RAX => (*ctx).rax,
+        CTX_RBX => (*ctx).rbx,
+        CTX_RSI => (*ctx).rsi,
+        CTX_RDI => (*ctx).rdi,
+        CTX_R15 => (*ctx).r15,
+        _ => return None,
+    })
+}
+
+/// The real 2801 game calls behind [`Effects`].
+struct GameEffects2801;
+
+impl Effects for GameEffects2801 {
+    unsafe fn teleport(&mut self, client: *mut u8, line: &[u8], tokens: &[Token]) {
+        let call: TeleportFn = core::mem::transmute(game::va(TELEPORT_VA_2801));
+        let mut slices = [Slice { ptr: core::ptr::null(), len: 0 }; 3];
+        for (slice, token) in slices.iter_mut().zip(tokens) {
+            *slice = Slice { ptr: line.as_ptr().add(token.start), len: token.len };
+        }
+        call(client, slices.as_ptr(), tokens.len() as u32);
+    }
+
+    unsafe fn print(&mut self, client: *mut u8, text: &[u8]) {
+        let call: PrintFn = core::mem::transmute(game::va(PRINTER_VA_2801));
+        call(client, text.as_ptr(), text.len())
+    }
+}
+
+/// 2801 continuation sled slot (unused: the displaced `je` is never replayed).
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_TP_COMMAND_2801: AtomicU64 = AtomicU64::new(0);
+/// 2801 skip target slot (launcher default, handler-selected per path).
+#[no_mangle]
+pub static PEBBLE_SKIP_TP_COMMAND_2801: AtomicU64 = AtomicU64::new(0);
+
+fn select_2801(target_va: usize) {
+    let target = game::va(target_va) as u64;
+    if target != 0 {
+        PEBBLE_SKIP_TP_COMMAND_2801.store(target, Ordering::Relaxed);
+    }
+}
+
+/// 2801 mid-function handler at [`HOOK_VA_2801`] (`rax` = text, `rdx` =
+/// length, client in the register named by
+/// [`PEBBLE_TP_COMMAND_CLIENT_SLOT`], `rbx` on 2801).
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_tp_command_2801(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    if ctx.is_null() {
+        return ACTION_SKIP;
+    }
+    let state = &*ctx;
+    let line: &[u8] = if state.rdx == 0 || state.rax == 0 {
+        &[]
+    } else {
+        core::slice::from_raw_parts(state.rax as *const u8, state.rdx as usize)
+    };
+    let slot = PEBBLE_TP_COMMAND_CLIENT_SLOT.load(Ordering::Relaxed);
+    let client = match register_at(ctx, slot) {
+        Some(pointer) => pointer as *mut u8,
+        None => core::ptr::null_mut(),   // unwritten slot: no command runs
+    };
+    let target = match apply_2103(client, line, &mut GameEffects2801) {
+        Action2103::Pass => RESUME_VA_2801,
+        Action2103::Empty | Action2103::Consumed => EPILOGUE_VA_2801,
+    };
+    select_2801(target);
+    ACTION_SKIP
+}
+
+extern "C" {
+    fn pebble_tramp_tp_command_2801();
+}
+
+/// 2801 trampoline export read by the launcher.
+#[no_mangle]
+pub static PEBBLE_TRAMP_TP_COMMAND_2801: unsafe extern "C" fn() =
+    pebble_tramp_tp_command_2801;
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_tp_command_2801,
+    pebble_handler_tp_command_2801,
+    PEBBLE_ORIGINAL_TP_COMMAND_2801,
+    PEBBLE_SKIP_TP_COMMAND_2801
+);
+
 /// Registry entry: the whole tp chain is superseded (hook, coordinate stub,
 /// player stub and its data), because the native handler does all of it.
 pub fn registry() -> Vec<Hook> {
@@ -1100,5 +1282,83 @@ mod tests {
         assert_eq!(hooks[0].exclude_patches,
                    &[("tp-command", "hook"), ("tp-command", "stub"),
                      ("tp-command", "player-stub"), ("tp-command", "player-data")]);
+    }
+
+    #[test]
+    fn documented_2801_addresses() {
+        use crate::game::{rva, IMAGE_BASE};
+        assert_eq!(rva(HOOK_VA_2801), 0x8A3A2);
+        assert_eq!(rva(RESUME_VA_2801), 0x8A3AB);
+        assert_eq!(rva(EPILOGUE_VA_2801), 0x8A808);
+        assert_eq!(rva(TELEPORT_VA_2801), 0x8D080);
+        assert_eq!(rva(PRINTER_VA_2801), 0x3C5F60);
+        assert_eq!(IMAGE_BASE + 0x8A3A2, HOOK_VA_2801);
+        assert_eq!(HOOK_VA_2801 + ORIGINAL_2801.len(), RESUME_VA_2801);
+        assert_eq!(CLIENT_SLOT_2801, 0x28);
+    }
+
+    #[test]
+    fn seam_2801_teleports_only_three_tokens() {
+        let mut client = vec![0u8; CONNECTED_OFFSET + 4];
+        let mut out = Outcome::zero();
+        let line = b".tp 100 65 100";
+        assert_eq!(unsafe {
+            pebble_test_tp_command_2801(line.as_ptr(), line.len(),
+                                         client.as_mut_ptr(), &mut out)
+        }, 2);
+        assert_eq!(out.argc, 3);
+        assert_eq!(out.token_len, [3, 2, 3]);
+        assert_eq!(out.teleport_client, client.as_ptr() as u64);
+        // A one-token form is the server's: fall through, no reply.
+        let line = b".tp alice";
+        assert_eq!(unsafe {
+            pebble_test_tp_command_2801(line.as_ptr(), line.len(),
+                                         client.as_mut_ptr(), &mut out)
+        }, 0);
+        assert_eq!(out.msg_len, 0);
+        // The empty line is the displaced `je` path.
+        assert_eq!(unsafe {
+            pebble_test_tp_command_2801(b"".as_ptr(), 0, client.as_mut_ptr(), &mut out)
+        }, 1);
+        // The 2801 stub stops at the third token: a fourth is ignored.
+        let line = b".tp 1 2 3 4";
+        assert_eq!(unsafe {
+            pebble_test_tp_command_2801(line.as_ptr(), line.len(),
+                                         client.as_mut_ptr(), &mut out)
+        }, 2);
+        assert_eq!(out.token_len, [1, 1, 1]);
+    }
+
+    #[test]
+    fn the_2801_client_register_slot_names_rbx() {
+        let mut ctx: JmpContext = unsafe { core::mem::zeroed() };
+        ctx.rbx = 0x1234_5678;
+        ctx.rax = 0x1111_1111;
+        ctx.rsi = 0x2222_2222;
+        assert_eq!(unsafe { register_at(&ctx, CTX_RBX) }, Some(0x1234_5678));
+        assert_eq!(unsafe { register_at(&ctx, CTX_RAX) }, Some(0x1111_1111));
+        assert_eq!(unsafe { register_at(&ctx, CTX_RSI) }, Some(0x2222_2222));
+        assert_eq!(unsafe { register_at(&ctx, 0) }, None, "unwritten slot fails closed");
+        assert_eq!(unsafe { register_at(&ctx, 0x70) }, None, "unknown slot fails closed");
+        assert_eq!(unsafe { register_at(core::ptr::null(), CTX_RBX) }, None);
+    }
+
+    #[test]
+    fn the_2801_manifest_carries_the_hook_and_slot() {
+        let manifest = include_str!("../../manifest/tp_command-2801.json");
+        assert!(manifest.contains("\"id\": \"tp_command.chat\""));
+        assert!(manifest.contains("\"hook_va\": \"0x14008A3A2\""));
+        assert!(manifest.contains("\"original\": \"4885d20f845d040000\""));
+        assert!(manifest.contains("\"resume_va\": \"0x14008A3AB\""));
+        assert!(manifest.contains("\"skip_va\": \"0x14008A808\""));
+        assert!(manifest.contains("\"original_export\": \"PEBBLE_ORIGINAL_TP_COMMAND_2801\""));
+        assert!(manifest.contains("\"skip_export\": \"PEBBLE_SKIP_TP_COMMAND_2801\""));
+        assert!(manifest.contains("\"trampoline_export\": \"PEBBLE_TRAMP_TP_COMMAND_2801\""));
+        assert!(manifest.contains("\"PEBBLE_TP_COMMAND_CLIENT_SLOT\": \"0x28\""));
+        assert!(manifest.contains("\"builds\": [\"2801\"]"));
+        assert!(manifest.contains("[\"tp-command\", \"hook\"]"));
+        assert!(manifest.contains("[\"tp-command\", \"stub\"]"));
+        assert!(manifest.contains("[\"tp-command\", \"player-stub\"]"));
+        assert!(manifest.contains("[\"tp-command\", \"player-data\"]"));
     }
 }

@@ -1,5 +1,6 @@
 //! instant_pickup: put a broken block's drop straight into the local
-//! inventory instead of reporting it to the server (build 2301).
+//! inventory instead of reporting it to the server (build 2301; build 2801
+//! in the "Build 2801" section at the end of this header).
 //!
 //! When the player breaks a block, the client creates a local ground-item
 //! entry (`sub_1402ce8b0`, `+0x1e8 == 1`) and waits for `blocks_changed` to
@@ -65,6 +66,54 @@
 //! * The exact server-correction branch of `blocks_changed`
 //!   (`sub_141775760` / `sub_141777f00`): the hook only fires on tag `0x94`,
 //!   which is built only after the gate has cleared (server-confirmed break).
+//!
+//! ## Build 2801
+//!
+//! The per-frame ground-item update is `0x140205450..0x140207c66`
+//! (`src/multiplayer/ground_items.rs`), the twin of 2301 `sub_1401aea00`
+//! (`0x1401aea00..0x1401b0d59`).  The hook site is [`HOOK_VA_2801`]
+//! `0x1402075d2`: `lea rcx, [rsi + 0x1010]` (7 bytes,
+//! `48 8d 8e 10 10 00 00`), followed by `mov rdx, rdi` (resume
+//! [`RESUME_VA_2801`] `0x1402075d9`), `call 0x141514a50` (the queue call,
+//! [`QUEUE_CALL_VA_2801`] `0x1402075dc`) and `test al, al; je 0x140207952`
+//! (skip [`SKIP_VA_2801`] `0x1402075e1`).
+//!
+//! Registers: the client is `rsi` and the ground-item index is `r14`, as on
+//! 2301, but the message pointer is in **`rdi`** on 2801 (2301: `rbx`; the
+//! `lea rdi, [rsp+0x180]` at `0x1402075ba` is the message copy and
+//! `0x1402075d9` is `mov rdx, rdi`).  The manifest `slots` key
+//! `PEBBLE_INSTANT_PICKUP_MESSAGE_REGISTER` selects the register:
+//! [`MESSAGE_REGISTER_RBX`] = 0 (the default, and what the 2301 manifest
+//! leaves unwritten) or [`MESSAGE_REGISTER_RDI`] = 1 (the 2801 manifest), so
+//! one compiled DLL serves both builds.
+//!
+//! The `mine_ground_item` `ClientMessage` tag is **`0xB3`** on 2801
+//! ([`TAG_MINE_GROUND_ITEM_2801`]).  The 2801 ClientMessage serializers
+//! (`0x141ed9980` jump table `0x14372fc1c`, and `0x141ee2ae0` jump table
+//! `0x14372ff74`, both indexed by `tag - 3`) map: `0xac` ->
+//! `"drop_ground_item"`, `0xb3` -> `"mine_ground_item"`, `0xb4` -> the new
+//! `"harvest_ground_item"`, `0xb5` -> `"throw_ground_item"`.  (2301: `0x8d`
+//! `drop_ground_item`, `0x94` `mine_ground_item`, `0x95` `throw_ground_item` -
+//! the 2801 enum gained 31 variants before `mine_ground_item` and the new
+//! `harvest_ground_item` right after it.)  In the 2801 ground-item update the
+//! pending local entry (`entry+0x7b4 == 1`, the 2301 `+0x1e8`) sends tag
+//! `0xb3` (the mine path) and tag `0xb4` only when the new harvest condition
+//! holds (`entry[0x620] == 1 && (client+0x170e) & 1 != 0 && [rsp+0x1a8] == 0
+//! && [rsp+0x190] == 0`, block `0x1402072b4..0x1402073b2`): the local
+//! break-drop mine path carries `0xb3`, so that is the tag pinned here;
+//! `0xb4` (`harvest_ground_item`) passes through.
+//!
+//! Client layout on 2801: ground-item vector pointer `+0x19bd0`, length
+//! `+0x19bd8`, entry stride `0xb90`, skip flag `+0xb8a` (pending `+0xb89`,
+//! old send flag `+0xb7c`), entity id `+0x750`; outgoing channel `+0x1010`
+//! (`lea rcx, [rsi + 0x1010]`).  The `ClientMessage` layout is unchanged from
+//! 2301 (`ItemStack` at `+0x60`, count at `+0x76`, cell at `+0xa0`, state at
+//! `+0xac`; confirmed in the `0xb3` serializer arm `0x141edc702`: realm at
+//! `+0x08`, item at `+0x28`, cell at `+0xa0`, state at `+0xac`).  The pickup
+//! wrapper is [`PICKUP_FN_VA_2801`] `0x14037caf0`, the same 0x8f1-byte
+//! function as 2301 `sub_1402ee0f0` (same relative string offsets for
+//! `"place_clothfire_lightfire_settle"` and `"popmirror_note"`, plus
+//! `"coin"` at `0x14370f760`).
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
@@ -90,6 +139,97 @@ pub const SKIP_VA: usize = 0x1401B0817;
 pub const QUEUE_CALL_VA: usize = 0x1401B0812;
 /// `sub_1402ee0f0`: the game's own pickup wrapper (inventory add + sound + HUD).
 pub const PICKUP_FN_VA: usize = 0x1402EE0F0;
+
+// -- build 2801 constants ------------------------------------------------- //
+//
+// The 2801 per-frame ground-item update is `0x140205450..0x140207c66`.  The
+// send is `lea rcx,[rsi+0x1010]; mov rdx,rdi; call 0x141514a50; test al,al;
+// je 0x140207952` at `0x1402075d2`; the message pointer is in `rdi` (2301:
+// `rbx`), the client in `rsi` and the ground-item index in `r14`.  The
+// `mine_ground_item` tag is `0xb3` (the serializer's tag table), see the
+// module docs.
+
+/// `lea rcx, [rsi + 0x1010]` in `sub_140205450` (the 2801 ground-item update).
+pub const HOOK_VA_2801: usize = 0x1402075D2;
+/// The displaced instruction bytes, verified in the 2801 executable.
+pub const ORIGINAL_2801: &[u8] = &[0x48, 0x8D, 0x8E, 0x10, 0x10, 0x00, 0x00];
+/// `mov rdx, rdi` - first instruction after the displaced `lea`.
+pub const RESUME_VA_2801: usize = 0x1402075D9;
+/// `test al, al` - reached with `rax = 1` to skip the send.
+pub const SKIP_VA_2801: usize = 0x1402075E1;
+/// `call 0x141514a50` - the generic ClientMessage queue call that is skipped.
+pub const QUEUE_CALL_VA_2801: usize = 0x1402075DC;
+/// `0x14037caf0`: the 2801 pickup wrapper (twin of 2301 `sub_1402ee0f0`).
+pub const PICKUP_FN_VA_2801: usize = 0x14037CAF0;
+
+/// `ClientMessage` tag of `mine_ground_item` on 2801 (the serializer
+/// `0x141ed9980` maps tag `0xb3` to `"mine_ground_item"`).
+pub const TAG_MINE_GROUND_ITEM_2801: u64 = 0xB3;
+/// `ClientMessage` tag of the new 2801 `harvest_ground_item` (passes through).
+pub const TAG_HARVEST_GROUND_ITEM_2801: u64 = 0xB4;
+/// `ClientMessage` tag of `throw_ground_item` on 2801 (2301 `0x95`).
+pub const TAG_THROW_GROUND_ITEM_2801: u64 = 0xB5;
+/// `ClientMessage` tag of `drop_ground_item` on 2801 (2301 `0x8d`).
+pub const TAG_DROP_GROUND_ITEM_2801: u64 = 0xAC;
+
+/// Outgoing channel in the 2801 client: `client + 0x1010` (the displaced `lea`).
+pub const CLIENT_CHANNEL_OFFSET_2801: usize = 0x1010;
+/// Ground-item vector data pointer in the 2801 client (`u64`).
+pub const GROUND_ITEMS_PTR_2801: usize = 0x19BD0;
+/// Ground-item vector length in the 2801 client (`u64`).
+pub const GROUND_ITEMS_LEN_2801: usize = 0x19BD8;
+/// Stride of one 2801 ground-item entry (`0xb90` bytes).
+pub const GROUND_ENTRY_STRIDE_2801: usize = 0xB90;
+/// "Skip this local entry" flag (`u8`) of a 2801 ground-item entry.
+pub const GROUND_ENTRY_SKIP_2801: usize = 0xB8A;
+/// Pending local-mine flag (`u8`) of a 2801 ground-item entry (2301 `+0x3fd`).
+pub const GROUND_ENTRY_PENDING_2801: usize = 0xB89;
+/// Old "already sent" flag (`u8`) of a 2801 ground-item entry (2301 `+0x3f0`).
+pub const GROUND_ENTRY_OLD_SEND_2801: usize = 0xB7C;
+/// Entity id of a 2801 ground-item entry (`u64`), read for live diagnostics
+/// and written back by the post-send bookkeeping (2301 `+0x168`).
+pub const GROUND_ENTRY_ENTITY_ID_2801: usize = 0x750;
+
+/// The build-specific constants of one `instant_pickup` hook site.
+#[derive(Clone, Copy)]
+pub struct SiteConfig {
+    /// `ClientMessage` tag of `mine_ground_item`.
+    pub tag: u64,
+    /// Outgoing channel offset in the client.
+    pub channel_offset: usize,
+    /// Ground-item vector data pointer offset.
+    pub ground_items_ptr: usize,
+    /// Ground-item vector length offset.
+    pub ground_items_len: usize,
+    /// Element stride of the ground-item vector.
+    pub entry_stride: usize,
+    /// "Skip this local entry" flag offset inside an entry.
+    pub entry_skip: usize,
+    /// Entity id offset inside an entry.
+    pub entry_entity_id: usize,
+}
+
+/// Build 2301 site constants (the defaults of the base manifest).
+pub const SITE_2301: SiteConfig = SiteConfig {
+    tag: TAG_MINE_GROUND_ITEM,
+    channel_offset: CLIENT_CHANNEL_OFFSET,
+    ground_items_ptr: GROUND_ITEMS_PTR,
+    ground_items_len: GROUND_ITEMS_LEN,
+    entry_stride: GROUND_ENTRY_STRIDE,
+    entry_skip: GROUND_ENTRY_SKIP,
+    entry_entity_id: GROUND_ENTRY_ENTITY_ID,
+};
+
+/// Build 2801 site constants (the `instant_pickup-2801.json` manifest).
+pub const SITE_2801: SiteConfig = SiteConfig {
+    tag: TAG_MINE_GROUND_ITEM_2801,
+    channel_offset: CLIENT_CHANNEL_OFFSET_2801,
+    ground_items_ptr: GROUND_ITEMS_PTR_2801,
+    ground_items_len: GROUND_ITEMS_LEN_2801,
+    entry_stride: GROUND_ENTRY_STRIDE_2801,
+    entry_skip: GROUND_ENTRY_SKIP_2801,
+    entry_entity_id: GROUND_ENTRY_ENTITY_ID_2801,
+};
 
 // -- message and client layout ------------------------------------------- //
 
@@ -136,11 +276,31 @@ unsafe extern "system" fn game_pickup(
     client: *mut u8,
     stack: *mut u8,
 ) -> *mut u8 {
+    game_pickup_at(PICKUP_FN_VA, out, client, stack)
+}
+
+/// The 2801 pickup wrapper (`0x14037caf0`).
+unsafe extern "system" fn game_pickup_2801(
+    out: *mut u8,
+    client: *mut u8,
+    stack: *mut u8,
+) -> *mut u8 {
+    game_pickup_at(PICKUP_FN_VA_2801, out, client, stack)
+}
+
+/// Call the game's pickup wrapper at `va`; null when the module base is
+/// missing (tests).
+unsafe fn game_pickup_at(
+    va: usize,
+    out: *mut u8,
+    client: *mut u8,
+    stack: *mut u8,
+) -> *mut u8 {
     let base = game::module_base();
     if base == 0 {
         return core::ptr::null_mut();
     }
-    let address = base + game::rva(PICKUP_FN_VA);
+    let address = base + game::rva(va);
     let pickup: PickupFn = core::mem::transmute(address);
     pickup(out, client, stack)
 }
@@ -154,6 +314,24 @@ pub static PEBBLE_ORIGINAL_INSTANT_PICKUP_2301: AtomicU64 = AtomicU64::new(0);
 /// live address of [`SKIP_VA`].
 #[no_mangle]
 pub static PEBBLE_SKIP_INSTANT_PICKUP_2301: AtomicU64 = AtomicU64::new(0);
+/// Continuation sled slot for 2801 (manifest `original_export`), filled by the launcher.
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_INSTANT_PICKUP_2801: AtomicU64 = AtomicU64::new(0);
+/// Skip target slot for 2801 (manifest `skip_export`), filled by the launcher with the
+/// live address of [`SKIP_VA_2801`].
+#[no_mangle]
+pub static PEBBLE_SKIP_INSTANT_PICKUP_2801: AtomicU64 = AtomicU64::new(0);
+
+/// Manifest `slots` key: the register that holds the `ClientMessage` pointer at
+/// the hook site.  [`MESSAGE_REGISTER_RBX`] (0, the default and the 2301
+/// register) or [`MESSAGE_REGISTER_RDI`] (1, the 2801 register).
+#[no_mangle]
+pub static PEBBLE_INSTANT_PICKUP_MESSAGE_REGISTER: AtomicU64 = AtomicU64::new(0);
+
+/// 0: the message pointer is in `rbx` (build 2301).
+pub const MESSAGE_REGISTER_RBX: u64 = 0;
+/// 1: the message pointer is in `rdi` (build 2801).
+pub const MESSAGE_REGISTER_RDI: u64 = 1;
 
 /// Run-time switch `instant_pickup.enabled`: 1 (the default) lets the hook add
 /// the drop; 0 passes every message through as the game would.
@@ -214,6 +392,20 @@ pub static PEBBLE_INSTANT_PICKUP_SKIP_VA_2301: AtomicU64 = AtomicU64::new(SKIP_V
 pub static PEBBLE_INSTANT_PICKUP_PICKUP_FN_VA_2301: AtomicU64 =
     AtomicU64::new(PICKUP_FN_VA as u64);
 
+/// Address exports (`instant_pickup.addresses@2801`).
+#[no_mangle]
+pub static PEBBLE_INSTANT_PICKUP_HOOK_VA_2801: AtomicU64 = AtomicU64::new(HOOK_VA_2801 as u64);
+#[no_mangle]
+pub static PEBBLE_INSTANT_PICKUP_RESUME_VA_2801: AtomicU64 = AtomicU64::new(RESUME_VA_2801 as u64);
+#[no_mangle]
+pub static PEBBLE_INSTANT_PICKUP_SKIP_VA_2801: AtomicU64 = AtomicU64::new(SKIP_VA_2801 as u64);
+#[no_mangle]
+pub static PEBBLE_INSTANT_PICKUP_PICKUP_FN_VA_2801: AtomicU64 =
+    AtomicU64::new(PICKUP_FN_VA_2801 as u64);
+#[no_mangle]
+pub static PEBBLE_INSTANT_PICKUP_TAG_2801: AtomicU64 =
+    AtomicU64::new(TAG_MINE_GROUND_ITEM_2801);
+
 // -- raw memory helpers --------------------------------------------------- //
 
 #[inline]
@@ -254,9 +446,16 @@ pub enum Policy {
     Add,
 }
 
-/// Whether the hook handles this message (`mine_ground_item` tag and enabled).
+/// Whether the hook handles this message (`mine_ground_item` tag of 2301 and
+/// enabled).
 pub const fn policy_for(tag: u64, enabled: bool) -> Policy {
-    if tag != TAG_MINE_GROUND_ITEM {
+    policy_for_tag(tag, TAG_MINE_GROUND_ITEM, enabled)
+}
+
+/// Whether the hook handles this message for a build whose `mine_ground_item`
+/// tag is `mine_tag` (2301 `0x94`, 2801 `0xb3`).
+pub const fn policy_for_tag(tag: u64, mine_tag: u64, enabled: bool) -> Policy {
+    if tag != mine_tag {
         Policy::OtherTag
     } else if !enabled {
         Policy::Disabled
@@ -296,18 +495,27 @@ pub const fn classify(original_count: u16, leftover: u16) -> AddResult {
 /// # Safety
 /// `client` must be null or point to the running client struct.
 pub unsafe fn mark_entry(client: *mut u8, index: u64) -> bool {
+    mark_entry_in(client, index, &SITE_2301)
+}
+
+/// Mark entry `index` of the client's ground-item vector with `site`'s skip
+/// flag (`entry[site.entry_skip] = 1`).  Best effort as [`mark_entry`].
+///
+/// # Safety
+/// `client` must be null or point to the running client struct.
+pub unsafe fn mark_entry_in(client: *mut u8, index: u64, site: &SiteConfig) -> bool {
     if client.is_null() {
         return false;
     }
-    let count = read_u64(client.add(GROUND_ITEMS_LEN));
+    let count = read_u64(client.add(site.ground_items_len));
     if index >= count {
         return false;
     }
-    let base = read_u64(client.add(GROUND_ITEMS_PTR));
+    let base = read_u64(client.add(site.ground_items_ptr));
     if base == 0 {
         return false;
     }
-    let offset = match (index as usize).checked_mul(GROUND_ENTRY_STRIDE) {
+    let offset = match (index as usize).checked_mul(site.entry_stride) {
         Some(offset) => offset,
         None => return false,
     };
@@ -316,7 +524,7 @@ pub unsafe fn mark_entry(client: *mut u8, index: u64) -> bool {
         None => return false,
     };
     let entry = address as *mut u8;
-    write_u8(entry.add(GROUND_ENTRY_SKIP), 1);
+    write_u8(entry.add(site.entry_skip), 1);
     true
 }
 
@@ -333,10 +541,25 @@ pub unsafe extern "C" fn pebble_handler_instant_pickup_2301(
     ctx: *mut JmpContext,
     _client: *mut u8,
 ) -> u32 {
-    run_hook(ctx, game_pickup)
+    run_hook(ctx, game_pickup, &SITE_2301)
 }
 
-unsafe fn run_hook(ctx: *mut JmpContext, add: PickupFn) -> u32 {
+/// Mid-function handler for the 2801 `instant_pickup.mine_ground_item`.
+///
+/// `ctx` holds the hook-site registers: `rsi` = client, `rdi` = the 0x150-byte
+/// `ClientMessage` copy (selected by `PEBBLE_INSTANT_PICKUP_MESSAGE_REGISTER`),
+/// `r14` = the current ground-item index.  Returns `ACTION_CONTINUE` (replay
+/// `lea rcx, [rsi+0x1010]` and send) or `ACTION_SKIP` (with `rax = 1`, jump to
+/// `0x1402075e1`: skip the send).
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_instant_pickup_2801(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    run_hook(ctx, game_pickup_2801, &SITE_2801)
+}
+
+unsafe fn run_hook(ctx: *mut JmpContext, add: PickupFn, site: &SiteConfig) -> u32 {
     if ctx.is_null() {
         return ACTION_CONTINUE;
     }
@@ -344,7 +567,15 @@ unsafe fn run_hook(ctx: *mut JmpContext, add: PickupFn) -> u32 {
     // `addr_of_mut!`: no reference is ever formed to a raw-pointer deref.
     let state = ctx;
     let client = core::ptr::read(core::ptr::addr_of!((*state).rsi)) as *mut u8;
-    let message = core::ptr::read(core::ptr::addr_of!((*state).rbx)) as *mut u8;
+    // The message pointer register is per build: rbx (0) on 2301, rdi (1) on
+    // 2801, chosen by the manifest `slots` entry.
+    let message = if PEBBLE_INSTANT_PICKUP_MESSAGE_REGISTER.load(Ordering::Relaxed)
+        == MESSAGE_REGISTER_RDI
+    {
+        core::ptr::read(core::ptr::addr_of!((*state).rdi)) as *mut u8
+    } else {
+        core::ptr::read(core::ptr::addr_of!((*state).rbx)) as *mut u8
+    };
     let index = core::ptr::read(core::ptr::addr_of!((*state).r14));
     if client.is_null() || message.is_null() {
         return ACTION_CONTINUE;
@@ -353,7 +584,7 @@ unsafe fn run_hook(ctx: *mut JmpContext, add: PickupFn) -> u32 {
     PEBBLE_INSTANT_PICKUP_DBG_LAST_TAG.store(tag, Ordering::Relaxed);
     PEBBLE_INSTANT_PICKUP_DBG_LAST_INDEX.store(index, Ordering::Relaxed);
     let enabled = PEBBLE_INSTANT_PICKUP_ENABLED.load(Ordering::Relaxed) != 0;
-    match policy_for(tag, enabled) {
+    match policy_for_tag(tag, site.tag, enabled) {
         Policy::OtherTag => {
             let _ = PEBBLE_INSTANT_PICKUP_DBG_OTHER_TAG.fetch_add(1, Ordering::Relaxed);
             return ACTION_CONTINUE;
@@ -409,7 +640,7 @@ unsafe fn run_hook(ctx: *mut JmpContext, add: PickupFn) -> u32 {
         }
         AddResult::Added => {
             let _ = PEBBLE_INSTANT_PICKUP_DBG_ADDED.fetch_add(1, Ordering::Relaxed);
-            if mark_entry(client, index) {
+            if mark_entry_in(client, index, site) {
                 let _ = PEBBLE_INSTANT_PICKUP_DBG_MARKED.fetch_add(1, Ordering::Relaxed);
             } else {
                 let _ = PEBBLE_INSTANT_PICKUP_DBG_MARK_FAILED.fetch_add(1, Ordering::Relaxed);
@@ -427,6 +658,7 @@ unsafe fn run_hook(ctx: *mut JmpContext, add: PickupFn) -> u32 {
 
 extern "C" {
     fn pebble_tramp_instant_pickup_2301();
+    fn pebble_tramp_instant_pickup_2801();
 }
 
 /// Export read by the launcher: holds the trampoline address.
@@ -434,11 +666,23 @@ extern "C" {
 pub static PEBBLE_TRAMP_INSTANT_PICKUP_2301: unsafe extern "C" fn() =
     pebble_tramp_instant_pickup_2301;
 
+/// Export read by the launcher: holds the 2801 trampoline address.
+#[no_mangle]
+pub static PEBBLE_TRAMP_INSTANT_PICKUP_2801: unsafe extern "C" fn() =
+    pebble_tramp_instant_pickup_2801;
+
 crate::pebble_jmp_trampoline!(
     pebble_tramp_instant_pickup_2301,
     pebble_handler_instant_pickup_2301,
     PEBBLE_ORIGINAL_INSTANT_PICKUP_2301,
     PEBBLE_SKIP_INSTANT_PICKUP_2301
+);
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_instant_pickup_2801,
+    pebble_handler_instant_pickup_2801,
+    PEBBLE_ORIGINAL_INSTANT_PICKUP_2801,
+    PEBBLE_SKIP_INSTANT_PICKUP_2801
 );
 
 // -- registry -------------------------------------------------------------- //
@@ -576,7 +820,9 @@ pub unsafe extern "C" fn pebble_test_instant_pickup_run(
     let out = &mut *out;
     *out = PickupOutcome::default();
     let previous_enabled = PEBBLE_INSTANT_PICKUP_ENABLED.load(Ordering::SeqCst);
+    let previous_register = PEBBLE_INSTANT_PICKUP_MESSAGE_REGISTER.load(Ordering::SeqCst);
     pebble_test_instant_pickup_reset();
+    PEBBLE_INSTANT_PICKUP_MESSAGE_REGISTER.store(MESSAGE_REGISTER_RBX, Ordering::SeqCst);
     PEBBLE_INSTANT_PICKUP_ENABLED.store(if enabled != 0 { 1 } else { 0 }, Ordering::SeqCst);
     TEST_CAPACITY.store(capacity, Ordering::SeqCst);
 
@@ -634,7 +880,7 @@ pub unsafe extern "C" fn pebble_test_instant_pickup_run(
     ctx.rsi = client as u64;
     ctx.r14 = index;
 
-    let action = run_hook(&mut ctx, test_add);
+    let action = run_hook(&mut ctx, test_add, &SITE_2301);
     let mut marked_total = 0u64;
     for entry in 0..entries {
         let flag = read_u8(entries_buffer.add(entry * GROUND_ENTRY_STRIDE + GROUND_ENTRY_SKIP));
@@ -670,6 +916,143 @@ pub unsafe extern "C" fn pebble_test_instant_pickup_run(
     out.last_index = PEBBLE_INSTANT_PICKUP_DBG_LAST_INDEX.load(Ordering::SeqCst);
     // Leave the run-time switch as the test found it.
     PEBBLE_INSTANT_PICKUP_ENABLED.store(previous_enabled, Ordering::SeqCst);
+    PEBBLE_INSTANT_PICKUP_MESSAGE_REGISTER.store(previous_register, Ordering::SeqCst);
+    action
+}
+
+/// Size of the synthetic 2801 client image (`GROUND_ITEMS_LEN_2801 + 8`).
+const CLIENT_IMAGE_SIZE_2801: usize = GROUND_ITEMS_LEN_2801 + 8;
+
+/// Run the 2801 hook decision against a synthetic client/message frame.
+///
+/// Same contract as [`pebble_test_instant_pickup_run`], with the 2801 site
+/// constants and the 2801 register layout: the message pointer is in `rdi`
+/// (the `PEBBLE_INSTANT_PICKUP_MESSAGE_REGISTER` slot is set to
+/// [`MESSAGE_REGISTER_RDI`] for the run, and `rbx` carries a decoy so a
+/// handler reading the 2301 register would fail the check).
+///
+/// # Safety
+/// `out` must be null or point to a writable [`PickupOutcome`].
+#[no_mangle]
+pub unsafe extern "C" fn pebble_test_instant_pickup_run_2801(
+    tag: u64,
+    enabled: u32,
+    item_id: u32,
+    count: u32,
+    capacity: u32,
+    index: u64,
+    entries: u32,
+    out: *mut PickupOutcome,
+) -> u32 {
+    if out.is_null() {
+        return ACTION_CONTINUE;
+    }
+    let out = &mut *out;
+    *out = PickupOutcome::default();
+    let previous_enabled = PEBBLE_INSTANT_PICKUP_ENABLED.load(Ordering::SeqCst);
+    let previous_register = PEBBLE_INSTANT_PICKUP_MESSAGE_REGISTER.load(Ordering::SeqCst);
+    pebble_test_instant_pickup_reset();
+    PEBBLE_INSTANT_PICKUP_MESSAGE_REGISTER.store(MESSAGE_REGISTER_RDI, Ordering::SeqCst);
+    PEBBLE_INSTANT_PICKUP_ENABLED.store(if enabled != 0 { 1 } else { 0 }, Ordering::SeqCst);
+    TEST_CAPACITY.store(capacity, Ordering::SeqCst);
+
+    static mut CLIENT_2801: [u8; CLIENT_IMAGE_SIZE_2801] = [0; CLIENT_IMAGE_SIZE_2801];
+    static mut MESSAGE_2801: [u8; MESSAGE_IMAGE_SIZE] = [0; MESSAGE_IMAGE_SIZE];
+    static mut ENTRIES_2801: [u8; GROUND_ENTRY_STRIDE_2801 * MAX_TEST_ENTRIES] =
+        [0; GROUND_ENTRY_STRIDE_2801 * MAX_TEST_ENTRIES];
+
+    let client = core::ptr::addr_of_mut!(CLIENT_2801) as *mut u8;
+    let message = core::ptr::addr_of_mut!(MESSAGE_2801) as *mut u8;
+    let entries_buffer = core::ptr::addr_of_mut!(ENTRIES_2801) as *mut u8;
+    core::ptr::write_bytes(client, 0, CLIENT_IMAGE_SIZE_2801);
+    core::ptr::write_bytes(message, 0, MESSAGE_IMAGE_SIZE);
+    core::ptr::write_bytes(
+        entries_buffer,
+        0,
+        GROUND_ENTRY_STRIDE_2801 * MAX_TEST_ENTRIES,
+    );
+
+    let entries = if entries as usize > MAX_TEST_ENTRIES {
+        MAX_TEST_ENTRIES
+    } else {
+        entries as usize
+    };
+    core::ptr::write_unaligned(
+        client.add(GROUND_ITEMS_PTR_2801).cast::<u64>(),
+        entries_buffer as u64,
+    );
+    core::ptr::write_unaligned(
+        client.add(GROUND_ITEMS_LEN_2801).cast::<u64>(),
+        entries as u64,
+    );
+    for entry in 0..MAX_TEST_ENTRIES {
+        let at = entries_buffer.add(entry * GROUND_ENTRY_STRIDE_2801);
+        core::ptr::write_unaligned(at.add(GROUND_ENTRY_ENTITY_ID_2801).cast::<u64>(),
+                                    0x1000 + entry as u64);
+    }
+
+    core::ptr::write_unaligned(message.cast::<u64>(), tag);
+    let stack = message.add(MSG_STACK_OFFSET);
+    core::ptr::write_unaligned(stack.add(STACK_ITEM_ID_OFFSET).cast::<u16>(),
+                                item_id as u16);
+    core::ptr::write_unaligned(stack.add(STACK_COUNT_OFFSET).cast::<u16>(),
+                                count as u16);
+    let cell = message.add(MSG_CELL_OFFSET);
+    core::ptr::write_unaligned(cell.cast::<i32>(), 11);
+    core::ptr::write_unaligned(cell.add(4).cast::<i32>(), 64);
+    core::ptr::write_unaligned(cell.add(8).cast::<i32>(), 13);
+    core::ptr::write_unaligned(message.add(MSG_STATE_OFFSET).cast::<u16>(), 7);
+
+    let mut ctx: JmpContext = core::mem::zeroed();
+    ctx.rax = TEST_SEED_RAX;
+    ctx.rbp = client as u64;
+    ctx.rbx = client as u64; // decoy: on 2801 the message is in rdi
+    ctx.rdi = message as u64;
+    ctx.rsi = client as u64;
+    ctx.r14 = index;
+
+    let action = run_hook(&mut ctx, test_add, &SITE_2801);
+    let mut marked_total = 0u64;
+    for entry in 0..entries {
+        let flag = read_u8(
+            entries_buffer.add(entry * GROUND_ENTRY_STRIDE_2801 + GROUND_ENTRY_SKIP_2801),
+        );
+        if flag != 0 {
+            marked_total += 1;
+        }
+    }
+    let marked = if (index as usize) < entries {
+        read_u8(
+            entries_buffer.add(
+                index as usize * GROUND_ENTRY_STRIDE_2801 + GROUND_ENTRY_SKIP_2801,
+            ),
+        ) as u64
+    } else {
+        0
+    };
+
+    out.action = if action == ACTION_SKIP { 1 } else { 0 };
+    out.rax = ctx.rax;
+    out.message_count = read_u16(stack.add(STACK_COUNT_OFFSET)) as u64;
+    out.marked = marked;
+    out.marked_total = marked_total;
+    out.hits = PEBBLE_INSTANT_PICKUP_DBG_HITS.load(Ordering::SeqCst);
+    out.other_tag = PEBBLE_INSTANT_PICKUP_DBG_OTHER_TAG.load(Ordering::SeqCst);
+    out.disabled = PEBBLE_INSTANT_PICKUP_DBG_DISABLED.load(Ordering::SeqCst);
+    out.full = PEBBLE_INSTANT_PICKUP_DBG_FULL.load(Ordering::SeqCst);
+    out.partial = PEBBLE_INSTANT_PICKUP_DBG_PARTIAL.load(Ordering::SeqCst);
+    out.added = PEBBLE_INSTANT_PICKUP_DBG_ADDED.load(Ordering::SeqCst);
+    out.marked_entries = PEBBLE_INSTANT_PICKUP_DBG_MARKED.load(Ordering::SeqCst);
+    out.mark_failed = PEBBLE_INSTANT_PICKUP_DBG_MARK_FAILED.load(Ordering::SeqCst);
+    out.add_failed = PEBBLE_INSTANT_PICKUP_DBG_ADD_FAILED.load(Ordering::SeqCst);
+    out.last_item = PEBBLE_INSTANT_PICKUP_DBG_LAST_ITEM.load(Ordering::SeqCst);
+    out.last_count = PEBBLE_INSTANT_PICKUP_DBG_LAST_COUNT.load(Ordering::SeqCst);
+    out.last_leftover = PEBBLE_INSTANT_PICKUP_DBG_LAST_LEFTOVER.load(Ordering::SeqCst);
+    out.last_tag = PEBBLE_INSTANT_PICKUP_DBG_LAST_TAG.load(Ordering::SeqCst);
+    out.last_index = PEBBLE_INSTANT_PICKUP_DBG_LAST_INDEX.load(Ordering::SeqCst);
+    // Leave the run-time switch and the register slot as the test found them.
+    PEBBLE_INSTANT_PICKUP_ENABLED.store(previous_enabled, Ordering::SeqCst);
+    PEBBLE_INSTANT_PICKUP_MESSAGE_REGISTER.store(previous_register, Ordering::SeqCst);
     action
 }
 
@@ -877,5 +1260,170 @@ mod tests {
         assert_eq!(hooks[0].entry, Entry::Jmp { resume: RESUME_VA, skip: SKIP_VA });
         assert_eq!(hooks[0].trampoline_export, "PEBBLE_TRAMP_INSTANT_PICKUP_2301");
         assert!(hooks[0].exclude_patches.is_empty());
+    }
+
+    #[test]
+    fn documented_2801_addresses() {
+        assert_eq!(rva(HOOK_VA_2801), 0x2075D2);
+        assert_eq!(rva(RESUME_VA_2801), 0x2075D9);
+        assert_eq!(rva(SKIP_VA_2801), 0x2075E1);
+        assert_eq!(rva(QUEUE_CALL_VA_2801), 0x2075DC);
+        assert_eq!(rva(PICKUP_FN_VA_2801), 0x37CAF0);
+        assert_eq!(IMAGE_BASE + 0x2075D2, HOOK_VA_2801);
+        assert_eq!(HOOK_VA_2801 + ORIGINAL_2801.len(), RESUME_VA_2801);
+        assert_eq!(ORIGINAL_2801,
+                   &[0x48, 0x8D, 0x8E, 0x10, 0x10, 0x00, 0x00]);
+        // `mov rdx, rdi` then `call 0x141514a50`.
+        assert_eq!(RESUME_VA_2801 + 3, QUEUE_CALL_VA_2801);
+        // The tags come from the 2801 ClientMessage serializer.
+        assert_eq!(TAG_MINE_GROUND_ITEM_2801, 0xB3);
+        assert_eq!(TAG_HARVEST_GROUND_ITEM_2801, 0xB4);
+        assert_eq!(TAG_THROW_GROUND_ITEM_2801, 0xB5);
+        assert_eq!(TAG_DROP_GROUND_ITEM_2801, 0xAC);
+        assert_ne!(TAG_MINE_GROUND_ITEM_2801, TAG_HARVEST_GROUND_ITEM_2801);
+        // The 2801 message layout is the 2301 one.
+        assert_eq!((MSG_TAG_OFFSET, MSG_STACK_OFFSET, STACK_COUNT_OFFSET),
+                   (0x00, 0x60, 0x16));
+        assert_eq!((MSG_CELL_OFFSET, MSG_STATE_OFFSET), (0xA0, 0xAC));
+        assert_eq!(CLIENT_CHANNEL_OFFSET_2801, 0x1010);
+        assert_eq!((GROUND_ITEMS_PTR_2801, GROUND_ITEMS_LEN_2801),
+                   (0x19BD0, 0x19BD8));
+        assert_eq!((GROUND_ENTRY_STRIDE_2801, GROUND_ENTRY_SKIP_2801),
+                   (0xB90, 0xB8A));
+        assert_eq!((GROUND_ENTRY_PENDING_2801, GROUND_ENTRY_OLD_SEND_2801),
+                   (0xB89, 0xB7C));
+        assert_eq!(GROUND_ENTRY_ENTITY_ID_2801, 0x750);
+    }
+
+    #[test]
+    fn policy_for_tag_only_adds_the_builds_mine_tag() {
+        assert_eq!(policy_for_tag(0xB3, TAG_MINE_GROUND_ITEM_2801, true), Policy::Add);
+        assert_eq!(policy_for_tag(0xB3, TAG_MINE_GROUND_ITEM_2801, false), Policy::Disabled);
+        assert_eq!(policy_for_tag(0xB4, TAG_MINE_GROUND_ITEM_2801, true), Policy::OtherTag);
+        assert_eq!(policy_for_tag(0xB5, TAG_MINE_GROUND_ITEM_2801, true), Policy::OtherTag);
+        assert_eq!(policy_for_tag(0xAC, TAG_MINE_GROUND_ITEM_2801, true), Policy::OtherTag);
+        assert_eq!(policy_for_tag(0x94, TAG_MINE_GROUND_ITEM_2801, true), Policy::OtherTag);
+    }
+
+    #[test]
+    fn mark_entry_in_is_bound_checked_2801() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut client = [0u8; CLIENT_IMAGE_SIZE_2801];
+        let mut entries = [0u8; GROUND_ENTRY_STRIDE_2801 * 3];
+        let client_ptr = client.as_mut_ptr();
+        let entries_ptr = entries.as_mut_ptr();
+        unsafe {
+            core::ptr::write_unaligned(
+                client_ptr.add(GROUND_ITEMS_PTR_2801).cast::<u64>(),
+                entries_ptr as u64,
+            );
+            core::ptr::write_unaligned(
+                client_ptr.add(GROUND_ITEMS_LEN_2801).cast::<u64>(),
+                3,
+            );
+            assert!(mark_entry_in(client_ptr, 0, &SITE_2801));
+            assert!(mark_entry_in(client_ptr, 2, &SITE_2801));
+            assert_eq!(entries[0 * GROUND_ENTRY_STRIDE_2801 + GROUND_ENTRY_SKIP_2801], 1);
+            assert_eq!(entries[1 * GROUND_ENTRY_STRIDE_2801 + GROUND_ENTRY_SKIP_2801], 0);
+            assert_eq!(entries[2 * GROUND_ENTRY_STRIDE_2801 + GROUND_ENTRY_SKIP_2801], 1);
+            assert!(!mark_entry_in(client_ptr, 3, &SITE_2801), "index == count");
+            assert!(!mark_entry_in(client_ptr, u64::MAX, &SITE_2801), "huge index");
+            assert_eq!(entries[0], 0, "entry[0] itself is untouched");
+            core::ptr::write_unaligned(
+                client_ptr.add(GROUND_ITEMS_PTR_2801).cast::<u64>(),
+                0,
+            );
+            assert!(!mark_entry_in(client_ptr, 0, &SITE_2801));
+            assert!(!mark_entry_in(core::ptr::null_mut(), 0, &SITE_2801));
+        }
+    }
+
+    #[test]
+    fn the_2801_seam_reads_rdi_and_marks_the_2801_entry() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut out = PickupOutcome::default();
+        unsafe {
+            let action = pebble_test_instant_pickup_run_2801(
+                0xB3, 1, 3, 1, 10, 2, 5, &mut out,
+            );
+            assert_eq!(action, ACTION_SKIP);
+        }
+        assert_eq!(out.action, 1);
+        assert_eq!(out.rax, 1);
+        assert_eq!(out.message_count, 1);
+        assert_eq!(out.marked, 1);
+        assert_eq!(out.marked_total, 1);
+        assert_eq!(out.hits, 1);
+        assert_eq!(out.added, 1);
+        assert_eq!(out.marked_entries, 1);
+        assert_eq!(out.mark_failed, 0);
+        assert_eq!(out.last_tag, 0xB3);
+        assert_eq!(out.last_item, 3);
+        assert_eq!(out.last_count, 1);
+        assert_eq!(out.last_leftover, 0);
+        assert_eq!(out.last_index, 2);
+        // The slot is left at its default after the seam.
+        assert_eq!(PEBBLE_INSTANT_PICKUP_MESSAGE_REGISTER.load(Ordering::SeqCst),
+                   MESSAGE_REGISTER_RBX);
+    }
+
+    #[test]
+    fn the_2801_seam_passes_harvest_and_other_tags_through() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut out = PickupOutcome::default();
+        for tag in [0xB4u64, 0xB5, 0xAC, 0x94] {
+            unsafe {
+                pebble_test_instant_pickup_run_2801(tag, 1, 3, 5, 10, 0, 4, &mut out);
+            }
+            assert_eq!(out.action, 0, "tag {tag:#x}");
+            assert_eq!(out.rax, TEST_SEED_RAX, "tag {tag:#x}");
+            assert_eq!(out.message_count, 5, "tag {tag:#x}");
+            assert_eq!(out.other_tag, 1, "tag {tag:#x}");
+            assert_eq!(out.added, 0, "tag {tag:#x}");
+            assert_eq!(out.marked_total, 0, "tag {tag:#x}");
+        }
+        unsafe { pebble_test_instant_pickup_run_2801(0xB3, 0, 3, 5, 10, 0, 4, &mut out) };
+        assert_eq!(out.action, 0);
+        assert_eq!(out.disabled, 1);
+        assert_eq!(out.added, 0);
+    }
+
+    #[test]
+    fn the_2801_seam_handles_full_and_partial_inventories() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut out = PickupOutcome::default();
+        unsafe { pebble_test_instant_pickup_run_2801(0xB3, 1, 3, 5, 0, 0, 4, &mut out) };
+        assert_eq!(out.action, 0, "continue");
+        assert_eq!(out.rax, TEST_SEED_RAX);
+        assert_eq!(out.message_count, 5);
+        assert_eq!(out.full, 1);
+        assert_eq!(out.marked_total, 0);
+
+        unsafe { pebble_test_instant_pickup_run_2801(0xB3, 1, 3, 5, 2, 1, 4, &mut out) };
+        assert_eq!(out.action, 0, "continue");
+        assert_eq!(out.rax, TEST_SEED_RAX);
+        assert_eq!(out.message_count, 3, "leftover written into the message copy");
+        assert_eq!(out.partial, 1);
+        assert_eq!(out.marked_total, 0);
+
+        // Out-of-bounds mark: added, send skipped, mark fails softly.
+        unsafe { pebble_test_instant_pickup_run_2801(0xB3, 1, 3, 1, 10, 4, 4, &mut out) };
+        assert_eq!(out.action, 1);
+        assert_eq!(out.marked, 0);
+        assert_eq!(out.marked_entries, 0);
+        assert_eq!(out.mark_failed, 1);
+    }
+
+    #[test]
+    fn the_2301_seam_does_not_read_rdi() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut out = PickupOutcome::default();
+        // The 2301 seam leaves rdi = 0: a 2301 handler reading rdi would
+        // take the null-message pass-through.
+        unsafe { pebble_test_instant_pickup_run(0x94, 1, 3, 1, 10, 2, 5, &mut out) };
+        assert_eq!(out.action, 1);
+        assert_eq!(out.added, 1);
+        assert_eq!(PEBBLE_INSTANT_PICKUP_MESSAGE_REGISTER.load(Ordering::SeqCst),
+                   MESSAGE_REGISTER_RBX);
     }
 }

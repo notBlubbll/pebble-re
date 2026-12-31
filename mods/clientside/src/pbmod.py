@@ -144,19 +144,23 @@ def write(path, mod):
         archive.writestr(MANIFEST, json.dumps(manifest, indent=1))
 
 
-def _patch_offset(pe, base, rva):
+def _patch_offset(pe, base, rva, size=1):
     """Return (file_offset, virtual_tail) for an RVA.
 
     PE images map the final section to a page boundary even when its raw data
     stops earlier.  The bytes after SizeOfRawData up to that page boundary are
     zero-filled at runtime; a VA in that mapped zero tail is addressed by its
     would-be file offset so apply_mods can extend its result for --copy.
+    A patch of ``size`` bytes that starts in the file-backed part of a section
+    and reaches into that zero tail is reported as a virtual tail too: its last
+    bytes have no file bytes of their own (the file offset would belong to
+    another section's raw data).
     """
     for section in pe.sections:
         start = section.VirtualAddress
         raw_end = start + section.SizeOfRawData
         aligned_end = (raw_end + 0xFFF) & ~0xFFF
-        if raw_end <= rva < aligned_end:
+        if start <= rva < aligned_end and (rva >= raw_end or rva + size > raw_end):
             return section.PointerToRawData + (rva - start), True
     try:
         return pe.get_offset_from_rva(rva), False
@@ -202,7 +206,8 @@ def apply_mods(source, mods, allow_mapped=False):
             if "offset" in patch:
                 offset = patch["offset"]
             else:
-                offset, virtual_tail = _patch_offset(pe, base, patch["va"] - base)
+                offset, virtual_tail = _patch_offset(pe, base, patch["va"] - base,
+                                                      len(patch["original"]))
             if len(patch["patch"]) != len(patch["original"]):
                 raise ModError(
                     f"{mod['name']}/{patch['name']}: patch length {len(patch['patch'])} "
