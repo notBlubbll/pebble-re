@@ -1,0 +1,116 @@
+[
+  {
+    "id": "profile_save.capture",
+    "default": false,
+    "explicit_only": true,
+    "group": "profile_save",
+    "mod": "profile-save",
+    "hook_va": "0x140327C84",
+    "original": "4c8bb424e0080000",
+    "entry": "jmp",
+    "resume_va": "0x140327C8C",
+    "skip_va": "0x140327C8C",
+    "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_CAPTURE_2801",
+    "skip_export": "PEBBLE_SKIP_PROFILE_SAVE_CAPTURE_2801",
+    "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_CAPTURE_2801",
+    "exclude_patches": [],
+    "builds": [
+      "2801"
+    ],
+    "description": "2801 mid-function hook at 0x140327C84 (mov r14,[rsp+0x8e0], the instruction right after the progress serializer call at 0x140327C7F to 0x141FEB990 in the save worker 0x1403256E0..0x140329975, the 2301 relation of 0x14024D8D9). Reads the serialized progress String (cap at rsp+0x8e0, ptr at +0x8e8, len at +0x8f0; cap -1 is Err), and when the JSON changed stores it as a pending save: gzip stored-deflate, base64, 7500-char pages, one length-prefixed save_progress frame per page. The 2801 instruction loads r14 instead of the 2103/2301 rbx; the displaced bytes are rsp-relative only."
+  },
+  {
+    "id": "profile_save.send",
+    "default": false,
+    "explicit_only": true,
+    "group": "profile_save",
+    "mod": "profile-save",
+    "hook_va": "0x141ED9980",
+    "original": "4157415656575553",
+    "entry": "jmp",
+    "resume_va": "0x141ED9988",
+    "skip_va": "0x141EE2AA6",
+    "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_SEND_2801",
+    "skip_export": "PEBBLE_SKIP_PROFILE_SAVE_SEND_2801",
+    "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_SEND_2801",
+    "exclude_patches": [],
+    "builds": [
+      "2801"
+    ],
+    "description": "2801 mid-function hook at 0x141ED9980, the ClientMessage JSON serializer entry (mov rax,[rcx]; sub rax,3; mov ecx,0xc4; cmovae; jmp [0x14372FC1C+rax*4]); displaced prologue push r15; push r14; push rsi; push rdi; push rbp; push rbx (8 bytes, position independent; resume 0x141ED9988 is sub rsp,0x48). The 2801 jump table has 196 arms; save_progress is arm 81 = tag 84 (arm 0x141EDA446, literal at 0x141EDA475) and pose_motion is arm 119 = tag 122 (arm 0x141EDED95, literal at 0x141EDEDC4), matching docs/builds/2801/protocol.md. Only when the caller's return address ([rsp]) is one of the five 2801 serializer call sites and the message tag is pose_motion (122) does it serialize one save_progress page through the same dispatch and skip to the epilogue bare ret (0x141EE2AA6) instead of the pose; every other call continues the original. The duplicate ClientMessage-shaped serializer at 0x141EE2AE0 is only reached through 0x140B79ED0 (the 4-arm wrapper 0x141F04120) and is not hooked."
+  },
+  {
+    "id": "profile_save.probe.checkpoint_worker",
+    "default": false,
+    "explicit_only": true,
+    "group": "profile_save.probe",
+    "mod": "profile-save",
+    "hook_va": "0x1403256E0",
+    "original": "415741564155415456575553",
+    "entry": "function",
+    "resume_va": "0x1403256EC",
+    "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_CHECKPOINT_WORKER",
+    "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_CHECKPOINT_WORKER",
+    "exclude_patches": [],
+    "builds": [
+      "2801"
+    ],
+    "description": "2801 function-entry counting probe at 0x1403256E0..0x140329975 (the save worker that contains the progress serializer call at 0x140327C7F and the capture hook at 0x140327C84; the 2801 twin of 2103 0x14024B360 / 2301 0x140249AF0). Displaced prologue push r15;r14;r13;r12;rsi;rdi;rbp;rbx (the whole register save the epilogue pops) is position independent; the handler only increments an AtomicU64 and continues."
+  },
+  {
+    "id": "profile_save.probe.connection_worker",
+    "default": false,
+    "explicit_only": true,
+    "group": "profile_save.probe",
+    "mod": "profile-save",
+    "hook_va": "0x141EB1610",
+    "original": "415741564155415456575553",
+    "entry": "function",
+    "resume_va": "0x141EB161C",
+    "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_CONNECTION_WORKER",
+    "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_CONNECTION_WORKER",
+    "exclude_patches": [],
+    "builds": [
+      "2801"
+    ],
+    "description": "2801 function-entry counting probe at 0x141EB1610..0x141EB41E0 (the 2801 twin of 2103 0x1411EFB10 / 2301 0x14150AB60, the other caller of the progress serializer 0x141FEB990, at 0x141EB18B0). Displaced prologue push r15;r14;r13;r12;rsi;rdi;rbp;rbx (the whole register save the epilogue pops) is position independent; the handler only increments an AtomicU64 and continues."
+  },
+  {
+    "id": "profile_save.probe.checkpoint",
+    "default": false,
+    "explicit_only": true,
+    "group": "profile_save.probe",
+    "mod": "profile-save",
+    "hook_va": "0x1403228C0",
+    "original": "415741564155415456575553",
+    "entry": "function",
+    "resume_va": "0x1403228CC",
+    "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_CHECKPOINT",
+    "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_CHECKPOINT",
+    "exclude_patches": [],
+    "builds": [
+      "2801"
+    ],
+    "description": "2801 function-entry counting probe at 0x1403228C0..0x14032391C (the event-queue dispatcher, the 2801 twin of 2103 0x1402499A0 / 2301 0x140248130; it calls the journal writer 0x1420107C0 and the save worker 0x140330AF0 and is called five times by the save worker 0x1403256E0). Displaced prologue push r15;r14;r13;r12;rsi;rdi;rbp;rbx (the whole register save the epilogue pops) is position independent; the handler only increments an AtomicU64 and continues."
+  },
+  {
+    "id": "profile_save.probe.guard",
+    "default": false,
+    "explicit_only": true,
+    "group": "profile_save.probe",
+    "mod": "profile-save",
+    "hook_va": "0x140327BBD",
+    "original": "4883ffff7452",
+    "entry": "jmp",
+    "resume_va": "0x140327BC3",
+    "skip_va": "0x140327BC3",
+    "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_GUARD_2801",
+    "skip_export": "PEBBLE_SKIP_PROFILE_SAVE_PROBE_GUARD_2801",
+    "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_GUARD_2801",
+    "exclude_patches": [],
+    "builds": [
+      "2801"
+    ],
+    "description": "2801 mid-function counting probe at 0x140327BBD (cmp rdi,-1, the branch that decides whether the profile serializer at 0x140327C7F runs; the 2801 twin of 2103 0x14024D5A2 cmp qword [rsp+0x520],-1 and 2301 0x14024BF64 cmp qword [rsp+0x890],-1). On 2801 the journal result Option is in rdi (set to -1 at 0x1403278B0 or to r13 at 0x1403279A7), not in a frame slot, so the 2801 handler reads JmpContext::rdi. It counts arrivals, arrivals with the Option None (rdi == u64::MAX), and arrivals that fall through to the serializer (rdi == u64::MAX and r12b == 0); displaced bytes cmp rdi,-1; je 0x140327C15 (6 bytes: the 4-byte compare plus the branch that follows, so the 5-byte jmp covers whole instructions; the short je is widened in the sled) are position independent."
+  }
+]

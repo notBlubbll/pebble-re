@@ -41,7 +41,12 @@ through an exported `AtomicU64`, and **slot 0 means the 2301 constant** (the
 
 ## hub_preview
 
-No constants: the mod is parked on 2801 (`manifest-2801.json` = `[]`).
+Ported to 2801 on 2026-12-31: five slots (`PEBBLE_HUB_PREVIEW_START`,
+`PEBBLE_HUB_PREVIEW_END`, `PEBBLE_HUB_PREVIEW_WORLD_COLUMN`,
+`PEBBLE_HUB_PREVIEW_WORLD_COLUMN_NEAR`, `PEBBLE_HUB_PREVIEW_WORLD_SECTION`) carry
+the 2801 values `0x140254610`, `0x14025798F`, `0x140155600`, `0x1416DE7B0`,
+`0x141003090` (0 = the 1602 constant); see
+[`native-hooks-znw-preview.md`](native-hooks-znw-preview.md).
 
 ## Verification
 

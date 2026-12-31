@@ -17,7 +17,7 @@ Recorded 2026-12-30 (registration and drift report), ported 2026-12-31.
 Status: **ported and verified on 2026-12-31; `DEFAULT_ID` is `2801`** (see
 [`verification.md`](verification.md)). Every mod that has a 2301 table has a
 2801 table; only `v-trigger` is skipped on both builds. The launcher dry run
-verifies `131 patches from 21 mod(s)` and `49 native hooks from 22 mods` with
+verifies `131 patches from 21 mod(s)` and `54 native hooks from 23 mods (49 from 22 until the hub_preview port on 2026-12-31)` with
 `--native-mods all` (the 2301 counts), 23 cave families were read zero on a
 live client, six patched clients reached the title screen with no dump and
 `verify_ingame --build 2801` passed with the default flags and with every

@@ -116,11 +116,21 @@ def hook_entry(hook):
             f"{hook.get('id', '?')}: entry {kind!r} needs {', '.join(missing)}")
     if (kind in ("jmp", "function") and hook.get("hook_va")
             and hook.get("resume_va") and hook.get("original")):
+        # The hook site is overwritten with a 5-byte `jmp rel32`, so the
+        # displaced stream must cover at least those 5 bytes (the 2801
+        # `profile_save.probe.guard` displaced a 4-byte `cmp rdi,-1` and only
+        # the launch-time `make_continuation` noticed).  Whole instructions
+        # that are not needed may follow the displaced ones; only their
+        # length matters here.
+        length = len(bytes.fromhex(hook["original"]))
+        if length < 5:
+            raise NativeModError(
+                f"{hook.get('id', '?')}: entry {kind!r} displaces only {length} "
+                f"byte(s); a native hook needs at least 5 original bytes")
         # The continuation must resume exactly after the displaced bytes: a
         # longer resume skips instructions the function's epilogue still
         # undoes (round 4: a 10-byte probe prefix resumed at +12, skipping
         # push rbp/push rbx, and the worker's epilogue popped them anyway).
-        length = len(bytes.fromhex(hook["original"]))
         expected = int(hook["hook_va"], 16) + length
         if int(hook["resume_va"], 16) != expected:
             raise NativeModError(
@@ -598,7 +608,9 @@ def select(ids, manifest=None, build=None):
     way an explicit-only hook rides along with everything else (2026-12-29:
     ``all`` used to swallow the names next to it). An id that is not a hook
     id but a hook ``group`` selects every hook of that group (the
-    ``profile_save.probe`` counters).
+    ``profile_save.probe`` counters).  A group name also matches its dotted
+    subgroups: ``profile_save`` selects the ``profile_save`` hooks and the
+    ``profile_save.probe`` hooks.
     """
     hooks = (manifest if manifest is not None
              else load_manifest(build=build))["hooks"]
@@ -614,9 +626,23 @@ def select(ids, manifest=None, build=None):
         group = hook.get("group")
         if group:
             groups.setdefault(group, []).append(hook)
+
+    def group_members(name):
+        """Hooks of group ``name`` or of any dotted subgroup ``name.*``.
+
+        So ``profile_save`` selects the capture/send/guard hooks (group
+        ``profile_save``) plus every probe (group ``profile_save.probe``),
+        while the subgroup name keeps working.
+        """
+        members = list(groups.get(name, []))
+        for group, hooks_in_group in groups.items():
+            if group.startswith(name + "."):
+                members.extend(hooks_in_group)
+        return members
+
     named = [hook_id for hook_id in ids if hook_id != "all"]
     missing = [hook_id for hook_id in named
-               if hook_id not in known and hook_id not in groups]
+               if hook_id not in known and not group_members(hook_id)]
     if missing:
         elsewhere = [hook_id for hook_id in missing
                      if any(hook["id"] == hook_id for hook in hooks)]
@@ -629,7 +655,9 @@ def select(ids, manifest=None, build=None):
             f"known: {', '.join(sorted(known)) or 'none'}")
 
     def resolve(hook_id):
-        return [known[hook_id]] if hook_id in known else groups[hook_id]
+        if hook_id in known:
+            return [known[hook_id]]
+        return group_members(hook_id)
 
     if "all" in ids:
         chosen = [hook for hook in available if hook.get("explicit_only") is not True]

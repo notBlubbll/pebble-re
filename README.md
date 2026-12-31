@@ -33,6 +33,31 @@ which is plain text. The emulator is incomplete and not production-ready.
   local emulator, proxy and custom server selection; playable actions and realms)
 - `_re/server.py` and related modules — experimental local emulator and tests
 
+## Build 2026122801 notes (current default)
+
+**Build 2801 (`2026122801`) is the default build since 2026-12-31**
+(`DEFAULT_ID = "2801"` in `mods/clientside/src/builds.py`). The target block at
+the top of this file and the `2026121602` notes below are the earlier
+historical baseline; `--build 2301` selects the previous build, which stays
+registered and fully ported.
+
+- **Identity**: `Pebble.exe` 64,183,808 bytes, image base `0x140000000`,
+  SHA-256 `bd189af2a4daf80ffc9438abb5ca89fd76e6cafe72d05a10aeab9f0f7aa7d8d2`,
+  PE timestamp 1798602158 (2026-12-30 03:42:38 UTC), `SizeOfImage = 0x3D3C000`.
+- **Where a plain launch takes it**: the updater copy
+  `%APPDATA%\Pebble\updates\2026122801\Pebble\Pebble.exe` (working copy
+  `%TEMP%\opencode\Pebble-2801\Pebble\Pebble.exe`, release zip
+  `%USERPROFILE%\Downloads\Pebble-Windows-x64_2026122801.zip`).
+- **Verification**: `--native-mods all` gives 131 patches from 21 mods and 54
+  native hooks from 23 mods (49 from 22 until the hub_preview port on 2026-12-31); a default launch gives 138 patches and 15 hooks
+  from 10 mods; `--no-native` gives 162 patches; only `v-trigger` is skipped;
+  `caves 2801: 23 runtime-verified, 0 proposed`; six menu launches (default
+  flags and `--native-mods all`) reached the title screen alive with no dump;
+  `verify_ingame --build 2801` passed twice (default flags and
+  `--native-mods all`); the last rung, the user in game, is open. Full record:
+  [`docs/builds/2801/verification.md`](docs/builds/2801/verification.md); 2801
+  addresses: [`docs/tooling/OFFSETS.md`](docs/tooling/OFFSETS.md#build-2801-offsets).
+
 ## Build 2026121602 notes
 
 The current installed build is `2026121602` (target block above). These are the

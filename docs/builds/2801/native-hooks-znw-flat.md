@@ -37,9 +37,15 @@ and the 200-frame cadence are unchanged on 2801.
 
 ## hub_preview
 
-`native/manifest-2801.json` is `[]`, as on 2001, 2103 and 2301: the five section
-hooks (`section_count`, `section_draw`, `section_block`, `section_fog_near`,
-`section_fog_far`) are parked and were not located on 2801.
+The five section hooks (`section_count`, `section_draw`, `section_block`,
+`section_fog_near`, `section_fog_far`) were ported to 2801 on 2026-12-31 and
+`native/manifest-2801.json` now lists them; the full table is in
+[`native-hooks-znw-preview.md`](native-hooks-znw-preview.md). In short: the
+preview function is `0x140254610..0x14025798F`, the column accessor
+`0x140155600` (and an identical copy at `0x1416DE7B0`), the sites
+`0x140254EC7`, `0x140255230`, `0x1402552D1` (the record lookup is inlined on
+2801, so this one is a mid-function jump hook with resume `0x1402552D8` and
+skip `0x1402552F8`), `0x140255B9B` and `0x140255B00`.
 
 ## Verification (2026-12-31)
 

@@ -26,6 +26,16 @@ clientside mods on **Pebble build 2026121602**.
   through `mods/znw` (see `docs/mods/MOD_COMMANDS.md`, "Extra mods").
   `full-illumination` is archived (1 patch, off by default, opt in with
   `--archived`).
+- **Build 2801 (`2026122801`) is the current default build since 2026-12-31**
+  (`DEFAULT_ID = "2801"` in `mods/clientside/src/builds.py`; `--build 2301`
+  selects the previous build). The 2801 pin tables are
+  `docs/builds/2801/pins-*.md`, the native hook tables
+  `docs/builds/2801/native-hooks-*.md`, the cave map
+  `docs/builds/2801/caves.md` and the ladder record
+  `docs/builds/2801/verification.md`. Launcher counts on 2801: `--native-mods
+  all`: 131 patches from 21 mod(s), 54 native hooks from 23 mods (49 from 22 until the hub_preview port on 2026-12-31); default
+  launch: 138 patches, 15 hooks from 10 mods; `--no-native`: 162 patches. Only
+  `v-trigger` is skipped.
 - Memory patching is the default: the installed executable is read, never
   modified, and the patches are applied to the suspended child's mapped image.
 
@@ -177,6 +187,33 @@ two consecutive branches between gate-13 and gate-16 in the same deny chain
 (`[0x6EE0]!=1`, `[0x4AF8]==0`), with the same 9/9/9-byte spacing as the 2001
 cluster - not a guess.
 
+### Build 2801 (`2026122801`)
+
+`BUILDS["2801"]` in `unlock_1207.py`, same 25 patches (7 dispatcher gates,
+16 creative-inventory gates, 2 hard denies; full rows in
+`docs/builds/2801/pins-unlock.md`). Fields: creative `0xD814`, creative latch
+`0xD815`, operator flag `0xD817`, creative gate tail `0xD818`, time permission
+`0x3DEA`, mirror capability `0x40C8`, home discriminant `0x40D0`, test owner
+`0xB4D0` (neighbours `0xB4D1`/`0xB4D3`), fly capability `0x1C299`, fly toggle
+`0x1C29A`, creative gate 4/5/6/7/14/15 fields `0x77A8`/`0xB758`/`0x4300`/`0x4320`/`0x42F8`/`0x3C58`.
+
+| patch | VA | original | replacement |
+|---|---|---|---|
+| `operator-block-creative` | `0x1404B05E8` | `75 48` | `90 90` |
+| `operator-block-flag` | `0x1404B05F1` | `74 3F` | `90 90` |
+| `day-night-creative` | `0x1404B0BAA` | `74 2E` | `EB 2E` |
+| `time-weather-mode` | `0x1404B0BD8` | `74 2D` | `90 90` |
+| `time-weather-permission` | `0x1404B0BE1` | `75 24` | `90 90` |
+| `visit-mirror` | `0x1404B0E02` | `0F 84 CB 21 00 00` | 6 x `90` |
+| `local-dispatch-in-test-realm` | `0x1404B0C01` | `0F 84 D8 00 00 00` | `E9 D9 00 00 00 90` |
+| `creative-inventory-gate-1..16` | `0x140523DCE`, `-2 0x140523DDB`, `-3 0x140523DE8`, `-4 0x140523DF5`, `-5 0x140523E05`, `-6 0x140523E15`, `-7 0x140523E25`, `-8 0x140523E2E`, `-9 0x140523E37`, `-10 0x140523E4C`, `-11 0x140523E5B`, `-12 0x140523E6A`, `-13 0x140523E75`, `-14 0x140523E7E`, `-15 0x140523E87`, `-16 0x140523E90` | branches to deny `0x140523EA5` NOPed; gate-12 `75 0B` -> `EB 0B` |
+| `creative-inventory-hard-deny-1` | `0x140523EFC` | `74 A7` | `90 90` |
+| `creative-inventory-hard-deny-2` | `0x140523EE5` | `48 BA 01 00 58 01 82 00 00 00` | `48 BA 00 00 58 01 82 00 00 00` |
+
+The creative inventory function is `0x140523D50` (deny block `0x140523EA5`,
+catalogue `0x1437199B0`, 815 entries, bound `0x2F4`); the dispatcher is
+`0x1404B0020` (`0x1404B0020..0x1404B35A9`).
+
 ## `test-realm` - `/test` owner gate (unverified)
 
 Version 0.1.0, 1 patch:
@@ -203,6 +240,12 @@ This mod is kept separate because the switch saves, swaps and restores realm
 state locally and its return path has never been exercised in a real client.
 It is included in the default set, but use it only with a throwaway profile.
 
+Build 2801 (`2026122801`): `/test` handler `0x1401F13A0`, gate `0x1401F13B0`
+(`75 14` -> `90 90`), owner byte `client+0xB4D0`. The 2801 PBTEST pong compare
+is `0x14048F6CC` (`48 B9 04 00 54 53 45 54 42 50 48 39 C8` -> `48 89 C1 48 C1
+E9 08 81 F9 00 54 53 45`), its `je` target `0x140492F48` reaches `mov byte
+[rax+0xB4D0],1` at `0x140492F4D`; the PBTIER compare follows at `0x14048F6DF`.
+
 ## `v-trigger` - experimental `/v` trigger
 
 Version 0.3.0, 2 patches. The stub uses PE header slack at file offset `0x318`
@@ -228,6 +271,12 @@ Native: `v_trigger.vanish` (`Entry::Jmp` at `0x14006CF7C`, opt-in with
 continuation with `Action::Skip` (the displaced `je` is a relative branch and
 cannot be replayed by the continuation sled) and reads the hook-site `rsp`
 from `JmpContext` for the message buffer.
+
+Build 2801 (`2026122801`): not ported. No 2801 table or manifest exists
+(`manifest/v_trigger.json` is `"builds": ["1602"]`); the 1602 site
+`0x14006CF7C` has no evidenced 2801 twin, and `v-trigger` is the only mod the
+2801 launcher skips (`docs/builds/2801/native-hooks-native-b.md`,
+`docs/builds/2801/native-constants-native-b.md` section `v_trigger`).
 
 ## `tp-command` - coordinate and player-name teleport without a client gate
 
@@ -292,6 +341,20 @@ three-token form and otherwise continues at `0x14007898B`; an empty line goes
 to the epilogue. The 2103 coordinate stub stops after the third token, so a
 fourth token is ignored exactly like the stub.
 
+Build 2801 (`2026122801`): hook `0x14008A3A2` (`48 85 D2 0F 84 5D 04 00 00`,
+patch `E9 19 BB 80 03 90 90 90 90 90`, resume `0x14008A3AB`, epilogue
+`0x14008A808`) in chat-submit `0x14008A310` (frame `0x698`); stub `0x143D3B800`
+(`reloc_tail` + 0, 236 bytes), player-stub `0x143895EC0` (`rdata_tp_player_stub`
++ 0, 174 bytes), player-data `0x143A18FD0` (`rdata_tp_player_data` + 0, 41
+bytes; that cave family shrank `0x130 -> 0x30`). Teleport routine `0x14008D080`,
+printer `0x1403C5F60`, max-health getter `0x1401084A0`. Client fields: position
+`0x1BC50`, previous `0x1BC5C`, velocity `0x1BC68`, health `0x1BCAC`, dead
+`0x1BD14`, realm kind `0x40D0`, realm key ptr/len `0x40E0`/`0x40E8`, fly
+capability/toggle `0x1C299`/`0x1C29A`; DeathOrigin position `0x100B8`, realm
+len/ptr `0x10090`/`0x10098`. The 2801 chat function keeps the client in `rbx`
+(2301: `[rsp+0x70]`); the native `tp_command.chat` uses slot
+`PEBBLE_TP_COMMAND_CLIENT_SLOT = 0x28` (`JmpContext::rbx`).
+
 ## `god-mode` - `.godmode`/`.god` damage immunity and `.heal`
 
 Version 0.4.0, 3 patches sharing one 412-byte stub at `0x142B8E910` in the
@@ -354,6 +417,19 @@ displaced `lea rax,[rsp+0x190]`, a consumed command skips to `0x140078DE8`).
 The `stub` patch stays - it owns the flag byte `0x143463CAB` and the
 `local-row-godmode/god/heal` rows the native hooks do not replace.
 
+Build 2801 (`2026122801`): stub `0x142DCD850` (`text_padding` `0x142DCD4D0` +
+`0x380`, 417 bytes = `0x1A1`, flag at `+0x19B` = `0x142DCD9EB`, written by VA
+in memory mode: the stub lies in the mapped zero tail of `.text`); chat-hook
+`0x14008A466` (`48 8D 84 24 A0 01 00 00`, `lea rax,[rsp+0x1a0]`, patch
+`E9 E5 33 D4 02 90 90 90 90`, resume `0x14008A46E`, store `[rsp+0x420]`,
+epilogue `0x14008A808`); damage-hook `0x1403AA330` (`41 57 41 56 41 55`,
+patch `E9 57 36 A2 02 90`, resume `0x1403AA336`, frame `0x2D8`); local rows
+`0x14372DE5C` / `0x14372DE6C` / `0x14372DE7C` (`rdata_padding`
++0/+0x10/+0x20). Fields: health `0x1BCAC`, realm kind `0x40D0`, dead
+`0x1BD14`, position `0x1BC50`; max-health getter `0x1401084A0`, printer
+`0x1403C5F60`. Native `god_mode.damage` / `god_mode.chat` use client slot
+`0x28` for the chat hook.
+
 ## `back-command` - `.back` and `.kill`
 
 Version 0.1.0, 3 patches: a stub in the zero `.rdata` padding at
@@ -403,6 +479,19 @@ chosen target. The `.kill` frame writes the damage arguments at
 frame used `0x20`/`0x28`). The stub, its data and the `local-row-back/kill` rows
 stay Python.
 
+Build 2801 (`2026122801`): chat-hook `0x14008A3BF` (`84 C0 0F 85 41 04 00 00`,
+patch `E9 AF A1 92 03 90 90 90 90`, resume `0x14008A3C7`, epilogue
+`0x14008A808`); stub `0x1439B4573` (`rdata_back_stub` + 0, 707 bytes), data
+`0x143895E00` (`rdata_back_data` + 0, 182 bytes); local rows `0x14372DE8C` /
+`0x14372DE9C`; damage entry `0x1403AA330` (resume `0x1403AA336`); shared
+handler router `0x143D05E64`; printer `0x1403C5F60`. Fields: DeathOrigin
+position `0x100B8`, realm len/ptr `0x10090`/`0x10098`, third word `0x100A0`;
+current realm `0xFD00`/`0xFD20`/`0xFD28`; position `0x1BC50`, previous
+`0x1BC5C`, velocity `0x1BC68`, health `0x1BCAC`, hurt cooldown `0x1BCB4`,
+dead `0x1BD14`, fly capability/toggle `0x1C299`/`0x1C29A`, realm kind
+`0x40D0`. Native `back_command.chat` at `0x14008A3BF` uses client slot
+`0x28` (`JmpContext::rbx`).
+
 ## `no-splash` - hide the native "Loading Pebble…" startup window
 
 Version 0.1.0, 1 patch, no stub:
@@ -441,6 +530,11 @@ Build 2103 (`2026122103`): the 2001-style startup dialog again, `mov r9d,
 `41 B9 00 00 80 80`). The 0x60 bytes around the instruction are byte-identical
 to the 2001 site (only the call targets differ), and the original is unique in
 the 2103 image. The patch is exactly 6 bytes over a 6-byte original.
+
+Build 2801 (`2026122801`): `hide-splash-window` at `0x141E412D6`, original
+`41 B9 00 00 80 90`, replacement `41 B9 00 00 80 80` (function
+`0x141E41200..0x141E419C3`; `CreateWindowExW(0x88, ..., 0x90800000, ...)`,
+`docs/builds/2801/pins-unlock.md`).
 
 ## `slash-prefix` - `/` as the custom-command prefix
 
@@ -602,6 +696,65 @@ The Hall spawn default is `70.7053, 65.0, 64.4698`. `load_hall_spawn()` reads
 `_re/state/hall/spawn.json` when available and bakes the coordinates into the
 helper at `helper+0x300`.
 
+**Build 2801** (`BUILDS["2801"]`, `_H2801` in `slash_prefix_1207.py`, full rows
+in `docs/builds/2801/pins-slash.md`): the 2301 chat chain moved as one block by
+`+0x114A0` (`chat-submit 0x140078E70 -> 0x14008A310`); routing function
+`0x140049BB0..0x1400540D4 -> 0x140056BE0..0x1400655C8`; dispatcher
+`0x1403FF380 -> 0x1404B0020`; printer `0x14032B0A0 -> 0x1403C5F60`; epilogue
+`0x140079368 -> 0x14008A808`; mode apply `0x14038DE80 -> 0x140434600`;
+`/clearchat` string `0x1426F2339 -> 0x142EA29D9`.
+
+| anchor | 2801 VA | note |
+|---|---:|---|
+| `HOOK` / `RESUME` | `0x14008A38D` / `0x14008A392` | `e8 0e 1d a8 01` (`call 0x141B0C0A0`) |
+| `REPLACE_HOOK` / `REPLACE_RESUME` | `0x14008A3AB` / `0x14008A3B1` | `48 89 C6 48 89 D7` |
+| `CHAT_PATH` | `0x14008A466` | `48 8D 84 24 A0 01 00 00` (`lea rax,[rsp+0x1a0]`, 2301 `+0x190`) |
+| `DECLINE_MARK_HOOK` / resume | `0x14008A46E` / `0x14008A476` | `48 89 84 24 20 04 00 00` |
+| `EPILOGUE` | `0x14008A808` | 2301 `0x140079368` |
+| `DISPATCHER` / `DISPATCH_REPLAY` | `0x1404B0020` / `0x1404B0026` | call at `0x14008A3BA` |
+| `ROUTE_HOOK` / `ROUTE_COMMAND` / `ROUTE_CHAT` | `0x14005A964` / `0x14005A96F` / `0x14005ABE1` | `41 80 3C 24 2F 0F 85 72 02 00 00`; text pointer in `r12` (2301 `r14`); `ROUTE_COMMAND = hook + 0xB` |
+| `DECLINE_CALL_HOOK` | `0x14005A978` | `e8 93 f9 02 00` (`call 0x14008A310`) |
+| `SEND_HOOK` / `SEND_RESUME` | `0x14005F3C9` / `0x14005F3D0` | `80 BF 98 E3 00 00 00` (`cmp byte [rdi+0xe398],0`) |
+| `DECLINE_CLEANUP` / `SEND_CLEANUP` | `0x14005F673` | |
+| `TICK_HOOK` / `TICK_RESUME` | `0x1403E629D` / `0x1403E62A4` | sim tick `0x1403D5970..0x140413049` |
+| local scan / miss router / local table / shared router / helper data | `0x143ACD9D0` / `0x143ACDA44` / `0x14372DE5C` / `0x143D05E64` / `0x14372DECC` | `pdata_padding` +0x70 / +0xE4, `rdata_padding`, `xdata_padding` +0x80, `rdata_padding` +0x70 |
+
+Client fields: realm `0x40D0`, realm key ptr/len `0x40E0`/`0x40E8`, position
+`0x1BC50`, previous `0x1BC5C`, velocity `0x1BC68`, yaw `0x1BC74`, pitch
+`0x1BC78`, spawn `0x1BD6C`/`0x1BD74`, respawn `0x1BB1C`/`0x1BB24`, coins
+`0x19B50`, fly cap/toggle `0x1C299`/`0x1C29A`, flying byte `0x1BD13`, packer
+`0x140299EA0`, variant `0x7A`; chat-channels latch `0xE398`, pose-motion latch
+`0xE1C2`.
+
+Deliberate differences from the 2301 stub:
+
+1. The routing stub is `0x13` bytes (`mov al,[r12]`, `41 8A 04 24`) instead of
+   `0x12`: on 2801 the text pointer travels in `r12` (2301 `r14`) and the length
+   in `rbx` (2301 `r15`), and the `cmp` is one byte longer, so
+   `ROUTE_COMMAND = hook + 0xB`. Helper piece 1 therefore starts at
+   `xdata_padding + 0xAD` (`0x143D05E91`).
+2. The decline-mark stub uses the 2801 chat-submit frame slots `[rsp+0x1a0]` /
+   `[rsp+0x1a8]` and replays the 2801 displaced store `[rsp+0x420]` (2301
+   `[rsp+0x190]` / `[rsp+0x198]` / `[rsp+0x3c0]`); the decline-call stub restores
+   the length into `rbx` (2301 `r15`) - `_H2801["DECLINE_TEXT_SLOT"]`,
+   `["DECLINE_LEN_SLOT"]`, `["DECLINE_LEN_REGISTER"]`
+   (`docs/builds/2801/verification.md`).
+
+Sections whose stubs are written by VA in memory mode (`mapped`): the main stub
+(0x7E bytes at `0x143D05DE4`) reaches past the `0x1C` file-backed bytes of
+`.xdata` into the mapped page tail; the local-command scan in `.pdata`
+(`0x143ACD9D0`, `0x30` file-backed bytes) and `spawn-helper-4` in `.data`
+(`0x142E687C0`, `0x90` file-backed bytes) do the same. `build_pbmod` marks them
+`mapped: True`; `pbmod._patch_offset` reports `virtual_tail`. Other 2801 cave
+sites: stub `0x143D05DE4`, spawn-stub `0x143D0C2FC`, gold-stub `0x143D0C35C`,
+chat-route-stub `0x143D05E7E`, decline-mark-stub `0x143D3B61C`,
+decline-call-stub `0x143D3B654`, dispatch-decline-stub `0x143D0D1D0`,
+worldedit-stub `0x143D1C580`, slash-we-replace `0x143D3BB38`, hub-trampoline
+`0x143D3BBAA`, clear-stub `0x143D3BAB0`, spawn-helper-0..10 as listed in
+`docs/builds/2801/pins-slash.md`. Native `slash_prefix.router` is at
+`0x14008A3AB`, `slash_prefix.tick` at `0x1403E629D`
+(`docs/builds/2801/native-hooks-slash.md`).
+
 ## `tpa-unlocker` - Magic Mirror gates for `/tpa`, `/visit`, `/home`, friends panel
 
 Version 1.2.0, 6 patches, no stub. The mirror capability is `client+0x8568`
@@ -661,6 +814,18 @@ The `/visit` helper gate at `0x1401055FD`, the friends-panel `movzx` at
 shape as the 2001 trio. The `/visit` dispatcher gate is `0x140400E6D` in the
 creative-unlocker table.
 
+Build 2801 (`2026122801`): mirror capability `client+0x40C8`, home mirror state
+`client+0x40D0`.
+
+| patch | VA | original | replacement |
+|---|---|---|---|
+| `tpa-mirror-gate` | `0x140133EFE` | `74 0A` | `90 90` |
+| `tpa-send-helper-mirror-gate` | `0x140134412` | `75 18` | `EB 18` |
+| `visit-helper-mirror-gate` | `0x1401345BD` | `80 B9 C8 40 00 00 01 75 22` | 9 x `90` |
+| `home-mirror-gate` | `0x1404B1FA5` | `74 18` | `EB 18` |
+| `friends-panel-mirror-flag` | `0x1404C0F19` | `0F B6 B8 C8 40 00 00` | `BF 01 00 00 00 90 90` |
+| `friends-panel-mirror-gate` | `0x1404C385B` | `80 B8 C8 40 00 00 00` | `80 B8 C8 40 00 00 FF` |
+
 ## `pose-motion` - always emit `pose_motion`
 
 Version 0.1.0, 1 patch:
@@ -687,6 +852,11 @@ the motion path calls the packer `0x14022C260` and uses variant `0x60`, the
 bare path uses `0x5F`. Still redundant with a server that answers the `PBMOTN`
 record, so the mod keeps the same status.
 
+Build 2801 (`2026122801`): `pose-motion-branch` at `0x1404AFE14` (`74 2A` ->
+`90 90`) in pose builder `0x1404AFBC0..0x1404AFF60`; latch `client+0xE1C2`
+(2301 `0x10FD2`), packer `0x140299EA0`, variant `0x7A`
+(`docs/builds/2801/pins-slash.md`).
+
 ## `chat-channels` - channel-aware chat send
 
 Version 0.1.0, 1 patch:
@@ -712,6 +882,10 @@ builds tag `0x4C` with the channel flags from `client+0x18A93`/`0x18A94`.
 Build 2103: latch `client+0xC969` (`cmp byte [rdi+0xC969],0` at `0x14004F083`)
 and branch `0x14004F08A` (`0F 84 51 22 00 00`, `je 0x1400512E1`). Same
 fall-through channel-flag path as 2001.
+
+Build 2801 (`2026122801`): `channel-chat-send-branch` at `0x14005F3D0`
+(`0F 84 EC 34 00 00` -> 6 x `90`), latch `client+0xE398` (2301 `0x112A2`)
+(`docs/builds/2801/pins-slash.md`).
 
 ## `styled-chat-format` - colored `Name >> Text` styled chat
 
@@ -831,6 +1005,22 @@ every name up to 22 characters drew in full, 23 and 24 lost exactly their last
 glyph, by code points not bytes or width), then the entries read back from
 memory: `{cap 0x16, len 0x16}` for every long name.
 
+**Build 2801** (`BUILDS["2801"]`, full rows in
+`docs/builds/2801/pins-styled.md`): hook `0x1404344CB` (native `Entry::Call` at
+`0x1404344C6`) in `0x140434280..0x1404345F2`, chat Vec
+`client+0x1A970/0x1A978/0x1A980`, alloc `0x14228F830` / dealloc `0x14228F840` /
+realloc `0x14228F850` (`-> 0x142D43E10` / `0x142D43E80` / `0x142D43EB0`),
+color-parse `0x14216BDA6` (`75 18` -> `EB 18`), gradient style hook
+`0x141A366BE` (original `C7 44 24 70 00 00 00 00`, resume `0x141A366C6`, style
+byte `[rsp+0x1F0]`), gradient color hook `0x14083B986` (`C6 44 24 2E FF`,
+resume `0x14083BA04`), selector `0x142E687BF` (`data_padding` + 0x4F), gradient
+code `0x143895B3F`, printer copy hook `0x1403C616F`, trampoline `0x143748942`,
+stub `0x1437453C8`, stub-extra `0x1437457B8`. The four from-name cap patches
+are at `0x140484BD3`, `0x140484983`, `0x14048501D`, `0x140485D4A` (limiter
+`0x14169BE60`; `name-limit-4` disp `0x3D00`, 2301 `0x420`). Style write slot
+`0x70` (2301 `0x68`). Native `styled_chat_format.format` is at `0x1404344C6`,
+resume `0x1404344CB` (`docs/builds/2801/native-hooks-styled.md`).
+
 ## `summon-1602` - client-side `/summon <mob|critter>`
 
 Version 0.2.0, 3 patches. The 461-byte stub is in `.rdata` at
@@ -889,15 +1079,29 @@ stub (`0x142EC3C68`); there is no chat-chain hook to re-pin like the 1602
 the slash-prefix chain (its scan/router stubs are still Python), so it stays
 Python until that chain is ported as a whole.
 
+**Build 2801** (`BUILDS["2801"]`, `_values_2801`, `_make_table_2801`,
+`_STUB_2801`; full rows in `docs/builds/2801/pins-styled.md`): 4 patches -
+`stub` at `0x1437455E8` (`rdata_block` + 0x257, 460 bytes), `name-table` at
+`0x14372E243` (`rdata_summon_table` + 0xB, 373 bytes), `local-row-summon` at
+`0x14372DEAC` (`rdata_padding` + 0x50), `local-row-s` at `0x14372DEBC` (+0x60).
+Spawner `0x1411BAC70`, send/queue `0x141514A50` (message `0x150` bytes),
+critter spawner `0x14213D410`, container `0x4C0`, registry `0x10AF0`, position
+`0x1BC50`, connection `0x3EC0`, critter manager `0x19B68`, ping discriminant
+`0x85` (2301 `0x69`), name table encodes `0x80 | (kind + 0x3f)` for critters.
+Native `summon_1602.dot_s` is parked on 2801 (`manifest/summon_1602-2801.json`
+has no hook address; `--native-mods all` skips it).
+
 ## `summon-unlocker` - obsolete 1207 mod
 
 The 1207 `summon-unlocker` (`summon_unlock_1207.py`, still pinned to the 1207
-hash) is not in `default_mods`; it was replaced by `summon-1602`.
+hash) is not in `default_mods`; it was replaced by `summon-1602`. It has no
+2801 table.
 
 ## Archived: `full-illumination` - Hall-only terrain illumination
 
 Archived and disabled by default: no longer in `build_pbmod.default_mods`; use
-`--archived` (or `build_pbmod --archived`) to opt in.
+`--archived` (or `build_pbmod --archived`) to opt in. The 2801 sources carry no
+2801 table for it (not yet harvested).
 
 Version 0.1.0, 1 patch: a 161-byte in-place WGSL text replacement at
 `0x1425F6FAB` in `.rdata`. The replacement has exactly the same length, so no
@@ -1003,5 +1207,50 @@ name `+0x40/+0x48`). Death/realm fields for `/back`: DeathOrigin record
 `0x19648` (realm tag/len `+0x10` = `0x19658`, pointer `+0x18` = `0x19660`),
 current realm Option `0xEB50` (key pointer `+0x20` = `0xEB70`, key length
 `+0x28` = `0xEB78`).
+
+## Build 2801 (port status of the command family)
+
+Build `2026122801` (`bd189af2a4daf80ffc9438abb5ca89fd76e6cafe72d05a10aeab9f0f7aa7d8d2`,
+64,183,808 bytes, image base `0x140000000`, PE timestamp 1798602158) is the
+**current default build** since 2026-12-31 (`DEFAULT_ID = "2801"`, `--build
+2301` selects the previous build). Every mod with a 2301 table has a 2801 table
+(only `v-trigger` is skipped). Launcher counts, from
+`docs/builds/2801/verification.md`: `--native-mods all`: **131 patches from 21
+mods, 54 native hooks from 23 mods (49 from 22 until the hub_preview port on 2026-12-31)**; default launch: **138 patches, 15 hooks
+from 10 mods**; `--no-native`: **162 patches**. `caves 2801: 23
+runtime-verified, 0 proposed`.
+
+| mod | 2801 table | 2801 notes |
+|---|---|---|
+| `slash-prefix` | yes | hook `0x14008A38D` in chat-submit `0x14008A310..0x14008CA0D`; routing function `0x140056BE0..0x1400655C8`; dispatcher `0x1404B0020`; printer `0x1403C5F60`; local scan `0x143ACD9D0`; local table `0x14372DE5C`. Deliberate differences: routing stub `0x13` bytes with the text pointer in `r12` and `ROUTE_COMMAND = hook + 0xB`; decline stubs on the 2801 frame `[rsp+0x1a0]`/`[rsp+0x1a8]`/`[rsp+0x420]` with the length restored into `rbx`; main stub, local scan and `spawn-helper-4` written by VA in memory mode (`mapped`). See the `slash-prefix` section and `docs/builds/2801/pins-slash.md` |
+| `tp-command` | yes | hook `0x14008A3A2`, stub `0x143D3B800`, player-stub `0x143895EC0`, player-data `0x143A18FD0`, teleport `0x14008D080`; native `tp_command.chat` uses slot `0x28` (`rbx`) |
+| `god-mode` | yes | stub `0x142DCD850` (flag `0x142DCD9EB`), chat-hook `0x14008A466`, damage-hook `0x1403AA330`, local rows `0x14372DE5C/6C/7C`, max-health `0x1401084A0` |
+| `back-command` | yes | chat-hook `0x14008A3BF`, stub `0x1439B4573`, data `0x143895E00`, local rows `0x14372DE8C/9C`; shared router `0x143D05E64` |
+| `creative-unlocker` | yes | 25 patches: dispatcher gates at `0x1404B05E8..0x1404B0C01`, creative inventory `0x140523D50` (deny `0x140523EA5`, catalogue `0x1437199B0`, 815 entries), gates 1..16 at `0x140523DCE..0x140523E90`, hard denies `0x140523EFC` / `0x140523EE5` |
+| `test-realm` | yes | gate `0x1401F13B0` (`75 14` -> `90 90`), handler `0x1401F13A0`, owner `client+0xB4D0`, pong `0x14048F6CC` |
+| `tpa-unlocker` | yes | 6 patches at `0x140133EFE`, `0x140134412`, `0x1401345BD`, `0x1404B1FA5`, `0x1404C0F19`, `0x1404C385B`; capability `0x40C8`, home state `0x40D0` |
+| `pose-motion` | yes | branch `0x1404AFE14`; latch `0xE1C2`, packer `0x140299EA0`, variant `0x7A` |
+| `chat-channels` | yes | branch `0x14005F3D0`; latch `0xE398` |
+| `styled-chat-format` | yes | hook `0x1404344CB` (native call `0x1404344C6`), color-parse `0x14216BDA6`, gradient hooks `0x141A366BE`/`0x14083B986`, allocators `0x14228F830/840/850`, name-limit 1..4 `0x140484BD3`/`0x140484983`/`0x14048501D`/`0x140485D4A` |
+| `summon-1602` | yes | stub `0x1437455E8`, name-table `0x14372E243`, local rows `0x14372DEAC`/`0x14372DEBC`; spawner `0x1411BAC70`, queue `0x141514A50`; native `summon_1602.dot_s` parked |
+| `no-splash` | yes | `hide-splash-window` `0x141E412D6` |
+| `v-trigger` | no | skipped (1602-only manifest, no evidenced 2801 twin) |
+| `auto-reconnect` | yes | `retry-never-expires` `0x140475317`, `disconnect-never-expires` `0x140497206` (`docs/builds/2801/pins-unlock.md`) |
+
+2801 anchors for these mods: chat-submit `0x14008A310` (range
+`0x14008A310..0x14008CA0D`), epilogue `0x14008A808`, dispatcher
+`0x1404B0020`, routing function `0x140056BE0..0x1400655C8`, printer
+`0x1403C5F60`, local scan `0x143ACD9D0`, local table `0x14372DE5C`, teleport
+`0x14008D080`, max-health `0x1401084A0`, damage/death `0x1403AA330`. 2801
+client fields: position `0x1BC50`, previous `0x1BC5C`, velocity `0x1BC68`, yaw
+`0x1BC74`, pitch `0x1BC78`, spawn `0x1BD6C`/`0x1BD74`, respawn
+`0x1BB1C`/`0x1BB24`, realm kind `0x40D0`, realm key ptr/len
+`0x40E0`/`0x40E8`, coins `0x19B50`, fly capability/toggle
+`0x1C299`/`0x1C29A`, health `0x1BCAC`, hurt cooldown `0x1BCB4`, dead
+`0x1BD14`, inventory `0x19750` (size `0x418`), mob registry `0x10AF0`, mob
+record stride `0x390`, actor record stride `0x2C8`, mob Vec container / ptr /
+len `0x4C0` / `0x4D8` / `0x4E0` (unchanged). Every pin and its evidence is in
+`docs/builds/2801/pins-*.md`, `native-hooks-*.md` and
+`native-constants-*.md`.
 
 

@@ -1,12 +1,19 @@
 # Client offsets and re-harvesting
 
 Address map for the clientside mods and the documented RE catalogues, plus the
-procedure for re-deriving every anchor after a Pebble update. All addresses in
-this file are **image-base VAs** for build `2026121602` (`Pebble.exe`, image base
-`0x140000000`, SHA-256
+procedure for re-deriving every anchor after a Pebble update.
+
+> **Current build (since 2026-12-31): 2801 (`2026122801`)** is the default build
+> (`DEFAULT_ID = "2801"` in `mods/clientside/src/builds.py`). Its addresses,
+> client-field shifts and Hub-mod fields are in
+> [`## Build 2801 offsets`](#build-2801-offsets) below; 2301 stays registered and
+> fully ported (`--build 2301`).
+
+All addresses in the 1602 baseline sections are **image-base VAs** for build
+`2026121602` (`Pebble.exe`, image base `0x140000000`, SHA-256
 `ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`,
-45,645,824 bytes). Mod filenames still end `*_1207.py`, but their patchers and
-constants now target this build.
+45,645,824 bytes). Mod filenames still end `*_1207.py`; per-build tables select the
+constants (`BUILDS` / `builds.py`).
 
 ASLR is enabled (`DllCharacteristics = 0x160`: `DYNAMIC_BASE` and
 `HIGH_ENTROPY_VA`), so a runtime patch must use the RVA/VA with the loaded image
@@ -26,8 +33,10 @@ region listed below was read and is zero.
 The per-build cave map (every stub/cave family with its 1602 and 2001 address)
 lives in `mods/clientside/src/caves.py`; [UPDATING.md](UPDATING.md#the-2001-cave-map)
 renders the 2001 table. The build registry (SHA-256 -> build id) is
-`mods/clientside/src/builds.py`. Builds other than 1602 are not ported yet, so
-every address below is still the 1602 one.
+`mods/clientside/src/builds.py`. Builds 1602, 2001, 2103, 2301 and 2801 are
+registered, and **2801 is the current default** (`DEFAULT_ID = "2801"`). The 1602 /
+2001 / 2103 / 2301 sections below are kept as history; the current build's layout
+is [`## Build 2801 offsets`](#build-2801-offsets).
 
 | Section | VA | VirtualSize | RawSize | RawPtr | Cave VA | Spare |
 |---|---|---:|---:|---:|---:|---:|
@@ -490,11 +499,440 @@ the runtime audit).
 | mob registry | 0xF820 | OPEN | pending the hub-mod port |
 | NPC actor vector | 0x18868/70/78 | OPEN | not read by the current mod roster |
 
+## Build 2801 offsets
+
+> Derived from the 2801 exe SHA-256 `bd189af2...`, 2026-12-31. **2801 is the
+> default build since 2026-12-31** (`DEFAULT_ID = "2801"` in
+> `mods/clientside/src/builds.py`); 2301 stays registered and fully ported
+> (`--build 2301`).
+
+Build `2026122801`: `Pebble.exe` 64,183,808 bytes, image base `0x140000000`,
+SHA-256 `bd189af2a4daf80ffc9438abb5ca89fd76e6cafe72d05a10aeab9f0f7aa7d8d2`,
+PE timestamp 1798602158 (2026-12-30 03:42:38 UTC). A plain launch takes the
+updater copy
+`C:\Users\User\AppData\Roaming\Pebble\updates\2026122801\Pebble\Pebble.exe`
+(working copy
+`C:\Users\User\AppData\Local\Temp\opencode\Pebble-2801\Pebble\Pebble.exe`;
+release zip `C:\Users\User\Downloads\Pebble-Windows-x64_2026122801.zip`).
+
+Sources: the cave map [`docs/builds/2801/caves.md`](../builds/2801/caves.md), the
+2301 -> 2801 displacement audit
+[`docs/builds/2801/offsets.md`](../builds/2801/offsets.md) (`_re/offset_drift.py`,
+20,402 aligned function pairs, 3,499,454 instructions, 4,388 distinct old
+displacements; JSON `_re/offset_drift_2801.json`), the ladder record
+[`docs/builds/2801/verification.md`](../builds/2801/verification.md), and the
+per-group pin / hook / constant tables `docs/builds/2801/pins-*.md`,
+`native-hooks-*.md` and `native-constants-*.md`. Every 2801 address below is
+quoted from those files with its evidence.
+
+### PE layout (2801)
+
+From [`docs/builds/2801/caves.md`](../builds/2801/caves.md) ("Section spares of
+the 2801 image", lines 45-57). `SizeOfImage = 0x3D3C000` (last section `.reloc`
+at `0x143D1D000` + VirtualSize `0x1E61C`, page-aligned end `0x143D3C000`),
+`SizeOfHeaders = 0x400`, PE timestamp 1798602158 (2026-12-30 03:42:38 UTC).
+
+| Section | VA | VirtualSize | RawSize | spare / notes |
+|---|---:|---:|---:|---|
+| `.headers` | `0x140000318` (slack) | - | - | `0xE8` spare; `0x140000318..0x140000400`, SizeOfHeaders `0x400` |
+| `.text` | `0x140001000` | `0x2DCC4D0` | `0x2DCC600` | `0x130 + 0xA00` tail; zero run `0x142DCD4D0..0x142DCE000` (`0xB30`) |
+| `.data` | `0x142DCE000` | `0x9A770` | `0x9A800` | `0x90 + 0x800` tail; zero run `0x142E68761..0x142E69000` |
+| `.rdata` | `0x142E69000` | `0xBAFFD0` | `0xBB0000` | `0x30`; raw end = mapped end `0x143A19000`; many zero runs |
+| `.pdata` | `0x143A19000` | `0xB4960` | `0xB4A00` | `0xA0 + 0x600` tail; zero run starts at `0x143ACD960` |
+| `.xdata` | `0x143ACE000` | `0x237DE4` | `0x237E00` | `0x1C + 0x200` tail; zero run `0x143D05DE1..0x143D06000` |
+| `.bss` | `0x143D06000` | `0x640` | `0` | page `0x1000`; mapped zero, no raw data |
+| `.idata` | `0x143D07000` | `0x52FC` | `0x5400` | `0x104 + 0xC00` tail; zero run `0x143D0C2FA..0x143D0D000` |
+| `.tls` | `0x143D0D000` | `0x10` | `0x200` | `0x1F0`; zero run covers the whole page |
+| `.rsrc` | `0x143D0E000` | `0xE580` | `0xE600` | `0x80`; zero run continues to page end (`0xA80`) |
+| `.reloc` | `0x143D1D000` | `0x1E61C` | `0x1E800` | `0x1E4 + 0x800` tail; zero run starts at `0x143D3B61C` |
+
+The 23 cave families and their runtime audit (23 of 23 families read zero) are in
+[`docs/builds/2801/caves.md`](../builds/2801/caves.md),
+[`docs/builds/2801/cave-audit.md`](../builds/2801/cave-audit.md) and
+[`docs/builds/2801/cave-audit-pass1.md`](../builds/2801/cave-audit-pass1.md).
+
+### Relocated anchors (2801)
+
+Every row is 2301 VA -> 2801 VA with the evidence line quoted. The common chat
+block moved by `+0x114A0` (`docs/builds/2801/verification.md:54`, "chat-submit
+function `0x140078E70 -> 0x14008A310` (+0x114A0 as a block)"); other blocks moved
+by different amounts.
+
+| anchor | 2301 VA | 2801 VA | evidence |
+|---|---:|---:|---|
+| chat-submit function | `0x140078E70` | **`0x14008A310`** (range `0x14008A310..0x14008CA0D`, frame `0x5E8 -> 0x698`) | `docs/builds/2801/verification.md:54` "chat-submit function `0x140078E70 -> 0x14008A310` (+0x114A0 as a block)"; `docs/builds/2801/pins-chat-b.md:50` "0x14008A310..0x14008CA0D (`sub_14008a310`, chat-submit)" and "frame `sub rsp,0x698` (2301 `0x5E8`)" |
+| chat text String slot / argument store | `[rsp+0x190]` / `[rsp+0x3c0]` | **`[rsp+0x1a0]` / `[rsp+0x420]`** | `docs/builds/2801/verification.md:55-56` "the text String slot `[rsp+0x190] -> [rsp+0x1a0]`, the argument store `[rsp+0x3c0] -> [rsp+0x420]`" |
+| chat.epilogue | `0x140079368` | **`0x14008A808`** | `docs/builds/2801/pins-slash.md:74` "`EPILOGUE` \| 0x14008a808 \| 2301 `0x140079368`"; `docs/builds/2801/native-hooks-chat.md:44` "`0x14008a808 movaps xmm6,[rsp+0x5f0]`; `+0x114A0` from 2301" |
+| slash-prefix `HOOK` | `0x140078EED` | **`0x14008A38D`** | `docs/builds/2801/pins-slash.md:54` "`e80e1da801` (`call 0x141b0c0a0`)"; `docs/builds/2801/pins-slash.md:65` "`HOOK` \| 0x14008a38d \| `e80e1da801` (`call 0x141b0c0a0` = TRIM)" |
+| chat.trimmer (that call's target) | `0x140B96480` | **`0x141B0C0A0`** | 2301 `docs/tooling/OFFSETS.md:418` "`chat.trimmer` \| 0x1414DC850 \| **0x140B96480** \| call target at the hook"; 2801 `docs/builds/2801/pins-slash.md:54` "`e80e1da801` (`call 0x141b0c0a0`)" |
+| slash-prefix `RESUME` | - | **`0x14008A392`** | `docs/builds/2801/pins-slash.md:66` "`RESUME` \| 0x14008a392" |
+| slash-prefix `REPLACE_HOOK` / `slash_prefix.router` / slash-we-replace-hook | `0x140078F0B` | **`0x14008A3AB`** | `docs/builds/2801/pins-slash.md:39` "`4889c64889d7` \| chat-submit"; `docs/builds/2801/native-hooks-slash.md:14` "`slash_prefix.router` \| 0x140078F0B \| **0x14008A3AB** \| jmp \| `4889c64889d7`" |
+| slash-prefix `REPLACE_RESUME` | - | **`0x14008A3B1`** | `docs/builds/2801/pins-slash.md:68` "`REPLACE_RESUME` \| 0x14008a3b1" |
+| tp_command.chat hook | `0x140078F02` | **`0x14008A3A2`** | `docs/builds/2801/pins-chat.md:72` "original `4885d20f845d040000`; patch `e919bb800390909090` (9 bytes)" |
+| back_command.chat hook | `0x140078F1F` | **`0x14008A3BF`** | `docs/builds/2801/pins-chat.md:81` "original `84c00f8541040000`; patch `e9afa19203909090` (8 bytes)" |
+| god_mode.chat hook | `0x140078FC6` | **`0x14008A466`** | `docs/builds/2801/pins-chat-b.md:50` "`488d8424a0010000` (`lea rax,[rsp+0x1a0]`)" |
+| god_mode.chat resume | - | **`0x14008A46E`** | `docs/builds/2801/pins-chat-b.md:50` "`0x14008a46e mov [rsp+0x420],rax`" |
+| hub_speed.chat hook | `0x140078F1A` | **`0x14008A3BA`** | `docs/builds/2801/pins-znw-style.md:39` "`e8615c4200` (`call 0x1404B0020`)" |
+| dispatcher.entry / dispatch-decline-hook | `0x1403FF380` | **`0x1404B0020`** (range `0x1404B0020..0x1404B35A9`) | `docs/builds/2801/pins-slash.md:36` "`415741564155` \| `0x1404b0020..0x1404b35a9`"; `docs/builds/2801/pins-slash.md:69` "`DISPATCHER` \| 0x1404b0020 \| the call is at `0x14008a3ba`" |
+| dispatcher replay | - | **`0x1404B0026`** | `docs/builds/2801/pins-slash.md:70` "`DISPATCH_REPLAY` \| 0x1404b0026" |
+| routing function | `0x140049BB0..0x1400540D4` | **`0x140056BE0..0x1400655C8`** | `docs/builds/2801/pins-slash.md:79` "Routing function, 2301 `0x140049bb0..0x1400540d4` -> 2801 `0x140056be0..0x1400655c8`:" |
+| `ROUTE_HOOK` / chat-route-hook | `0x14004D230` | **`0x14005A964`** | `docs/builds/2801/pins-slash.md:30` "`41803c242f0f8572020000` \| routing function `0x140056be0..0x1400655c8`"; `docs/builds/2801/pins-slash.md:83` "the text pointer is in `r12` (2301 `r14`)" |
+| `ROUTE_COMMAND` | - | **`0x14005A96F`** | `docs/builds/2801/pins-slash.md:84` "`hook + 0xB` (the `cmp` is one byte longer than on 2301)" |
+| `ROUTE_CHAT` | - | **`0x14005ABE1`** | `docs/builds/2801/pins-slash.md:85` "`ROUTE_CHAT` \| 0x14005abe1" |
+| `DECLINE_CALL_HOOK` / decline-call-hook | `0x14004D243` | **`0x14005A978`** | `docs/builds/2801/pins-slash.md:34` "`e893f90200` \| routing function"; `docs/builds/2801/pins-slash.md:86` "`e893f90200` (`call 0x14008a310`)" |
+| `SEND_HOOK` / `SEND_RESUME` | - | **`0x14005F3C9` / `0x14005F3D0`** | `docs/builds/2801/pins-slash.md:87-88` "`80bf98e3000000` (`cmp byte [rdi+0xe398],0`)" / "`SEND_RESUME` \| 0x14005f3d0" |
+| `DECLINE_CLEANUP` / `SEND_CLEANUP` | - | **`0x14005F673`** | `docs/builds/2801/pins-slash.md:89` "`DECLINE_CLEANUP` / `SEND_CLEANUP` \| 0x14005f673" |
+| chat-channels send branch | `0x14004F42A` | **`0x14005F3D0`** | `docs/builds/2801/pins-slash.md:55` "`0f84ec340000` \| routing function" |
+| chat.printer | `0x14032B0A0` | **`0x1403C5F60`** | `docs/builds/2801/pins-slash.md:75` "`PRINTER` \| 0x1403c5f60 \| 2301 `0x14032b0a0`"; `docs/builds/2801/native-hooks-chat.md:43` "2301/2801 chat-submit both call it; `chat_printer_2801.c`" |
+| slash.mode_apply | `0x14038DE80` | **`0x140434600`** | `docs/builds/2801/pins-slash.md:76` "`MODE_APPLY` \| 0x140434600"; 2301 `docs/tooling/OFFSETS.md:421` "identical prologue" |
+| slash.clearchat_string | `0x1426F2339` | **`0x142EA29D9`** | `docs/builds/2801/pins-slash.md:77` "`CLEARCHAT_STR` \| 0x142ea29d9"; 2301 `docs/tooling/OFFSETS.md:428` "string anchor" |
+| allocator thunks (alloc / dealloc / realloc) | `0x141AE8C60` / `0x141AE8C70` / `0x141AE8C80` | **`0x14228F830` / `0x14228F840` / `0x14228F850`** | `docs/builds/2801/verification.md:66-67` "allocator thunks `0x141AE8C60/C70/C80 -> 0x14228F830/840/850`, printer `0x14032B0A0 -> 0x1403C5F60`, dealloc `0x141AE8C70 -> 0x14228F840`" |
+| allocator thunk targets (alloc / dealloc / realloc) | - | **`0x142D43E10` / `0x142D43E80` / `0x142D43EB0`** | `docs/builds/2801/pins-styled.md:49-51` "`0x14228f830 -> 0x142d43e10` / `0x14228f840 -> 0x142d43e80` / `0x14228f850 -> 0x142d43eb0`" |
+| god_mode.damage / damage-death function | `0x140306950` | **`0x1403AA330`** (range `0x1403AA330..0x1403ACB86`, frame `0x3E8 -> 0x2D8`, resume `0x1403AA336`) | `docs/builds/2801/pins-chat-b.md:51` "0x1403AA330..0x1403ACB86 (0x2856) `sub_1403aa330`"; `docs/builds/2801/pins-chat.md:140` "damage function frame \| 0x3E8 \| 0x2D8 \| `0x1403aa33c sub rsp,0x2d8`" |
+| heal.max_health getter | `0x1400E93F0` | **`0x1401084A0`** | `docs/builds/2801/native-hooks-chat.md:46` "`MAX_HEALTH_VA_2801`; `max_health_candidate_2801.c`; same prologue shape and `sub rsp,0x128` frame" |
+| tp.teleport_routine | `0x14007BBC0` | **`0x14008D080`** | `docs/builds/2801/native-hooks-chat.md:45` "`tp_command.rs` `TELEPORT_VA_2801`; `teleport_2801.c`" |
+| shared handler router / local-command-router | `0x143419F38` | **`0x143D05E64`** (`xdata_padding` `0x143D05DE4` + 0x80) | `docs/builds/2801/pins-chat.md:86-88` "`_SHARED_ROUTER_2801 = 0x143D05E64` (`slash_prefix_1207._H2801["SHARED_ROUTER_ADDRESS"]`, `xdata_padding` 0x143D05DE4 + 0x80)"; `docs/builds/2801/native-hooks-chat.md:48` |
+| slash main stub | `0x143419EB8` | **`0x143D05DE4`** | `docs/builds/2801/pins-slash.md:18` "`xdata_padding` +0" |
+| chat-route-stub | `0x143419F52` | **`0x143D05E7E`** | `docs/builds/2801/pins-slash.md:29` "`xdata_padding` +0x9a" |
+| local-command-scan | `0x14322C400` | **`0x143ACD9D0`** | `docs/builds/2801/pins-slash.md:26` "`pdata_padding` +0x70" |
+| local-miss-router | `0x14322C474` | **`0x143ACDA44`** | `docs/builds/2801/pins-slash.md:27` "`pdata_padding` +0xe4" |
+| look.command hook | `0x14322C45B` | **`0x143ACDA2B`** | `docs/builds/2801/native-hooks-slash.md:59` "`look.command` \| 0x14322C45B \| **0x143ACDA2B** \| `e914000000` \| 0x143ACDA30" |
+| local table (`LOCAL_TABLE_ADDRESS`) | `0x142E392B4` | **`0x14372DE5C`** | 2301 `docs/builds/2301/pins.md:105` "cave slot `rdata_padding` 0x142e392b4 + 0x50"; 2801 `docs/builds/2801/pins-styled.md:90` "`LOCAL_TABLE_ADDRESS 0x14372de5c`" |
+| helper data block | `0x142E39324` | **`0x14372DECC`** | `docs/builds/2801/native-hooks-slash.md:33` "`rdata_padding` + 0x70" |
+| sim tick (fixed-step) | entry `0x14032FCF0` | **`0x1403D5970..0x140413049`** | `docs/builds/2801/native-hooks-znw-style.md:31` "`0x1403D5970..0x140413049` (fixed-step simulation tick)" and "`superflat_plain.quiet_tick` \| 0x14032FCF0"; `docs/builds/2801/pins-slash.md:53` "sim tick `0x1403d5970..0x140413049`" |
+| slash_prefix.tick hook | `0x14034281F` | **`0x1403E629D`** | `docs/builds/2801/pins-slash.md:53` "`498b8f489b0100` \| sim tick `0x1403d5970..0x140413049`"; `docs/builds/2801/native-hooks-slash.md:15` "`498b8f489b0100` (`mov rcx,[r15+0x19b48]`)" |
+| hub_speed.stat hook | `0x14034280D` | **`0x1403E628B`** | `docs/builds/2801/pins-znw-style.md:40` "`f3410f1187f4bc0100` (`movss [r15+0x1BCF4],xmm0`)" |
+| hub_night_vision.hall_effect hook | `0x140342816` | **`0x1403E6294`** | `docs/builds/2801/pins-znw-style.md:35` "`f3410f118ff8bc0100` (`movss [r15+0x1BCF8],xmm1`)" |
+| sprint.speed | `0x140342808` | **`0x1403E6286`** | `docs/builds/2801/native-hooks-slash.md:41` "`e8b59dfdff` (`call 0x1403c0040`)" |
+| sprint.walk | `0x140078301` | **`0x1400897A5`** | `docs/builds/2801/native-hooks-slash.md:42` "`f30f10057b25de02` (`movss xmm0,[rip+0x2de257b]`)" |
+| sprint.fly | `0x1403489CC` | **`0x1403E852D`** | `docs/builds/2801/native-hooks-slash.md:43` "`f30f100d1b9ba902` (`movss xmm1,[rip+0x2a99b1b]`)" |
+| player update function | `0x140377330..0x14037C6A2` | **`0x14041A820..0x14041FEC8`** | `docs/builds/2801/native-hooks-native-b.md:24` "0x14041a820..0x14041fec8 (player update; 2301 0x140377330..0x14037c6a2)"; `docs/builds/2801/native-hooks-znw-flat.md:30` "player-update function entry `0x14041a820..0x14041fec8`" |
+| intro_skip.escape hook | `0x14037A7C4` | **`0x14041CCD7`** | `docs/builds/2801/native-hooks-native-b.md:24` "hook `498b47104885c0` = `mov rax,[r15+0x10]; test rax,rax`" |
+| instant_pickup.mine_ground_item hook | `0x1401B0808` | **`0x1402075D2`** | `docs/builds/2801/native-hooks-native-b.md:23` "`488d8e10100000` (`lea rcx,[rsi+0x1010]`, 7 bytes)" |
+| instant_pickup.pickup_fn | `0x1402EE0F0` | **`0x14037CAF0`** | `docs/builds/2801/native-constants-native-b.md:19` "same 0x8f1-byte function as 2301 `sub_1402ee0f0`" |
+| summon.send / queue | `0x14079E380` | **`0x141514A50`** | `docs/builds/2801/native-constants-native-b.md:17` "2801 exe `e86fd43001` at `0x1402075dc`"; `docs/builds/2801/pins-styled.md:73` "send/queue `0x141514a50`" |
+| mob spawner | `0x140AEB110` | **`0x1411BAC70`** | `docs/builds/2801/pins-znw-markers-a.md:44` "mob spawner / record drop \| 0x140aeb110 / 0x14061e7f0 \| 0x1411bac70 / 0x140774a00"; `docs/builds/2801/pins-styled.md:70` "mob spawner `0x1411bac70`" |
+| mob record drop | `0x14061E7F0` | **`0x140774A00`** | `docs/builds/2801/pins-znw-markers-a.md:44` "mob spawner / record drop \| 0x140aeb110 / 0x14061e7f0 \| 0x1411bac70 / 0x140774a00" |
+| critter spawner | - | **`0x14213D410`** | `docs/builds/2801/pins-styled.md:74` "critter spawner `0x14213d410`" |
+| actor speech | `0x140778070` | **`0x1414DC580`** | `docs/builds/2801/native-hooks-znw-markers.md:16` "the 2801 actor speech call (2301 `0x140778070`'s twin is `0x1414dc580`)" |
+| actor constructor | `0x140793970` | **`0x1414DDA00`** | `docs/builds/2801/native-hooks-znw-markers.md:48` "actor constructor `0x140793970 -> 0x1414dda00`" |
+| hub_snowman.hall_gate data pin | `0x1427188A0` | **`0x143744780`** | `docs/builds/2801/native-hooks-znw-markers.md:15` "`rdata_markers` `0x1437446f8` + 0x88" |
+| hub_snowman.rightclick hook | `0x14038BD72` | **`0x1404322AF`** | `docs/builds/2801/native-hooks-znw-markers.md:16` "`e8cca20a01` (`call 0x1414dc580`) \| 0x1404322B4" |
+| hub_snowman.immune hook | `0x14038B582` | **`0x140430E2C`** | `docs/builds/2801/native-hooks-znw-markers.md:35` "`e88f630701` (`call 0x1414a71c0`)" |
+| hub_snowman.handler | `0x142ED5950` | **`0x1437459C8`** | `docs/builds/2801/native-hooks-znw-markers.md:39` "`rdata_block` `0x143745391` + 0x637" |
+| hub_snowman.steer-handler | text_padding + 0xB0 | **`0x142DCD580`** | `docs/builds/2801/native-hooks-znw-markers.md:40` "`text_padding` `0x142dcd4d0` + 0xb0" |
+| hub_snowman.rightclick-stub | `0x142ED58F6` | **`0x14374596E`** | `docs/builds/2801/native-hooks-znw-markers.md:41` "`rdata_block` + 0x5dd" |
+| hub_snowman.immune-stub | `0x142ED5A20` | **`0x143745A98`** | `docs/builds/2801/native-hooks-znw-markers.md:42` "`rdata_block` + 0x707" |
+| hub_signs sign initializer | `0x140C79300..0x140C795B7` | **`0x141C30DF0..0x141C31242`** | `docs/builds/2801/native-hooks-znw-markers.md:43` "2801 sign initializer `0x141c30df0..0x141c31242` (2301 `0x140c79300..0x140c795b7`), same prologue and field sequence" |
+| hub_signs.hall-signs-realm | `0x140C79466` | **`0x141C31006`** | `docs/builds/2801/native-hooks-znw-markers.md:43` "`48c74610ffffffff` -> `48c7461001000000`" |
+| hub_signs.hall-signs-request | `0x140C7946E` | **`0x141C31026`** | `docs/builds/2801/native-hooks-znw-markers.md:44` "`c7464802000000` -> `c7464800000000`" |
+| hub_potlings stub | `0x143127A08` | **`0x1439B4878`** | `docs/builds/2801/pins-znw-markers-a.md:23` "`rdata_potlings` + 0 \| zero run `0x3cc`" |
+| hub_potlings spawn-stub | `0x1434203E4` | **`0x143D0C3E4`** | `docs/builds/2801/pins-znw-markers-a.md:27` "`idata_padding` `0x143d0c2fc` + 0xe8" |
+| hub_potlings markers | `0x142718820` / `0x142718828` / `0x142718848` | **`0x143744700` / `0x143744708` / `0x143744728`** | `docs/builds/2801/pins-znw-markers-a.md:24-26` "`rdata_markers` + 0x08" / "+ 0x10" / "+ 0x30" |
+| chat_notice.dispatch hook | `0x1403D3E31` | **`0x14048061B`** | `docs/builds/2801/native-hooks-znw-markers.md:13` "`488b842468010000` (`mov rax,[rsp+0x168]`)" |
+| chat_notice dispatch function | `0x1403CE880..0x1403FEF17` | **`0x140473BF0..0x1404AFBB9`** | `docs/builds/2801/native-hooks-znw-markers.md:13` "the 2801 server-message dispatch function `0x140473bf0..0x1404afbb9` (2301 `0x1403ce880..0x1403fef17`)" |
+| chat_notice stub / helper / marker table / marker ret | `0x142ED5F08` / `0x142ED5890` / `0x142718818` / `0x142718898` | **`0x143748968` / `0x143745908` / `0x1437446F8` / `0x143744778`** | `docs/builds/2801/pins-znw-markers-a.md:18-21` "`rdata_chat_notice` `0x1437488d8` + 0x90" / "`rdata_block` `0x143745391` + 0x577" / "`rdata_markers` + i*8" / "`rdata_markers` + 0x80" |
+| chat_notice printer / dealloc | `0x14032B0A0` / `0x141AE8C70` | **`0x1403C5F60` / `0x14228F840`** | `docs/builds/2801/pins-znw-markers-a.md:42` "printer / deallocator \| 0x14032b0a0 / 0x141ae8c70 \| 0x1403c5f60 / 0x14228f840" |
+| hub_arena_pvp.sender | `0x14036B088` | **`0x14039DCED`** | `docs/builds/2801/native-hooks-znw-arena-a.md:20` "`0f8500160000` (`jne 0x14039F2F3`)" |
+| hub_arena_pvp.receiver | `0x14010C087` | **`0x14013C040`** | `docs/builds/2801/native-hooks-znw-arena-a.md:21` "`4183fb01752a` (`cmp r11d,1; jne 0x14013C070`)" |
+| hub_arena_pvp.target | `0x14010AB29` | **`0x14013AE29`** | `docs/builds/2801/native-hooks-znw-arena-a.md:22` "`833e01740d` (`cmp dword ptr [rsi],1; je 0x14013AE3B`)" |
+| hub_arena_pvp.scan | `0x14038269B` | **`0x140426657`** | `docs/builds/2801/native-hooks-znw-arena-a.md:23` "`0f84fbfeffff` (`je 0x140426558`)" |
+| hub_arena_pvp.no_mine | `0x14038B931` | **`0x14043143E`** | `docs/builds/2801/native-hooks-znw-arena-a.md:24` "`0f847f070000` (`je 0x140431BC3`)" |
+| shot update function | `0x14037D1A0` | **`0x140420C00..0x140433975`** | `docs/builds/2801/native-hooks-znw-arena-a.md:23-24` "`0x140420C00..0x140433975` (2301 shot update `0x14037D1A0`)" |
+| arena_keep_inventory.no_grave | `0x14030A124` | **`0x1403AC1D8`** | `docs/builds/2801/native-hooks-znw-arena-b.md:23` "`e8a3edccff` (`call 0x14007af80`)" |
+| arena_keep_inventory.no_drain | `0x14030A192` | **`0x1403AC1E5`** | `docs/builds/2801/native-hooks-znw-arena-b.md:24` "`488d8c24a0000000` (`lea rcx,[rsp+0xa0]`)" |
+| creative_keep_inventory.test_entry | `0x1403BD96E` | **`0x14046237A`** | `docs/builds/2801/native-hooks-znw-arena-b.md:25` "`e8a162f5ff` (`call 0x1403b8620`)" |
+| creative_keep_inventory.restore | `0x1403BEDB9` | **`0x1404633EF`** | `docs/builds/2801/native-hooks-znw-arena-b.md:26` "`418bb5e8be0100` (`mov esi,[r13+0x1bee8]`)" |
+| entry_landing.place | `0x1403150F3` | **`0x1403B94E6`** | `docs/builds/2801/native-hooks-znw-arena-a.md:25` "`8b8424d8310000` (`mov eax,[rsp+0x31d8]`)" |
+| entry_landing.facing | `0x1403151FC` | **`0x1403B95F9`** | `docs/builds/2801/native-hooks-znw-arena-a.md:26` "`c78774bc0100db0f4940` (`mov dword [rdi+0x1bc74],0x40490fdb`)" |
+| flat_world.seed_stream | `0x1412258C0` | **`0x141AE9270`** (range `0x141AE9270..0x141AECEFF`) | `docs/builds/2801/native-hooks-znw-flat.md:15` "streaming generator `0x141ae9270..0x141aeceff`, shape twin of 2301 `0x1412258c0..0x14122951f` (mnemonic 8-gram overlap 0.89)" |
+| flat_world.flatten_full | `0x14110DDEB` | **`0x141A82C6B`** (function `0x141A81750..0x141A842EC`) | `docs/builds/2801/native-hooks-znw-flat.md:16` "whole-world generator `0x141a81750..0x141a842ec`; the terrain fill call is `0x1419cbf40` at `0x141a82c66`" |
+| flat_world.flatten_stream | `0x1412289BC` | **`0x141AEC353`** | `docs/builds/2801/native-hooks-znw-flat.md:17` "`488db42460080000` (`lea rsi,[rsp+0x860]`)" |
+| flat_world.dims_flatten | `0x1412080CF` | **`0x141ACE843`** (dims generator `0x141AC97F0..0x141AD02A1`) | `docs/builds/2801/native-hooks-znw-flat.md:18` "dims generator `0x141ac97f0..0x141ad02a1`" |
+| flat_world.biome_plain | `0x141046430` | **`0x1419851A0`** | `docs/builds/2801/native-hooks-znw-flat.md:19` "biome sampler, exact shape match (451 instructions)" |
+| flat_world.no_creatures | `0x14035CD52` | **`0x1403FD156`** | `docs/builds/2801/native-hooks-znw-flat.md:20` "the critter update call in the sim tick `0x1403d5970..0x140413049`" |
+| flat_world.superflat_size | `0x1417AA3BA` | **`0x141EAFFA0`** (wrapper `0x141EAFF70..0x141EB01EC`) | `docs/builds/2801/native-hooks-znw-flat.md:21` "superflat wrapper `0x141eaff70..0x141eb01ec`; the builder call is `0x141a93690`" |
+| flat_world.superflat_header | `0x1417AA496` | **`0x141EB009E`** | `docs/builds/2801/native-hooks-znw-flat.md:22` "`48b8070000000c000000`" |
+| flat_world.superflat_centre | `0x1417AA4B7` | **`0x141EB00C1`** | `docs/builds/2801/native-hooks-znw-flat.md:23` "`c78424d01800000000cd42` (11 bytes)" |
+| hub_backdrop.cells hook | `0x140D8DB8F` | **`0x140C4B04F`** (generator `0x140C4A870..0x140C4B24B`) | `docs/builds/2801/native-hooks-znw-flat.md:29` "world generator `0x140c4a870..0x140c4b24b` (2301 `0x140d8d3b0..0x140d8dd8b`, same size `0x9db`)" |
+| hub_backdrop.frame hook | `0x140377330` | **`0x14041A820`** | `docs/builds/2801/native-hooks-znw-flat.md:30` "player-update function entry `0x14041a820..0x14041fec8`" |
+| hub_backdrop finish / writer / apply | `0x141912E10` / `0x141923C50` / `0x140202250` | **`0x141007860` / `0x141003150` / `0x14026E530`** | `docs/builds/2801/native-constants-znw-flat.md:36-38` "finish function \| 0x141912e10 \| **0x141007860**" / "writer function \| 0x141923c50 \| **0x141003150**" / "apply function \| 0x140202250 \| **0x14026e530**" |
+| portal-block function hooks (record_a / record_b) | `0x1402FB77C` / `0x1402F8EE2` | **`0x14038CC91` / `0x140389D92`** (2801 function `0x140381500..0x14038DE29`) | `docs/builds/2801/native-hooks-slash.md:51-52` "portal-block function `0x140381500..0x14038de29`" |
+| hub_portal.preview_hall | `0x140481D83` | **`0x140298A14`** (2801 function `0x1402987C0..0x140299E1C`) | `docs/builds/2801/native-hooks-slash.md:53` "function `0x1402987c0..0x140299e1c`; resolver call `0x140257d40` at `0x1402989fc`" |
+| styled_chat_format.format hook | `0x14038DD4B` (native call `0x14038DD46`) | **`0x1404344CB`** (native call `0x1404344C6`) | `docs/builds/2801/pins-styled.md:34` "`498d542401` \| `0x140434280..0x1404345f2`"; `docs/builds/2801/native-hooks-styled.md:18` "`e8557a9902` (`call 0x142dcbf20` = memcpy) \| **0x1404344cb**" |
+| styled chat entry-append function | `0x14038DB00` (entry builder) | **`0x140434280..0x1404345F2`** | `docs/builds/2801/pins-styled.md:34` "`0x140434280..0x1404345f2`"; 2301 `mods/clientside/PATCHES.md:822` "right before the entry builder `0x14038DB00`" |
+| styled_chat color-parse | `0x140D2C2E8` | **`0x14216BDA6`** | `docs/builds/2801/pins-styled.md:35` "`7518` (`jne`) \| `0x14216b4a0..0x14216c50b`" |
+| gradient-style-hook | `0x140C8D2FE` | **`0x141A366BE`** | `docs/builds/2801/pins-styled.md:36` "`c744247000000000` \| `0x141a36160..0x141a36c5b`" |
+| gradient-color-hook | `0x1406B7EE6` | **`0x14083B986`** | `docs/builds/2801/pins-styled.md:37` "`c644242eff` \| `0x14083b8b0..0x14083ba79`" |
+| styled name-limit hooks 1..4 | `0x1403DCED9` / `0x1403DD15B` / `0x1403DD418` / `0x1403DD9F9` | **`0x140484BD3` / `0x140484983` / `0x14048501D` / `0x140485D4A`** | `docs/builds/2801/pins-styled.md:40-43` "`mov qword [rsp+0x940],0x18`; imm patched to 0x40; limiter 0x14169be60" |
+| styled name limiter | `0x14144D370` | **`0x14169BE60`** | `docs/builds/2801/pins-styled.md:40` "limiter 0x14169be60"; 2301 `mods/clientside/PATCHES.md:822` "limiter `0x14144D370`" |
+| styled printer-plain-style | `0x14032B2AF` | **`0x1403C616F`** | `docs/builds/2801/pins-styled.md:44` "`e8ac5da002` \| `0x1403c5f60..0x1403c623c`" |
+| styled printer-trampoline | `0x142ED5EE2` | **`0x143748942`** | `docs/builds/2801/pins-styled.md:45` "`rdata_chat_notice` 0x1437488d8 + 0x6a" |
+| hub_online_list_style call-hook | `0x1400B99C9` | **`0x1400CB280`** | `docs/builds/2801/pins-znw-style.md:27` "`e8dbae9601` (`call 0x141A36160`)" |
+| hub_online_list_style name-style routine | `0x140C8CDA0` | **`0x141A36160`** | `docs/builds/2801/pins-znw-style.md:27` "its target `0x141A36160` is the 2801 twin of the 2301 name-style `0x140C8CDA0`" |
+| hub_online_list_style main-color / shadow-color | `0x140C8D1E7` / `0x140C8D25C` | **`0x141A365A7` / `0x141A3661C`** | `docs/builds/2801/pins-znw-style.md:28-29` "`418daeffffff00` (`lea ebp,[r14+0xffffff]`)" / "`4181ce3f3f3f00` (`or r14d,0x3f3f3f`)" |
+| hub_night_vision stub | `0x1426BF948` | **`0x142E68778`** | `docs/builds/2801/pins-znw-style.md:34` "no .pdata function (data_padding + 8) \| 2801 `data_padding` + 8; 61-byte stub" |
+| hub_night_vision max-effect-duration | `0x1426CD028` | **`0x142E78324`** | `docs/builds/2801/pins-znw-style.md:33` "`0x142E78324` is `00000041` = 8.0f, the 2801 twin of the 2301 constant" |
+| hub_speed stub | `0x143421010` | **`0x143D0D010`** | `docs/builds/2801/pins-znw-style.md:38` "file offset `0x3D08E10`" |
+| superflat_plain.park_setup_creative | `0x1401D3B50` | **`0x14023F940`** | `docs/builds/2801/native-hooks-znw-style.md:28` "The 2801 park setup entry `0x14023F940`" |
+| superflat_plain.wipe_test_world | `0x1417BED3A` | **`0x14200B55A`** | `docs/builds/2801/native-hooks-znw-style.md:29` "`4883bc242016000000` (`cmp qword [rsp+0x1620],0`)" |
+| superflat_plain.quiet_test_realm | `0x1403BDA61` | **`0x140462469`** | `docs/builds/2801/native-hooks-znw-style.md:30` "`e8d2d4ddff` (`call 0x14023F940`)" |
+| superflat_plain.plain-flat-builder | `0x1407FD660` | **`0x141A94F90`** | `docs/builds/2801/pins-znw-style.md:41` "`415741564155` (`push r15; push r14; push r13`) \| `0x141A94F90..0x141A96D20`" |
+| superflat_plain.no-back-sign | `0x1417BEEF6` | **`0x14200B716`** | `docs/builds/2801/pins-znw-style.md:42` "`48c786a817000001000000` (`mov qword [rsi+0x17A8],1`)" |
+| creative-inventory function | `0x14046C6F0` | **`0x140523D50`** (deny block `0x140523EA5`, catalogue `0x1437199B0`, 815 entries) | `docs/builds/2801/pins-unlock.md:114` "The 2801 function at 0x140523d50 has the same shape as 2301's 0x14046c6f0 (deny block 0x140523ea5)" |
+| test-realm handler / owner gate | `0x1401A2960` / `0x1401A2970` | **`0x1401F13A0` / `0x1401F13B0`** | `docs/builds/2801/pins-unlock.md:100` "`7514` \| `0x1401f13a0..0x1401f1528` \| 2801 /test handler `cmp byte [rcx+0xb4d0],1; jne` at 0x1401f13a9/0x1401f13b0" |
+| test-realm-owner-pong | `0x1403E645C` | **`0x14048F6CC`** | `docs/builds/2801/pins-unlock.md:101` "`48b904005453455442504839c8`" |
+| tpa-unlocker: tpa-mirror-gate | `0x1401053CE` | **`0x140133EFE`** | `docs/builds/2801/pins-unlock.md:102` "`740a` \| `0x140133ee0..0x14013421c`" |
+| tpa-unlocker: tpa-send-helper-mirror-gate | `0x1401058E2` | **`0x140134412`** | `docs/builds/2801/pins-unlock.md:103` "`7518` \| `0x1401343e0..0x1401345ae`" |
+| tpa-unlocker: visit-helper-mirror-gate | `0x140105A8D` | **`0x1401345BD`** | `docs/builds/2801/pins-unlock.md:104` "`80b9c8400000017522`" |
+| tpa-unlocker: home-mirror-gate | `0x14040101B` | **`0x1404B1FA5`** | `docs/builds/2801/pins-unlock.md:105` "`7418` \| `0x1404b0020..0x1404b35a9`" |
+| tpa-unlocker: friends-panel-mirror-flag | `0x14040EC9C` | **`0x1404C0F19`** | `docs/builds/2801/pins-unlock.md:106` "`0fb6b8c8400000` \| `0x1404b9f40..0x1404c5302`" |
+| tpa-unlocker: friends-panel-mirror-gate | `0x14041223B` | **`0x1404C385B`** | `docs/builds/2801/pins-unlock.md:107` "`80b8c840000000` \| `0x1404b9f40..0x1404c5302`" |
+| pose-motion branch | `0x1403FF174` | **`0x1404AFE14`** | `docs/builds/2801/pins-slash.md:56` "`742a` \| `0x1404afbc0..0x1404aff60`" |
+| no-splash hide-splash-window | `0x140CCD936` | **`0x141E412D6`** | `docs/builds/2801/pins-unlock.md:110` "`41b900008090` \| `0x141e41200..0x141e419c3`" |
+| auto-reconnect retry-never-expires | `0x1403D1756` | **`0x140475317`** | `docs/builds/2801/pins-unlock.md:108` "`766c` \| `0x140473bf0..0x1404afbb9`" |
+| auto-reconnect disconnect-never-expires | `0x1403ED398` | **`0x140497206`** | `docs/builds/2801/pins-unlock.md:109` "`7664` \| `0x140473bf0..0x1404afbb9`" |
+
+### Client field shifts (2301 -> 2801)
+
+The struct grew again and its blocks moved by different amounts (the
+[`docs/builds/2801/offsets.md`](../builds/2801/offsets.md) "Moves" table, 20,402
+aligned function pairs). Support is the number of aligned sites at which
+`_re/offset_drift.py` saw the old displacement move to the new one; fields
+marked "instruction" were not covered by the drift map and come from the 2801
+instruction / decompile named in the evidence.
+
+| field | 2301 | 2801 | delta / support | evidence |
+|---|---:|---:|---|---|
+| local player position (x, y, z) | 0x19EF4 | **0x1BC50** | +0x1D5C / 55 sites | `docs/builds/2801/offsets.md:66` "`movss xmm0, dword ptr [rcx + 0x19ef4]` at 0x140038b3d -> `movss xmm0, dword ptr [rcx + 0x1bc50]` at 0x14004388d"; `docs/builds/2801/pins-chat.md:130` "`moves` support 55; `0x1403aa4ab movss xmm8,[rsi+0x1bc50]`" |
+| previous position | 0x19F00 | **0x1BC5C** | +0x1D5C / 8 sites | `docs/builds/2801/offsets.md:797` "`mov qword ptr [rsi + 0x19f00], rax` at 0x14007b94a -> `mov qword ptr [rsi + 0x1bc5c], rax` at 0x14008ce0a" |
+| velocity | 0x19F0C | **0x1BC68** | +0x1D5C / 8 sites | `docs/builds/2801/offsets.md:799` "`mov qword ptr [rsi + 0x19f0c], 0` at 0x14007b95d -> `mov qword ptr [rsi + 0x1bc68], 0` at 0x14008ce1d" |
+| yaw | 0x19F18 | **0x1BC74** | +0x1D5C / 13 sites | `docs/builds/2801/offsets.md:500` "`movss xmm9, dword ptr [rdx + 0x19f18]` at 0x14007d3db -> `movss xmm9, dword ptr [rdx + 0x1bc74]` at 0x14008e56b" |
+| pitch | 0x19F1C | **0x1BC78** | +0x1D5C / 9 sites | `docs/builds/2801/offsets.md:727` "`movss xmm11, dword ptr [rdx + 0x19f1c]` at 0x14007d3d2 -> `movss xmm11, dword ptr [rdx + 0x1bc78]` at 0x14008e562" |
+| speed stat / companion | 0x19F90 / 0x19F94 | **0x1BCF4 / 0x1BCF8** | instruction | `docs/builds/2801/native-hooks-znw-style.md:41-42` "speed stat (`movss [r15+X], xmm0`) \| 0x19F90 \| 0x1BCF4" / "companion / night-vision stat (`movss [r15+X], xmm1`) \| 0x19F94 \| 0x1BCF8" |
+| health | 0x19F48 | **0x1BCAC** | +0x1D64 / 9 sites | `docs/builds/2801/offsets.md:728` "`mov eax, dword ptr [rsi + 0x19f48]` at 0x14007b5a8 -> `mov eax, dword ptr [rsi + 0x1bcac]` at 0x14008ca68" |
+| hurt cooldown | 0x19F50 | **0x1BCB4** | 3 sites | `docs/builds/2801/offsets.md:1566` "`movss xmm0, dword ptr [rsi + 0x19f50]` at 0x14007b8f1 -> `movss xmm0, dword ptr [rsi + 0x1bcb4]` at 0x14008cdb1" |
+| dead | 0x19FB0 | **0x1BD14** | 27 sites | `docs/builds/2801/offsets.md:232` "`movzx eax, byte ptr [rbx + 0x19fb0]` at 0x14005afa9 -> `movzx eax, byte ptr [rbx + 0x1bd14]` at 0x14006c6c9" |
+| spawn point / z | 0x19FFC / 0x1A004 | **0x1BD6C / 0x1BD74** | 2 sites each | `docs/builds/2801/offsets.md:2018-2019` "`movsd xmm1, qword ptr [rdi + 0x19ffc]` at 0x140067484 -> `movsd xmm1, qword ptr [rdi + 0x1bd6c]` at 0x140075034" / "`addss xmm0, dword ptr [rdi + 0x1a004]` ... -> `[rdi + 0x1bd74]`" |
+| respawn point / z | 0x19E04 / 0x19E0C | **0x1BB1C / 0x1BB24** | 2 sites each | `docs/builds/2801/offsets.md:2006-2007` "`movsd xmm1, qword ptr [rdx + 0x19e04]` ... -> `[rdx + 0x1bb1c]`" / "`movss xmm0, dword ptr [rdx + 0x19e0c]` ... -> `[rdx + 0x1bb24]`" |
+| fly capability | 0x1A541 | **0x1C299** | 29 sites | `docs/builds/2801/offsets.md:221` "`movzx ebx, byte ptr [rsi + 0x1a541]` at 0x14007b591 -> `movzx ebx, byte ptr [rsi + 0x1c299]` at 0x14008ca51" |
+| fly toggle | 0x1A542 | **0x1C29A** | 20 sites | `docs/builds/2801/offsets.md:319` "`mov byte ptr [rsi + 0x1a542], 1` at 0x14007b935 -> `mov byte ptr [rsi + 0x1c29a], 1` at 0x14008cdf5" |
+| flying byte | 0x19FAF | **0x1BD13** | 5 sites | `docs/builds/2801/offsets.md:1140` "`mov byte ptr [rsi + 0x19faf], 1` at 0x14007b93c -> `mov byte ptr [rsi + 0x1bd13], 1` at 0x14008cdfc" |
+| realm kind / home mirror state | 0xB510 | **0x40D0** | 74 sites | `docs/builds/2801/offsets.md:46` "`cmp dword ptr [rax + 0xb510], -1` at 0x14003b323 -> `cmp dword ptr [rax + 0x40d0], -1` at 0x1400468f3"; `docs/builds/2801/verification.md:62` "realm kind `0xB510 -> 0x40D0`" |
+| mirror capability (`.tpa`, `/visit`, friends) | 0xB508 | **0x40C8** | 3 sites | `docs/builds/2801/offsets.md:1541` "`cmp byte ptr [rcx + 0xb508], 0` at 0x1401053c7 -> `cmp byte ptr [rcx + 0x40c8], 0` at 0x140133ef7" |
+| realm key ptr | 0xB520 | **0x40E0** | 31 sites | `docs/builds/2801/offsets.md:177` "`mov rax, qword ptr [rsi + 0xb520]` at 0x14010155d -> `mov rax, qword ptr [rsi + 0x40e0]` at 0x14012c70d" |
+| realm key len | 0xB528 | **0x40E8** | 31 sites | `docs/builds/2801/offsets.md:178` "`mov rdx, qword ptr [rsi + 0xb528]` at 0x140101564 -> `mov rdx, qword ptr [rsi + 0x40e8]` at 0x14012c714" |
+| current realm Option tag | 0x29E0 | **0xFD00** | 36 sites | `docs/builds/2801/offsets.md:130` "`cmp qword ptr [rcx + 0x29e0], -1` at 0x1400437da -> `cmp qword ptr [rcx + 0xfd00], -1` at 0x14005035a" |
+| current realm key ptr | 0x2A00 | **0xFD20** | 24 sites | `docs/builds/2801/offsets.md:248` "`mov rax, qword ptr [rcx + 0x2a00]` at 0x1400437f8 -> `mov rax, qword ptr [rcx + 0xfd20]` at 0x140050378" |
+| current realm key len | 0x2A08 | **0xFD28** | 24 sites | `docs/builds/2801/offsets.md:249` "`mov r8, qword ptr [rcx + 0x2a08]` at 0x1400437e8 -> `mov r8, qword ptr [rcx + 0xfd28]` at 0x140050368" |
+| DeathOrigin position | 0x197A0 | **0x100B8** | instruction / decompile | `docs/builds/2801/pins-chat.md:122` "2801 DeathOrigin writer 0x1400520E0, `death_origin_2801.c:31`; stock `/back` reader `stock_back_2801.c:264-271`" |
+| DeathOrigin realm len | 0x197B0 | **0x10090** | instruction / decompile | `docs/builds/2801/pins-chat.md:123` "`death_origin_2801.c:28`; `stock_back_2801.c:264-270`" |
+| DeathOrigin realm ptr | 0x197B8 | **0x10098** | instruction / decompile | `docs/builds/2801/pins-chat.md:124` "`death_origin_2801.c:29`; `stock_back_2801.c:270` memcmp" |
+| DeathOrigin realm third word | - | **0x100A0** | instruction / decompile | `docs/builds/2801/pins-chat.md:125` "`stock_back_2801.c:269` compares `[rdx+0x100A0]` with current realm length `[rdx+0xFD28]`" |
+| DeathOrigin float / byte fields | - | **0x100C4 / 0x100C8 / 0x100CC** | instruction / decompile | `docs/builds/2801/pins-chat.md:126` "`death_origin_2801.c:32-35` (not read by the stub)" |
+| test owner byte | 0xAF40 | **0xB4D0** | 1 site | `docs/builds/2801/offsets.md:2510` "`cmp byte ptr [rcx + 0xaf40], 1` at 0x1401a2969 -> `cmp byte ptr [rcx + 0xb4d0], 1` at 0x1401f13a9" |
+| test owner neighbours | 0xAF41 / 0xAF43 | **0xB4D1 / 0xB4D3** | instruction | `docs/builds/2801/pins-unlock.md:57-58` "creative gate field \| 0xAF41 \| 0xB4D1" / "creative gate field \| 0xAF43 \| 0xB4D3" |
+| creative mode | 0xFB9C | **0xD814** | 1 site | `docs/builds/2801/offsets.md:2575` "`cmp byte ptr [rcx + 0xfb9c], 0` at 0x14046c555 -> `cmp byte ptr [rcx + 0xd814], 0` at 0x140523bb5" |
+| creative latch | 0xFB9D | **0xD815** | 5 sites (`_re/offset_drift_2801.json`) | `docs/builds/2801/pins-unlock.md:44` "creative latch \| 0xFB9D \| 0xD815" |
+| operator flag | 0xFB9F | **0xD817** | 1 site (`_re/offset_drift_2801.json`) | `docs/builds/2801/pins-unlock.md:45` "operator_flag \| 0xFB9F \| 0xD817" |
+| creative gate tail | 0xFBA0 | **0xD818** | instruction | `docs/builds/2801/pins-unlock.md:46` "0xD818 (instruction `0x140523E89 cmp [rdx+0xD818],0`)" |
+| time permission | 0xB062 | **0x3DEA** | 2 sites | `docs/builds/2801/offsets.md:1903` "`cmp byte ptr [rcx + 0xb062], 1` at 0x140103741 -> `cmp byte ptr [rcx + 0x3dea], 1` at 0x1402176d1" |
+| creative gate 4 field | 0x108E0 | **0x77A8** | instruction | `docs/builds/2801/pins-unlock.md:53` "creative gate field \| 0x108E0 \| 0x77A8" |
+| creative gate 5 field | 0xB768 | **0xB758** | instruction | `docs/builds/2801/pins-unlock.md:54` "creative gate field \| 0xB768 \| 0xB758" |
+| creative gate 6 field | 0xB728 | **0x4300** | instruction | `docs/builds/2801/pins-unlock.md:55` "creative gate field \| 0xB728 \| 0x4300" |
+| creative gate 7 field | 0xB748 | **0x4320** | instruction | `docs/builds/2801/pins-unlock.md:56` "creative gate field \| 0xB748 \| 0x4320" |
+| creative gate 14 field | 0xB720 | **0x42F8** | instruction | `docs/builds/2801/pins-unlock.md:59` "creative gate field \| 0xB720 \| 0x42F8" |
+| creative gate 15 field | 0x92D8 | **0x3C58** | 13 sites | `docs/builds/2801/offsets.md:499` "`cmp byte ptr [rcx + 0x92d8], 0` at 0x140105d13 -> `cmp byte ptr [rcx + 0x3c58], 0` at 0x1401348f3" |
+| connection object | 0xB258 | **0x3EC0** | 90 sites | `docs/builds/2801/offsets.md:39` "`cmp dword ptr [rsi + 0xb258], -1` at 0x1400465b1 -> `cmp dword ptr [rsi + 0x3ec0], -1` at 0x140053681" |
+| inventory base | 0x1570 | **0x19750** | 31 sites | `docs/builds/2801/offsets.md:176` "`lea rax, [rsi + 0x1570]` at 0x140003e38 -> `lea rax, [rsi + 0x19750]` at 0x1400045d8" |
+| `Inventory` size | 0x400 | **0x418** | instruction | `docs/builds/2801/native-constants-znw-arena-b.md:71` "2801 `mov r8d,0x418` at `0x1404633e1`" |
+| mob registry | 0x3A80 | **0x10AF0** | 98 sites | `docs/builds/2801/offsets.md:38` "`lea r15, [r8 + 0x3a80]` at 0x14003e268 -> `lea r15, [r8 + 0x10af0]` at 0x140049888" |
+| mob record stride | 0x360 | **0x390** | 12 sites | `docs/builds/2801/offsets.md:433` "`lea r14, [rdi + 0x360]` at 0x140033828 -> `lea r14, [rdi + 0x390]` at 0x14003d708" |
+| mob kind | 0x356 | **0x37F** | 51 sites | `docs/builds/2801/offsets.md:89` "`movzx ebx, byte ptr [rax + 0x356]` at 0x140076846 -> `movzx ebx, byte ptr [rax + 0x37f]` at 0x140087ce6" |
+| mob id | 0x338 | **0x360** | 33 sites | `docs/builds/2801/offsets.md:117` "`cmp dword ptr [rax + 0x338], edx` at 0x14007682f -> `cmp dword ptr [rax + 0x360], edx` at 0x140087ccf" |
+| mob y | 0x1D4 | **0x1F8** | 39 sites | `docs/builds/2801/offsets.md:110` "`movss xmm2, dword ptr [rdi + 0x1d4]` at 0x14003385d -> `movss xmm2, dword ptr [rdi + 0x1f8]` at 0x14003d73d" |
+| mob z | 0x1D8 | **0x1FC** | 94 sites | `docs/builds/2801/offsets.md:35` "`subss xmm0, dword ptr [rax + 0x1d8]` at 0x1400024be -> `subss xmm0, dword ptr [rax + 0x1fc]` at 0x1400032de" |
+| actor record stride | 0x2F0 | **0x2C8** | 6 sites; whole record shifted -0x28 | `docs/builds/2801/offsets.md:487` "`lea rax, [rdi + 0x2f0]` at 0x1405edcd3 -> `lea rax, [rdi + 0x2c8]` at 0x140734f13"; `docs/builds/2801/native-hooks-znw-markers.md:49-50` "stride `0x2c8` (2301 `0x2f0`) and is shifted by `-0x28` as a whole" |
+| actor record fields | see Hub-mod fields below | **-0x28 each** | - | `docs/builds/2801/native-hooks-znw-markers.md:51-54` "kind `0x2e2 -> 0x2ba`, live `0x190 -> 0x168`, walk `0x2dc -> 0x2b4`, id `0x2d8 -> 0x2b0`, position `0x194 -> 0x16c`, yaw `0x1a0 -> 0x178`, home `0x218 -> 0x1f0`, steer target `0x230/0x234/0x238 -> 0x208/0x20c/0x210`, timers `0x224/0x228 -> 0x1fc/0x200`, state `0x2ec -> 0x2c4`" |
+| actor vector cap / ptr / len | 0x18A90 / 0x18A98 / 0x18AA0 | **0x19DC0 / 0x19DC8 / 0x19DD0** | 2 / 6 / 6 sites | `docs/builds/2801/offsets.md:1984` "`lea rax, [rcx + 0x18a90]` at 0x1403761f4 -> `lea rax, [rcx + 0x19dc0]` at 0x140419584"; `:988` "`[rdi + 0x18a98]` ... -> `[rdi + 0x19dc8]`"; `:989` "`[rdi + 0x18aa0]` ... -> `[rdi + 0x19dd0]`" |
+| chat Vec cap / ptr / len | 0x192C0 / 0x192C8 / 0x192D0 | **0x1A970 / 0x1A978 / 0x1A980** | 8 / 22 / 26 sites | `docs/builds/2801/offsets.md:796` "`lea rax, [rsi + 0x192c0]` at 0x14032b0fc -> `lea rax, [rsi + 0x1a970]` at 0x1403c5fbc"; `:270` "`[rsi + 0x192c8]` ... -> `[rsi + 0x1a978]`"; `:240` "`[rsi + 0x192d0]` ... -> `[rsi + 0x1a980]`" |
+| `Dim.day` / `Dim.hour` / `Dim.kind` | 0x2B2C / 0x2B30 / 0x2B55 | **0xFE9C / 0xFEA0 / 0xFEC5** | instruction | `docs/builds/2801/native-hooks-znw-style.md:44` "`Dim.day` / `Dim.hour` / `Dim.kind` \| 0x2B2C / 0x2B30 / 0x2B55 \| 0xFE9C / 0xFEA0 / 0xFEC5" |
+| realm time (f64) | 0x19C50 | **0x1B930** | 11 sites | `docs/builds/2801/native-hooks-znw-style.md:45` "realm time (f64) \| 0x19C50 \| 0x1B930" |
+| weather phase / secondary | 0x1F44 / 0x1F45 | **0x1A844 / 0x1A845** | instruction | `docs/builds/2801/native-hooks-znw-style.md:46` "weather phase / secondary \| 0x1F44 / 0x1F45 \| 0x1A844 / 0x1A845" |
+| world size (dims builder) | 0x1844 | **0x1784** | 353 sites | `docs/builds/2801/offsets.md:25` "`mov r9d, dword ptr [r8 + 0x1844]` at 0x140002be5 -> `mov r9d, dword ptr [r8 + 0x1784]` at 0x140003a15"; `docs/builds/2801/native-constants-znw-flat.md:12` "world size \| 0x1844 \| **0x1784** \| `_re/offset_drift_2801.json` (353 sites)" |
+| critter collection manager | 0x18910 | **0x19B68** | 1 site | `docs/builds/2801/offsets.md:2669` "`lea rcx, [rbx + 0x18910]` at 0x1402d2041 -> `lea rcx, [rbx + 0x19b68]` at 0x1403619f1" |
+| critter vec length | 0x18938 | **0x19BD8** | instruction | `docs/builds/2801/native-constants-znw-flat.md:25` "client critter vec length \| 0x18938 \| **0x19bd8** \| same `mov reg,[rsi+..]; test; je` shape in the 2801 tick `0x1403d5ca4`" |
+| ground items ptr / len | 0x18930 / 0x18938 | **0x19BD0 / 0x19BD8** | instruction | `docs/builds/2801/native-constants-native-b.md:25-26` "0x18930 \| **0x19bd0**" / "0x18938 \| **0x19bd8**" |
+| ground entry stride | 0x408 | **0xB90** | instruction | `docs/builds/2801/native-constants-native-b.md:27` "`ground_items_2801.c:52,100,444,757` multiply index by `0xb90`" |
+| ground entry skip | 0x3FE | **0xB8A** | instruction | `docs/builds/2801/native-constants-native-b.md:28` "`ground_items_2801.c:592,731` test `v85[0xb8a]`" |
+| ground entry pending | 0x3FD | **0xB89** | instruction | `docs/builds/2801/native-constants-native-b.md:29` "`ground_items_2801.c:591` test `v85[0xb89]`" |
+| ground entry old send | 0x3F0 | **0xB7C** | instruction | `docs/builds/2801/native-constants-native-b.md:30` "`ground_items_2801.c:450` test `v85[0xb7c]`" |
+| ground entry entity id | 0x168 | **0x750** | instruction | `docs/builds/2801/native-constants-native-b.md:31` "`ground_items_2801.c:450,1116` read/write `+0x750`" |
+| ground items channel offset | 0x53D0 | **0x1010** | 27 sites | `docs/builds/2801/native-constants-native-b.md:32` "CLIENT_CHANNEL_OFFSET \| 0x53d0 \| **0x1010**" |
+| forward offset (sprint) | 0x3370 | **0x10250** | 1 site | `docs/builds/2801/native-hooks-slash.md:45` "Slots: forward offset `0x3370 -> 0x10250`, realm kind `0xB510 -> 0x40D0`." |
+| stance / camera byte | 0x1A55B | **0x1C2B4** | 4 sites | `docs/builds/2801/offsets.md:1302` "`cmp byte ptr [rdi + 0x1a55b], 0` at 0x1400e86ee -> `cmp byte ptr [rdi + 0x1c2b4], 0` at 0x1401072de" |
+| pose-motion latch | 0x10FD2 | **0xE1C2** | 1 site | `docs/builds/2801/offsets.md:2628` "`cmp byte ptr [rcx + 0x10fd2], 0` at 0x1403ff16d -> `cmp byte ptr [rcx + 0xe1c2], 0` at 0x1404afe0d" |
+| chat-channels latch | 0x112A2 | **0xE398** | instruction | `docs/builds/2801/pins-slash.md:99` "chat-channels latch `0x112a2 -> 0xe398`" |
+| styled chat style write slot | 0x68 | **0x70** | instruction | `docs/builds/2801/pins-styled.md:56` "style write slot `0x70`, style slot `0x1f0` (2301: `0x68` / `0x1f0`)" |
+| styled chat name-cap disp (site 4) | 0x420 | **0x3D00** | instruction | `docs/builds/2801/pins-styled.md:43` "disp 0x3d00 (2301: 0x420)" |
+| keep-inventory realm key ptr / len (cap at 0x4108) | 0xB538 / 0xB540 | **0x4110 / 0x4118** | instruction | `docs/builds/2801/native-constants-znw-arena-b.md:43-44` "`KEY_PTR_OFFSET` \| 0xb538 -> 0x4110" / "`KEY_LEN_OFFSET` \| 0xb540 -> 0x4118" |
+
+Fields that did NOT move (confirmed by the 2801 instructions / pin tables):
+
+| field | address on both 2301 and 2801 | evidence |
+|---|---:|---|
+| mob Vec container / ptr / len | 0x4C0 / 0x4D8 / 0x4E0 | `docs/builds/2801/pins-znw-markers-a.md:36` "mob container / ptr / len \| 0x4c0 / 0x4d8 / 0x4e0 \| **unchanged** (`0x4c0` / `0x4d8` / `0x4e0`)"; `:46-47` "The mob Vec header did not move on 2801. The drift report's `0x4d8 -> 0x590` and `0x4e0 -> 0x598` rows are float fields, not the Vec." The 2801 spawn caller reads `0x14017fcf3 lea rcx,[rbx+0x4c0]`, `0x14017fd0c mov rdx,[rbx+0x4e0]`, `0x14017fd1c mov rcx,[rbx+0x4d8]` |
+| mob Vec length (`PEBBLE_CHAT_NOTICE_MOB_LEN`) | 0x4E0 | `docs/builds/2801/native-hooks-znw-markers.md:23` "`PEBBLE_CHAT_NOTICE_MOB_LEN` \| 0x4e0 \| 0x4e0 (unchanged)" |
+| flat_world descriptor tag / legacy seed / key ptr / key len | 0x00 / 0x08 / 0x20 / 0x28 | `docs/builds/2801/native-constants-znw-flat.md:21` "descriptor tag / legacy seed / key ptr / key len \| 0x00 / 0x08 / 0x20 / 0x28 \| unchanged \| 2801 dispatcher `0x141fad241` / `0x141fad26a`" |
+| `Inventory` hotbar Vec header (main cap / ptr / len) | 0x00 / 0x08 / 0x10 | `docs/builds/2801/native-constants-znw-arena-b.md:72` "`MAIN_CAP` / `MAIN_PTR` / `MAIN_LEN` \| 0x00 / 0x08 / 0x10 \| - \| unchanged \| the hotbar Vec header at the start of Inventory" |
+| `Stack` size / id / count | 0x20 / 0x14 / 0x16 | `docs/builds/2801/native-constants-znw-arena-b.md:73-74` "`STACK_BYTES` \| 0x20 \| - \| unchanged" / "`STACK_N` \| 0x16 \| - \| unchanged (const-asserted) \| id at `+0x14`, count at `+0x16`" |
+| arena box, Hall kind, grave none, arena key | `[1,65,98]` / `[31,69,127]`, `1`, `0`, `pvp-arena` | `docs/builds/2801/native-constants-znw-arena-b.md:49-50` "`ARENA_MIN` / `ARENA_MAX` \| `[1,65,98]` / `[31,69,127]` \| same" / "`HALL_KIND` / `GRAVE_NONE` / `ARENA_KEY` \| 1 / 0 / `pvp-arena` \| same" |
+| ClientMessage layout (tag / stack / item id / count / cell / state) | 0x00 / 0x60 / 0x14 / 0x16 / 0xA0 / 0xAC | `docs/builds/2801/native-constants-native-b.md:33-34` "`MSG_TAG_OFFSET` / `MSG_STACK_OFFSET` / `STACK_ITEM_ID_OFFSET` / `STACK_COUNT_OFFSET` \| 0x00 / 0x60 / 0x14 / 0x16 \| **same**" / "`MSG_CELL_OFFSET` / `MSG_STATE_OFFSET` \| 0xa0 / 0xac \| **same**" |
+| player position sub-offsets (x / y / z) | +0 / +4 / +8 | `docs/builds/2801/native-constants-znw-arena-b.md:48` "x/y/z at +0/+4/+8 unchanged (three f32)" |
+| biome sampler seed offset / result stores | +0x50 / +0 / +4 / +8 | `docs/builds/2801/native-hooks-znw-flat.md:19` "seed offset `+0x50` and the result stores `+0/+4/+8` are unchanged" |
+| hub_backdrop stock menu spawn / camera offset / effect id / cadence | `(17.5, 65, 128.5)` / `(-3, 2, 0)` / `4` / `200` frames | `docs/builds/2801/native-hooks-znw-flat.md:35-36` "The stock menu spawn (17.5, 65, 128.5), the camera offset (-3, 2, 0), effect id 4 and the 200-frame cadence are unchanged on 2801." |
+| gradient style slot | 0x1F0 | `docs/builds/2801/pins-styled.md:56` "style write slot `0x70`, style slot `0x1f0` (2301: `0x68` / `0x1f0`)" |
+| PE header patch offsets | `0x1400001fc`, `0x1400001d4`, `0x140000224`, `0x14000024c`, `0x140000280`, `0x14000029c`, `0x1400002a8`, `0x1400002c4`, `0x1400002d0`, `0x1400002ec`, `0x140000314` | `docs/builds/2801/pins-slash.md:16-25` "xdata-executable \| 0x14000024c \| unchanged", "pdata-executable \| 0x140000224 \| unchanged", "idata-executable \| 0x14000029c \| unchanged", "map-rsrc-padding \| 0x1400002d0 \| unchanged", "rsrc-executable \| 0x1400002ec \| unchanged"; `docs/builds/2801/pins-znw-style.md:31,36-37` "data-executable \| off 0x1D4 \| unchanged", "map-tls-padding \| off 0x2A8 \| unchanged", "tls-executable \| off 0x2C4 \| unchanged"; `docs/builds/2801/pins-znw-markers-a.md:17` "reloc-executable \| 0x140000314 \| unchanged"; `docs/builds/2801/pins-styled.md:31` "rdata-executable \| 0x1400001fc \| unchanged" |
+
+Realm key length moved on 2801: client realm key len `0xB528 -> 0x40E8` (31 sites),
+current realm Option key len `0x2A08 -> 0xFD28` (24 sites), DeathOrigin realm
+len `0x197B0 -> 0x10090`, keep-inventory `HEAD_LEN_OFFSET 0xB528 -> 0x40E8`
+and `KEY_LEN_OFFSET 0xB540 -> 0x4118`. The only unchanged length at a Vec is
+the mob Vec length `0x4E0` above.
+
+### Hub-mod fields (2301 -> 2801)
+
+#### Arena (`hub_arena_pvp`) and keep-inventory (`arena_keep_inventory`, `creative_keep_inventory`)
+
+| item | 2301 | 2801 | evidence |
+|---|---:|---:|---|
+| `hub_arena_pvp.sender` hook | 0x14036B088 | **0x14039DCED** | `docs/builds/2801/native-hooks-znw-arena-a.md:20` "`0f8500160000` (`jne 0x14039F2F3`)" |
+| `hub_arena_pvp.receiver` hook | 0x14010C087 | **0x14013C040** | `docs/builds/2801/native-hooks-znw-arena-a.md:21` "`4183fb01752a` (`cmp r11d,1; jne 0x14013C070`)" |
+| `hub_arena_pvp.target` hook | 0x14010AB29 | **0x14013AE29** | `docs/builds/2801/native-hooks-znw-arena-a.md:22` "`833e01740d` (`cmp dword ptr [rsi],1; je 0x14013AE3B`)" |
+| `hub_arena_pvp.scan` hook | 0x14038269B | **0x140426657** | `docs/builds/2801/native-hooks-znw-arena-a.md:23` "`0f84fbfeffff` (`je 0x140426558`)" |
+| `hub_arena_pvp.no_mine` hook | 0x14038B931 | **0x14043143E** | `docs/builds/2801/native-hooks-znw-arena-a.md:24` "`0f847f070000` (`je 0x140431BC3`)" |
+| client register per hook (sender / receiver / target / scan / no_mine) | `rsi = client+0xB510` (0x38) / `r9` (0x50) / `r15` (0x80) / `rdx` (0x20) / `rcx` (0x18) | **`rdi = client+0x40D0` (0x40) / `rcx` (0x18) / `r15` (0x80) / `rdx` (0x20) / `rcx` (0x18)** | `docs/builds/2801/native-hooks-znw-arena-a.md:35-40` "`hub_arena_pvp.sender` \| `rsi = client + 0xB510` \| `rdi = client + 0x40D0`", "`hub_arena_pvp.receiver` \| `r9` \| `rcx`" |
+| receiver shape | dispatcher case `0x1b` inline at `0x14010C087` | 2801 helper `0x14013BF60` called from dispatcher `0x14013CD40` case `0x1c` at `0x14013CFEB`; hook displaces `41 83 fb 01 75 2a`, non-Hall target `0x14013C070`, continuation `0x14013C046` | `docs/builds/2801/native-hooks-znw-arena-a.md:21` "split the 2301 dispatcher case 0x1b into the helper `0x14013BF60`"; `:61-76` |
+| realm kind | 0xB510 | **0x40D0** | `docs/builds/2801/offsets.md:46` (74 sites) |
+| position | 0x19EF4 | **0x1BC50** | `docs/builds/2801/offsets.md:66` (55 sites) |
+| health | 0x19F48 | **0x1BCAC** | `docs/builds/2801/offsets.md:728` (9 sites) |
+| dead | 0x19FB0 | **0x1BD14** | `docs/builds/2801/offsets.md:232` (27 sites) |
+| hurt timer | 0x19F50 | **0x1BCB4** | `docs/builds/2801/offsets.md:1566`; `docs/builds/2801/native-constants-znw-arena-a.md:41` "hurt timer `0x19F50 -> 0x1BCB4`" |
+| editable field | 0xB720 | **0x42F8** | `docs/builds/2801/native-constants-znw-arena-a.md:40` "editable `0xB720 -> 0x42F8` (8)" |
+| stance / camera byte | 0x1A55B | **0x1C2B4** | `docs/builds/2801/native-constants-znw-arena-a.md:41-42` "stance/camera byte `0x1A55B -> 0x1C2B4` (4)" |
+| realm key ptr / len | 0xB520 / 0xB528 | **0x40E0 / 0x40E8** | `docs/builds/2801/native-constants-znw-arena-a.md:42-43` "realm key ptr/len `0xB520/0xB528 -> 0x40E0/0x40E8` (31 each)" |
+| key ptr / len (keep-inventory) | 0xB538 / 0xB540 | **0x4110 / 0x4118** (cap `0x4108`) | `docs/builds/2801/native-constants-znw-arena-b.md:43-44` "2801 realm-key setter `0x140456080` ... writes cap/ptr/len at `+0x4108/+0x4110/+0x4118`" |
+| arena_keep_inventory.no_grave | 0x14030A124 | **0x1403AC1D8** | `docs/builds/2801/native-hooks-znw-arena-b.md:23` "`e8a3edccff` (`call 0x14007af80`)" |
+| arena_keep_inventory.no_drain | 0x14030A192 | **0x1403AC1E5** | `docs/builds/2801/native-hooks-znw-arena-b.md:24` "`488d8c24a0000000` (`lea rcx,[rsp+0xa0]`)" |
+| `NO_GRAVE_MODE` | 0 (write dword 0 at `[rsp+0x190]`) | **1** (`PEBBLE_ARENA_KEEP_INVENTORY_NO_GRAVE_MODE = 0x1`, clear `al`) | `docs/builds/2801/native-constants-znw-arena-b.md:30-31` "mode 0 writes here \| 2301 `lea rcx,[rsp+0x190]` at `0x14030a114`" / "the 2801 handler clears `al` (`ctx.rax &= !0xff`)" |
+| `DRAINED_AT` | 0x100 | **0xA0** | `docs/builds/2801/native-constants-znw-arena-b.md:35,41` "`DRAINED_AT_2301` \| 0x100 \| slot 0 offset" / "`DRAINED_AT_2801` \| 0xa0 \| `PEBBLE_ARENA_KEEP_INVENTORY_DRAINED_AT` = `0xa0`" |
+| creative_keep_inventory.test_entry | 0x1403BD96E | **0x14046237A** | `docs/builds/2801/native-hooks-znw-arena-b.md:25` "`e8a162f5ff` (`call 0x1403b8620`)" |
+| creative_keep_inventory restore | 0x1403BEDB9 | **0x1404633EF** | `docs/builds/2801/native-hooks-znw-arena-b.md:26` "`418bb5e8be0100` (`mov esi,[r13+0x1bee8]`)" |
+| creative_keep_inventory restore client register | `r12` (JmpContext 0x68) | **`r13` (slot `0x70`)** | `docs/builds/2801/native-hooks-znw-arena-b.md:26` "`PEBBLE_CREATIVE_KEEP_INVENTORY_RESTORE_CLIENT_SLOT = 0x70` (slot 0 = `r12`)" |
+| creative_keep_inventory dealloc thunk | 0x141AE8C70 | **0x14228F840** | `docs/builds/2801/native-constants-znw-arena-b.md:75` "`GAME_DEALLOC_VA` \| 0x141ae8c70 -> 0x14228f840" |
+| client inventory base | 0x1570 | **0x19750** | `docs/builds/2801/native-constants-znw-arena-b.md:70` "`CLIENT_INVENTORY` \| 0x1570 -> 0x19750" |
+| inventory size | 0x400 | **0x418** | `docs/builds/2801/native-constants-znw-arena-b.md:71` "2801 `mov r8d,0x418` at `0x1404633e1`" |
+
+#### Snowman actor record (`hub_snowman`)
+
+| field | 2301 | 2801 | delta | evidence |
+|---|---:|---:|---:|---|
+| record stride | 0x2F0 | **0x2C8** | -0x28 | `docs/builds/2801/native-hooks-znw-markers.md:49-50` "The actor record has stride `0x2c8` (2301 `0x2f0`) and is shifted by `-0x28` as a whole (instruction-for-instruction comparison of the two constructors)" |
+| kind | 0x2E2 | **0x2BA** | -0x28 | `docs/builds/2801/native-hooks-znw-markers.md:51` "kind `0x2e2 -> 0x2ba`" |
+| live | 0x190 | **0x168** | -0x28 | same, `:51` "live `0x190 -> 0x168`" |
+| walk | 0x2DC | **0x2B4** | -0x28 | same, `:51` "walk `0x2dc -> 0x2b4`" |
+| id | 0x2D8 | **0x2B0** | -0x28 | same, `:51` "id `0x2d8 -> 0x2b0`" |
+| position | 0x194 | **0x16C** | -0x28 | same, `:52` "position `0x194 -> 0x16c`" |
+| yaw | 0x1A0 | **0x178** | -0x28 | same, `:52` "yaw `0x1a0 -> 0x178`" |
+| home | 0x218 | **0x1F0** | -0x28 | same, `:52` "home `0x218 -> 0x1f0`" |
+| steer target (x / y / z) | 0x230 / 0x234 / 0x238 | **0x208 / 0x20C / 0x210** | -0x28 | same, `:53` "steer target `0x230/0x234/0x238 -> 0x208/0x20c/0x210`" |
+| timers | 0x224 / 0x228 | **0x1FC / 0x200** | -0x28 | same, `:53` "timers `0x224/0x228 -> 0x1fc/0x200`" |
+| state | 0x2EC | **0x2C4** | -0x28 | same, `:54` "state `0x2ec -> 0x2c4`" |
+| actor vector cap / ptr / len | 0x18A90 / 0x18A98 / 0x18AA0 | **0x19DC0 / 0x19DC8 / 0x19DD0** | - | `docs/builds/2801/native-hooks-znw-markers.md:47-48` "actor vector / ptr / len `0x18a90/0x18a98/0x18aa0 -> 0x19dc0/0x19dc8/0x19dd0`" |
+| actor constructor | 0x140793970 | **0x1414DDA00** | - | `docs/builds/2801/native-hooks-znw-markers.md:48` "actor constructor `0x140793970 -> 0x1414dda00`" |
+| manifest slots | `PEBBLE_HUB_SNOWMAN_ACTOR_STRIDE` 0x2f0, `..._ACTOR_KIND` 0x2e2, `..._GATE_LIVE` 0x190, `..._GATE_WALK_OFFSET` 0x2dc | **0x2c8, 0x2ba, 0x168, 0x2b4** | - | `docs/builds/2801/native-hooks-znw-markers.md:26-29` "`PEBBLE_HUB_SNOWMAN_ACTOR_STRIDE` \| 0x2f0 \| 0x2c8", "`PEBBLE_HUB_SNOWMAN_ACTOR_KIND` \| 0x2e2 \| 0x2ba", "`PEBBLE_HUB_SNOWMAN_GATE_LIVE` \| 0x190 \| 0x168", "`PEBBLE_HUB_SNOWMAN_GATE_WALK_OFFSET` \| 0x2dc \| 0x2b4" |
+| right-click hook / immune hook | 0x14038BD72 / 0x14038B582 | **0x1404322AF / 0x140430E2C** | - | `docs/builds/2801/native-hooks-znw-markers.md:16,35` "`hub_snowman.rightclick` \| 0x14038bd72 \| **0x1404322af**" / "snowman-immune \| 0x14038b582 \| **0x140430e2c**" |
+| actor speech callee | 0x140778070 | **0x1414DC580** | - | `docs/builds/2801/native-hooks-znw-markers.md:16` "the 2801 actor speech call (2301 `0x140778070`'s twin is `0x1414dc580`)" |
+
+#### Potlings mob record (`hub_potlings`)
+
+| field | 2301 | 2801 | evidence |
+|---|---:|---:|---|
+| record stride | 0x360 | **0x390** | `docs/builds/2801/offsets.md:433` (12 sites); `docs/builds/2801/pins-znw-markers-a.md:37` "record stride / kind / id \| 0x360 / 0x356 / 0x338 \| 0x390 / 0x37f / 0x360" |
+| kind | 0x356 | **0x37F** | `docs/builds/2801/offsets.md:89` (51 sites) |
+| id | 0x338 | **0x360** | `docs/builds/2801/offsets.md:117` (33 sites) |
+| y / z | 0x1D4 / 0x1D8 | **0x1F8 / 0x1FC** | `docs/builds/2801/pins-znw-markers-a.md:38` "record y / z \| 0x1d4 / 0x1d8 \| 0x1f8 / 0x1fc" |
+| mob registry | 0x3A80 | **0x10AF0** | `docs/builds/2801/offsets.md:38` (98 sites); `docs/builds/2801/pins-znw-markers-a.md:35` "registry \| 0x3a80 \| 0x10af0" |
+| mob Vec container / ptr / len | 0x4C0 / 0x4D8 / 0x4E0 | **unchanged** `0x4C0 / 0x4D8 / 0x4E0` | `docs/builds/2801/pins-znw-markers-a.md:36` "**unchanged** (`0x4c0` / `0x4d8` / `0x4e0`)" |
+| mob spawner | 0x140AEB110 | **0x1411BAC70** | `docs/builds/2801/pins-znw-markers-a.md:44` "mob spawner / record drop \| 0x140aeb110 / 0x14061e7f0 \| 0x1411bac70 / 0x140774a00" |
+| per-record drop | 0x14061E7F0 | **0x140774A00** | same, `:44` |
+| spawn caller | 0x14013DE30..0x14013ED03 | **0x14017F760..0x14018066A** | `docs/builds/2801/pins-znw-markers-a.md:48` "The 2801 spawn caller (`0x14017f760..0x14018066a`, the twin of 2301 `0x14013de30..0x14013ed03`)" |
+| dispatch hook / resume / next message | 0x1403D3E31 / 0x1403D3E39 / 0x1403D2612 | **0x14048061B / 0x140480623 / 0x140476358** | `docs/builds/2801/pins-znw-markers-a.md:39` "dispatch hook / resume / next message \| 0x1403d3e31 / 0x1403d3e39 / 0x1403d2612 \| 0x14048061b / 0x140480623 / 0x140476358" |
+| message cap / ptr / len | 0x258 / 0x260 / 0x268 | **0x2C8 / 0x2D0 / 0x2D8** | `docs/builds/2801/pins-znw-markers-a.md:40` "message cap / ptr / len \| 0x258 / 0x260 / 0x268 \| 0x2c8 / 0x2d0 / 0x2d8" |
+| client slot / arm slot / displaced register | 0x40 / 0xD8 / `r13` | **0x40 / 0x168 / `rax`** (`SKIP_R13_SLOT` is 0) | `docs/builds/2801/pins-znw-markers-a.md:41` "client slot / arm slot / displaced register \| 0x40 / 0xd8 / `r13` \| 0x40 / 0x168 / `rax` (volatile, so `SKIP_R13_SLOT` is 0)" |
+| hub_potlings.immune | 0x140CE211F (2301) | retired on 2801 too (`manifest-2801.json` = `[]`) | `docs/builds/2801/native-hooks-znw-markers.md:14` "retired on 2801 too (`manifest-2801.json` is `[]`, as on 2301)" |
+
+#### Entry landing (`entry_landing`)
+
+| field | 2301 | 2801 | evidence |
+|---|---:|---:|---|
+| place hook | 0x1403150F3 | **0x1403B94E6** | `docs/builds/2801/native-hooks-znw-arena-a.md:25` "`8b8424d8310000` (`mov eax,[rsp+0x31d8]`)" |
+| place resume / function | - | **0x1403B94ED** / `0x1403B8620..0x1403BA581`, block `0x1403B94CA..0x1403B9603` | same, `:25` "`0x1403B94CA..0x1403B9603` (2301 world update `0x140314300`, block `0x1403150C7..0x140315206`)" |
+| facing hook | 0x1403151FC | **0x1403B95F9** | same, `:26` "`c78774bc0100db0f4940` (`mov dword [rdi+0x1bc74],0x40490fdb`)" |
+| facing resume / skip | - | **0x1403B9603** | same, `:26` "resume/skip `0x1403B9603 mov r14b,1`" |
+| slot X / slot Z | 0x3350 / 0x3358 | **0x31D0 / 0x31D8** | `docs/builds/2801/native-constants-znw-arena-a.md:53` "`SLOT_X_2801` / `SLOT_Z_2801` \| `0x31D0` / `0x31D8` \| the landing slots (2301 `0x3350` / `0x3358`)" |
+| realm kind | 0xB510 | **0x40D0** | `docs/builds/2801/native-constants-znw-arena-a.md:54` "`REALM_KIND_OFFSET_2801` \| `0x40D0`" |
+| yaw | 0x19F18 | **0x1BC74** | `docs/builds/2801/native-constants-znw-arena-a.md:55` "`YAW_OFFSET_2801` \| `0x1BC74` \| drift: `0x19f18 -> 0x1bc74` (13 sites)" |
+| facing value | - | **0x3FC90FDB** | `docs/builds/2801/native-hooks-znw-arena-a.md:26` "`PEBBLE_ENTRY_LANDING_FACING = 0x3FC90FDB`" |
+
+### Not yet harvested / open on 2801
+
+- **The user in game** (ladder rung 4) is open: "The user in game: every
+  feature the live runs cannot see (the arena fight and keep-inventory, the
+  sparring dummy's reactions as seen by a player, the styled chat as displayed,
+  the online list, night vision, speed, signs, potlings, the backdrop)."
+  (`docs/builds/2801/verification.md:28`, `:69-74`)
+- **`hub_preview`**: the five section hooks (`section_count`, `section_draw`,
+  `section_block`, `section_fog_near`, `section_fog_far`) are parked on 2801
+  (as on 2001, 2103 and 2301): `native/manifest-2801.json` is `[]`
+  (`docs/builds/2801/native-hooks-znw-flat.md:38-42`: "the five section hooks
+  ... are parked and were not located on 2801").
+- **`summon_1602.dot_s`**: parked on 2801; the drift candidate `0x14004B6DC` is
+  byte 3 of the `lea rdi,[rsp+0x28]` at `0x14004b6d9`, not the chat-chain site
+  (`docs/builds/2801/native-hooks-styled.md:40-48`).
+- **`v_trigger.vanish`**: no 2801 manifest or constants; the base manifest is
+  `"builds": ["1602"]` and the 1602 site has no evidenced 2801 twin
+  (`docs/builds/2801/native-hooks-native-b.md:25`;
+  `docs/builds/2801/native-constants-native-b.md:58-69`). Only mod skipped on
+  2801 (`docs/builds/2801/verification.md:24`).
+- **`profile_save.*`**: ported to 2301 and 2801 on 2026-12-31
+  (`profile_save-2301.json` / `profile_save-2801.json`,
+  `docs/builds/2801/native-hooks-profile-save.md`); still explicit-only -
+  `--native-mods profile_save` - until a live run proves the capture and send
+  hooks on 2801 (`docs/builds/2801/verification.md:78`).
+- **Not in the source set at all (not yet harvested for 2801):** item / block /
+  loot catalogue anchors, entity tables (mob-kind getter, death-cause, model
+  keys, mob rules, multiplayer table) and any anchor not named above. The
+  `docs/builds/2801/offsets.md` drift map covers 20,402 unique-signature
+  function pairs only: "an offset that no matched function touches is `not
+  covered` and must be found another way" (`docs/builds/2801/offsets.md:17-19`).
+  The 2301 function ranges for the sim tick and the portal-block function are
+  not recorded in the source files (their 2301 hook VAs are).
+- **Full native sweep:** `python -m _re.native_check` (184 hook entries, 20,997
+  field comparisons) first ended `result: FAIL (6 field mismatch(es))` - all 6
+  in the `flat_world.superflat_*@2801` entries (`size_others`,
+  `header_others`): the check's expected preserved-register tuple still
+  hard-coded the 2301 dummy `rsp`. The expected model was made layout-aware
+  (`znw mods/flat_world/native/native_check.py`), and the re-run of those
+  entries and of the full sweep ended `result: PASS`
+  (`docs/builds/2801/native-hooks-znw-flat.md`).
+
 ## Quick start after an update
 
 ```powershell
-# explicit executable (recommended for this installed build)
-python _re/harvest_offsets.py --exe "D:\Users\Administrator\AppData\Local\Programs\Pebble\Pebble.exe" --json out.json
+# explicit executable (the current default build's updater copy; 2301 was
+# D:\Users\Administrator\AppData\Local\Programs\Pebble\Pebble.exe)
+python _re/harvest_offsets.py --exe "%APPDATA%\Pebble\updates\2026122801\Pebble\Pebble.exe" --json out.json
 
 # default: newest %APPDATA%\Pebble\updates\<build>\Pebble\Pebble.exe (or PEBBLE_EXE)
 python _re/harvest_offsets.py --json _re/harvested_<build>.json

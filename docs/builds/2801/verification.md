@@ -21,10 +21,11 @@ game - is open.
 
 | rung | result | evidence |
 |---|---|---|
-| 1 dry run | `--native-mods all`: **131 patches from 21 mods, 49 native hooks from 22 mods**; default launch: 138 patches, 15 hooks from 10 mods; `--no-native`: 162 patches - all `exit 0`, the same counts as 2301; `caves 2801: 23 runtime-verified, 0 proposed`; only v-trigger is skipped (no 2801 table, as on 2301) | `_re/test_build_2801.py` (10 tests) runs all three modes against the real exe |
+| 1 dry run | `--native-mods all`: **131 patches from 21 mods, 54 native hooks from 23 mods (49 from 22 until the hub_preview port on 2026-12-31)**; default launch: 138 patches, 15 hooks from 10 mods; `--no-native`: 162 patches - all `exit 0`, the same counts as 2301; `caves 2801: 23 runtime-verified, 0 proposed`; only v-trigger is skipped (no 2801 table, as on 2301) | `_re/test_build_2801.py` (10 tests) runs all three modes against the real exe |
 | runtime cave audit | 23 of 23 families zero from a vanilla client: pass 1 (210 s) launch to first Home; pass 2 (170 s) additionally `.hub` and `.home` | [`caves.md`](caves.md), [`cave-audit.md`](cave-audit.md), [`cave-audit-pass1.md`](cave-audit-pass1.md) |
 | 2 six menu launches | **6 of 6 alive after 40 s on the title screen, no dump**: three with the default flags (138 patches / 15 hooks), three with `--native-mods all` (131 / 49) | [`menu-launches.md`](menu-launches.md) |
-| 3 `verify_ingame --build 2801` | **PASS** twice on 2026-12-31 08:1x: default flags (`v2801e2`: 606 poses in the 75 s watch, max gap 1.56 s) and `--native-mods all` (`v2801f2`: 688 poses, max gap 0.51 s); no crash record | `%LOCALAPPDATA%\Temp\opencode\2801-ladder\verify-default-final.log`, `verify-all-final.log` |
+| 3 `verify_ingame --build 2801` | **PASS** three times on 2026-12-31: default flags (`v2801e2`, 08:1x: 606 poses in the 75 s watch, max gap 1.56 s); `--native-mods all` with 49 hooks (`v2801f2`, 08:1x: 688 poses, max gap 0.51 s); and again after the `hub_preview` port with all 54 hooks from 23 mods (`v2801g3`, 13:4x: 624 poses in 60 s) - no crash record for any of them | `%LOCALAPPDATA%\Temp\opencode\2801-ladder\verify-default-final.log`, `verify-all-final.log`, `verify-all-54hooks.log` |
+| 3b `profile_save` live | bisected in four runs on 2026-12-31 (`--native-mods all,profile_save` = 65 hooks): the two jump hooks (`capture`, `send`) added to the 54 proven hooks **PASS**; the three call-path probes (`checkpoint_worker`, `connection_worker`, `checkpoint`) **PASS**; both halves of the save/journal probes (`save_worker` + `journal` + `journal_live`, and `journal_file_a` + `journal_file_b`) **crash the client twice** about 15 and 40 s after sign-in (an access violation through a null pointer in a registry-lookup routine `0x1407FEAA0`, then `0xc000041d`). The five are therefore parked in `profile_save-2801.json` (their handlers and trampolines stay in the DLL; `PARKED_PROBES` in `_re/native_checks/profile_save.py`), so `profile_save` on 2801 is six hooks: `capture`, `send`, `guard` and the three probes. The final run with that set is recorded in the next row | `verify-capture-send.log`, `verify-probe-A-calls.log`, `verify-probe-B1-save-journal.log`, `verify-probe-B2-journal-files.log`, `verify-all-plus-profile-save-final.log` |
 | 4 the user in game | open | - |
 
 Offline checks that went into the ladder: the Rust native crate (468 tests, 2
@@ -72,7 +73,19 @@ Error log placed the fault in the decline-mark stub.
   keep-inventory, the sparring dummy's reactions as seen by a player, the
   styled chat as displayed, the online list, night vision, speed, signs,
   potlings, the backdrop).
-- `hub_preview`'s five section hooks are parked on 2801 (as on 2001, 2103
-  and 2301); `summon_1602.dot_s` is parked (its 1602 site has no evidenced
-  2801 twin); `v_trigger` has no 2801 table (as on 2301).
-- `profile_save.*` (1602-only group) is not ported to 2801.
+- `hub_preview`'s five section hooks were ported to 2801 after the ladder ran
+  (`docs/builds/2801/native-hooks-znw-preview.md`: preview function
+  `0x140254610..0x14025798F`, column accessor `0x140155600` / `0x1416DE7B0`,
+  section-record accessor `0x141003090` - the record lookup is inlined on 2801,
+  so `section_block` is a mid-function jump hook); they are active with
+  `--native-mods all` (54 hooks from 23 mods) but the preview as seen through
+  a portal in game is not verified yet. `summon_1602.dot_s` is parked (its
+  1602 site has no evidenced 2801 twin); `v_trigger` has no 2801 table (as on
+  2301).
+- `profile_save.*`: ported to 2301 and 2801 on 2026-12-31
+  (`docs/builds/2801/native-hooks-profile-save.md`); explicit-only, so the
+  plain launch and `--native-mods all` do not include it. On 2801 five of its
+  eleven probes (the save/journal group) are parked because they crashed the
+  client in the live bisect; the remaining six (`capture`, `send`, `guard` and
+  the three call-path probes) passed in game. On 2301 all eleven are ported
+  statically but none has run in game yet.

@@ -38,6 +38,30 @@
 //! stores is exactly the profile an older build would have uploaded (modulo
 //! the gzip encoder: stored blocks instead of the client's compressor, which
 //! decompresses to the identical JSON).
+//!
+//! ## Builds
+//!
+//! The 2103 constants are the base table and the 2103 hooks below are
+//! unchanged. Build 2301 and build 2801 carry their own constant sets
+//! (`*_2301`, `*_2801`), handlers and trampoline exports, selected by
+//! `manifest/profile_save-2301.json` / `profile_save-2801.json`:
+//!
+//! * `capture`: the instruction right after the progress serializer call in
+//!   the save worker (2103 `0x14024D8D9` -> 2301 `0x14024C297` -> 2801
+//!   `0x140327C84`); the progress `String` moved from `[rsp+0xbe0]` to
+//!   `[rsp+0xa20]` (2301) and `[rsp+0x8e0]` (2801).
+//! * `send`: the `ClientMessage` JSON serializer entry (2103 `0x141211DD0` ->
+//!   2301 `0x14152AD30` -> 2801 `0x141ED9980`), with the build's call-site
+//!   allow-list (`ALLOWED_RETURNS_*`) and message tags (`POSE_MOTION_TAG_*`,
+//!   `SAVE_PROGRESS_TAG_*`). The skip target is that build's epilogue `ret`.
+//! * `probe.guard`: the `Option` compare before the serializer block: 2301
+//!   still reads `[rsp+0x890]`; on 2801 the Option is already in `rdi`
+//!   (`cmp rdi, -1`), so the 2801 guard handler reads `JmpContext::rdi`.
+//! * the seven function-entry probes: the same Rust functions in each build,
+//!   located through their callers (`progress_serializer` callers for the two
+//!   workers, the `Pending` serializer callers for the journal writers). The
+//!   probe handlers and trampoline exports are build independent (they only
+//!   count and continue); the per-build VAs live in the manifest override.
 
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -110,6 +134,155 @@ pub const ALLOWED_RETURNS_2103: &[usize] = &[
 pub const POSE_MOTION_TAG_2103: u64 = 96;
 /// `ClientMessage::SaveProgress` discriminant (table index 63 = tag 66).
 pub const SAVE_PROGRESS_TAG_2103: u64 = 66;
+
+// ------------------------------------------------------------------------- //
+// 2301 constants
+// ------------------------------------------------------------------------- //
+// Exe: C:\Users\User\AppData\Local\Programs\Pebble\Pebble.exe
+// SHA-256 ec7ed14379ee84d9fa2684b31b2817c207dcaa89b9f1ca7c01dda2d5c5a119d9.
+//
+// The save worker is 0x140249AF0..0x14024DD86 (it calls the progress serializer
+// 0x14163A090 at 0x14024C292).  The ClientMessage serializer is 0x14152AD30..
+// 0x14152FD02 (its jump table is 0x142E4C6A8, 0xa3 fallback).
+
+/// `mov rbx, qword [rsp+0xa20]` right after `call 0x14163a090` at 0x14024c292.
+pub const CAPTURE_HOOK_2301: usize = 0x14024C297;
+pub const CAPTURE_ORIGINAL_2301: &[u8] =
+    &[0x48, 0x8B, 0x9C, 0x24, 0x20, 0x0A, 0x00, 0x00];
+pub const CAPTURE_RESUME_2301: usize = 0x14024C29F;
+
+/// Stack offset of the serialized progress `String` on 2301.
+pub const PROGRESS_STRING_OFFSET_2301: usize = 0xA20;
+pub const PROGRESS_PTR_OFFSET_2301: usize = 0xA28;
+pub const PROGRESS_LEN_OFFSET_2301: usize = 0xA30;
+
+/// Entry of the 2301 `ClientMessage` JSON serializer.
+pub const SEND_HOOK_2301: usize = 0x14152AD30;
+/// `push r15; push r14; push r12` - the displaced prologue.
+pub const SEND_ORIGINAL_2301: &[u8] = &[0x41, 0x57, 0x41, 0x56, 0x41, 0x54];
+pub const SEND_RESUME_2301: usize = 0x14152AD36;
+/// The epilogue's bare `ret` (0x14152FC65 does `xor eax,eax; add rsp,0x40;
+/// pops; ...` and the `ret` is at 0x14152FC75).
+pub const SEND_SKIP_2301: usize = 0x14152FC75;
+
+/// Return addresses of every direct `call 0x14152AD30` site in the 2301 image
+/// (`_re.xrefs_rip`): callers 0x14002FE70, 0x14003AF80, 0x1414FEB20,
+/// 0x141524C30, 0x141524DD0, 0x141524FF0.
+pub const ALLOWED_RETURNS_2301: &[usize] = &[
+    0x14002FEC3,
+    0x14003B12B,
+    0x1414FEB73,
+    0x141524C8C,
+    0x141524E2C,
+    0x14152504C,
+];
+
+/// `ClientMessage::PoseMotion` discriminant (dispatch table index 93 = tag 96;
+/// table entry 93 -> arm 0x14152E37F next to the `pose_motion` literal at
+/// 0x14152E3A2).
+pub const POSE_MOTION_TAG_2301: u64 = 96;
+/// `ClientMessage::SaveProgress` discriminant (table index 63 = tag 66; table
+/// entry 63 -> arm 0x14152E504 next to the `save_progress` literal at
+/// 0x14152E523).
+pub const SAVE_PROGRESS_TAG_2301: u64 = 66;
+
+/// `cmp qword [rsp+0x890], -1` in the save worker (0x14024BF64); the Option
+/// is still a stack slot on 2301.
+pub const GUARD_HOOK_2301: usize = 0x14024BF64;
+pub const GUARD_ORIGINAL_2301: &[u8] =
+    &[0x48, 0x83, 0xBC, 0x24, 0x90, 0x08, 0x00, 0x00, 0xFF];
+pub const GUARD_RESUME_2301: usize = 0x14024BF6D;
+pub const GUARD_OPTION_OFFSET_2301: usize = 0x890;
+pub const GUARD_OPTION_IN_RDI_2301: bool = false;
+
+/// Function-entry probe sites on 2301.
+pub const PROBE_CHECKPOINT_WORKER_2301: usize = 0x140249AF0;
+pub const PROBE_CONNECTION_WORKER_2301: usize = 0x14150AB60;
+pub const PROBE_CHECKPOINT_2301: usize = 0x140248130;
+pub const PROBE_JOURNAL_2301: usize = 0x141643010;
+pub const PROBE_SAVE_WORKER_2301: usize = 0x140253E20;
+pub const PROBE_JOURNAL_LIVE_2301: usize = 0x1416453F0;
+pub const PROBE_JOURNAL_FILE_A_2301: usize = 0x14164A030;
+pub const PROBE_JOURNAL_FILE_B_2301: usize = 0x141646180;
+
+// ------------------------------------------------------------------------- //
+// 2801 constants
+// ------------------------------------------------------------------------- //
+// Exe: C:\Users\User\AppData\Local\Temp\opencode\Pebble-2801\Pebble\Pebble.exe
+// SHA-256 bd189af2a4daf80ffc9438abb5ca89fd76e6cafe72d05a10aeab9f0f7aa7d8d2.
+//
+// The save worker is 0x1403256E0..0x140329975 (it calls the progress serializer
+// 0x141FEB990 at 0x140327C7F).  The ClientMessage serializer is 0x141ED9980..
+// 0x141EE2AE0 (its jump table is 0x14372FC1C, 0xc4 fallback).
+
+/// `mov r14, qword [rsp+0x8e0]` right after `call 0x141feb990` at 0x140327c7f.
+pub const CAPTURE_HOOK_2801: usize = 0x140327C84;
+pub const CAPTURE_ORIGINAL_2801: &[u8] =
+    &[0x4C, 0x8B, 0xB4, 0x24, 0xE0, 0x08, 0x00, 0x00];
+pub const CAPTURE_RESUME_2801: usize = 0x140327C8C;
+
+/// Stack offset of the serialized progress `String` on 2801.
+pub const PROGRESS_STRING_OFFSET_2801: usize = 0x8E0;
+pub const PROGRESS_PTR_OFFSET_2801: usize = 0x8E8;
+pub const PROGRESS_LEN_OFFSET_2801: usize = 0x8F0;
+
+/// Entry of the 2801 `ClientMessage` JSON serializer.
+pub const SEND_HOOK_2801: usize = 0x141ED9980;
+/// The full push save `push r15; r14; rsi; rdi; rbp; rbx` - the displaced
+/// prologue (position independent; resume is the following `sub rsp, 0x48`).
+/// The other 2801 function with the same variant-name list, `0x141EE2AE0`, is
+/// only reached through `0x140B79ED0` (the 4-arm wrapper 0x141F04120), not the
+/// game's message encoders, so it is not hooked.
+pub const SEND_ORIGINAL_2801: &[u8] =
+    &[0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53];
+pub const SEND_RESUME_2801: usize = 0x141ED9988;
+/// The epilogue's bare `ret` (`xor eax,eax; add rsp,0x48; pops; ret` at
+/// 0x141EE2A98..0x141EE2AA6).
+pub const SEND_SKIP_2801: usize = 0x141EE2AA6;
+
+/// Return addresses of every direct `call 0x141ED9980` site in the 2801 image
+/// (`_re.xrefs_rip`): callers 0x140039EA0, 0x140046550, 0x141ECF860,
+/// 0x141ECFA80, 0x141F9A270.
+pub const ALLOWED_RETURNS_2801: &[usize] = &[
+    0x140039EF3,
+    0x140046700,
+    0x141ECF8BC,
+    0x141ECFADC,
+    0x141F9A388,
+];
+
+/// `ClientMessage::PoseMotion` discriminant (dispatch table index 119 = tag
+/// 122; table entry 119 -> arm 0x141EDED95 next to the `pose_motion` literal
+/// at 0x141EDEDC4).
+pub const POSE_MOTION_TAG_2801: u64 = 122;
+/// `ClientMessage::SaveProgress` discriminant (table index 81 = tag 84; table
+/// entry 81 -> arm 0x141EDA446 next to the `save_progress` literal at
+/// 0x141EDA475).
+pub const SAVE_PROGRESS_TAG_2801: u64 = 84;
+
+/// `cmp rdi, -1` in the save worker (0x140327BBD): on 2801 the journal result
+/// `Option` is already in `rdi` (set to -1 at 0x1403278B0 or to `r13` at
+/// 0x1403279A7), so there is no stack offset to read.
+///
+/// The compare alone is 4 bytes; a hook site is overwritten with a 5-byte
+/// `jmp rel32`, so the displaced stream also covers the `je 0x140327C15`
+/// (`74 52`) that follows it - the guard only counts and always continues,
+/// so the sled replays both instructions exactly as the game wrote them.
+pub const GUARD_HOOK_2801: usize = 0x140327BBD;
+pub const GUARD_ORIGINAL_2801: &[u8] = &[0x48, 0x83, 0xFF, 0xFF, 0x74, 0x52];
+pub const GUARD_RESUME_2801: usize = 0x140327BC3;
+pub const GUARD_OPTION_OFFSET_2801: usize = 0;
+pub const GUARD_OPTION_IN_RDI_2801: bool = true;
+
+/// Function-entry probe sites on 2801.
+pub const PROBE_CHECKPOINT_WORKER_2801: usize = 0x1403256E0;
+pub const PROBE_CONNECTION_WORKER_2801: usize = 0x141EB1610;
+pub const PROBE_CHECKPOINT_2801: usize = 0x1403228C0;
+pub const PROBE_JOURNAL_2801: usize = 0x1420107C0;
+pub const PROBE_SAVE_WORKER_2801: usize = 0x140330AF0;
+pub const PROBE_JOURNAL_LIVE_2801: usize = 0x142012EC0;
+pub const PROBE_JOURNAL_FILE_A_2801: usize = 0x142015B70;
+pub const PROBE_JOURNAL_FILE_B_2801: usize = 0x142013BB0;
 
 // ------------------------------------------------------------------------- //
 // page format
@@ -381,9 +554,92 @@ pub const PROBE_PUSHES_2103: &[u8] =
     &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53];
 
 /// `0x141343B70` prologue: `push rsi; push rdi; push rbx; sub rsp, 0x80`
-/// (7 bytes, position independent).
+/// (10 bytes, position independent).
 pub const JOURNAL_LIVE_PUSHES_2103: &[u8] =
     &[0x56, 0x57, 0x53, 0x48, 0x81, 0xEC, 0x80, 0x00, 0x00, 0x00];
+
+/// Every 2301 and 2801 probed function starts with the same complete
+/// register save as 2103 (`push r15; r14; r13; r12; rsi; rdi; rbp; rbx`).
+pub const PROBE_PUSHES_2301: &[u8] = PROBE_PUSHES_2103;
+pub const PROBE_PUSHES_2801: &[u8] = PROBE_PUSHES_2103;
+
+/// Journal writer prologue on 2301 (`0x1416453F0`) and 2801 (`0x142012EC0`):
+/// `push rsi; push rdi; push rbx; sub rsp, 0x80`.
+pub const JOURNAL_LIVE_PUSHES_2301: &[u8] = JOURNAL_LIVE_PUSHES_2103;
+pub const JOURNAL_LIVE_PUSHES_2801: &[u8] = JOURNAL_LIVE_PUSHES_2103;
+
+// ------------------------------------------------------------------------- //
+// per-build handler configuration
+// ------------------------------------------------------------------------- //
+
+#[derive(Clone, Copy)]
+struct CaptureConfig {
+    string: usize,
+    ptr: usize,
+    len: usize,
+}
+
+#[derive(Clone, Copy)]
+struct SendConfig {
+    hook: usize,
+    allowed_returns: &'static [usize],
+    pose_motion_tag: u64,
+    save_progress_tag: u64,
+}
+
+#[derive(Clone, Copy)]
+struct GuardConfig {
+    option_in_rdi: bool,
+    option_offset: usize,
+}
+
+const CAPTURE_CONFIG_2103: CaptureConfig = CaptureConfig {
+    string: PROGRESS_STRING_OFFSET_2103,
+    ptr: PROGRESS_PTR_OFFSET_2103,
+    len: PROGRESS_LEN_OFFSET_2103,
+};
+const CAPTURE_CONFIG_2301: CaptureConfig = CaptureConfig {
+    string: PROGRESS_STRING_OFFSET_2301,
+    ptr: PROGRESS_PTR_OFFSET_2301,
+    len: PROGRESS_LEN_OFFSET_2301,
+};
+const CAPTURE_CONFIG_2801: CaptureConfig = CaptureConfig {
+    string: PROGRESS_STRING_OFFSET_2801,
+    ptr: PROGRESS_PTR_OFFSET_2801,
+    len: PROGRESS_LEN_OFFSET_2801,
+};
+
+const SEND_CONFIG_2103: SendConfig = SendConfig {
+    hook: SEND_HOOK_2103,
+    allowed_returns: ALLOWED_RETURNS_2103,
+    pose_motion_tag: POSE_MOTION_TAG_2103,
+    save_progress_tag: SAVE_PROGRESS_TAG_2103,
+};
+const SEND_CONFIG_2301: SendConfig = SendConfig {
+    hook: SEND_HOOK_2301,
+    allowed_returns: ALLOWED_RETURNS_2301,
+    pose_motion_tag: POSE_MOTION_TAG_2301,
+    save_progress_tag: SAVE_PROGRESS_TAG_2301,
+};
+const SEND_CONFIG_2801: SendConfig = SendConfig {
+    hook: SEND_HOOK_2801,
+    allowed_returns: ALLOWED_RETURNS_2801,
+    pose_motion_tag: POSE_MOTION_TAG_2801,
+    save_progress_tag: SAVE_PROGRESS_TAG_2801,
+};
+
+const GUARD_CONFIG_2103: GuardConfig = GuardConfig {
+    option_in_rdi: false,
+    option_offset: GUARD_OPTION_OFFSET_2103,
+};
+const GUARD_CONFIG_2301: GuardConfig = GuardConfig {
+    option_in_rdi: GUARD_OPTION_IN_RDI_2301,
+    option_offset: GUARD_OPTION_OFFSET_2301,
+};
+const GUARD_CONFIG_2801: GuardConfig = GuardConfig {
+    option_in_rdi: GUARD_OPTION_IN_RDI_2801,
+    option_offset: GUARD_OPTION_OFFSET_2801,
+};
 
 probe!(
     PEBBLE_PROFILE_SAVE_PROBE_CHECKPOINT_WORKER,
@@ -474,42 +730,94 @@ pub static PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_GUARD_2103: AtomicU64 = AtomicU64:
 #[no_mangle]
 pub static PEBBLE_SKIP_PROFILE_SAVE_PROBE_GUARD_2103: AtomicU64 = AtomicU64::new(0);
 
-#[no_mangle]
-pub unsafe extern "C" fn pebble_handler_profile_save_probe_guard(
-    ctx: *mut JmpContext,
-    _rsi: *mut u8,
-) -> u32 {
+/// The journal result `Option` the guard tests: on 2103/2301 a frame slot,
+/// on 2801 the register `rdi`. `None` means the state cannot be read.
+unsafe fn read_guard_option(state: &JmpContext, config: &GuardConfig) -> Option<u64> {
+    if config.option_in_rdi {
+        Some(state.rdi)
+    } else if state.rsp == 0 {
+        None
+    } else {
+        Some(*((state.rsp as usize + config.option_offset) as *const u64))
+    }
+}
+
+unsafe fn guard_handler(ctx: *mut JmpContext, config: &GuardConfig) -> u32 {
     if ctx.is_null() {
         return ACTION_CONTINUE;
     }
     let state = &*ctx;
     PEBBLE_PROFILE_SAVE_PROBE_GUARD_EVALS.fetch_add(1, Ordering::Relaxed);
-    if state.rsp != 0 {
-        let option = *((state.rsp as usize + GUARD_OPTION_OFFSET_2103) as *const u64);
-        if option == u64::MAX {
-            PEBBLE_PROFILE_SAVE_PROBE_GUARD_NONE.fetch_add(1, Ordering::Relaxed);
-            if state.r12 & 0xFF == 0 {
-                PEBBLE_PROFILE_SAVE_PROBE_GUARD_SERIALIZE.fetch_add(1, Ordering::Relaxed);
-            }
+    let Some(option) = read_guard_option(state, config) else {
+        return ACTION_CONTINUE;
+    };
+    if option == u64::MAX {
+        PEBBLE_PROFILE_SAVE_PROBE_GUARD_NONE.fetch_add(1, Ordering::Relaxed);
+        if state.r12 & 0xFF == 0 {
+            PEBBLE_PROFILE_SAVE_PROBE_GUARD_SERIALIZE.fetch_add(1, Ordering::Relaxed);
         }
     }
     ACTION_CONTINUE
 }
 
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_profile_save_probe_guard(
+    ctx: *mut JmpContext,
+    _rsi: *mut u8,
+) -> u32 {
+    guard_handler(ctx, &GUARD_CONFIG_2103)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_profile_save_probe_guard_2301(
+    ctx: *mut JmpContext,
+    _rsi: *mut u8,
+) -> u32 {
+    guard_handler(ctx, &GUARD_CONFIG_2301)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_profile_save_probe_guard_2801(
+    ctx: *mut JmpContext,
+    _rsi: *mut u8,
+) -> u32 {
+    guard_handler(ctx, &GUARD_CONFIG_2801)
+}
+
 extern "C" {
     fn pebble_tramp_profile_save_probe_guard_2103();
+    fn pebble_tramp_profile_save_probe_guard_2301();
+    fn pebble_tramp_profile_save_probe_guard_2801();
 }
 
 /// Export read by the launcher: holds the guard probe trampoline address.
 #[no_mangle]
 pub static PEBBLE_TRAMP_PROFILE_SAVE_PROBE_GUARD_2103: unsafe extern "C" fn() =
     pebble_tramp_profile_save_probe_guard_2103;
+#[no_mangle]
+pub static PEBBLE_TRAMP_PROFILE_SAVE_PROBE_GUARD_2301: unsafe extern "C" fn() =
+    pebble_tramp_profile_save_probe_guard_2301;
+#[no_mangle]
+pub static PEBBLE_TRAMP_PROFILE_SAVE_PROBE_GUARD_2801: unsafe extern "C" fn() =
+    pebble_tramp_profile_save_probe_guard_2801;
 
 crate::pebble_jmp_trampoline!(
     pebble_tramp_profile_save_probe_guard_2103,
     pebble_handler_profile_save_probe_guard,
     PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_GUARD_2103,
     PEBBLE_SKIP_PROFILE_SAVE_PROBE_GUARD_2103
+);
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_profile_save_probe_guard_2301,
+    pebble_handler_profile_save_probe_guard_2301,
+    PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_GUARD_2301,
+    PEBBLE_SKIP_PROFILE_SAVE_PROBE_GUARD_2301
+);
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_profile_save_probe_guard_2801,
+    pebble_handler_profile_save_probe_guard_2801,
+    PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_GUARD_2801,
+    PEBBLE_SKIP_PROFILE_SAVE_PROBE_GUARD_2801
 );
 
 #[link(name = "kernel32")]
@@ -521,13 +829,18 @@ fn now_ms() -> u64 {
     unsafe { GetTickCount64() }
 }
 
-/// Whether `ret` is one of the allow-listed serializer call sites.
-fn return_allowed(module_base: usize, ret: usize) -> bool {
+/// Whether `ret` is one of `allowed`'s serializer call sites.
+fn return_allowed_in(module_base: usize, ret: usize, allowed: &[usize]) -> bool {
     if module_base == 0 {
         return false;
     }
     let rva = ret.wrapping_sub(module_base);
-    ALLOWED_RETURNS_2103.iter().any(|&va| va - game::IMAGE_BASE == rva)
+    allowed.iter().any(|&va| va - game::IMAGE_BASE == rva)
+}
+
+/// Whether `ret` is one of the 2103 allow-listed serializer call sites.
+fn return_allowed(module_base: usize, ret: usize) -> bool {
+    return_allowed_in(module_base, ret, ALLOWED_RETURNS_2103)
 }
 
 /// Cheap pointer sanity for the message and writer pointers.
@@ -561,23 +874,29 @@ fn capture(json: &[u8]) {
 /// message is a stack-built `ClientMessage::SaveProgress`:
 /// `{tag u64, String {cap, ptr, len}, index u16, total u16}` - `cap` is 0 so a
 /// drop would never free the page buffer.
-unsafe fn serialize_page(writer: u64, page: &[u8], index: u16, total: u16) -> bool {
+unsafe fn serialize_page(
+    writer: u64,
+    page: &[u8],
+    index: u16,
+    total: u16,
+    config: &SendConfig,
+) -> bool {
     let mut scratch = [0u8; 0x30];
     let base = scratch.as_mut_ptr();
-    (base as *mut u64).write(SAVE_PROGRESS_TAG_2103);
+    (base as *mut u64).write(config.save_progress_tag);
     (base.add(0x08) as *mut usize).write(0);
     (base.add(0x10) as *mut usize).write(page.as_ptr() as usize);
     (base.add(0x18) as *mut usize).write(page.len());
     (base.add(0x20) as *mut u16).write(index);
     (base.add(0x22) as *mut u16).write(total);
     let dispatch: unsafe extern "C" fn(*const u8, u64) -> usize =
-        core::mem::transmute(game::va(SEND_HOOK_2103));
+        core::mem::transmute(game::va(config.hook));
     dispatch(base, writer) == 0
 }
 
 /// Pick the next page to send, if any, and serialize it. Returns true when a
 /// page replaced the message.
-unsafe fn upload_one_page(writer: u64) -> bool {
+unsafe fn upload_one_page(writer: u64, config: &SendConfig) -> bool {
     if POSE_COUNTER.fetch_add(1, Ordering::Relaxed) % POSE_STRIDE != 0 {
         return false;
     }
@@ -619,19 +938,14 @@ unsafe fn upload_one_page(writer: u64) -> bool {
         }
         (len, index as u16, total as u16)
     };
-    serialize_page(writer, &page[..len], index, total)
+    serialize_page(writer, &page[..len], index, total, config)
 }
 
 // ------------------------------------------------------------------------- //
 // handlers
 // ------------------------------------------------------------------------- //
 
-/// Capture hook: `mov rbx, qword [rsp+0xbe0]` after the progress serializer.
-#[no_mangle]
-pub unsafe extern "C" fn pebble_handler_profile_save_capture(
-    ctx: *mut JmpContext,
-    _client: *mut u8,
-) -> u32 {
+unsafe fn capture_handler(ctx: *mut JmpContext, config: &CaptureConfig) -> u32 {
     if ctx.is_null() {
         return crate::ACTION_CONTINUE;
     }
@@ -640,9 +954,9 @@ pub unsafe extern "C" fn pebble_handler_profile_save_capture(
     if rsp == 0 {
         return crate::ACTION_CONTINUE;
     }
-    let cap = *((rsp + PROGRESS_STRING_OFFSET_2103) as *const usize);
-    let ptr = *((rsp + PROGRESS_PTR_OFFSET_2103) as *const usize);
-    let len = *((rsp + PROGRESS_LEN_OFFSET_2103) as *const usize);
+    let cap = *((rsp + config.string) as *const usize);
+    let ptr = *((rsp + config.ptr) as *const usize);
+    let len = *((rsp + config.len) as *const usize);
     PEBBLE_PROFILE_SAVE_DBG_CAPTURE_LAST_CAP.store(cap as u64, Ordering::Relaxed);
     PEBBLE_PROFILE_SAVE_DBG_CAPTURE_LAST_LEN.store(len as u64, Ordering::Relaxed);
     // cap == usize::MAX is the serializer's Err sentinel.
@@ -652,6 +966,80 @@ pub unsafe extern "C" fn pebble_handler_profile_save_capture(
         PEBBLE_PROFILE_SAVE_DBG_CAPTURE_REJECTED.fetch_add(1, Ordering::Relaxed);
     }
     crate::ACTION_CONTINUE
+}
+
+/// Capture hook: `mov rbx, qword [rsp+0xbe0]` after the progress serializer.
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_profile_save_capture(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    capture_handler(ctx, &CAPTURE_CONFIG_2103)
+}
+
+/// 2301 capture hook: `mov rbx, qword [rsp+0xa20]`.
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_profile_save_capture_2301(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    capture_handler(ctx, &CAPTURE_CONFIG_2301)
+}
+
+/// 2801 capture hook: `mov r14, qword [rsp+0x8e0]`.
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_profile_save_capture_2801(
+    ctx: *mut JmpContext,
+    _client: *mut u8,
+) -> u32 {
+    capture_handler(ctx, &CAPTURE_CONFIG_2801)
+}
+
+unsafe fn send_handler(ctx: *mut JmpContext, config: &SendConfig) -> u32 {
+    if ctx.is_null() {
+        return ACTION_CONTINUE;
+    }
+    let state = &mut *ctx;
+    PEBBLE_PROFILE_SAVE_DBG_SEND_CALLS.fetch_add(1, Ordering::Relaxed);
+    PEBBLE_PROFILE_SAVE_DBG_LAST_RCX.store(state.rcx, Ordering::Relaxed);
+    let base = game::module_base();
+    if base == 0 || state.rsp == 0 {
+        return ACTION_CONTINUE;
+    }
+    PEBBLE_PROFILE_SAVE_DBG_MODULE_BASE.store(base as u64, Ordering::Relaxed);
+    let ret = *((state.rsp as usize) as *const usize);
+    PEBBLE_PROFILE_SAVE_DBG_LAST_RET.store(ret as u64, Ordering::Relaxed);
+    if !return_allowed_in(base, ret, config.allowed_returns) {
+        PEBBLE_PROFILE_SAVE_DBG_SEND_NOT_ALLOWED.fetch_add(1, Ordering::Relaxed);
+        return ACTION_CONTINUE;
+    }
+    PEBBLE_PROFILE_SAVE_DBG_SEND_ALLOWED.fetch_add(1, Ordering::Relaxed);
+    let message = state.rcx;
+    let writer = state.rdx;
+    // Cheap pointer sanity: page zero is never a ClientMessage or a writer.
+    if !pointer_ok(message) || !pointer_ok(writer) {
+        return ACTION_CONTINUE;
+    }
+    let tag = core::ptr::read_unaligned(message as *const u64);
+    PEBBLE_PROFILE_SAVE_DBG_LAST_TAG.store(tag, Ordering::Relaxed);
+    if tag != config.pose_motion_tag {
+        return ACTION_CONTINUE;
+    }
+    PEBBLE_PROFILE_SAVE_DBG_SEND_TAG_HITS.fetch_add(1, Ordering::Relaxed);
+    if IN_HOOK.swap(true, Ordering::SeqCst) {
+        // A nested serialization (our own page): let it run normally.
+        return ACTION_CONTINUE;
+    }
+    let sent = upload_one_page(writer, config);
+    IN_HOOK.store(false, Ordering::SeqCst);
+    if sent {
+        PEBBLE_PROFILE_SAVE_DBG_PAGES_SENT.fetch_add(1, Ordering::Relaxed);
+        // The caller expects the serializer's success value.
+        state.rax = 0;
+        ACTION_SKIP
+    } else {
+        ACTION_CONTINUE
+    }
 }
 
 /// Send hook: entry of the `ClientMessage` serializer (`Entry::Jmp`). The
@@ -669,50 +1057,29 @@ pub unsafe extern "C" fn pebble_handler_profile_save_send(
     ctx: *mut JmpContext,
     _rsi: *mut u8,
 ) -> u32 {
-    if ctx.is_null() {
-        return ACTION_CONTINUE;
-    }
-    let state = &mut *ctx;
-    PEBBLE_PROFILE_SAVE_DBG_SEND_CALLS.fetch_add(1, Ordering::Relaxed);
-    PEBBLE_PROFILE_SAVE_DBG_LAST_RCX.store(state.rcx, Ordering::Relaxed);
-    let base = game::module_base();
-    if base == 0 || state.rsp == 0 {
-        return ACTION_CONTINUE;
-    }
-    PEBBLE_PROFILE_SAVE_DBG_MODULE_BASE.store(base as u64, Ordering::Relaxed);
-    let ret = *((state.rsp as usize) as *const usize);
-    PEBBLE_PROFILE_SAVE_DBG_LAST_RET.store(ret as u64, Ordering::Relaxed);
-    if !return_allowed(base, ret) {
-        PEBBLE_PROFILE_SAVE_DBG_SEND_NOT_ALLOWED.fetch_add(1, Ordering::Relaxed);
-        return ACTION_CONTINUE;
-    }
-    PEBBLE_PROFILE_SAVE_DBG_SEND_ALLOWED.fetch_add(1, Ordering::Relaxed);
-    let message = state.rcx;
-    let writer = state.rdx;
-    // Cheap pointer sanity: page zero is never a ClientMessage or a writer.
-    if !pointer_ok(message) || !pointer_ok(writer) {
-        return ACTION_CONTINUE;
-    }
-    let tag = core::ptr::read_unaligned(message as *const u64);
-    PEBBLE_PROFILE_SAVE_DBG_LAST_TAG.store(tag, Ordering::Relaxed);
-    if tag != POSE_MOTION_TAG_2103 {
-        return ACTION_CONTINUE;
-    }
-    PEBBLE_PROFILE_SAVE_DBG_SEND_TAG_HITS.fetch_add(1, Ordering::Relaxed);
-    if IN_HOOK.swap(true, Ordering::SeqCst) {
-        // A nested serialization (our own page): let it run normally.
-        return ACTION_CONTINUE;
-    }
-    let sent = upload_one_page(writer);
-    IN_HOOK.store(false, Ordering::SeqCst);
-    if sent {
-        PEBBLE_PROFILE_SAVE_DBG_PAGES_SENT.fetch_add(1, Ordering::Relaxed);
-        // The caller expects the serializer's success value.
-        state.rax = 0;
-        ACTION_SKIP
-    } else {
-        ACTION_CONTINUE
-    }
+    send_handler(ctx, &SEND_CONFIG_2103)
+}
+
+/// 2301 send hook: entry of the 2301 `ClientMessage` serializer
+/// (`0x14152AD30`, allow-list [`ALLOWED_RETURNS_2301`], pose tag 96, save tag
+/// 66, skip target the epilogue ret at `0x14152FC75`).
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_profile_save_send_2301(
+    ctx: *mut JmpContext,
+    _rsi: *mut u8,
+) -> u32 {
+    send_handler(ctx, &SEND_CONFIG_2301)
+}
+
+/// 2801 send hook: entry of the 2801 `ClientMessage` serializer
+/// (`0x141ED9980`, allow-list [`ALLOWED_RETURNS_2801`], pose tag 122, save tag
+/// 84, skip target the epilogue ret at `0x141EE2AA6`).
+#[no_mangle]
+pub unsafe extern "C" fn pebble_handler_profile_save_send_2801(
+    ctx: *mut JmpContext,
+    _rsi: *mut u8,
+) -> u32 {
+    send_handler(ctx, &SEND_CONFIG_2801)
 }
 
 // ------------------------------------------------------------------------- //
@@ -755,6 +1122,162 @@ crate::pebble_jmp_trampoline!(
     PEBBLE_ORIGINAL_PROFILE_SAVE_SEND_2103,
     PEBBLE_SKIP_PROFILE_SAVE_SEND_2103
 );
+
+// --- build 2301 trampolines --------------------------------------------- //
+
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_GUARD_2301: AtomicU64 = AtomicU64::new(0);
+#[no_mangle]
+pub static PEBBLE_SKIP_PROFILE_SAVE_PROBE_GUARD_2301: AtomicU64 = AtomicU64::new(0);
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_PROFILE_SAVE_CAPTURE_2301: AtomicU64 = AtomicU64::new(0);
+#[no_mangle]
+pub static PEBBLE_SKIP_PROFILE_SAVE_CAPTURE_2301: AtomicU64 = AtomicU64::new(0);
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_PROFILE_SAVE_SEND_2301: AtomicU64 = AtomicU64::new(0);
+#[no_mangle]
+pub static PEBBLE_SKIP_PROFILE_SAVE_SEND_2301: AtomicU64 = AtomicU64::new(0);
+
+extern "C" {
+    fn pebble_tramp_profile_save_capture_2301();
+    fn pebble_tramp_profile_save_send_2301();
+}
+
+#[no_mangle]
+pub static PEBBLE_TRAMP_PROFILE_SAVE_CAPTURE_2301: unsafe extern "C" fn() =
+    pebble_tramp_profile_save_capture_2301;
+#[no_mangle]
+pub static PEBBLE_TRAMP_PROFILE_SAVE_SEND_2301: unsafe extern "C" fn() =
+    pebble_tramp_profile_save_send_2301;
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_profile_save_capture_2301,
+    pebble_handler_profile_save_capture_2301,
+    PEBBLE_ORIGINAL_PROFILE_SAVE_CAPTURE_2301,
+    PEBBLE_SKIP_PROFILE_SAVE_CAPTURE_2301
+);
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_profile_save_send_2301,
+    pebble_handler_profile_save_send_2301,
+    PEBBLE_ORIGINAL_PROFILE_SAVE_SEND_2301,
+    PEBBLE_SKIP_PROFILE_SAVE_SEND_2301
+);
+
+// --- build 2801 trampolines --------------------------------------------- //
+
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_GUARD_2801: AtomicU64 = AtomicU64::new(0);
+#[no_mangle]
+pub static PEBBLE_SKIP_PROFILE_SAVE_PROBE_GUARD_2801: AtomicU64 = AtomicU64::new(0);
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_PROFILE_SAVE_CAPTURE_2801: AtomicU64 = AtomicU64::new(0);
+#[no_mangle]
+pub static PEBBLE_SKIP_PROFILE_SAVE_CAPTURE_2801: AtomicU64 = AtomicU64::new(0);
+#[no_mangle]
+pub static PEBBLE_ORIGINAL_PROFILE_SAVE_SEND_2801: AtomicU64 = AtomicU64::new(0);
+#[no_mangle]
+pub static PEBBLE_SKIP_PROFILE_SAVE_SEND_2801: AtomicU64 = AtomicU64::new(0);
+
+extern "C" {
+    fn pebble_tramp_profile_save_capture_2801();
+    fn pebble_tramp_profile_save_send_2801();
+}
+
+#[no_mangle]
+pub static PEBBLE_TRAMP_PROFILE_SAVE_CAPTURE_2801: unsafe extern "C" fn() =
+    pebble_tramp_profile_save_capture_2801;
+#[no_mangle]
+pub static PEBBLE_TRAMP_PROFILE_SAVE_SEND_2801: unsafe extern "C" fn() =
+    pebble_tramp_profile_save_send_2801;
+
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_profile_save_capture_2801,
+    pebble_handler_profile_save_capture_2801,
+    PEBBLE_ORIGINAL_PROFILE_SAVE_CAPTURE_2801,
+    PEBBLE_SKIP_PROFILE_SAVE_CAPTURE_2801
+);
+crate::pebble_jmp_trampoline!(
+    pebble_tramp_profile_save_send_2801,
+    pebble_handler_profile_save_send_2801,
+    PEBBLE_ORIGINAL_PROFILE_SAVE_SEND_2801,
+    PEBBLE_SKIP_PROFILE_SAVE_SEND_2801
+);
+
+// ------------------------------------------------------------------------- //
+// per-build constant exports (read by _re/native_checks/profile_save.py)
+// ------------------------------------------------------------------------- //
+
+macro_rules! export_const {
+    ($name:ident, $value:expr) => {
+        #[no_mangle]
+        pub static $name: AtomicU64 = AtomicU64::new($value as u64);
+    };
+}
+
+export_const!(PEBBLE_PROFILE_SAVE_CAPTURE_2301, CAPTURE_HOOK_2301);
+export_const!(PEBBLE_PROFILE_SAVE_CAPTURE_RESUME_2301, CAPTURE_RESUME_2301);
+export_const!(PEBBLE_PROFILE_SAVE_PROGRESS_STRING_OFFSET_2301, PROGRESS_STRING_OFFSET_2301);
+export_const!(PEBBLE_PROFILE_SAVE_PROGRESS_PTR_OFFSET_2301, PROGRESS_PTR_OFFSET_2301);
+export_const!(PEBBLE_PROFILE_SAVE_PROGRESS_LEN_OFFSET_2301, PROGRESS_LEN_OFFSET_2301);
+export_const!(PEBBLE_PROFILE_SAVE_SEND_2301, SEND_HOOK_2301);
+export_const!(PEBBLE_PROFILE_SAVE_SEND_RESUME_2301, SEND_RESUME_2301);
+export_const!(PEBBLE_PROFILE_SAVE_SEND_SKIP_2301, SEND_SKIP_2301);
+export_const!(PEBBLE_PROFILE_SAVE_POSE_MOTION_TAG_2301, POSE_MOTION_TAG_2301);
+export_const!(PEBBLE_PROFILE_SAVE_SAVE_PROGRESS_TAG_2301, SAVE_PROGRESS_TAG_2301);
+export_const!(PEBBLE_PROFILE_SAVE_GUARD_2301, GUARD_HOOK_2301);
+export_const!(PEBBLE_PROFILE_SAVE_GUARD_RESUME_2301, GUARD_RESUME_2301);
+export_const!(PEBBLE_PROFILE_SAVE_GUARD_OPTION_OFFSET_2301, GUARD_OPTION_OFFSET_2301);
+export_const!(PEBBLE_PROFILE_SAVE_GUARD_OPTION_IN_RDI_2301, GUARD_OPTION_IN_RDI_2301);
+export_const!(PEBBLE_PROFILE_SAVE_PROBE_CHECKPOINT_WORKER_2301, PROBE_CHECKPOINT_WORKER_2301);
+export_const!(PEBBLE_PROFILE_SAVE_PROBE_CONNECTION_WORKER_2301, PROBE_CONNECTION_WORKER_2301);
+export_const!(PEBBLE_PROFILE_SAVE_PROBE_CHECKPOINT_2301, PROBE_CHECKPOINT_2301);
+export_const!(PEBBLE_PROFILE_SAVE_PROBE_JOURNAL_2301, PROBE_JOURNAL_2301);
+export_const!(PEBBLE_PROFILE_SAVE_PROBE_SAVE_WORKER_2301, PROBE_SAVE_WORKER_2301);
+export_const!(PEBBLE_PROFILE_SAVE_PROBE_JOURNAL_LIVE_2301, PROBE_JOURNAL_LIVE_2301);
+export_const!(PEBBLE_PROFILE_SAVE_PROBE_JOURNAL_FILE_A_2301, PROBE_JOURNAL_FILE_A_2301);
+export_const!(PEBBLE_PROFILE_SAVE_PROBE_JOURNAL_FILE_B_2301, PROBE_JOURNAL_FILE_B_2301);
+export_const!(PEBBLE_PROFILE_SAVE_ALLOWED_RETURN_COUNT_2301, ALLOWED_RETURNS_2301.len());
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_ALLOWED_RETURNS_2301: [AtomicU64; 6] = [
+    AtomicU64::new(ALLOWED_RETURNS_2301[0] as u64),
+    AtomicU64::new(ALLOWED_RETURNS_2301[1] as u64),
+    AtomicU64::new(ALLOWED_RETURNS_2301[2] as u64),
+    AtomicU64::new(ALLOWED_RETURNS_2301[3] as u64),
+    AtomicU64::new(ALLOWED_RETURNS_2301[4] as u64),
+    AtomicU64::new(ALLOWED_RETURNS_2301[5] as u64),
+];
+
+export_const!(PEBBLE_PROFILE_SAVE_CAPTURE_2801, CAPTURE_HOOK_2801);
+export_const!(PEBBLE_PROFILE_SAVE_CAPTURE_RESUME_2801, CAPTURE_RESUME_2801);
+export_const!(PEBBLE_PROFILE_SAVE_PROGRESS_STRING_OFFSET_2801, PROGRESS_STRING_OFFSET_2801);
+export_const!(PEBBLE_PROFILE_SAVE_PROGRESS_PTR_OFFSET_2801, PROGRESS_PTR_OFFSET_2801);
+export_const!(PEBBLE_PROFILE_SAVE_PROGRESS_LEN_OFFSET_2801, PROGRESS_LEN_OFFSET_2801);
+export_const!(PEBBLE_PROFILE_SAVE_SEND_2801, SEND_HOOK_2801);
+export_const!(PEBBLE_PROFILE_SAVE_SEND_RESUME_2801, SEND_RESUME_2801);
+export_const!(PEBBLE_PROFILE_SAVE_SEND_SKIP_2801, SEND_SKIP_2801);
+export_const!(PEBBLE_PROFILE_SAVE_POSE_MOTION_TAG_2801, POSE_MOTION_TAG_2801);
+export_const!(PEBBLE_PROFILE_SAVE_SAVE_PROGRESS_TAG_2801, SAVE_PROGRESS_TAG_2801);
+export_const!(PEBBLE_PROFILE_SAVE_GUARD_2801, GUARD_HOOK_2801);
+export_const!(PEBBLE_PROFILE_SAVE_GUARD_RESUME_2801, GUARD_RESUME_2801);
+export_const!(PEBBLE_PROFILE_SAVE_GUARD_OPTION_OFFSET_2801, GUARD_OPTION_OFFSET_2801);
+export_const!(PEBBLE_PROFILE_SAVE_GUARD_OPTION_IN_RDI_2801, GUARD_OPTION_IN_RDI_2801);
+export_const!(PEBBLE_PROFILE_SAVE_PROBE_CHECKPOINT_WORKER_2801, PROBE_CHECKPOINT_WORKER_2801);
+export_const!(PEBBLE_PROFILE_SAVE_PROBE_CONNECTION_WORKER_2801, PROBE_CONNECTION_WORKER_2801);
+export_const!(PEBBLE_PROFILE_SAVE_PROBE_CHECKPOINT_2801, PROBE_CHECKPOINT_2801);
+export_const!(PEBBLE_PROFILE_SAVE_PROBE_JOURNAL_2801, PROBE_JOURNAL_2801);
+export_const!(PEBBLE_PROFILE_SAVE_PROBE_SAVE_WORKER_2801, PROBE_SAVE_WORKER_2801);
+export_const!(PEBBLE_PROFILE_SAVE_PROBE_JOURNAL_LIVE_2801, PROBE_JOURNAL_LIVE_2801);
+export_const!(PEBBLE_PROFILE_SAVE_PROBE_JOURNAL_FILE_A_2801, PROBE_JOURNAL_FILE_A_2801);
+export_const!(PEBBLE_PROFILE_SAVE_PROBE_JOURNAL_FILE_B_2801, PROBE_JOURNAL_FILE_B_2801);
+export_const!(PEBBLE_PROFILE_SAVE_ALLOWED_RETURN_COUNT_2801, ALLOWED_RETURNS_2801.len());
+#[no_mangle]
+pub static PEBBLE_PROFILE_SAVE_ALLOWED_RETURNS_2801: [AtomicU64; 5] = [
+    AtomicU64::new(ALLOWED_RETURNS_2801[0] as u64),
+    AtomicU64::new(ALLOWED_RETURNS_2801[1] as u64),
+    AtomicU64::new(ALLOWED_RETURNS_2801[2] as u64),
+    AtomicU64::new(ALLOWED_RETURNS_2801[3] as u64),
+    AtomicU64::new(ALLOWED_RETURNS_2801[4] as u64),
+];
 
 /// One counting-only probe hook: function entry, caller-provided prefix.
 fn probe_hook(
@@ -1051,5 +1574,226 @@ mod tests {
         // prologue means the stack already holds the return address, so the
         // skip target is the retn itself.
         assert_eq!(SEND_SKIP_2103, 0x141216D3E);
+    }
+
+    #[test]
+    fn documented_2301_addresses() {
+        assert_eq!(CAPTURE_HOOK_2301, 0x14024C297);
+        assert_eq!(CAPTURE_RESUME_2301, CAPTURE_HOOK_2301 + CAPTURE_ORIGINAL_2301.len());
+        assert_eq!(CAPTURE_RESUME_2301, 0x14024C29F);
+        assert_eq!(PROGRESS_STRING_OFFSET_2301, 0xA20);
+        assert_eq!(PROGRESS_PTR_OFFSET_2301, 0xA28);
+        assert_eq!(PROGRESS_LEN_OFFSET_2301, 0xA30);
+        assert_eq!(PROGRESS_PTR_OFFSET_2301, PROGRESS_STRING_OFFSET_2301 + 8);
+        assert_eq!(PROGRESS_LEN_OFFSET_2301, PROGRESS_PTR_OFFSET_2301 + 8);
+
+        assert_eq!(SEND_HOOK_2301, 0x14152AD30);
+        assert_eq!(SEND_RESUME_2301, SEND_HOOK_2301 + SEND_ORIGINAL_2301.len());
+        assert_eq!(SEND_RESUME_2301, 0x14152AD36);
+        assert_eq!(SEND_ORIGINAL_2301, &[0x41, 0x57, 0x41, 0x56, 0x41, 0x54]);
+        assert_eq!(SEND_SKIP_2301, 0x14152FC75);
+        assert_eq!(POSE_MOTION_TAG_2301, 96);
+        assert_eq!(SAVE_PROGRESS_TAG_2301, 66);
+        assert_eq!(POSE_MOTION_TAG_2301 - 3, 93);
+        assert_eq!(SAVE_PROGRESS_TAG_2301 - 3, 63);
+        assert_eq!(ALLOWED_RETURNS_2301.len(), 6);
+        assert_eq!(ALLOWED_RETURNS_2301[0], 0x14002FEC3);
+        assert_eq!(ALLOWED_RETURNS_2301[5], 0x14152504C);
+
+        assert_eq!(GUARD_HOOK_2301, 0x14024BF64);
+        assert_eq!(GUARD_RESUME_2301, GUARD_HOOK_2301 + GUARD_ORIGINAL_2301.len());
+        assert_eq!(GUARD_RESUME_2301, 0x14024BF6D);
+        assert_eq!(GUARD_OPTION_OFFSET_2301, 0x890);
+        assert!(!GUARD_OPTION_IN_RDI_2301);
+
+        assert_eq!(PROBE_PUSHES_2301, PROBE_PUSHES_2103);
+        assert_eq!(JOURNAL_LIVE_PUSHES_2301, JOURNAL_LIVE_PUSHES_2103);
+        assert_eq!(PROBE_CHECKPOINT_WORKER_2301, 0x140249AF0);
+        assert_eq!(PROBE_CONNECTION_WORKER_2301, 0x14150AB60);
+        assert_eq!(PROBE_CHECKPOINT_2301, 0x140248130);
+        assert_eq!(PROBE_JOURNAL_2301, 0x141643010);
+        assert_eq!(PROBE_SAVE_WORKER_2301, 0x140253E20);
+        assert_eq!(PROBE_JOURNAL_LIVE_2301, 0x1416453F0);
+        assert_eq!(PROBE_JOURNAL_FILE_A_2301, 0x14164A030);
+        assert_eq!(PROBE_JOURNAL_FILE_B_2301, 0x141646180);
+        let probes_2301 = [
+            PROBE_CHECKPOINT_WORKER_2301,
+            PROBE_CONNECTION_WORKER_2301,
+            PROBE_CHECKPOINT_2301,
+            PROBE_JOURNAL_2301,
+            PROBE_SAVE_WORKER_2301,
+            PROBE_JOURNAL_LIVE_2301,
+            PROBE_JOURNAL_FILE_A_2301,
+            PROBE_JOURNAL_FILE_B_2301,
+        ];
+        for (index, &va) in probes_2301.iter().enumerate() {
+            assert!(va >= game::IMAGE_BASE && va < 0x144000000, "{va:#x}");
+            for &other in &probes_2301[index + 1..] {
+                assert_ne!(va, other);
+            }
+        }
+        for &va in ALLOWED_RETURNS_2301 {
+            assert_eq!(va, 0x140000000 + (va - game::IMAGE_BASE));
+        }
+        let base = 0x7FF6_0000_0000usize;
+        for &va in ALLOWED_RETURNS_2301 {
+            assert!(return_allowed_in(base, base + (va - game::IMAGE_BASE),
+                                       ALLOWED_RETURNS_2301), "{va:#x}");
+            assert!(!return_allowed_in(base, base + (va - game::IMAGE_BASE) + 1,
+                                        ALLOWED_RETURNS_2301), "{va:#x}");
+        }
+        assert_eq!(CAPTURE_CONFIG_2301.string, PROGRESS_STRING_OFFSET_2301);
+        assert_eq!(SEND_CONFIG_2301.hook, SEND_HOOK_2301);
+        assert_eq!(SEND_CONFIG_2301.allowed_returns, ALLOWED_RETURNS_2301);
+        assert_eq!(SEND_CONFIG_2301.pose_motion_tag, POSE_MOTION_TAG_2301);
+        assert_eq!(SEND_CONFIG_2301.save_progress_tag, SAVE_PROGRESS_TAG_2301);
+        assert_eq!(GUARD_CONFIG_2301.option_offset, GUARD_OPTION_OFFSET_2301);
+    }
+
+    #[test]
+    fn documented_2801_addresses() {
+        assert_eq!(CAPTURE_HOOK_2801, 0x140327C84);
+        assert_eq!(CAPTURE_RESUME_2801, CAPTURE_HOOK_2801 + CAPTURE_ORIGINAL_2801.len());
+        assert_eq!(CAPTURE_RESUME_2801, 0x140327C8C);
+        assert_eq!(CAPTURE_ORIGINAL_2801, &[0x4C, 0x8B, 0xB4, 0x24, 0xE0, 0x08, 0x00, 0x00]);
+        assert_eq!(PROGRESS_STRING_OFFSET_2801, 0x8E0);
+        assert_eq!(PROGRESS_PTR_OFFSET_2801, 0x8E8);
+        assert_eq!(PROGRESS_LEN_OFFSET_2801, 0x8F0);
+        assert_eq!(PROGRESS_PTR_OFFSET_2801, PROGRESS_STRING_OFFSET_2801 + 8);
+        assert_eq!(PROGRESS_LEN_OFFSET_2801, PROGRESS_PTR_OFFSET_2801 + 8);
+
+        assert_eq!(SEND_HOOK_2801, 0x141ED9980);
+        assert_eq!(SEND_RESUME_2801, SEND_HOOK_2801 + SEND_ORIGINAL_2801.len());
+        assert_eq!(SEND_RESUME_2801, 0x141ED9988);
+        assert_eq!(SEND_ORIGINAL_2801,
+                   &[0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53]);
+        assert_eq!(SEND_SKIP_2801, 0x141EE2AA6);
+        assert_eq!(POSE_MOTION_TAG_2801, 122);
+        assert_eq!(SAVE_PROGRESS_TAG_2801, 84);
+        assert_eq!(POSE_MOTION_TAG_2801 - 3, 119);
+        assert_eq!(SAVE_PROGRESS_TAG_2801 - 3, 81);
+        assert_eq!(ALLOWED_RETURNS_2801.len(), 5);
+        assert_eq!(ALLOWED_RETURNS_2801[0], 0x140039EF3);
+        assert_eq!(ALLOWED_RETURNS_2801[4], 0x141F9A388);
+
+        assert_eq!(GUARD_HOOK_2801, 0x140327BBD);
+        assert_eq!(GUARD_RESUME_2801, GUARD_HOOK_2801 + GUARD_ORIGINAL_2801.len());
+        assert_eq!(GUARD_RESUME_2801, 0x140327BC3);
+        assert_eq!(GUARD_ORIGINAL_2801, &[0x48, 0x83, 0xFF, 0xFF, 0x74, 0x52]);
+        assert_eq!(GUARD_OPTION_OFFSET_2801, 0);
+        assert!(GUARD_OPTION_IN_RDI_2801);
+
+        assert_eq!(PROBE_PUSHES_2801, PROBE_PUSHES_2103);
+        assert_eq!(JOURNAL_LIVE_PUSHES_2801, JOURNAL_LIVE_PUSHES_2103);
+        assert_eq!(PROBE_CHECKPOINT_WORKER_2801, 0x1403256E0);
+        assert_eq!(PROBE_CONNECTION_WORKER_2801, 0x141EB1610);
+        assert_eq!(PROBE_CHECKPOINT_2801, 0x1403228C0);
+        assert_eq!(PROBE_JOURNAL_2801, 0x1420107C0);
+        assert_eq!(PROBE_SAVE_WORKER_2801, 0x140330AF0);
+        assert_eq!(PROBE_JOURNAL_LIVE_2801, 0x142012EC0);
+        assert_eq!(PROBE_JOURNAL_FILE_A_2801, 0x142015B70);
+        assert_eq!(PROBE_JOURNAL_FILE_B_2801, 0x142013BB0);
+        let probes_2801 = [
+            PROBE_CHECKPOINT_WORKER_2801,
+            PROBE_CONNECTION_WORKER_2801,
+            PROBE_CHECKPOINT_2801,
+            PROBE_JOURNAL_2801,
+            PROBE_SAVE_WORKER_2801,
+            PROBE_JOURNAL_LIVE_2801,
+            PROBE_JOURNAL_FILE_A_2801,
+            PROBE_JOURNAL_FILE_B_2801,
+        ];
+        for (index, &va) in probes_2801.iter().enumerate() {
+            assert!(va >= game::IMAGE_BASE && va < 0x144000000, "{va:#x}");
+            for &other in &probes_2801[index + 1..] {
+                assert_ne!(va, other);
+            }
+        }
+        for &va in ALLOWED_RETURNS_2801 {
+            assert_eq!(va, 0x140000000 + (va - game::IMAGE_BASE));
+        }
+        let base = 0x7FF6_0000_0000usize;
+        for &va in ALLOWED_RETURNS_2801 {
+            assert!(return_allowed_in(base, base + (va - game::IMAGE_BASE),
+                                       ALLOWED_RETURNS_2801), "{va:#x}");
+            assert!(!return_allowed_in(base, base + (va - game::IMAGE_BASE) + 1,
+                                        ALLOWED_RETURNS_2801), "{va:#x}");
+        }
+        assert_eq!(CAPTURE_CONFIG_2801.string, PROGRESS_STRING_OFFSET_2801);
+        assert_eq!(SEND_CONFIG_2801.hook, SEND_HOOK_2801);
+        assert_eq!(SEND_CONFIG_2801.allowed_returns, ALLOWED_RETURNS_2801);
+        assert_eq!(SEND_CONFIG_2801.pose_motion_tag, POSE_MOTION_TAG_2801);
+        assert_eq!(SEND_CONFIG_2801.save_progress_tag, SAVE_PROGRESS_TAG_2801);
+        assert!(GUARD_CONFIG_2801.option_in_rdi);
+        assert_eq!(GUARD_CONFIG_2801.option_offset, GUARD_OPTION_OFFSET_2801);
+    }
+
+    #[test]
+    fn the_2301_manifest_names_the_2301_constants() {
+        let manifest = include_str!("../../manifest/profile_save-2301.json");
+        assert!(manifest.contains("\"id\": \"profile_save.capture\""));
+        assert!(manifest.contains("\"hook_va\": \"0x14024C297\""));
+        assert!(manifest.contains("\"original\": \"488b9c24200a0000\""));
+        assert!(manifest.contains("\"resume_va\": \"0x14024C29F\""));
+        assert!(manifest.contains("\"id\": \"profile_save.send\""));
+        assert!(manifest.contains("\"hook_va\": \"0x14152AD30\""));
+        assert!(manifest.contains("\"original\": \"415741564154\""));
+        assert!(manifest.contains("\"skip_va\": \"0x14152FC75\""));
+        assert!(manifest.contains("\"original_export\": \"PEBBLE_ORIGINAL_PROFILE_SAVE_SEND_2301\""));
+        assert!(manifest.contains("\"skip_export\": \"PEBBLE_SKIP_PROFILE_SAVE_SEND_2301\""));
+        assert!(manifest.contains("\"trampoline_export\": \"PEBBLE_TRAMP_PROFILE_SAVE_SEND_2301\""));
+        assert!(manifest.contains("\"id\": \"profile_save.probe.guard\""));
+        assert!(manifest.contains("\"hook_va\": \"0x14024BF64\""));
+        assert!(manifest.contains("\"original\": \"4883bc2490080000ff\""));
+        assert!(manifest.contains("\"original_export\": \"PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_GUARD_2301\""));
+        assert!(manifest.contains("\"trampoline_export\": \"PEBBLE_TRAMP_PROFILE_SAVE_PROBE_GUARD_2301\""));
+        assert!(manifest.contains("\"builds\""));
+        assert!(manifest.contains("\"2301\""));
+    }
+
+    #[test]
+    fn the_2801_manifest_names_the_2801_constants() {
+        let manifest = include_str!("../../manifest/profile_save-2801.json");
+        assert!(manifest.contains("\"id\": \"profile_save.capture\""));
+        assert!(manifest.contains("\"hook_va\": \"0x140327C84\""));
+        assert!(manifest.contains("\"original\": \"4c8bb424e0080000\""));
+        assert!(manifest.contains("\"resume_va\": \"0x140327C8C\""));
+        assert!(manifest.contains("\"id\": \"profile_save.send\""));
+        assert!(manifest.contains("\"hook_va\": \"0x141ED9980\""));
+        assert!(manifest.contains("\"original\": \"4157415656575553\""));
+        assert!(manifest.contains("\"skip_va\": \"0x141EE2AA6\""));
+        assert!(manifest.contains("\"original_export\": \"PEBBLE_ORIGINAL_PROFILE_SAVE_SEND_2801\""));
+        assert!(manifest.contains("\"skip_export\": \"PEBBLE_SKIP_PROFILE_SAVE_SEND_2801\""));
+        assert!(manifest.contains("\"trampoline_export\": \"PEBBLE_TRAMP_PROFILE_SAVE_SEND_2801\""));
+        assert!(manifest.contains("\"id\": \"profile_save.probe.guard\""));
+        assert!(manifest.contains("\"hook_va\": \"0x140327BBD\""));
+        assert!(manifest.contains("\"original\": \"4883ffff7452\""));
+        assert!(manifest.contains("\"original_export\": \"PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_GUARD_2801\""));
+        assert!(manifest.contains("\"trampoline_export\": \"PEBBLE_TRAMP_PROFILE_SAVE_PROBE_GUARD_2801\""));
+        assert!(manifest.contains("\"builds\""));
+        assert!(manifest.contains("\"2801\""));
+    }
+
+    #[test]
+    fn guard_reads_the_builds_option_location() {
+        let mut frame = vec![0u8; 0xC00];
+        let rsp = frame.as_mut_ptr() as usize;
+        unsafe {
+            ((rsp + GUARD_OPTION_OFFSET_2103) as *mut u64).write(u64::MAX);
+            ((rsp + GUARD_OPTION_OFFSET_2301) as *mut u64).write(u64::MAX);
+        }
+        let mut state: JmpContext = unsafe { core::mem::zeroed() };
+        state.rsp = rsp as u64;
+        state.rdi = 0x1234;
+        state.r12 = 0;
+        unsafe {
+            assert_eq!(read_guard_option(&state, &GUARD_CONFIG_2103), Some(u64::MAX));
+            assert_eq!(read_guard_option(&state, &GUARD_CONFIG_2301), Some(u64::MAX));
+            assert_eq!(read_guard_option(&state, &GUARD_CONFIG_2801), Some(0x1234));
+            state.rsp = 0;
+            assert_eq!(read_guard_option(&state, &GUARD_CONFIG_2103), None);
+            assert_eq!(read_guard_option(&state, &GUARD_CONFIG_2301), None);
+            assert_eq!(read_guard_option(&state, &GUARD_CONFIG_2801), Some(0x1234));
+        }
     }
 }

@@ -1044,3 +1044,65 @@ the 2001 image (Capstone/`pefile`), not copied from 1602.
 `hub_preview` stays 1602-only: `native/manifest-2001.json` is empty because
 four of its five hooks call the streamed section accessor, which has no verified
 2001 address, and the feature is parked on 1602 anyway.
+
+### Build 2801 command-family anchors
+
+Build 2801 (`2026122801`, SHA-256
+`bd189af2a4daf80ffc9438abb5ca89fd76e6cafe72d05a10aeab9f0f7aa7d8d2`,
+64,183,808 bytes, image base `0x140000000`, PE timestamp 1798602158) is the
+default build since 2026-12-31 (`DEFAULT_ID = "2801"`; `--build 2301` selects
+the previous build). The whole 2301 chat chain moved as one block by
+`+0x114A0` (`docs/builds/2801/verification.md:54`: "chat-submit function
+`0x140078E70 -> 0x14008A310` (+0x114A0 as a block)"). Full pin tables:
+`docs/builds/2801/pins-slash.md`, `pins-chat.md`, `pins-chat-b.md`,
+`pins-styled.md`, `pins-unlock.md`, `pins-znw-markers-a.md`,
+`pins-znw-style.md`; native hook tables: `docs/builds/2801/native-hooks-*.md`.
+
+| Anchor | 2301 | 2801 | Evidence |
+|---|---:|---:|---|
+| chat-submit chain | `0x140078E70` | **`0x14008A310`** (function `0x14008A310..0x14008CA0D`) | `docs/builds/2801/verification.md:54` "chat-submit function `0x140078E70 -> 0x14008A310` (+0x114A0 as a block)"; `docs/builds/2801/pins-chat-b.md:50` "0x14008A310..0x14008CA0D (`sub_14008a310`, chat-submit)" |
+| chat.epilogue | `0x140079368` | **`0x14008A808`** | `docs/builds/2801/pins-slash.md:74` "`EPILOGUE` \| 0x14008a808 \| 2301 `0x140079368`"; `docs/builds/2801/native-hooks-chat.md:44` "`0x14008a808 movaps xmm6,[rsp+0x5f0]`; `+0x114A0` from 2301" |
+| dispatcher.entry / dispatch-decline-hook | `0x1403FF380` | **`0x1404B0020`** (`0x1404B0020..0x1404B35A9`) | `docs/builds/2801/pins-slash.md:36` "`415741564155` \| `0x1404b0020..0x1404b35a9`"; `docs/builds/2801/pins-slash.md:69` "`DISPATCHER` \| 0x1404b0020" |
+| routing function | `0x140049BB0..0x1400540D4` | **`0x140056BE0..0x1400655C8`** | `docs/builds/2801/pins-slash.md:79` "Routing function, 2301 `0x140049bb0..0x1400540d4` -> 2801 `0x140056be0..0x1400655c8`:" |
+| `ROUTE_HOOK` / chat-route-hook | `0x14004D230` | **`0x14005A964`** | `docs/builds/2801/pins-slash.md:83` "`ROUTE_HOOK` \| 0x14005a964 \| `41803c242f0f8572020000`; the text pointer is in `r12` (2301 `r14`)" |
+| `ROUTE_COMMAND` | - | **`0x14005A96F`** | `docs/builds/2801/pins-slash.md:84` "`ROUTE_COMMAND` \| 0x14005a96f \| `hook + 0xB` (the `cmp` is one byte longer than on 2301)" |
+| `ROUTE_CHAT` | - | **`0x14005ABE1`** | `docs/builds/2801/pins-slash.md:85` "`ROUTE_CHAT` \| 0x14005abe1" |
+| `DECLINE_CALL_HOOK` / decline-call-hook | `0x14004D243` | **`0x14005A978`** | `docs/builds/2801/pins-slash.md:86` "`DECLINE_CALL_HOOK` \| 0x14005a978 \| `e893f90200` (`call 0x14008a310`)" |
+| `SEND_HOOK` / `SEND_RESUME` | - | **`0x14005F3C9` / `0x14005F3D0`** | `docs/builds/2801/pins-slash.md:87-88` "`80bf98e3000000` (`cmp byte [rdi+0xe398],0`)" / "`SEND_RESUME` \| 0x14005f3d0" |
+| printer | `0x14032B0A0` | **`0x1403C5F60`** | `docs/builds/2801/pins-slash.md:75` "`PRINTER` \| 0x1403c5f60 \| 2301 `0x14032b0a0`"; `docs/builds/2801/native-hooks-chat.md:43` "2301/2801 chat-submit both call it; `chat_printer_2801.c`" |
+| local-command scan | `0x14322C400` | **`0x143ACD9D0`** (`pdata_padding` `0x143ACD960` + `0x70`) | `docs/builds/2801/pins-slash.md:26` "`pdata_padding` +0x70"; `docs/builds/2801/native-hooks-slash.md:29` "local scan (`_LOCAL_SCAN_2801`) \| 0x143ACD9D0" |
+| local table | `0x142E392B4` | **`0x14372DE5C`** (`rdata_padding`) | `docs/builds/2801/pins-styled.md:90` "`LOCAL_TABLE_ADDRESS 0x14372de5c`"; `docs/builds/2801/native-hooks-slash.md:32` "local table \| 0x14372DE5C \| `rdata_padding`, 7 rows of 16 bytes" |
+| local miss router | `0x14322C474` | **`0x143ACDA44`** | `docs/builds/2801/pins-slash.md:27` "`pdata_padding` +0xe4" |
+| local-command/shared router | `0x143419F38` | **`0x143D05E64`** | `docs/builds/2801/pins-chat.md:86-88` "`_SHARED_ROUTER_2801 = 0x143D05E64` (`xdata_padding` 0x143D05DE4 + 0x80)" |
+| slash main stub | `0x143419EB8` | **`0x143D05DE4`** | `docs/builds/2801/pins-slash.md:18` "`xdata_padding` +0" |
+| slash `HOOK` / `REPLACE_HOOK` | `0x140078EED` / `0x140078F0B` | **`0x14008A38D` / `0x14008A3AB`** | `docs/builds/2801/pins-slash.md:54,65,67`; `docs/builds/2801/native-hooks-slash.md:14` |
+| look.command hook | `0x14322C45B` | **`0x143ACDA2B`** | `docs/builds/2801/native-hooks-slash.md:59` "`look.command` \| 0x14322C45B \| **0x143ACDA2B** \| `e914000000` \| 0x143ACDA30" |
+| slash_prefix.tick hook | `0x14034281F` | **`0x1403E629D`** (sim tick `0x1403D5970..0x140413049`) | `docs/builds/2801/pins-slash.md:53` "`498b8f489b0100` \| sim tick `0x1403d5970..0x140413049`" |
+| tp.teleport_routine | `0x14007BBC0` | **`0x14008D080`** | `docs/builds/2801/native-hooks-chat.md:45` "`tp_command.rs` `TELEPORT_VA_2801`; `teleport_2801.c`" |
+| heal.max_health getter | `0x1400E93F0` | **`0x1401084A0`** | `docs/builds/2801/native-hooks-chat.md:46` "`MAX_HEALTH_VA_2801`; `max_health_candidate_2801.c`" |
+| damage / death function | `0x140306950` | **`0x1403AA330`** (resume `0x1403AA336`) | `docs/builds/2801/pins-chat-b.md:51` "0x1403AA330..0x1403ACB86 (0x2856) `sub_1403aa330`" |
+| allocator thunks (alloc / dealloc / realloc) | `0x141AE8C60` / `0x141AE8C70` / `0x141AE8C80` | **`0x14228F830` / `0x14228F840` / `0x14228F850`** | `docs/builds/2801/verification.md:66-67` "allocator thunks `0x141AE8C60/C70/C80 -> 0x14228F830/840/850`, printer `0x14032B0A0 -> 0x1403C5F60`, dealloc `0x141AE8C70 -> 0x14228F840`" |
+| slash.mode_apply | `0x14038DE80` | **`0x140434600`** | `docs/builds/2801/pins-slash.md:76` "`MODE_APPLY` \| 0x140434600" |
+| slash.clearchat_string | `0x1426F2339` | **`0x142EA29D9`** | `docs/builds/2801/pins-slash.md:77` "`CLEARCHAT_STR` \| 0x142ea29d9" |
+
+2801 client fields for the command family (full table with support counts in
+`docs/tooling/OFFSETS.md` section "Build 2801 offsets"): position `0x1BC50`,
+previous `0x1BC5C`, velocity `0x1BC68`, yaw `0x1BC74`, pitch `0x1BC78`, spawn
+`0x1BD6C`/`0x1BD74`, respawn `0x1BB1C`/`0x1BB24`, realm discriminant `0x40D0`,
+realm key ptr/len `0x40E0`/`0x40E8`, current realm tag `0xFD00` (key
+`0xFD20`/`0xFD28`), coins `0x19B50`, fly capability/toggle
+`0x1C299`/`0x1C29A`, health `0x1BCAC`, hurt cooldown `0x1BCB4`, dead `0x1BD14`,
+creative mode `0xD814`, creative latch `0xD815`, operator flag `0xD817`,
+creative gate tail `0xD818`, time permission `0x3DEA`, mirror capability
+`0x40C8`, test owner `0xB4D0`, inventory `0x19750` (size `0x418`), mob registry
+`0x10AF0`, mob record stride `0x390`, actor record stride `0x2C8`, mob Vec
+container/ptr/len `0x4C0`/`0x4D8`/`0x4E0` (unchanged), chat Vec
+`0x1A970`/`0x1A978`/`0x1A980`, DeathOrigin position `0x100B8` (realm len/ptr
+`0x10090`/`0x10098`). Evidence: `docs/builds/2801/offsets.md` (the
+`_re/offset_drift.py` displacement audit, 20,402 aligned function pairs) and
+the per-group `pins-*.md` tables. The 2801 chat-submit frame is `sub rsp,0x698`
+(2301 `0x5E8`), its text String slot `[rsp+0x1a0]` (2301 `[rsp+0x190]`) and
+its argument store `[rsp+0x420]` (2301 `[rsp+0x3c0]`). Not yet ported: `v-trigger`
+has no 2801 table; `summon_1602.dot_s` is parked on 2801; `hub_preview`'s five
+section hooks are ported (`docs/builds/2801/native-hooks-znw-preview.md`;
+`docs/builds/2801/verification.md`).

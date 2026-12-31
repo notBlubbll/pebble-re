@@ -200,7 +200,10 @@ two exits. Its contract is section 6.4.
   a JSON array of hook entries with `id`, `mod`, `hook_va`, `original` bytes,
   `entry` (`call`/`jmp` + `resume_va`), `trampoline_export`, `exclude_patches`
   and a description. An optional `group` lets one id select several hooks
-  (`--native-mods profile_save.probe` enables the five probe hooks).
+  (`--native-mods profile_save` selects all eleven `profile_save.*` hooks:
+  the three hooks of group `profile_save` plus the nine probes of group
+  `profile_save.probe`, because a group also matches its dotted subgroups;
+  `--native-mods profile_save.probe` still selects the nine probe hooks).
 * `build.rs` merges those arrays (pebble-re files sorted, then each extra root
   in precedence order) into the generated `manifest.json`, and generates
   `$OUT_DIR/extra_native_mods.rs` with `#[path = "<absolute mod.rs>"] pub mod
@@ -440,6 +443,103 @@ and the client died (`player_slain ... by znwdummy`); the god flag was off, so
 this is the Hall rule being lifted, and `.god` is lifted in the arena by the
 same slot.
 
+### 3.7.2 Build 2801
+
+Build 2801 (`2026122801`) is the **default build since 2026-12-31**
+(`DEFAULT_ID = "2801"` in `mods/clientside/src/builds.py`); 2301 stays
+registered and fully ported (`--build 2301`). Identity: SHA-256
+`bd189af2a4daf80ffc9438abb5ca89fd76e6cafe72d05a10aeab9f0f7aa7d8d2`,
+64,183,808 bytes, image base `0x140000000`, PE timestamp 1798602158. The port
+tables are `docs/builds/2801/pins-*.md`, the native hook tables
+`docs/builds/2801/native-hooks-*.md`, the constant audits
+`docs/builds/2801/native-constants-*.md`, the cave map
+`docs/builds/2801/caves.md` and the ladder record
+`docs/builds/2801/verification.md`.
+
+**Per-build override files.** Every 2801 hook keeps its 2301 hook id and is
+selected through an override manifest with `"builds": ["2801"]`; the base and
+2301 manifests are untouched.
+
+- pebble-re (`mods/native/pebble_native/manifest/`): `tp_command-2801.json`,
+  `back_command-2801.json`, `god_mode-2801.json`, `god_mode_chat-2801.json`,
+  `slash_prefix-2801.json`, `sprint-2801.json`, `hub_portal-2801.json`,
+  `look-2801.json`, `styled_chat_format-2801.json`, `summon_1602-2801.json`
+  (parked, no hook address), `instant_pickup-2801.json`,
+  `intro_skip-2801.json`.
+- znw_pb-server (`mods/<name>/native/manifest-2801.json`): `hub_arena_pvp`,
+  `entry_landing`, `arena_keep_inventory`, `creative_keep_inventory`,
+  `flat_world`, `hub_backdrop`, `hub_preview` (five hooks, ported
+  2026-12-31: `docs/builds/2801/native-hooks-znw-preview.md`),
+  `chat_notice`, `hub_potlings` (`[]`, retired), `hub_snowman`, `hub_signs`,
+  `hub_online_list_style`, `hub_night_vision`, `hub_speed`,
+  `superflat_plain`.
+
+**Counts on 2801** (`docs/builds/2801/verification.md:24` and
+`docs/builds/2801/menu-launches.md`):
+
+| configuration | launcher result |
+|---|---|
+| `--native-mods all` | **131 patches from 21 mods, 54 native hooks from 23 mods (49 from 22 until the hub_preview port on 2026-12-31)** |
+| default launch (plain `mods\launch.cmd --launch --local`) | **138 patches, 15 hooks from 10 mods** |
+| `--no-native` | **162 patches** |
+
+`caves 2801: 23 runtime-verified, 0 proposed`; only `v-trigger` is skipped
+(no 2801 table, as on 2301). Six menu launches passed (6 of 6 alive after 40 s,
+three with 138 patches / 15 hooks and three with 131 patches / 49 hooks,
+no dump), and `verify_ingame --build 2801` passed twice (default flags and
+`--native-mods all`). The last rung, the user in game, is open
+(`docs/builds/2801/verification.md:20-28`).
+
+**One compiled DLL for every build.** The per-build values travel as manifest
+`slots` (each an exported `AtomicU64` the launcher writes before resuming the
+process); **a slot value of 0 means the older (2301) constant**, so the 2301
+manifests carry none of the new keys and keep the 2301 behaviour. This is the
+rule for `arena_keep_inventory` / `creative_keep_inventory`
+(`native/manifest-2801.json`, `mods/arena_keep_inventory/native/mod.rs`), for
+`flat_world` / `hub_backdrop` (`native/manifest-2801.json`), and for the
+register-map slots of `hub_arena_pvp` / `entry_landing` / `chat_notice` /
+`hub_snowman` / `hub_online_list_style` / `hub_night_vision` / `hub_speed` /
+`superflat_plain`
+(`docs/builds/2801/native-constants-znw-arena-b.md`: "A slot value of 0 means
+the 2301 behaviour"; `docs/builds/2801/native-constants-znw-flat.md`: "slot 0
+means the 2301 constant"). pebble-re's own `_2801` constants for
+`tp_command`, `back_command`, `god_mode`, `god_mode_chat` are built into the
+same DLL beside the 2301 constants and selected by the `-2801.json` manifests.
+Examples of per-build values carried by slots on 2801: `hub_arena_pvp`'s client
+registers (`sender` `0x40` instead of `0x38`, `receiver` `0x18` instead of
+`0x50`) and realm `0x40D0` / position `0x1BC50`; `arena_keep_inventory`'s
+`NO_GRAVE_MODE = 1` and `DRAINED_AT = 0xA0`; `creative_keep_inventory`'s
+client inventory `0x19750` and restore register `r13` (`0x70`); `flat_world`'s
+world size `0x1784` and descriptor offsets; `hub_snowman`'s actor stride
+`0x2C8` and kind `0x2BA`; `chat_notice`'s message slots `0x2C8/0x2D0/0x2D8`;
+`superflat_plain`'s `PEBBLE_SUPERFLAT_PLAIN_CLIENT_BUILD = 2801`.
+Patches that straddle the file-backed end of their section are written by VA in
+memory mode (`mapped: true`): the slash-prefix main stub (0x7E bytes at
+`0x143D05DE4`, 0x1C file-backed bytes in `.xdata`), the local-command scan
+(`0x143ACD9D0`, 0x30 in `.pdata`), `slash-prefix`'s `spawn-helper-4`
+(`0x142E687C0`, `.data`), `god-mode`'s stub (`0x142DCD850`, mapped `.text`
+tail) and `hub_potlings`' `spawn-stub-tail` (`0x143D0C400`, `idata_padding` +
+0x104; `docs/builds/2801/pins-znw-markers-a.md:28`). `hub_preview` carries its
+five 2801 hooks (`manifest-2801.json`, `docs/builds/2801/native-hooks-znw-preview.md`)
+and `hub_potlings.immune` is retired on 2801 (`manifest-2801.json` = `[]`).
+
+**Native sweep totals.** The full differential sweep recorded on 2026-12-31 had
+**184 registered hook entries, 20,997 field comparisons**: its first run ended
+`result: FAIL (6 field mismatch(es))`, all 6 in the `flat_world.superflat_*@2801`
+entries (`size_others`, `header_others`) - the check's expected model still
+hard-coded the 2301 dummy `rsp` (`docs/builds/2801/native-hooks-native-b.md:66-72`,
+`docs/builds/2801/native-constants-native-b.md:87-90`). After the expected
+model in znw `mods/flat_world/native/native_check.py` was made layout-aware, the
+re-run of the three superflat entries and of the full sweep ended
+`result: PASS` (`docs/builds/2801/native-hooks-znw-flat.md`). Per-group sweeps that
+reported PASS: znw style group 172 cases / 1,226 comparisons (`native-hooks-znw-style.md`),
+arena-a 46 hook entries / 236 cases / 340 comparisons (`native-hooks-znw-arena-a.md`),
+god-mode 1,916 PASS lines (`pins-chat-b.md`), `chat_notice.dispatch` 260
+cases, `hub_snowman.rightclick` 42, `hub_snowman.hall_gate` 40,
+`hub_potlings.immune` 10 (`native-hooks-znw-markers.md`). The
+Rust crate ran 468 tests + 2 contract tests (`native-hooks-native-b.md:54-65`),
+and the launcher's 2801 acceptance suite is `_re/test_build_2801.py` (10 tests).
+
 ### 3.8 Displaced bytes must be position independent
 
 The continuation sled replays a hook's `original` bytes at a *different*
@@ -519,8 +619,8 @@ incomplete:
 | `styled_chat_format.format` | **default** (proven: the own-echo yellow name, `>>` and head portrait, plain server reply), `call` @ `0x14038EB06` (the Python hook is at `0x14038EB0B`); supersedes `styled-chat-format/stub`, `stub-extra`, `hook` | `manifest/styled_chat_format-2103.json` |
 | `slash_prefix.router` / `.tick` | **default** (router proven: `//copy` delivered as `.copy`; tick proven: the exact Hall spawn pose/yaw and the drained helper counter), `jmp` @ `0x14007898B` / `0x1403434EF`; router supersedes `slash-we-replace`, `slash-we-replace-hook`, tick `tick-hook` + `spawn-helper-5..7` | `manifest/slash_prefix-2103.json` |
 | `look.command` | available, opt-in - `.look <yaw> [pitch]` / `.look at <x> <y> <z>`, proven in game (view turned; pitch sign) | `manifest/look.json` |
-| `profile_save.capture` / `.send` | explicit only (`"explicit_only": true`, never selected by `all`) until the live proof. Capture: `jmp` @ `0x14024D8D9` (after the progress serializer) stores the client's own JSON as pending save pages; the 2026-12-23 live run showed it never runs, so the capture site is under review. Send: `jmp` @ `0x141211DD0` (the `ClientMessage` JSON serializer entry; displaced prologue `push r15; push r14; push r12` is position independent). The handler only reads the message after the return address `[ctx.rsp]` passes the call-site allow-list and both pointers pass a sanity check; for `pose_motion` it writes one `save_progress` page and `ACTION_SKIP`s to the epilogue `retn`, replacing the pose (every second pose is kept). Live counters are exported as `PEBBLE_PROFILE_SAVE_DBG_*` | `manifest/profile_save.json` |
-| `profile_save.probe.*` | explicit only; group `profile_save.probe` selects all seven. Counting-only hooks: function-entry probes (`push r15;r14;r13;r12;rsi;rdi;rbp;rbx` prologue - the whole register save, so the epilogue's eight pops stay balanced) at `0x14024B360`, `0x1411EFB10`, `0x1402499A0`, `0x141341780`, `0x140255360`, `0x141343B70`, and a mid-function probe at `0x14024D5A2` (the branch that decides whether the profile serializer runs). Export `PEBBLE_PROFILE_SAVE_PROBE_*` AtomicU64 counters | `manifest/profile_save.json` |
+| `profile_save.capture` / `.send` | explicit only (`"explicit_only": true`, never selected by `all`) until the live proof; ported to 2301 and 2801 on 2026-12-31 (`profile_save-2301.json`, `profile_save-2801.json`, `docs/builds/2801/native-hooks-profile-save.md`). The addresses in this row are 2103's. Capture: `jmp` @ `0x14024D8D9` (after the progress serializer) stores the client's own JSON as pending save pages; the 2026-12-23 live run showed it never runs, so the capture site is under review. Send: `jmp` @ `0x141211DD0` (the `ClientMessage` JSON serializer entry; displaced prologue `push r15; push r14; push r12` is position independent). The handler only reads the message after the return address `[ctx.rsp]` passes the call-site allow-list and both pointers pass a sanity check; for `pose_motion` it writes one `save_progress` page and `ACTION_SKIP`s to the epilogue `retn`, replacing the pose (every second pose is kept). Live counters are exported as `PEBBLE_PROFILE_SAVE_DBG_*` | `manifest/profile_save.json` |
+| `profile_save.probe.*` | explicit only; group `profile_save.probe` selects all nine (group `profile_save` selects them plus `.capture`/`.send`). Counting-only hooks: function-entry probes (`push r15;r14;r13;r12;rsi;rdi;rbp;rbx` prologue - the whole register save, so the epilogue's eight pops stay balanced) at `0x14024B360`, `0x1411EFB10`, `0x1402499A0`, `0x141341780`, `0x140255360`, `0x141343B70`, `0x141346A80`, `0x141344880`, and a mid-function probe at `0x14024D5A2` (the branch that decides whether the profile serializer runs). Export `PEBBLE_PROFILE_SAVE_PROBE_*` AtomicU64 counters. 2301/2801 sites: [`docs/builds/2301/native-hooks-profile-save.md`](../builds/2301/native-hooks-profile-save.md), [`docs/builds/2801/native-hooks-profile-save.md`](../builds/2801/native-hooks-profile-save.md) | `manifest/profile_save.json` |
 | `summon_1602.dot_s`, `v_trigger.vanish` | 1602 only (`"builds": ["1602"]`) | pebble-re `mods/native/pebble_native` |
 | `hub_portal.record_a`, `hub_portal.record_b` | available, opt-in - the Home portal default-destination rewrite (Hall -> `zhub`); in-game proof pending | `manifest/hub_portal.json` | pebble-re `mods/native/pebble_native` |
 
@@ -545,7 +645,27 @@ native summon would need a new hook in that chain, not a re-pin of the 1602
 in-game proof), so a plain 2301 launch keeps the Python stubs.  The hook table,
 ported client fields and evidence are in
 [`docs/builds/2301/native-hooks.md`](../builds/2301/native-hooks.md).
-`profile_save.*` stays explicit-only and pending (2103 repair in progress).
+`profile_save.*` is ported to 2301 and 2801 on 2026-12-31 through
+`manifest/profile_save-2301.json` and `manifest/profile_save-2801.json` (all
+eleven hook ids, `"builds": ["2301"]` / `["2801"]`; the 2103 base manifest and
+every 2103 constant/handler are unchanged).  It stays explicit-only and is not
+part of `--native-mods all`; `--native-mods profile_save` selects all eleven.
+The 2301/2801 sites, allow-lists, tags and evidence are in
+[`docs/builds/2301/native-hooks-profile-save.md`](../builds/2301/native-hooks-profile-save.md)
+and
+[`docs/builds/2801/native-hooks-profile-save.md`](../builds/2801/native-hooks-profile-save.md).
+Capture and send use per-build handlers and `*_2301` / `*_2801` trampoline and
+slot exports (`PEBBLE_TRAMP_PROFILE_SAVE_{CAPTURE,SEND}_{2301,2801}`, ...); the
+nine probe function-entry hooks reuse the build-independent
+`PEBBLE_TRAMP_PROFILE_SAVE_PROBE_*` trampolines.  **2801 difference:** the
+profile guard is still the `Option` compare before the serializer, but on 2801
+the compiler keeps the `Option` in `rdi` (`cmp rdi,-1` at `0x140327BBD`), not
+in a frame slot, so `GUARD_OPTION_IN_RDI_2801 = true` and the 2801 guard
+handler reads `JmpContext::rdi` (2103 reads `[rsp+0x520]`, 2301
+`[rsp+0x890]`).  **Unhooked:** 2801 also has a second `ClientMessage`-shaped
+serializer at `0x141EE2AE0` (same variant-name list, 196-arm table); it is only
+reached through `0x140B79ED0` from the 4-arm wrapper `0x141F04120` and is not
+the game's message-encoder path, so the send hook stays on `0x141ED9980`.
 
 Re-checked in the 2026-12-21 final acceptance run (znw main cf215f9,
 `PEBBLE_EXTRA_MODS` set): the 2001 inventory is unchanged - only

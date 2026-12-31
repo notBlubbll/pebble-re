@@ -1,0 +1,206 @@
+[
+  {
+    "id": "profile_save.capture",
+    "default": false,
+    "explicit_only": true,
+    "group": "profile_save",
+    "mod": "profile-save",
+    "hook_va": "0x14024C297",
+    "original": "488b9c24200a0000",
+    "entry": "jmp",
+    "resume_va": "0x14024C29F",
+    "skip_va": "0x14024C29F",
+    "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_CAPTURE_2301",
+    "skip_export": "PEBBLE_SKIP_PROFILE_SAVE_CAPTURE_2301",
+    "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_CAPTURE_2301",
+    "exclude_patches": [],
+    "builds": [
+      "2301"
+    ],
+    "description": "2301 mid-function hook at 0x14024C297 (mov rbx,[rsp+0xa20], the instruction right after the progress serializer call at 0x14024C292 to 0x14163A090 in the save worker 0x140249AF0..0x14024DD86, the 2301 twin of 2103 0x14024D8D9). Reads the serialized progress String (cap at rsp+0xa20, ptr at +0xa28, len at +0xa30; cap -1 is Err), and when the JSON changed stores it as a pending save: gzip stored-deflate, base64, 7500-char pages, one length-prefixed save_progress frame per page."
+  },
+  {
+    "id": "profile_save.send",
+    "default": false,
+    "explicit_only": true,
+    "group": "profile_save",
+    "mod": "profile-save",
+    "hook_va": "0x14152AD30",
+    "original": "415741564154",
+    "entry": "jmp",
+    "resume_va": "0x14152AD36",
+    "skip_va": "0x14152FC75",
+    "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_SEND_2301",
+    "skip_export": "PEBBLE_SKIP_PROFILE_SAVE_SEND_2301",
+    "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_SEND_2301",
+    "exclude_patches": [],
+    "builds": [
+      "2301"
+    ],
+    "description": "2301 mid-function hook at 0x14152AD30, the ClientMessage JSON serializer entry (mov rax,[rcx]; sub rax,3; mov ecx,0xa3; cmovae; jmp [0x142E4C6A8+rax*4]); displaced prologue push r15; push r14; push r12 (6 bytes) is position independent (resume 0x14152AD36 is push rsi). Only when the caller's return address ([rsp]) is one of the six 2301 serializer call sites and the message tag is pose_motion (96, arm 93 at 0x14152E37F) does it serialize one save_progress page (tag 66, arm 63 at 0x14152E504) through the same dispatch and skip to the epilogue bare ret (0x14152FC75) instead of the pose; every other call continues the original."
+  },
+  {
+    "id": "profile_save.probe.checkpoint_worker",
+    "default": false,
+    "explicit_only": true,
+    "group": "profile_save.probe",
+    "mod": "profile-save",
+    "hook_va": "0x140249AF0",
+    "original": "415741564155415456575553",
+    "entry": "function",
+    "resume_va": "0x140249AFC",
+    "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_CHECKPOINT_WORKER",
+    "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_CHECKPOINT_WORKER",
+    "exclude_patches": [],
+    "builds": [
+      "2301"
+    ],
+    "description": "2301 function-entry counting probe at 0x140249AF0..0x14024DD86 (the save worker that contains the progress serializer call at 0x14024C292 and the capture hook at 0x14024C297; the 2301 twin of 2103 0x14024B360). Displaced prologue push r15;r14;r13;r12;rsi;rdi;rbp;rbx (the whole register save the epilogue pops) is position independent; the handler only increments an AtomicU64 and continues."
+  },
+  {
+    "id": "profile_save.probe.connection_worker",
+    "default": false,
+    "explicit_only": true,
+    "group": "profile_save.probe",
+    "mod": "profile-save",
+    "hook_va": "0x14150AB60",
+    "original": "415741564155415456575553",
+    "entry": "function",
+    "resume_va": "0x14150AB6C",
+    "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_CONNECTION_WORKER",
+    "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_CONNECTION_WORKER",
+    "exclude_patches": [],
+    "builds": [
+      "2301"
+    ],
+    "description": "2301 function-entry counting probe at 0x14150AB60..0x14150D67A (the 2301 twin of 2103 0x1411EFB10, the other caller of the progress serializer 0x14163A090, at 0x14150B636). Displaced prologue push r15;r14;r13;r12;rsi;rdi;rbp;rbx (the whole register save the epilogue pops) is position independent; the handler only increments an AtomicU64 and continues."
+  },
+  {
+    "id": "profile_save.probe.checkpoint",
+    "default": false,
+    "explicit_only": true,
+    "group": "profile_save.probe",
+    "mod": "profile-save",
+    "hook_va": "0x140248130",
+    "original": "415741564155415456575553",
+    "entry": "function",
+    "resume_va": "0x14024813C",
+    "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_CHECKPOINT",
+    "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_CHECKPOINT",
+    "exclude_patches": [],
+    "builds": [
+      "2301"
+    ],
+    "description": "2301 function-entry counting probe at 0x140248130..0x140248B76 (the event-queue dispatcher, the 2301 twin of 2103 0x1402499A0; it calls the journal writer 0x141643010 and the save worker 0x140253E20 and is called five times by the save worker 0x140249AF0). Displaced prologue push r15;r14;r13;r12;rsi;rdi;rbp;rbx (the whole register save the epilogue pops) is position independent; the handler only increments an AtomicU64 and continues."
+  },
+  {
+    "id": "profile_save.probe.journal",
+    "default": false,
+    "explicit_only": true,
+    "group": "profile_save.probe",
+    "mod": "profile-save",
+    "hook_va": "0x141643010",
+    "original": "415741564155415456575553",
+    "entry": "function",
+    "resume_va": "0x14164301C",
+    "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_JOURNAL",
+    "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_JOURNAL",
+    "exclude_patches": [],
+    "builds": [
+      "2301"
+    ],
+    "description": "2301 function-entry counting probe at 0x141643010..0x1416436B4 (the edit-journal writer itself, the 2301 twin of 2103 0x141341780; it writes the 'edit journal' log at 0x14024BD55's string, calls the Pending record serializer 0x1416454A0 at 0x1416432F6, and has three callers: 0x140248130, 0x140253E20 and 0x1403CE880). Displaced prologue push r15;r14;r13;r12;rsi;rdi;rbp;rbx (the whole register save the epilogue pops) is position independent; the handler only increments an AtomicU64 and continues."
+  },
+  {
+    "id": "profile_save.probe.save_worker",
+    "default": false,
+    "explicit_only": true,
+    "group": "profile_save.probe",
+    "mod": "profile-save",
+    "hook_va": "0x140253E20",
+    "original": "415741564155415456575553",
+    "entry": "function",
+    "resume_va": "0x140253E2C",
+    "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_SAVE_WORKER",
+    "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_SAVE_WORKER",
+    "exclude_patches": [],
+    "builds": [
+      "2301"
+    ],
+    "description": "2301 function-entry counting probe at 0x140253E20..0x140255D32 (the second journal-writer caller, the 2301 twin of 2103 0x140255360; it calls the journal writer 0x141643010 at 0x14025422C and is called by the event-queue dispatcher 0x140248130). Displaced prologue push r15;r14;r13;r12;rsi;rdi;rbp;rbx (the whole register save the epilogue pops) is position independent; the handler only increments an AtomicU64 and continues."
+  },
+  {
+    "id": "profile_save.probe.journal_live",
+    "default": false,
+    "explicit_only": true,
+    "group": "profile_save.probe",
+    "mod": "profile-save",
+    "hook_va": "0x1416453F0",
+    "original": "5657534881ec80000000",
+    "entry": "function",
+    "resume_va": "0x1416453FA",
+    "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_JOURNAL_LIVE",
+    "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_JOURNAL_LIVE",
+    "exclude_patches": [],
+    "builds": [
+      "2301"
+    ],
+    "description": "2301 function-entry counting probe at 0x1416453F0..0x141645497, the live journal writer called at 0x14024BD41 in the save worker (its only caller; the 2301 twin of 2103 0x141343B70). Its Zword pseudocode matches 2801 exactly: manager poll 0x141619360, record builder 0x141645250, then the Pending writer 0x141644E80. Displaced prologue push rsi;push rdi;push rbx;sub rsp,0x80 (10 bytes) is position independent."
+  },
+  {
+    "id": "profile_save.probe.guard",
+    "default": false,
+    "explicit_only": true,
+    "group": "profile_save.probe",
+    "mod": "profile-save",
+    "hook_va": "0x14024BF64",
+    "original": "4883bc2490080000ff",
+    "entry": "jmp",
+    "resume_va": "0x14024BF6D",
+    "skip_va": "0x14024BF6D",
+    "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_GUARD_2301",
+    "skip_export": "PEBBLE_SKIP_PROFILE_SAVE_PROBE_GUARD_2301",
+    "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_GUARD_2301",
+    "exclude_patches": [],
+    "builds": [
+      "2301"
+    ],
+    "description": "2301 mid-function counting probe at 0x14024BF64 (cmp qword [rsp+0x890],-1, the branch that decides whether the profile serializer at 0x14024C292 runs; the 2301 twin of 2103 0x14024D5A2 cmp qword [rsp+0x520],-1). Counts arrivals, arrivals with the Option None ([rsp+0x890] == -1), and arrivals that fall through to the serializer ([rsp+0x890] == -1 and r12b == 0); displaced bytes are rsp-relative only."
+  },
+  {
+    "id": "profile_save.probe.journal_file_a",
+    "default": false,
+    "explicit_only": true,
+    "group": "profile_save.probe",
+    "mod": "profile-save",
+    "hook_va": "0x14164A030",
+    "original": "415741564155415456575553",
+    "entry": "function",
+    "resume_va": "0x14164A03C",
+    "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_JOURNAL_FILE_A",
+    "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_JOURNAL_FILE_A",
+    "exclude_patches": [],
+    "builds": [
+      "2301"
+    ],
+    "description": "2301 function-entry counting probe at 0x14164A030..0x14164B515 (the 2301 twin of 2103 0x141346A80, a caller of the Pending journal serializer 0x1416454A0 at 0x14164AF03; four callers: 0x140251E40, 0x14150A510, 0x141643FD0, 0x141644E80). Displaced prologue is the 12-byte register save (eight pushes) the epilogue pops."
+  },
+  {
+    "id": "profile_save.probe.journal_file_b",
+    "default": false,
+    "explicit_only": true,
+    "group": "profile_save.probe",
+    "mod": "profile-save",
+    "hook_va": "0x141646180",
+    "original": "415741564155415456575553",
+    "entry": "function",
+    "resume_va": "0x14164618C",
+    "original_export": "PEBBLE_ORIGINAL_PROFILE_SAVE_PROBE_JOURNAL_FILE_B",
+    "trampoline_export": "PEBBLE_TRAMP_PROFILE_SAVE_PROBE_JOURNAL_FILE_B",
+    "exclude_patches": [],
+    "builds": [
+      "2301"
+    ],
+    "description": "2301 function-entry counting probe at 0x141646180..0x14164A027 (the 2301 twin of 2103 0x141344880, the journal function that references 'edit journal conflict' at 0x142E6554A, via movdqu at 0x14164891E). Displaced prologue is the 12-byte register save (eight pushes) the epilogue pops."
+  }
+]

@@ -372,34 +372,75 @@ class ManifestTests(unittest.TestCase):
 
 
 class ProfileSaveSitesTests(unittest.TestCase):
-    """Every profile_save hook's `original` is the installed 2103 bytes."""
+    """Every profile_save hook's `original` is the build's executable bytes.
+
+    Checks the installed builds' manifests: 2103 (base manifest), 2301 and
+    2801 (`manifest/profile_save-2301.json` / `-2801.json`).  The default
+    build (2801) is checked through its per-build override.
+    """
 
     def test_every_profile_save_hook_matches_the_executable(self):
         # Round 6: profile_save.probe.journal_live declared `83 ec 80`
         # (sub rsp, imm8) where 0x141343B70 begins with `81 ec 80 00 00 00`
         # (imm32), so the launch was refused inside the suspended process.
+        import hashlib
         from mods.clientside.src import builds
-        exe = builds.by_id("2103").find_exe()
-        if exe is None:
-            self.skipTest("build 2103 is not installed")
         try:
             import pefile
         except ImportError:
             self.skipTest("pefile is not installed")
-        pe = pefile.PE(data=exe.read_bytes(), fast_load=True)
-        base = pe.OPTIONAL_HEADER.ImageBase
-        hooks = [hook for hook in native_mods.load_manifest(build="2103")["hooks"]
-                 if hook["id"].startswith("profile_save.")]
-        self.assertGreaterEqual(len(hooks), 9)
-        for hook in hooks:
-            native_mods.hook_entry(hook)
-            va = int(hook["hook_va"], 16)
-            want = bytes.fromhex(hook["original"])
-            have = pe.get_data(va - base, len(want))
-            with self.subTest(hook=hook["id"]):
-                self.assertEqual(have, want,
-                                 f"{hook['id']}: bytes at {va:#x} are {have.hex()}, "
-                                 f"expected {want.hex()}")
+        checked = []
+        for build in ("2103", "2301", "2801"):
+            spec = builds.by_id(build)
+            exe = spec.find_exe()
+            if exe is None:
+                continue
+            data = exe.read_bytes()
+            # find_exe's fallback install directory may hold another build
+            # (the 2103 slot resolves to the installed 2301 exe here); the
+            # SHA-256 is the identity.
+            if hashlib.sha256(data).hexdigest() != spec.sha256:
+                continue
+            pe = pefile.PE(data=data, fast_load=True)
+            base = pe.OPTIONAL_HEADER.ImageBase
+            hooks = [hook for hook in native_mods.load_manifest(build=build)["hooks"]
+                     if hook["id"].startswith("profile_save.")]
+            self.assertEqual(len(hooks), 11,
+                             f"build {build}: expected 11 profile_save hooks")
+            for hook in hooks:
+                native_mods.hook_entry(hook)
+                va = int(hook["hook_va"], 16)
+                want = bytes.fromhex(hook["original"])
+                have = pe.get_data(va - base, len(want))
+                with self.subTest(build=build, hook=hook["id"]):
+                    self.assertIn(build, hook["builds"])
+                    self.assertEqual(have, want,
+                                     f"{build} {hook['id']}: bytes at {va:#x} "
+                                     f"are {have.hex()}, expected {want.hex()}")
+            checked.append(build)
+        if not checked:
+            self.skipTest("no Pebble build is installed")
+        self.assertIn(builds.DEFAULT_ID, checked)
+
+    def test_the_profile_save_group_selects_all_eleven_hooks(self):
+        for build in ("2103", "2301", "2801"):
+            group = native_mods.select(["profile_save"], build=build)
+            self.assertEqual(len(group), 11, build)
+            self.assertEqual(
+                {hook["id"] for hook in group},
+                {hook["id"] for hook in
+                 native_mods.load_manifest(build=build)["hooks"]
+                 if hook["id"].startswith("profile_save.")},
+                build)
+            probes = native_mods.select(["profile_save.probe"], build=build)
+            self.assertEqual(len(probes), 9, build)
+            self.assertTrue(all(hook["id"].startswith("profile_save.probe.")
+                                for hook in probes), build)
+            self.assertEqual(
+                len(native_mods.select(
+                    ["profile_save.capture", "profile_save.send",
+                     "profile_save.probe"], build=build)),
+                11, build)
 
 
 class SlotTests(unittest.TestCase):
