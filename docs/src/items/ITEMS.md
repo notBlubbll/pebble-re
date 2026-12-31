@@ -7,6 +7,11 @@
 >
 > For the current **1602** build the id space is 256-749: ids 650-749 are new
 > and id 625 is renamed Magnetic Dust (see §2.5.7).
+>
+> Every table in this document describes build **1602** unless a section names
+> another build (see "Build 2001" and "Build 2301 and 2801"). Since 2026-12-31
+> the default build is **2801** (`2026122801`); on 2301 the id space is 256-755
+> and on 2801 it is 256-815.
 
 ## Build 2001
 
@@ -23,6 +28,220 @@ renumbered**. `magic_dust` moved from id **557 to 625**; 656/657/659/670/676 are
 now `retired_*` tokens (no longer `steel`, `steel_block`, `wire`,
 `magnetic_battery`, `creative_magnetic_battery`). Full diff, complete 2001 table
 and confidence/gaps: [`docs/builds/2001/items.md`](../../builds/2001/items.md).
+
+## Build 2301 and 2801
+
+> Derived from the 2301 exe SHA-256 `ec7ed143...` and the 2801 exe SHA-256
+> `bd189af2...`, 2026-12-31 (static harvest: no game launched, no code edited).
+> Machine-readable data: `_re/registry_ids_2301_vs_2801.json`; full report:
+> [`docs/builds/2801/registry-ids.md`](../../builds/2801/registry-ids.md).
+> Since 2026-12-31 **2801** (`2026122801`) is the default build; **2301**
+> (`2026122301`) is the previous one. Every table in this document describes
+> build 1602 unless a section names another build.
+
+### Item definition tables (2301 and 2801)
+
+The static item definition table is an array of `0x60`-byte records. Fields read:
+`+0x08/+0x10` token ptr/len, `+0x18/+0x20` slot, `+0x28/+0x30` kind,
+`+0x38/+0x40` source, `+0x48` packed qword (`low16` = item id).
+
+| | 2301 | 2801 |
+|---|---|---|
+| table VA (id 256) | `0x142E2D228` | `0x14371F958` |
+| record stride | `0x60` | `0x60` |
+| id field | qword at `+0x48`, low 16 bits | qword at `+0x48`, low 16 bits |
+| records | 500 | 560 |
+| id range | 256-755 | 256-815 |
+| common ids | 500 | 500 |
+| new in 2801 | - | 60 (ids 756-815) |
+| removed in 2801 | - | 0 |
+| changed in common ids | - | 69 (token/slot/kind/source/packed only, never the id) |
+
+**Ids <= 755 are unchanged between 2301 and 2801.** The 2301 table holds ids
+256-755 (500 records); the 2801 table holds ids 256-815 (560 records). No item
+id was renumbered: 2301 and 2801 share all 500 ids 256-755, with 69 field-only
+changes and 60 new ids 756-815 on 2801.
+
+### Named ids (unchanged on both builds)
+
+| id | token | display name | kind | source | record 2301 | record 2801 |
+|---:|---|---|---|---|---|---|
+| 263 | `arrow` | Arrow | None | craft,purchase,loot | `0x142e2d4c8` | `0x14371fbf8` |
+| 264 | `bow` | Bow | Bow | craft,purchase,loot | `0x142e2d528` | `0x14371fc58` |
+| 270 | `wooden_sword` | Wooden Sword | Tool | world | `0x142e2d768` | `0x14371fe98` |
+| 274 | `stone_sword` | Stone Sword | Tool | world | `0x142e2d8e8` | `0x143720018` |
+| 344 | `canvas_3x2` | Long Canvas (3x2) | None | world | `0x142e2f328` | `0x143721a58` |
+| 355 | `iron_sword` | Iron Sword | Tool | craft,purchase | `0x142e2f748` | `0x143721e78` |
+| 553 | `empty_bottle` | Empty Bottle | None | craft | `0x142e34188` | `0x1437268b8` |
+| 569 | `magical_pencil` | Magical Pencil | None | purchase,quest | `0x142e34788` | `0x143726eb8` |
+| 607 | `copper_sword` | Copper Sword | Tool | craft | `0x142e355c8` | `0x143727cf8` |
+| 609 | `wooden_sign` | Wooden Sign | Prop | craft | `0x142e35688` | `0x143727db8` |
+
+In particular `wooden_sign` is id **609**, `canvas_3x2` is id **344**, the swords
+are 270 (`wooden_sword`), 274 (`stone_sword`), 355 (`iron_sword`) and 607
+(`copper_sword`), bow is 264, arrow is 263, Empty Bottle is 553 and Magical
+Pencil is 569 - all with the same ids on 2301 and 2801.
+
+Display names are not a record field; they come from the concatenated name table
+(2301 `0x142713CF0`, 2,348 printable bytes; 2801 `0x14304B548`, 2,258 printable
+bytes). In 2801 the literal `Raw Porkchop` count is 0 (`Meat` 26) and `Cooked
+Porkchop` is 0 (`Cooked Meat` 13), so the report infers 260 `porkchop` display
+`Raw Porkchop` -> `Meat` and 261 `cooked_porkchop` display `Cooked Porkchop` ->
+`Cooked Meat` (inferred by position; tokens, kinds, sources and ids are exact).
+`Wooden Sign` and `Long Canvas (3x2)` still appear 13 times each in both builds.
+
+### 60 new items in 2801 (ids 756-815)
+
+Display names are given only where the report's name-table section gives them, and
+are inferred by position; otherwise the token is the only known name.
+
+| id | token | display name | kind | source | packed |
+|---:|---|---|---|---|---|
+| 756 | `plastic_bricks` | Plastic Bricks | Block | mine,creative | `0x01010000004002f4` |
+| 757 | `peach` | - | Food | mine | `0x01010000000102f5` |
+| 758 | `plum` | - | Food | mine | `0x01010000000102f6` |
+| 759 | `pear` | - | Food | mine | `0x01010000000102f7` |
+| 760 | `apple_sapling` | - | Block | craft,mine | `0x01010000004002f8` |
+| 761 | `orange_sapling` | - | Block | craft,mine | `0x01010000004002f9` |
+| 762 | `peach_sapling` | - | Block | craft,mine | `0x01010000004002fa` |
+| 763 | `plum_sapling` | - | Block | craft,mine | `0x01010000004002fb` |
+| 764 | `pear_sapling` | - | Block | craft,mine | `0x01010000004002fc` |
+| 765 | `giant_apple` | - | Block | craft,mine | `0x01010000004002fd` |
+| 766 | `giant_orange` | - | Block | craft,mine | `0x01010000004002fe` |
+| 767 | `giant_peach` | - | Block | craft,mine | `0x01010000004002ff` |
+| 768 | `giant_plum` | - | Block | craft,mine | `0x0101000000400300` |
+| 769 | `giant_pear` | - | Block | craft,mine | `0x0101000000400301` |
+| 770 | `oats` | - | None | harvest | `0x0101000000400302` |
+| 771 | `grapes` | - | Food | harvest | `0x0101000000010303` |
+| 772 | `tomato` | - | Food | harvest | `0x0101000000010304` |
+| 773 | `strawberry` | - | Food | harvest | `0x0101000000010305` |
+| 774 | `moon_turnip` | - | Food | harvest | `0x0101000000010306` |
+| 775 | `lantern_pepper` | - | Food | harvest | `0x0101000000010307` |
+| 776 | `oat_seeds` | - | Seeds | craft,mine | `0x0101000000400308` |
+| 777 | `grape_seeds` | - | Seeds | craft,mine | `0x0101000000400309` |
+| 778 | `tomato_seeds` | - | Seeds | craft,mine | `0x010100000040030a` |
+| 779 | `strawberry_seeds` | - | Seeds | craft,mine | `0x010100000040030b` |
+| 780 | `moon_turnip_seeds` | - | Seeds | craft,mine | `0x010100000040030c` |
+| 781 | `lantern_pepper_seeds` | - | Seeds | craft,mine | `0x010100000040030d` |
+| 782 | `orange` | - | Food | mine | `0x010100000001030e` |
+| 783 | `retired_783` | - | None | legacy | `0x000001000040030f` |
+| 784 | `retired_784` | - | None | legacy | `0x0000010000400310` |
+| 785 | `retired_785` | - | None | legacy | `0x0000010000400311` |
+| 786 | `retired_786` | - | None | legacy | `0x0000010000400312` |
+| 787 | `retired_787` | - | None | legacy | `0x0000010000400313` |
+| 788 | `retired_788` | - | None | legacy | `0x0000010000400314` |
+| 789 | `retired_789` | - | None | legacy | `0x0000010000400315` |
+| 790 | `retired_790` | - | None | legacy | `0x0000010000400316` |
+| 791 | `retired_791` | - | None | legacy | `0x0000010000400317` |
+| 792 | `signed_canvas` | - | None | world | `0x0101000000010318` |
+| 793 | `alligator_gar` | - | None | world | `0x0101000000010319` |
+| 794 | `beluga_whale` | - | None | world | `0x010100000001031a` |
+| 795 | `blue_lobster` | - | None | world | `0x010100000001031b` |
+| 796 | `blue_whale` | - | None | world | `0x010100000001031c` |
+| 797 | `box_jellyfish` | - | None | world | `0x010100000001031d` |
+| 798 | `colossal_squid` | - | None | world | `0x010100000001031e` |
+| 799 | `crawfish` | - | None | world | `0x010100000001031f` |
+| 800 | `dolphin` | - | None | world | `0x0101000000010320` |
+| 801 | `giant_squid` | - | None | world | `0x0101000000010321` |
+| 802 | `goldfish` | - | None | world | `0x0101000000010322` |
+| 803 | `great_white_shark` | - | None | world | `0x0101000000010323` |
+| 804 | `hammerhead_shark` | - | None | world | `0x0101000000010324` |
+| 805 | `humpback_whale` | - | None | world | `0x0101000000010325` |
+| 806 | `narwhal` | - | None | world | `0x0101000000010326` |
+| 807 | `orca` | - | None | world | `0x0101000000010327` |
+| 808 | `reef_shark` | - | None | world | `0x0101000000010328` |
+| 809 | `sablefish` | - | None | world | `0x0101000000010329` |
+| 810 | `sea_horse` | - | None | world | `0x010100000001032a` |
+| 811 | `sperm_whale` | - | None | world | `0x010100000001032b` |
+| 812 | `mailbox` | Mailbox | Prop | craft | `0x010100000010032c` |
+| 813 | `guestbook` | Guestbook | Prop | craft | `0x010100000010032d` |
+| 814 | `clay_golem` | - | None | world | `0x010100000001032e` |
+| 815 | `printing_press` | Printing Press | Prop | craft | `0x010100000010032f` |
+
+Ids 783-791 are `retired_783`-`retired_791` (kind `None`, source `legacy`). The
+report also notes 2801 adds localisation keys `item.PLASTIC_BRICKS`,
+`item.MAILBOX`, `item.GUESTBOOK`, `item.PRINTING_PRESS` and `item.SIGN`.
+
+### 69 field-only changes in common ids (2301 -> 2801)
+
+The `token` column is the 2301 token; no id changed. 50 are fish token renames,
+6 are retirements (source -> `legacy`, packed flag bit set), 12 are source-only
+edits and 1 is a slot edit (297 `cape`: slot `Back` -> `Cape`).
+
+| id | token (2301) | field | 2301 value | 2801 value |
+|---:|---|---|---|---|
+| 258 | `apple` | source | `purchase,loot` | `purchase,loot,mine` |
+| 297 | `cape` | slot | `Back` | `Cape` |
+| 320 | `magma_crystal` | source | `purchase,mine` | `purchase,mine,loot` |
+| 336 | `heart_crystal` | source | `world` | `world,loot` |
+| 441 | `gold_ingot` | source | `craft,smelt,mine` | `craft,smelt,mine,loot` |
+| 442 | `copper_ingot` | source | `craft,smelt,mine` | `craft,smelt,mine,loot` |
+| 493 | `grass_seeds` | source | `purchase` | `purchase,loot` |
+| 558 | `red_shell` | source | `world` | `world,loot` |
+| 559 | `green_shell` | source | `world` | `world,loot` |
+| 560 | `spike` | source | `world` | `world,loot` |
+| 568 | `mana_crystal` | source | `purchase` | `purchase,loot` |
+| 649 | `eyeball` | source | `world` | `world,loot` |
+| 653 | `gold_plate` | source; packed | `world`; `0x010100000040028d` | `legacy`; `0x010101000040028d` |
+| 658 | `engine` | source; packed | `craft`; `0x0101000000400292` | `legacy`; `0x0101010000400292` |
+| 663 | `conveyor_belt` | source; packed | `craft`; `0x0101000000400297` | `legacy`; `0x0101010000400297` |
+| 665 | `steel_crusher` | source; packed | `craft`; `0x0101000000400299` | `legacy`; `0x0101010000400299` |
+| 666 | `steel_assembler` | source; packed | `craft`; `0x010100000040029a` | `legacy`; `0x010101000040029a` |
+| 669 | `magnetic_generator` | source; packed | `craft`; `0x010100000040029d` | `legacy`; `0x010101000040029d` |
+| 680 | `silver_sardine` | token | `silver_sardine` | `sardine` |
+| 681 | `blue_mackerel` | token | `blue_mackerel` | `mackerel` |
+| 682 | `kelp_cod` | token | `kelp_cod` | `cod` |
+| 683 | `sunfin_tuna` | token | `sunfin_tuna` | `tuna` |
+| 684 | `coral_snapper` | token | `coral_snapper` | `snapper` |
+| 685 | `river_perch` | token | `river_perch` | `perch` |
+| 686 | `brook_trout` | token | `brook_trout` | `trout` |
+| 687 | `golden_carp` | token | `golden_carp` | `carp` |
+| 688 | `whisker_catfish` | token | `whisker_catfish` | `catfish` |
+| 689 | `reed_minnow` | token | `reed_minnow` | `minnow` |
+| 690 | `mangrove_goby` | token | `mangrove_goby` | `goby` |
+| 691 | `moss_guppy` | token | `moss_guppy` | `guppy` |
+| 692 | `lily_gourami` | token | `lily_gourami` | `gourami` |
+| 693 | `frost_char` | token | `frost_char` | `char` |
+| 694 | `snowwhite_dace` | token | `snowwhite_dace` | `dace` |
+| 695 | `oasis_pupfish` | token | `oasis_pupfish` | `pupfish` |
+| 696 | `sandstripe_loach` | token | `sandstripe_loach` | `loach` |
+| 697 | `redwood_salmon` | token | `redwood_salmon` | `salmon` |
+| 698 | `maple_darter` | token | `maple_darter` | `darter` |
+| 699 | `ember_koi` | token | `ember_koi` | `koi` |
+| 700 | `ash_eel` | token | `ash_eel` | `eel` |
+| 701 | `obsidian_grouper` | token | `obsidian_grouper` | `grouper` |
+| 702 | `cinder_bonefish` | token | `cinder_bonefish` | `bonefish` |
+| 703 | `cloudray` | token | `cloudray` | `stingray` |
+| 704 | `inkscale` | token | `inkscale` | `squid` |
+| 714 | `moon_jellyfish` | token | `moon_jellyfish` | `jellyfish` |
+| 715 | `blackfin_tuna` | token | `blackfin_tuna` | `swordfish` |
+| 716 | `silver_anchovy` | token | `silver_anchovy` | `anchovy` |
+| 717 | `speckled_bream` | token | `speckled_bream` | `bream` |
+| 718 | `sunny_bluegill` | token | `sunny_bluegill` | `bluegill` |
+| 719 | `rootfin_mullet` | token | `rootfin_mullet` | `mullet` |
+| 720 | `glass_goby` | token | `glass_goby` | `shrimp` |
+| 721 | `icebound_pike` | token | `icebound_pike` | `pike` |
+| 722 | `snowcap_whitefish` | token | `snowcap_whitefish` | `whitefish` |
+| 723 | `dune_killifish` | token | `dune_killifish` | `land_fish` |
+| 724 | `fern_smelt` | token | `fern_smelt` | `smelt` |
+| 725 | `sulfur_skate` | token | `sulfur_skate` | `skate` |
+| 726 | `molten_bream` | token | `molten_bream` | `red_lobster` |
+| 727 | `basalt_lamprey` | token | `basalt_lamprey` | `lamprey` |
+| 728 | `caldera_sturgeon` | token | `caldera_sturgeon` | `sturgeon` |
+| 729 | `furnace_angler` | token | `furnace_angler` | `angler_fish` |
+| 730 | `sootscale_gar` | token | `sootscale_gar` | `gar` |
+| 731 | `comet_dace` | token | `comet_dace` | `starfish` |
+| 732 | `halo_koi` | token | `halo_koi` | `butterfly_koi` |
+| 733 | `stratus_manta` | token | `stratus_manta` | `manta_ray` |
+| 734 | `starlit_eel` | token | `starlit_eel` | `electric_eel` |
+| 735 | `rift_carp` | token | `rift_carp` | `platinum_butterfly_koi` |
+| 736 | `hollow_angler` | token | `hollow_angler` | `octopus` |
+| 737 | `veil_puffer` | token | `veil_puffer` | `puffer_fish` |
+| 738 | `eclipse_trout` | token | `eclipse_trout` | `composite_lobster` |
+| 753 | `magic_bean` | source | `mine` | `world` |
+
+Confirmed counts from the JSON: 69 changed ids, 60 added ids, 0 removed ids, and
+0 moved ids in 256-755.
 
 Jump to the [numeric item table](#254-named-numeric-item-records-generated),
 [item token table](#10-item-token-catalogue-generated-1207), or

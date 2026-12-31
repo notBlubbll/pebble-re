@@ -11,9 +11,12 @@
 
 Target (historical reconstruction): **build 2026121207**, SHA256
 `8ADE0046DB32508823D699E5FDAF936AD945E6850A4A7BE91F7B71146D535610`,
-PE32+ x86-64. The currently installed build is **2026121602**, SHA256
+PE32+ x86-64. The tables and per-state sections below describe build **1602**
+(`2026121602`), SHA256
 `ddda72d416682befdc914a4129c1613493b32eb7446acd2ac88463ab206f23bd`,
-45,645,824 bytes; see "Current build 2026121602" below.
+45,645,824 bytes, unless a section names another build (see "Build 2001" and
+"Build 2301 and 2801"). Since 2026-12-31 the default build is **2801**
+(`2026122801`); build 2301 (`2026122301`) is the previous one.
 Addresses below are 1207 image-base virtual addresses
 (image base `0x140000000`). The repository-root 1206 binary is a different
 build; do not reuse these addresses for it.
@@ -36,6 +39,136 @@ is expected to hold **333** records (1602: 331; medium confidence, inferred
 from 212 vs 210 constructor pushes). No sign block exists in either build.
 A complete per-ID 2001 table was **not** measured (no 2001 client was run).
 Full details: [`docs/builds/2001/blocks.md`](../../builds/2001/blocks.md).
+
+## Build 2301 and 2801
+
+> Derived from the 2301 exe SHA-256 `ec7ed143...` and the 2801 exe SHA-256
+> `bd189af2...`, 2026-12-31 (static harvest: no game launched, no code edited).
+> Machine-readable data: `_re/registry_ids_2301_vs_2801.json`; full report:
+> [`docs/builds/2801/registry-ids.md`](../../builds/2801/registry-ids.md).
+> Since 2026-12-31 **2801** (`2026122801`) is the default build; **2301**
+> (`2026122301`) is the previous one. Every table in this document describes
+> build 1602 unless a section names another build.
+
+### Registry, constructor and lookup (2301 and 2801)
+
+The constructor of each build pushes 64-byte records (token ptr/len, display
+ptr/len, texture, render flags) into a stack vector.
+
+| | 2301 | 2801 |
+|---|---|---|
+| block registry records | 333 | 333 |
+| constructor | `0x1419628B0` (bounds `0x1419628B0`-`0x141978D15`) | `0x14109BB70` (bounds `0x14109BB70`-`0x1410B2E50`) |
+| lookup (u16 state -> record) | `0x141961DF0` | `0x14109B420` |
+| lookup vector globals | ptr `0x142629DC0`, len `0x142629DC8`, init flag `0x14262A050`, late base `0x14341A1C0` = 327 | ptr `0x142DCE138`, len `0x142DCE140`, init flag `0x142DCE448`, late base `0x143D06088` = 327 |
+| records added / removed / reordered vs each other | 0 / 0 / 0 | 0 / 0 / 0 |
+| render-flag bytes changed | 0 | 0 |
+
+Between 2301 and 2801 the 333 records have identical order and tokens, and the
+only record change is one display rename:
+
+| record | token | display 2301 | display 2801 |
+|---:|---|---|---|
+| 239 | `steam_battery` | Steam Tank | Tank |
+
+### The 1602 -> 2301/2801 shift (+2 from id 302)
+
+Build 1602 had **331** records (`_re/block_names.py`); 2301 and 2801 both have
+**333**. The two inserted records are at id **302** (`beanstalk` / Beanstalk)
+and id **303** (`bean_leaf` / Beanstalk Leaf), so every 1602 id from **302 to
+330** lives at **id + 2** (304-332) on both 2301 and 2801. Ids 0-301 are
+identical to 1602. This shift is already present on 2301; it is **not** a 2801
+change. The 2301 and 2801 display names in the table are identical (the only
+display rename is record 239, above).
+
+| 1602 id | 2301/2801 id | token | display name |
+|---:|---:|---|---|
+| - (new) | 302 | `beanstalk` | Beanstalk |
+| - (new) | 303 | `bean_leaf` | Beanstalk Leaf |
+| 302 | 304 | `heart_crystal` | Heart Crystal |
+| 303 | 305 | `mana_crystal` | Mana Crystal |
+| 304 | 306 | `poppy` | Poppy |
+| 305 | 307 | `emberspire` | Emberspire |
+| 306 | 308 | `mintfrost` | Mintfrost |
+| 307 | 309 | `velvet_spur` | Velvet Spur |
+| 308 | 310 | `flower` | Flower |
+| 309 | 311 | `oasis_crown` | Oasis Crown |
+| 310 | 312 | `meadow_freckles` | Meadow Freckles |
+| 311 | 313 | `duskcap` | Duskcap |
+| 312 | 314 | `ambercap` | Ambercap |
+| 313 | 315 | `peachplume` | Peachplume |
+| 314 | 316 | `butter_ruffle` | Butter Ruffle |
+| 315 | 317 | `nightbriar` | Nightbriar |
+| 316 | 318 | `sunflower` | Sunflower |
+| 317 | 319 | `maple_planks` | Maple Planks |
+| 318 | 320 | `redwood_planks` | Redwood Planks |
+| 319 | 321 | `mangrove_planks` | Mangrove Planks |
+| 320 | 322 | `grey_oak_planks` | Ash Planks |
+| 321 | 323 | `pine_sapling` | Pine Sapling |
+| 322 | 324 | `redwood_sapling` | Redwood Sapling |
+| 323 | 325 | `mangrove_sapling` | Mangrove Sapling |
+| 324 | 326 | `grey_oak_sapling` | Ash Sapling |
+| 325 | 327 | `spikes` | Spikes |
+| 326 | 328 | `iron_bars` | Iron Bars |
+| 327 | 329 | `chain` | Chain |
+| 328 | 330 | `ladder` | Rope |
+| 329 | 331 | `skull_post` | Skull on a Stake |
+| 330 | 332 | `tnt_barrel` | Explosive Barrel |
+
+So 1602 id 302 (`heart_crystal`) is 304, 1602 id 303 (`mana_crystal`) is 305,
+... and 1602 id 330 (`tnt_barrel`) is 332 (the highest id; 333 records are ids
+0-332). Side effect of the insertion (identical in both builds): the lookup
+returns records 301-303 for some data values, so id 48 (mossy cobblestone)
+data 1-6 resolves to `bean_leaf`/`beanstalk` in BOTH 2301 and 2801.
+
+### Lookup state differences on 2801 (172 states)
+
+Both lookups decode `data = state & 0x3F`, `block_id = state >> 6` over all
+65,536 states. **172** states resolve to a different name on 2801:
+
+| block id | data | 2301 resolves to | 2801 resolves to | states |
+|---:|---|---|---|---:|
+| 46 | 40-63 | `iron_bars` / Iron Bars (record 328) | static special record `0x142DCE178` (empty at rest) | 24 |
+| 48 | 35, 42, 43 | `mossy_cobble` / Mossy Cobblestone (record 48) | `moss_block` / Moss Block (record 301) | 3 |
+| 58 | 34-39, 42-47, 52-55, 57 | `gravel` / Gravel (record 58) | `ash_block` / Ash Block (record 298) | 17 |
+| 239 | 0-63 | `steam_battery` / Steam Tank (record 239) | `steam_battery` / Tank (record 239) | 64 |
+| 756 | 0-63 | out of range -> Air (record 0) | static special record `0x142DCE238` (new id) | 64 |
+
+Water is unchanged: state 3392 (id 53, data 0) resolves to `water` / Water
+(record 53) in both builds, and all 64 states of id 53 resolve identically.
+
+A further **45** states differ only in which static placeholder record VA is
+returned for otherwise identical placeholder records (217 state results differ
+in total). These static placeholder records are once-cell records filled at
+runtime and have empty token/name at rest, so their runtime names are
+unverified:
+
+| block id | data | 2301 returns | 2801 returns | states |
+|---:|---|---|---|---:|
+| 42 | 32-52, 54-62 | `special:0x142629E80` | `special:0x142DCE278` | 30 |
+| 70 | 24-27 | `special:0x142629E00` | `special:0x142DCE1B8` | 4 |
+| 70 | 28-31 | `special:0x142629E40` | `special:0x142DCE1F8` | 4 |
+| 85 | 16-22 | `special:0x142629EC0` | `special:0x142DCE2B8` | 7 |
+
+### New id 756
+
+On 2301, id 756 is out of range: all 64 states (data 0-63) resolve to Air
+(record 0). On 2801 the lookup adds a new check (`cmp edx,0x2f4`, id 756) and
+all 64 states resolve to the static special record `0x142DCE238` (once-cell
+record, empty at rest at static-analysis time). The 333-record registry holds
+ids 0-332, so 756 is a lookup-level id only.
+
+### Note for the server (`znw_pb-server`)
+
+`BuildBlockStateNames` in `znw_pb-server`
+(`src\ZnwPbServer.Core\Server\GameServer.Social.cs:1608`) is built from the
+**1602** table (the same 331-record table as `_re/block_names.py`, live registry
+`0x1422a4ac0`) and is therefore **wrong from id 302 upward on both 2301 and
+2801**: every id >= 302 must be shifted by +2 (or read from
+`_re/registry_ids_2301_vs_2801.json`). Its current entries all use ids
+<= 212, so no existing entry is affected today, but no server code should emit
+a 1602 id >= 302 for a 2301 or 2801 client. Hub cells are unaffected: hall uses
+only ids 0, 1, 3, 4, 5, 7, 53, 79, 81, 102, 212 and arena uses 0, 1, 4, 206.
 
 ## Current build 2026121602
 
