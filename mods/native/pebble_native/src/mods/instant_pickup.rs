@@ -97,11 +97,16 @@
 //! the 2801 enum gained 31 variants before `mine_ground_item` and the new
 //! `harvest_ground_item` right after it.)  In the 2801 ground-item update the
 //! pending local entry (`entry+0x7b4 == 1`, the 2301 `+0x1e8`) sends tag
-//! `0xb3` (the mine path) and tag `0xb4` only when the new harvest condition
-//! holds (`entry[0x620] == 1 && (client+0x170e) & 1 != 0 && [rsp+0x1a8] == 0
-//! && [rsp+0x190] == 0`, block `0x1402072b4..0x1402073b2`): the local
-//! break-drop mine path carries `0xb3`, so that is the tag pinned here;
-//! `0xb4` (`harvest_ground_item`) passes through.
+//! `0xb3` on the ordinary mine path and `0xb4` on the new harvest split
+//! (`entry[0x620] == 1 && (client+0x170e) & 1 != 0 && [rsp+0x1a8] == 0
+//! && [rsp+0x190] == 0`, block `0x1402072b4..0x1402073b2`). Both are
+//! block-break drops: live 2801 clients send `0xb4` for ordinary breaks (a
+//! grass block at 19:27:17 and a pumpkin at 19:27:21 on 2026-12-31, dev log
+//! `server-20261231-144012-068.log`), so the 2801 site handles BOTH tags
+//! (`SiteConfig.harvest_tag` = `Some(TAG_HARVEST_GROUND_ITEM_2801)`). The
+//! two arms put the 32-byte `ItemStack` at the same `message+0x60`, share the
+//! send site and the entry skip flag (`+0xb8a`), so the handler treats them
+//! identically. On 2301 there is no harvest split (`harvest_tag: None`).
 //!
 //! Client layout on 2801: ground-item vector pointer `+0x19bd0`, length
 //! `+0x19bd8`, entry stride `0xb90`, skip flag `+0xb8a` (pending `+0xb89`,
@@ -195,6 +200,9 @@ pub const GROUND_ENTRY_ENTITY_ID_2801: usize = 0x750;
 pub struct SiteConfig {
     /// `ClientMessage` tag of `mine_ground_item`.
     pub tag: u64,
+    /// Second handled block-break drop tag (2801 `harvest_ground_item`);
+    /// `None` on builds without the harvest split (2301).
+    pub harvest_tag: Option<u64>,
     /// Outgoing channel offset in the client.
     pub channel_offset: usize,
     /// Ground-item vector data pointer offset.
@@ -212,6 +220,7 @@ pub struct SiteConfig {
 /// Build 2301 site constants (the defaults of the base manifest).
 pub const SITE_2301: SiteConfig = SiteConfig {
     tag: TAG_MINE_GROUND_ITEM,
+    harvest_tag: None,
     channel_offset: CLIENT_CHANNEL_OFFSET,
     ground_items_ptr: GROUND_ITEMS_PTR,
     ground_items_len: GROUND_ITEMS_LEN,
@@ -223,6 +232,7 @@ pub const SITE_2301: SiteConfig = SiteConfig {
 /// Build 2801 site constants (the `instant_pickup-2801.json` manifest).
 pub const SITE_2801: SiteConfig = SiteConfig {
     tag: TAG_MINE_GROUND_ITEM_2801,
+    harvest_tag: Some(TAG_HARVEST_GROUND_ITEM_2801),
     channel_offset: CLIENT_CHANNEL_OFFSET_2801,
     ground_items_ptr: GROUND_ITEMS_PTR_2801,
     ground_items_len: GROUND_ITEMS_LEN_2801,
@@ -453,9 +463,25 @@ pub const fn policy_for(tag: u64, enabled: bool) -> Policy {
 }
 
 /// Whether the hook handles this message for a build whose `mine_ground_item`
-/// tag is `mine_tag` (2301 `0x94`, 2801 `0xb3`).
+/// tag is `mine_tag` (2301 `0x94`, 2801 `0xb3`) and with no harvest tag.
 pub const fn policy_for_tag(tag: u64, mine_tag: u64, enabled: bool) -> Policy {
-    if tag != mine_tag {
+    policy_for_tags(tag, mine_tag, None, enabled)
+}
+
+/// Whether the hook handles this message for a build whose block-break drops are
+/// `mine_tag` (2301 `0x94`, 2801 `0xb3`) and optionally `harvest_tag` (2801
+/// `0xb4`, the new `harvest_ground_item` split).
+pub const fn policy_for_tags(
+    tag: u64,
+    mine_tag: u64,
+    harvest_tag: Option<u64>,
+    enabled: bool,
+) -> Policy {
+    let is_drop = tag == mine_tag || match harvest_tag {
+        Some(other) => tag == other,
+        None => false,
+    };
+    if !is_drop {
         Policy::OtherTag
     } else if !enabled {
         Policy::Disabled
@@ -584,7 +610,7 @@ unsafe fn run_hook(ctx: *mut JmpContext, add: PickupFn, site: &SiteConfig) -> u3
     PEBBLE_INSTANT_PICKUP_DBG_LAST_TAG.store(tag, Ordering::Relaxed);
     PEBBLE_INSTANT_PICKUP_DBG_LAST_INDEX.store(index, Ordering::Relaxed);
     let enabled = PEBBLE_INSTANT_PICKUP_ENABLED.load(Ordering::Relaxed) != 0;
-    match policy_for_tag(tag, site.tag, enabled) {
+    match policy_for_tags(tag, site.tag, site.harvest_tag, enabled) {
         Policy::OtherTag => {
             let _ = PEBBLE_INSTANT_PICKUP_DBG_OTHER_TAG.fetch_add(1, Ordering::Relaxed);
             return ACTION_CONTINUE;
@@ -606,18 +632,20 @@ unsafe fn run_hook(ctx: *mut JmpContext, add: PickupFn, site: &SiteConfig) -> u3
     let item_id = read_u16(stack.as_ptr().add(STACK_ITEM_ID_OFFSET));
     let original_count = read_u16(stack.as_ptr().add(STACK_COUNT_OFFSET));
 
-    let mut out = [0u8; STACK_SIZE];
-    let returned = add(out.as_mut_ptr(), client, stack.as_mut_ptr());
-    if returned.is_null() {
+    if game::module_base() == 0 {
         let _ = PEBBLE_INSTANT_PICKUP_DBG_ADD_FAILED.fetch_add(1, Ordering::Relaxed);
         return ACTION_CONTINUE;
     }
-    let result = if returned as *const u8 == out.as_ptr() {
-        out.as_ptr()
-    } else {
-        returned as *const u8
-    };
-    let leftover = read_u16(result.add(STACK_COUNT_OFFSET));
+    let mut out = [0u8; STACK_SIZE];
+    // The pickup wrapper (`0x14037caf0` on 2801, `sub_1402ee0f0` on 2301)
+    // returns whatever its last internal call left in rax - on 2801 a
+    // successful add can return null after the dealloc of a temporary.  Every
+    // game caller ignores the return value and reads the leftover stack from
+    // `out` (item id at +0x14, leftover count at +0x16), written right after
+    // the inventory add and before any early return.  So never treat a null
+    // return as an add failure; the leftover count is the only result.
+    let _returned = add(out.as_mut_ptr(), client, stack.as_mut_ptr());
+    let leftover = read_u16(out.as_ptr().add(STACK_COUNT_OFFSET));
 
     PEBBLE_INSTANT_PICKUP_DBG_LAST_ITEM.store(item_id as u64, Ordering::Relaxed);
     PEBBLE_INSTANT_PICKUP_DBG_LAST_COUNT.store(original_count as u64, Ordering::Relaxed);
@@ -1306,6 +1334,21 @@ mod tests {
     }
 
     #[test]
+    fn policy_for_tags_adds_mine_and_harvest_on_2801() {
+        let harvest = Some(TAG_HARVEST_GROUND_ITEM_2801);
+        assert_eq!(policy_for_tags(0xB3, TAG_MINE_GROUND_ITEM_2801, harvest, true), Policy::Add);
+        assert_eq!(policy_for_tags(0xB4, TAG_MINE_GROUND_ITEM_2801, harvest, true), Policy::Add);
+        assert_eq!(policy_for_tags(0xB3, TAG_MINE_GROUND_ITEM_2801, harvest, false), Policy::Disabled);
+        assert_eq!(policy_for_tags(0xB4, TAG_MINE_GROUND_ITEM_2801, harvest, false), Policy::Disabled);
+        assert_eq!(policy_for_tags(0xB5, TAG_MINE_GROUND_ITEM_2801, harvest, true), Policy::OtherTag);
+        assert_eq!(policy_for_tags(0xAC, TAG_MINE_GROUND_ITEM_2801, harvest, true), Policy::OtherTag);
+        assert_eq!(policy_for_tags(0x94, TAG_MINE_GROUND_ITEM_2801, harvest, true), Policy::OtherTag);
+        // 2301 has no harvest split: 0xB4 is an ordinary other tag.
+        assert_eq!(policy_for_tags(0xB4, TAG_MINE_GROUND_ITEM, None, true), Policy::OtherTag);
+        assert_eq!(policy_for_tags(0xB3, TAG_MINE_GROUND_ITEM_2801, None, true), Policy::Add);
+    }
+
+    #[test]
     fn mark_entry_in_is_bound_checked_2801() {
         let _guard = TEST_LOCK.lock().unwrap();
         let mut client = [0u8; CLIENT_IMAGE_SIZE_2801];
@@ -1368,10 +1411,51 @@ mod tests {
     }
 
     #[test]
-    fn the_2801_seam_passes_harvest_and_other_tags_through() {
+    fn the_2801_seam_adds_harvest_tags_like_mine() {
         let _guard = TEST_LOCK.lock().unwrap();
         let mut out = PickupOutcome::default();
-        for tag in [0xB4u64, 0xB5, 0xAC, 0x94] {
+        unsafe {
+            let action = pebble_test_instant_pickup_run_2801(
+                0xB4, 1, 3, 1, 10, 2, 5, &mut out,
+            );
+            assert_eq!(action, ACTION_SKIP);
+        }
+        assert_eq!(out.action, 1);
+        assert_eq!(out.rax, 1);
+        assert_eq!(out.message_count, 1);
+        assert_eq!(out.marked, 1);
+        assert_eq!(out.marked_total, 1);
+        assert_eq!(out.added, 1);
+        assert_eq!(out.other_tag, 0);
+        assert_eq!(out.disabled, 0);
+        assert_eq!(out.last_tag, 0xB4);
+        assert_eq!(out.last_item, 3);
+        assert_eq!(out.last_count, 1);
+        assert_eq!(out.last_leftover, 0);
+        assert_eq!(out.last_index, 2);
+
+        unsafe { pebble_test_instant_pickup_run_2801(0xB4, 0, 3, 5, 10, 0, 4, &mut out) };
+        assert_eq!(out.action, 0);
+        assert_eq!(out.disabled, 1);
+        assert_eq!(out.added, 0);
+
+        unsafe { pebble_test_instant_pickup_run_2801(0xB4, 1, 3, 5, 0, 0, 4, &mut out) };
+        assert_eq!(out.action, 0, "continue");
+        assert_eq!(out.full, 1);
+        assert_eq!(out.marked_total, 0);
+
+        unsafe { pebble_test_instant_pickup_run_2801(0xB4, 1, 3, 5, 2, 1, 4, &mut out) };
+        assert_eq!(out.action, 0, "continue");
+        assert_eq!(out.partial, 1);
+        assert_eq!(out.message_count, 3, "leftover written into the message copy");
+        assert_eq!(out.marked_total, 0);
+    }
+
+    #[test]
+    fn the_2801_seam_passes_other_tags_through() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut out = PickupOutcome::default();
+        for tag in [0xB5u64, 0xAC, 0x94] {
             unsafe {
                 pebble_test_instant_pickup_run_2801(tag, 1, 3, 5, 10, 0, 4, &mut out);
             }
@@ -1412,6 +1496,57 @@ mod tests {
         assert_eq!(out.marked, 0);
         assert_eq!(out.marked_entries, 0);
         assert_eq!(out.mark_failed, 1);
+    }
+
+    /// A pickup wrapper that adds the whole stack but returns null (the 2801
+    /// wrapper does after its temporary dealloc): the leftover in `out` is
+    /// what decides, so the item still counts as added and the send is skipped.
+    unsafe extern "system" fn test_add_null(
+        out: *mut u8,
+        _client: *mut u8,
+        stack: *mut u8,
+    ) -> *mut u8 {
+        if out.is_null() || stack.is_null() {
+            return core::ptr::null_mut();
+        }
+        core::ptr::copy_nonoverlapping(stack, out, STACK_SIZE);
+        write_u16(out.add(STACK_COUNT_OFFSET), 0);
+        core::ptr::null_mut()
+    }
+
+    #[test]
+    fn a_null_return_from_the_wrapper_still_uses_the_leftover() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        static mut CLIENT_NULL: [u8; CLIENT_IMAGE_SIZE_2801] = [0; CLIENT_IMAGE_SIZE_2801];
+        static mut MESSAGE_NULL: [u8; MESSAGE_IMAGE_SIZE] = [0; MESSAGE_IMAGE_SIZE];
+        let client = core::ptr::addr_of_mut!(CLIENT_NULL) as *mut u8;
+        let message = core::ptr::addr_of_mut!(MESSAGE_NULL) as *mut u8;
+        pebble_test_instant_pickup_reset();
+        PEBBLE_INSTANT_PICKUP_MESSAGE_REGISTER.store(MESSAGE_REGISTER_RDI, Ordering::SeqCst);
+        unsafe {
+            core::ptr::write_bytes(client, 0, CLIENT_IMAGE_SIZE_2801);
+            core::ptr::write_bytes(message, 0, MESSAGE_IMAGE_SIZE);
+            core::ptr::write_unaligned(message.cast::<u64>(), 0xB4);
+            core::ptr::write_unaligned(
+                message.add(MSG_STACK_OFFSET + STACK_ITEM_ID_OFFSET).cast::<u16>(), 3);
+            core::ptr::write_unaligned(
+                message.add(MSG_STACK_OFFSET + STACK_COUNT_OFFSET).cast::<u16>(), 1);
+        }
+        let mut ctx: JmpContext = unsafe { core::mem::zeroed() };
+        ctx.rax = TEST_SEED_RAX;
+        ctx.rbx = client as u64;
+        ctx.rdi = message as u64;
+        ctx.rsi = client as u64;
+        let action = unsafe { run_hook(&mut ctx, test_add_null, &SITE_2801) };
+        assert_eq!(action, ACTION_SKIP);
+        assert_eq!(ctx.rax, 1);
+        assert_eq!(PEBBLE_INSTANT_PICKUP_DBG_ADDED.load(Ordering::SeqCst), 1);
+        assert_eq!(PEBBLE_INSTANT_PICKUP_DBG_ADD_FAILED.load(Ordering::SeqCst), 0);
+        assert_eq!(PEBBLE_INSTANT_PICKUP_DBG_LAST_TAG.load(Ordering::SeqCst), 0xB4);
+        assert_eq!(unsafe {
+            read_u16(message.add(MSG_STACK_OFFSET + STACK_COUNT_OFFSET))
+        }, 1, "the message copy is untouched");
+        PEBBLE_INSTANT_PICKUP_MESSAGE_REGISTER.store(MESSAGE_REGISTER_RBX, Ordering::SeqCst);
     }
 
     #[test]

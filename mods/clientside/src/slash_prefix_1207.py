@@ -4367,13 +4367,28 @@ def _make_route_jump_2801():
 
 
 def _make_decline_mark_stub_2801():
-    """Set the decline marker when the local display path gets a dot line.
+    """Mark a dot line for forwarding and skip the stock local echo.
 
     2801 moved the chat-submit frame: the trimmed text String is at
     ``[rsp+0x1a0]`` (+0x1a8 its length) and the displaced store writes
     ``[rsp+0x420]`` - the 2301 builder still reads ``+0x190``/``+0x198`` and
     replays a ``+0x3c0`` store, which on 2801 neither sets the flag nor
     performs the displaced instruction, so every dot line was dropped.
+
+    The hook sits inside the stock local-display path of the chat chain:
+    after the dispatcher declines a line whose first byte is not '/', the
+    code at 0x14008A476..0x14008A4B7 formats it as ``\\t<Player> <text>``
+    (`0x142e96a6e`) and prints it through the chat printer 0x1403C5F60 - the
+    ``<player> .xyz`` line.  The 2301 build has the same stock code and the
+    same stub (it only saves the length), so this echo is not a 2801-only
+    defect of the stub; the 2801 stub now records the length for the
+    decline-call stub and jumps to the function epilogue instead, so the
+    local echo prints nothing and the server's answer is the only line.  The
+    stock local-display block is reached only for text whose first byte is
+    not '/'; with our dispatcher-decline stub returning 0 only for lines
+    starting with '.', every line the client sends here starts with '.'
+    (a non-dot line, which the client never routes here, is not flagged and
+    is not printed either).  The 2301 table is unchanged.
     """
     h = _H2801
     text = h["DECLINE_TEXT_SLOT"]
@@ -4385,19 +4400,17 @@ def _make_decline_mark_stub_2801():
     a = _Asm(h["DECLINE_MARK_STUB_ADDRESS"])
     a.emit("488b8424" + text_disp)     # mov rax, [rsp+0x1a0]  text
     a.emit("80382e")                  # cmp byte [rax], '.'
-    a.jcc8("75", "replay")            # jne replay
+    a.jcc8("75", "silent")            # jne silent
     a.emit("c605")                    # mov byte [rip+flag], 1
     disp = h["DECLINE_FLAG_ADDRESS"] - (h["DECLINE_MARK_STUB_ADDRESS"] + len(a.code) + 5)
     a.code.extend(struct.pack("<i", disp) + b"\x01")
-    a.label("replay")
-    a.emit("488b8424" + len_disp)     # mov rax, [rsp+0x1a8]  length
-    a.emit("488905")
+    a.emit("8b8424" + len_disp)       # mov eax, [rsp+0x1a8]  length (zero-extended)
+    a.emit("8905")
     a.fixups.append((len(a.code), 4, "len"))
-    a.code.extend(b"\x00" * 4)         # mov [len], rax
-    a.emit("488d8424" + text_disp)    # lea rax, [rsp+0x1a0]
-    a.emit(h["DECLINE_MARK_ORIGINAL"].hex())   # the displaced store
-    a.jmp("resume")
-    return a.finish({"resume": h["DECLINE_MARK_RESUME"],
+    a.code.extend(b"\x00" * 4)         # mov [rip+len], eax
+    a.label("silent")
+    a.jmp("epilogue")                  # skip the stock format + local echo
+    return a.finish({"epilogue": h["EPILOGUE"],
                      "len": h["DECLINE_LEN_ADDRESS"]})
 
 

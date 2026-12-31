@@ -25,7 +25,8 @@ game - is open.
 | runtime cave audit | 23 of 23 families zero from a vanilla client: pass 1 (210 s) launch to first Home; pass 2 (170 s) additionally `.hub` and `.home` | [`caves.md`](caves.md), [`cave-audit.md`](cave-audit.md), [`cave-audit-pass1.md`](cave-audit-pass1.md) |
 | 2 six menu launches | **6 of 6 alive after 40 s on the title screen, no dump**: three with the default flags (138 patches / 15 hooks), three with `--native-mods all` (131 / 49) | [`menu-launches.md`](menu-launches.md) |
 | 3 `verify_ingame --build 2801` | **PASS** three times on 2026-12-31: default flags (`v2801e2`, 08:1x: 606 poses in the 75 s watch, max gap 1.56 s); `--native-mods all` with 49 hooks (`v2801f2`, 08:1x: 688 poses, max gap 0.51 s); and again after the `hub_preview` port with all 54 hooks from 23 mods (`v2801g3`, 13:4x: 624 poses in 60 s) - no crash record for any of them | `%LOCALAPPDATA%\Temp\opencode\2801-ladder\verify-default-final.log`, `verify-all-final.log`, `verify-all-54hooks.log` |
-| 3b `profile_save` live | bisected in four runs on 2026-12-31 (`--native-mods all,profile_save` = 65 hooks): the two jump hooks (`capture`, `send`) added to the 54 proven hooks **PASS**; the three call-path probes (`checkpoint_worker`, `connection_worker`, `checkpoint`) **PASS**; both halves of the save/journal probes (`save_worker` + `journal` + `journal_live`, and `journal_file_a` + `journal_file_b`) **crash the client twice** about 15 and 40 s after sign-in (an access violation through a null pointer in a registry-lookup routine `0x1407FEAA0`, then `0xc000041d`). The five are therefore parked in `profile_save-2801.json` (their handlers and trampolines stay in the DLL; `PARKED_PROBES` in `_re/native_checks/profile_save.py`), so `profile_save` on 2801 is six hooks: `capture`, `send`, `guard` and the three probes. The final run with that set is recorded in the next row | `verify-capture-send.log`, `verify-probe-A-calls.log`, `verify-probe-B1-save-journal.log`, `verify-probe-B2-journal-files.log`, `verify-all-plus-profile-save-final.log` |
+| 3b later live runs on 2801 | 2026-12-31 evening: with the Hall hooks and the embedded 2301 template, all 57 hooks (`halltpl2801`, 19:57: 442 poses, max gap 2.6 s, no dump; counters `PLAN_SKIPS 151332`, `STAND_SKIPS 17`, `HALL_PLACES 1`, `HALL_CELLS 1151`, the world dump holds the 17 Portal Stand cells at the 2301 ring) - [`hub-layout-2801.md`](hub-layout-2801.md); with the 50-hook set the player's launcher uses (`v2801fix8`, 21:10: `/c` toggles the mode, six block-break pickups with no notice, `/cc` clears the chat, `.d 3 1` is dropped and taken, no local dot echo) - [`chat-commands-2801.md`](chat-commands-2801.md) |
+| 3c `profile_save` live | bisected in four runs on 2026-12-31 (`--native-mods all,profile_save` = 65 hooks): the two jump hooks (`capture`, `send`) added to the 54 proven hooks **PASS**; the three call-path probes (`checkpoint_worker`, `connection_worker`, `checkpoint`) **PASS**; both halves of the save/journal probes (`save_worker` + `journal` + `journal_live`, and `journal_file_a` + `journal_file_b`) **crash the client twice** about 15 and 40 s after sign-in (an access violation through a null pointer in a registry-lookup routine `0x1407FEAA0`, then `0xc000041d`). The five are therefore parked in `profile_save-2801.json` (their handlers and trampolines stay in the DLL; `PARKED_PROBES` in `_re/native_checks/profile_save.py`), so `profile_save` on 2801 is six hooks: `capture`, `send`, `guard` and the three probes. The final run with that set is recorded in the next row | `verify-capture-send.log`, `verify-probe-A-calls.log`, `verify-probe-B1-save-journal.log`, `verify-probe-B2-journal-files.log`, `verify-all-plus-profile-save-final.log` |
 | 4 the user in game | open | - |
 
 Offline checks that went into the ladder: the Rust native crate (468 tests, 2
@@ -69,6 +70,20 @@ Error log placed the fault in the decline-mark stub.
 
 ## Not proven on 2801 yet
 
+- **A crash at Hall entry at sign-in** (one report, `0x7FEAFF` in the native DLL's
+  code, for an account whose saved location is the Hall): not reproduced in two
+  test runs, and the sign-in case itself was never exercised because the
+  sign-in form dropped keystrokes. The bisect with the final hooks is still open.
+- **The `.creative` crash fix** (`superflat_plain`, the quiet-test-realm call
+  site follows the 2801 layout, znw `a72f8e3`) is built into the DLL but was not
+  confirmed live (Home join + `.creative` with all hooks).
+- **The 2301 stock Hall's own sign records and "Richest players" stands** are not
+  reproduced on 2801 (`hub-layout-2801.md` section 4); the server-driven signs,
+  heads, pictures and props are unaffected.
+- **The Hall notice for a 2801 client's built-in items** (planks and canvases the
+  client reports about once a second) is now skipped by the server rule
+  `HubRules.QuietReturn` (znw, 2026-12-31 evening); it was verified by the
+  server test suite, not yet by a client in the Hall.
 - The user in game: every feature the live runs cannot see (the arena fight and
   keep-inventory, the sparring dummy's reactions as seen by a player, the
   styled chat as displayed, the online list, night vision, speed, signs,

@@ -2013,6 +2013,45 @@ class SlashPrefix2801Tests(unittest.TestCase):
                 self.assertEqual(ends, [bridge._H2801["CHAT_PATH"]])
                 self.assertEqual(bytes(machine.mem_read(self.TEXT, len(expected))), expected)
 
+    def test_2801_decline_mark_skips_the_local_dot_echo(self):
+        """The 2801 mark stub sets the forward flag, saves the length and
+        jumps to the epilogue instead of the stock `<Player> .xyz` printer."""
+        h = self.H
+        stub = bridge._make_decline_mark_stub_2801()
+        self.assertLessEqual(len(stub), 0x38)
+        for text, want_flag in ((b".hub", 1), (b"hello", 0)):
+            with self.subTest(text=text):
+                machine = self._machine()
+                machine.mem_write(self.TEXT, text + b"\0" * 4)
+                machine.mem_write(self.STACK + h["DECLINE_TEXT_SLOT"],
+                                   struct.pack("<Q", self.TEXT))
+                machine.mem_write(self.STACK + h["DECLINE_LEN_SLOT"],
+                                   struct.pack("<Q", len(text)))
+                machine.mem_write(h["DECLINE_MARK_STUB_ADDRESS"], stub)
+                machine.mem_write(h["DECLINE_FLAG_ADDRESS"], b"\x00")
+                machine.mem_write(h["DECLINE_LEN_ADDRESS"], bytes(8))
+                ends, prints = [], []
+
+                def on_instruction(uc, address, size, userdata):
+                    if address in (h["EPILOGUE"], h["DECLINE_MARK_RESUME"]):
+                        ends.append(address)
+                        uc.emu_stop()
+                    elif address == h["PRINTER"]:
+                        prints.append(bytes(uc.mem_read(
+                            uc.reg_read(UC_X86_REG_RDX),
+                            uc.reg_read(UC_X86_REG_R8))))
+
+                machine.hook_add(UC_HOOK_CODE, on_instruction)
+                machine.reg_write(UC_X86_REG_RSP, self.STACK)
+                machine.emu_start(h["DECLINE_MARK_STUB_ADDRESS"], 0, count=500)
+                self.assertEqual(ends, [h["EPILOGUE"]])
+                self.assertEqual(prints, [])
+                self.assertEqual(
+                    machine.mem_read(h["DECLINE_FLAG_ADDRESS"], 1)[0], want_flag)
+                saved_len = struct.unpack("<Q", bytes(machine.mem_read(
+                    h["DECLINE_LEN_ADDRESS"], 8)))[0]
+                self.assertEqual(saved_len, len(text) if want_flag else 0)
+
     def test_2801_tick_snaps_to_the_hall_spawn_once(self):
         machine = self._machine()
         client, data = self.CLIENT, self.H["HELPER_DATA_ADDRESS"]

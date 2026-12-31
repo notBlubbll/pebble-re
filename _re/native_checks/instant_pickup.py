@@ -3,9 +3,11 @@
 ``instant_pickup`` is a new native-only mod: it has no assembly stub to be 1:1
 with.  The oracle is the documented rule, computed here in Python:
 
-* a message with a tag other than ``mine_ground_item`` (``0x94`` on 2301,
-  ``0xB3`` on 2801) passes through: the displaced ``lea`` is replayed, ``rax``
-  and the message are untouched;
+* a message with a tag other than the build's block-break drop tags passes
+  through: the displaced ``lea`` is replayed, ``rax`` and the message are
+  untouched. 2301 handles ``mine_ground_item`` (``0x94``); 2801 handles both
+  ``mine_ground_item`` (``0xB3``) and ``harvest_ground_item`` (``0xB4``), the
+  harvest split live 2801 clients use for ordinary block breaks;
 * with the run-time switch ``instant_pickup.enabled`` (``PEBBLE_INSTANT_PICKUP_ENABLED``)
   at 0 a ``mine_ground_item`` message passes through the same way;
 * a ``mine_ground_item`` message is handed to the game's pickup wrapper with a
@@ -28,8 +30,8 @@ report the outcome.
 DLL), the manifest fields and the bytes in the 2301 executable together.
 ``instant_pickup.mine_ground_item@2801`` and ``instant_pickup.addresses@2801``
 do the same for build 2801 (tag ``0xB3``, message in ``rdi``, channel
-``+0x1010``, hook ``0x1402075D2``); ``0xB4`` (harvest), ``0xB5`` (throw) and
-``0xAC`` (drop) pass through.
+``+0x1010``, hook ``0x1402075D2``); both ``0xB3`` and ``0xB4`` (harvest) are
+handled, while ``0xB5`` (throw) and ``0xAC`` (drop) pass through.
 """
 import ctypes
 import struct
@@ -69,8 +71,9 @@ CASES = [
     ("other tag, switch off", 0x8D, 0, 3, 5, 10, 0, 5),
 ]
 
-# Build 2801: `mine_ground_item` is 0xB3; 0xB4 (harvest), 0xB5 (throw) and
-# 0xAC (drop) share the send site and pass through, as does the old 0x94.
+# Build 2801: block-break drops are `mine_ground_item` (0xB3) and
+# `harvest_ground_item` (0xB4); both are handled. 0xB5 (throw), 0xAC (drop)
+# and the old 2301 0x94 share the send site and pass through.
 CASES_2801 = [
     ("break one item", 0xB3, 1, 3, 1, 10, 0, 5),
     ("break one item, last entry", 0xB3, 1, 3, 1, 10, 4, 5),
@@ -79,7 +82,9 @@ CASES_2801 = [
     ("inventory full, entry 0", 0xB3, 1, 9, 64, 0, 0, 1),
     ("partial: 2 of 5", 0xB3, 1, 3, 5, 2, 1, 5),
     ("partial: 63 of 64", 0xB3, 1, 11, 64, 63, 3, 4),
-    ("harvest tag 0xb4", 0xB4, 1, 3, 5, 10, 0, 5),
+    ("harvest tag 0xb4", 0xB4, 1, 3, 1, 10, 2, 5),
+    ("harvest full inventory", 0xB4, 1, 3, 5, 0, 0, 4),
+    ("harvest partial", 0xB4, 1, 3, 5, 2, 1, 4),
     ("throw tag 0xb5", 0xB5, 1, 3, 5, 10, 0, 5),
     ("drop tag 0xac", 0xAC, 1, 3, 5, 10, 0, 5),
     ("2301 tag 0x94", 0x94, 1, 3, 5, 10, 0, 5),
@@ -96,7 +101,7 @@ SEED_RAX = 0xDEADBEEFCAFE1234
 
 
 def expected_case(tag, enabled, item_id, count, capacity, index, entries,
-                   mine_tag=0x94):
+                   mine_tag=0x94, harvest_tag=None):
     """The documented rule, in Python."""
     entries = min(entries, MAX_TEST_ENTRIES)
     result = {name: 0 for name in FIELD_NAMES}
@@ -106,7 +111,7 @@ def expected_case(tag, enabled, item_id, count, capacity, index, entries,
     result["hits"] = 1
     result["last_tag"] = tag
     result["last_index"] = index
-    if tag != mine_tag:
+    if tag != mine_tag and tag != harvest_tag:
         result["other_tag"] = 1
         return result
     if enabled == 0:
@@ -165,7 +170,7 @@ def _expected_action(tag, enabled, item_id, count, capacity, index, entries):
 
 def _expected_action_2801(tag, enabled, item_id, count, capacity, index, entries):
     expected = expected_case(tag, enabled, item_id, count, capacity, index, entries,
-                              mine_tag=0xB3)
+                              mine_tag=0xB3, harvest_tag=0xB4)
     return {**expected, "raw_action": 3 if expected["action"] else 2}
 
 
