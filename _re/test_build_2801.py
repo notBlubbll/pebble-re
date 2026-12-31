@@ -1,4 +1,4 @@
-"""Build-2801 acceptance for the launcher: registry, cave map and dry run.
+﻿"""Build-2801 acceptance for the launcher: registry, cave map and dry run.
 
 Build 2026122801 (`docs/builds/2801/`) is the first build whose port was
 driven by a drift report against 2301 (`drift.md`) and by the cave-map column
@@ -126,7 +126,7 @@ class Build2801PlanTests(unittest.TestCase):
         self.assertIsNotNone(hooks, result.stdout[-2000:])
         # 54 since the hub_preview port (49 before it): the test pins the
         # roster the docs record, so bump it with the port that adds a hook.
-        self.assertEqual(int(hooks.group(1)), 54)
+        self.assertEqual(int(hooks.group(1)), 56)
 
     def test_the_default_launch_verifies(self):
         result = _dry_run()

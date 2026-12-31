@@ -22,12 +22,25 @@ offsets are manifest `slots` keys ("slot 0 = the 2301 constant"), listed in
 | `flat_world.superflat_header` | 0x1417aa496 | **0x141eb009e** | `48b8070000000c000000` | 0x141eb00a8 | the header pair is stored at `[rsp+0x18c0]` |
 | `flat_world.superflat_centre` | 0x1417aa4b7 | **0x141eb00c1** | `c78424d01800000000cd42` (11 bytes) | 0x141eb00cc | the spawn x/y are at `[rsp+0x18c8]` and z at `[rsp+0x18d0]`; the World copy is at `rsp+0x40` and `rsi` is the wrapper's own object, so the 2801 handler writes through the `SUPERFLAT_WORLD` slot (`0x40`) instead of `rsi` |
 
-## hub_backdrop (2 hooks, `native/manifest-2801.json`)
+## hub_backdrop (4 hooks, `native/manifest-2801.json`)
 
 | hook | 2301 VA | 2801 VA | 2801 original | resume | evidence |
 |---|---:|---:|---:|---:|---|
 | `hub_backdrop.cells` | 0x140d8db8f | **0x140c4b04f** | `e80cc83b00` (`call 0x141007860`) | 0x140c4b054 | world generator `0x140c4a870..0x140c4b24b` (2301 `0x140d8d3b0..0x140d8dd8b`, same size `0x9db`) |
 | `hub_backdrop.frame` | 0x140377330 | **0x14041a820** | `4157415641554154` | 0x14041a828 | player-update function entry `0x14041a820..0x14041fec8`; the drift candidate `0x14041a840` is mid-instruction (inside the `movaps` at `0x14041a83a`) |
+| `hub_backdrop.hall_plan` | - | **0x141ffbe63** | `e8e87200ff` (`call 0x141003150`) | 0x141ffbe68 | 2801 only: the main cell-writer call in the joined-Hall Plan builder `0x141ffbd00..0x141ffe679` (the embedded gzip JSON `Plan` at `0x1436db3cc`, length `0xcdf4`, 151,332 cells). The handler `pebble_handler_hub_backdrop_hall_plan` returns `ACTION_RETURN`, so the stock Plan cells are never written over the server's `block_snapshot_cells` |
+| `hub_backdrop.hall_plan_lights` | - | **0x141ffc618** | `e8336b00ff` (`call 0x141003150`) | 0x141ffc61d | 2801 only: the Plan builder's second cell-writer call (Portal Stand / light cells, 17 calls). `pebble_handler_hub_backdrop_hall_plan_lights` returns `ACTION_RETURN` |
+
+The two new hooks are 2801 only (`manifest-2801.json`, `"builds": ["2801"]`); the
+2301 base manifests do not carry them. The title-screen backdrop generator is a
+different function (`0x140d8d3b0` / `0x140c4a870`, `hub_backdrop.cells`); the
+2801 Plan builder runs at join while `client+0x40D0` is still 0, so the skips
+are not gated on the realm kind at build time. `ACTION_RETURN` (0) makes the
+`Entry::Call` trampoline `ret` to the resume address without running the call
+(`mods/native/pebble_native/src/trampoline.rs`). The Plan's props, pictures,
+walls and arts are left in place deliberately (they are the vendor's signs,
+leaderboard heads and trophies). Counters: `PEBBLE_HUB_BACKDROP_PLAN_SKIPS`,
+`PEBBLE_HUB_BACKDROP_PLAN_LIGHT_SKIPS`.
 
 Slots: `PEBBLE_HUB_BACKDROP_FINISH` `0x141007860`, `PEBBLE_HUB_BACKDROP_WRITE`
 `0x141003150`, `PEBBLE_HUB_BACKDROP_APPLY` `0x14026e530`,
@@ -49,13 +62,16 @@ skip `0x1402552F8`), `0x140255B9B` and `0x140255B00`.
 
 ## Verification (2026-12-31)
 
-- `cargo test --release hub_backdrop`: 8 passed, 0 failed.
+- `cargo test --release hub_backdrop`: **11 passed, 0 failed** (8 before the hall_plan hooks; 3 new tests: `the_2801_hall_plan_hooks_are_2801_only`, `the_2801_hall_plan_constants_are_self_consistent`, `the_2801_hall_plan_handlers_skip_the_stock_writes`). `contract` 0 passed, 2 filtered; exit 0.
 - `cargo test --release flat_world`: 33 passed, 0 failed.
-- `_re.native_check`: `hub_backdrop.cells` / `hub_backdrop.frame`, 2301 and 2801 entries: PASS.
+- `python -m _re.native_check --hook hub_backdrop.hall_plan@2801 --hook hub_backdrop.hall_plan_lights@2801 --hook hub_backdrop.cells@2801 --hook hub_backdrop.frame@2801`: **result: PASS** (hall_plan 2 cases, hall_plan_lights 2 cases, cells 2 cases, frame 6 cases; the new checks compare `action`, `hook_va`, `manifest_original`, `exe_original` from the 2801 exe, and `counter_delta`). The base 2301 entries also PASS.
+- Launcher dry run `--native-mods all` on 2801: exit 0, `Verified 131 patches from 21 mod(s), skipped 1`, `caves 2801: 23 runtime-verified, 0 proposed`, `native: 56 hooks from 23 mods; byte patches: 131`.
+- Live 2801 run (`verify_ingame --build 2801 --native-mods all`, fresh account `v2801hall14`, duration 60): PASS, 56 hooks injected, screenshots in `%LOCALAPPDATA%\Temp\opencode\hallfix-shots-2801-after\`; see [`hub-layout-2801.md`](hub-layout-2801.md).
 - The flat_world 2801 native checks and the full dry run are part of the final sweep.
 
 ## Changed files (znw_pb-server)
 
 - `mods/flat_world/native/manifest-2801.json` (new), `mod.rs`, `native_check.py`
-- `mods/hub_backdrop/native/manifest-2801.json` (new), `mod.rs`, `native_check.py`
+- `mods/hub_backdrop/native/manifest-2801.json`, `mod.rs`, `native_check.py`, `README.md` (new)
 - `mods/hub_preview/native/manifest-2801.json` (new)
+- pebble-re docs: `docs/builds/2801/native-hooks-znw-flat.md`, `native-constants-znw-flat.md`, `hub-layout-2801.md` (new)

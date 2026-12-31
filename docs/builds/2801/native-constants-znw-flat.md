@@ -38,6 +38,10 @@ through an exported `AtomicU64`, and **slot 0 means the 2301 constant** (the
 | apply function | 0x140202250 | **0x14026e530** | `(client, effect id)` jump-table dispatch (0x142e78328) |
 | spawn offset | 0x19ffc | **0x1bd6c** | 2801 title init `*(v8 + 0x1bd6c)` (2301 `0x140065cd0` twin `0x1400739d0`) |
 | camera offset | 0x164bc | **0x17154** | same title init function |
+| joined-Hall Plan builder | - | **0x141ffbd00** (range `0x141ffbd00..0x141ffe679`) | kind-3/Hall branch of dims dispatch `0x140c37f80` and Hall join jobs `0x141eb04d0` / `0x141eb41e0`; 2301 twin `0x140db1780` (4,519 cells). Reads the gzip JSON `Plan` at **0x1436db3cc** (length `0xcdf4`, SHA-256 `196d69a1e62bdb72c0069bae1b2e190483966e6dee86c3ddcc3cf2f84ecb9c78`) |
+| `hub_backdrop.hall_plan` | - | **0x141ffbe63** (`e8e87200ff`, `call 0x141003150`; resume `0x141ffbe68`) | the Plan builder's main cell-writer call (151,332 calls in the live trace); handler returns `ACTION_RETURN`, skipping the stock cell write |
+| `hub_backdrop.hall_plan_lights` | - | **0x141ffc618** (`e8336b00ff`, `call 0x141003150`; resume `0x141ffc61d`) | the Plan builder's second cell-writer call (17 calls); handler returns `ACTION_RETURN` |
+| realm kind (not used for these hooks) | 0xb510 | **0x40d0** | at `0x141ffbd00` entry the client is still in the previous realm (`client+0x40d0 == 0`, traced live); the new hooks are 2801-only instead of gating on this field at build time |
 
 ## hub_preview
 
@@ -50,7 +54,8 @@ the 2801 values `0x140254610`, `0x14025798F`, `0x140155600`, `0x1416DE7B0`,
 
 ## Verification
 
-- `cargo test --release hub_backdrop`: 8 passed.
+- `cargo test --release hub_backdrop`: **11 passed** (0 failed).
 - `cargo test --release flat_world`: 33 passed.
-- `_re.native_check`: hub_backdrop entries PASS (2301 and 2801); the flat_world
-  2801 entries are part of the final sweep.
+- `_re.native_check --hook hub_backdrop.hall_plan@2801 --hook hub_backdrop.hall_plan_lights@2801 --hook hub_backdrop.cells@2801 --hook hub_backdrop.frame@2801`: **result: PASS** (new hooks 2 cases each; they compare `action`, `hook_va`, `manifest_original`, `exe_original` from the 2801 exe, `counter_delta`).
+- Launcher dry run `--native-mods all` on 2801: exit 0, `native: 56 hooks from 23 mods; byte patches: 131`.
+- The flat_world 2801 entries are part of the final sweep.
