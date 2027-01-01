@@ -269,6 +269,27 @@ The 6 unit variants with no metadata are the same in both builds:
 `progress_saved`, `test_realm_changing`, `profile_reset`, `supporter_reward`,
 `op_healed`, `op_cleared`.
 
+#### Painting saves (follow-up, 2027-01-01)
+
+`draft_open` also carries `w,h` in live painting requests (`book:false`).
+The reply tables at `0x14373CFD0` and `0x14373D1A0` give `draft_ready
+{draft,ok}` and `draft_signed {draft,work,data}`. The pending sign times
+out after eight seconds (`0x14012F390`, float at `0x142E7183C`).
+
+`0x14012E940` initializes 256 palette bytes per tile to 63. `0x1418CEE40`
+builds the differences; `0x14012F7F0` sends up to 1,800 per `draft_paint`
+as base64 of `(offset:u16le, length:u8, colour:u8)` records. `0x141CC1570`
+hashes the compact unsigned Art JSON with SHA-256. A 1x1 white painting
+with pixel zero set to 24 (`AAABGA==`) hashes to
+`799a0be5ba5487cfca6a9339a239f95d76f2186f3234404eb3c3d6a4871eec1c`.
+
+The dev server test sent open, paint, keep and sign on a 2x3 canvas,
+then reconnected and fetched the returned 16-byte work ID. The 2801
+decoder (`0x14047823B`, calls `0x14173D8D0` and `0x1408B1E90`) under
+Unicorn read the fetched base64/gzip Art JSON with all 1,536 pixels,
+title, author and both signed flags intact. This tests the payload and
+server exchange independently of the easel UI.
+
 ### 2.2 Key ServerMessage indices (2301 -> 2801)
 
 `welcome` 3->3, `joined` 4->4, `realms` 5->5, `dimension_directory` 9->9,
