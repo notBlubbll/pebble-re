@@ -25,7 +25,7 @@ with.  The oracle is the documented rule, computed here in Python:
 The native side runs the DLL's own seams (``pebble_test_instant_pickup_*``),
 which build a synthetic client/message frame, run the real ``run_hook`` and
 report the outcome. On 2801 the live handler additionally retires the
-consumed entry and jumps to candidate-list cleanup. The Rust regression
+consumed entry and resumes the remaining candidates. The Rust regression
 test pickup_2801_retires_only_consumed_entries covers that final step.
 
 ``instant_pickup.addresses@2301`` ties the Rust constants (exported by the
@@ -302,7 +302,7 @@ def _expected_addresses_2801():
     assert hook["original"] == "488d8e10100000"
     assert hook["hook_va"].lower() == "0x1402075d2"
     assert hook["resume_va"].lower() == "0x1402075d9"
-    assert hook["skip_va"].lower() == "0x140207952"
+    assert hook["skip_va"].lower() == "0x140206240"
     assert hook["original_export"] == "PEBBLE_ORIGINAL_INSTANT_PICKUP_2801"
     assert hook["skip_export"] == "PEBBLE_SKIP_INSTANT_PICKUP_2801"
     assert hook["trampoline_export"] == "PEBBLE_TRAMP_INSTANT_PICKUP_2801"
@@ -332,9 +332,10 @@ def _expected_addresses_2801():
     call_bytes = read(queue_call_va, 5)
     queue_target = queue_call_va + 5 + struct.unpack_from("<i", call_bytes, 1)[0]
     assert call_bytes[0] == 0xE8 and queue_target == 0x141514A50
-    # Exit via the client's candidate-list cleanup after compacting the vector.
+    # Continue at cmp r12,[rsp+0xa0]; je cleanup; mov r14,[r12].
     assert read(queue_call_va + 5, 8) == bytes.fromhex("84c00f8469030000")
-    assert read(skip_va, 14) == bytes.fromhex("41b8080000004889d9488b542478")
+    assert read(skip_va, 18) == bytes.fromhex("4c3ba424a00000000f84041700004d8b3424")
+    assert read(0x1402077e5, 8) == bytes.fromhex("48ff8c2498000000")
     for call, target in ((0x14073256a, 0x140774050), (0x141514b48, 0x14141cba0)):
         raw = read(call, 5)
         assert raw[0] == 0xe8 and call + 5 + struct.unpack_from("<i", raw, 1)[0] == target

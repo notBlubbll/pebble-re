@@ -76,7 +76,7 @@
 //! `48 8d 8e 10 10 00 00`), followed by `mov rdx, rdi` (resume
 //! [`RESUME_VA_2801`] `0x1402075d9`), `call 0x141514a50` (the queue call,
 //! [`QUEUE_CALL_VA_2801`] `0x1402075dc`) and `test al, al; je 0x140207952`
-//! (skip [`SKIP_VA_2801`] `0x140207952`, the candidate-list cleanup).
+//! (skip [`SKIP_VA_2801`] `0x140206240`, the next-candidate check).
 //!
 //! Registers: the client is `rsi` and the ground-item index is `r14`, as on
 //! 2301, but the message pointer is in **`rdi`** on 2801 (2301: `rbx`; the
@@ -160,8 +160,8 @@ pub const HOOK_VA_2801: usize = 0x1402075D2;
 pub const ORIGINAL_2801: &[u8] = &[0x48, 0x8D, 0x8E, 0x10, 0x10, 0x00, 0x00];
 /// `mov rdx, rdi` - first instruction after the displaced `lea`.
 pub const RESUME_VA_2801: usize = 0x1402075D9;
-/// Release the sorted index list; compaction invalidates remaining indices.
-pub const SKIP_VA_2801: usize = 0x140207952;
+/// Resume the sorted candidate loop after repairing indices and charging its budget.
+pub const SKIP_VA_2801: usize = 0x140206240;
 const DROP_ENTRY_2801: usize = 0x140774050;
 const DROP_MESSAGE_2801: usize = 0x14141CBA0;
 /// `call 0x141514a50` - the generic ClientMessage queue call that is skipped.
@@ -578,7 +578,7 @@ pub unsafe extern "C" fn pebble_handler_instant_pickup_2301(
 /// `ClientMessage` copy (selected by `PEBBLE_INSTANT_PICKUP_MESSAGE_REGISTER`),
 /// `r14` = the current ground-item index.  Returns `ACTION_CONTINUE` (replay
 /// `lea rcx, [rsi+0x1010]` and send) or `ACTION_SKIP` (with `rax = 1`, jump to
-/// `0x140207952`: skip the send and its pending-server bookkeeping).
+/// `0x140206240`: skip the send and its pending-server bookkeeping).
 #[no_mangle]
 pub unsafe extern "C" fn pebble_handler_instant_pickup_2801(
     ctx: *mut JmpContext,
@@ -588,11 +588,38 @@ pub unsafe extern "C" fn pebble_handler_instant_pickup_2801(
     if base == 0 || ctx.is_null() {
         return ACTION_CONTINUE;
     }
-    finish_2801(
+    let action = finish_2801(
         &mut *ctx, game_pickup_2801,
         core::mem::transmute(base + game::rva(DROP_ENTRY_2801)),
         core::mem::transmute(base + game::rva(DROP_MESSAGE_2801)),
-    )
+    );
+    if action == ACTION_SKIP {
+        advance_candidates(&mut *ctx);
+    }
+    action
+}
+
+// 0x140206174 stores the end of the sorted index array. At 0x140206262
+// r12 advances past the current entry. Only the unvisited suffix is live.
+unsafe fn advance_candidates(ctx: &mut JmpContext) {
+    let frame = ctx.rsp as *mut u8;
+    let end = read_u64(frame.add(0xa0));
+    let budget = frame.add(0x98).cast::<u64>();
+    let left = budget.read_unaligned().saturating_sub(1);
+    budget.write_unaligned(left);
+    if left == 0 {
+        ctx.r12 = end;
+        return;
+    }
+    let mut cursor = ctx.r12;
+    while cursor < end {
+        let slot = cursor as *mut u64;
+        let index = slot.read_unaligned();
+        if index > ctx.r14 {
+            slot.write_unaligned(index - 1);
+        }
+        cursor += 8;
+    }
 }
 
 type DropFn = unsafe extern "system" fn(*mut u8);
@@ -1348,7 +1375,7 @@ mod tests {
     fn documented_2801_addresses() {
         assert_eq!(rva(HOOK_VA_2801), 0x2075D2);
         assert_eq!(rva(RESUME_VA_2801), 0x2075D9);
-        assert_eq!(rva(SKIP_VA_2801), 0x207952);
+        assert_eq!(rva(SKIP_VA_2801), 0x206240);
         assert_eq!(rva(QUEUE_CALL_VA_2801), 0x2075DC);
         assert_eq!(rva(PICKUP_FN_VA_2801), 0x37CAF0);
         assert_eq!(IMAGE_BASE + 0x2075D2, HOOK_VA_2801);
@@ -1601,6 +1628,30 @@ mod tests {
             read_u16(message.add(MSG_STACK_OFFSET + STACK_COUNT_OFFSET))
         }, 1, "the message copy is untouched");
         PEBBLE_INSTANT_PICKUP_MESSAGE_REGISTER.store(MESSAGE_REGISTER_RBX, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn batch_2801_preserves_sorted_candidates_and_budget() {
+        let mut frame = [0u64; 22];
+        let mut indices = [2u64, 4, 0, 3, 1];
+        let mut ctx: JmpContext = unsafe { core::mem::zeroed() };
+        ctx.rsp = frame.as_mut_ptr() as u64;
+        ctx.r12 = indices.as_mut_ptr() as u64 + 8;
+        ctx.r14 = 2;
+        frame[0xa0 / 8] = ctx.r12 + 32;
+        frame[0x98 / 8] = 3;
+        unsafe { advance_candidates(&mut ctx) };
+        assert_eq!(indices, [2, 3, 0, 2, 1]);
+        assert_eq!(frame[0x98 / 8], 2);
+        ctx.r12 += 8;
+        ctx.r14 = 3;
+        unsafe { advance_candidates(&mut ctx) };
+        assert_eq!(indices, [2, 3, 0, 2, 1]);
+        ctx.r12 += 8;
+        ctx.r14 = 0;
+        unsafe { advance_candidates(&mut ctx) };
+        assert_eq!(ctx.r12, frame[0xa0 / 8]);
+        assert_eq!(frame[0x98 / 8], 0);
     }
 
     #[test]
