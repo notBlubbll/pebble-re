@@ -6,6 +6,11 @@ delivering our own generated `Plan` to the client's Plan loader.
 
 ## Current 2301 layout on 2801
 
+The 2801 overlay keeps 1,242 template cells in the gallery, Richest display
+and four support columns, plus 17 separately placed stands. Skipping the
+old approach floors removes the brick ledges above the river. The overlay
+only fills air with template blocks; the server supplies the gallery ceiling.
+
 The current Plan omits four tutorial signs beside the Creative and PvP frames
 at (65,66,59/61/67/69). Both portal labels come from the server.
 The client also skips 34 wooden torch posts and four stone tutorial
