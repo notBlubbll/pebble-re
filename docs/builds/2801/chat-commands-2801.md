@@ -408,6 +408,27 @@ took back at 21:11:39.828 (`take_ground_items`) -> 21:11:39.948
   not these 2801 template items. This is a separate server-side HubRules topic
   (see `registry-ids.md` section 5) and was not changed here.
 
+### 2.6 Local drop removal and pickup latency (2027-01-01)
+
+The earlier `+0xb8a` check did not prove removal. Returning to `0x1402075e1`
+with `al = 1` ran bookkeeping for a successful network send, including writing
+an entity ID at `0x140207718`, even though the pickup was entirely local.
+The 2801 handler now disposes of the unsent message and consumed ground entry,
+then compacts the vector. Partial pickups retain the remaining count at
+`entry+0x506` and in the outgoing message.
+
+Exiting through `0x140207952` after each removal limited the handler to one
+pickup per update. The handler now adjusts the unvisited indices from `r12`
+to `[rsp+0xa0]`, charges one unit against `[rsp+0x98]`, and resumes at
+`0x140206240`. The client still waits for confirmed block edits.
+
+The server reuses the joined Home world metadata to avoid an extra player
+query before each confirmation. On the local lab account, repeating an
+unchanged cell edit took a median 95.5 ms before and 48 ms after the change
+(12 warm samples per build, identical terrain snapshots). This measures
+edit acknowledgements only. The batch continuation was tested with synthetic
+indices and verified against the executable bytes.
+
 ## 3. Verification results
 
 All commands run 2026-12-31 from the paths below; no commit was made.
