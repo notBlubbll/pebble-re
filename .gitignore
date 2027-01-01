@@ -26,6 +26,8 @@
 /_re/tls/*.csr
 /_re/tls/srv.crt
 /_re/tls/san.cnf
+# the 2801 stock Hall Plan dump (> 1 MB, derived from the exe)
+/_re/hall_plan_2801.json
 
 __pycache__/
 *.pyc

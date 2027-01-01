@@ -124,11 +124,11 @@ class Build2801PlanTests(unittest.TestCase):
         self.assertIn("skipped v-trigger: no table for build 2801", result.stdout)
         hooks = re.search(r"native: (\d+) hooks from (\d+) mods", result.stdout)
         self.assertIsNotNone(hooks, result.stdout[-2000:])
-        # 58 since lookup_guard.null_identity (57 before: 56 with the two
-        # hub_backdrop.hall_plan hooks, 54 since the hub_preview port, 49 before
-        # it): the test pins the roster the docs record, so bump it with the
-        # port that adds a hook.
-        self.assertEqual(int(hooks.group(1)), 58)
+        # 59 since hub_backdrop.hall_plan_data (58 before: 57 before
+        # lookup_guard.null_identity; 56 with the two hub_backdrop.hall_plan
+        # hooks, 54 since the hub_preview port, 49 before it): the test pins
+        # the roster the docs record, so bump it with the port that adds a hook.
+        self.assertEqual(int(hooks.group(1)), 59)
 
     def test_the_default_launch_verifies(self):
         result = _dry_run()

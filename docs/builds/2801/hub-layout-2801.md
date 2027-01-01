@@ -1,5 +1,12 @@
 # Our Hub layout on build 2801: cause, 2301-template placement and verification
 
+> **Update (2027-01-01):** the "No 2301 sign/stand prop replication on 2801"
+> gap below is now closed by delivering our own generated gzip JSON `Plan`
+> through the 2801-only hook `hub_backdrop.hall_plan_data`. The Plan placement
+> file, generator, hook, counters and verification are in
+> [`hall-poi-placement.md`](hall-poi-placement.md). The sections below record
+> the earlier state (stock Plan suppressed, 2301 template cells placed).
+
 Date: 2026-12-31. Scope: the 2801 client's joined `hall` world in OUR Hub on
 `znw_pb-server` (dev server `127.0.0.1:28444`). Builds (all VAs are preferred-base
 VAs, image base `0x140000000`):
@@ -67,16 +74,24 @@ VAs, image base `0x140000000`):
   - 2301 vs 2801 built-in template: 3,852 common positions, 1,523 same state,
     2,329 different, 667 only 2301, 147,480 only 2801 (see
     [`hall-template.md`](hall-template.md)).
-- **No 2301 sign/stand prop replication on 2801 (documented gap).** The 2301
-  sign builder `0x140DB1410` has no identical 2801 twin: its record constants
-  (`0x40D`, `0x1010000`) occur in the unrelated small function `0x141E15E70` on
-  2801, and the 2301 "Richest players" text builder `0x140DB0E90` is replaced by
-  the data-driven Plan (2801 has no `Richest players` strings; the Plan's signs
-  are `Top guild` / `This week`). Reproducing the 0x140DB1410/0x140DB0E90 prop
-  records would mean reconstructing the 2301 0xd8-byte prop records and the 2801
-  world prop-list insertion; that is not cheap and was not done. Server-driven
-  `signs`, `player_heads`, `hung_pictures` and `realm_props` are separate message
-  handlers and keep working.
+- **No 2301 sign/stand prop replication on 2801 (documented gap - CLOSED
+  2027-01-01).** The 2301 sign builder `0x140DB1410` has no identical 2801
+  twin: its record constants (`0x40D`, `0x1010000`) occur in the unrelated
+  small function `0x141E15E70` on 2801, and the 2301 "Richest players" text
+  builder `0x140DB0E90` is replaced by the data-driven Plan (2801 has no
+  `Richest players` strings; the Plan's signs are `Top guild` / `This week`).
+  Reproducing the 0x140DB1410/0x140DB0E90 prop records would mean
+  reconstructing the 2301 0xd8-byte prop records and the 2801 world prop-list
+  insertion; that was not done. Instead the gap is closed by the 2801-only hook
+  `hub_backdrop.hall_plan_data`, which hands the client's own flate2 decoder a
+  generated gzip JSON `Plan` (built by
+  `znw_pb-server/mods/hub_backdrop/tools/build_hall_plan_2801.py` from
+  `znw_pb-server/worlds/hub/hall_pois_2801.json`): the 2301 signs and richest
+  stands, the stock leaderboard board, vendor signs and 16 Museum pictures are
+  Plan data now, so no 2301 prop record has to be reconstructed. Server-driven
+  `signs`, `player_heads`, `hung_pictures` and `realm_props` are separate
+  message handlers and keep working. See
+  [`hall-poi-placement.md`](hall-poi-placement.md).
 
 ## 2. The fix (client-side, 2801 only)
 
