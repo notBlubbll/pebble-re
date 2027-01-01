@@ -110,3 +110,20 @@ Error log placed the fault in the decline-mark stub.
   client in the live bisect; the remaining six (`capture`, `send`, `guard` and
   the three call-path probes) passed in game. On 2301 all eleven are ported
   statically but none has run in game yet.
+
+## Hall comparison, 2027-01-01
+
+The 2801 client joined the dev Hall using the 54-hook launch profile
+(preview hooks disabled). The runtime prop table contained three heads at
+(88,69,64), (88,68,61), (88,68,67), three trophies one block below them and
+three matching signs at x=86, y=65. The signs showed names and coin totals.
+The gallery retained its stone ceiling after removing the client-side clear.
+
+[Arrival](hall/arrival.jpg) | [Portal ring](hall/ring.jpg) | [Leaderboard](hall/ranks.jpg) | [Vendors](hall/market.jpg) | [Gallery](hall/gallery.jpg)
+
+The arrival view faces Home, with Creative on the left and PvP on the
+right. The extra edge-on portal beside Home is consistent with the server's
+14:03:38.118 `portal_opened` replay at (69,65,65), axis 0, `fresh:false`.
+That position is outside the 17 built-in records. The offline comparison
+checked all 17 positions and axes, three shops, nine painting anchors and
+three ranks. These checks do not test travel through each portal.

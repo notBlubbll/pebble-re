@@ -4,7 +4,34 @@ Date: 2027-01-01. Scope: placing the Hall's points of interest (signs,
 trophies, pictures, walls, arts, portal stands) where WE want on build 2801 by
 delivering our own generated `Plan` to the client's Plan loader.
 
-## 1. Purpose
+## Current 2301 layout on 2801
+
+The current Plan contains 11 signs, 3 trophies, 9 player painting anchors
+and no fixed pictures or art. The separate table contains 17 portal stands.
+For exact input sizes and hashes see `mods/znw/mods/hub_backdrop/native/hall_plan_2801.meta`.
+The original Plan experiment below is retained as historical evidence. Its
+default contents, verification counts and open gaps describe that earlier
+experiment.
+
+| Object | 2301 placement restored by the client mods |
+|---|---|
+| Home | (64,65,64), axis 1; `hub_layout` patches construction and all three comparison callers |
+| Wings | 16 destinations, y=65, same permutation and axes as `0x140DB1780` |
+| Vendors | (40.5,65,61.5), (40.5,65,67.5), (25.5,65,64.5); 8, 2 and 6 item slots |
+| Worth board | z=64,61,67 in rank order; signs x=86 y=65, trophies x=88 y=68,67,67, heads one higher |
+| Museum | x=16 z=64,58,70; x=20,26,32 z=56,72; y=67 throughout |
+
+`hub_layout` changes the runtime updater at `0x14041D2B5` and
+`0x14041D7D0`, exits after the worth pass and includes players with zero
+balances. `hub_signs` enables the session at client+0x7e98. The old 2801
+patch targeted client+0x1720 and produced no `get_signs` request. The
+corrected client sent `get_signs` for Hall at 13:51:24 on 2027-01-01.
+
+Run `python mods/znw/mods/hub_layout/check_layout.py` for the offline
+comparison. The client preserves the gallery terrain, including the cave
+ceiling. The base files used offline exclude server edits to the gallery.
+
+## 1. Original Plan experiment (superseded)
 
 The 2801 client builds the joined Hall from an embedded gzip JSON `Plan`
 (`0x1436DB3CC`, length `0xCDF4`). Its POIs (signs, trophies, pictures, walls,

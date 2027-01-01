@@ -122,6 +122,8 @@ class Build2801PlanTests(unittest.TestCase):
         # v-trigger has no 2801 table, exactly as on 2301.
         self.assertEqual(patches[2], 1)
         self.assertIn("skipped v-trigger: no table for build 2801", result.stdout)
+        self.assertIn("extra mod hub_layout_1602 ", result.stdout)
+        self.assertIn("extra mod hub_signs_1602 ", result.stdout)
         hooks = re.search(r"native: (\d+) hooks from (\d+) mods", result.stdout)
         self.assertIsNotNone(hooks, result.stdout[-2000:])
         # 59 since hub_backdrop.hall_plan_data (58 before: 57 before

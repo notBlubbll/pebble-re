@@ -40,8 +40,8 @@ Slots the 2801 manifests set (0 or absent = the 2301 constant):
 | hub_snowman | steer-handler | text_padding + 0xb0 | **0x142dcd580** | 677-byte handler | `text_padding` `0x142dcd4d0` + 0xb0 |
 | hub_snowman | rightclick-stub | 0x142ed58f6 | **0x14374596e** | 60-byte stub | `rdata_block` + 0x5dd |
 | hub_snowman | immune-stub | 0x142ed5a20 | **0x143745a98** | 37-byte stub | `rdata_block` + 0x707 |
-| hub_signs | hall-signs-realm | 0x140c79466 | **0x141c31006** | `48c74610ffffffff` -> `48c7461001000000` | 2801 sign initializer `0x141c30df0..0x141c31242` (2301 `0x140c79300..0x140c795b7`), same prologue and field sequence |
-| hub_signs | hall-signs-request | 0x140c7946e | **0x141c31026** | `c7464802000000` -> `c7464800000000` | the request field moved from `[rsi+0x30]` to `[rsi+0x48]`; the 2801 init block has three extra zero stores at `+0x30/+0x38/+0x40` |
+| hub_signs | hall-signs-realm | 0x140c79466 | **0x1416de132** | `48c74660ffffffff` -> `48c7466001000000` | sign initializer `0x1416ddef0`, called at `0x14045f063` on client+0x7e98 |
+| hub_signs | hall-signs-request | 0x140c7946e | **0x1416de162** | `c786d800000002000000` -> `c786d800000000000000` | `0x140528db3` checks client+0x7f70, the request at +0xd8 |
 
 hub_snowman client fields, 2301 -> 2801: realm kind `0xb510 -> 0x40d0`, actor
 vector / ptr / len `0x18a90/0x18a98/0x18aa0 -> 0x19dc0/0x19dc8/0x19dd0`, player
