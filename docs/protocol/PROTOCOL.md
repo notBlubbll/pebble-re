@@ -1313,6 +1313,16 @@ while not already in the player's own Home also joins Home. The volume is
    `(1249.5,1186.5)` wrapped to `(97.5,34.5)` after entry (both coordinates
    modulo 384). Sending `streamed` on the preview prevented the wrap.
 
+   Build 2801 can keep sending departure positions after `joined` in
+   both directions. During the first 1.5 seconds the server ignores
+   positions within four blocks per axis of departure until a destination
+   pose arrives. A known landing takes precedence. A retry of the Hall's
+   own Home preview request after crossing still receives `realm_peek`
+   without a second `home_portal_opened`. The next Hall visit clears the
+   request ID. Five live server round trips with simulated 2801 messages
+   on 2027-01-01 each produced one open and one join per destination,
+   including a two-second preview retry and a return onto the exit block.
+
    Where the player lands on that join (2026-12-30, a 2301 client): the client
    decides. `home_portal_opened` is only a trigger (its dispatcher arm drops the
    frame when the portal state is already 2 or the request is not the client's
