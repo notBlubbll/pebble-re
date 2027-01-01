@@ -121,9 +121,18 @@ The gallery retained its stone ceiling after removing the client-side clear.
 
 [Arrival](hall/arrival.jpg) | [Portal ring](hall/ring.jpg) | [Leaderboard](hall/ranks.jpg) | [Vendors](hall/market.jpg) | [Gallery](hall/gallery.jpg)
 
-The arrival view faces Home, with Creative on the left and PvP on the
-right. The extra edge-on portal beside Home is consistent with the server's
+The arrival screenshot uses a test camera at (75.306,65,64.69) facing Home,
+with Creative on the left and PvP on the right. It documents placement.
+On the separate launcher sign-in the client joined Hall at 14:07:40,
+requested signs at 14:07:43 and reported the stock 2801 pose (64.5,65,77.5),
+yaw 0 at 14:07:59. The extra edge-on portal beside Home is consistent with the server's
 14:03:38.118 `portal_opened` replay at (69,65,65), axis 0, `fresh:false`.
 That position is outside the 17 built-in records. The offline comparison
 checked all 17 positions and axes, three shops, nine painting anchors and
 three ranks. These checks do not test travel through each portal.
+
+The follow-up patch sets the initial pose to `DefaultHubSpawn` and skips
+14 static NPCs in rendering and both interaction paths. The emulator checked
+all three branches and the spawn record. A fresh client showed the
+[empty guild spot](hall/guild.jpg) and [original vendors](hall/marketnew.jpg).
+Terrain obscured the garden camera, so the frog check there is offline only.
