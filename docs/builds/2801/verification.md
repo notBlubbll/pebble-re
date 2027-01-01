@@ -196,6 +196,14 @@ Arena placement baseline (2027-01-01): at `[15.5,65,112.5]`, a right-click
 on the grass [placed Oak Planks and consumed the last block](hall/arena-before.jpg).
 The server did not receive an `edit_blocks` request for the placement.
 
+The [Stone reproduction](hall/arena-stone-before.jpg) traced the local
+write through `0x1404382FF` → `0x140414160` → `0x140416B47` and reduced
+the test stack from 4 to 3. With `hub_arena_pvp.no_place` added to the
+launcher list (55 hooks), the 19:38:43 arena visit produced three use
+calls, zero block writes and `placed:0`. [The floor and all four Stone
+remained unchanged](hall/arena-stone-fixed.jpg). The isolated account's
+temporary test slot was restored after the check.
+
 The follow-up patch sets the initial pose to `DefaultHubSpawn` and skips
 14 static NPCs in rendering and both interaction paths. The emulator checked
 all three branches and the spawn record. A fresh client showed the
