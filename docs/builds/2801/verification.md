@@ -131,6 +131,14 @@ That position is outside the 17 built-in records. The offline comparison
 checked all 17 positions and axes, three shops, nine painting anchors and
 three ranks. These checks do not test travel through each portal.
 
+On 2027-01-01 the server stopped replaying the single axis-0 stand at
+`(69,65,65)` in the Hub when its lead points to `zhub` (the same world).
+Its shape and tint match the old `/hubportal` debug door. The same test
+account received four placed portals before the change and three after;
+only that stand disappeared. The 15:48:44 live 2801 join confirmed a
+[clear Welcome sign](hall/spawnfixed.jpg) and the [Home, Creative and
+PvP layout](hall/spawnfront.jpg). The stored portal record remains intact.
+
 The follow-up patch sets the initial pose to `DefaultHubSpawn` and skips
 14 static NPCs in rendering and both interaction paths. The emulator checked
 all three branches and the spawn record. A fresh client showed the
