@@ -123,6 +123,7 @@ class Build2801PlanTests(unittest.TestCase):
         self.assertEqual(patches[2], 1)
         self.assertIn("skipped v-trigger: no table for build 2801", result.stdout)
         self.assertIn("extra mod hub_layout_1602 ", result.stdout)
+        self.assertIn("extra mod dimension_hallway_1602 ", result.stdout)
         self.assertIn("extra mod hub_signs_1602 ", result.stdout)
         hooks = re.search(r"native: (\d+) hooks from (\d+) mods", result.stdout)
         self.assertIsNotNone(hooks, result.stdout[-2000:])

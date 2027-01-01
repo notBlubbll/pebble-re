@@ -136,3 +136,13 @@ The follow-up patch sets the initial pose to `DefaultHubSpawn` and skips
 all three branches and the spawn record. A fresh client showed the
 [empty guild spot](hall/guild.jpg) and [original vendors](hall/marketnew.jpg).
 Terrain obscured the garden camera, so the frog check there is offline only.
+
+## Azure Ridge, 2027-01-01
+
+The client rolled a random Hallway for `book-b3e62f4d35814579` (terrain 33).
+With `dimension_hallway` enabled, the 14:48:17 join still received 48 stored
+stand portals. After the dev server replay filter, the 14:57:55 join on the
+same account and seed had zero `portal_opened` frames. Both snapshots had
+revision 0 and no block edits. The regular return portal remains usable
+as a separate feature. See [before replay filtering](azure-ghosts.jpg)
+and [after](azure.jpg). The offline test covers 256 seeds and 26 decisions.
