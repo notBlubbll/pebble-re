@@ -70,6 +70,14 @@ Error log placed the fault in the decline-mark stub.
 
 ## Not proven on 2801 yet
 
+- **The Hall POI placement** (`hub_backdrop.hall_plan_data`, our own gzip
+  Plan; `hall-poi-placement.md`) ran live twice on 2027-01-01 (accounts
+  `poihub1` and `test`, 54 hooks): the Plan was delivered once per session
+  with 36 props, 16 pictures, 10 arts and 17 stands, the stock ring and cell
+  writes skipped, the 2301 template placed, no fault record. How the placed
+  signs, trophies and pictures look next to the 2301 Hall is not compared
+  yet; 2301 itself is not ported (its positions are immediates in
+  `0x140DB1780`).
 - **A crash at Hall entry at sign-in** (`0xc0000005` at fault offset `0x7FEAFF`, then `0xc000041d`, inside the client's table-lookup routine `0x1407FEAA0..0x1407FED03`; the account `test` joins the Hall at sign-in): now **guarded** by the 2801-only native hook `lookup_guard.null_identity` ([`native-hooks-lookup-guard.md`](native-hooks-lookup-guard.md)). The stock routine faults at `0x1407FEAFF` (`cmp rcx, [rax]`) when the key object's first qword (`*(*(rdx+0x10))`) is null (the crash dump has `rdx=0x25931d0110`, `r13=*(rdx+0x10)=0x25931cebd0` non-null, `rax=*r13=0`); the hook answers with the routine's own not-found result (`[rcx]=0`, `[rcx+8]=4`, `[rcx+0x10]=0`, `rax=rcx`) without running it. Three live sign-ins as `test` with the 53-hook list stayed alive 45 s after sign-in (no new Application Error event and no new crash dump) while the guard fired: `PEBBLE_LOOKUP_GUARD_DBG_NULL` reached 38, 37 and 68 by the 45 s mark and `PEBBLE_LOOKUP_GUARD_DBG_PASSED` 2589, 2316 and 2562. The root cause in the stock lookup's caller (why the key object's identity word is null on the Hall-entry message path) is still unknown.
   Follow-up 2027-01-01 (a read-only Frida trace of the call site `0x140499D2F` on the launcher's game in the Hall): the lookup runs from the main update's Hall arm (`0x140473BF0`), the client's table at `client+0xdc10` holds exactly one 0x38-byte record (kind 1, a 5-byte name, then 17, 65, 108, 4, the tag byte 1) and about every six seconds the caller passes an empty key (`r12 = 0`), which is where the stock code reads address 0; a client whose table is empty (a new account) takes the not-found path. The record does not come from the two server frames that were tried: with `lookup_dimensions ["zhub"]` answered `{"dimensions":[]}` and no `grave_owned` sent (znw `8042824`, `6261018`, `b63100c`) the guard still fired 163 times in 150 s. The frames that only this account gets in its first seconds in the Hall are 48 `dimension_added` (the book directory), `tier_cape`, `supporter_reward` and the `leaderboard` reply with rows; which of them makes the record is open. The guard stays in the launcher's hook list until it is found.
 - **The `.creative` crash fix** (`superflat_plain`, the quiet-test-realm call

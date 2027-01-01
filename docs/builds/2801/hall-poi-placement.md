@@ -890,3 +890,23 @@ hooked to rewrite text, but positions are written by the caller after it
 returns.
 
 Conclusion: not a one-line table, so not implemented.
+
+## Live verification (2027-01-01, after the offline checks above)
+
+Two 2801 runs with the 54-hook list (`user-launch\native-mods-54.txt`: the
+launcher's 53 hooks plus `hub_backdrop.hall_plan_data`; the five
+`hub_preview.*` hooks stay out), read from the DLL's exported counters:
+
+| run | account | PLAN_DELIVERIES | PLAN_PROPS | PLAN_PICTURES | PLAN_ARTS | PLAN_STANDS | PLAN_SKIPS | PLAN_LIGHT_SKIPS | STAND_SKIPS | HALL_PLACES | HALL_CELLS | HALL_STANDS | alive |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 07:29 | `poihub1` (fresh profile, `.hub` from the Home) | 1 | 36 | 16 | 10 | 17 | 0 | 17 | 17 | 1 | 1134 | 17 | yes, 25 s in the Hall, screenshot `Temp\opencode\live-poihub1\shots\hall.png` (a sign post and a portal frame stand where the player lands) |
+| 07:33 | the launcher's account `test` (Hall at sign-in) | 1 | 36 | 16 | - | - | - | - | - | 1 | - | 17 | yes, 2 min after the join; the lookup guard fired 188 times (`PEBBLE_LOOKUP_GUARD_DBG_NULL`), no fault record |
+
+The Plan counters equal the generator's meta (27 Sign + 9 Trophy props, 16
+pictures, 10 arts, 17 stands); the stock Portal Stand ring and the stock Plan's
+cell and light writes were skipped as before (`STAND_SKIPS 17`,
+`PLAN_LIGHT_SKIPS 17`), and the 2301 template was placed (`HALL_PLACES 1`,
+`HALL_CELLS 1134`). `PLAN_SKIPS` is 0 because our Plan carries no cells, so
+the client's own cell writer runs over an empty list. The look of the placed
+signs and pictures (text, facing, whether every sign stands on solid ground)
+has not been compared picture by picture with the 2301 Hall yet.
