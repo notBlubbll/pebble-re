@@ -139,6 +139,12 @@ only that stand disappeared. The 15:48:44 live 2801 join confirmed a
 [clear Welcome sign](hall/spawnfixed.jpg) and the [Home, Creative and
 PvP layout](hall/spawnfront.jpg). The stored portal record remains intact.
 
+The 2801 client now skips the 2301 stone floor and underside on both
+portal wings. The live server snapshot supplied all 16 side supports
+(`0x3380` at y=64). The test client placed 518 template cells and all 17
+stands. Both river edges are clear: [z=37](hall/wing37.jpg) and
+[z=91](hall/wing91.jpg).
+
 The follow-up patch sets the initial pose to `DefaultHubSpawn` and skips
 14 static NPCs in rendering and both interaction paths. The emulator checked
 all three branches and the spawn record. A fresh client showed the
