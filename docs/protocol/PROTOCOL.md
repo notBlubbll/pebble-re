@@ -1178,6 +1178,15 @@ The 1207 client keeps the Hall's realm portals in saved progress:
 `portal_origins` binds the eight Hall door frames to dimension keys,
 `book.return_doors`/`book.came` hold the matching return doors, and
 `book.list` holds the destination `Dim` records (seed, recipe, title).
+On 2801, `bag_open` also needs a `bag_kept` reply with `seq:0`, `rev:1`
+on a fresh session, `edits:""` and `changes:[]`. The client checks the
+sequence and both lengths at `0x1402481f0` before setting its ready flag
+at `0x14024820e`. The field table starts at `0x14373dd20`. The server
+keeps the login inventory, saves complete `bag_change` payloads separately
+per player and slot, then acknowledges the sequence with the next revision.
+`bag_save` for the last accepted sequence repeats the receipt. The regular
+progress save remains the inventory source for the next login.
+
 The client requests `get_progress` only during login and ignores mid-session
 `progress` frames (also noted in `_re/proxy.py`). The Creative Home inventory
 swap relies on that: the server stores the next session's slot plus a pending
