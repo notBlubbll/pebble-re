@@ -396,8 +396,12 @@ it on the `PBGRND` v4 latch. Its client message enum adds three variants:
 `throw_ground_coins` (`realm`, `coins`) and `take_ground_items` (`realm`,
 `claims`). The local server implements `take_ground_items` claim-by-claim
 (`[request, id, n]`, same partial-take/retry/`ground_news`/`ground_taken`
-semantics as `take_ground_item`) and logs/ignores `portal_ground_item` and
-`throw_ground_coins`. Ground drops are also pruned after 300 s (stale items
+semantics as `take_ground_item`). On 2801 `throw_ground_coins.coins` is a
+list of ordinary gold-coin drops (stack ID 300). The znw server handles each
+distinct ID, sends the pickup receipt before floor news and remembers the
+last 512 collected IDs per realm across reloads. A repeated drop for such an
+ID gets its original acknowledgement and a removal, without a new stack.
+`portal_ground_item` remains unhandled. Ground drops are also pruned after 300 s (stale items
 without a timestamp expire immediately). Do not assume the illustrative
 examples above constitute a full working transaction.
 
