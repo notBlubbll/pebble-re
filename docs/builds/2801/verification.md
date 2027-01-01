@@ -81,8 +81,24 @@ Error log placed the fault in the decline-mark stub.
 - **A crash at Hall entry at sign-in** (`0xc0000005` at fault offset `0x7FEAFF`, then `0xc000041d`, inside the client's table-lookup routine `0x1407FEAA0..0x1407FED03`; the account `test` joins the Hall at sign-in): now **guarded** by the 2801-only native hook `lookup_guard.null_identity` ([`native-hooks-lookup-guard.md`](native-hooks-lookup-guard.md)). The stock routine faults at `0x1407FEAFF` (`cmp rcx, [rax]`) when the key object's first qword (`*(*(rdx+0x10))`) is null (the crash dump has `rdx=0x25931d0110`, `r13=*(rdx+0x10)=0x25931cebd0` non-null, `rax=*r13=0`); the hook answers with the routine's own not-found result (`[rcx]=0`, `[rcx+8]=4`, `[rcx+0x10]=0`, `rax=rcx`) without running it. Three live sign-ins as `test` with the 53-hook list stayed alive 45 s after sign-in (no new Application Error event and no new crash dump) while the guard fired: `PEBBLE_LOOKUP_GUARD_DBG_NULL` reached 38, 37 and 68 by the 45 s mark and `PEBBLE_LOOKUP_GUARD_DBG_PASSED` 2589, 2316 and 2562. The root cause in the stock lookup's caller (why the key object's identity word is null on the Hall-entry message path) is still unknown.
   Follow-up 2027-01-01 (a read-only Frida trace of the call site `0x140499D2F` on the launcher's game in the Hall): the lookup runs from the main update's Hall arm (`0x140473BF0`), the client's table at `client+0xdc10` holds exactly one 0x38-byte record (kind 1, a 5-byte name, then 17, 65, 108, 4, the tag byte 1) and about every six seconds the caller passes an empty key (`r12 = 0`), which is where the stock code reads address 0; a client whose table is empty (a new account) takes the not-found path. The record does not come from the two server frames that were tried: with `lookup_dimensions ["zhub"]` answered `{"dimensions":[]}` and no `grave_owned` sent (znw `8042824`, `6261018`, `b63100c`) the guard still fired 163 times in 150 s. The frames that only this account gets in its first seconds in the Hall are 48 `dimension_added` (the book directory), `tier_cape`, `supporter_reward` and the `leaderboard` reply with rows; which of them makes the record is open. The guard stays in the launcher's hook list until it is found.
 - **The `.creative` crash fix** (`superflat_plain`, the quiet-test-realm call
-  site follows the 2801 layout, znw `a72f8e3`) is built into the DLL but was not
-  confirmed live (Home join + `.creative` with all hooks).
+  site follows the 2801 layout, znw `a72f8e3`) passed a live check on
+  2027-01-01. With the 54-hook launcher list and native resume, `poihub1`
+  joined Home at 18:25:04, sent `.creative` at 18:25:22 and reached
+  `[512.5,64,512.5]` at 18:25:25. The [flat world and Creative inventory](creative-home.jpg)
+  rendered and the client stayed connected for another 50 seconds.
+  Reconnecting directly to that same world exposed a separate problem.
+  At 18:28:05 the server completed the flat-world join. The client
+  [kept the Opening Home panel over the hotbar](creative-rejoin-overlay.jpg)
+  during block interaction. It was [still there in the Hall](hall/overlay-after-hub.jpg)
+  after `.hub` at 18:28:58. A trace of another direct login hit the
+  intro renderer (`0x1400cbb0e`) 27 times and the pending-join renderer
+  (`0x14021ae00`) zero times. The intro clock at `+0x16f70` was frozen.
+  `superflat_plain.quiet_tick` now waits for 120 stationary ticks with
+  no pending joins before releasing that stale intro on 2801 using
+  the client's own cleanup (`0x1400187a0`). The same account on a fresh
+  process showed a clear hotbar [on direct login at 18:59:08](creative-rejoin-fixed.jpg)
+  and [after returning to the Hall at 18:59:32](hall/overlay-fixed.jpg).
+  All 29 `superflat_plain` tests passed.
 - **The 2301 stock Hall's own sign records and "Richest players" stands** are not
   reproduced on 2801 (`hub-layout-2801.md` section 4); the server-driven signs,
   heads, pictures and props are unaffected.
@@ -175,6 +191,10 @@ The three one-shot jumps dispatch Play (`0x14034689A`), load the selected
 account (`0x1400CF8CF`), then enter the saved-name and session clone
 (`0x1400E65ED` to `0x1400E660A`, call `0x1404C55D0`). No login input was
 sent. The server-list ping alone also establishes a brief connection.
+
+Arena placement baseline (2027-01-01): at `[15.5,65,112.5]`, a right-click
+on the grass [placed Oak Planks and consumed the last block](hall/arena-before.jpg).
+The server did not receive an `edit_blocks` request for the placement.
 
 The follow-up patch sets the initial pose to `DefaultHubSpawn` and skips
 14 static NPCs in rendering and both interaction paths. The emulator checked

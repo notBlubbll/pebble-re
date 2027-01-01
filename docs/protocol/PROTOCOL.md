@@ -277,6 +277,16 @@ contain account credentials and personal game data; do not publish it.
   (`0x14133A210`), gzips/base64s it into 7,500-character pages and writes the
   `save_progress` frames on the game socket, at most once per minute and
   immediately before `leaving`.
+- Build 2801 has separate operations for saving, signing, hanging and
+  publishing a painting. `draft_keep` saves a work. `draft_sign` returns
+  `draft_signed` with the signed work and its contents. `edit_hung_picture`
+  changes a wall in a realm. See [2801 painting frames](../builds/2801/protocol.md).
+  On 2801 `publish_work {work}` submits a signed painting by its 16-byte
+  work ID. The server validates 256 palette indices (0..63) per tile.
+  Legacy `publish_painting` submits a gallery entry and can send a Discord notice.
+  `get_paintings` returns `painting_shared` records followed by
+  `recent_paintings` with up to nine IDs. A gallery record's author and
+  title alone cannot establish the work's `signed` and `player_signed` flags.
 - The client sent `join` when switching through its normal UI; the server
   replied with `joined`, and the client then requested a block snapshot. Hall
   has `seed:null`, `editable:false`, and no terrain field. Ordinary edits are
@@ -857,6 +867,11 @@ neither sends nor applies a hit in a Hall, so the clientside native mod
 sender `0x14036b088 jne`, receiver `0x14010c087 je` - with "inside the same
 box"; `arena_keep_inventory` keeps the inventory of a death inside it by the
 same rule.
+
+On 2801 a player can place a block locally in the arena without sending
+`edit_blocks`. To check placement restrictions, select a building block,
+right-click a reachable floor tile and check both the tile and the stack
+count. An empty edit log alone cannot establish that placement was blocked.
 
 Vehicle/boat messages use the client's exact `Vehicle`/`VehicleState` payloads
 and official server shapes: `place_vehicle` (`realm`, `vehicle`) broadcasts
