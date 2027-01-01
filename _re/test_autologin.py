@@ -74,6 +74,25 @@ class LocalResume(unittest.TestCase):
             self.assertEqual(autologin.require_local_account(saves, "test"), "test")
             self.assertEqual(path.read_text(), data)
 
+    def test_local_native_hooks_without_ui(self):
+        with patch.object(autologin, "require_local_account", return_value="test"), \
+             patch.object(launcher, "load_mods", return_value=[]), \
+             patch.object(launcher.native_mods, "select", return_value=[]) as select, \
+             patch.object(launcher.memory_patch, "launch_patched") as launch, \
+             patch("threading.Thread") as thread, tempfile.TemporaryDirectory() as saves:
+            launch.return_value.wait.return_value = 0
+            launcher.main(["--local", "--launch", "--login-as", "test", "--saves", saves])
+            self.assertTrue({"session_resume.title", "session_resume.server",
+                             "session_resume.play"}.issubset(select.call_args.args[0]))
+            self.assertEqual(launch.call_args.args[2]["PEBBLE_RESUME_NAME"], "test")
+            thread.assert_not_called()
+
+    def test_no_remote_or_alternative_login(self):
+        for flags in (["--server", "example.org:28444"], ["--web-url", "https://example.org"],
+                      ["--browser-login"], ["--no-native"], ["--copy"]):
+            with self.subTest(flags=flags), self.assertRaises(SystemExit):
+                launcher.main(["--local", "--launch", "--login-as", "test", *flags])
+
 class LauncherWiring(unittest.TestCase):
     def test_autologin_flags_exist(self):
         import inspect

@@ -1,4 +1,4 @@
-"""Offline tests for the launcher's build switch (2301 is the default); no game starts.
+"""Offline tests for the launcher's build switch (2801 is the default); no game starts.
 
 The executables are only read (never launched): the dry run verifies the
 per-build mod tables, and the launch test replaces `memory_patch.launch_patched`
@@ -17,7 +17,12 @@ from mods.clientside.src import builds, launcher
 
 def _build_exe(build_id):
     try:
-        return builds.by_id(build_id).find_exe()
+        path = builds.by_id(build_id).find_exe()
+        # Older builds can all resolve to the installed launcher. Only run
+        # an executable-specific check when the file is actually that build.
+        if path and path.is_file() and builds.identify(path.read_bytes()).id == build_id:
+            return path
+        return None
     except builds.UnknownBuild:
         return None
 
@@ -29,6 +34,7 @@ EXE_2103 = _build_exe("2103")
 HAVE_2103 = EXE_2103 is not None and EXE_2103.is_file()
 EXE_2301 = _build_exe("2301")
 HAVE_2301 = EXE_2301 is not None and EXE_2301.is_file()
+HAVE_DEFAULT = _build_exe(builds.DEFAULT_ID) is not None
 
 #: The built-in roster.
 ROSTER = ("creative-unlocker", "test-realm", "v-trigger", "tp-command", "god-mode",
@@ -50,7 +56,7 @@ class DryRunTests(unittest.TestCase):
         self.assertIn("Verified 94 patches from 12 mod(s), skipped 1", text)
         self.assertIn("caves 2001: 23 runtime-verified, 0 proposed", text)
 
-    @unittest.skipUnless(HAVE_2301, "2301 executable not installed")
+    @unittest.skipUnless(HAVE_DEFAULT, "default executable not installed")
     def test_dry_run_without_a_build_targets_the_default_build(self):
         """A plain launch targets the default build (2801 since 2026-12-31)."""
         stream = io.StringIO()
@@ -109,7 +115,7 @@ class PresetSafetyTests(unittest.TestCase):
             with self.subTest(build=build), self.assertRaises(SystemExit):
                 launcher.main(["--dry-run", "--local", "--build", build, "--no-extra-mods"])
 
-    @unittest.skipUnless(HAVE_2301, "2301 executable not installed")
+    @unittest.skipUnless(HAVE_DEFAULT, "default executable not installed")
     def test_local_preset_allows_the_default_build_and_its_saves_root(self):
         # The user's own game: --local with no --saves is the normal launch.
         stream = io.StringIO()
