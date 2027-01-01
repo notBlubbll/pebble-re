@@ -16,10 +16,7 @@ Recorded 2026-12-30 (registration and drift report), ported 2026-12-31.
 
 Status: **ported and verified on 2026-12-31; `DEFAULT_ID` is `2801`** (see
 [`verification.md`](verification.md)). Every mod that has a 2301 table has a
-2801 table; only `v-trigger` is skipped on both builds. The launcher dry run
-verifies `131 patches from 21 mod(s)` and `57 native hooks from 23 mods` with
-`--native-mods all` (49 when the ladder ran, 54 after the `hub_preview` port, 56
-with the two `hub_backdrop.hall_plan` hooks, 57 with `hub_backdrop.hall_portal_stands`),
+2801 table; only `v-trigger` is skipped on both builds. The launcher dry run verifies `131 patches from 21 mod(s)` and `58 native hooks from 24 mods` with `--native-mods all` (49 when the ladder ran, 54 after the `hub_preview` port, 56 with the two `hub_backdrop.hall_plan` hooks, 57 with `hub_backdrop.hall_portal_stands`, 58 with `lookup_guard.null_identity`; without the five `hub_preview.*` hooks the same roster is `53 hooks from 23 mods`, the 53-hook list the `test` sign-ins used - see [`native-hooks-lookup-guard.md`](native-hooks-lookup-guard.md))
 23 cave families were read zero on a
 live client, six patched clients reached the title screen with no dump and
 `verify_ingame --build 2801` passed with the default flags and with every
@@ -36,6 +33,7 @@ in this directory:
 | [`hall-template.md`](hall-template.md), [`hall-pois.md`](hall-pois.md) | the built-in Hall of 2301 against 2801, and its points of interest |
 | [`hub-layout-2801.md`](hub-layout-2801.md) | keeping our Hub layout in the joined Hall on 2801 (the embedded 2301 template) |
 | [`chat-commands-2801.md`](chat-commands-2801.md) | `/c`, `.c`, the dot-command echo and the item pickup on 2801 |
+| [`native-hooks-lookup-guard.md`](native-hooks-lookup-guard.md) | the 2801-only `lookup_guard.null_identity` hook: the Hall-entry crash at `0x1407FEAFF`, the table-lookup routine, the guard and its counters |
 | [`drift.md`](drift.md) | drift report against the 2301 plan (`unchanged=21 moved=63 ambiguous=43 not_found=20 cave=67`) |
 | [`offsets.md`](offsets.md) | the 2301 -> 2801 client-struct displacement audit (`_re/offset_drift.py`, 20,402 aligned function pairs) |
 | [`caves.md`](caves.md), [`cave-audit.md`](cave-audit.md), [`cave-audit-pass1.md`](cave-audit-pass1.md) | the 2801 cave map and its runtime audit |

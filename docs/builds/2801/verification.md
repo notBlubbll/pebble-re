@@ -70,10 +70,7 @@ Error log placed the fault in the decline-mark stub.
 
 ## Not proven on 2801 yet
 
-- **A crash at Hall entry at sign-in** (one report, `0x7FEAFF` in the native DLL's
-  code, for an account whose saved location is the Hall): not reproduced in two
-  test runs, and the sign-in case itself was never exercised because the
-  sign-in form dropped keystrokes. The bisect with the final hooks is still open.
+- **A crash at Hall entry at sign-in** (`0xc0000005` at fault offset `0x7FEAFF`, then `0xc000041d`, inside the client's table-lookup routine `0x1407FEAA0..0x1407FED03`; the account `test` joins the Hall at sign-in): now **guarded** by the 2801-only native hook `lookup_guard.null_identity` ([`native-hooks-lookup-guard.md`](native-hooks-lookup-guard.md)). The stock routine faults at `0x1407FEAFF` (`cmp rcx, [rax]`) when the key object's first qword (`*(*(rdx+0x10))`) is null (the crash dump has `rdx=0x25931d0110`, `r13=*(rdx+0x10)=0x25931cebd0` non-null, `rax=*r13=0`); the hook answers with the routine's own not-found result (`[rcx]=0`, `[rcx+8]=4`, `[rcx+0x10]=0`, `rax=rcx`) without running it. Three live sign-ins as `test` with the 53-hook list stayed alive 45 s after sign-in (no new Application Error event and no new crash dump) while the guard fired: `PEBBLE_LOOKUP_GUARD_DBG_NULL` reached 38, 37 and 68 by the 45 s mark and `PEBBLE_LOOKUP_GUARD_DBG_PASSED` 2589, 2316 and 2562. The root cause in the stock lookup's caller (why the key object's identity word is null on the Hall-entry message path) is still unknown.
 - **The `.creative` crash fix** (`superflat_plain`, the quiet-test-realm call
   site follows the 2801 layout, znw `a72f8e3`) is built into the DLL but was not
   confirmed live (Home join + `.creative` with all hooks).

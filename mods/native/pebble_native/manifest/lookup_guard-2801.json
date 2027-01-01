@@ -1,0 +1,16 @@
+[
+  {
+    "id": "lookup_guard.null_identity",
+    "default": true,
+    "mod": "lookup_guard",
+    "hook_va": "0x1407FEAA0",
+    "original": "4157415641554154",
+    "entry": "function",
+    "resume_va": "0x1407FEAA8",
+    "original_export": "PEBBLE_ORIGINAL_LOOKUP_GUARD_2801",
+    "trampoline_export": "PEBBLE_TRAMP_LOOKUP_GUARD_2801",
+    "exclude_patches": [],
+    "builds": ["2801"],
+    "description": "2801 only: guard the table-lookup routine 0x1407FEAA0..0x1407FED03 against a null key identity, the crash at Hall entry at sign-in (0xc0000005 at 0x1407FEAFF; then 0xc000041d). Function-entry hook at 0x1407FEAA0 (push r15; push r14; push r13; push r12 = 41 57 41 56 41 55 41 54, 8 bytes; resume 0x1407FEAA8 = push rsi; push rdi; push rbp; push rbx). rcx = the 24-byte result struct, rdx = the table/key struct: [rdx] table begin, [rdx+8] table end, [rdx+0x10] key object. When rdx is null, [rdx+0x10] is null or [[rdx+0x10]] is null (the word the stock `cmp rcx, [rax]` at 0x1407feaff would read; the crash dump has r13 = [rdx+0x10] = 0x25931cebd0 non-null and rax = [r13] = 0), the handler does not run the original: it writes the routine's own not-found result ([rcx]=0, [rcx+8]=4, [rcx+0x10]=0, the three qword stores at 0x1407fec97..0x1407fecad), sets rax = rcx (what the stock early return leaves at 0x1407fecae: mov rax, rsi) and returns ACTION_RETURN. Otherwise it returns ACTION_CALL_ORIGINAL and the continuation sled replays the four pushes and resumes at 0x1407FEAA8 unchanged (an empty table [rdx]==[rdx+8] is passed through: the stock routine returns not-found before it reads the key object). Counters PEBBLE_LOOKUP_GUARD_DBG_NULL / _PASSED. The launcher writes the sled into PEBBLE_ORIGINAL_LOOKUP_GUARD_2801."
+  }
+]

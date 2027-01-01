@@ -18,6 +18,7 @@ pub mod hub_portal;
 pub mod instant_pickup;
 pub mod intro_skip;
 pub mod look;
+pub mod lookup_guard;
 pub mod profile_save;
 pub mod slash_prefix;
 pub mod sprint;
@@ -36,6 +37,7 @@ pub fn registry(hooks: &mut Vec<crate::Hook>) {
     hooks.extend(instant_pickup::registry());
     hooks.extend(intro_skip::registry());
     hooks.extend(look::registry());
+    hooks.extend(lookup_guard::registry());
     hooks.extend(profile_save::registry());
     hooks.extend(slash_prefix::registry());
     hooks.extend(sprint::registry());

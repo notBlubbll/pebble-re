@@ -458,14 +458,14 @@ tables are `docs/builds/2801/pins-*.md`, the native hook tables
 
 **Per-build override files.** Every 2801 hook keeps its 2301 hook id and is
 selected through an override manifest with `"builds": ["2801"]`; the base and
-2301 manifests are untouched.
+2301 manifests are untouched. The one 2801-only hook with no 2301 id is `lookup_guard.null_identity` (`manifest/lookup_guard.json` + `manifest/lookup_guard-2801.json`, see [`docs/builds/2801/native-hooks-lookup-guard.md`](../builds/2801/native-hooks-lookup-guard.md)).
 
 - pebble-re (`mods/native/pebble_native/manifest/`): `tp_command-2801.json`,
   `back_command-2801.json`, `god_mode-2801.json`, `god_mode_chat-2801.json`,
   `slash_prefix-2801.json`, `sprint-2801.json`, `hub_portal-2801.json`,
   `look-2801.json`, `styled_chat_format-2801.json`, `summon_1602-2801.json`
   (parked, no hook address), `instant_pickup-2801.json`,
-  `intro_skip-2801.json`.
+  `intro_skip-2801.json`, `lookup_guard-2801.json`.
 - znw_pb-server (`mods/<name>/native/manifest-2801.json`): `hub_arena_pvp`,
   `entry_landing`, `arena_keep_inventory`, `creative_keep_inventory`,
   `flat_world`, `hub_backdrop`, `hub_preview` (five hooks, ported
@@ -479,7 +479,7 @@ selected through an override manifest with `"builds": ["2801"]`; the base and
 
 | configuration | launcher result |
 |---|---|
-| `--native-mods all` | **131 patches from 21 mods, 54 native hooks from 23 mods (49 from 22 until the hub_preview port on 2026-12-31)** |
+| `--native-mods all` | **131 patches from 21 mods, 58 native hooks from 24 mods (53 without the five `hub_preview.*` hooks; 49 before the hub_preview port on 2026-12-31)** |
 | default launch (plain `mods\launch.cmd --launch --local`) | **138 patches, 15 hooks from 10 mods** |
 | `--no-native` | **162 patches** |
 
