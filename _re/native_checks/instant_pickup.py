@@ -24,7 +24,9 @@ with.  The oracle is the documented rule, computed here in Python:
 
 The native side runs the DLL's own seams (``pebble_test_instant_pickup_*``),
 which build a synthetic client/message frame, run the real ``run_hook`` and
-report the outcome.
+report the outcome. On 2801 the live handler additionally retires the
+consumed entry and jumps to candidate-list cleanup. The Rust regression
+test pickup_2801_retires_only_consumed_entries covers that final step.
 
 ``instant_pickup.addresses@2301`` ties the Rust constants (exported by the
 DLL), the manifest fields and the bytes in the 2301 executable together.
@@ -300,7 +302,7 @@ def _expected_addresses_2801():
     assert hook["original"] == "488d8e10100000"
     assert hook["hook_va"].lower() == "0x1402075d2"
     assert hook["resume_va"].lower() == "0x1402075d9"
-    assert hook["skip_va"].lower() == "0x1402075e1"
+    assert hook["skip_va"].lower() == "0x140207952"
     assert hook["original_export"] == "PEBBLE_ORIGINAL_INSTANT_PICKUP_2801"
     assert hook["skip_export"] == "PEBBLE_SKIP_INSTANT_PICKUP_2801"
     assert hook["trampoline_export"] == "PEBBLE_TRAMP_INSTANT_PICKUP_2801"
@@ -330,9 +332,12 @@ def _expected_addresses_2801():
     call_bytes = read(queue_call_va, 5)
     queue_target = queue_call_va + 5 + struct.unpack_from("<i", call_bytes, 1)[0]
     assert call_bytes[0] == 0xE8 and queue_target == 0x141514A50
-    # The skip target is `test al, al` (then `je 0x140207952`).
-    assert read(skip_va, 2) == bytes.fromhex("84c0")
-    assert read(skip_va + 2, 6) == bytes.fromhex("0f8469030000")
+    # Exit via the client's candidate-list cleanup after compacting the vector.
+    assert read(queue_call_va + 5, 8) == bytes.fromhex("84c00f8469030000")
+    assert read(skip_va, 14) == bytes.fromhex("41b8080000004889d9488b542478")
+    for call, target in ((0x14073256a, 0x140774050), (0x141514b48, 0x14141cba0)):
+        raw = read(call, 5)
+        assert raw[0] == 0xe8 and call + 5 + struct.unpack_from("<i", raw, 1)[0] == target
     return {"hook": hook_va, "resume": resume_va, "skip": skip_va,
             "pickup_fn": 0x14037CAF0, "queue_target": queue_target,
             "enabled": 1, "tag": 0xB3}

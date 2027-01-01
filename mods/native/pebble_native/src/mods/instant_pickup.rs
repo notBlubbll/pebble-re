@@ -76,7 +76,7 @@
 //! `48 8d 8e 10 10 00 00`), followed by `mov rdx, rdi` (resume
 //! [`RESUME_VA_2801`] `0x1402075d9`), `call 0x141514a50` (the queue call,
 //! [`QUEUE_CALL_VA_2801`] `0x1402075dc`) and `test al, al; je 0x140207952`
-//! (skip [`SKIP_VA_2801`] `0x1402075e1`).
+//! (skip [`SKIP_VA_2801`] `0x140207952`, the candidate-list cleanup).
 //!
 //! Registers: the client is `rsi` and the ground-item index is `r14`, as on
 //! 2301, but the message pointer is in **`rdi`** on 2801 (2301: `rbx`; the
@@ -160,8 +160,10 @@ pub const HOOK_VA_2801: usize = 0x1402075D2;
 pub const ORIGINAL_2801: &[u8] = &[0x48, 0x8D, 0x8E, 0x10, 0x10, 0x00, 0x00];
 /// `mov rdx, rdi` - first instruction after the displaced `lea`.
 pub const RESUME_VA_2801: usize = 0x1402075D9;
-/// `test al, al` - reached with `rax = 1` to skip the send.
-pub const SKIP_VA_2801: usize = 0x1402075E1;
+/// Release the sorted index list; compaction invalidates remaining indices.
+pub const SKIP_VA_2801: usize = 0x140207952;
+const DROP_ENTRY_2801: usize = 0x140774050;
+const DROP_MESSAGE_2801: usize = 0x14141CBA0;
 /// `call 0x141514a50` - the generic ClientMessage queue call that is skipped.
 pub const QUEUE_CALL_VA_2801: usize = 0x1402075DC;
 /// `0x14037caf0`: the 2801 pickup wrapper (twin of 2301 `sub_1402ee0f0`).
@@ -576,13 +578,65 @@ pub unsafe extern "C" fn pebble_handler_instant_pickup_2301(
 /// `ClientMessage` copy (selected by `PEBBLE_INSTANT_PICKUP_MESSAGE_REGISTER`),
 /// `r14` = the current ground-item index.  Returns `ACTION_CONTINUE` (replay
 /// `lea rcx, [rsi+0x1010]` and send) or `ACTION_SKIP` (with `rax = 1`, jump to
-/// `0x1402075e1`: skip the send).
+/// `0x140207952`: skip the send and its pending-server bookkeeping).
 #[no_mangle]
 pub unsafe extern "C" fn pebble_handler_instant_pickup_2801(
     ctx: *mut JmpContext,
     _client: *mut u8,
 ) -> u32 {
-    run_hook(ctx, game_pickup_2801, &SITE_2801)
+    let base = game::module_base();
+    if base == 0 || ctx.is_null() {
+        return ACTION_CONTINUE;
+    }
+    finish_2801(
+        &mut *ctx, game_pickup_2801,
+        core::mem::transmute(base + game::rva(DROP_ENTRY_2801)),
+        core::mem::transmute(base + game::rva(DROP_MESSAGE_2801)),
+    )
+}
+
+type DropFn = unsafe extern "system" fn(*mut u8);
+
+unsafe fn finish_2801(ctx: &mut JmpContext, add: PickupFn, drop_entry: DropFn, drop_msg: DropFn) -> u32 {
+    let client = ctx.rsi as *mut u8;
+    let msg = ctx.rdi as *mut u8;
+    if client.is_null() || msg.is_null()
+        || PEBBLE_INSTANT_PICKUP_MESSAGE_REGISTER.load(Ordering::Relaxed) != MESSAGE_REGISTER_RDI
+    {
+        return ACTION_CONTINUE;
+    }
+    if !matches!(read_u64(msg), TAG_MINE_GROUND_ITEM_2801 | TAG_HARVEST_GROUND_ITEM_2801) {
+        return run_hook(ctx, add, &SITE_2801);
+    }
+    let len = client.add(GROUND_ITEMS_LEN_2801).cast::<usize>();
+    let count = len.read_unaligned();
+    let index = ctx.r14 as usize;
+    let data = read_u64(client.add(GROUND_ITEMS_PTR_2801)) as *mut u8;
+    if index >= count || data.is_null() || count > isize::MAX as usize / GROUND_ENTRY_STRIDE_2801 {
+        return ACTION_CONTINUE;
+    }
+    let entry = data.add(index * GROUND_ENTRY_STRIDE_2801);
+    // Only the unsent local entry selected at 0x14020628b is ours.
+    if read_u64(entry.add(GROUND_ENTRY_ENTITY_ID_2801)) != 0 {
+        return ACTION_CONTINUE;
+    }
+    let count_field = msg.add(MSG_STACK_OFFSET + STACK_COUNT_OFFSET);
+    let before = read_u16(count_field);
+    let action = run_hook(ctx, add, &SITE_2801);
+    if action == ACTION_SKIP {
+        // The queue normally consumes the message (discard at 0x141514b48).
+        // Mirror Vec::retain at 0x14073256a/0x140732690. The inventory add
+        // does not mutate the ground vector. The moved tail owns its contents.
+        drop_msg(msg);
+        drop_entry(entry);
+        core::ptr::copy(entry.add(GROUND_ENTRY_STRIDE_2801), entry,
+                        (count - index - 1) * GROUND_ENTRY_STRIDE_2801);
+        len.write_unaligned(count - 1);
+    } else if read_u16(count_field) != before {
+        // A partial add rewrites the outgoing copy. Match its local stack.
+        write_u16(entry.add(0x506), read_u16(count_field));
+    }
+    action
 }
 
 unsafe fn run_hook(ctx: *mut JmpContext, add: PickupFn, site: &SiteConfig) -> u32 {
@@ -1294,7 +1348,7 @@ mod tests {
     fn documented_2801_addresses() {
         assert_eq!(rva(HOOK_VA_2801), 0x2075D2);
         assert_eq!(rva(RESUME_VA_2801), 0x2075D9);
-        assert_eq!(rva(SKIP_VA_2801), 0x2075E1);
+        assert_eq!(rva(SKIP_VA_2801), 0x207952);
         assert_eq!(rva(QUEUE_CALL_VA_2801), 0x2075DC);
         assert_eq!(rva(PICKUP_FN_VA_2801), 0x37CAF0);
         assert_eq!(IMAGE_BASE + 0x2075D2, HOOK_VA_2801);
@@ -1546,6 +1600,60 @@ mod tests {
         assert_eq!(unsafe {
             read_u16(message.add(MSG_STACK_OFFSET + STACK_COUNT_OFFSET))
         }, 1, "the message copy is untouched");
+        PEBBLE_INSTANT_PICKUP_MESSAGE_REGISTER.store(MESSAGE_REGISTER_RBX, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn pickup_2801_retires_only_consumed_entries() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        static DROPS: AtomicU32 = AtomicU32::new(0);
+        unsafe extern "system" fn drop_entry(_: *mut u8) {
+            DROPS.fetch_add(1, Ordering::Relaxed);
+        }
+        unsafe extern "system" fn drop_msg(_: *mut u8) {
+            DROPS.fetch_add(10, Ordering::Relaxed);
+        }
+        pebble_test_instant_pickup_reset();
+        PEBBLE_INSTANT_PICKUP_MESSAGE_REGISTER.store(MESSAGE_REGISTER_RDI, Ordering::SeqCst);
+        for (tag, index, capacity, removed) in [
+            (0xb3u64, 0usize, 5, true), (0xb4, 1, 5, true), (0xb4, 2, 5, true),
+            (0xb3, 1, 2, false), (0xb4, 1, 0, false), (0xb5, 1, 5, false),
+            (0xb3, 3, 5, false),
+        ] {
+            const N: usize = GROUND_ENTRY_STRIDE_2801;
+            let mut rows = [[0u8; N]; 3];
+            let mut client = vec![0u8; CLIENT_IMAGE_SIZE_2801];
+            let mut msg = [0u8; MESSAGE_IMAGE_SIZE];
+            msg[..8].copy_from_slice(&tag.to_le_bytes());
+            msg[MSG_STACK_OFFSET + STACK_COUNT_OFFSET] = 5;
+            for (i, row) in rows.iter_mut().enumerate() {
+                row[0] = i as u8 + 1;
+                row[0x506] = 5;
+            }
+            let mut ctx: JmpContext = unsafe { core::mem::zeroed() };
+            ctx.rsi = client.as_mut_ptr() as u64;
+            ctx.rdi = msg.as_mut_ptr() as u64;
+            ctx.r14 = index as u64;
+            TEST_CAPACITY.store(capacity, Ordering::SeqCst);
+            DROPS.store(0, Ordering::Relaxed);
+            unsafe {
+                let base = client.as_mut_ptr();
+                base.add(GROUND_ITEMS_PTR_2801).cast::<usize>().write_unaligned(rows.as_mut_ptr() as usize);
+                let len = base.add(GROUND_ITEMS_LEN_2801).cast::<usize>();
+                len.write_unaligned(3);
+                let action = finish_2801(&mut ctx, test_add, drop_entry, drop_msg);
+                assert_eq!(action == ACTION_SKIP, removed);
+                let mut ids = vec![1, 2, 3];
+                if removed { ids.remove(index); }
+                assert_eq!(len.read_unaligned(), ids.len());
+                assert_eq!(DROPS.load(Ordering::Relaxed), if removed { 11 } else { 0 });
+                for (id, row) in ids.iter().zip(&rows) {
+                    assert_eq!(*id, row[0]);
+                    assert_eq!(row[GROUND_ENTRY_SKIP_2801], 0);
+                    assert_eq!(row[0x506], if capacity == 2 && *id == 2 { 3 } else { 5 });
+                }
+            }
+        }
         PEBBLE_INSTANT_PICKUP_MESSAGE_REGISTER.store(MESSAGE_REGISTER_RBX, Ordering::SeqCst);
     }
 
