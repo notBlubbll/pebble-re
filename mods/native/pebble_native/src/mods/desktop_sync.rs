@@ -1,4 +1,4 @@
-//! Build 2801, wgpu Vulkan. Follow the actual surface HWND and the present
+//! Build 2801, wgpu Vulkan and DX12. Follow the actual surface HWND and the present
 //! mode chosen on each swapchain rebuild. No settings file or monitor polling.
 mod display;
 
@@ -65,10 +65,35 @@ pub extern "C" fn pebble_display_configure(ctx: &mut JmpContext, _: *mut u8) -> 
 
 #[no_mangle]
 pub extern "C" fn pebble_display_present(_: &JmpContext, _: *mut u8) -> u32 {
+    pace(PEBBLE_DISPLAY_MODE.load(Relaxed) == 2)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pebble_dx12_window(ctx: &JmpContext, _: *mut u8) -> u32 {
+    // Win32 handle, before wgpu chooses HWND or DirectComposition.
+    display::attach(ctx.rdi as usize);
+    ACTION_CONTINUE
+}
+
+#[no_mangle]
+pub extern "C" fn pebble_dx12_present(ctx: &mut JmpContext, _: *mut u8) -> u32 {
+    // IDXGISwapChain::Present(SyncInterval, Flags). Interval zero covers
+    // both mailbox and immediate; preserve the game's tearing choice there.
+    let synced = ctx.rdx as u32 != 0;
+    if synced {
+        ctx.rdx = 1;
+        ctx.r8 &= !0x200; // DXGI_PRESENT_ALLOW_TEARING requires interval zero
+    }
+    // Keep DXGI intervals distinct from Vulkan's VkPresentModeKHR values.
+    PEBBLE_DISPLAY_MODE.store(0x100 | u64::from(synced), Relaxed);
+    pace(synced)
+}
+
+fn pace(synced: bool) -> u32 {
     PEBBLE_DISPLAY_PRESENTS.fetch_add(1, Relaxed);
     let ns = PERIOD_NS.load(Relaxed);
     DEADLINE.with(|clock| {
-        if ns == 0 || PEBBLE_DISPLAY_MODE.load(Relaxed) != 2 {
+        if ns == 0 || !synced {
             clock.set(None);
             return;
         }
@@ -117,6 +142,20 @@ site!(
     DISPLAY_PRESENT_SKIP,
     DISPLAY_PRESENT_TRAMP
 );
+site!(
+    tramp_dx12_window,
+    pebble_dx12_window,
+    DX12_WINDOW_ORIGINAL,
+    DX12_WINDOW_SKIP,
+    DX12_WINDOW_TRAMP
+);
+site!(
+    tramp_dx12_present,
+    pebble_dx12_present,
+    DX12_PRESENT_ORIGINAL,
+    DX12_PRESENT_SKIP,
+    DX12_PRESENT_TRAMP
+);
 
 pub fn registry() -> Vec<Hook> {
     fn hook(id: &'static str, va: usize, bytes: &'static [u8], export: &'static str) -> Hook {
@@ -153,12 +192,39 @@ pub fn registry() -> Vec<Hook> {
             &[0x48, 0x8d, 0x94, 0x24, 8, 1, 0, 0],
             "DISPLAY_PRESENT_TRAMP",
         ),
+        hook(
+            "desktop_sync.dx12.window",
+            0x1425284ed,
+            &[0x80, 0xba, 0x91, 0, 0, 0, 0],
+            "DX12_WINDOW_TRAMP",
+        ),
+        hook(
+            "desktop_sync.dx12.present",
+            0x14252ebcb,
+            &[0x49, 0x81, 0xc6, 0xd8, 0, 0, 0],
+            "DX12_PRESENT_TRAMP",
+        ),
     ]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dxgi_preserves_off_and_enforces_one_refresh_on() {
+        let mut ctx: JmpContext = unsafe { std::mem::zeroed() };
+        for (interval, flags, expected) in [
+            (0, 0, (0, 0)),
+            (0, 0x200, (0, 0x200)),
+            (1, 0, (1, 0)),
+            (2, 0x208, (1, 8)),
+        ] {
+            ctx.rdx = interval;
+            ctx.r8 = flags;
+            assert_eq!(pebble_dx12_present(&mut ctx, std::ptr::null_mut()), ACTION_CONTINUE);
+            assert_eq!((ctx.rdx, ctx.r8), expected);
+        }
+    }
     #[test]
     fn rates_and_modes() {
         assert_eq!(display::period(60000, 1001), Some(16_683_333));

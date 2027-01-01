@@ -35,7 +35,14 @@ def main():
         time.sleep(args.seconds)
         end, frames2, waits2, queries2 = sample()
         period = read("PERIOD_NS")
-        print(f"Vulkan mode {read('MODE')}, period {period} ns, "
+        mode = read("MODE")
+        if mode == 2**64 - 1:
+            label = "Presentation pending"
+        elif mode in (256, 257):
+            label = f"DX12 interval {mode - 256}"
+        else:
+            label = f"Vulkan mode {mode}"
+        print(f"{label}, period {period} ns, "
               f"{1e9/period if period else 0:.3f} Hz, "
               f"{(frames2-frames)/(end-start):.2f} presents/s, "
               f"{waits2-waits} waits, queries {queries} -> {queries2}")

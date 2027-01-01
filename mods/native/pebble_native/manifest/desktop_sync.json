@@ -25,5 +25,23 @@
     "original_export": "DISPLAY_PRESENT_ORIGINAL", "skip_export": "DISPLAY_PRESENT_SKIP",
     "trampoline_export": "DISPLAY_PRESENT_TRAMP",
     "description": "Bound excess frame lead using the cached active monitor period before vkQueuePresentKHR."
+  },
+  {
+    "id": "desktop_sync.dx12.window", "mod": "desktop_sync", "group": "desktop_sync.dx12",
+    "builds": ["2801"], "entry": "jmp", "exclude_patches": [],
+    "hook_va": "0x1425284ED", "original": "80ba9100000000",
+    "resume_va": "0x1425284F4", "skip_va": "0x1425284F4",
+    "original_export": "DX12_WINDOW_ORIGINAL", "skip_export": "DX12_WINDOW_SKIP",
+    "trampoline_export": "DX12_WINDOW_TRAMP",
+    "description": "Capture rdi after wgpu DX12 selects a Win32 surface. Replay the presentation-system comparison."
+  },
+  {
+    "id": "desktop_sync.dx12.present", "mod": "desktop_sync", "group": "desktop_sync.dx12",
+    "builds": ["2801"], "entry": "jmp", "exclude_patches": [],
+    "hook_va": "0x14252EBCB", "original": "4981c6d8000000",
+    "resume_va": "0x14252EBD2", "skip_va": "0x14252EBD2",
+    "original_export": "DX12_PRESENT_ORIGINAL", "skip_export": "DX12_PRESENT_SKIP",
+    "trampoline_export": "DX12_PRESENT_TRAMP",
+    "description": "Pace synchronized DXGI Present calls with interval one. Preserve interval zero and its tearing flags."
   }
 ]

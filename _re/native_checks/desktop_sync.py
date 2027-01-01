@@ -1,8 +1,8 @@
-"""Vulkan mode selection and event-driven display tracking on a hidden HWND."""
+"""Vulkan/DXGI presentation and event-driven display tracking on a hidden HWND."""
 import ctypes as c
 
 
-def _native(dll):
+def _native(dll, dx12=False):
     lib = c.WinDLL(str(dll))
     user = c.WinDLL("user32")
     user.CreateWindowExW.restype = c.c_void_p
@@ -20,17 +20,24 @@ def _native(dll):
         # JmpContext.rbx = 0x28, r10 = 0x58. Supply an aligned frame.
         storage = c.create_string_buffer(0x1A0)
         ctx = (c.c_uint64 * 50).from_address((c.addressof(storage) + 15) & ~15)
-        ctx[5] = hwnd
+        ctx[8 if dx12 else 5] = hwnd  # rdi on DX12, rbx on Vulkan
         start = queries.value
         modes = []
         try:
-            assert lib.pebble_display_window(ctx, None) == 2
-            for mode in (0, 1, 2, 3):
-                ctx[11] = mode
-                assert lib.pebble_display_configure(ctx, None) == 2
-                modes.append(ctx[11])
-            for _ in range(3):
-                assert lib.pebble_display_present(ctx, None) == 2
+            if dx12:
+                assert lib.pebble_dx12_window(ctx, None) == 2
+                for interval, flags in ((0, 512), (0, 0), (1, 0), (2, 520)):
+                    ctx[4], ctx[9] = interval, flags  # rdx, r8
+                    assert lib.pebble_dx12_present(ctx, None) == 2
+                    modes.append((ctx[4], ctx[9]))
+            else:
+                assert lib.pebble_display_window(ctx, None) == 2
+                for mode in (0, 1, 2, 3):
+                    ctx[11] = mode
+                    assert lib.pebble_display_configure(ctx, None) == 2
+                    modes.append(ctx[11])
+                for _ in range(3):
+                    assert lib.pebble_display_present(ctx, None) == 2
             measured = period.value
             print(f"desktop_sync: period {measured} ns, "
                   f"{1e9/measured if measured else 0:.3f} Hz")
@@ -50,5 +57,12 @@ HOOKS = {
         "expected": lambda: dict(modes=[0, 1, 2, 2], startup=1, changed=2, cleared=0),
         "native": _native,
         "compare": ("modes", "startup", "changed", "cleared"),
-    }
+    },
+    "desktop_sync.dx12.window@2801": {
+        "cases": [("Win32 monitor cache and DXGI presentation",)],
+        "expected": lambda: dict(modes=[(0, 512), (0, 0), (1, 0), (1, 8)],
+                                 startup=1, changed=2, cleared=0),
+        "native": lambda dll: _native(dll, dx12=True),
+        "compare": ("modes", "startup", "changed", "cleared"),
+    },
 }
