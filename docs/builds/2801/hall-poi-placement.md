@@ -6,8 +6,15 @@ delivering our own generated `Plan` to the client's Plan loader.
 
 ## Current 2301 layout on 2801
 
-The current Plan contains 11 signs, 3 trophies, 9 player painting anchors
+The current Plan omits four tutorial signs beside the Creative and PvP frames
+at (65,66,59/61/67/69). Both portal labels come from the server.
+The client also skips 34 wooden torch posts and four stone tutorial
+supports (114 template cells including the torches). Server blocks at those
+positions remain untouched. The Plan contains 7 signs, 3 trophies, 9 player painting anchors
 and no fixed pictures or art. The separate table contains 17 portal stands.
+Two live runs recorded 10 props, 9 walls and 17 placed stands. The
+[Creative and PvP floors](hall/portal-floors.jpg) show the retained server
+labels and no loose planks or template posts at either frame.
 For exact input sizes and hashes see `mods/znw/mods/hub_backdrop/native/hall_plan_2801.meta`.
 The original Plan experiment below is retained as historical evidence. Its
 default contents, verification counts and open gaps describe that earlier
