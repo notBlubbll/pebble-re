@@ -271,6 +271,30 @@ The 6 unit variants with no metadata are the same in both builds:
 
 #### Painting saves (follow-up, 2027-01-01)
 
+Wall placement uses a separate exchange from signing. A live 2801
+`edit_hung_picture` sent `expected:0` with `hung:{"wall":4,"extra":[1,1,0,0],"item":339}`.
+The server stores the entry under the realm and position. `hung:null`
+removes it. The client field tables are:
+
+| 2801 VA | Structure | Fields |
+|---|---|---|
+| `0x143009F40` | Hung | wall, extra, item, art |
+| `0x143009FA0` | HungEntry | position, revision, hung |
+| `0x143009FD0` | HungArt | work_id, what, w, h, res, px, title, author, signed, player_signed, region |
+| `0x14373CE40` | hung_picture_changed | realm, by, entry |
+| `0x14373CE70` | hung_picture_rejected | realm, entry, reason |
+| `0x14373E4E0` | canvas_changed | realm, by, position, entries, cut, pixels |
+
+`HungArt` skips defaults (`0x1417EC768` onwards); `what` is a byte
+(`0x1417EC791`), unlike the `"Painting"` string in a personal work.
+Inline `px` is a string. A wall entry with just `art:{"work_id":[...]}`
+causes the client to request `fetch_work`. The server retains a compressed
+copy with the realm until the last reference is removed. Signing and
+hanging do not publish the painting to the gallery.
+`get_hung_pictures` returns a `hung_pictures` page with `realm`,
+`revision`, `entries`, and `next`. The separate tile-cut operation
+`break_canvas` remains unimplemented.
+
 `draft_open` also carries `w,h` in live painting requests (`book:false`).
 The reply tables at `0x14373CFD0` and `0x14373D1A0` give `draft_ready
 {draft,ok}` and `draft_signed {draft,work,data}`. The pending sign times

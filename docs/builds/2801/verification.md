@@ -160,6 +160,14 @@ the 2801 mob list gained kind 15, ID `70000201`, at `(1249.5,67,1189.5)`
 beside the player at `(1247.9,67,1189.97)`. It walked away over the next
 three seconds.
 
+Painting (2027-01-01): a wire client placed a blank canvas, checked a
+stale removal, saved a checkerboard, reconnected, reopened and signed it.
+Both signature flags and all 256 pixels matched. After hanging it by work
+ID and overwriting the easel slot, a fresh 2801 client fetched the old
+signed work and [rendered it in Home](wall-checkerboard.jpg). A separate
+upload with the same local number survived. This check bypassed the
+easel buttons and did not publish to the gallery.
+
 The follow-up patch sets the initial pose to `DefaultHubSpawn` and skips
 14 static NPCs in rendering and both interaction paths. The emulator checked
 all three branches and the spawn record. A fresh client showed the
