@@ -1181,8 +1181,11 @@ The 1207 client keeps the Hall's realm portals in saved progress:
 The client requests `get_progress` only during login and ignores mid-session
 `progress` frames (also noted in `_re/proxy.py`). The Creative Home inventory
 swap relies on that: the server stores the next session's slot plus a pending
-destination, resets the socket (`SO_LINGER(1,0)`), the client reconnects by
-itself, and the first `join` after login is redirected to the pending realm. See
+destination. On znw build 2801, leaving Creative for the Hub requires a
+fresh connection. The server requests a sign-in, with a socket reset as
+fallback. The old connection keeps its Creative save slot; the new one
+loads normal progress and redirects the first `join` to the pending realm.
+The 2301 Hub exit retains its same-connection handover. See
 [`docs/server/CREATIVE_HOME.md`](../server/CREATIVE_HOME.md). Official captures contain no
 server message that rotates Hall portals; `portal_opened`/`portal_lead` are
 used for player portals and new dimensions arrive through `dimension_added`.
