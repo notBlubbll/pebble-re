@@ -1286,6 +1286,12 @@ while not already in the player's own Home also joins Home. The volume is
    configurable (`PEBBLE_HOME_PORTAL_MIN`/`PEBBLE_HOME_PORTAL_MAX`, C#
    `hub.homePortal`).
 
+   For Home previews, send the same `home_size` in `realm_peek.page` as in
+   `joined`, including on cached pages. Build 2801 can enter the preview
+   world. With the size missing, a streamed Home landing at x/z
+   `(1249.5,1186.5)` wrapped to `(97.5,34.5)` after entry (both coordinates
+   modulo 384). Sending `streamed` on the preview prevented the wrap.
+
    Where the player lands on that join (2026-12-30, a 2301 client): the client
    decides. `home_portal_opened` is only a trigger (its dispatcher arm drops the
    frame when the portal state is already 2 or the request is not the client's

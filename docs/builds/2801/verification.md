@@ -145,6 +145,14 @@ portal wings. The live server snapshot supplied all 16 side supports
 stands. Both river edges are clear: [z=37](hall/wing37.jpg) and
 [z=91](hall/wing91.jpg).
 
+Home portal (2027-01-01): a missing `realm_peek.page.home_size` let a
+streamed Home wrap x/z by 3 × 384 blocks after landing. With the server
+fix, both fresh and unchanged preview pages carried `streamed`. Two live
+crossings in separate 2801 sessions landed at `(1247.9,67,1189.97)`
+and stayed there through the 16-second samples. Each consumed one entry
+marker. One additional simulated approach stayed in the Hall and was
+excluded from the landing checks.
+
 The follow-up patch sets the initial pose to `DefaultHubSpawn` and skips
 14 static NPCs in rendering and both interaction paths. The emulator checked
 all three branches and the spawn record. A fresh client showed the
