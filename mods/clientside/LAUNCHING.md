@@ -281,9 +281,18 @@ so `//pos1` is passed to the official server verbatim.
 
 ```powershell
 mods\launch.cmd --launch --local --autologin
+mods\launch.cmd --launch --local --login-as test
 ```
 
-With `--launch`, a background thread drives the title menu instead of patching
+On 2801 with the default local endpoints, both commands use native jumps.
+`--autologin` resumes the profile's remembered account; `--login-as` also
+requires an exact username match. Sign in once normally for a new profile.
+Use `--saves` to choose another profile. The launcher leaves the saved
+session in place. The client loads it, checks the name again and takes its
+normal reconnect path once. No UI input is sent. Requires memory mode
+and native mods. Missing or mismatched profiles stop before launch.
+
+For legacy menu automation, a background thread drives the title menu instead of patching
 it: it finds a visible top-level window whose title contains
 `--autologin-title` (default `Pebble`), narrows to the pid it just launched,
 brings the window to the foreground and sends at most `--autologin-presses`
@@ -338,7 +347,8 @@ for the evidence it checks (server poses, crash dumps, `crash.txt`) and the
 | `--server HOST:PORT` | `PEBBLE_SERVER` |
 | `--server-name NAME` | title-screen server label |
 | `--web-url URL` | website login base URL |
-| `--autologin` | press Play on the title menu after launch |
+| `--autologin` | resume the saved session on local 2801; legacy menu automation elsewhere |
+| `--login-as NAME` | resume only the named saved session on local 2801 |
 | `--autologin-presses N` | maximum Enter presses (default 4) |
 | `--autologin-title TEXT` | window title substring (default `Pebble`) |
 | `--mod FILE.pbmod` | optional custom package (repeatable); replaces the built-in set |
@@ -360,7 +370,7 @@ pass explicitly.
   also needs a visible, focusable window.
 - **Port already in use**: stop the listener on `28444`/`28081` (local) or
   `28443` (proxy), or pass different ports to the server and launcher.
-- **Title screen stays open**: press Play, or use `--autologin` (1602 only;
+- **Title screen stays open**: press Play, or use `--autologin` (local 2801 or 1602;
   2001 signs in through its form, see `bglogin`).
 - **No mods appear to work**: `mods\launch.cmd --dry-run` should print
   `Verified 138 patches from 19 mod(s), skipped 1` (with the extra mods

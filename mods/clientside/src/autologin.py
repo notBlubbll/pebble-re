@@ -20,6 +20,7 @@ It is deliberately conservative:
 """
 import argparse
 import ctypes
+import json
 from ctypes import wintypes
 import os
 import subprocess
@@ -28,6 +29,22 @@ import time
 VK_RETURN = 0x0D
 KEYEVENTF_KEYUP = 0x0002
 SW_RESTORE = 9
+
+# Observed in both the user and isolated 2801 profiles on the local preset.
+LOCAL_ACCOUNT = "account-adc1afadb1a27a544223e2503529573f07e077d7c65f79fbe3e5e71f0142590a.json"
+
+
+def require_local_account(saves, username=None):
+    """Only resume a matching saved identity. The game owns the credential."""
+    try:
+        account = json.loads((saves / "multiplayer" / LOCAL_ACCOUNT).read_bytes())
+    except (OSError, ValueError):
+        account = None
+    if not (isinstance(account, dict) and isinstance(account.get("name"), str)
+            and account["name"].strip() and (username is None or account["name"] == username)
+            and isinstance(account.get("token"), str) and account["token"].strip()):
+        raise ValueError("No matching saved local session. Sign in once in this --saves profile.") from None
+    return account["name"]
 
 user32 = ctypes.WinDLL("user32", use_last_error=True) if os.name == "nt" else None
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True) if os.name == "nt" else None

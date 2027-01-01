@@ -162,8 +162,10 @@ def main(argv=None):
                       help="patch the suspended process's memory (default for --launch)")
     mode.add_argument("--copy", action="store_true",
                       help="optional on-disk patched-copy mode instead of memory patches")
+    parser.add_argument("--login-as", metavar="NAME",
+                        help="resume a matching saved 2801 account on the local preset without taking focus")
     parser.add_argument("--autologin", action="store_true",
-                        help="press Play on the main menu after starting the game")
+                        help="resume the saved session on local 2801; automate the menu on older builds")
     parser.add_argument("--autologin-presses", type=int, default=4,
                         help="maximum Enter presses (default 4)")
     parser.add_argument("--autologin-title", default="Pebble",
@@ -233,6 +235,17 @@ def main(argv=None):
         args.list = True
     source = args.game.read_bytes() if args.game.is_file() else None
     target_build = builds.resolve(args.build, source)
+    resume_name = None
+    if args.login_as is not None or (args.autologin and args.local and target_build.id == "2801"):
+        if (not args.local or not args.launch or args.browser_login or args.no_native or args.copy or target_build.id != "2801"
+                or args.server != "127.0.0.1:28444" or args.web_url != "http://127.0.0.1:28081"):
+            parser.error("--login-as requires --launch --local on 2801 with the default local endpoints")
+        from . import autologin
+        try:
+            resume_name = autologin.require_local_account(args.saves, args.login_as)
+        except ValueError as exc:
+            parser.error(str(exc))
+        args.autologin = False
     if args.local and not saves_given and target_build.id != builds.DEFAULT_ID:
         # The default build is the user's own game (its normal saves root is
         # fine).  A non-default client can sign in with its built-in default
@@ -253,10 +266,12 @@ def main(argv=None):
         if source is None:
             raise SystemExit(f"Game executable not found: {args.game}")
         mods = mods + [world_size_1602.make_mod(source, args.world_size)]
-    native_hooks = native_mods.select(
-        native_mods.resolve_requested(args.native_mods, no_native=args.no_native,
-                                      build=target_build, mods=mods),
-        build=target_build)
+    requested = native_mods.resolve_requested(args.native_mods, no_native=args.no_native,
+                                              build=target_build, mods=mods)
+    if resume_name:
+        requested = list(dict.fromkeys([*requested, "session_resume.title",
+                                        "session_resume.server", "session_resume.play"]))
+    native_hooks = native_mods.select(requested, build=target_build)
     if native_hooks:
         mods = native_mods.filter_mods(mods, native_mods.excluded_patches(native_hooks))
     if native_hooks and args.copy:
@@ -327,6 +342,9 @@ def main(argv=None):
     if args.launch and args.saves:
         Path(args.saves).mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
+    env.pop("PEBBLE_RESUME_NAME", None)
+    if resume_name:
+        env["PEBBLE_RESUME_NAME"] = resume_name
     env["PEBBLE_ASSETS"] = str(args.assets)
     env["PEBBLE_HANDED_OFF"] = "1"  # keep the updater from handing off to the installed build
     env["PEBBLE_BROWSER_LOGIN"] = "1" if args.browser_login else "0"

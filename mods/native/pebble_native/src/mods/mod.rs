@@ -17,6 +17,7 @@ pub mod glyph_probe;
 pub mod hub_portal;
 pub mod instant_pickup;
 pub mod intro_skip;
+pub mod session_resume;
 pub mod look;
 pub mod lookup_guard;
 pub mod profile_save;

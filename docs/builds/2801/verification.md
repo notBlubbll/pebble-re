@@ -168,6 +168,14 @@ signed work and [rendered it in Home](wall-checkerboard.jpg). A separate
 upload with the same local number survived. This check bypassed the
 easel buttons and did not publish to the gallery.
 
+Native session resume (2027-01-01): `--launch --local --login-as poihub1`
+with isolated saves produced a `hello` with `invite:null` and a reconnect
+session at 17:46:57, joined Home at 17:46:59, then took `.hub` at 17:47:38.
+The three one-shot jumps dispatch Play (`0x14034689A`), load the selected
+account (`0x1400CF8CF`), then enter the saved-name and session clone
+(`0x1400E65ED` to `0x1400E660A`, call `0x1404C55D0`). No login input was
+sent. The server-list ping alone also establishes a brief connection.
+
 The follow-up patch sets the initial pose to `DefaultHubSpawn` and skips
 14 static NPCs in rendering and both interaction paths. The emulator checked
 all three branches and the spawn record. A fresh client showed the

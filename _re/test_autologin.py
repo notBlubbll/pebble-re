@@ -1,5 +1,8 @@
 """Offline tests for the menu automation; no window is touched."""
 import unittest
+import json
+from pathlib import Path
+import tempfile
 from unittest.mock import MagicMock, patch
 import time
 
@@ -53,6 +56,23 @@ class ArgumentHandling(unittest.TestCase):
             autologin.main(["--title", "pebble", "--presses", "0"])
             find.assert_called_with("pebble")
 
+
+class LocalResume(unittest.TestCase):
+    def test_only_matching_local_session(self):
+        with tempfile.TemporaryDirectory() as root:
+            saves = Path(root)
+            path = saves / "multiplayer" / autologin.LOCAL_ACCOUNT
+            path.parent.mkdir()
+            for value in (None, "bad", '{"name":"test"}', '{"name":"other","token":"fake"}'):
+                if value is not None:
+                    path.write_text(value)
+                with self.assertRaises(ValueError):
+                    autologin.require_local_account(saves, "test")
+            data = json.dumps({"name": "test", "token": "fake"})
+            path.write_text(data)
+            self.assertEqual(autologin.require_local_account(saves), "test")
+            self.assertEqual(autologin.require_local_account(saves, "test"), "test")
+            self.assertEqual(path.read_text(), data)
 
 class LauncherWiring(unittest.TestCase):
     def test_autologin_flags_exist(self):

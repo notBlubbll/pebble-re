@@ -1,0 +1,50 @@
+[
+  {
+    "id": "session_resume.server",
+    "mod": "session_resume",
+    "explicit_only": true,
+    "hook_va": "0x1400CF8CF",
+    "original": "488d8c2400120000",
+    "entry": "jmp",
+    "resume_va": "0x1400CF8D7",
+    "skip_va": "0x1400E2F41",
+    "original_export": "PEBBLE_ORIGINAL_SESSION_SERVER",
+    "skip_export": "PEBBLE_SKIP_SESSION_SERVER",
+    "trampoline_export": "PEBBLE_TRAMP_SESSION_SERVER",
+    "exclude_patches": [],
+    "builds": ["2801"],
+    "description": "2801: load the local preset's saved account on the server-selection frame."
+  },
+  {
+    "id": "session_resume.title",
+    "mod": "session_resume",
+    "explicit_only": true,
+    "hook_va": "0x14034689A",
+    "original": "0f28b42420010000",
+    "entry": "jmp",
+    "resume_va": "0x1403468A2",
+    "skip_va": "0x140346889",
+    "original_export": "PEBBLE_ORIGINAL_SESSION_TITLE",
+    "skip_export": "PEBBLE_SKIP_SESSION_TITLE",
+    "trampoline_export": "PEBBLE_TRAMP_SESSION_TITLE",
+    "exclude_patches": [],
+    "builds": ["2801"],
+    "description": "2801: dispatch the Play transition from the first title frame."
+  },
+  {
+    "id": "session_resume.play",
+    "mod": "session_resume",
+    "explicit_only": true,
+    "hook_va": "0x1400E65ED",
+    "original": "4020fb4108df",
+    "entry": "jmp",
+    "resume_va": "0x1400E65F3",
+    "skip_va": "0x1400E660A",
+    "original_export": "PEBBLE_ORIGINAL_SESSION_RESUME",
+    "skip_export": "PEBBLE_SKIP_SESSION_RESUME",
+    "trampoline_export": "PEBBLE_TRAMP_SESSION_RESUME",
+    "exclude_patches": [],
+    "builds": ["2801"],
+    "description": "2801: enter the client's saved-session path once for the matching local username."
+  }
+]
