@@ -42,7 +42,9 @@ RAW = os.path.join(CAP, f"session-{STAMP}.jsonl")
 LISTEN = ("127.0.0.1", int(os.environ.get("PEBBLE_PROXY_PORT", "28443")))
 UPSTREAM = ("pebbleworlds.com", 28443)
 lock = threading.Lock()
-FORCED_MODE = "creative"
+# A fresh session starts in survival (the stock client's default), so the
+# first `.c` enters creative and the second toggles back to survival.
+FORCED_MODE = "survival"
 TRANSPARENT = os.environ.get("PEBBLE_PROXY_TRANSPARENT") == "1"
 INJECT_OPERATOR = os.environ.get("PEBBLE_PROXY_OPERATOR", "1") != "0"
 INJECT_SUPPORTER = os.environ.get("PEBBLE_PROXY_SUPPORTER") == "1"

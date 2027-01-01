@@ -793,7 +793,9 @@ the `pebble` overhead style without granting operator permissions.
 Every player can change their own game mode through `set_game_mode` or the
 forwarded `/gamemode` aliases; this does not grant operator status or let them
 change another player's mode. The server does not send `game_mode` on realm
-join, so joining never enforces a mode on the client. Client-side restrictions
+join, so joining never enforces a mode on the client. A fresh session starts in
+`survival` (the stock client's own default), and a player's persisted `mode` is
+kept for Creative Home bookkeeping but is not applied on join. Client-side restrictions
 and in-game behavior still need verification. Other admin permissions have not been comprehensively
 implemented. Guest mode has no identity proof, so
 do not treat its allowlist as secure. Password-protected local account mode is

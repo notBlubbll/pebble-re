@@ -68,7 +68,8 @@ With the `slash-prefix` mod loaded:
   `.copy`, `.paste` and `.undo` WorldEdit commands.
   In **server routing** (`--proxy` or any non-emulator server) every `//...`
   line is left untouched so it reaches that server's own WorldEdit verbatim.
-- `slash-prefix` handles `/c`, `/s` (bare), `/fly`, `/gold`, `/spawn`,
+- On 2301 and 2801 `slash-prefix` forwards `/c` as `.c` for the server toggle.
+  It handles `/s` (bare), `/fly`, `/gold`, `/spawn`,
   `/setspawn`, `/spawnpoint` and `/hub` directly; `/clearchat` stays with the
   stock client, `/cc` and `/cls` call the stock dispatcher, and
   `/summon ...` is rewritten to `.s ...`.
@@ -415,7 +416,7 @@ They behave exactly like the Python stubs; the main `/` rewrite stays Python.
 
 | Command | Behavior |
 |---|---|
-| `/c` | Force local creative mode via the client mode-apply routine `0x14031E5D0` (clears the spectator byte `0xB551`). |
+| `/c` | On 1602/2001/2103: force local creative mode via the client mode-apply routine `0x14031E5D0` (clears the spectator byte `0xB551` on 1602). On 2301 and 2801: rewritten to the server's `.c` toggle. A fresh session starts in survival (the client's default), so the first `/c` enters creative and the next toggles back. |
 | `/s` | Force local survival mode via `0x14031E5D0` (also clears the spectator byte `0xB551`). |
 | `/s <mob ...>` | Falls through to `.s <mob ...>`; in 1602 `summon-1602` summons known mob names/kinds `0..26` locally (see the summon section). |
 | `/fly` | Toggle local flying when the fly capability `client+0x14DF5` is set. Toggles `client+0x1460B` and prints `Flying.` / `Landed.`; prints `You can't fly here.` when the capability is clear. Stock `/fly` is gone in 1602. |
@@ -717,8 +718,8 @@ reaches the proxy.
 | Accept / deny TPA | `.tpaccept [player]`, `/tpaccept`, `.tpdeny [player]`, `/tpdeny` | Accepts (sends `teleport_accept`) or locally clears the latest/named pending incoming request; honors whether the request was `/tpa` or `/tpahere`. |
 | Local clock | `.time [query]`, `/time`, `.time set <day\|morning\|noon\|sunset\|evening\|night\|midnight\|dawn\|sunrise\|number>`, `.time add <number>` | Sets/queries the client clock; day lock is on by default. `.time` alone reports `Day <n>, time <t>.`. |
 | Day/night helpers | `.day`, `/day`, `.day-on`, `/day-on`, `.day-off`, `/day-off`, `.night`, `/night` | `.day`/`.day-on` set day (1000) and enable the 0.5 s day lock; `.day-off` disables it; `.night` sets night (13000) and disables the lock. |
-| Local game mode | `.c` | Plain dot toggle between local creative and survival (`Game mode set to Creative.` / `... Survival.`). |
-| Set local mode | `/creative`, `/survival`, `/spectator`, `.creative`, `.survival`, `.spectator`, `/gamemode <0\|1\|2\|name>`, `/gm ...`, `.gamemode ...`, `.gm ...` | Injects a local `game_mode` frame for the client view. `/c` and `/s` (bare) are handled client-side by `slash-prefix`. |
+| Local game mode | `.c` | Plain dot toggle between local creative and survival (`Game mode set to Creative.` / `... Survival.`). The proxy starts in survival (the stock client's default) so the first `.c` enters creative and the second returns to survival. On 2301/2801 `/c` is rewritten to `.c` and reaches this handler. |
+| Set local mode | `/creative`, `/survival`, `/spectator`, `.creative`, `.survival`, `.spectator`, `/gamemode <0\|1\|2\|name>`, `/gm ...`, `.gamemode ...`, `.gm ...` | Injects a local `game_mode` frame for the client view. Only on 1602/2001/2103 are `/c` and `/s` (bare) handled client-side by `slash-prefix`; on 2301/2801 `/c` becomes `.c` and is handled by the server/proxy. |
 | Reconnect | `.reconnect`, `/reconnect`, `.rc` | Forces an immediate upstream proxy reconnect; replies `Reconnecting...`. |
 | Ignore chat | `.ignore [list\|remove <user>\|<user>]`, `/ignore ...`, `.unignore <user>`, `/unignore <user>` | Persists ignored usernames in `mods/ignored-users.json`; incoming chat text from them is shown as `<blocked>`. |
 | Help | `.help`, `/help` | Prints the proxy's custom command list. |
@@ -771,7 +772,7 @@ select the shape; see [`docs/server/LOCAL_SERVER.md`](../server/LOCAL_SERVER.md)
 |---|---|---|
 | `/v` or reserved ping nonce | `PEBBLE_MOD_PRIVATE_VANISH=1` | Toggles private vanish/spectator mode: the server keeps the player in spectator and hides them from roster/pose/outfit broadcasts while telling their client to render creative. Not guaranteed complete invisibility. Can be sent as chat `/v` by a custom client or as the ping nonce from `v_bridge_1207.py`/`v-trigger`. |
 | `/test` / `switch_test_realm` | `PEBBLE_MOD_TEST_REALM=1` | Accepts test-realm snapshot page batches and sends `test_realm_changing` after the last page so the client runs its local `/test` scenario; also answers the sign-in `PBTEST\0\x03` ping with nonce+1 (`PBTEST\0\x04`, the client's `/test` owner signal; not yet proven live). Default is fail-closed and rejects with `test_realm_rejected` and echoes the probe. This is not a hosted test world; the client owns/restores the realm state. |
-| `.c` | emulator dot command | Toggle local player mode between creative and survival on the emulator. |
+| `.c` | emulator dot command | Toggle local player mode between creative and survival on the emulator. A fresh session starts in survival (the client default), so the first `.c` enters creative and the next toggles back. On 2301/2801 `/c` reaches it after slash-prefix rewrites it to `.c`. |
 | `.gamemode <0\|1\|2\|survival\|creative\|spectator>`, `.gm ...`, `.creative`, `.survival`, `.spectator` | emulator dot command | Set local player mode after slash-prefix rewriting (for example `/gamemode 2` becomes `.gamemode 2`). |
 | `.time [query]`, `.time set <day\|morning\|noon\|sunset\|evening\|night\|midnight\|dawn\|sunrise\|number>`, `.time add <number>`, `.time <day\|noon\|night\|...>` | emulator dot command | Set/query the local clock and send a matching `clock` frame. Day lock (`time=1000`, resynced every 0.5 s) is on by default; set `PEBBLE_DAY_LOCK=0` to disable. |
 | `.day`, `.day-on`, `.day-off`, `.night` | emulator dot command | Day/night helpers mirroring the proxy: `.day`/`.day-on` enable day lock at 1000, `.night` sets 13000 and disables it, `.day-off` disables it. |

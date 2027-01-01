@@ -504,14 +504,15 @@ Plain chat `.c` flips the proxy's local view between `creative` and `survival`
 and answers with a local `game_mode` frame, so the client prints
 "Game mode set to Creative." / "... Survival." The frame is consumed at the
 proxy; the server keeps whatever mode it already had. Note the direction: the
-proxy starts in `creative`, so the first `.c` switches to `survival` and the
-second switches back.
+proxy starts in `survival` (the stock client's own default), so the first `.c`
+switches to `creative` and the second switches back.
 
 A slash command cannot do this from a stock client: every unknown `/` token is
 eaten by the dispatcher before the proxy sees it, which is why this is plain
 text. With the `slash-prefix` clientside mod, single-slash input is
 rewritten to the dot path (`/give`, `/g`, `/go`, `/goto`, `/ct`, `/realm`, `/dimension`,
-`/hub`, ... reach the proxy; `/c` and `/s` force local creative/survival client-side, `/s <mob>` reaches
+`/hub`, ... reach the proxy; on 2301 and 2801 `/c` reaches the proxy as `.c`
+and bare `/s` applies survival locally). `/s <mob>` reaches
 `summon-1602` for known 1602 mob names/kinds `0..26` (other tokens reach the
 proxy); `/fly` is a local
 toggle of `client+0x1460B` when `client+0x14DF5` is set; `/gold <n>` writes

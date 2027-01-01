@@ -1629,6 +1629,43 @@ class ServerProtocol(unittest.TestCase):
                                 "global": True})
                 self.assertEqual(self.wire.until("game_mode")["mode"], expected)
 
+    def test_fresh_session_dot_c_enters_creative(self):
+        self.join(HALL)
+        for expected in ("creative", "survival", "creative"):
+            self.wire.send({"type": "channel_chat", "text": ".c", "global": True})
+            self.assertEqual(self.wire.until("game_mode")["mode"], expected)
+        saved = json.loads((Path(self.tmp.name) / "player.json")
+                           .read_text(encoding="utf-8"))
+        self.assertEqual(saved["mode"], "creative")
+        self.wire.close()
+        for _ in range(50):
+            wire = Wire(self.port)
+            wire.send({"type": "hello", "version": 4, "name": "Test"})
+            try:
+                msg = wire.recv()
+            except (EOFError, OSError):
+                wire.close()
+                time.sleep(.1)
+                continue
+            if msg.get("type") == "welcome":
+                self.wire = wire
+                break
+            wire.close()
+            time.sleep(.1)
+        else:
+            self.fail("could not reconnect")
+        self.join(HALL)
+        self.assertFalse([m for m in self.wire.pending if m.get("type") == "game_mode"])
+        self.wire.send({"type": "ping", "nonce": 78})
+        while True:
+            msg = self.wire.recv()
+            self.assertNotEqual(msg.get("type"), "game_mode")
+            if msg.get("type") == "pong" and msg.get("nonce") == 78:
+                break
+        for expected in ("creative", "survival"):
+            self.wire.send({"type": "channel_chat", "text": ".c", "global": True})
+            self.assertEqual(self.wire.until("game_mode")["mode"], expected)
+
     def test_game_mode_numbers_and_names_agree(self):
         """The client's own numbering: 0 survival, 1 creative, 2 spectator."""
         self.join(HALL)

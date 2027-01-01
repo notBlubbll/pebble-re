@@ -47,6 +47,15 @@ class SpectatorToggleTests(unittest.TestCase):
             with self.subTest(endpoint=endpoint), self.assertRaises(ValueError):
                 private_endpoint(endpoint)
 
+    def test_fresh_toggle_starts_in_survival_and_toggle_keeps_local_creative(self):
+        toggle = SpectatorToggle()
+        self.assertEqual(toggle.get_local_mode(), "survival")
+        toggle.observe("survival")
+        self.assertEqual(toggle.toggle(), "spectator")
+        self.assertEqual(toggle.get_local_mode(), "creative")
+        self.assertEqual(toggle.toggle(), "survival")
+        self.assertEqual(toggle.get_local_mode(), "creative")
+
     def test_requires_observed_or_explicit_return_mode(self):
         for mode in ("", "spectator"):
             with self.subTest(mode=mode), self.assertRaises(ValueError):

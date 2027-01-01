@@ -49,10 +49,11 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
               "local_server_command",
               "fetch_online_json", "owner_online_names", "owner_warning_packet",
               "send_local_packet", "start_owner_warning_poller"}
+    constants = {"GRANT_SPECS", "FORCED_MODE"}
     body = [node for node in tree.body
             if (isinstance(node, ast.FunctionDef) and node.name in wanted)
             or (isinstance(node, ast.Assign)
-                and any(isinstance(target, ast.Name) and target.id == "GRANT_SPECS"
+                and any(isinstance(target, ast.Name) and target.id in constants
                         for target in node.targets))]
     module = ast.fix_missing_locations(ast.Module(body=body, type_ignores=[]))
     context = {"json": json, "struct": struct, "socket": socket, "time": time,
@@ -71,7 +72,7 @@ def load_pump(transparent=False, inject_operator=True, inject_supporter=False,
                "OWNER_WARNING_TIMEOUT": 10.0,
                "OWNER_WARNING_NAME": "pebble",
                "random": __import__("random"),
-               "FORCED_MODE": "creative", "record": lambda *_: None, "log": lambda *_: None,
+               "record": lambda *_: None, "log": lambda *_: None,
                "DROP_UPSTREAM": drop_upstream, "DROP_REPLY": drop_reply,
                "DROP_REPLY_MODES": ("styled", "error", "self"),
                "DROP_MAX_ITEM": 65535, "DROP_MAX_COUNT": 64,
@@ -228,10 +229,36 @@ class ProxyRewrites(unittest.TestCase):
                     self.assertEqual(read_frame(receiver), message)
                     with self.assertRaises(EOFError):
                         read_frame(receiver)
-                    self.assertEqual(ctx["FORCED_MODE"], "creative")
+                    self.assertEqual(ctx["FORCED_MODE"], "survival")
                 finally:
                     for sock in (sender, src, dst, receiver):
                         sock.close()
+
+    def test_fresh_session_dot_c_enters_creative_then_toggles(self):
+        ctx = load_pump()
+        sender, src = socket.socketpair()
+        dst, receiver = socket.socketpair()
+        for sock in (sender, src, dst, receiver):
+            sock.settimeout(3)
+        worker = threading.Thread(target=ctx["pump"],
+                                   args=(src, dst, "C>S", None, {}))
+        worker.start()
+        try:
+            sender.sendall(encode({"type": "chat", "text": ".c"}))
+            self.assertEqual(read_frame(sender),
+                             {"type": "game_mode", "mode": "creative"})
+            self.assertEqual(ctx["FORCED_MODE"], "creative")
+            sender.sendall(encode({"type": "chat", "text": ".c"}))
+            self.assertEqual(read_frame(sender),
+                             {"type": "game_mode", "mode": "survival"})
+            self.assertEqual(ctx["FORCED_MODE"], "survival")
+            sender.shutdown(socket.SHUT_WR)
+            worker.join(timeout=3)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(read_all(receiver), [])
+        finally:
+            for sock in (sender, src, dst, receiver):
+                sock.close()
 
     def test_painting_shared_is_recorded_once(self):
         tmp = tempfile.TemporaryDirectory()

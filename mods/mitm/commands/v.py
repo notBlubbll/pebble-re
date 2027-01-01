@@ -33,7 +33,10 @@ class SpectatorToggle:
             raise ValueError("return mode must be survival or creative, if supplied")
         self.return_mode = return_mode
         self.requested = False
-        self.local_mode = "creative"
+        # A fresh session starts in survival (the client default). `toggle()`
+        # still resets `local_mode` to "creative" while requesting server
+        # spectator (the split-vanish design: the client stays in creative).
+        self.local_mode = "survival"
         self.last_server_mode = None
         self.restore_mode = None
         self._state_lock = threading.Lock()

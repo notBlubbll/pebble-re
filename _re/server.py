@@ -2088,7 +2088,7 @@ def request_slot_swap(c, state, slot, pending_realm, notice):
         player["pending_realm"] = pending_realm
         if slot == "creative" and not player.get("mode_before_creative"):
             player["mode_before_creative"] = (state.get("mode")
-                                              or player.get("mode", "creative"))
+                                              or player.get("mode", "survival"))
         save_player(ident, player)
     command_notice(c, state, notice)
     if state.get("save_in_flight"):
@@ -2505,7 +2505,7 @@ def set_player_mode(c, state, mode, view=None):
     """
     with lock:
         p = load_player(state["id"])
-        previous = state.get("mode", p.get("mode", "creative"))
+        previous = state.get("mode", "survival")
         p["mode"] = mode
         save_player(state["id"], p)
         state["mode"] = mode
@@ -5283,7 +5283,7 @@ def dot_command(c, state, text):
     if arg_text[:1] in ("'", '"') and len(arg_text) >= 2 and arg_text[-1] == arg_text[0]:
         arg_text = arg_text[1:-1].strip()
     if head == ".c" and len(parts) == 1:
-        current = state.get("mode", "creative")
+        current = state.get("mode", "survival")
         set_player_mode(c, state, "survival" if current == "creative" else "creative")
     elif head in (".gamemode", ".gm") and len(parts) == 2:
         mode = {"0": "survival", "1": "creative", "2": "spectator",
@@ -5678,10 +5678,10 @@ def player_mode(state):
     if isinstance(mode, str) and mode:
         return mode
     if state.get("id"):
-        mode = load_player(state["id"]).get("mode", "creative")
+        mode = load_player(state["id"]).get("mode", "survival")
         if isinstance(mode, str) and mode:
             return mode
-    return "creative"
+    return "survival"
 
 
 def refresh_sim(realm, prefer=None):
@@ -7119,7 +7119,14 @@ def handle(c, addr):
                         state["new_player"] = is_new_player(ident)
                         state["look"] = load_look(ident)
                         record = load_player(ident)
-                        state["mode"] = record.get("mode", "creative")
+                        # A fresh session starts in survival, the stock client's
+                        # own default: the server sends no `game_mode` on
+                        # hello/join and `joined` carries no mode, so the first
+                        # `.c` must toggle survival -> creative. The persisted
+                        # `record["mode"]` stays untouched for Creative Home
+                        # bookkeeping (`mode_before_creative` etc.) and must not
+                        # drive the initial session mode.
+                        state["mode"] = "survival"
                         slot = record.get("inventory_slot")
                         state["inventory_slot"] = slot if slot in ("normal", "creative") else "normal"
                         pending_realm = record.get("pending_realm")
@@ -9716,7 +9723,7 @@ def join_realm(c, state, r, hub_editable=None, server_push=False, force=False):
         if now_creative and not was_creative:
             if not state.get("mode_before_creative"):
                 state["mode_before_creative"] = (state.get("mode")
-                                                 or load_player(state["id"]).get("mode", "creative"))
+                                                 or load_player(state["id"]).get("mode", "survival"))
                 player = load_player(state["id"])
                 player["mode_before_creative"] = state["mode_before_creative"]
                 save_player(state["id"], player)

@@ -18,10 +18,13 @@ and rewrites input before the existing dot-command hooks run:
   so the stock client sends it verbatim to a server with its own WorldEdit
   (the official server). The launcher picks the mode from its preset.
 - `/c` and `/s` (exactly, no arguments) switch the local game mode directly to
-  creative/survival via the client's own mode-apply routine `0x14031E5D0`.
-  On 2301, `/c` is instead rewritten to the server's `.c` (the mode toggle that
-  answers with `game_mode`): a local creative is one the server never learns
-  about, so it did not last in a server world (2026-12-27).
+  creative/survival via the client's own mode-apply routine `0x14031E5D0` on
+  1602, 2001 and 2103.
+  On 2301 and 2801, `/c` is instead rewritten to the server's `.c` toggle (the
+  mode toggle that answers with `game_mode`): a local creative is one the
+  server never learns about, so it did not last in a server world (2026-12-27).
+  A fresh session starts in survival (the stock client's default), so the
+  first `/c` enters creative and the next toggles back to survival.
   `/s <mob ...>` still rewrites to `.s <mob ...>`.
 - `/fly` toggles the client's flying state byte `client+0x1460B` when the
   creative/spectator fly capability `client+0x14DF5` is set, printing
