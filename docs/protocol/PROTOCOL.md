@@ -730,8 +730,10 @@ never depends on the realm's simulation authority.  Older portal-born potlings
 of the world are killed before it (the one-per-world rule).  A Hub client may
 also report a crossing explicitly with `.potling <8 hex id> <portal 0..7>`
 (the server resolves the portal's rotation destination); `.potling list` and
-`.potling reset <player>` are admin commands.  Only the 2103 client carries the
-`0x16` handler - older builds leave the slot at the shared `ret` stub.
+`.potling reset <player>` are admin commands. Builds 2103, 2301 and 2801
+carry the `0x16` handler. A Hub carry waits for a position reported by the
+client at least 1.5 seconds after joining. Leaving cancels the carry.
+The spawn is 1.5 blocks along +x from the receiver's current position.
 
 The Hub server drops `mob_hit` frames whose id is a Hub potling id instead of
 relaying them (`0x70000000` tag, ring 0..9), so a potling cannot be hurt

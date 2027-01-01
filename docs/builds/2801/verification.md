@@ -153,6 +153,13 @@ and stayed there through the 16-second samples. Each consumed one entry
 marker. One additional simulated approach stayed in the Hall and was
 excluded from the landing checks.
 
+Potling arrival (2027-01-01): a simulated crossing into a book dimension
+sent no spawn for the early Hub pose. After `(720.5,78,722.5)` the marker
+decoded to `(722,78,722.5)`. In a [live Home crossing](hall/potling-arrival.jpg)
+the 2801 mob list gained kind 15, ID `70000201`, at `(1249.5,67,1189.5)`
+beside the player at `(1247.9,67,1189.97)`. It walked away over the next
+three seconds.
+
 The follow-up patch sets the initial pose to `DefaultHubSpawn` and skips
 14 static NPCs in rendering and both interaction paths. The emulator checked
 all three branches and the spawn record. A fresh client showed the
