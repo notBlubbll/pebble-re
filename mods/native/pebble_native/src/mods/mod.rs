@@ -11,6 +11,7 @@
 //! shared (`lib.rs` aggregates automatically).
 
 pub mod back_command;
+pub mod desktop_sync;
 pub mod god_mode;
 pub mod god_mode_chat;
 pub mod glyph_probe;
@@ -31,6 +32,7 @@ pub mod v_trigger;
 /// Append every pebble-re-owned native mod's hooks to `hooks`.
 pub fn registry(hooks: &mut Vec<crate::Hook>) {
     hooks.extend(back_command::registry());
+    hooks.extend(desktop_sync::registry());
     hooks.extend(god_mode::registry());
     hooks.extend(god_mode_chat::registry());
     hooks.extend(glyph_probe::registry());

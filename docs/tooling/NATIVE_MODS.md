@@ -23,6 +23,40 @@ off with `--no-native`) or **restricted to some builds** (`"builds": ["1602"]`).
 Without any of that the launcher applies exactly the historical byte-patch
 roster.
 
+### Desktop refresh and VSync (2801, Windows Vulkan)
+
+Select `--native-mods desktop_sync` or append `,desktop_sync` to a custom
+list. `--native-mods all` includes the group on 2801. The three hooks work
+together; the game keeps its own VSync setting.
+
+* `desktop_sync.window` gets the HWND from `VkWin32SurfaceCreateInfoKHR`
+  at `0x1424fb23c`. Windows supplies the active path's rational refresh
+  rate via `QueryDisplayConfig`. The subclass checks for a different monitor
+  on `WM_WINDOWPOSCHANGED` and refreshes on display-mode or DPI changes.
+  A missing rate disables the software guard. Cloned outputs use the slowest
+  matching active rate.
+* `desktop_sync.configure` at `0x142585896` maps Vulkan relaxed FIFO to
+  strict FIFO at swapchain creation. Immediate and mailbox stay unchanged.
+* `desktop_sync.present` at `0x142587fba` uses the cached period before
+  `vkQueuePresentKHR`. In FIFO mode, a frame more than half a period ahead
+  waits once; the driver handles scanout. Slow frames reset the deadline.
+  This limits sustained presentation and cannot guarantee a render rate.
+  The mod never polls the monitor or spins waiting for a refresh.
+
+`python -m _re.native_check --hook desktop_sync.window@2801` tests a hidden
+HWND and a simulated mode change. To measure a running modded game:
+
+```powershell
+$p = Get-Process Pebble
+$m = $p.Modules | Where-Object ModuleName -eq 'pebble_native.dll'
+python -m _re.display_stats $p.Id $m.BaseAddress.ToInt64() $m.FileName --seconds 10
+```
+
+The counters report submissions, guard waits and the mod's display queries.
+On 2027-01-01 the Hub on a GTX 1080 reported Vulkan mode 2 (FIFO),
+16,679,454 ns (59.954 Hz), and one display query across three samples
+at 41–47 submissions/s. No physical monitor switch was tested.
+
 ## 1. Layout
 
 ```

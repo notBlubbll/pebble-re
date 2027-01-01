@@ -1,0 +1,29 @@
+[
+  {
+    "id": "desktop_sync.window", "mod": "desktop_sync", "group": "desktop_sync",
+    "builds": ["2801"], "entry": "jmp", "exclude_patches": [],
+    "hook_va": "0x1424FB23C", "original": "48895c2450",
+    "resume_va": "0x1424FB241", "skip_va": "0x1424FB241",
+    "original_export": "DISPLAY_WINDOW_ORIGINAL", "skip_export": "DISPLAY_WINDOW_SKIP",
+    "trampoline_export": "DISPLAY_WINDOW_TRAMP",
+    "description": "Capture the Vulkan Win32 surface HWND from rbx at creation and follow Windows display notifications."
+  },
+  {
+    "id": "desktop_sync.configure", "mod": "desktop_sync", "group": "desktop_sync",
+    "builds": ["2801"], "entry": "jmp", "exclude_patches": [],
+    "hook_va": "0x142585896", "original": "4489942470020000",
+    "resume_va": "0x14258589E", "skip_va": "0x14258589E",
+    "original_export": "DISPLAY_CONFIG_ORIGINAL", "skip_export": "DISPLAY_CONFIG_SKIP",
+    "trampoline_export": "DISPLAY_CONFIG_TRAMP",
+    "description": "Use FIFO for Vulkan FIFO_RELAXED in VkSwapchainCreateInfoKHR.presentMode (r10d). Preserve immediate and mailbox."
+  },
+  {
+    "id": "desktop_sync.present", "mod": "desktop_sync", "group": "desktop_sync",
+    "builds": ["2801"], "entry": "jmp", "exclude_patches": [],
+    "hook_va": "0x142587FBA", "original": "488d942408010000",
+    "resume_va": "0x142587FC2", "skip_va": "0x142587FC2",
+    "original_export": "DISPLAY_PRESENT_ORIGINAL", "skip_export": "DISPLAY_PRESENT_SKIP",
+    "trampoline_export": "DISPLAY_PRESENT_TRAMP",
+    "description": "Bound excess frame lead using the cached active monitor period before vkQueuePresentKHR."
+  }
+]
